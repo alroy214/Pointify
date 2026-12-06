@@ -204,7 +204,8 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
         val compact = state.appearance.compact
         Row(Modifier.fillMaxSize()) {
             if(rail) nav(true)
-            Scaffold(modifier=Modifier.weight(1f),snackbarHost={SnackbarHost(snack)},topBar={ CenterAlignedTopAppBar(title={ Text(if(page==Screen.Home) "Pointify" else page.title,fontWeight=FontWeight.SemiBold) },navigationIcon={if(page!=Screen.Home) TextButton(onClick={screen=Screen.Home.name}) {Text("Overview")}}) },bottomBar={if(!rail) nav(false)}) { inset ->
+            Scaffold(modifier=Modifier.weight(1f),snackbarHost={SnackbarHost(snack)},topBar={ CenterAlignedTopAppBar(title={ Text(if(page==Screen.Home) "Pointify" else page.title,fontWeight=FontWeight.SemiBold) },navigationIcon={if(page!=Screen.Home) TextButton(onClick={screen=Screen.Home.name}) {Text("Overview")}},
+                actions={if(page==Screen.Editor || (page==Screen.Home && visibleSection==Screen.Editor)) TextButton(onClick={saveDialog=true}) { Text("Save") }}) },bottomBar={if(!rail) nav(false)}) { inset ->
                 if(page==Screen.Home) {
                     LazyColumn(state=homeScroll,modifier=Modifier.fillMaxSize().padding(inset),
                         contentPadding=PaddingValues(horizontal=if(wide && !compact) 32.dp else 16.dp,vertical=if(compact) 10.dp else 18.dp),
@@ -254,7 +255,6 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                     ValueSlider("Transparency",(1f-draft.opacity)*100,0f..90f,"%"){edit(draft.copy(opacity=1f-it/100))}
                                     SectionLink("Display scaling", "Tablet ${(tabletScale*100).roundToInt()}% · External ${(scale*100).roundToInt()}%", {screen=Screen.Editor.name})
                                     SectionLink("Click point", "Adjust precision", {screen=Screen.Editor.name})
-                                    OutlinedButton(onClick={saveDialog=true},modifier=Modifier.fillMaxWidth()) {Text("Save design")}
                                 }
                             }
                         }
@@ -369,7 +369,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                     }) { Text("Copy display diagnostics") }
 
                                 }
-                                Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) { Button(onClick={apply()},enabled=engine.available&&!busy,modifier=Modifier.weight(1f).heightIn(min=56.dp)) { Text("Apply") }; OutlinedButton(onClick={saveDialog=true},modifier=Modifier.weight(1f).heightIn(min=56.dp)) { Text("Save design") } }
+                                Button(onClick={apply()},enabled=engine.available&&!busy,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)) { Text("Apply") }
                             }
                             Screen.Settings -> {
                                 Text("Settings",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.SemiBold)

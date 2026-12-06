@@ -22,7 +22,8 @@ import kotlin.math.roundToInt
 private fun readableOn(color: Color): Color =
     if (color.luminance() > .179f) Color.Black else Color.White
 
-internal fun customizedColors(base: ColorScheme, settings: Appearance): ColorScheme {
+internal fun customizedColors(base: ColorScheme, settings: Appearance, wallpaperColors: Boolean = false): ColorScheme {
+    if (wallpaperColors) return base
     var scheme = base
     settings.surface?.let { argb ->
         val surface = Color(argb)
@@ -66,19 +67,22 @@ internal fun AppearanceControls(state: StudioState, change: ((StudioState) -> St
     fun update(transform: (Appearance) -> Appearance) {
         change { it.copy(appearance = transform(it.appearance)) }
     }
-    Panel("Theme") {
+    Panel("Theme",reset={change { it.copy(theme=ThemeMode.System,dynamic=false,appearance=it.appearance.copy(accent=null,surface=null,foreground=null)) }}) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ThemeMode.entries.forEach { mode ->
                 FilterChip(selected = state.theme == mode, onClick = { change { it.copy(theme = mode) } }, label = { Text(mode.name) })
             }
         }
-        ToggleRow("Wallpaper colors", "Use your system color palette", state.dynamic) { value -> change { it.copy(dynamic = value) } }
+        ToggleRow("Wallpaper colors", "Override custom app colors with the system palette", state.dynamic) { value -> change { it.copy(dynamic = value) } }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        AppearanceColor("Accent", appearance.accent, MaterialTheme.colorScheme.primary) { value -> update { it.copy(accent = value) } }
-        AppearanceColor("Background", appearance.surface, MaterialTheme.colorScheme.surface) { value -> update { it.copy(surface = value) } }
-        AppearanceColor("Text", appearance.foreground, MaterialTheme.colorScheme.onSurface) { value -> update { it.copy(foreground = value) } }
+        if(state.dynamic) Text("Your custom colors are saved and return when wallpaper colors are turned off.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        else {
+            AppearanceColor("Accent", appearance.accent, MaterialTheme.colorScheme.primary) { value -> update { it.copy(accent = value) } }
+            AppearanceColor("Background", appearance.surface, MaterialTheme.colorScheme.surface) { value -> update { it.copy(surface = value) } }
+            AppearanceColor("Text", appearance.foreground, MaterialTheme.colorScheme.onSurface) { value -> update { it.copy(foreground = value) } }
+        }
     }
-    Panel("App interface & layout") {
+    Panel("App interface & layout",reset={update { it.copy(uiScale=1f,textScale=1f,roundedPanels=true,compact=false,bottomNavigation=false) }}) {
         Text("Changes Pointify only, not the mouse pointer.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
         AppearanceScale("Interface scale", appearance.uiScale, .85f..1.25f) { value -> update { it.copy(uiScale = value) } }
         AppearanceScale("App text scale", appearance.textScale, .85f..1.3f) { value -> update { it.copy(textScale = value) } }

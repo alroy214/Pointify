@@ -12,6 +12,9 @@ object PointerRenderer {
         (if (density.isFinite() && density > 0f) density else 1f) *
             (if (external && scale.isFinite()) scale.coerceIn(.25f, 2f) else 1f)
 
+    fun profileDensity(density: Float, external: Boolean, tabletScale: Float, externalScale: Float): Float =
+        effectiveDensity(density, true, if (external) externalScale else tabletScale)
+
     fun pixelSize(design: PointerDesign, density: Float): Int =
         (design.validated().sizeDp * density).roundToInt().coerceIn(8, 384)
 

@@ -122,7 +122,6 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
     var savedDraft by remember { mutableStateOf(state.savedDraft ?: state.draft) }
     val dirty = draft != savedDraft
     var pendingExit by remember { mutableStateOf<(() -> Unit)?>(null) }
-    var exitAfterSave by remember { mutableStateOf<(() -> Unit)?>(null) }
     var pendingSection by rememberSaveable { mutableStateOf<String?>(null) }
     val scrollProgress by remember { derivedStateOf { geometry.progress(homeScroll.value) } }
     val visibleSection=Screen.entries[geometry.active(homeScroll.value)]
@@ -185,11 +184,6 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
         draft=snapshot; savedDraft=snapshot
         scope.launch { store.change { it.copy(draft=snapshot,savedDraft=snapshot) } }
         screen=Screen.Editor.name
-    }
-    fun discardDraft() {
-        val snapshot=savedDraft
-        draft=snapshot
-        scope.launch { store.change { it.copy(draft=snapshot,savedDraft=snapshot) } }
     }
     fun resetProfiles() {
         scale=1f; tabletScale=1f
@@ -448,31 +442,26 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
     }
     pendingExit?.let { exit ->
         AlertDialog(onDismissRequest={pendingExit=null},
-            title={Text("Unsaved changes")},
-            text={Text("Save your pointer design before leaving?")},
-            confirmButton={TextButton(onClick={pendingExit=null;exitAfterSave=exit;saveDialog=true}){Text("Save")}},
-            dismissButton={Row {
-                TextButton(onClick={pendingExit=null}){Text("Keep editing")}
-                TextButton(onClick={pendingExit=null;discardDraft();exit()}){Text("Discard")}
-            }})
+            title={Text("Leave ${page.title}?")},
+            text={Text("Your current pointer draft will be kept. To keep a named design in your library, use Save before leaving.")},
+            confirmButton={TextButton(onClick={pendingExit=null;exit()}){Text("Leave")}},
+            dismissButton={TextButton(onClick={pendingExit=null}){Text("Stay here")}})
     }
     if(saveDialog) {
         var name by remember {mutableStateOf("")}
-        AlertDialog(onDismissRequest={saveDialog=false;exitAfterSave=null},
+        AlertDialog(onDismissRequest={saveDialog=false},
             title={Text("Save your design")},
             text={OutlinedTextField(value=name,onValueChange={name=it.take(40)},label={Text("Name")},singleLine=true,keyboardOptions=KeyboardOptions(capitalization=KeyboardCapitalization.Words))},
             confirmButton={TextButton(enabled=name.isNotBlank(),onClick={
                 val snapshot=draft
                 val pointer=SavedPointer(UUID.randomUUID().toString(),name.trim(),snapshot)
-                val exit=exitAfterSave
-                saveDialog=false; exitAfterSave=null
+                saveDialog=false
                 scope.launch {
                     store.change { it.copy(saved=it.saved+pointer,savedDraft=snapshot) }
                     savedDraft=snapshot
-                    exit?.invoke()
                 }
             }){Text("Save")}},
-            dismissButton={TextButton(onClick={saveDialog=false;exitAfterSave=null}){Text("Cancel")}})
+            dismissButton={TextButton(onClick={saveDialog=false}){Text("Cancel")}})
     }
     if(confirmRestore) AlertDialog(onDismissRequest={confirmRestore=false},title={Text("Restore system pointer?")},text={Text("Your saved designs stay in the library.")},confirmButton={TextButton(onClick={confirmRestore=false;restore()}){Text("Restore")}},dismissButton={TextButton(onClick={confirmRestore=false}){Text("Cancel")}})
     if(about) AlertDialog(onDismissRequest={about=false},title={Text("Pointify")},text={Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)){Text("Custom Mouse Pointers · "+(context.packageManager.getPackageInfo(context.packageName,0).versionName ?: "Unknown"));Text("Experimental Samsung native customization for Android 15+. API availability is not a guarantee of firmware support. Other devices and root support are planned.");Text("Independent implementation informed by the CustomCursor and OpenMouse investigations. Launcher artwork from CustomCursor.");Text("Private by design: no internet permission, trackers, Accessibility service or background service. Imported images remain in the app's private storage.");Text("Developer: Eitan Alroy")}},confirmButton={TextButton(onClick={about=false}){Text("Done")}})

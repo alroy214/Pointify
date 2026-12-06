@@ -330,6 +330,23 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                     Text("Next Apply: $pixels px · ${target?.name ?: currentDisplay?.name ?: "this screen"} · display density ${(density * 100).roundToInt()/100f} · ${if(external) "external" else "tablet"}",
                                         style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                                     Text("Separate profiles are stored, but Samsung applies one global cursor. Independent live scaling is unavailable with this engine.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                    TextButton(onClick={
+                                        val report=buildString {
+                                            appendLine("Pointify display diagnostics")
+                                            appendLine("Device: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}; API ${android.os.Build.VERSION.SDK_INT}")
+                                            displays.forEach { display ->
+                                                appendLine("Display ${display.id}: density=${display.density}; name=${display.name}")
+                                            }
+                                            appendLine("Tablet scale=$tabletScale; external scale=$scale")
+                                            appendLine("Current display=${currentDisplay?.displayId}; selected reference=${target?.id}")
+                                            appendLine("Requested bitmap=${PointerRenderer.pixelSize(draft,pointerDensity)} px")
+                                            if(engine is SamsungEngine) appendLine(engine.describePointerApis())
+                                        }
+                                        context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(
+                                            android.content.ClipData.newPlainText("Pointify diagnostics",report))
+                                        status="Display diagnostics copied"
+                                    }) { Text("Copy display diagnostics") }
+
                                 }
                                 Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) { Button(onClick={apply()},enabled=engine.available&&!busy,modifier=Modifier.weight(1f).heightIn(min=56.dp)) { Text("Apply") }; OutlinedButton(onClick={saveDialog=true},modifier=Modifier.weight(1f).heightIn(min=56.dp)) { Text("Save design") } }
                             }
@@ -359,7 +376,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
     }
     if(saveDialog) { var name by remember {mutableStateOf("")}; AlertDialog(onDismissRequest={saveDialog=false},title={Text("Save your design")},text={OutlinedTextField(value=name,onValueChange={name=it.take(40)},label={Text("Name")},singleLine=true,keyboardOptions=KeyboardOptions(capitalization=KeyboardCapitalization.Words))},confirmButton={TextButton(enabled=name.isNotBlank(),onClick={val p=SavedPointer(UUID.randomUUID().toString(),name.trim(),draft);scope.launch{store.change{it.copy(saved=it.saved+p)}};saveDialog=false}){Text("Save")}},dismissButton={TextButton(onClick={saveDialog=false}){Text("Cancel")}}) }
     if(confirmRestore) AlertDialog(onDismissRequest={confirmRestore=false},title={Text("Restore system pointer?")},text={Text("Your saved designs stay in the library.")},confirmButton={TextButton(onClick={confirmRestore=false;restore()}){Text("Restore")}},dismissButton={TextButton(onClick={confirmRestore=false}){Text("Cancel")}})
-    if(about) AlertDialog(onDismissRequest={about=false},title={Text("Pointify")},text={Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)){Text("Custom Mouse Pointers · 0.2.0-dev");Text("Experimental Samsung native customization for Android 15+. API availability is not a guarantee of firmware support. Other devices and root support are planned.");Text("Independent implementation informed by the CustomCursor and OpenMouse investigations. Launcher artwork from CustomCursor.");Text("Private by design: no internet permission, trackers, Accessibility service or background service. Imported images remain in the app's private storage.");Text("Developer: Eitan Alroy")}},confirmButton={TextButton(onClick={about=false}){Text("Done")}})
+    if(about) AlertDialog(onDismissRequest={about=false},title={Text("Pointify")},text={Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)){Text("Custom Mouse Pointers · "+(context.packageManager.getPackageInfo(context.packageName,0).versionName ?: "Unknown"));Text("Experimental Samsung native customization for Android 15+. API availability is not a guarantee of firmware support. Other devices and root support are planned.");Text("Independent implementation informed by the CustomCursor and OpenMouse investigations. Launcher artwork from CustomCursor.");Text("Private by design: no internet permission, trackers, Accessibility service or background service. Imported images remain in the app's private storage.");Text("Developer: Eitan Alroy")}},confirmButton={TextButton(onClick={about=false}){Text("Done")}})
 }
 private fun toggle(set:Set<String>,id:String)=if(id in set)set-id else set+id
 

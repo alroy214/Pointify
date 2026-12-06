@@ -279,7 +279,6 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                         scope.launch{store.change{it.copy(remouseOnBoot=enabled)}}
                                     }
                                     HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
-                                    SectionLink("Display scaling","Size reference and adjustment",{screen=Screen.Editor.name})
                                     OutlinedButton(onClick={confirmRestore=true},enabled=engine.available&&!busy,modifier=Modifier.fillMaxWidth()){Text("Restore system pointer")}
                                 }
                                 Text("Appearance",style=MaterialTheme.typography.titleLarge)

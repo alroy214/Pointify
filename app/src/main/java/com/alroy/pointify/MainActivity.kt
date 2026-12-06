@@ -22,7 +22,6 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.constrainHeight
-import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -129,8 +128,9 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
     LaunchedEffect(page,pendingSection,geometry,mainExtent) {
         val targetSection=pendingSection
         if(page==Screen.Home && targetSection!=null && geometry.ready && mainExtent!=Int.MAX_VALUE) {
-            val offset=geometry.anchors[Screen.valueOf(targetSection).ordinal]
-            if(mainExtent>=offset) {
+            // Wait for the scroll modifier to publish the same natural extent.
+            if(mainExtent==geometry.maxScroll) {
+                val offset=geometry.targets[Screen.valueOf(targetSection).ordinal]
                 homeScroll.animateScrollTo(offset)
                 pendingSection=null
             }
@@ -141,7 +141,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
         else action()
     }
     fun backToMain() {
-        requestExit { pendingSection=page.name; screen=Screen.Home.name }
+        requestExit { pendingSection=null; screen=Screen.Home.name }
     }
     BackHandler(enabled=page!=Screen.Home) { backToMain() }
     fun navigate(section:Screen) {
@@ -247,9 +247,8 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                     val viewport=constraints.maxHeight
                     val horizontal=if(wide && !compact) 32.dp else 16.dp
                     val vertical=if(compact) 10.dp else 18.dp
-                    StudioStageLayout(viewport,homeScroll,{ if(geometry!=it) geometry=it }) {
-                            Column(modifier=Modifier.fillMaxWidth().padding(horizontal=horizontal,vertical=vertical).testTag("stage-Home"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                                StageLabel(Screen.Home)
+                    StudioStageLayout(viewport,homeScroll,horizontal,vertical,if(compact) 12.dp else 20.dp,{ if(geometry!=it) geometry=it }) {
+                            Column(modifier=Modifier.fillMaxWidth().testTag("stage-Home"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                         val problem = if (!engine.available) "This device does not expose Samsung pointer customization. You can still preview and save designs." else engineError
                         if (problem != null) {
                             Surface(shape=panelShape,color=MaterialTheme.colorScheme.errorContainer) {
@@ -263,8 +262,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                     OutlinedButton(onClick={screen=Screen.Editor.name},modifier=Modifier.weight(1f).heightIn(min=52.dp)) { Text("Customize") }
                                 }
                             }
-                            Column(modifier=Modifier.fillMaxWidth().padding(horizontal=horizontal,vertical=vertical).testTag("stage-Library"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                                StageLabel(Screen.Library)
+                            Column(modifier=Modifier.fillMaxWidth().testTag("stage-Library"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                                 val favorites=(Presets.all+state.saved).filter { it.id in state.favorites }
                                 val columns=if(wide) 4 else 2
                                 StudioSection("Pointers","Your collection", {filter="All";screen=Screen.Library.name}) {
@@ -283,8 +281,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                     TextButton(onClick={importer.launch("image/*")},enabled=!busy) { Text("Import image") }
                                 }
                             }
-                            Column(modifier=Modifier.fillMaxWidth().padding(horizontal=horizontal,vertical=vertical).testTag("stage-Editor"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                                StageLabel(Screen.Editor)
+                            Column(modifier=Modifier.fillMaxWidth().testTag("stage-Editor"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                                 StudioSection("Customize","Make the pointer yours",{screen=Screen.Editor.name},reset=::resetDraft) {
                                     SectionLink("Shape & colors", if(draft.imageId==null) draft.shape.label else "Imported image", {screen=Screen.Editor.name})
                                     ValueSlider("Size",draft.sizeDp,16f..64f," dp"){edit(draft.copy(sizeDp=it))}
@@ -293,8 +290,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                     SectionLink("Click point", "Adjust precision", {screen=Screen.Editor.name})
                                 }
                             }
-                            Column(modifier=Modifier.fillMaxWidth().testTag("studio-main-end").padding(horizontal=horizontal,vertical=vertical),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                                StageLabel(Screen.Settings)
+                            Column(modifier=Modifier.fillMaxWidth().testTag("studio-main-end"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                                 StudioSection("Settings","Pointer behavior and app preferences",{screen=Screen.Settings.name},reset=::resetSettings) {
                                     ToggleRow("Remouse on boot","Reapply the last pointer after restart.",state.remouseOnBoot){ enabled ->
                                         scope.launch{store.change{it.copy(remouseOnBoot=enabled)}}
@@ -308,7 +304,6 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                     }
                 } else key(page) {
                     BoxWithConstraints(Modifier.fillMaxSize().padding(inset)) {
-                    val contentHeight = (maxHeight - (if(compact) 20.dp else 36.dp)).coerceAtLeast(0.dp)
                     val detailScroll=when(page){Screen.Editor->editorScroll;Screen.Library->libraryScroll;else->settingsScroll}
                     Column(Modifier.fillMaxSize().testTag("studio-detail-scroll").verticalScroll(detailScroll).padding(horizontal=if(wide && !compact) 32.dp else 16.dp,vertical=if(compact) 10.dp else 18.dp),verticalArrangement=Arrangement.spacedBy(if(compact) 12.dp else 20.dp)) {
                         val problem = if (!engine.available) "This device does not expose Samsung pointer customization. You can still preview and save designs." else engineError
@@ -340,7 +335,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                     "Suggested" -> Presets.collections.firstOrNull{it.name==suggestedFilter}?.pointers ?: Presets.all
                                     else -> Presets.all+state.saved
                                 }
-                                if(entries.isEmpty()) Column(Modifier.fillMaxWidth().heightIn(min=contentHeight).testTag("studio-detail-end")) {
+                                if(entries.isEmpty()) Column(Modifier.fillMaxWidth().testTag("studio-detail-end")) {
                                     FeaturePanel("Nothing here yet",if(filter=="Favorites") "Find a favorite" else "Make it personal",if(filter=="Favorites") "Tap the heart on any pointer to save it here." else "Save a pointer from Customize or import an image.")
                                 }
                                 if(filter=="All") {
@@ -349,15 +344,15 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                         PointerGrid(state.saved,columns,images,state.favorites,{selectPointer(it.design)},{p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}})
                                     }
                                     Text("Suggested",style=MaterialTheme.typography.titleLarge)
-                                    PointerGrid(Presets.all,columns,images,state.favorites,{selectPointer(it.design)},{p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}},lastRowMinHeight=contentHeight)
+                                    PointerGrid(Presets.all,columns,images,state.favorites,{selectPointer(it.design)},{p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}},markEnd=true)
                                 } else if(filter=="Suggested" && suggestedFilter=="All styles") {
                                     Presets.collections.forEach { collection ->
                                         Text(collection.name,style=MaterialTheme.typography.titleLarge)
-                                        PointerGrid(collection.pointers,columns,images,state.favorites,{selectPointer(it.design)},{p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}},lastRowMinHeight=if(collection==Presets.collections.last()) contentHeight else 0.dp)
+                                        PointerGrid(collection.pointers,columns,images,state.favorites,{selectPointer(it.design)},{p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}},markEnd=collection==Presets.collections.last())
                                     }
-                                } else PointerGrid(entries,columns,images,state.favorites,{selectPointer(it.design)},{p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}},lastRowMinHeight=if(filter=="My designs") 0.dp else contentHeight)
+                                } else PointerGrid(entries,columns,images,state.favorites,{selectPointer(it.design)},{p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}},markEnd=filter!="My designs")
                                 if(filter=="My designs" && state.saved.isNotEmpty()) {
-                                    Column(Modifier.fillMaxWidth().heightIn(min=contentHeight).testTag("studio-detail-end")) {
+                                    Column(Modifier.fillMaxWidth().testTag("studio-detail-end")) {
                                     Panel("Manage designs") {
                                         state.saved.forEach { p -> Row(verticalAlignment=Alignment.CenterVertically) {
                                             Text(p.name,Modifier.weight(1f)); TextButton(onClick={scope.launch{store.change{it.copy(saved=it.saved.filterNot{item->item.id==p.id},favorites=it.favorites-p.id)}}}){Text("Remove")}
@@ -409,7 +404,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                     }) { Text("Copy display diagnostics") }
 
                                 }
-                                Column(Modifier.fillMaxWidth().scrollEndAnchor(detailScroll,0,if(compact) 10.dp else 18.dp).testTag("studio-detail-end")) {
+                                Column(Modifier.fillMaxWidth().testTag("studio-detail-end")) {
                                     Button(onClick={apply()},enabled=engine.available&&!busy,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)) { Text("Apply") }
                                 }
                             }
@@ -424,7 +419,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                 }
                                 Text("App appearance",style=MaterialTheme.typography.titleLarge)
                                 AppearanceControls(state) { transform -> scope.launch { store.change(transform) } }
-                                Column(Modifier.fillMaxWidth().scrollEndAnchor(detailScroll,0,if(compact) 10.dp else 18.dp).testTag("studio-detail-end")) {
+                                Column(Modifier.fillMaxWidth().testTag("studio-detail-end")) {
                                 Panel("About") {
                                     SectionLink("Compatibility & credits","Version, supported devices and developer",{about=true})
                                     HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
@@ -457,7 +452,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                 val pointer=SavedPointer(UUID.randomUUID().toString(),name.trim(),snapshot)
                 saveDialog=false
                 scope.launch {
-                    store.change { it.copy(saved=it.saved+pointer,savedDraft=snapshot) }
+                    store.change { it.copy(saved=it.saved+pointer,draft=snapshot,savedDraft=snapshot) }
                     savedDraft=snapshot
                 }
             }){Text("Save")}},
@@ -471,25 +466,21 @@ private fun toggle(set:Set<String>,id:String)=if(id in set)set-id else set+id
 // Match the viewport measured by the scroll modifier itself, not display metrics
 // or the dimensions of an outer Scaffold. Preserve the natural height of the
 // last item and only supply the space necessary for its top to reach the anchor.
-private fun Modifier.scrollEndAnchor(scroll:ScrollState,fallbackPx:Int,padding:androidx.compose.ui.unit.Dp):Modifier =
-    layout { measurable,constraints ->
-        val placeable=measurable.measure(constraints)
-        val viewport=scroll.viewportSize.takeIf { it>0 } ?: fallbackPx
-        val minHeight=(viewport-padding.roundToPx()*2).coerceAtLeast(0)
-        val height=maxOf(placeable.height,minHeight).coerceIn(constraints.minHeight,constraints.maxHeight)
-        layout(placeable.width,height) { placeable.placeRelative(0,0) }
-    }
-
-// A single measure pass defines both the physical stage positions and the navigation anchors.
-// Every stage is at least a viewport high, but can grow naturally to fit its content.
-// The last stage is never clipped or held below the top by earlier content.
-@Composable private fun StudioStageLayout(viewport:Int,scroll:ScrollState,onGeometry:(StageGeometry)->Unit,content:@Composable ()->Unit) {
-    Layout(content=content,modifier=Modifier.fillMaxSize().testTag("studio-main-scroll").verticalScroll(scroll)) { measurables,constraints ->
+// Measure natural section heights once, with ordinary inter-card spacing.
+// No section is stretched, and the final scroll extent is the real content end.
+@Composable private fun StudioStageLayout(
+    viewport:Int,scroll:ScrollState,horizontal:androidx.compose.ui.unit.Dp,
+    vertical:androidx.compose.ui.unit.Dp,spacing:androidx.compose.ui.unit.Dp,
+    onGeometry:(StageGeometry)->Unit,content:@Composable ()->Unit
+) {
+    Layout(content=content,modifier=Modifier.fillMaxSize().testTag("studio-main-scroll")
+        .verticalScroll(scroll).padding(horizontal=horizontal,vertical=vertical)) { measurables,constraints ->
         val children=measurables.map { it.measure(constraints.copy(minHeight=0,maxHeight=Constraints.Infinity)) }
-        val sizes=children.map { maxOf(it.height,viewport) }
-        val stageGeometry=StageGeometry.fromSizes(sizes)
+        val sizes=children.map { it.height }
+        val gap=spacing.roundToPx()
+        val stageGeometry=StageGeometry.fromSizes(sizes,gap,vertical.roundToPx(),viewport)
         val width=constraints.constrainWidth(children.maxOfOrNull { it.width } ?: 0)
-        val height=constraints.constrainHeight(sizes.sum())
+        val height=constraints.constrainHeight(sizes.sum()+gap*(children.size-1).coerceAtLeast(0))
         layout(width,height) {
             onGeometry(stageGeometry)
             children.forEachIndexed { i,child -> child.placeRelative(0,stageGeometry.anchors[i]) }
@@ -497,34 +488,30 @@ private fun Modifier.scrollEndAnchor(scroll:ScrollState,fallbackPx:Int,padding:a
     }
 }
 
-@Composable private fun StageLabel(section:Screen) {
-    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-        Text("0"+(section.ordinal+1),style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.Bold)
-        HorizontalDivider(Modifier.weight(1f),color=MaterialTheme.colorScheme.outlineVariant)
-        Text("04",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
 @OptIn(ExperimentalFoundationApi::class)
 @Composable private fun StudioBottomBar(progress:Float,activeSection:Screen,select:(Screen)->Unit,expand:(Screen)->Unit) {
-    val animated by animateFloatAsState(progress,animationSpec=spring(stiffness=450f),label="Stage progress")
+    val animated by animateFloatAsState(progress,animationSpec=spring(stiffness=450f),label="Navigation progress")
+    val indicator=MaterialTheme.colorScheme.secondaryContainer
+    val idle=MaterialTheme.colorScheme.onSurfaceVariant
+    val active=MaterialTheme.colorScheme.onSecondaryContainer
     Surface(color=MaterialTheme.colorScheme.surfaceContainer,modifier=Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars)) {
-        Column {
-            BoxWithConstraints(Modifier.fillMaxWidth().height(4.dp)) {
-                val segment=maxWidth/4
-                Box(Modifier.fillMaxWidth().height(2.dp).background(MaterialTheme.colorScheme.outlineVariant))
-                Box(Modifier.offset(x=segment*animated).width(segment).height(4.dp).clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.primary))
-            }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val segment=maxWidth/4
+            val pill=minOf(64.dp,(segment-8.dp).coerceAtLeast(0.dp))
+            Box(Modifier.offset(x=segment*animated.coerceIn(0f,3f)+(segment-pill)/2,y=12.dp)
+                .width(pill).height(32.dp).clip(RoundedCornerShape(50)).background(indicator))
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                 Screen.entries.forEach { section ->
                     val selected=section==activeSection
-                    val color=if(selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                    Column(Modifier.weight(1f).heightIn(min=68.dp).clip(RoundedCornerShape(16.dp))
+                    val weight=(1f-kotlin.math.abs(animated-section.ordinal)).coerceIn(0f,1f)
+                    Column(Modifier.weight(1f).height(80.dp).clip(RoundedCornerShape(16.dp))
                         .combinedClickable(onClick={select(section)},onDoubleClick={expand(section)},onLongClick={expand(section)},onLongClickLabel="Expand")
                         .testTag("nav-"+section.name).semantics { this.selected=selected },
-                        horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
-                        CompositionLocalProvider(LocalContentColor provides color) { NavGlyph(section) }
-                        Text(section.title,style=MaterialTheme.typography.labelMedium,color=color,maxLines=1)
+                        horizontalAlignment=Alignment.CenterHorizontally) {
+                        Spacer(Modifier.height(16.dp))
+                        CompositionLocalProvider(LocalContentColor provides lerp(idle,active,weight)) { NavGlyph(section) }
+                        Spacer(Modifier.height(8.dp))
+                        Text(section.title,style=MaterialTheme.typography.labelMedium,color=if(selected) MaterialTheme.colorScheme.onSurface else idle,maxLines=1)
                     }
                 }
             }
@@ -556,12 +543,12 @@ private fun Modifier.scrollEndAnchor(scroll:ScrollState,fallbackPx:Int,padding:a
         Text("›",fontSize=26.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
-@Composable private fun PointerGrid(entries:List<SavedPointer>,columns:Int,images:LocalImages,favorites:Set<String>,choose:(SavedPointer)->Unit,favorite:(SavedPointer)->Unit,lastRowMinHeight:androidx.compose.ui.unit.Dp=0.dp) {
+@Composable private fun PointerGrid(entries:List<SavedPointer>,columns:Int,images:LocalImages,favorites:Set<String>,choose:(SavedPointer)->Unit,favorite:(SavedPointer)->Unit,markEnd:Boolean=false) {
     Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
         val rows=entries.chunked(columns)
         rows.forEachIndexed { index,row ->
-            val isEnd=index==rows.lastIndex && lastRowMinHeight>0.dp
-            Row(modifier=if(isEnd) Modifier.fillMaxWidth().heightIn(min=lastRowMinHeight).testTag("studio-detail-end") else Modifier,
+            val isEnd=index==rows.lastIndex && markEnd
+            Row(modifier=if(isEnd) Modifier.fillMaxWidth().testTag("studio-detail-end") else Modifier,
                 horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.Top) {
                 row.forEach { p -> PointerTile(p,images,p.id in favorites,{choose(p)},{favorite(p)},Modifier.weight(1f)) }
                 repeat(columns-row.size){Spacer(Modifier.weight(1f))}
@@ -582,7 +569,7 @@ private fun Modifier.scrollEndAnchor(scroll:ScrollState,fallbackPx:Int,padding:a
     Surface(color=MaterialTheme.colorScheme.surfaceContainerLow,modifier=Modifier.width(88.dp).fillMaxHeight().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical))) {
         Box(contentAlignment=Alignment.Center) {
             Box(Modifier.width(80.dp).height(288.dp)) {
-                Box(Modifier.offset(y=(animated*72).dp).padding(horizontal=4.dp,vertical=6.dp).fillMaxWidth().height(60.dp).clip(RoundedCornerShape(24.dp)).background(active))
+                Box(Modifier.offset(y=(animated.coerceIn(0f,3f)*72).dp).padding(horizontal=4.dp,vertical=6.dp).fillMaxWidth().height(60.dp).clip(RoundedCornerShape(24.dp)).background(active))
                 Column {
                     Screen.entries.forEach { s ->
                         val weight=(1f-kotlin.math.abs(animated-s.ordinal)).coerceIn(0f,1f)

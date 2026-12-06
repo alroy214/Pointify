@@ -142,7 +142,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
         }
     }
     fun requestExit(action:()->Unit) {
-        if(page==Screen.Editor || page==Screen.Settings) pendingExit=action
+        if(page==Screen.Editor) pendingExit=action
         else action()
     }
     fun backToMain() {
@@ -440,7 +440,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
     pendingExit?.let { exit ->
         AlertDialog(onDismissRequest={pendingExit=null},
             title={Text("Leave ${page.title}?")},
-            text={Text(if(page==Screen.Editor) "Your current pointer draft will be kept. To keep a named design in your library, use Save before leaving." else "Your current settings will be kept. You can return to this screen at any time.")},
+            text={Text("Your current pointer draft will be kept. To keep a named design in your library, use Save before leaving.")},
             confirmButton={TextButton(onClick={pendingExit=null;exit()}){Text("Leave")}},
             dismissButton={TextButton(onClick={pendingExit=null}){Text("Stay here")}})
     }

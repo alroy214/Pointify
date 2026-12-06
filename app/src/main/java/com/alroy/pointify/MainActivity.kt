@@ -29,7 +29,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -145,7 +144,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
     val snack=remember { SnackbarHostState() }
     LaunchedEffect(status) { status?.let { snack.showSnackbar(it); status=null } }
     val nav:@Composable (Boolean)->Unit = { rail ->
-        if(rail) NavigationRail(modifier=Modifier.fillMaxHeight(),header={ Box(Modifier.padding(vertical=20.dp)) { BrandMark() } }) {
+        if(rail) NavigationRail(modifier=Modifier.fillMaxHeight()) {
             Screen.entries.forEach { s -> NavigationRailItem(selected=page==s,onClick={screen=s.name},icon={ NavGlyph(s) },label={Text(s.title)}) }
         } else NavigationBar { Screen.entries.forEach { s -> NavigationBarItem(selected=page==s,onClick={screen=s.name},icon={NavGlyph(s)},label={Text(s.title)}) } }
     }
@@ -155,7 +154,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
         val compact = state.appearance.compact
         Row(Modifier.fillMaxSize()) {
             if(rail) nav(true)
-            Scaffold(modifier=Modifier.weight(1f),snackbarHost={SnackbarHost(snack)},topBar={ CenterAlignedTopAppBar(title={ Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) { if(!rail) BrandMark(); Text("Pointify",fontWeight=FontWeight.Bold) } }) },bottomBar={if(!rail) nav(false)}) { inset ->
+            Scaffold(modifier=Modifier.weight(1f),snackbarHost={SnackbarHost(snack)},topBar={ CenterAlignedTopAppBar(title={ Text("Pointify",fontWeight=FontWeight.SemiBold) }) },bottomBar={if(!rail) nav(false)}) { inset ->
                 key(page) {
                     Column(Modifier.fillMaxSize().padding(inset).verticalScroll(if(page==Screen.Home) homeScroll else rememberScrollState()).padding(horizontal=if(wide && !compact) 32.dp else 16.dp,vertical=if(compact) 10.dp else 18.dp),verticalArrangement=Arrangement.spacedBy(if(compact) 12.dp else 20.dp)) {
                         val problem = if (!engine.available) "This device does not expose Samsung pointer customization. You can still preview and save designs." else engineError
@@ -336,9 +335,6 @@ private fun toggle(set:Set<String>,id:String)=if(id in set)set-id else set+id
             }
         }
     }
-}
-@Composable private fun BrandMark() {
-    Image(painterResource(R.mipmap.ic_launcher), contentDescription=null, modifier=Modifier.size(36.dp))
 }
 @Composable private fun NavGlyph(s:Screen) { val c=LocalContentColor.current; Canvas(Modifier.size(24.dp)) { val w=size.width; val h=size.height; val stroke=Stroke(width=w*.085f,cap=StrokeCap.Round,join=StrokeJoin.Round)
     fun line(x1:Float,y1:Float,x2:Float,y2:Float)=drawLine(c,Offset(w*x1,h*y1),Offset(w*x2,h*y2),stroke.width,StrokeCap.Round)

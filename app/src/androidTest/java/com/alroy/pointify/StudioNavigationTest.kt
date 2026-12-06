@@ -77,7 +77,7 @@ class StudioNavigationTest {
         compose.onNodeWithTag("studio-detail-scroll").performSemanticsAction(SemanticsActions.ScrollBy) { it(0f,100000f) }
         assertEndAtTop("studio-detail-scroll","studio-detail-end")
         compose.onNodeWithTag("studio-back").performClick()
-        compose.onNodeWithText("Unsaved changes").assertDoesNotExist()
+        compose.onNodeWithText("Leave Customize?").assertDoesNotExist()
         mainList().assertExists()
         enterEditor()
         assertEndAtTop("studio-detail-scroll","studio-detail-end")
@@ -90,29 +90,25 @@ class StudioNavigationTest {
         compose.waitForIdle()
     }
 
-    @Test fun dirtyEditorOnlyPromptsUntilDiscardOrSave() {
+    @Test fun dirtyEditorPromptsUntilSaved() {
         enterEditor()
         changeSize()
         compose.onNodeWithTag("studio-back").performClick()
-        compose.onNodeWithText("Unsaved changes").assertIsDisplayed()
-        compose.onNodeWithText("Keep editing").performClick()
+        compose.onNodeWithText("Leave Customize?").assertIsDisplayed()
+        compose.onNodeWithText("Stay here").performClick()
         compose.onNodeWithTag("studio-back").performClick()
-        compose.onNodeWithText("Discard").performClick()
+        compose.onNodeWithText("Leave").performClick()
         mainList().assertExists()
         enterEditor()
         compose.onNodeWithTag("studio-back").performClick()
-        compose.onNodeWithText("Unsaved changes").assertDoesNotExist()
-        enterEditor()
-        changeSize()
-        compose.onNodeWithTag("studio-back").performClick()
-        compose.onNodeWithText("Unsaved changes").assertIsDisplayed()
-        compose.onAllNodesWithText("Save").filterToOne(hasAnyAncestor(isDialog())).performClick()
+        compose.onNodeWithText("Leave Customize?").assertIsDisplayed()
+        compose.onNodeWithText("Stay here").performClick()
+        compose.onNodeWithText("Save").performClick()
         compose.onNodeWithText("Name").performTextInput("Test pointer")
         compose.onAllNodesWithText("Save").filterToOne(hasAnyAncestor(isDialog())).performClick()
-        mainList().assertExists()
-        enterEditor()
+        compose.waitForIdle()
         compose.onNodeWithTag("studio-back").performClick()
-        compose.onNodeWithText("Unsaved changes").assertDoesNotExist()
+        compose.onNodeWithText("Leave Customize?").assertDoesNotExist()
         mainList().assertExists()
     }
 
@@ -133,7 +129,7 @@ class StudioNavigationTest {
             .performSemanticsAction(SemanticsActions.ScrollBy) { it(0f,100000f) }
         assertEndAtTop("studio-detail-scroll","studio-detail-end")
         compose.onNodeWithTag("studio-back").performClick()
-        compose.onNodeWithText("Unsaved changes").assertDoesNotExist()
+        compose.onNodeWithText("Leave Customize?").assertDoesNotExist()
         mainList().assertExists()
     }
 }

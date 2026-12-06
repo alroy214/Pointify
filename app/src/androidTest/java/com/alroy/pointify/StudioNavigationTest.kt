@@ -2,11 +2,13 @@ package com.alroy.pointify
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import org.junit.Assert.assertTrue
+import kotlin.math.abs
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -22,70 +24,93 @@ class StudioNavigationTest {
         return compose.onNodeWithTag("studio-main-scroll")
     }
 
-    private fun assertEndAtTop(scrollTag:String, endTag:String) {
+    private fun range(tag:String) =
+        compose.onNodeWithTag(tag).fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+
+    private fun scrollPosition(tag:String)=range(tag).value()
+
+    private fun select(stage:String) {
+        compose.onNodeWithTag("nav-"+stage).performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(hasTestTag("nav-"+stage) and isSelected()).fetchSemanticsNodes().isNotEmpty()
+        }
         compose.waitForIdle()
-        val viewport=compose.onNodeWithTag(scrollTag).fetchSemanticsNode().positionInRoot
-        val end=compose.onNodeWithTag(endTag).fetchSemanticsNode().positionInRoot
-        val offset=end.y-viewport.y
+    }
+
+    private fun assertNaturalBottom(scrollTag:String,endTag:String) {
+        compose.waitForIdle()
+        val extent=range(scrollTag)
+        val scroll=compose.onNodeWithTag(scrollTag).fetchSemanticsNode()
+        val end=compose.onNodeWithTag(endTag).fetchSemanticsNode()
+        val gap=scroll.positionInRoot.y+scroll.size.height-end.positionInRoot.y-end.size.height
         val limit=with(compose.density) { 24.dp.toPx() }
-        assertTrue("Last section offset was $offset px, expected <= $limit", offset >= -1f && offset <= limit)
+        assertEquals("Scroll must reach its natural maximum",extent.maxValue(),extent.value(),2f)
+        if(extent.maxValue()>0f) {
+            assertTrue("Artificial space after final content: $gap px",gap>=-2f && gap<=limit)
+        }
     }
 
-    @Test fun lastMainSectionCanReachTop() {
+    private fun scrollToBottom(tag:String) {
+        val extent=range(tag)
+        if(extent.maxValue()>extent.value()+1f)
+            compose.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f,100000f) }
+        compose.waitForIdle()
+    }
+
+    @Test fun settingsNavigationReachesNaturalContentEnd() {
         mainList()
-        compose.onNodeWithTag("nav-Settings").performClick()
-        assertEndAtTop("studio-main-scroll","studio-main-end")
+        select("Settings")
+        assertNaturalBottom("studio-main-scroll","studio-main-end")
+    }
+
+    @Test fun manualScrollReachesSameNaturalEnd() {
+        mainList()
+        scrollToBottom("studio-main-scroll")
+        assertNaturalBottom("studio-main-scroll","studio-main-end")
         compose.onNodeWithTag("nav-Settings").assertIsSelected()
     }
 
-    @Test fun manualScrollCanReachSameLastSectionAnchor() {
-        mainList().performSemanticsAction(SemanticsActions.ScrollBy) { it(0f,100000f) }
-        assertEndAtTop("studio-main-scroll","studio-main-end")
-        compose.onNodeWithTag("nav-Settings").assertIsSelected()
-    }
-
-    @Test fun touchSwipesReachSettingsCardWithoutPreviousCardVisible() {
+    @Test fun actualTouchSwipesReachNaturalEnd() {
         val scroll=mainList()
-        // Drag in the horizontal gutter so sliders never consume the gesture.
-        // Repeated real pointer input must reach the same endpoint as the nav tap.
-        repeat(10) {
+        repeat(12) {
             scroll.performTouchInput {
                 swipe(Offset(8f,height*.85f),Offset(8f,height*.15f),durationMillis=350)
             }
             compose.waitForIdle()
         }
-        assertEndAtTop("studio-main-scroll","studio-main-end")
+        assertNaturalBottom("studio-main-scroll","studio-main-end")
         compose.onNodeWithTag("nav-Settings").assertIsSelected()
-        // Verify the actual heading, not only the padded wrapper's geometry.
-        val top=scroll.fetchSemanticsNode().positionInRoot.y
-        val limit=with(compose.density) { 100.dp.toPx() }
-        val heading=compose.onAllNodesWithText("Settings",useUnmergedTree=true)
-            .fetchSemanticsNodes().firstOrNull { it.positionInRoot.y in top..(top+limit) }
-        assertTrue("Settings heading must be at the top of the content viewport",heading!=null)
-        compose.onNodeWithText("Click point").assertIsNotDisplayed()
     }
 
     private fun enterEditor() {
         mainList()
-        compose.onNodeWithTag("nav-Editor").performClick()
-        compose.onNodeWithContentDescription("Expand Customize").performClick()
-        compose.waitForIdle()
+        select("Editor")
+        compose.onNodeWithContentDescription("Expand Customize").performScrollTo().performClick()
+        compose.onNodeWithTag("studio-detail-scroll").assertExists()
     }
 
     @Test fun cleanEditorExitsWithoutConfirmationAndRetainsScroll() {
-        enterEditor()
-        compose.onNodeWithTag("studio-detail-scroll").performSemanticsAction(SemanticsActions.ScrollBy) { it(0f,100000f) }
-        assertEndAtTop("studio-detail-scroll","studio-detail-end")
+        mainList()
+        select("Editor")
+        val expand=compose.onNodeWithContentDescription("Expand Customize")
+        expand.performScrollTo()
+        val mainPosition=scrollPosition("studio-main-scroll")
+        expand.performClick()
+        scrollToBottom("studio-detail-scroll")
+        assertNaturalBottom("studio-detail-scroll","studio-detail-end")
+        val editorPosition=scrollPosition("studio-detail-scroll")
         compose.onNodeWithTag("studio-back").performClick()
         compose.onNodeWithText("Leave Customize?").assertDoesNotExist()
-        mainList().assertExists()
-        enterEditor()
-        assertEndAtTop("studio-detail-scroll","studio-detail-end")
+        mainList()
+        assertEquals(mainPosition,scrollPosition("studio-main-scroll"),2f)
+        expand.performClick()
+        compose.waitForIdle()
+        assertEquals(editorPosition,scrollPosition("studio-detail-scroll"),2f)
     }
 
     private fun changeSize() {
-        val slider=compose.onNodeWithContentDescription("Size")
-        val previous=slider.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.ProgressBarRangeInfo].current
+        val slider=compose.onNodeWithContentDescription("Size").performScrollTo()
+        val previous=slider.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current
         slider.performSemanticsAction(SemanticsActions.SetProgress) { it(if(previous<40f) 48f else 24f) }
         compose.waitForIdle()
     }
@@ -98,38 +123,52 @@ class StudioNavigationTest {
         compose.onNodeWithText("Stay here").performClick()
         compose.onNodeWithTag("studio-back").performClick()
         compose.onNodeWithText("Leave").performClick()
-        mainList().assertExists()
+        mainList()
         enterEditor()
         compose.onNodeWithTag("studio-back").performClick()
         compose.onNodeWithText("Leave Customize?").assertIsDisplayed()
         compose.onNodeWithText("Stay here").performClick()
         compose.onNodeWithText("Save").performClick()
-        compose.onNodeWithText("Name").performTextInput("Test pointer")
+        compose.onNode(hasSetTextAction()).performTextInput("Test pointer")
         compose.onAllNodesWithText("Save").filterToOne(hasAnyAncestor(isDialog())).performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("studio-back").performClick()
         compose.onNodeWithText("Leave Customize?").assertDoesNotExist()
-        mainList().assertExists()
-    }
-
-    @Test fun eachStageAlignsWithViewport() {
-        val scroll=mainList()
-        listOf("Home","Library","Editor","Settings").forEach { stage ->
-            compose.onNodeWithTag("nav-"+stage).performClick()
-            assertEndAtTop("studio-main-scroll",if(stage=="Settings") "studio-main-end" else "stage-"+stage)
-            compose.onNodeWithTag("nav-"+stage).assertIsSelected()
-        }
-    }
-
-    @Test fun expandedSettingsLastSectionCanReachTop() {
         mainList()
-        compose.onNodeWithTag("nav-Settings").performClick()
+    }
+
+    @Test fun allNavigationTargetsAreOrderedAndReachable() {
+        mainList()
+        var previous=-1f
+        listOf("Home","Library","Editor","Settings").forEach { stage ->
+            select(stage)
+            val current=scrollPosition("studio-main-scroll")
+            assertTrue("Navigation target $stage must advance, got $current after $previous",current>previous)
+            previous=current
+        }
+        assertNaturalBottom("studio-main-scroll","studio-main-end")
+        select("Home")
+        assertEquals(0f,scrollPosition("studio-main-scroll"),2f)
+    }
+
+    @Test fun settingsExpandAndReturnWithoutConfirmation() {
+        mainList()
+        select("Settings")
+        val previous=scrollPosition("studio-main-scroll")
         compose.onNodeWithContentDescription("Expand Settings").performClick()
-        compose.onNodeWithTag("studio-detail-scroll")
-            .performSemanticsAction(SemanticsActions.ScrollBy) { it(0f,100000f) }
-        assertEndAtTop("studio-detail-scroll","studio-detail-end")
+        scrollToBottom("studio-detail-scroll")
+        assertNaturalBottom("studio-detail-scroll","studio-detail-end")
         compose.onNodeWithTag("studio-back").performClick()
         compose.onNodeWithText("Leave Customize?").assertDoesNotExist()
+        mainList()
+        assertEquals(previous,scrollPosition("studio-main-scroll"),2f)
+    }
+
+    @Test fun navigationDoubleTapExpandsSection() {
+        mainList()
+        compose.onNodeWithTag("nav-Library").performTouchInput { doubleClick() }
+        compose.onNodeWithTag("studio-detail-scroll").assertExists()
+        compose.onNodeWithTag("studio-back").performClick()
         mainList().assertExists()
     }
 }

@@ -8,9 +8,12 @@ object PointerRenderer {
     data class Rendered(val bitmap: Bitmap, val x: Float, val y: Float) {
         fun icon(): PointerIcon = PointerIcon.create(bitmap, x, y)
     }
+    fun pixelSize(design: PointerDesign, density: Float): Int =
+        (design.validated().sizeDp * density).roundToInt().coerceIn(16, 384)
+
     fun render(design: PointerDesign, density: Float, imported: Bitmap? = null): Rendered {
         val d = design.validated()
-        val pixels = (d.sizeDp * density).roundToInt().coerceIn(16, 384)
+        val pixels = pixelSize(design, density)
         val bitmap = Bitmap.createBitmap(pixels, pixels, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         if (d.imageId != null) {
@@ -28,6 +31,19 @@ object PointerRenderer {
         }
         when(d.shape) {
             Shape.Arrow -> polygon(16f,12f,16f,78f,34f,61f,48f,90f,61f,83f,47f,55f,83f,54f)
+            Shape.ClassicArrow -> polygon(18f,10f,18f,78f,33f,64f,46f,91f,57f,86f,44f,59f,66f,57f)
+            Shape.SlimArrow -> polygon(20f,11f,25f,81f,40f,66f,54f,90f,63f,84f,49f,60f,72f,55f)
+            Shape.LinkHand -> path.apply {
+                moveTo(47f,10f)
+                quadTo(54f,10f,54f,18f); lineTo(54f,42f)
+                quadTo(63f,37f,67f,46f); quadTo(75f,43f,79f,53f)
+                quadTo(87f,53f,87f,63f); quadTo(87f,78f,76f,90f)
+                lineTo(48f,90f); quadTo(35f,76f,23f,61f)
+                quadTo(20f,54f,27f,52f); quadTo(32f,50f,40f,60f)
+                lineTo(40f,18f); quadTo(40f,10f,47f,10f); close()
+            }
+            Shape.TextBeam -> polygon(30f,17f,70f,17f,70f,25f,54f,25f,54f,75f,70f,75f,70f,83f,
+                30f,83f,30f,75f,46f,75f,46f,25f,30f,25f)
             Shape.Dot -> path.addCircle(50f,50f,30f,Path.Direction.CW)
             Shape.Ring -> { path.addCircle(50f,50f,33f,Path.Direction.CW); path.addCircle(50f,50f,20f,Path.Direction.CCW) }
             Shape.Diamond -> polygon(50f,12f,88f,50f,50f,88f,12f,50f)

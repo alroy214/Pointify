@@ -1,0 +1,115 @@
+package com.alroy.pointify
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.alroy.pointify.core.Appearance
+import com.alroy.pointify.core.StudioState
+import com.alroy.pointify.core.ThemeMode
+import kotlin.math.roundToInt
+
+private fun readableOn(color: Color): Color =
+    if (color.luminance() > .179f) Color.Black else Color.White
+
+internal fun customizedColors(base: ColorScheme, settings: Appearance): ColorScheme {
+    var scheme = base
+    settings.surface?.let { argb ->
+        val surface = Color(argb)
+        val text = readableOn(surface)
+        fun layer(fraction: Float) = lerp(surface, text, fraction)
+        scheme = scheme.copy(
+            background = surface, onBackground = text, surface = surface, onSurface = text,
+            surfaceVariant = layer(.08f), onSurfaceVariant = text, surfaceTint = Color.Transparent,
+            surfaceContainerLowest = surface, surfaceContainerLow = layer(.035f),
+            surfaceContainer = layer(.065f), surfaceContainerHigh = layer(.10f),
+            surfaceContainerHighest = layer(.13f), outline = layer(.55f), outlineVariant = layer(.30f)
+        )
+    }
+    settings.accent?.let { argb ->
+        val accent = Color(argb)
+        val container = lerp(scheme.surface, accent, .3f)
+        val surface = scheme.surface.luminance()
+        val color = accent.luminance()
+        val contrast = (maxOf(surface, color) + .05f) / (minOf(surface, color) + .05f)
+        val foreground = if (contrast >= 4.5f) accent else readableOn(scheme.surface)
+        scheme = scheme.copy(
+            primary = foreground, onPrimary = readableOn(foreground),
+            secondary = foreground, onSecondary = readableOn(foreground),
+            tertiary = foreground, onTertiary = readableOn(foreground),
+            primaryContainer = container, onPrimaryContainer = readableOn(container),
+            secondaryContainer = container, onSecondaryContainer = readableOn(container),
+            tertiaryContainer = container, onTertiaryContainer = readableOn(container)
+        )
+    }
+    settings.foreground?.let {
+        val text = Color(it)
+        scheme = scheme.copy(onBackground = text, onSurface = text, onSurfaceVariant = text)
+    }
+    return scheme
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun AppearanceControls(state: StudioState, change: ((StudioState) -> StudioState) -> Unit) {
+    val appearance = state.appearance
+    fun update(transform: (Appearance) -> Appearance) {
+        change { it.copy(appearance = transform(it.appearance)) }
+    }
+    Text("Theme", style = MaterialTheme.typography.titleMedium)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ThemeMode.entries.forEach { mode ->
+            FilterChip(
+                selected = state.theme == mode,
+                onClick = { change { it.copy(theme = mode) } },
+                label = { Text(mode.name) }
+            )
+        }
+    }
+    ToggleRow("Dynamic colors", "Use wallpaper colors for roles without an override", state.dynamic) { value ->
+        change { it.copy(dynamic = value) }
+    }
+    AppearanceColor("Accent", appearance.accent, MaterialTheme.colorScheme.primary) { value -> update { it.copy(accent = value) } }
+    AppearanceColor("Background", appearance.surface, MaterialTheme.colorScheme.surface) { value -> update { it.copy(surface = value) } }
+    AppearanceColor("Text", appearance.foreground, MaterialTheme.colorScheme.onSurface) { value -> update { it.copy(foreground = value) } }
+    AppearanceScale("App size", appearance.uiScale, .85f..1.25f) { value -> update { it.copy(uiScale = value) } }
+    AppearanceScale("Text size", appearance.textScale, .85f..1.3f) { value -> update { it.copy(textScale = value) } }
+    ToggleRow("Rounded panels", "Round the corners of settings and preview panels", appearance.roundedPanels) { value ->
+        update { it.copy(roundedPanels = value) }
+    }
+    ToggleRow("Compact spacing", "Show more content on each screen", appearance.compact) { value ->
+        update { it.copy(compact = value) }
+    }
+    ToggleRow("Bottom navigation", "Use the bottom bar on wide screens too", appearance.bottomNavigation) { value ->
+        update { it.copy(bottomNavigation = value) }
+    }
+    TextButton(onClick = { change { it.copy(theme = ThemeMode.System, dynamic = true, appearance = Appearance()) } }) {
+        Text("Reset app appearance")
+    }
+}
+
+@Composable
+private fun AppearanceColor(label: String, value: Int?, default: Color, change: (Int?) -> Unit) {
+    ColorPicker(label, value ?: default.toArgb()) { change(it) }
+    if (value != null) TextButton(onClick = { change(null) }) { Text("Reset ${label.lowercase()} color") }
+}
+
+@Composable
+private fun AppearanceScale(label: String, saved: Float, range: ClosedFloatingPointRange<Float>, change: (Float) -> Unit) {
+    var pending by remember(saved) { mutableFloatStateOf(saved) }
+    Text("$label ${(pending * 100).roundToInt()}%")
+    Slider(
+        value = pending, onValueChange = { pending = it }, valueRange = range,
+        onValueChangeFinished = { change(pending) },
+        modifier = Modifier.semantics { contentDescription = label }
+    )
+}

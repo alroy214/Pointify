@@ -4,4 +4,4 @@
 - owenpkent/openmouse: prior investigation.
 - Android Open Source Project: platform architecture and public SDK.
 
-Independent implementation of the observed vendor method signature and original geometric shapes. No source or artwork copied from these projects. Review provenance and choose project license before release.
+Independent implementation of the observed vendor method signature and original geometric shapes. The Pointify launcher reuses Eitan Alroy's approved CustomCursor 1.1.5 launcher artwork. Review provenance and choose project license before release.

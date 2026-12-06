@@ -1,2 +1,4 @@
 # Privacy
 Pointify stores designs, favorites, appearance, display size reference and user-selected imported images locally. No network, Accessibility, overlay, DUMP, root or storage permissions. The system file picker provides read access to a selected image; a bounded decoded copy is stored in private app storage. Removing a design does not currently delete shared imported image files. Clearing app storage removes all local data. No analytics, tracking, input collection, automatic reports or background services. Android receives the bitmap and hotspot on Apply. Future Smart Transition and diagnostics require separate privacy review.
+
+Pointify stores the last accepted pointer request locally and clears it when restoring the system pointer. Android's boot-completed permission lets the app reapply that request at startup when Remouse on boot is enabled in Settings. The option is off by default.

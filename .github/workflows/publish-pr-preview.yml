@@ -32,12 +32,18 @@ jobs:
           PR: ${{ github.event.workflow_run.pull_requests[0].number }}
           RUN_ID: ${{ github.event.workflow_run.id }}
           ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          BUILD: ${{ github.event.workflow_run.run_number }}
           SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
           [[ "$PR" =~ ^[0-9]+$ && "$RUN_ID" =~ ^[0-9]+$ && "$ATTEMPT" =~ ^[0-9]+$ && "$SHA" =~ ^[a-f0-9]{40}$ ]]
-          test -f preview/Pointify-preview.apk
-          (cd preview && sha256sum Pointify-preview.apk > SHA256SUMS.txt)
+          [[ "$BUILD" =~ ^[0-9]+$ ]]
+          shopt -s nullglob
+          apks=(preview/*.apk)
+          [[ ${#apks[@]} -eq 1 ]]
+          filename=${apks[0]##*/}
+          [[ "$filename" =~ ^Pointify-v[A-Za-z0-9][A-Za-z0-9._-]*-preview-pr${PR}-b${BUILD}\.${ATTEMPT}\.apk$ ]] 
+          (cd preview && sha256sum "$filename" > SHA256SUMS.txt)
           TAG="pointify-pr-$PR-$RUN_ID-$ATTEMPT"
-          gh release create "$TAG" preview/Pointify-preview.apk preview/SHA256SUMS.txt --target "$SHA" --title "Pointify preview PR #$PR (run $RUN_ID)" --notes "Debug-signed preview for PR #$PR. Separate application ID; does not replace the main app. A new debug certificate may require uninstalling an older preview. Not a stable release." --prerelease --latest=false
-          printf '[Direct APK](https://github.com/%s/releases/download/%s/Pointify-preview.apk)\n' "$GH_REPO" "$TAG" >> "$GITHUB_STEP_SUMMARY"
+          gh release create "$TAG" "${apks[0]}" preview/SHA256SUMS.txt --target "$SHA" --title "Pointify Preview · PR #$PR · Build $BUILD.$ATTEMPT" --notes "Debug-signed preview for PR #$PR. Separate application ID; does not replace the main app. A new debug certificate may require uninstalling an older preview. Not a stable release." --prerelease --latest=false
+          printf '[Direct APK](https://github.com/%s/releases/download/%s/%s)\n' "$GH_REPO" "$TAG" "$filename" >> "$GITHUB_STEP_SUMMARY"

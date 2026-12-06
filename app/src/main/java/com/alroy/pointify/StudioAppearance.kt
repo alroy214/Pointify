@@ -2,6 +2,13 @@ package com.alroy.pointify
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.material3.*
@@ -60,6 +67,87 @@ internal fun customizedColors(base: ColorScheme, settings: Appearance, wallpaper
     return scheme
 }
 
+internal data class SuggestedTheme(
+    val name: String, val mode: ThemeMode, val accent: Int, val surface: Int
+) {
+    fun applyTo(state: StudioState) = state.copy(theme=mode,dynamic=false,
+        appearance=state.appearance.copy(accent=accent,surface=surface,foreground=null))
+    fun matches(state: StudioState) = !state.dynamic && state.theme==mode &&
+        state.appearance.accent==accent && state.appearance.surface==surface && state.appearance.foreground==null
+}
+
+internal val suggestedThemes = listOf(
+    SuggestedTheme("Glacier",ThemeMode.Light,0xff245da4.toInt(),0xfff2f7ff.toInt()),
+    SuggestedTheme("Lavender",ThemeMode.Light,0xff7048a8.toInt(),0xfffbf6ff.toInt()),
+    SuggestedTheme("Matcha",ThemeMode.Light,0xff376644.toInt(),0xfff2f7ec.toInt()),
+    SuggestedTheme("Midnight",ThemeMode.Dark,0xffa6baff.toInt(),0xff141a29.toInt()),
+    SuggestedTheme("Obsidian",ThemeMode.Dark,0xfff0c78c.toInt(),0xff161616.toInt()),
+    SuggestedTheme("Deep ocean",ThemeMode.Dark,0xff78d9d0.toInt(),0xff10282e.toInt())
+)
+
+@Composable
+private fun ThemeSample(theme: SuggestedTheme, modifier: Modifier=Modifier) {
+    val colors=customizedColors(
+        if(theme.mode==ThemeMode.Dark) darkColorScheme() else lightColorScheme(),
+        Appearance(accent=theme.accent,surface=theme.surface))
+    Column(modifier.clip(RoundedCornerShape(14.dp)).background(colors.surface).padding(10.dp),
+        verticalArrangement=Arrangement.spacedBy(7.dp)) {
+        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+            Box(Modifier.size(10.dp).clip(CircleShape).background(colors.primary))
+            Box(Modifier.width(42.dp).height(5.dp).clip(CircleShape).background(colors.onSurface.copy(alpha=.72f)))
+        }
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp)).background(colors.surfaceContainerHigh).padding(9.dp),
+            verticalArrangement=Arrangement.spacedBy(5.dp)) {
+            Box(Modifier.fillMaxWidth(.72f).height(5.dp).clip(CircleShape).background(colors.onSurface.copy(alpha=.65f)))
+            Box(Modifier.fillMaxWidth(.48f).height(4.dp).clip(CircleShape).background(colors.onSurface.copy(alpha=.36f)))
+            Box(Modifier.width(44.dp).height(13.dp).clip(CircleShape).background(colors.primary))
+        }
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            listOf(colors.primary,colors.primaryContainer,colors.surfaceContainerHighest,colors.onSurface).forEach { color ->
+                Box(Modifier.weight(1f).height(12.dp).clip(CircleShape).background(color))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SuggestedThemesPanel(state: StudioState, change: ((StudioState) -> StudioState) -> Unit) {
+    var preview by remember { mutableStateOf<SuggestedTheme?>(null) }
+    Panel("Suggested themes") {
+        Text("Curated palettes for the app. Preview before applying.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        suggestedThemes.chunked(2).forEach { pair ->
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                pair.forEach { theme ->
+                    val selected=theme.matches(state)
+                    OutlinedCard(
+                        modifier=Modifier.weight(1f).testTag("theme-"+theme.name)
+                            .clickable(role=Role.Button,onClick={preview=theme})
+                            .semantics { this.selected=selected },
+                        border=BorderStroke(if(selected) 2.dp else 1.dp,
+                            if(selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Column(Modifier.padding(8.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                            ThemeSample(theme,Modifier.fillMaxWidth())
+                            Text(theme.name,style=MaterialTheme.typography.titleSmall)
+                            Text(if(selected) "Applied" else theme.mode.name,style=MaterialTheme.typography.labelSmall,
+                                color=if(selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    preview?.let { theme ->
+        AlertDialog(onDismissRequest={preview=null},title={Text(theme.name)},
+            text={Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                ThemeSample(theme,Modifier.fillMaxWidth())
+                Text("Apply this palette to Pointify? Pointer designs and layout settings stay unchanged.")
+            }},
+            confirmButton={TextButton(onClick={change { theme.applyTo(it) };preview=null}) { Text("Apply theme") }},
+            dismissButton={TextButton(onClick={preview=null}) { Text("Cancel") }})
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AppearanceControls(state: StudioState, change: ((StudioState) -> StudioState) -> Unit) {
@@ -67,6 +155,7 @@ internal fun AppearanceControls(state: StudioState, change: ((StudioState) -> St
     fun update(transform: (Appearance) -> Appearance) {
         change { it.copy(appearance = transform(it.appearance)) }
     }
+    SuggestedThemesPanel(state,change)
     Panel("Theme",reset={change { it.copy(theme=ThemeMode.System,dynamic=false,appearance=it.appearance.copy(accent=null,surface=null,foreground=null)) }}) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ThemeMode.entries.forEach { mode ->

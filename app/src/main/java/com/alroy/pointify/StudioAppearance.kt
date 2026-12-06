@@ -91,8 +91,12 @@ internal fun AppearanceControls(state: StudioState, change: ((StudioState) -> St
         ToggleRow("Compact spacing", "Show more content on each screen", appearance.compact) { value -> update { it.copy(compact = value) } }
         ToggleRow("Bottom navigation", "Use the bottom bar on wide screens too", appearance.bottomNavigation) { value -> update { it.copy(bottomNavigation = value) } }
     }
-    TextButton(onClick = { change { it.copy(theme = ThemeMode.System, dynamic = false, appearance = Appearance()) } }) {
+    var confirmAppearanceReset by remember { mutableStateOf(false) }
+    TextButton(onClick = { confirmAppearanceReset=true }) {
         Text("Reset app appearance")
+    }
+    if(confirmAppearanceReset) ConfirmDefaultsDialog("App appearance",{confirmAppearanceReset=false}) {
+        change { it.copy(theme=ThemeMode.System,dynamic=false,appearance=Appearance()) }
     }
 }
 

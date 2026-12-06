@@ -49,8 +49,9 @@ jobs:
           mkdir -p dist
           badging=$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK")
           version=$(sed -n "s/^package: .*versionName='\([^']*\)'.*/\1/p" <<< "$badging")
+          version=${version%-dev}
           [[ "$version" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]
-          filename="Pointify-v${version}-b${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}.apk"
+          filename="Pointify ${version} Beta ${GITHUB_RUN_NUMBER}.apk"
           cp "$APK" "dist/$filename"
           (cd dist && sha256sum "$filename" > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
@@ -82,6 +83,6 @@ jobs:
           apks=(dist/*.apk)
           [[ ${#apks[@]} -eq 1 ]]
           filename=${apks[0]##*/}
-          [[ "$filename" =~ ^Pointify-v([A-Za-z0-9][A-Za-z0-9._-]*)-b${GITHUB_RUN_NUMBER}\.${GITHUB_RUN_ATTEMPT}\.apk$ ]]
+          [[ "$filename" =~ ^Pointify\ ([A-Za-z0-9][A-Za-z0-9._-]*)\ Beta\ ${GITHUB_RUN_NUMBER}\.apk$ ]]
           version=${BASH_REMATCH[1]}
-          gh release create "$TAG" "${apks[0]}" dist/SHA256SUMS.txt --target "$GITHUB_SHA" --title "Pointify v$version · Build $GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" --notes "Signed test APK from main. Commit: $GITHUB_SHA." --latest
+          gh release create "$TAG" "${apks[0]}" dist/SHA256SUMS.txt --target "$GITHUB_SHA" --title "Pointify $version Beta $GITHUB_RUN_NUMBER" --notes "Signed test APK from main. Commit: $GITHUB_SHA." --latest

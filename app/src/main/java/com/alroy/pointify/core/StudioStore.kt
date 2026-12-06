@@ -22,7 +22,8 @@ data class StudioState(val draft: PointerDesign = PointerDesign(
     val appearance: Appearance = Appearance(),
     val remouseOnBoot: Boolean = false,
     val lastPointerRequest: PointerRequest? = null,
-    val customColors: List<Int> = emptyList())
+    val customColors: List<Int> = emptyList(),
+    val savedDraft: PointerDesign? = null)
 
 data class PointerRequest(val design: PointerDesign, val density: Float)
 
@@ -73,6 +74,7 @@ class StudioStore(context: Context) {
         .put("display",s.densityDisplay ?: JSONObject.NULL).put("externalScale",s.externalScale.toDouble()).put("tabletScale",s.tabletScale.toDouble())
         .put("appearance",s.appearance.encode()).put("remouseOnBoot",s.remouseOnBoot)
         .put("customColors",JSONArray(s.customColors))
+        .put("savedDraft",s.savedDraft?.let { design(it) } ?: JSONObject.NULL)
         .put("lastPointerRequest",s.lastPointerRequest?.let {
             JSONObject().put("design",design(it.design)).put("density",it.density.toDouble())
         } ?: JSONObject.NULL).toString()
@@ -87,6 +89,7 @@ class StudioStore(context: Context) {
                 (0 until minOf(colors.length(), 24)).map { colors.getInt(it) or 0xff000000.toInt() }.distinct()
             } ?: emptyList(),
             remouseOnBoot = o.optBoolean("remouseOnBoot"),
+            savedDraft = o.optJSONObject("savedDraft")?.let { parse(it) },
             lastPointerRequest = o.optJSONObject("lastPointerRequest")?.let { request ->
                 val density = request.optDouble("density").toFloat()
                 val pointer = request.optJSONObject("design")

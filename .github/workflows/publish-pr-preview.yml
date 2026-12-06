@@ -1,0 +1,51 @@
+name: Publish Pointify PR preview
+on:
+  workflow_run:
+    workflows: ["Pointify PR preview"]
+    types: [completed]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  publish:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.pull_requests[0].number != null
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      # No checkout or execution of PR code in this privileged job.
+      - uses: actions/download-artifact@v4
+        with:
+          name: Pointify-PR-preview
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+          path: preview
+      - name: Publish preview APK as non-latest prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.workflow_run.pull_requests[0].number }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          BUILD: ${{ github.event.workflow_run.run_number }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$PR" =~ ^[0-9]+$ && "$RUN_ID" =~ ^[0-9]+$ && "$ATTEMPT" =~ ^[0-9]+$ && "$SHA" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$BUILD" =~ ^[0-9]+$ ]]
+          shopt -s nullglob
+          apks=(preview/*.apk)
+          [[ ${#apks[@]} -eq 1 ]]
+          filename=${apks[0]##*/}
+          [[ "$filename" =~ ^Pointify\ ([A-Za-z0-9][A-Za-z0-9._-]*)\ Preview\ ${BUILD}\.apk$ ]]
+          version=${BASH_REMATCH[1]}
+          (cd preview && sha256sum "$filename" > SHA256SUMS.txt)
+          TAG="pointify-pr-$PR-$RUN_ID-$ATTEMPT"
+          gh release create "$TAG" "${apks[0]}#$filename" preview/SHA256SUMS.txt --target "$SHA" --title "Pointify $version Preview $BUILD" --notes "Debug-signed preview for PR #$PR. Separate application ID; does not replace the main app. A new debug certificate may require uninstalling an older preview. Not a stable release." --prerelease --latest=false
+          url=$(gh api "repos/$GH_REPO/releases/tags/$TAG" --jq '.assets[] | select(.name | endswith(".apk")) | .browser_download_url')
+          printf '[Direct APK](%s)\n' "$url" >> "$GITHUB_STEP_SUMMARY"

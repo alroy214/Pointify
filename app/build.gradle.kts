@@ -3,16 +3,26 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+val prPreview = providers.gradleProperty("pointifyPreview").orNull == "true"
+val pointifyVersion = providers.gradleProperty("pointifyVersion").orElse("0.2.0").get()
+val pointifyVersionCode = providers.gradleProperty("pointifyVersionCode").orElse("2").get().toInt()
 android {
     namespace = "com.alroy.pointify"
     compileSdk = 35
     defaultConfig {
         applicationId = "com.alroy.pointify"
+        manifestPlaceholders["pointifyLabel"] = if (prPreview) "Pointify Preview" else "@string/app_name"
         minSdk = 35
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0-dev"
+        versionCode = pointifyVersionCode
+        versionName = pointifyVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+    if (prPreview) {
+        buildTypes.getByName("debug") {
+            applicationIdSuffix = ".preview"
+            versionNameSuffix = "-preview"
+        }
     }
     val signingPath = System.getenv("POINTIFY_KEYSTORE_PATH")
     if (signingPath != null) {

@@ -15,7 +15,7 @@ data class SavedPointer(val id: String, val name: String, val design: PointerDes
 data class StudioState(val draft: PointerDesign = PointerDesign(
         fill = 0xfffafafa.toInt(), outline = 0xff171717.toInt(), strokeDp = 1.1f
     ).withShape(Shape.ClassicArrow), val saved: List<SavedPointer> = emptyList(),
-    val favorites: Set<String> = emptySet(), val theme: ThemeMode = ThemeMode.System, val dynamic: Boolean = true,
+    val favorites: Set<String> = emptySet(), val theme: ThemeMode = ThemeMode.System, val dynamic: Boolean = false,
     val densityDisplay: Int? = null,
     val externalScale: Float = 1f,
     val appearance: Appearance = Appearance(),
@@ -75,9 +75,9 @@ class StudioStore(context: Context) {
         } ?: JSONObject.NULL).toString()
     private fun decode(raw: String?): StudioState = runCatching {
         val o=JSONObject(raw ?: return StudioState()); val saved=o.optJSONArray("saved") ?: JSONArray(); val fav=o.optJSONArray("favorites") ?: JSONArray()
-        StudioState(parse(o.optJSONObject("draft") ?: JSONObject()),(0 until saved.length()).map { val item=saved.getJSONObject(it); SavedPointer(item.getString("id"),item.getString("name"),parse(item.getJSONObject("design"))) },(0 until fav.length()).map { fav.getString(it) }.toSet(),runCatching { ThemeMode.valueOf(o.optString("theme")) }.getOrDefault(ThemeMode.System),o.optBoolean("dynamic",true),
+        StudioState(parse(o.optJSONObject("draft") ?: JSONObject()),(0 until saved.length()).map { val item=saved.getJSONObject(it); SavedPointer(item.getString("id"),item.getString("name"),parse(item.getJSONObject("design"))) },(0 until fav.length()).map { fav.getString(it) }.toSet(),runCatching { ThemeMode.valueOf(o.optString("theme")) }.getOrDefault(ThemeMode.System),o.optBoolean("dynamic",false),
             densityDisplay = if(o.isNull("display")) null else o.optInt("display"),
-            externalScale = o.optDouble("externalScale",1.0).toFloat().takeIf { it.isFinite() }?.coerceIn(1f,2f) ?: 1f,
+            externalScale = o.optDouble("externalScale",1.0).toFloat().takeIf { it.isFinite() }?.coerceIn(.25f,2f) ?: 1f,
             appearance = Appearance.decode(o.optJSONObject("appearance")),
             remouseOnBoot = o.optBoolean("remouseOnBoot"),
             lastPointerRequest = o.optJSONObject("lastPointerRequest")?.let { request ->

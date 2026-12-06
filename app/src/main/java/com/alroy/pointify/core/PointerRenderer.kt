@@ -8,8 +8,12 @@ object PointerRenderer {
     data class Rendered(val bitmap: Bitmap, val x: Float, val y: Float) {
         fun icon(): PointerIcon = PointerIcon.create(bitmap, x, y)
     }
+    fun effectiveDensity(density: Float, external: Boolean, scale: Float): Float =
+        (if (density.isFinite() && density > 0f) density else 1f) *
+            (if (external && scale.isFinite()) scale.coerceIn(.25f, 2f) else 1f)
+
     fun pixelSize(design: PointerDesign, density: Float): Int =
-        (design.validated().sizeDp * density).roundToInt().coerceIn(16, 384)
+        (design.validated().sizeDp * density).roundToInt().coerceIn(8, 384)
 
     fun render(design: PointerDesign, density: Float, imported: Bitmap? = null): Rendered {
         val d = design.validated()

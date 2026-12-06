@@ -1,8 +1,9 @@
 package com.alroy.pointify
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -65,42 +66,48 @@ internal fun AppearanceControls(state: StudioState, change: ((StudioState) -> St
     fun update(transform: (Appearance) -> Appearance) {
         change { it.copy(appearance = transform(it.appearance)) }
     }
-    Text("Theme", style = MaterialTheme.typography.titleMedium)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        ThemeMode.entries.forEach { mode ->
-            FilterChip(
-                selected = state.theme == mode,
-                onClick = { change { it.copy(theme = mode) } },
-                label = { Text(mode.name) }
-            )
+    Panel("Theme") {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ThemeMode.entries.forEach { mode ->
+                FilterChip(selected = state.theme == mode, onClick = { change { it.copy(theme = mode) } }, label = { Text(mode.name) })
+            }
         }
+        ToggleRow("Wallpaper colors", "Use your system color palette", state.dynamic) { value -> change { it.copy(dynamic = value) } }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        AppearanceColor("Accent", appearance.accent, MaterialTheme.colorScheme.primary) { value -> update { it.copy(accent = value) } }
+        AppearanceColor("Background", appearance.surface, MaterialTheme.colorScheme.surface) { value -> update { it.copy(surface = value) } }
+        AppearanceColor("Text", appearance.foreground, MaterialTheme.colorScheme.onSurface) { value -> update { it.copy(foreground = value) } }
     }
-    ToggleRow("Dynamic colors", "Use wallpaper colors for roles without an override", state.dynamic) { value ->
-        change { it.copy(dynamic = value) }
+    Panel("Display & layout") {
+        AppearanceScale("App size", appearance.uiScale, .85f..1.25f) { value -> update { it.copy(uiScale = value) } }
+        AppearanceScale("Text size", appearance.textScale, .85f..1.3f) { value -> update { it.copy(textScale = value) } }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        ToggleRow("Rounded cards", "Use rounded surfaces", appearance.roundedPanels) { value -> update { it.copy(roundedPanels = value) } }
+        ToggleRow("Compact spacing", "Show more content on each screen", appearance.compact) { value -> update { it.copy(compact = value) } }
+        ToggleRow("Bottom navigation", "Use the bottom bar on wide screens too", appearance.bottomNavigation) { value -> update { it.copy(bottomNavigation = value) } }
     }
-    AppearanceColor("Accent", appearance.accent, MaterialTheme.colorScheme.primary) { value -> update { it.copy(accent = value) } }
-    AppearanceColor("Background", appearance.surface, MaterialTheme.colorScheme.surface) { value -> update { it.copy(surface = value) } }
-    AppearanceColor("Text", appearance.foreground, MaterialTheme.colorScheme.onSurface) { value -> update { it.copy(foreground = value) } }
-    AppearanceScale("App size", appearance.uiScale, .85f..1.25f) { value -> update { it.copy(uiScale = value) } }
-    AppearanceScale("Text size", appearance.textScale, .85f..1.3f) { value -> update { it.copy(textScale = value) } }
-    ToggleRow("Rounded panels", "Round the corners of settings and preview panels", appearance.roundedPanels) { value ->
-        update { it.copy(roundedPanels = value) }
-    }
-    ToggleRow("Compact spacing", "Show more content on each screen", appearance.compact) { value ->
-        update { it.copy(compact = value) }
-    }
-    ToggleRow("Bottom navigation", "Use the bottom bar on wide screens too", appearance.bottomNavigation) { value ->
-        update { it.copy(bottomNavigation = value) }
-    }
-    TextButton(onClick = { change { it.copy(theme = ThemeMode.System, dynamic = true, appearance = Appearance()) } }) {
+    TextButton(onClick = { change { it.copy(theme = ThemeMode.System, dynamic = false, appearance = Appearance()) } }) {
         Text("Reset app appearance")
     }
 }
 
 @Composable
 private fun AppearanceColor(label: String, value: Int?, default: Color, change: (Int?) -> Unit) {
-    ColorPicker(label, value ?: default.toArgb()) { change(it) }
-    if (value != null) TextButton(onClick = { change(null) }) { Text("Reset ${label.lowercase()} color") }
+    var open by remember { mutableStateOf(false) }
+    OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
+        Box(Modifier.size(24.dp).clip(CircleShape).background(Color(value ?: default.toArgb())))
+        Spacer(Modifier.width(12.dp))
+        Text(label, Modifier.weight(1f))
+        Text(if (value == null) "Default" else "Custom", style = MaterialTheme.typography.labelMedium)
+    }
+    if (open) {
+        AlertDialog(onDismissRequest = { open = false }, title = { Text(label + " color") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ColorPicker("Choose color", value ?: default.toArgb()) { change(it); open = false }
+                TextButton(onClick = { change(null); open = false }) { Text("Use default") }
+            } },
+            confirmButton = { TextButton(onClick = { open = false }) { Text("Done") } })
+    }
 }
 
 @Composable

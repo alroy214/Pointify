@@ -208,13 +208,12 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                 Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) { Button(onClick={apply()},enabled=engine.available&&!busy,modifier=Modifier.weight(1f).heightIn(min=56.dp)) { Text("Apply") }; OutlinedButton(onClick={saveDialog=true},modifier=Modifier.weight(1f).heightIn(min=56.dp)) { Text("Save design") } }
                             }
                             Screen.Settings -> {
-                                SectionTitle("PREFERENCES","Your workspace","Simple settings. No unnecessary permissions.")
+                                Text("Settings", style = MaterialTheme.typography.displaySmall)
                                 Panel("Appearance") { AppearanceControls(state) { transform -> scope.launch { store.change(transform) } } }
                                 Panel("System & privacy") {
                                     ToggleRow("Remouse on boot","Reapply the last pointer and size after Android starts.",state.remouseOnBoot) { enabled ->
                                         scope.launch { store.change { it.copy(remouseOnBoot=enabled) } }
                                     }
-                                    Text("Only a system pointer request is sent. No network, analytics, accessibility or mouse monitoring.")
                                     OutlinedButton(onClick={confirmRestore=true},enabled=engine.available&&!busy){Text("Restore default pointer")}
                                     TextButton(onClick={about=true}) {Text("About, compatibility & credits")}
                                 }

@@ -18,8 +18,8 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -110,24 +110,34 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
     val scope=rememberCoroutineScope()
     var screen by rememberSaveable { mutableStateOf(Screen.Home.name) }
     val page=Screen.valueOf(screen)
-    val homeScroll=rememberLazyListState()
+    val homeScroll=rememberScrollState()
+    var mainViewportPx by remember { mutableIntStateOf(0) }
+    val sectionHeights=remember { mutableStateListOf(0,0,0,0) }
+    val compactMode=state.appearance.compact
+    val spacingPx=with(LocalDensity.current) { (if(compactMode) 12.dp else 20.dp).roundToPx() }
+    val paddingPx=with(LocalDensity.current) { (if(compactMode) 10.dp else 18.dp).roundToPx() }
+    fun sectionOffset(index:Int)= (0 until index).sumOf { sectionHeights[it]+spacingPx }
+    fun measuredSection(index:Int)=Modifier.onSizeChanged { sectionHeights[index]=it.height }
     val editorScroll=rememberScrollState()
     val libraryScroll=rememberScrollState()
     val settingsScroll=rememberScrollState()
     var pendingExit by remember { mutableStateOf<(() -> Unit)?>(null) }
     var pendingSection by rememberSaveable { mutableStateOf<String?>(null) }
-    val scrollProgress by remember { derivedStateOf {
-        val layout=homeScroll.layoutInfo
-        val first=layout.visibleItemsInfo.firstOrNull { it.index==homeScroll.firstVisibleItemIndex }
-        val fraction=if(first!=null && first.size>0) (homeScroll.firstVisibleItemScrollOffset.toFloat()/(first.size+layout.mainAxisItemSpacing)).coerceIn(0f,1f) else 0f
-        if(layout.totalItemsCount==0) 0f
-        else (homeScroll.firstVisibleItemIndex+fraction).coerceIn(0f,Screen.entries.lastIndex.toFloat())
+    val scrollProgress by remember(spacingPx) { derivedStateOf {
+        val scroll=homeScroll.value
+        val index=Screen.entries.indices.lastOrNull { sectionOffset(it)<=scroll } ?: 0
+        if(index==Screen.entries.lastIndex) index.toFloat()
+        else index+((scroll-sectionOffset(index)).toFloat()/(sectionHeights[index]+spacingPx).coerceAtLeast(1)).coerceIn(0f,1f)
     } }
     val visibleSection=Screen.entries[scrollProgress.roundToInt().coerceIn(0,Screen.entries.lastIndex)]
-    LaunchedEffect(page,pendingSection) {
+    val measuredHeights=sectionHeights.toList()
+    LaunchedEffect(page,pendingSection,mainViewportPx,measuredHeights,spacingPx) {
         val targetSection=pendingSection
-        if(page==Screen.Home && targetSection!=null) {
-            homeScroll.animateScrollToItem(Screen.valueOf(targetSection).ordinal)
+        if(page==Screen.Home && targetSection!=null && mainViewportPx>0 && measuredHeights.all { it>0 }) {
+            val offset=sectionOffset(Screen.valueOf(targetSection).ordinal)
+            // Wait for the actual scroll extent to reflect the new measurements.
+            androidx.compose.runtime.withFrameNanos { }
+            homeScroll.animateScrollTo(offset)
             pendingSection=null
         }
     }
@@ -140,7 +150,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
     }
     BackHandler(enabled=page!=Screen.Home) { backToMain() }
     fun navigate(section:Screen) {
-        if(page==Screen.Home) scope.launch { homeScroll.animateScrollToItem(section.ordinal) }
+        if(page==Screen.Home) pendingSection=section.name
         else if(section!=page) requestExit { pendingSection=section.name; screen=Screen.Home.name }
     }
     var draft by remember { mutableStateOf(state.draft) }
@@ -208,7 +218,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
     val nav:@Composable (Boolean)->Unit = { rail ->
         if(rail) StudioRail(if(page==Screen.Home) scrollProgress else page.ordinal.toFloat(),
             select={navigate(it)},expand={if(it==Screen.Home) navigate(it) else if(it!=page) requestExit { screen=it.name }})
-        else NavigationBar { Screen.entries.forEach { s -> NavigationBarItem(selected=(if(page==Screen.Home) visibleSection else page)==s,onClick={navigate(s)},icon={NavGlyph(s)},label={Text(s.title)}) } }
+        else NavigationBar { Screen.entries.forEach { s -> NavigationBarItem(selected=(if(page==Screen.Home) visibleSection else page)==s,onClick={navigate(s)},icon={NavGlyph(s)},label={Text(s.title)},modifier=Modifier.testTag("nav-"+s.name)) } }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide=maxWidth>=720.dp
@@ -226,14 +236,14 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                 }},
                 actions={if(page==Screen.Editor || (page==Screen.Home && visibleSection==Screen.Editor)) TextButton(onClick={saveDialog=true}) { Text("Save") }}) },bottomBar={if(!rail) nav(false)}) { inset ->
                 if(page==Screen.Home) {
-                    BoxWithConstraints(Modifier.fillMaxSize().padding(inset)) {
+                    Box(Modifier.fillMaxSize().padding(inset).onSizeChanged { mainViewportPx=it.height }) {
                     val verticalPadding=if(compact) 10.dp else 18.dp
-                    val contentHeight=(maxHeight-verticalPadding*2).coerceAtLeast(0.dp)
-                    LazyColumn(state=homeScroll,modifier=Modifier.fillMaxSize().testTag("studio-main-scroll"),
-                        contentPadding=PaddingValues(horizontal=if(wide && !compact) 32.dp else 16.dp,vertical=verticalPadding),
+                    // Four fixed sections: use one continuous scroll container and
+                    // measured pixel anchors, not lazy-item approximation.
+                    Column(Modifier.fillMaxSize().testTag("studio-main-scroll").verticalScroll(homeScroll)
+                        .padding(horizontal=if(wide && !compact) 32.dp else 16.dp,vertical=verticalPadding),
                         verticalArrangement=Arrangement.spacedBy(if(compact) 12.dp else 20.dp)) {
-                        item(key="Home") {
-                            Column(modifier=Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                            Column(modifier=Modifier.fillMaxWidth().then(measuredSection(0)),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                         val problem = if (!engine.available) "This device does not expose Samsung pointer customization. You can still preview and save designs." else engineError
                         if (problem != null) {
                             Surface(shape=panelShape,color=MaterialTheme.colorScheme.errorContainer) {
@@ -247,9 +257,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                     OutlinedButton(onClick={screen=Screen.Editor.name},modifier=Modifier.weight(1f).heightIn(min=52.dp)) { Text("Customize") }
                                 }
                             }
-                        }
-                        item(key="Library") {
-                            Column(modifier=Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                            Column(modifier=Modifier.fillMaxWidth().then(measuredSection(1)),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                                 val favorites=(Presets.all+state.saved).filter { it.id in state.favorites }
                                 val columns=if(wide) 4 else 2
                                 StudioSection("Pointers","Your collection", {filter="All";screen=Screen.Library.name}) {
@@ -268,9 +276,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                     TextButton(onClick={importer.launch("image/*")},enabled=!busy) { Text("Import image") }
                                 }
                             }
-                        }
-                        item(key="Editor") {
-                            Column(modifier=Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                            Column(modifier=Modifier.fillMaxWidth().then(measuredSection(2)),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                                 StudioSection("Customize","Make the pointer yours",{screen=Screen.Editor.name},reset=::resetDraft) {
                                     SectionLink("Shape & colors", if(draft.imageId==null) draft.shape.label else "Imported image", {screen=Screen.Editor.name})
                                     ValueSlider("Size",draft.sizeDp,16f..64f," dp"){edit(draft.copy(sizeDp=it))}
@@ -279,9 +285,13 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                     SectionLink("Click point", "Adjust precision", {screen=Screen.Editor.name})
                                 }
                             }
-                        }
-                        item(key="Settings") {
-                            Column(modifier=Modifier.fillMaxWidth().heightIn(min=contentHeight).testTag("studio-main-end"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                            Column(modifier=Modifier.fillMaxWidth().then(measuredSection(3))
+                                .layout { measurable,constraints ->
+                                    val placeable=measurable.measure(constraints)
+                                    val height=maxOf(placeable.height,(mainViewportPx-2*paddingPx).coerceAtLeast(0))
+                                        .coerceIn(constraints.minHeight,constraints.maxHeight)
+                                    layout(placeable.width,height) { placeable.placeRelative(0,0) }
+                                }.testTag("studio-main-end"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                                 StudioSection("Settings","Pointer behavior and app preferences",{screen=Screen.Settings.name},reset=::resetSettings) {
                                     ToggleRow("Remouse on boot","Reapply the last pointer after restart.",state.remouseOnBoot){ enabled ->
                                         scope.launch{store.change{it.copy(remouseOnBoot=enabled)}}
@@ -291,7 +301,6 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                     SectionLink("About","Privacy and app details",{screen=Screen.Settings.name})
                                 }
                             }
-                        }
                     }
                     }
                 } else key(page) {

@@ -230,7 +230,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                             }
                         }
                         item(key="Settings") {
-                            Column(modifier=Modifier.fillMaxWidth().fillParentMinHeight(),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                            Column(modifier=Modifier.fillMaxWidth().heightIn(min = (maxHeight - inset.calculateTopPadding() - inset.calculateBottomPadding() - (if(compact) 20.dp else 36.dp)).coerceAtLeast(0.dp)),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                                 StudioSection("Settings","Pointer behavior and app preferences",{screen=Screen.Settings.name}) {
                                     ToggleRow("Remouse on boot","Reapply the last pointer after restart.",state.remouseOnBoot){ enabled ->
                                         scope.launch{store.change{it.copy(remouseOnBoot=enabled)}}

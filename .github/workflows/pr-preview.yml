@@ -28,13 +28,21 @@ jobs:
       - name: Build separate debug preview
         run: gradle :app:lintDebug :app:testDebugUnitTest :app:assembleDebug -PpointifyPreview=true
       - name: Verify preview APK
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number || 0 }}
         run: |
           set -euo pipefail
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/Pointify-preview.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/Pointify-preview.apk
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/Pointify-preview.apk | grep "^package: name='com.alroy.pointify.preview'"
-          (cd dist && sha256sum Pointify-preview.apk > SHA256SUMS.txt)
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
+          badging=$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK")
+          grep "^package: name='com.alroy.pointify.preview'" <<< "$badging"
+          version=$(sed -n "s/^package: .*versionName='\([^']*\)'.*/\1/p" <<< "$badging")
+          version=${version%-preview}
+          [[ "$version" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && "$PR_NUMBER" =~ ^[0-9]+$ ]]
+          filename="Pointify-v${version}-preview-pr${PR_NUMBER}-b${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}.apk"
+          cp "$APK" "dist/$filename"
+          (cd dist && sha256sum "$filename" > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         id: upload
         with:

@@ -26,7 +26,14 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
-      - run: gradle :app:lintDebug :app:testDebugUnitTest
+      - name: Set build version
+        run: |
+          set -euo pipefail
+          patch=$((GITHUB_RUN_NUMBER - 5))
+          [[ "$patch" -ge 1 ]]
+          echo "POINTIFY_VERSION=0.2.$patch" >> "$GITHUB_ENV"
+          echo "POINTIFY_VERSION_CODE=$((2 + patch))" >> "$GITHUB_ENV"
+      - run: gradle :app:lintDebug :app:testDebugUnitTest -PpointifyVersion="$POINTIFY_VERSION" -PpointifyVersionCode="$POINTIFY_VERSION_CODE"
       - name: Build with permanent key and verify certificate
         env:
           KEYSTORE: ${{ secrets.POINTIFY_KEYSTORE_BASE64 }}
@@ -41,7 +48,7 @@ jobs:
           export POINTIFY_KEYSTORE_PATH="$RUNNER_TEMP/pointify.p12"
           trap 'rm -f "$POINTIFY_KEYSTORE_PATH"' EXIT
           printf '%s' "$KEYSTORE" | base64 --decode > "$POINTIFY_KEYSTORE_PATH"
-          gradle :app:assembleDebug
+          gradle :app:assembleDebug -PpointifyVersion="$POINTIFY_VERSION" -PpointifyVersionCode="$POINTIFY_VERSION_CODE"
           APK=app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK" > "$RUNNER_TEMP/cert.txt"
           actual=$(awk -F ': ' '/^Signer #1 certificate SHA-256 digest:/ {print $2}' "$RUNNER_TEMP/cert.txt")
@@ -49,9 +56,8 @@ jobs:
           mkdir -p dist
           badging=$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK")
           version=$(sed -n "s/^package: .*versionName='\([^']*\)'.*/\1/p" <<< "$badging")
-          version=${version%-dev}
-          [[ "$version" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]
-          filename="Pointify ${version} Beta ${GITHUB_RUN_NUMBER}.apk"
+          [[ "$version" == "$POINTIFY_VERSION" ]]
+          filename="Pointify ${version}.apk"
           cp "$APK" "dist/$filename"
           (cd dist && sha256sum "$filename" > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
@@ -75,7 +81,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: pointify-build-${{ github.run_number }}-${{ github.run_attempt }}
         run: |
           set -euo pipefail
           (cd dist && sha256sum -c SHA256SUMS.txt)
@@ -83,6 +88,11 @@ jobs:
           apks=(dist/*.apk)
           [[ ${#apks[@]} -eq 1 ]]
           filename=${apks[0]##*/}
-          [[ "$filename" =~ ^Pointify\ ([A-Za-z0-9][A-Za-z0-9._-]*)\ Beta\ ${GITHUB_RUN_NUMBER}\.apk$ ]]
+          [[ "$filename" =~ ^Pointify\ (0\.2\.[0-9]+)\.apk$ ]]
           version=${BASH_REMATCH[1]}
-          gh release create "$TAG" "${apks[0]}" dist/SHA256SUMS.txt --target "$GITHUB_SHA" --title "Pointify $version Beta $GITHUB_RUN_NUMBER" --notes "Signed test APK from main. Commit: $GITHUB_SHA." --latest
+          TAG="v$version"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::notice::Version $version already published; leaving original release intact."
+            exit 0
+          fi
+          gh release create "$TAG" "${apks[0]}#Pointify $version.apk" dist/SHA256SUMS.txt --target "$GITHUB_SHA" --title "Pointify $version" --notes "Experimental signed APK from main. Commit: $GITHUB_SHA." --latest

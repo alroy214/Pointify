@@ -33,6 +33,7 @@ jobs:
           RUN_ID: ${{ github.event.workflow_run.id }}
           ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           BUILD: ${{ github.event.workflow_run.run_number }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
           SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
@@ -44,8 +45,27 @@ jobs:
           filename=${apks[0]##*/}
           [[ "$filename" =~ ^Pointify\ ([A-Za-z0-9][A-Za-z0-9._-]*)\ Preview\ ${BUILD}\.apk$ ]]
           version=${BASH_REMATCH[1]}
-          (cd preview && sha256sum "$filename" > SHA256SUMS.txt)
           TAG="pointify-pr-$PR-$RUN_ID-$ATTEMPT"
-          gh release create "$TAG" "${apks[0]}#$filename" preview/SHA256SUMS.txt --target "$SHA" --title "Pointify $version Preview $BUILD" --notes "Debug-signed preview for PR #$PR. Separate application ID; does not replace the main app. A new debug certificate may require uninstalling an older preview. Not a stable release." --prerelease --latest=false
+          # Preserve already-open PRs' numbering. Count distinct build runs, not
+          # attempts or successful publications; retries retain their number.
+          preview_number="$BUILD"
+          if (( PR >= 11 )); then
+            numbers=$(gh api --paginate -X GET "repos/$GH_REPO/actions/workflows/pr-preview.yml/runs" \
+              -f event=pull_request -f branch="$HEAD_BRANCH" -f per_page=100 \
+              --jq ".workflow_runs[] | select(.run_number <= $BUILD and any(.pull_requests[]?; .number == $PR)) | .run_number")
+            grep -Fxq "$BUILD" <<< "$numbers"
+            preview_number=$(printf '%s\n' "$numbers" | sort -nu | grep -c '^[0-9][0-9]* --notes "Debug-signed preview for PR #$PR. Separate application ID; does not replace the main app. A new debug certificate may require uninstalling an older preview. Not a stable release." --prerelease --latest=false
+          url=$(gh api "repos/$GH_REPO/releases/tags/$TAG" --jq '.assets[] | select(.name | endswith(".apk")) | .browser_download_url')
+          printf '[Direct APK](%s)\n' "$url" >> "$GITHUB_STEP_SUMMARY"
+)
+            [[ "$preview_number" =~ ^[1-9][0-9]*$ ]]
+          fi
+          new_filename="Pointify $version Preview $preview_number.apk"
+          if [[ "$filename" != "$new_filename" ]]; then
+            mv -- "${apks[0]}" "preview/$new_filename"
+          fi
+          filename="$new_filename"
+          (cd preview && sha256sum "$filename" > SHA256SUMS.txt)
+          gh release create "$TAG" "preview/$filename#$filename" preview/SHA256SUMS.txt --target "$SHA" --title "Pointify $version Preview $preview_number" --notes "Debug-signed preview for PR #$PR. Separate application ID; does not replace the main app. A new debug certificate may require uninstalling an older preview. Not a stable release." --prerelease --latest=false
           url=$(gh api "repos/$GH_REPO/releases/tags/$TAG" --jq '.assets[] | select(.name | endswith(".apk")) | .browser_download_url')
           printf '[Direct APK](%s)\n' "$url" >> "$GITHUB_STEP_SUMMARY"

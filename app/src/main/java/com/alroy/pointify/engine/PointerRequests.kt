@@ -43,6 +43,7 @@ internal object PointerRequests {
         val rendered = withContext(Dispatchers.IO) {
             PointerRenderer.render(request.design, request.density, images.get(request.design.imageId))
         }
+        Log.i("Pointify", "Submitting native pointer globally: density=${request.density}, bitmap=${rendered.bitmap.width}x${rendered.bitmap.height}, hotspot=${rendered.x},${rendered.y}")
         return withContext(Dispatchers.Main.immediate) { engine.apply(rendered.icon()) }
     }
 }

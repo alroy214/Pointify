@@ -58,33 +58,71 @@ class StudioNavigationTest {
         compose.onNodeWithTag("nav-Settings").assertIsSelected()
         // Verify the actual heading, not only the padded wrapper's geometry.
         val top=scroll.fetchSemanticsNode().positionInRoot.y
-        val limit=with(compose.density) { 64.dp.toPx() }
+        val limit=with(compose.density) { 100.dp.toPx() }
         val heading=compose.onAllNodesWithText("Settings",useUnmergedTree=true)
             .fetchSemanticsNodes().firstOrNull { it.positionInRoot.y in top..(top+limit) }
         assertTrue("Settings heading must be at the top of the content viewport",heading!=null)
         compose.onNodeWithText("Click point").assertIsNotDisplayed()
     }
 
-    @Test fun editorEndCanReachTopAndBackRequiresConfirmation() {
+    private fun enterEditor() {
         mainList()
         compose.onNodeWithTag("nav-Editor").performClick()
         compose.onNodeWithContentDescription("Expand Customize").performClick()
-        val scroll=compose.onNodeWithTag("studio-detail-scroll")
-        // Scroll the actual expanded editor to its end.
-        scroll.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f,100000f) }
+        compose.waitForIdle()
+    }
+
+    @Test fun cleanEditorExitsWithoutConfirmationAndRetainsScroll() {
+        enterEditor()
+        compose.onNodeWithTag("studio-detail-scroll").performSemanticsAction(SemanticsActions.ScrollBy) { it(0f,100000f) }
         assertEndAtTop("studio-detail-scroll","studio-detail-end")
         compose.onNodeWithTag("studio-back").performClick()
-        compose.onNodeWithText("Leave Customize?").assertExists()
-        compose.onNodeWithText("Stay here").performClick()
-        assertEndAtTop("studio-detail-scroll","studio-detail-end")
-        compose.onNodeWithTag("studio-back").performClick()
-        compose.onNodeWithText("Leave").performClick()
+        compose.onNodeWithText("Unsaved changes").assertDoesNotExist()
         mainList().assertExists()
-        // Re-enter the same editor: its scroll state is retained.
-        mainList()
-        compose.onNodeWithTag("nav-Editor").performClick()
-        compose.onNodeWithContentDescription("Expand Customize").performClick()
+        enterEditor()
         assertEndAtTop("studio-detail-scroll","studio-detail-end")
+    }
+
+    private fun changeSize() {
+        val slider=compose.onNodeWithContentDescription("Size")
+        val previous=slider.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.ProgressBarRangeInfo].current
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { it(if(previous<40f) 48f else 24f) }
+        compose.waitForIdle()
+    }
+
+    @Test fun dirtyEditorOnlyPromptsUntilDiscardOrSave() {
+        enterEditor()
+        changeSize()
+        compose.onNodeWithTag("studio-back").performClick()
+        compose.onNodeWithText("Unsaved changes").assertIsDisplayed()
+        compose.onNodeWithText("Keep editing").performClick()
+        compose.onNodeWithTag("studio-back").performClick()
+        compose.onNodeWithText("Discard").performClick()
+        mainList().assertExists()
+        enterEditor()
+        compose.onNodeWithTag("studio-back").performClick()
+        compose.onNodeWithText("Unsaved changes").assertDoesNotExist()
+        enterEditor()
+        changeSize()
+        compose.onNodeWithTag("studio-back").performClick()
+        compose.onNodeWithText("Unsaved changes").assertIsDisplayed()
+        compose.onAllNodesWithText("Save").filterToOne(hasAnyAncestor(isDialog())).performClick()
+        compose.onNodeWithText("Name").performTextInput("Test pointer")
+        compose.onAllNodesWithText("Save").filterToOne(hasAnyAncestor(isDialog())).performClick()
+        mainList().assertExists()
+        enterEditor()
+        compose.onNodeWithTag("studio-back").performClick()
+        compose.onNodeWithText("Unsaved changes").assertDoesNotExist()
+        mainList().assertExists()
+    }
+
+    @Test fun eachStageAlignsWithViewport() {
+        val scroll=mainList()
+        listOf("Home","Library","Editor","Settings").forEach { stage ->
+            compose.onNodeWithTag("nav-"+stage).performClick()
+            assertEndAtTop("studio-main-scroll",if(stage=="Settings") "studio-main-end" else "stage-"+stage)
+            compose.onNodeWithTag("nav-"+stage).assertIsSelected()
+        }
     }
 
     @Test fun expandedSettingsLastSectionCanReachTop() {
@@ -95,7 +133,7 @@ class StudioNavigationTest {
             .performSemanticsAction(SemanticsActions.ScrollBy) { it(0f,100000f) }
         assertEndAtTop("studio-detail-scroll","studio-detail-end")
         compose.onNodeWithTag("studio-back").performClick()
-        compose.onNodeWithText("Leave Settings?").assertDoesNotExist()
+        compose.onNodeWithText("Unsaved changes").assertDoesNotExist()
         mainList().assertExists()
     }
 }

@@ -37,7 +37,7 @@ jobs:
           patch=$((last - 4))
           [[ "$patch" -ge 1 ]]
           echo "POINTIFY_VERSION=0.2.$patch" >> "$GITHUB_ENV"
-          echo "POINTIFY_VERSION_CODE=$((2 + patch))" >> "$GITHUB_ENV"
+          echo "POINTIFY_VERSION_CODE=$((100000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
       - name: Build separate debug preview
         run: gradle :app:lintDebug :app:testDebugUnitTest :app:assembleDebug -PpointifyPreview=true -PpointifyVersion="$POINTIFY_VERSION" -PpointifyVersionCode="$POINTIFY_VERSION_CODE"
       - name: Verify preview APK
@@ -97,3 +97,59 @@ jobs:
           ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
         run: |
           printf 'Preview APK (ZIP artifact): %s\n' "$ARTIFACT_URL" >> "$GITHUB_STEP_SUMMARY"
+
+  # Owner-triggered bridge for testing the current PR before the trusted
+  # workflow_run publisher on main has been upgraded. No PR code is executed
+  # in this job; the dedicated environment must be configured by the owner.
+  stable-preview:
+    if: github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && github.ref == 'refs/heads/ui/linked-studio-navigation'
+    needs: preview
+    runs-on: ubuntu-latest
+    environment: pointify-preview-signing
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Pointify-PR-preview
+          path: preview
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - name: Re-sign preview with dedicated permanent certificate
+        env:
+          PREVIEW_KEYSTORE: ${{ secrets.POINTIFY_PREVIEW_KEYSTORE_BASE64 }}
+          PREVIEW_PASSWORD: ${{ secrets.POINTIFY_PREVIEW_STORE_PASSWORD }}
+          PREVIEW_CERT: ${{ vars.POINTIFY_PREVIEW_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          [[ -n "$PREVIEW_KEYSTORE" && -n "$PREVIEW_PASSWORD" && "$PREVIEW_CERT" =~ ^[a-fA-F0-9]{64}$ ]] || { echo "::error::Configure the dedicated preview signing environment first."; exit 1; }
+          umask 077
+          key="$RUNNER_TEMP/pointify-preview.p12"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$PREVIEW_KEYSTORE" | base64 --decode > "$key"
+          shopt -s nullglob
+          apks=(preview/*.apk)
+          [[ ${#apks[@]} -eq 1 ]]
+          apk=${apks[0]}
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          badging=$("$tools/aapt" dump badging "$apk")
+          grep "^package: name='com.alroy.pointify.preview'" <<< "$badging"
+          "$tools/apksigner" sign --ks "$key" --ks-key-alias pointify-preview --ks-pass env:PREVIEW_PASSWORD --key-pass env:PREVIEW_PASSWORD --out "$RUNNER_TEMP/preview-signed.apk" "$apk"
+          actual=$("$tools/apksigner" verify --print-certs "$RUNNER_TEMP/preview-signed.apk" | awk -F ': ' '/^Signer #1 certificate SHA-256 digest:/ {print $2}')
+          [[ "${actual,,}" == "${PREVIEW_CERT,,}" ]]
+          mv "$RUNNER_TEMP/preview-signed.apk" "$apk"
+          (cd preview && sha256sum "${apk##*/}" > SHA256SUMS.txt)
+      - name: Publish owner-approved stable preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          apks=(preview/*.apk)
+          [[ ${#apks[@]} -eq 1 ]]
+          filename=${apks[0]##*/}
+          tag="pointify-stable-preview-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          gh release create "$tag" "${apks[0]}#$filename" preview/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Pointify Preview $GITHUB_RUN_NUMBER (permanent signature)" --notes "Owner-triggered permanently signed preview. Separate app ID. Old debug-signed installations may require a one-time migration." --prerelease --latest=false
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | select(.name | endswith(".apk")) | .url' >> "$GITHUB_STEP_SUMMARY"

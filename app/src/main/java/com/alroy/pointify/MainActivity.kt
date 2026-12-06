@@ -490,25 +490,44 @@ private fun toggle(set:Set<String>,id:String)=if(id in set)set-id else set+id
     }
 }
 
+@Composable internal fun ConfirmDefaultsDialog(section:String,dismiss:()->Unit,reset:()->Unit) {
+    AlertDialog(onDismissRequest=dismiss,
+        title={Text("Restore defaults?")},
+        text={Text("Your changes to $section will be replaced with the default settings. Saved designs and personal color swatches will not be deleted.")},
+        confirmButton={TextButton(onClick={dismiss();reset()}){Text("Restore defaults")}},
+        dismissButton={TextButton(onClick=dismiss){Text("Cancel")}})
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun ResetButton(section:String,reset:()->Unit) {
+    var confirm by remember { mutableStateOf(false) }
     TooltipBox(positionProvider=TooltipDefaults.rememberPlainTooltipPositionProvider(),
         tooltip={PlainTooltip { Text("Restore defaults") }},state=rememberTooltipState()) {
-        IconButton(onClick=reset,modifier=Modifier.semantics { contentDescription="Restore defaults: $section" }) {
+        TextButton(onClick={confirm=true},contentPadding=PaddingValues(horizontal=6.dp),
+            modifier=Modifier.semantics { contentDescription="Restore defaults: $section" }) {
             val color=LocalContentColor.current
-            Canvas(Modifier.size(22.dp)) {
-                val stroke=2.dp.toPx()
-                val pad=3.dp.toPx()
-                drawArc(color, -90f, 290f, false, Offset(pad,pad), Size(size.width-2*pad,size.height-2*pad), style=Stroke(stroke,cap=StrokeCap.Round))
+            Canvas(Modifier.size(20.dp)) {
+                val u=size.width/24f
                 val p=Path().apply {
-                    moveTo(size.width*.12f,size.height*.12f)
-                    lineTo(size.width*.12f,size.height*.43f)
-                    lineTo(size.width*.43f,size.height*.43f)
+                    moveTo(17.65f*u,6.35f*u)
+                    cubicTo(16.2f*u,4.9f*u,14.21f*u,4*u,12*u,4*u)
+                    cubicTo(7.58f*u,4*u,4*u,7.58f*u,4*u,12*u)
+                    cubicTo(4*u,16.42f*u,7.58f*u,20*u,12*u,20*u)
+                    cubicTo(15.73f*u,20*u,18.84f*u,17.45f*u,19.73f*u,14*u)
+                    lineTo(17.65f*u,14*u)
+                    cubicTo(16.83f*u,16.33f*u,14.61f*u,18*u,12*u,18*u)
+                    cubicTo(8.69f*u,18*u,6*u,15.31f*u,6*u,12*u)
+                    cubicTo(6*u,8.69f*u,8.69f*u,6*u,12*u,6*u)
+                    cubicTo(13.66f*u,6*u,15.14f*u,6.69f*u,16.22f*u,7.78f*u)
+                    lineTo(13*u,11*u);lineTo(20*u,11*u);lineTo(20*u,4*u);close()
                 }
-                drawPath(p,color,style=Stroke(stroke,cap=StrokeCap.Round,join=StrokeJoin.Round))
+                drawPath(p,color)
             }
+            Spacer(Modifier.width(4.dp))
+            Text("Reset",style=MaterialTheme.typography.labelMedium)
         }
     }
+    if(confirm) ConfirmDefaultsDialog(section,{confirm=false},reset)
 }
 
 @Composable private fun SectionTitle(eyebrow:String,title:String,body:String) { Column(verticalArrangement=Arrangement.spacedBy(6.dp)){Text(eyebrow,color=MaterialTheme.colorScheme.primary,fontSize=12.sp,fontWeight=FontWeight.Bold,letterSpacing=2.sp);Text(title,style=MaterialTheme.typography.displaySmall,fontWeight=FontWeight.SemiBold,letterSpacing=(-1).sp);Text(body,style=MaterialTheme.typography.bodyLarge,color=MaterialTheme.colorScheme.onSurfaceVariant)} }
@@ -545,6 +564,7 @@ private fun toggle(set:Set<String>,id:String)=if(id in set)set-id else set+id
 @OptIn(ExperimentalLayoutApi::class,ExperimentalFoundationApi::class)
 @Composable internal fun ColorDialog(label:String,value:Int,dismiss:()->Unit,choose:(Int)->Unit,reset:(()->Unit)?=null) {
     val personal=LocalPersonalPalette.current
+    var confirmDefault by remember { mutableStateOf(false) }
     val initial=remember(value) { FloatArray(3).also { android.graphics.Color.colorToHSV(value,it) } }
     var hue by remember { mutableFloatStateOf(initial[0]) }
     var sat by remember { mutableFloatStateOf(initial[1]) }
@@ -631,9 +651,10 @@ private fun toggle(set:Set<String>,id:String)=if(id in set)set-id else set+id
                 OutlinedButton(onClick={personal.add(rgb)},enabled=valid&&rgb !in personal.colors,contentPadding=PaddingValues(0.dp),modifier=Modifier.size(40.dp)) { Text("+",fontSize=22.sp,modifier=Modifier.semantics{contentDescription="Save selected color"}) }
             }
             if(personal.colors.isNotEmpty()) Text("Hold a saved color to remove it.",style=MaterialTheme.typography.bodySmall)
-            if(reset!=null)TextButton(onClick=reset){Text("Use default")}
+            if(reset!=null)TextButton(onClick={confirmDefault=true}){Text("Use default")}
         }
     },confirmButton={TextButton(enabled=valid,onClick={choose((0xff000000L or hex.toLong(16)).toInt())}){Text("Apply color")}},dismissButton={TextButton(onClick=dismiss){Text("Cancel")}})
+    if(confirmDefault && reset!=null) ConfirmDefaultsDialog("$label color",{confirmDefault=false},reset)
 }
 @Composable private fun Precision(d:PointerDesign,images:LocalImages,onEdit:(PointerDesign)->Unit){Panel("Click point",reset={onEdit(d.resetHotspot())}){Text("Move the target to the exact click location.",color=MaterialTheme.colorScheme.onSurfaceVariant);Box(Modifier.size(150.dp).align(Alignment.CenterHorizontally).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainerLowest),contentAlignment=Alignment.Center){PointerPreview(d,images,Modifier.fillMaxSize());Canvas(Modifier.fillMaxSize()){val p=Offset(size.width*d.hotspotX,size.height*d.hotspotY);drawCircle(Color.White,7.dp.toPx(),p);drawCircle(Color(0xffd23b57),4.dp.toPx(),p)}};ValueSlider("Horizontal",d.hotspotX*100,0f..99f,"%"){onEdit(d.copy(hotspotX=it/100))};ValueSlider("Vertical",d.hotspotY*100,0f..99f,"%"){onEdit(d.copy(hotspotY=it/100))}} }
 @Composable internal fun ToggleRow(title:String,subtitle:String,checked:Boolean,onChange:(Boolean)->Unit){Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(title,fontWeight=FontWeight.Medium);Text(subtitle,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)};Switch(checked=checked,onCheckedChange=onChange)} }

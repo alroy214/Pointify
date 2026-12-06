@@ -45,4 +45,5 @@ jobs:
       - name: Add download to job summary
         env:
           ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
-        run: printf 'Preview APK (ZIP artifact): %s\n' "$ARTIFACT_URL" >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          printf 'Preview APK (ZIP artifact): %s\n' "$ARTIFACT_URL" >> "$GITHUB_STEP_SUMMARY"

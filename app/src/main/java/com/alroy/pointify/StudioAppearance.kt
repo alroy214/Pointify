@@ -78,9 +78,10 @@ internal fun AppearanceControls(state: StudioState, change: ((StudioState) -> St
         AppearanceColor("Background", appearance.surface, MaterialTheme.colorScheme.surface) { value -> update { it.copy(surface = value) } }
         AppearanceColor("Text", appearance.foreground, MaterialTheme.colorScheme.onSurface) { value -> update { it.copy(foreground = value) } }
     }
-    Panel("Display & layout") {
-        AppearanceScale("App size", appearance.uiScale, .85f..1.25f) { value -> update { it.copy(uiScale = value) } }
-        AppearanceScale("Text size", appearance.textScale, .85f..1.3f) { value -> update { it.copy(textScale = value) } }
+    Panel("App interface & layout") {
+        Text("Changes Pointify only, not the mouse pointer.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        AppearanceScale("Interface scale", appearance.uiScale, .85f..1.25f) { value -> update { it.copy(uiScale = value) } }
+        AppearanceScale("App text scale", appearance.textScale, .85f..1.3f) { value -> update { it.copy(textScale = value) } }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         ToggleRow("Rounded cards", "Use rounded surfaces", appearance.roundedPanels) { value -> update { it.copy(roundedPanels = value) } }
         ToggleRow("Compact spacing", "Show more content on each screen", appearance.compact) { value -> update { it.copy(compact = value) } }

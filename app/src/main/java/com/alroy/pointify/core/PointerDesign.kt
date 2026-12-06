@@ -1,6 +1,13 @@
 package com.alroy.pointify.core
 
-enum class Shape { Arrow, Dot, Diamond, Ring, Cross, Triangle }
+enum class Shape(val label: String, val tipX: Float = .5f, val tipY: Float = .5f) {
+    Arrow("Studio arrow", .16f, .12f),
+    ClassicArrow("Classic arrow", .18f, .10f),
+    SlimArrow("Slim arrow", .20f, .11f),
+    LinkHand("Link hand", .47f, .10f),
+    TextBeam("Text beam"),
+    Dot("Dot"), Diamond("Diamond"), Ring("Ring"), Cross("Cross"), Triangle("Triangle")
+}
 data class PointerDesign(
     val shape: Shape = Shape.Arrow,
     val fill: Int = 0xff4169e1.toInt(),
@@ -19,8 +26,12 @@ data class PointerDesign(
         hotspotX = hotspotX.finiteOr(.16f).coerceIn(0f, .99f),
         hotspotY = hotspotY.finiteOr(.12f).coerceIn(0f, .99f)
     )
-    fun withShape(value: Shape): PointerDesign = copy(shape = value, imageId = null,
-        hotspotX = if (value == Shape.Arrow) .16f else .5f,
-        hotspotY = if (value == Shape.Arrow) .12f else .5f)
+    fun withShape(value: Shape): PointerDesign =
+        copy(shape = value, imageId = null, hotspotX = value.tipX, hotspotY = value.tipY)
+
+    fun resetHotspot(): PointerDesign = copy(
+        hotspotX = if (imageId == null) shape.tipX else .5f,
+        hotspotY = if (imageId == null) shape.tipY else .5f
+    )
 }
 private fun Float.finiteOr(default: Float) = if (isFinite()) this else default

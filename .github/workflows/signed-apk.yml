@@ -1,0 +1,52 @@
+name: Signed Pointify APK
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  signed-apk:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: pointify-signing
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - run: gradle :app:lintDebug :app:testDebugUnitTest
+      - name: Build with permanent key and verify certificate
+        env:
+          KEYSTORE: ${{ secrets.POINTIFY_KEYSTORE_BASE64 }}
+          POINTIFY_STORE_PASSWORD: ${{ secrets.POINTIFY_STORE_PASSWORD }}
+          POINTIFY_KEY_PASSWORD: ${{ secrets.POINTIFY_STORE_PASSWORD }}
+          POINTIFY_KEY_ALIAS: pointify
+          CERT_PIN: ${{ vars.POINTIFY_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          [[ -n "$KEYSTORE" && -n "$POINTIFY_STORE_PASSWORD" && "$CERT_PIN" =~ ^[a-fA-F0-9]{64}$ ]] || { echo "::error::Permanent signing configuration missing or invalid."; exit 1; }
+          umask 077
+          export POINTIFY_KEYSTORE_PATH="$RUNNER_TEMP/pointify.p12"
+          trap 'rm -f "$POINTIFY_KEYSTORE_PATH"' EXIT
+          printf '%s' "$KEYSTORE" | base64 --decode > "$POINTIFY_KEYSTORE_PATH"
+          gradle :app:assembleDebug
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK" > "$RUNNER_TEMP/cert.txt"
+          actual=$(awk -F ': ' '/^Signer #1 certificate SHA-256 digest:/ {print $2}' "$RUNNER_TEMP/cert.txt")
+          [[ "${actual,,}" == "${CERT_PIN,,}" ]] || { echo "::error::Signing certificate pin mismatch"; exit 1; }
+          mkdir -p dist
+          cp "$APK" dist/Pointify-test.apk
+          (cd dist && sha256sum Pointify-test.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Pointify-signed-test-APK
+          path: dist/
+          if-no-files-found: error

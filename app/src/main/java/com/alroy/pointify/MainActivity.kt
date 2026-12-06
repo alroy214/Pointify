@@ -18,6 +18,9 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlin.math.abs
+import kotlin.math.sin
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.constrainWidth
@@ -496,28 +499,34 @@ private fun toggle(set:Set<String>,id:String)=if(id in set)set-id else set+id
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable private fun StudioBottomBar(progress:Float,activeSection:Screen,select:(Screen)->Unit,expand:(Screen)->Unit) {
-    val animated by animateFloatAsState(progress,animationSpec=spring(stiffness=450f),label="Navigation progress")
+    val animated by animateFloatAsState(progress,animationSpec=spring(dampingRatio=.9f,stiffness=380f,visibilityThreshold=.001f),label="Navigation progress")
     val indicator=MaterialTheme.colorScheme.secondaryContainer
     val idle=MaterialTheme.colorScheme.onSurfaceVariant
     val active=MaterialTheme.colorScheme.onSecondaryContainer
     Surface(color=MaterialTheme.colorScheme.surfaceContainer,modifier=Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars)) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val segment=maxWidth/4
-            val pill=minOf(64.dp,(segment-8.dp).coerceAtLeast(0.dp))
-            Box(Modifier.offset(x=segment*animated.coerceIn(0f,3f)+(segment-pill)/2,y=12.dp)
-                .width(pill).height(32.dp).clip(RoundedCornerShape(50)).background(indicator))
+            val position=animated.coerceIn(0f,3f)
+            val morph=sin((position%1f)*Math.PI).toFloat()
+            val base=minOf(64.dp,(segment-8.dp).coerceAtLeast(0.dp))
+            val pill=base+(segment-base)*.65f*morph
+            val height=32.dp-5.dp*morph
+            Box(Modifier.offset(x=segment*position+(segment-pill)/2,y=12.dp+(32.dp-height)/2)
+                .width(pill).height(height).clip(RoundedCornerShape(50)).background(lerp(indicator,MaterialTheme.colorScheme.primaryContainer,.22f*morph)))
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                 Screen.entries.forEach { section ->
                     val selected=section==activeSection
-                    val weight=(1f-kotlin.math.abs(animated-section.ordinal)).coerceIn(0f,1f)
+                    val weight=(1f-abs(animated-section.ordinal)).coerceIn(0f,1f)
                     Column(Modifier.weight(1f).height(80.dp).clip(RoundedCornerShape(16.dp))
                         .combinedClickable(onClick={select(section)},onDoubleClick={expand(section)},onLongClick={expand(section)},onLongClickLabel="Expand")
                         .testTag("nav-"+section.name).semantics { this.selected=selected },
                         horizontalAlignment=Alignment.CenterHorizontally) {
                         Spacer(Modifier.height(16.dp))
-                        CompositionLocalProvider(LocalContentColor provides lerp(idle,active,weight)) { NavGlyph(section) }
+                        Box(Modifier.graphicsLayer { scaleX=1f+.09f*weight;scaleY=scaleX;translationY=-2.dp.toPx()*weight }) {
+                            CompositionLocalProvider(LocalContentColor provides lerp(idle,active,weight)) { NavGlyph(section) }
+                        }
                         Spacer(Modifier.height(8.dp))
-                        Text(section.title,style=MaterialTheme.typography.labelMedium,color=if(selected) MaterialTheme.colorScheme.onSurface else idle,maxLines=1)
+                        Text(section.title,style=MaterialTheme.typography.labelMedium,color=lerp(idle,MaterialTheme.colorScheme.onSurface,weight),maxLines=1)
                     }
                 }
             }
@@ -568,14 +577,19 @@ private fun toggle(set:Set<String>,id:String)=if(id in set)set-id else set+id
 } }
 @OptIn(ExperimentalFoundationApi::class)
 @Composable private fun StudioRail(progress:Float,activeSection:Screen,select:(Screen)->Unit,expand:(Screen)->Unit) {
-    val animated by animateFloatAsState(progress,animationSpec=spring(stiffness=450f),label="Navigation progress")
+    val animated by animateFloatAsState(progress,animationSpec=spring(dampingRatio=.9f,stiffness=380f,visibilityThreshold=.001f),label="Navigation progress")
     val active=MaterialTheme.colorScheme.primaryContainer
     val idle=MaterialTheme.colorScheme.onSurfaceVariant
     val selected=MaterialTheme.colorScheme.onPrimaryContainer
     Surface(color=MaterialTheme.colorScheme.surfaceContainerLow,modifier=Modifier.width(88.dp).fillMaxHeight().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical))) {
         Box(contentAlignment=Alignment.Center) {
             Box(Modifier.width(80.dp).height(288.dp)) {
-                Box(Modifier.offset(y=(animated.coerceIn(0f,3f)*72).dp).padding(horizontal=4.dp,vertical=6.dp).fillMaxWidth().height(60.dp).clip(RoundedCornerShape(24.dp)).background(active))
+                val position=animated.coerceIn(0f,3f)
+                val morph=sin((position%1f)*Math.PI).toFloat()
+                val height=60.dp+12.dp*morph
+                Box(Modifier.offset(y=72.dp*position+(72.dp-height)/2).align(Alignment.TopCenter)
+                    .width(72.dp-8.dp*morph).height(height).clip(RoundedCornerShape(24.dp+8.dp*morph))
+                    .background(lerp(active,MaterialTheme.colorScheme.secondaryContainer,.25f*morph)))
                 Column {
                     Screen.entries.forEach { s ->
                         val weight=(1f-kotlin.math.abs(animated-s.ordinal)).coerceIn(0f,1f)
@@ -584,7 +598,7 @@ private fun toggle(set:Set<String>,id:String)=if(id in set)set-id else set+id
                                 .combinedClickable(onClick={select(s)},onDoubleClick={expand(s)},onLongClick={expand(s)},onLongClickLabel="Expand")
                                 .testTag("nav-"+s.name).semantics { this.selected=activeSection==s },
                                 horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
-                                NavGlyph(s)
+                                Box(Modifier.graphicsLayer { scaleX=1f+.09f*weight;scaleY=scaleX;translationY=-2.dp.toPx()*weight }) { NavGlyph(s) }
                                 Text(s.title,style=MaterialTheme.typography.labelMedium,color=LocalContentColor.current)
                             }
                         }

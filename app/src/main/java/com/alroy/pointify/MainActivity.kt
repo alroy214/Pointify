@@ -68,9 +68,20 @@ class MainActivity : ComponentActivity() {
             else lightColorScheme(primary=Color(0xff6446b5),onPrimary=Color.White,primaryContainer=Color(0xffe8deff),onPrimaryContainer=Color(0xff291650),secondary=Color(0xff196b60),onSecondary=Color.White,secondaryContainer=Color(0xffc3f3e9),onSecondaryContainer=Color(0xff073b35),background=Color(0xfffaf7ff),surface=Color(0xfffaf7ff),onSurface=Color(0xff211b2b),onBackground=Color(0xff211b2b),surfaceContainerLowest=Color.White,surfaceContainerLow=Color(0xfff2ecfa),surfaceContainer=Color(0xffeae2f5),surfaceContainerHigh=Color(0xffe1d7ee),surfaceContainerHighest=Color(0xffd9cce8),surfaceTint=Color(0xff6446b5))
             val appearance = state?.appearance ?: Appearance()
             val density = LocalDensity.current
+            val colorScope = rememberCoroutineScope()
+            val palette = PersonalPalette(state?.customColors.orEmpty(), add={ color ->
+                colorScope.launch { store.change { current ->
+                    current.copy(customColors=(listOf(color)+current.customColors).distinct().take(24))
+                } }
+            }, remove={ color ->
+                colorScope.launch { store.change { current ->
+                    current.copy(customColors=current.customColors.filterNot { it==color })
+                } }
+            })
             CompositionLocalProvider(
                 LocalDensity provides Density(density.density * appearance.uiScale, density.fontScale * appearance.textScale),
-                LocalAppearance provides appearance
+                LocalAppearance provides appearance,
+                LocalPersonalPalette provides palette
             ) {
                 MaterialTheme(colorScheme = customizedColors(scheme, appearance)) {
                     Surface(Modifier.fillMaxSize()) { state?.let { Studio(it,store,images,engine) } ?: Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) { CircularProgressIndicator() } }
@@ -83,6 +94,8 @@ class MainActivity : ComponentActivity() {
 private enum class Screen(val title:String) { Home("Home"), Library("Pointers"), Editor("Customize"), Settings("Settings") }
 private data class DisplaySpec(val id:Int,val name:String,val density:Float)
 private val LocalAppearance = compositionLocalOf { Appearance() }
+private data class PersonalPalette(val colors:List<Int>,val add:(Int)->Unit,val remove:(Int)->Unit)
+private val LocalPersonalPalette = compositionLocalOf { PersonalPalette(emptyList(),{}, {}) }
 private val panelShape: RoundedCornerShape
     @Composable get() = RoundedCornerShape(if (LocalAppearance.current.roundedPanels) 28.dp else 0.dp)
 private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List<DisplaySpec> = dm.displays.mapNotNull { display ->
@@ -486,55 +499,95 @@ private fun toggle(set:Set<String>,id:String)=if(id in set)set-id else set+id
     if(open) ColorDialog(label,value,{open=false},{onChange(it);open=false})
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class,ExperimentalFoundationApi::class)
 @Composable internal fun ColorDialog(label:String,value:Int,dismiss:()->Unit,choose:(Int)->Unit,reset:(()->Unit)?=null) {
+    val personal=LocalPersonalPalette.current
     val initial=remember(value) { FloatArray(3).also { android.graphics.Color.colorToHSV(value,it) } }
     var hue by remember { mutableFloatStateOf(initial[0]) }
     var sat by remember { mutableFloatStateOf(initial[1]) }
     var brightness by remember { mutableFloatStateOf(initial[2]) }
     var hex by remember { mutableStateOf(String.format("%06X",value and 0xffffff)) }
+    var red by remember { mutableStateOf(((value shr 16) and 255).toString()) }
+    var green by remember { mutableStateOf(((value shr 8) and 255).toString()) }
+    var blue by remember { mutableStateOf((value and 255).toString()) }
     fun update(h:Float,s:Float,v:Float) {
         hue=h; sat=s; brightness=v
-        hex=String.format("%06X",android.graphics.Color.HSVToColor(floatArrayOf(h,s,v)) and 0xffffff)
+        val color=android.graphics.Color.HSVToColor(floatArrayOf(h,s,v))
+        hex=String.format("%06X",color and 0xffffff)
+        red=((color shr 16) and 255).toString()
+        green=((color shr 8) and 255).toString()
+        blue=(color and 255).toString()
     }
     fun setColor(color:Int) {
         val hsv=FloatArray(3);android.graphics.Color.colorToHSV(color,hsv)
-        update(hsv[0],hsv[1],hsv[2])
+        update(if(hsv[1]==0f) hue else hsv[0],hsv[1],hsv[2])
+    }
+    fun editRgb(index:Int,input:String) {
+        if(!input.matches(Regex("[0-9]{0,3}"))) return
+        when(index){0->red=input;1->green=input;else->blue=input}
+        val r=red.toIntOrNull();val g=green.toIntOrNull();val b=blue.toIntOrNull()
+        if(r!=null&&g!=null&&b!=null&&r in 0..255&&g in 0..255&&b in 0..255) setColor(android.graphics.Color.rgb(r,g,b))
     }
     val chosen=Color.hsv(hue,sat,brightness)
-    val valid=hex.matches(Regex("[0-9a-fA-F]{6}"))
+    val valid=hex.matches(Regex("[0-9a-fA-F]{6}"))&&listOf(red,green,blue).all{(it.toIntOrNull() ?: -1) in 0..255}
     val palette=listOf(0xffffffff,0xffcbd5e1,0xff64748b,0xff0f172a,0xfff43f5e,0xfffb7185,0xfff97316,0xfffbbf24,0xffa3e635,0xff22c55e,0xff14b8a6,0xff06b6d4,0xff38bdf8,0xff3b82f6,0xff6366f1,0xff8b5cf6,0xffa855f7,0xffd946ef,0xffec4899,0xfff5d0fe).map{it.toInt()}
+    val rgb=chosen.toArgb()
     AlertDialog(onDismissRequest=dismiss,title={Text("$label color")},text={
-        Column(Modifier.heightIn(max=480.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-            val hueColor=Color.hsv(hue,1f,1f)
-            val setPoint: (Float,Float)->Unit={x,y->update(hue,x.coerceIn(0f,1f),1f-y.coerceIn(0f,1f))}
+        Column(Modifier.heightIn(max=560.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+            val setPoint: (Float,Float)->Unit={x,y->update((x.coerceIn(0f,1f)*359.99f),1f-y.coerceIn(0f,1f),brightness)}
             val pointHandler by rememberUpdatedState(setPoint)
-            Canvas(Modifier.fillMaxWidth().height(160.dp).clip(RoundedCornerShape(14.dp))
-                .pointerInput(Unit) { detectTapGestures { p->pointHandler(p.x/size.width,p.y/size.height) } }
-                .pointerInput(Unit) { detectDragGestures { change,_->pointHandler(change.position.x/size.width,change.position.y/size.height);change.consume() } }
-                .semantics { contentDescription="Saturation and brightness color field" }) {
-                drawRect(Brush.horizontalGradient(listOf(Color.White,hueColor)))
-                drawRect(Brush.verticalGradient(listOf(Color.Transparent,Color.Black)))
-                val point=Offset(sat*size.width,(1f-brightness)*size.height)
-                drawCircle(Color.Black,8.dp.toPx(),point,style=Stroke(4.dp.toPx()))
-                drawCircle(Color.White,8.dp.toPx(),point,style=Stroke(2.dp.toPx()))
+            val brightnessHandler by rememberUpdatedState<(Float)->Unit>({ y->update(hue,sat,1f-y.coerceIn(0f,1f)) })
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                Canvas(Modifier.weight(1f).height(180.dp).clip(RoundedCornerShape(14.dp))
+                    .pointerInput(Unit) { detectTapGestures { p->pointHandler(p.x/size.width,p.y/size.height) } }
+                    .pointerInput(Unit) { detectDragGestures { change,_->pointHandler(change.position.x/size.width,change.position.y/size.height);change.consume() } }
+                    .semantics { contentDescription="Hue and saturation color field" }) {
+                    drawRect(Brush.horizontalGradient((0..6).map{Color.hsv((it*60f)%360f,1f,1f)}))
+                    drawRect(Brush.verticalGradient(listOf(Color.Transparent,Color.White)))
+                    val point=Offset(hue/359.99f*size.width,(1f-sat)*size.height)
+                    drawCircle(Color.Black,8.dp.toPx(),point,style=Stroke(4.dp.toPx()))
+                    drawCircle(Color.White,8.dp.toPx(),point,style=Stroke(2.dp.toPx()))
+                }
+                Canvas(Modifier.width(36.dp).height(180.dp).clip(RoundedCornerShape(10.dp))
+                    .pointerInput(Unit) { detectTapGestures { p->brightnessHandler(p.y/size.height) } }
+                    .pointerInput(Unit) { detectDragGestures { change,_->brightnessHandler(change.position.y/size.height);change.consume() } }
+                    .semantics { contentDescription="Brightness" }) {
+                    drawRect(Brush.verticalGradient(listOf(Color.hsv(hue,sat,1f),Color.Black)))
+                    val y=(1f-brightness)*size.height
+                    drawLine(Color.Black,Offset(0f,y),Offset(size.width,y),strokeWidth=5.dp.toPx())
+                    drawLine(Color.White,Offset(0f,y),Offset(size.width,y),strokeWidth=2.dp.toPx())
+                }
+                Column(Modifier.width(42.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                    Box(Modifier.fillMaxWidth().height(83.dp).clip(RoundedCornerShape(10.dp)).background(chosen).border(1.dp,MaterialTheme.colorScheme.outline,RoundedCornerShape(10.dp)).semantics{contentDescription="Selected color"})
+                    Box(Modifier.fillMaxWidth().height(83.dp).clip(RoundedCornerShape(10.dp)).background(Color(value)).border(1.dp,MaterialTheme.colorScheme.outline,RoundedCornerShape(10.dp)).clickable{setColor(value)}.semantics{contentDescription="Original color; restore"})
+                }
             }
-            Box(Modifier.fillMaxWidth().height(16.dp).clip(RoundedCornerShape(8.dp)).background(Brush.horizontalGradient((0..6).map{Color.hsv((it*60f)%360f,1f,1f)})))
-            Slider(value=hue,onValueChange={update(it,sat,brightness)},valueRange=0f..359.99f,modifier=Modifier.semantics{contentDescription="Hue"})
-            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.size(52.dp).clip(RoundedCornerShape(12.dp)).background(chosen).border(1.dp,MaterialTheme.colorScheme.outline,RoundedCornerShape(12.dp)))
-                OutlinedTextField(value=hex,onValueChange={ input->
-                    val next=input.removePrefix("#").take(6)
-                    if(next.matches(Regex("[0-9a-fA-F]*"))) {hex=next;if(next.length==6)setColor((0xff000000L or next.toLong(16)).toInt())}
-                },label={Text("Hex")},prefix={Text("#")},singleLine=true,isError=!valid,modifier=Modifier.weight(1f))
+            OutlinedTextField(value=hex,onValueChange={ input->
+                val next=input.removePrefix("#").take(6)
+                if(next.matches(Regex("[0-9a-fA-F]*"))) {hex=next;if(next.length==6)setColor((0xff000000L or next.toLong(16)).toInt())}
+            },label={Text("HEX")},prefix={Text("#")},singleLine=true,isError=!hex.matches(Regex("[0-9a-fA-F]{6}")),modifier=Modifier.fillMaxWidth())
+            Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                listOf(red,green,blue).forEachIndexed { i,channel ->
+                    OutlinedTextField(value=channel,onValueChange={editRgb(i,it)},label={Text(listOf("R","G","B")[i])},
+                        singleLine=true,isError=(channel.toIntOrNull() ?: -1) !in 0..255,modifier=Modifier.weight(1f),
+                        keyboardOptions=KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Number))
+                }
             }
-            val rgb=chosen.toArgb()
-            Text("RGB  ${(rgb shr 16) and 255}, ${(rgb shr 8) and 255}, ${rgb and 255}",style=MaterialTheme.typography.bodySmall)
-            FlowRow(horizontalArrangement=Arrangement.spacedBy(5.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
+            Text("Preset colors",style=MaterialTheme.typography.titleSmall)
+            FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                 palette.forEach { color->Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Color(color))
                     .border(if(color==rgb)3.dp else 1.dp,if(color==rgb)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,RoundedCornerShape(10.dp))
                     .clickable{setColor(color)}.semantics{contentDescription="Color #"+String.format("%06X",color and 0xffffff)}) }
             }
+            Text("My colors",style=MaterialTheme.typography.titleSmall)
+            FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                personal.colors.forEach { color->Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Color(color))
+                    .border(if(color==rgb)3.dp else 1.dp,if(color==rgb)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,RoundedCornerShape(10.dp))
+                    .combinedClickable(onClick={setColor(color)},onLongClick={personal.remove(color)},onLongClickLabel="Remove saved color")
+                    .semantics{contentDescription="Saved color #"+String.format("%06X",color and 0xffffff)}) }
+                OutlinedButton(onClick={personal.add(rgb)},enabled=valid&&rgb !in personal.colors,contentPadding=PaddingValues(0.dp),modifier=Modifier.size(40.dp)) { Text("+",fontSize=22.sp,modifier=Modifier.semantics{contentDescription="Save selected color"}) }
+            }
+            if(personal.colors.isNotEmpty()) Text("Hold a saved color to remove it.",style=MaterialTheme.typography.bodySmall)
             if(reset!=null)TextButton(onClick=reset){Text("Use default")}
         }
     },confirmButton={TextButton(enabled=valid,onClick={choose((0xff000000L or hex.toLong(16)).toInt())}){Text("Apply color")}},dismissButton={TextButton(onClick=dismiss){Text("Cancel")}})

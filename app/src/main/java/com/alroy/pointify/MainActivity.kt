@@ -154,6 +154,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
     var scale by remember { mutableFloatStateOf(state.externalScale) }
     var tabletScale by remember { mutableFloatStateOf(state.tabletScale) }
     var saveDialog by remember { mutableStateOf(false) }
+    var savingDesign by remember { mutableStateOf(false) }
     var about by remember { mutableStateOf(false) }
     var confirmRestore by remember { mutableStateOf(false) }
     var filter by rememberSaveable { mutableStateOf("All") }
@@ -444,19 +445,24 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
     }
     if(saveDialog) {
         var name by remember {mutableStateOf("")}
-        AlertDialog(onDismissRequest={saveDialog=false},
+        AlertDialog(onDismissRequest={if(!savingDesign) saveDialog=false},
             title={Text("Save your design")},
-            text={OutlinedTextField(value=name,onValueChange={name=it.take(40)},label={Text("Name")},singleLine=true,keyboardOptions=KeyboardOptions(capitalization=KeyboardCapitalization.Words))},
-            confirmButton={TextButton(enabled=name.isNotBlank(),onClick={
+            text={OutlinedTextField(value=name,onValueChange={name=it.take(40)},enabled=!savingDesign,label={Text("Name")},singleLine=true,keyboardOptions=KeyboardOptions(capitalization=KeyboardCapitalization.Words))},
+            confirmButton={TextButton(enabled=name.isNotBlank()&&!savingDesign,onClick={
                 val snapshot=draft
                 val pointer=SavedPointer(UUID.randomUUID().toString(),name.trim(),snapshot)
-                saveDialog=false
+                savingDesign=true
                 scope.launch {
-                    store.change { it.copy(saved=it.saved+pointer,draft=snapshot,savedDraft=snapshot) }
-                    savedDraft=snapshot
+                    try {
+                        store.change { it.copy(saved=it.saved+pointer,draft=snapshot,savedDraft=snapshot) }
+                        savedDraft=snapshot
+                        saveDialog=false
+                    } catch(e:kotlinx.coroutines.CancellationException) { throw e }
+                    catch(e:Exception) { status="Could not save design. Please try again." }
+                    finally { savingDesign=false }
                 }
             }){Text("Save")}},
-            dismissButton={TextButton(onClick={saveDialog=false}){Text("Cancel")}})
+            dismissButton={TextButton(enabled=!savingDesign,onClick={saveDialog=false}){Text("Cancel")}})
     }
     if(confirmRestore) AlertDialog(onDismissRequest={confirmRestore=false},title={Text("Restore system pointer?")},text={Text("Your saved designs stay in the library.")},confirmButton={TextButton(onClick={confirmRestore=false;restore()}){Text("Restore")}},dismissButton={TextButton(onClick={confirmRestore=false}){Text("Cancel")}})
     if(about) AlertDialog(onDismissRequest={about=false},title={Text("Pointify")},text={Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)){Text("Custom Mouse Pointers · "+(context.packageManager.getPackageInfo(context.packageName,0).versionName ?: "Unknown"));Text("Experimental Samsung native customization for Android 15+. API availability is not a guarantee of firmware support. Other devices and root support are planned.");Text("Independent implementation informed by the CustomCursor and OpenMouse investigations. Launcher artwork from CustomCursor.");Text("Private by design: no internet permission, trackers, Accessibility service or background service. Imported images remain in the app's private storage.");Text("Developer: Eitan Alroy")}},confirmButton={TextButton(onClick={about=false}){Text("Done")}})

@@ -46,4 +46,14 @@ jobs:
           api-level: 35
           arch: x86_64
           target: google_apis
-          script: gradle :app:connectedDebugAndroidTest
+          script: |
+            gradle :app:connectedDebugAndroidTest
+            adb shell wm size 1080x2400
+            adb shell wm density 360
+            gradle :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.alroy.pointify.StudioNavigationTest
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Pointify-emulator-test-results
+          path: app/build/outputs/androidTest-results/connected/
+          if-no-files-found: ignore

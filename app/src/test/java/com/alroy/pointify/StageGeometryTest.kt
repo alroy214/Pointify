@@ -4,21 +4,38 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StageGeometryTest {
-    @Test fun measuredStagesUseExactAnchorsIncludingTallContent() {
-        val g=StageGeometry.fromSizes(listOf(800,1200,800,800))
-        assertEquals(listOf(0,800,2000,2800),g.anchors)
-        assertTrue(g.ready)
-        assertEquals(0,g.active(0))
-        assertEquals(1,g.active(800))
-        assertEquals(2,g.active(2000))
-        assertEquals(3,g.active(2800))
-        assertEquals(1.5f,g.progress(1400),0.001f)
-        assertEquals(3f,g.progress(4000),0.001f)
+    @Test fun naturalContentHasNoSyntheticSpaceAndSettingsTargetsEnd() {
+        val g=StageGeometry.fromSizes(listOf(400,800,500,250),20,18,700)
+        assertEquals(listOf(0,420,1240,1760),g.anchors)
+        assertEquals(2046,g.contentHeight)
+        assertEquals(1346,g.maxScroll)
+        assertEquals(listOf(0,420,1240,1346),g.targets)
+        assertEquals(3,g.active(g.maxScroll))
+        assertEquals(3f,g.progress(g.maxScroll),0f)
     }
 
-    @Test fun unknownLayoutHasNoPhantomStage() {
+    @Test fun exactlyTenInteriorPositionsInEachTransition() {
+        val g=StageGeometry.fromSizes(listOf(1100,1100,1100,1100),0,0,1100)
+        for(stage in 0..2) {
+            val steps=(0..11).map { g.step(stage*1100+it*100) }
+            assertEquals((stage*11..(stage+1)*11).toList(),steps)
+            assertEquals(10,steps.drop(1).dropLast(1).size)
+        }
+    }
+
+    @Test fun largeViewportKeepsTargetsReachableWithoutAddingHeight() {
+        val g=StageGeometry.fromSizes(listOf(400,500,300,200),20,18,1000)
+        assertEquals(1496,g.contentHeight)
+        assertEquals(496,g.maxScroll)
+        assertTrue(g.targets.zipWithNext().all { (a,b)->b>a })
+        assertEquals(496,g.targets.last())
+        assertEquals(33,g.step(496))
+    }
+
+    @Test fun contentThatFitsHasZeroScrollExtent() {
+        val g=StageGeometry.fromSizes(listOf(100,100,100,100),20,18,800)
+        assertEquals(0,g.maxScroll)
+        assertEquals(0,g.step(0))
         assertFalse(StageGeometry().ready)
-        assertEquals(0,StageGeometry().active(500))
-        assertEquals(0f,StageGeometry().progress(500),0f)
     }
 }

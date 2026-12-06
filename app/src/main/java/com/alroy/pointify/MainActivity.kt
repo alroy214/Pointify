@@ -129,16 +129,21 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
         if(index==Screen.entries.lastIndex) index.toFloat()
         else index+((scroll-sectionOffset(index)).toFloat()/(sectionHeights[index]+spacingPx).coerceAtLeast(1)).coerceIn(0f,1f)
     } }
-    val visibleSection=Screen.entries[scrollProgress.roundToInt().coerceIn(0,Screen.entries.lastIndex)]
+    // Selection changes at the actual section anchor, not halfway through the previous card.
+    val visibleSection=Screen.entries[Screen.entries.indices.lastOrNull {
+        sectionHeights[it]>0 && sectionOffset(it)<=homeScroll.value+2
+    } ?: 0]
     val measuredHeights=sectionHeights.toList()
-    LaunchedEffect(page,pendingSection,mainViewportPx,measuredHeights,spacingPx) {
+    val mainExtent=homeScroll.maxValue
+    LaunchedEffect(page,pendingSection,mainViewportPx,measuredHeights,spacingPx,mainExtent) {
         val targetSection=pendingSection
         if(page==Screen.Home && targetSection!=null && mainViewportPx>0 && measuredHeights.all { it>0 }) {
             val offset=sectionOffset(Screen.valueOf(targetSection).ordinal)
-            // Wait for the actual scroll extent to reflect the new measurements.
-            androidx.compose.runtime.withFrameNanos { }
-            homeScroll.animateScrollTo(offset)
-            pendingSection=null
+            // The final anchor must be reachable before completing navigation.
+            if(mainExtent!=Int.MAX_VALUE && mainExtent>=offset-2) {
+                homeScroll.animateScrollTo(offset.coerceIn(0,mainExtent))
+                pendingSection=null
+            }
         }
     }
     fun requestExit(action:()->Unit) {
@@ -286,12 +291,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                 }
                             }
                             Column(modifier=Modifier.fillMaxWidth().then(measuredSection(3))
-                                .layout { measurable,constraints ->
-                                    val placeable=measurable.measure(constraints)
-                                    val height=maxOf(placeable.height,(mainViewportPx-2*paddingPx).coerceAtLeast(0))
-                                        .coerceIn(constraints.minHeight,constraints.maxHeight)
-                                    layout(placeable.width,height) { placeable.placeRelative(0,0) }
-                                }.testTag("studio-main-end"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                                 .scrollEndAnchor(homeScroll,mainViewportPx,verticalPadding).testTag("studio-main-end"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                                 StudioSection("Settings","Pointer behavior and app preferences",{screen=Screen.Settings.name},reset=::resetSettings) {
                                     ToggleRow("Remouse on boot","Reapply the last pointer after restart.",state.remouseOnBoot){ enabled ->
                                         scope.launch{store.change{it.copy(remouseOnBoot=enabled)}}
@@ -367,7 +367,6 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                 SectionTitle("POINTER STUDIO","Make it yours","Fine-tune the shape, color and precision.")
                                 if(wide) Row(horizontalArrangement=Arrangement.spacedBy(24.dp)) { Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(16.dp)) { Hero(draft,images,false); Precision(draft,images,::edit) }; Column(Modifier.weight(1f)) { EditorControls(draft,::edit) } }
                                 else { Hero(draft,images,false); EditorControls(draft,::edit); Precision(draft,images,::edit) }
-                                Column(Modifier.fillMaxWidth().heightIn(min=contentHeight).testTag("studio-detail-end"),verticalArrangement=Arrangement.spacedBy(if(compact) 12.dp else 20.dp)) {
                                 Panel("Display scaling",reset=::resetProfiles) {
                                     Text("Size profiles",style=MaterialTheme.typography.titleMedium)
                                     Text("Save a different size for each display type. Choose the reference below before applying; Samsung currently accepts only one global cursor bitmap.",style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
@@ -407,7 +406,8 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                     }) { Text("Copy display diagnostics") }
 
                                 }
-                                Button(onClick={apply()},enabled=engine.available&&!busy,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)) { Text("Apply") }
+                                Column(Modifier.fillMaxWidth().scrollEndAnchor(detailScroll,0,if(compact) 10.dp else 18.dp).testTag("studio-detail-end")) {
+                                    Button(onClick={apply()},enabled=engine.available&&!busy,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)) { Text("Apply") }
                                 }
                             }
                             Screen.Settings -> {
@@ -421,7 +421,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                 }
                                 Text("App appearance",style=MaterialTheme.typography.titleLarge)
                                 AppearanceControls(state) { transform -> scope.launch { store.change(transform) } }
-                                Column(Modifier.fillMaxWidth().heightIn(min=contentHeight).testTag("studio-detail-end")) {
+                                Column(Modifier.fillMaxWidth().scrollEndAnchor(detailScroll,0,if(compact) 10.dp else 18.dp).testTag("studio-detail-end")) {
                                 Panel("About") {
                                     SectionLink("Compatibility & credits","Version, supported devices and developer",{about=true})
                                     HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
@@ -449,6 +449,18 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
     if(about) AlertDialog(onDismissRequest={about=false},title={Text("Pointify")},text={Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)){Text("Custom Mouse Pointers · "+(context.packageManager.getPackageInfo(context.packageName,0).versionName ?: "Unknown"));Text("Experimental Samsung native customization for Android 15+. API availability is not a guarantee of firmware support. Other devices and root support are planned.");Text("Independent implementation informed by the CustomCursor and OpenMouse investigations. Launcher artwork from CustomCursor.");Text("Private by design: no internet permission, trackers, Accessibility service or background service. Imported images remain in the app's private storage.");Text("Developer: Eitan Alroy")}},confirmButton={TextButton(onClick={about=false}){Text("Done")}})
 }
 private fun toggle(set:Set<String>,id:String)=if(id in set)set-id else set+id
+
+// Match the viewport measured by the scroll modifier itself, not display metrics
+// or the dimensions of an outer Scaffold. Preserve the natural height of the
+// last item and only supply the space necessary for its top to reach the anchor.
+private fun Modifier.scrollEndAnchor(scroll:ScrollState,fallbackPx:Int,padding:androidx.compose.ui.unit.Dp):Modifier =
+    layout { measurable,constraints ->
+        val placeable=measurable.measure(constraints)
+        val viewport=scroll.viewportSize.takeIf { it>0 } ?: fallbackPx
+        val minHeight=(viewport-padding.roundToPx()*2).coerceAtLeast(0)
+        val height=maxOf(placeable.height,minHeight).coerceIn(constraints.minHeight,constraints.maxHeight)
+        layout(placeable.width,height) { placeable.placeRelative(0,0) }
+    }
 
 @Composable private fun StudioSection(title:String,subtitle:String,open:()->Unit,reset:(()->Unit)?=null,content:@Composable ColumnScope.()->Unit) {
     Card(shape=panelShape,colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceContainerLow),modifier=Modifier.fillMaxWidth()) {

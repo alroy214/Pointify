@@ -1,4 +1,4 @@
-name: Pointify PR preview
+name: Pointify PR preview candidate
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -85,10 +85,28 @@ jobs:
               print(f"| {group} | {count / 1_000_000:.2f} |")
           print("APK signing and ZIP overhead are not included in the categories.")
           PY
+      - name: Require successful checks for this exact PR commit
+        timeout-minutes: 20
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$HEAD_SHA" =~ ^[a-f0-9]{40}$ ]]
+          for attempt in $(seq 1 75); do
+            result=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/checks.yml/runs" -f head_sha="$HEAD_SHA" -f event=pull_request -f per_page=20 --jq '.workflow_runs | sort_by(.created_at) | last | if . == null then "pending" else (if .status == "completed" then .conclusion else .status end) end')
+            case "$result" in
+              success) echo "Checks passed for $HEAD_SHA"; exit 0 ;;
+              failure|cancelled|timed_out|action_required|skipped|neutral|stale|startup_failure) echo "::error::Checks did not pass: $result"; exit 1 ;;
+            esac
+            sleep 15
+          done
+          echo "::error::No successful exact-commit checks found."
+          exit 1
       - uses: actions/upload-artifact@v4
         id: upload
         with:
-          name: Pointify-PR-preview
+          name: Pointify-PR-preview-candidate
           path: dist/
           if-no-files-found: error
           retention-days: 14
@@ -112,7 +130,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: Pointify-PR-preview
+          name: Pointify-PR-preview-candidate
           path: preview
       - uses: android-actions/setup-android@v3
         with:

@@ -42,8 +42,10 @@ jobs:
           apks=(preview/*.apk)
           [[ ${#apks[@]} -eq 1 ]]
           filename=${apks[0]##*/}
-          [[ "$filename" =~ ^Pointify-v[A-Za-z0-9][A-Za-z0-9._-]*-preview-pr${PR}-b${BUILD}\.${ATTEMPT}\.apk$ ]] 
+          [[ "$filename" =~ ^Pointify\ ([A-Za-z0-9][A-Za-z0-9._-]*)\ Preview\ ${BUILD}\.apk$ ]]
+          version=${BASH_REMATCH[1]}
           (cd preview && sha256sum "$filename" > SHA256SUMS.txt)
           TAG="pointify-pr-$PR-$RUN_ID-$ATTEMPT"
-          gh release create "$TAG" "${apks[0]}" preview/SHA256SUMS.txt --target "$SHA" --title "Pointify Preview · PR #$PR · Build $BUILD.$ATTEMPT" --notes "Debug-signed preview for PR #$PR. Separate application ID; does not replace the main app. A new debug certificate may require uninstalling an older preview. Not a stable release." --prerelease --latest=false
-          printf '[Direct APK](https://github.com/%s/releases/download/%s/%s)\n' "$GH_REPO" "$TAG" "$filename" >> "$GITHUB_STEP_SUMMARY"
+          gh release create "$TAG" "${apks[0]}" preview/SHA256SUMS.txt --target "$SHA" --title "Pointify $version Preview $BUILD" --notes "Debug-signed preview for PR #$PR. Separate application ID; does not replace the main app. A new debug certificate may require uninstalling an older preview. Not a stable release." --prerelease --latest=false
+          url=$(gh release view "$TAG" --json assets --jq '.assets[] | select(.name | endswith(".apk")) | .url')
+          printf '[Direct APK](%s)\n' "$url" >> "$GITHUB_STEP_SUMMARY"

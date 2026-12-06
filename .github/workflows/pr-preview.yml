@@ -56,6 +56,35 @@ jobs:
           filename="Pointify ${version} Preview ${GITHUB_RUN_NUMBER}.apk"
           cp "$APK" "dist/$filename"
           (cd dist && sha256sum "$filename" > SHA256SUMS.txt)
+      - name: Report APK size breakdown
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import collections
+          import pathlib
+          import zipfile
+          apk = next(pathlib.Path("dist").glob("*.apk"))
+          totals = collections.Counter()
+          with zipfile.ZipFile(apk) as archive:
+              for entry in archive.infolist():
+                  name = entry.filename
+                  if name.startswith("classes") and name.endswith(".dex"):
+                      group = "DEX bytecode"
+                  elif name.startswith("lib/"):
+                      group = "Native libraries: " + name.split("/")[1]
+                  elif name.startswith("res/") or name == "resources.arsc":
+                      group = "Android resources"
+                  elif name.startswith("assets/"):
+                      group = "Assets"
+                  else:
+                      group = "Other ZIP entries"
+                  totals[group] += entry.compress_size
+          print(f"### APK size: {apk.stat().st_size / 1_000_000:.2f} MB")
+          print("| Category | Compressed MB |")
+          print("|---|---:|")
+          for group, count in totals.most_common():
+              print(f"| {group} | {count / 1_000_000:.2f} |")
+          print("APK signing and ZIP overhead are not included in the categories.")
+          PY
       - uses: actions/upload-artifact@v4
         id: upload
         with:

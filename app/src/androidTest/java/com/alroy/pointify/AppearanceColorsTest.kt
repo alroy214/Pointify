@@ -4,12 +4,33 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.alroy.pointify.core.Appearance
-import org.junit.Assert.assertEquals
+import org.junit.Assert.*
+import com.alroy.pointify.core.StudioState
+import com.alroy.pointify.core.ThemeMode
+import androidx.compose.ui.graphics.luminance
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class AppearanceColorsTest {
+    @Test fun everySuggestedThemePreservesPointerAndLayoutSettings() {
+        val original=StudioState(dynamic=true,appearance=Appearance(uiScale=1.2f,textScale=1.1f,
+            compact=true,roundedPanels=false,bottomNavigation=true,foreground=0xff000000.toInt()))
+        assertEquals(6,suggestedThemes.size)
+        for(theme in suggestedThemes) {
+            val applied=theme.applyTo(original)
+            assertTrue(theme.matches(applied))
+            assertFalse(applied.dynamic)
+            assertEquals(original.copy(theme=theme.mode,dynamic=false,appearance=original.appearance.copy(
+                accent=theme.accent,surface=theme.surface,foreground=null)),applied)
+            val scheme=customizedColors(darkColorScheme(),applied.appearance)
+            val a=scheme.primary.luminance()
+            val b=scheme.surface.luminance()
+            assertTrue((maxOf(a,b)+.05f)/(minOf(a,b)+.05f)>=4.5f)
+            assertFalse(theme.matches(applied.copy(dynamic=true)))
+        }
+    }
+
     @Test fun wallpaperPaletteOverridesAllManualColorsWithoutLosingThem() {
         val wallpaper = darkColorScheme(primary=Color(0xff88ccff), surface=Color(0xff202020), onSurface=Color.White)
         val custom = Appearance(accent=0xffeeaa55.toInt(), surface=0xff000000.toInt(), foreground=0xffeeeeee.toInt())

@@ -34,11 +34,13 @@ class StudioNavigationTest {
         mainList()
         compose.onNodeWithTag("nav-Settings").performClick()
         assertEndAtTop("studio-main-scroll","studio-main-end")
+        compose.onNodeWithTag("nav-Settings").assertIsSelected()
     }
 
     @Test fun manualScrollCanReachSameLastSectionAnchor() {
         mainList().performSemanticsAction(SemanticsActions.ScrollBy) { it(0f,100000f) }
         assertEndAtTop("studio-main-scroll","studio-main-end")
+        compose.onNodeWithTag("nav-Settings").assertIsSelected()
     }
 
     @Test fun editorEndCanReachTopAndBackRequiresConfirmation() {
@@ -70,5 +72,8 @@ class StudioNavigationTest {
         compose.onNodeWithTag("studio-detail-scroll")
             .performSemanticsAction(SemanticsActions.ScrollBy) { it(0f,100000f) }
         assertEndAtTop("studio-detail-scroll","studio-detail-end")
+        compose.onNodeWithTag("studio-back").performClick()
+        compose.onNodeWithText("Leave Settings?").assertDoesNotExist()
+        mainList().assertExists()
     }
 }

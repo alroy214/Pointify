@@ -1,6 +1,10 @@
 name: Signed Pointify APK
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
 permissions:
   contents: read
 jobs:
@@ -50,3 +54,24 @@ jobs:
           name: Pointify-signed-test-APK
           path: dist/
           if-no-files-found: error
+
+  publish-apk:
+    needs: signed-apk
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Pointify-signed-test-APK
+          path: dist
+      - name: Publish direct APK download
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: pointify-build-${{ github.run_number }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum -c SHA256SUMS.txt)
+          gh release create "$TAG" dist/Pointify-test.apk dist/SHA256SUMS.txt --target "$GITHUB_SHA" --title "Pointify signed test build $GITHUB_RUN_NUMBER" --notes "Signed test APK from main. Commit: $GITHUB_SHA." --latest

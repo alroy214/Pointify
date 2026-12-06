@@ -13,6 +13,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -89,12 +91,31 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
     var screen by rememberSaveable { mutableStateOf(Screen.Home.name) }
     val page=Screen.valueOf(screen)
     BackHandler(enabled=page!=Screen.Home) { screen=Screen.Home.name }
-    val homeScroll=rememberScrollState()
+    val homeScroll=rememberLazyListState()
+    var pendingSection by rememberSaveable { mutableStateOf<String?>(null) }
+    val visibleSection by remember { derivedStateOf {
+        val layout=homeScroll.layoutInfo
+        if(layout.totalItemsCount==0) Screen.Home
+        else if(!homeScroll.canScrollForward && homeScroll.canScrollBackward) Screen.Settings
+        else Screen.entries[homeScroll.firstVisibleItemIndex.coerceIn(0,Screen.entries.lastIndex)]
+    } }
+    LaunchedEffect(page,pendingSection) {
+        val targetSection=pendingSection
+        if(page==Screen.Home && targetSection!=null) {
+            homeScroll.animateScrollToItem(Screen.valueOf(targetSection).ordinal)
+            pendingSection=null
+        }
+    }
+    fun navigate(section:Screen) {
+        if(page==Screen.Home) scope.launch { homeScroll.animateScrollToItem(section.ordinal) }
+        else { pendingSection=section.name; screen=Screen.Home.name }
+    }
     var draft by remember { mutableStateOf(state.draft) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     var engineError by remember { mutableStateOf<String?>(null) }
     var scale by remember { mutableFloatStateOf(state.externalScale) }
+    var tabletScale by remember { mutableFloatStateOf(state.tabletScale) }
     var saveDialog by remember { mutableStateOf(false) }
     var about by remember { mutableStateOf(false) }
     var confirmRestore by remember { mutableStateOf(false) }
@@ -114,12 +135,12 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
     val currentDisplay = LocalView.current.display
     val external = (target?.id ?: currentDisplay?.displayId ?: Display.DEFAULT_DISPLAY) != Display.DEFAULT_DISPLAY
     val density = target?.density ?: context.resources.displayMetrics.density
-    val pointerDensity = PointerRenderer.effectiveDensity(density, external, scale)
+    val pointerDensity = PointerRenderer.profileDensity(density, external, tabletScale, scale)
     fun edit(d:PointerDesign) { draft=d.validated(); val snapshot=draft; scope.launch { store.change { it.copy(draft=snapshot) } } }
     fun apply() {
         if(busy || !engine.available) return
         val snapshot=draft; busy=true
-        android.util.Log.i("Pointify", "Apply: display=${target?.id ?: currentDisplay?.displayId} name=${target?.name ?: currentDisplay?.name} external=$external density=$density factor=$scale bitmapPx=${PointerRenderer.pixelSize(snapshot,pointerDensity)} mode=${currentDisplay?.mode?.physicalWidth}x${currentDisplay?.mode?.physicalHeight}")
+        android.util.Log.i("Pointify", "Apply: display=${target?.id ?: currentDisplay?.displayId} name=${target?.name ?: currentDisplay?.name} external=$external density=$density factor=${if(external) scale else tabletScale} bitmapPx=${PointerRenderer.pixelSize(snapshot,pointerDensity)} mode=${currentDisplay?.mode?.physicalWidth}x${currentDisplay?.mode?.physicalHeight}")
         scope.launch {
             try {
                 when(val result=PointerRequests.apply(PointerRequest(snapshot,pointerDensity),store,images,engine)) {
@@ -145,8 +166,8 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
     LaunchedEffect(status) { status?.let { snack.showSnackbar(it); status=null } }
     val nav:@Composable (Boolean)->Unit = { rail ->
         if(rail) NavigationRail(modifier=Modifier.fillMaxHeight()) {
-            Screen.entries.forEach { s -> NavigationRailItem(selected=page==s,onClick={screen=s.name},icon={ NavGlyph(s) },label={Text(s.title)}) }
-        } else NavigationBar { Screen.entries.forEach { s -> NavigationBarItem(selected=page==s,onClick={screen=s.name},icon={NavGlyph(s)},label={Text(s.title)}) } }
+            Screen.entries.forEach { s -> NavigationRailItem(selected=(if(page==Screen.Home) visibleSection else page)==s,onClick={navigate(s)},icon={ NavGlyph(s) },label={Text(s.title)}) }
+        } else NavigationBar { Screen.entries.forEach { s -> NavigationBarItem(selected=(if(page==Screen.Home) visibleSection else page)==s,onClick={navigate(s)},icon={NavGlyph(s)},label={Text(s.title)}) } }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide=maxWidth>=720.dp
@@ -154,23 +175,29 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
         val compact = state.appearance.compact
         Row(Modifier.fillMaxSize()) {
             if(rail) nav(true)
-            Scaffold(modifier=Modifier.weight(1f),snackbarHost={SnackbarHost(snack)},topBar={ CenterAlignedTopAppBar(title={ Text("Pointify",fontWeight=FontWeight.SemiBold) }) },bottomBar={if(!rail) nav(false)}) { inset ->
-                key(page) {
-                    Column(Modifier.fillMaxSize().padding(inset).verticalScroll(if(page==Screen.Home) homeScroll else rememberScrollState()).padding(horizontal=if(wide && !compact) 32.dp else 16.dp,vertical=if(compact) 10.dp else 18.dp),verticalArrangement=Arrangement.spacedBy(if(compact) 12.dp else 20.dp)) {
+            Scaffold(modifier=Modifier.weight(1f),snackbarHost={SnackbarHost(snack)},topBar={ CenterAlignedTopAppBar(title={ Text(if(page==Screen.Home) "Pointify" else page.title,fontWeight=FontWeight.SemiBold) },navigationIcon={if(page!=Screen.Home) TextButton(onClick={screen=Screen.Home.name}) {Text("Overview")}}) },bottomBar={if(!rail) nav(false)}) { inset ->
+                if(page==Screen.Home) {
+                    LazyColumn(state=homeScroll,modifier=Modifier.fillMaxSize().padding(inset),
+                        contentPadding=PaddingValues(horizontal=if(wide && !compact) 32.dp else 16.dp,vertical=if(compact) 10.dp else 18.dp),
+                        verticalArrangement=Arrangement.spacedBy(if(compact) 12.dp else 20.dp)) {
+                        item(key="Home") {
+                            Column(modifier=Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                         val problem = if (!engine.available) "This device does not expose Samsung pointer customization. You can still preview and save designs." else engineError
-                        if (problem != null && page in listOf(Screen.Home, Screen.Editor, Screen.Settings)) {
+                        if (problem != null) {
                             Surface(shape=panelShape,color=MaterialTheme.colorScheme.errorContainer) {
                                 Text(problem,Modifier.fillMaxWidth().padding(16.dp),color=MaterialTheme.colorScheme.onErrorContainer)
                             }
                         }
-                        when(page) {
-                            Screen.Home -> {
                                 Text("Your studio",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.SemiBold)
                                 Hero(draft,images,wide)
                                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                                     Button(onClick={apply()},enabled=engine.available&&!busy,modifier=Modifier.weight(1f).heightIn(min=52.dp)) { Text(if(busy) "Working…" else "Apply pointer") }
                                     OutlinedButton(onClick={screen=Screen.Editor.name},modifier=Modifier.weight(1f).heightIn(min=52.dp)) { Text("Customize") }
                                 }
+                            }
+                        }
+                        item(key="Library") {
+                            Column(modifier=Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                                 val favorites=(Presets.all+state.saved).filter { it.id in state.favorites }
                                 val columns=if(wide) 4 else 2
                                 StudioSection("Pointers","Your collection", {filter="All";screen=Screen.Library.name}) {
@@ -188,23 +215,43 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                         {p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}})
                                     TextButton(onClick={importer.launch("image/*")},enabled=!busy) { Text("Import image") }
                                 }
+                            }
+                        }
+                        item(key="Editor") {
+                            Column(modifier=Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                                 StudioSection("Customize","Make the pointer yours",{screen=Screen.Editor.name}) {
                                     SectionLink("Shape & colors", if(draft.imageId==null) draft.shape.label else "Imported image", {screen=Screen.Editor.name})
                                     ValueSlider("Size",draft.sizeDp,16f..64f," dp"){edit(draft.copy(sizeDp=it))}
                                     ValueSlider("Opacity",draft.opacity*100,10f..100f,"%"){edit(draft.copy(opacity=it/100))}
-                                    SectionLink("Display scaling", "${(scale*100).roundToInt()}%", {screen=Screen.Editor.name})
+                                    SectionLink("Display scaling", "Tablet ${(tabletScale*100).roundToInt()}% · External ${(scale*100).roundToInt()}%", {screen=Screen.Editor.name})
                                     SectionLink("Click point", "Adjust precision", {screen=Screen.Editor.name})
                                     OutlinedButton(onClick={saveDialog=true},modifier=Modifier.fillMaxWidth()) {Text("Save design")}
                                 }
+                            }
+                        }
+                        item(key="Settings") {
+                            Column(modifier=Modifier.fillMaxWidth().fillParentMinHeight(),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                                 StudioSection("Settings","Pointer behavior and app preferences",{screen=Screen.Settings.name}) {
                                     ToggleRow("Remouse on boot","Reapply the last pointer after restart.",state.remouseOnBoot){ enabled ->
                                         scope.launch{store.change{it.copy(remouseOnBoot=enabled)}}
                                     }
                                     HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
-                                    SectionLink("Appearance", if(state.dynamic) "Wallpaper colors" else state.theme.name, {screen=Screen.Settings.name})
-                                    SectionLink("Privacy & information","Permissions and app details",{screen=Screen.Settings.name})
+                                    SectionLink("App appearance", if(state.dynamic) "Wallpaper colors" else state.theme.name, {screen=Screen.Settings.name})
+                                    SectionLink("About","Privacy and app details",{screen=Screen.Settings.name})
                                 }
                             }
+                        }
+                    }
+                } else key(page) {
+                    Column(Modifier.fillMaxSize().padding(inset).verticalScroll(rememberScrollState()).padding(horizontal=if(wide && !compact) 32.dp else 16.dp,vertical=if(compact) 10.dp else 18.dp),verticalArrangement=Arrangement.spacedBy(if(compact) 12.dp else 20.dp)) {
+                        val problem = if (!engine.available) "This device does not expose Samsung pointer customization. You can still preview and save designs." else engineError
+                        if (problem != null && page in listOf(Screen.Home, Screen.Editor, Screen.Settings)) {
+                            Surface(shape=panelShape,color=MaterialTheme.colorScheme.errorContainer) {
+                                Text(problem,Modifier.fillMaxWidth().padding(16.dp),color=MaterialTheme.colorScheme.onErrorContainer)
+                            }
+                        }
+                        when(page) {
+                            Screen.Home -> Unit
                             Screen.Library -> {
                                 Text("Pointers",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.SemiBold)
                                 val tabs=listOf("All","Favorites","My designs","Suggested")
@@ -253,22 +300,27 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                 if(wide) Row(horizontalArrangement=Arrangement.spacedBy(24.dp)) { Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(16.dp)) { Hero(draft,images,false); Precision(draft,images,::edit) }; Column(Modifier.weight(1f)) { EditorControls(draft,::edit) } }
                                 else { Hero(draft,images,false); EditorControls(draft,::edit); Precision(draft,images,::edit) }
                                 Panel("Display scaling") {
-                                    Text("Choose a display as the size reference. Samsung's native pointer request is system-wide.",style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("Size profiles",style=MaterialTheme.typography.titleMedium)
+                                    Text("Save a different size for each display type. Choose the reference below before applying; Samsung currently accepts only one global cursor bitmap.",style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
                                     FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                                         FilterChip(selected=target==null,onClick={scope.launch{store.change{it.copy(densityDisplay=null)}}},label={Text("Current screen")})
                                         displays.filter { it.id != currentDisplay?.displayId || it.id == target?.id }.forEach { display ->
                                             FilterChip(selected=target?.id==display.id,onClick={scope.launch{store.change{it.copy(densityDisplay=display.id)}}},label={Text(if(display.id==Display.DEFAULT_DISPLAY) "Tablet" else display.name)})
                                         }
                                     }
+                                    Text("Tablet size  ${(tabletScale * 100).roundToInt()}%",style=MaterialTheme.typography.titleMedium)
+                                    Slider(value=tabletScale,onValueChange={tabletScale=it},valueRange=.25f..2f,steps=34,
+                                        onValueChangeFinished={val selected=tabletScale;scope.launch{store.change{it.copy(tabletScale=selected)}}},
+                                        modifier=Modifier.semantics{contentDescription="Tablet pointer size factor"})
                                     Text("External size  ${(scale * 100).roundToInt()}%",style=MaterialTheme.typography.titleMedium)
                                     Slider(value=scale,onValueChange={scale=it},valueRange=.25f..2f,steps=34,
                                         onValueChangeFinished={val selected=scale;scope.launch{store.change{it.copy(externalScale=selected)}}},
                                         modifier=Modifier.semantics{contentDescription="External screen size factor"})
-                                    TextButton(onClick={scale=1f;scope.launch{store.change{it.copy(externalScale=1f)}}}) { Text("Reset to 100%") }
+                                    TextButton(onClick={scale=1f;tabletScale=1f;scope.launch{store.change{it.copy(externalScale=1f,tabletScale=1f)}}}) { Text("Reset both profiles") }
                                     val pixels=PointerRenderer.pixelSize(draft,pointerDensity)
                                     Text("Next Apply: $pixels px · ${target?.name ?: currentDisplay?.name ?: "this screen"} · display density ${(density * 100).roundToInt()/100f} · ${if(external) "external" else "tablet"}",
                                         style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text("If the DeX pointer is too large, try 50% and apply again. This can also change the tablet pointer.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("Independent live sizes on both screens are not supported by the current native engine. Applying either profile may change both screens.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) { Button(onClick={apply()},enabled=engine.available&&!busy,modifier=Modifier.weight(1f).heightIn(min=56.dp)) { Text("Apply") }; OutlinedButton(onClick={saveDialog=true},modifier=Modifier.weight(1f).heightIn(min=56.dp)) { Text("Save design") } }
                             }
@@ -281,13 +333,13 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                     HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
                                     OutlinedButton(onClick={confirmRestore=true},enabled=engine.available&&!busy,modifier=Modifier.fillMaxWidth()){Text("Restore system pointer")}
                                 }
-                                Text("Appearance",style=MaterialTheme.typography.titleLarge)
+                                Text("App appearance",style=MaterialTheme.typography.titleLarge)
                                 AppearanceControls(state) { transform -> scope.launch { store.change(transform) } }
-                                Panel("Privacy") {
-                                    Text("On-device only. No internet access, analytics, mouse monitoring or accessibility service.",style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
                                 Panel("About") {
                                     SectionLink("Compatibility & credits","Version, supported devices and developer",{about=true})
+                                    HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
+                                    Text("Privacy",style=MaterialTheme.typography.titleMedium)
+                                    Text("On-device only. No internet access, analytics, mouse monitoring or accessibility service.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }

@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.testTag
@@ -111,29 +113,41 @@ private fun ThemeSample(theme: SuggestedTheme, modifier: Modifier=Modifier) {
 }
 
 @Composable
-private fun SuggestedThemesPanel(state: StudioState, change: ((StudioState) -> StudioState) -> Unit) {
+private fun SuggestedThemeStrip(state: StudioState, change: ((StudioState) -> StudioState) -> Unit) {
     var preview by remember { mutableStateOf<SuggestedTheme?>(null) }
-    Panel("Suggested themes") {
-        Text("Curated palettes for the app. Preview before applying.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-        suggestedThemes.chunked(2).forEach { pair ->
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                pair.forEach { theme ->
-                    val selected=theme.matches(state)
-                    OutlinedCard(
-                        modifier=Modifier.weight(1f).testTag("theme-"+theme.name)
-                            .clickable(role=Role.Button,onClick={preview=theme})
-                            .semantics { this.selected=selected },
-                        border=BorderStroke(if(selected) 2.dp else 1.dp,
-                            if(selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
-                    ) {
-                        Column(Modifier.padding(8.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                            ThemeSample(theme,Modifier.fillMaxWidth())
-                            Text(theme.name,style=MaterialTheme.typography.titleSmall)
-                            Text(if(selected) "Applied" else theme.mode.name,style=MaterialTheme.typography.labelSmall,
-                                color=if(selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+    val applied=suggestedThemes.firstOrNull { it.matches(state) }
+    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+        Text("Suggested themes",Modifier.weight(1f),style=MaterialTheme.typography.titleSmall)
+        applied?.let {
+            Text(it.name,style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.primary)
+        }
+    }
+    Row(Modifier.fillMaxWidth().testTag("suggested-themes-strip").horizontalScroll(rememberScrollState()),
+        horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+        suggestedThemes.forEach { theme ->
+            val selected=theme.matches(state)
+            val accent=Color(theme.accent)
+            val surface=Color(theme.surface)
+            val foreground=readableOn(surface)
+            Column(Modifier.width(76.dp).clip(RoundedCornerShape(12.dp))
+                .testTag("theme-"+theme.name).clickable(role=Role.Button,onClick={preview=theme})
+                .semantics { this.selected=selected },
+                horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                Surface(shape=RoundedCornerShape(12.dp),color=surface,
+                    border=BorderStroke(if(selected) 2.dp else 1.dp,
+                        if(selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
+                    modifier=Modifier.fillMaxWidth().height(42.dp)) {
+                    Row(Modifier.padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically,
+                        horizontalArrangement=Arrangement.Center) {
+                        Box(Modifier.size(17.dp).clip(CircleShape).background(accent))
+                        Spacer(Modifier.width(4.dp))
+                        Box(Modifier.size(12.dp).clip(CircleShape).background(lerp(surface,accent,.30f)))
+                        Spacer(Modifier.width(4.dp))
+                        Box(Modifier.size(8.dp).clip(CircleShape).background(foreground))
                     }
                 }
+                Text(theme.name,style=MaterialTheme.typography.labelSmall,maxLines=1,
+                    color=if(selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -141,7 +155,8 @@ private fun SuggestedThemesPanel(state: StudioState, change: ((StudioState) -> S
         AlertDialog(onDismissRequest={preview=null},title={Text(theme.name)},
             text={Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 ThemeSample(theme,Modifier.fillMaxWidth())
-                Text("Apply this palette to Pointify? Pointer designs and layout settings stay unchanged.")
+                Text(if(state.dynamic) "Apply this palette instead of wallpaper colors? Pointer designs and layout settings stay unchanged."
+                    else "Apply this palette to Pointify? Pointer designs and layout settings stay unchanged.")
             }},
             confirmButton={TextButton(onClick={change { theme.applyTo(it) };preview=null}) { Text("Apply theme") }},
             dismissButton={TextButton(onClick={preview=null}) { Text("Cancel") }})
@@ -155,7 +170,6 @@ internal fun AppearanceControls(state: StudioState, change: ((StudioState) -> St
     fun update(transform: (Appearance) -> Appearance) {
         change { it.copy(appearance = transform(it.appearance)) }
     }
-    SuggestedThemesPanel(state,change)
     Panel("Theme",reset={change { it.copy(theme=ThemeMode.System,dynamic=false,appearance=it.appearance.copy(accent=null,surface=null,foreground=null)) }}) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ThemeMode.entries.forEach { mode ->
@@ -164,6 +178,9 @@ internal fun AppearanceControls(state: StudioState, change: ((StudioState) -> St
         }
         ToggleRow("Wallpaper colors", "Override custom app colors with the system palette", state.dynamic) { value -> change { it.copy(dynamic = value) } }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        SuggestedThemeStrip(state,change)
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Text("Custom colors",style=MaterialTheme.typography.titleSmall)
         if(state.dynamic) Text("Your custom colors are saved and return when wallpaper colors are turned off.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
         else {
             AppearanceColor("Accent", appearance.accent, MaterialTheme.colorScheme.primary) { value -> update { it.copy(accent = value) } }

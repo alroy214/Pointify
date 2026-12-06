@@ -10,4 +10,9 @@ class PointerDesignTest {
         assertEquals(28, PointerRenderer.pixelSize(d, PointerRenderer.effectiveDensity(2f, true, .5f)))
         assertEquals(14, PointerRenderer.pixelSize(d, PointerRenderer.effectiveDensity(2f, true, .25f)))
     }
+    @Test fun displayProfilesUseTheirOwnScale() {
+        assertEquals(2f, PointerRenderer.profileDensity(2f,false,1f,.5f),0f)
+        assertEquals(.75f, PointerRenderer.profileDensity(1.5f,true,1f,.5f),0f)
+        assertEquals(1.5f, PointerRenderer.profileDensity(2f,false,.75f,.5f),0f)
+    }
 }

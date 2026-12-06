@@ -101,14 +101,8 @@ private fun AppearanceColor(label: String, value: Int?, default: Color, change: 
         Text(label, Modifier.weight(1f))
         Text(if (value == null) "Default" else "Custom", style = MaterialTheme.typography.labelMedium)
     }
-    if (open) {
-        AlertDialog(onDismissRequest = { open = false }, title = { Text(label + " color") },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ColorPicker("Choose color", value ?: default.toArgb()) { change(it); open = false }
-                TextButton(onClick = { change(null); open = false }) { Text("Use default") }
-            } },
-            confirmButton = { TextButton(onClick = { open = false }) { Text("Done") } })
-    }
+    if (open) ColorDialog(label, value ?: default.toArgb(), { open = false },
+        { change(it); open = false }, { change(null); open = false })
 }
 
 @Composable

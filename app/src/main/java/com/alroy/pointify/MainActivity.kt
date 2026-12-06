@@ -503,7 +503,7 @@ private fun toggle(set:Set<String>,id:String)=if(id in set)set-id else set+id
     var confirm by remember { mutableStateOf(false) }
     TooltipBox(positionProvider=TooltipDefaults.rememberPlainTooltipPositionProvider(),
         tooltip={PlainTooltip { Text("Restore defaults") }},state=rememberTooltipState()) {
-        TextButton(onClick={confirm=true},contentPadding=PaddingValues(horizontal=6.dp),
+        IconButton(onClick={confirm=true},
             modifier=Modifier.semantics { contentDescription="Restore defaults: $section" }) {
             val color=LocalContentColor.current
             Canvas(Modifier.size(20.dp)) {
@@ -523,8 +523,6 @@ private fun toggle(set:Set<String>,id:String)=if(id in set)set-id else set+id
                 }
                 drawPath(p,color)
             }
-            Spacer(Modifier.width(4.dp))
-            Text("Reset",style=MaterialTheme.typography.labelMedium)
         }
     }
     if(confirm) ConfirmDefaultsDialog(section,{confirm=false},reset)

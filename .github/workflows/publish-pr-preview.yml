@@ -14,6 +14,7 @@ jobs:
       github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.pull_requests[0].number != null
     runs-on: ubuntu-latest
+    environment: pointify-preview-signing
     permissions:
       actions: read
       contents: write
@@ -25,6 +26,32 @@ jobs:
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
           path: preview
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - name: Sign APK with permanent preview certificate
+        env:
+          PREVIEW_KEYSTORE: ${{ secrets.POINTIFY_PREVIEW_KEYSTORE_BASE64 }}
+          PREVIEW_PASSWORD: ${{ secrets.POINTIFY_PREVIEW_STORE_PASSWORD }}
+          PREVIEW_CERT: ${{ vars.POINTIFY_PREVIEW_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          [[ -n "$PREVIEW_KEYSTORE" && -n "$PREVIEW_PASSWORD" && "$PREVIEW_CERT" =~ ^[a-fA-F0-9]{64}$ ]] || { echo "::error::Configure the dedicated preview signing environment first."; exit 1; }
+          umask 077
+          key="$RUNNER_TEMP/pointify-preview.p12"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$PREVIEW_KEYSTORE" | base64 --decode > "$key"
+          shopt -s nullglob
+          apks=(preview/*.apk)
+          [[ ${#apks[@]} -eq 1 ]]
+          apk=${apks[0]}
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          badging=$("$tools/aapt" dump badging "$apk")
+          grep "^package: name='com.alroy.pointify.preview'" <<< "$badging"
+          "$tools/apksigner" sign --ks "$key" --ks-key-alias pointify-preview --ks-pass env:PREVIEW_PASSWORD --key-pass env:PREVIEW_PASSWORD --out "$RUNNER_TEMP/preview-signed.apk" "$apk"
+          actual=$("$tools/apksigner" verify --print-certs "$RUNNER_TEMP/preview-signed.apk" | awk -F ': ' '/^Signer #1 certificate SHA-256 digest:/ {print $2}')
+          [[ "${actual,,}" == "${PREVIEW_CERT,,}" ]]
+          mv "$RUNNER_TEMP/preview-signed.apk" "$apk"
       - name: Publish preview APK as non-latest prerelease
         env:
           GH_TOKEN: ${{ github.token }}
@@ -63,6 +90,6 @@ jobs:
           fi
           filename="$new_filename"
           (cd preview && sha256sum "$filename" > SHA256SUMS.txt)
-          gh release create "$TAG" "preview/$filename#$filename" preview/SHA256SUMS.txt --target "$SHA" --title "Pointify $version Preview $preview_number" --notes "Debug-signed preview for PR #$PR. Separate application ID; does not replace the main app. A new debug certificate may require uninstalling an older preview. Not a stable release." --prerelease --latest=false
+          gh release create "$TAG" "preview/$filename#$filename" preview/SHA256SUMS.txt --target "$SHA" --title "Pointify $version Preview $preview_number" --notes "Permanently signed preview for PR #$PR. Separate application ID; does not replace the main app. Old debug-signed installations may require one-time migration. Not a stable release." --prerelease --latest=false
           url=$(gh api "repos/$GH_REPO/releases/tags/$TAG" --jq '.assets[] | select(.name | endswith(".apk")) | .browser_download_url')
           printf '[Direct APK](%s)\n' "$url" >> "$GITHUB_STEP_SUMMARY"

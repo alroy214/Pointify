@@ -1,5 +1,6 @@
 package com.alroy.pointify
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -41,6 +42,27 @@ class StudioNavigationTest {
         mainList().performSemanticsAction(SemanticsActions.ScrollBy) { it(0f,100000f) }
         assertEndAtTop("studio-main-scroll","studio-main-end")
         compose.onNodeWithTag("nav-Settings").assertIsSelected()
+    }
+
+    @Test fun touchSwipesReachSettingsCardWithoutPreviousCardVisible() {
+        val scroll=mainList()
+        // Drag in the horizontal gutter so sliders never consume the gesture.
+        // Repeated real pointer input must reach the same endpoint as the nav tap.
+        repeat(10) {
+            scroll.performTouchInput {
+                swipe(Offset(8f,height*.85f),Offset(8f,height*.15f),durationMillis=350)
+            }
+            compose.waitForIdle()
+        }
+        assertEndAtTop("studio-main-scroll","studio-main-end")
+        compose.onNodeWithTag("nav-Settings").assertIsSelected()
+        // Verify the actual heading, not only the padded wrapper's geometry.
+        val top=scroll.fetchSemanticsNode().positionInRoot.y
+        val limit=with(compose.density) { 64.dp.toPx() }
+        val heading=compose.onAllNodesWithText("Settings",useUnmergedTree=true)
+            .fetchSemanticsNodes().firstOrNull { it.positionInRoot.y in top..(top+limit) }
+        assertTrue("Settings heading must be at the top of the content viewport",heading!=null)
+        compose.onNodeWithText("Click point").assertIsNotDisplayed()
     }
 
     @Test fun editorEndCanReachTopAndBackRequiresConfirmation() {

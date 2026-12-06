@@ -120,10 +120,13 @@ object Presets {
             item("classic-hand","Link hand",Shape.LinkHand,0xfffafafa,0xff171717,1.1f),
             item("classic-text","Text beam",Shape.TextBeam,0xff111111,0xffeeeeee,.75f)
         )),
-        Collection("Samsung style", listOf(
-            item("slim-white","DeX light",Shape.SlimArrow,0xffeeeeee,0xff292c32,1f),
-            item("slim-dark","DeX dark",Shape.SlimArrow,0xff171c25,0xffeeeeee,1f),
-            item("slim-blue","DeX blue",Shape.SlimArrow,0xff99c7ff,0xff142d59,1f)
+        Collection("Samsung DeX", listOf(
+            item("dex-modern-white","Modern DeX light",Shape.ModernDex,0xfffafafa,0xff171717,2f),
+            item("dex-modern-black","Modern DeX dark",Shape.ModernDex,0xff171717,0xfffafafa,2f),
+            item("dex-modern-blue","Modern DeX blue",Shape.ModernDex,0xff99c7ff,0xff142d59,2f),
+            item("slim-white","Classic DeX light",Shape.SlimArrow,0xffeeeeee,0xff292c32,1f),
+            item("slim-dark","Classic DeX dark",Shape.SlimArrow,0xff171c25,0xffeeeeee,1f),
+            item("slim-blue","Classic DeX blue",Shape.SlimArrow,0xff99c7ff,0xff142d59,1f)
         )),
         Collection("iOS style", listOf(
             item("soft-circle","Soft circle",Shape.Dot,0xff7d858e,0xffe0e5eb,1.25f,.72f),

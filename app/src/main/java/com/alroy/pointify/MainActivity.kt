@@ -303,7 +303,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                     }
                     }
                 } else key(page) {
-                    BoxWithConstraints(Modifier.fillMaxSize().padding(inset)) {
+                    Box(Modifier.fillMaxSize().padding(inset)) {
                     val detailScroll=when(page){Screen.Editor->editorScroll;Screen.Library->libraryScroll;else->settingsScroll}
                     Column(Modifier.fillMaxSize().testTag("studio-detail-scroll").verticalScroll(detailScroll).padding(horizontal=if(wide && !compact) 32.dp else 16.dp,vertical=if(compact) 10.dp else 18.dp),verticalArrangement=Arrangement.spacedBy(if(compact) 12.dp else 20.dp)) {
                         val problem = if (!engine.available) "This device does not expose Samsung pointer customization. You can still preview and save designs." else engineError

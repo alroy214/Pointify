@@ -118,8 +118,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
         val snapshot=draft; busy=true
         scope.launch {
             try {
-                val rendered=withContext(Dispatchers.IO) { PointerRenderer.render(snapshot,pointerDensity,images.get(snapshot.imageId)) }
-                when(val result=engine.apply(rendered.icon())) {
+                when(val result=PointerRequests.apply(PointerRequest(snapshot,pointerDensity),store,images,engine)) {
                     EngineResult.Submitted -> { engineError=null; status="Pointer request sent" }
                     is EngineResult.Failed -> engineError="Could not apply the pointer. ${result.reason}"
                 }
@@ -129,7 +128,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
     }
     fun restore() {
         if(busy) return; busy=true
-        scope.launch { try { when(val r=engine.restore()) {
+        scope.launch { try { when(val r=PointerRequests.restore(store,engine)) {
             EngineResult.Submitted -> { engineError=null; status="System default requested." }
             is EngineResult.Failed -> engineError="Could not restore the pointer. ${r.reason}"
         } } catch(e:kotlinx.coroutines.CancellationException) { throw e }
@@ -212,6 +211,9 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                 SectionTitle("PREFERENCES","Your workspace","Simple settings. No unnecessary permissions.")
                                 Panel("Appearance") { AppearanceControls(state) { transform -> scope.launch { store.change(transform) } } }
                                 Panel("System & privacy") {
+                                    ToggleRow("Remouse on boot","Reapply the last pointer and size after Android starts.",state.remouseOnBoot) { enabled ->
+                                        scope.launch { store.change { it.copy(remouseOnBoot=enabled) } }
+                                    }
                                     Text("Only a system pointer request is sent. No network, analytics, accessibility or mouse monitoring.")
                                     OutlinedButton(onClick={confirmRestore=true},enabled=engine.available&&!busy){Text("Restore default pointer")}
                                     TextButton(onClick={about=true}) {Text("About, compatibility & credits")}

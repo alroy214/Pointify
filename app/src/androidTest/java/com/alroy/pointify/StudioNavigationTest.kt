@@ -1,0 +1,65 @@
+package com.alroy.pointify
+
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.dp
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class StudioNavigationTest {
+    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    private fun mainList(): SemanticsNodeInteraction {
+        compose.waitUntil(15_000) {
+            compose.onAllNodesWithTag("studio-main-scroll").fetchSemanticsNodes().isNotEmpty()
+        }
+        return compose.onNodeWithTag("studio-main-scroll")
+    }
+
+    private fun assertEndAtTop(scrollTag:String, endTag:String) {
+        compose.waitForIdle()
+        val viewport=compose.onNodeWithTag(scrollTag).fetchSemanticsNode().boundsInRoot
+        val end=compose.onNodeWithTag(endTag).fetchSemanticsNode().boundsInRoot
+        val offset=end.top-viewport.top
+        val limit=with(compose.density) { 24.dp.toPx() }
+        assertTrue("Last section offset was $offset px, expected <= $limit", offset >= -1f && offset <= limit)
+    }
+
+    @Test fun lastMainSectionCanReachTop() {
+        mainList().performScrollToIndex(3)
+        assertEndAtTop("studio-main-scroll","studio-main-end")
+    }
+
+    @Test fun editorEndCanReachTopAndBackRequiresConfirmation() {
+        mainList().performScrollToIndex(2)
+        compose.onNodeWithContentDescription("Expand Customize").performClick()
+        val scroll=compose.onNodeWithTag("studio-detail-scroll")
+        // Scroll the actual expanded editor to its end.
+        scroll.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f,100000f) }
+        assertEndAtTop("studio-detail-scroll","studio-detail-end")
+        compose.onNodeWithTag("studio-back").performClick()
+        compose.onNodeWithText("Leave Customize?").assertExists()
+        compose.onNodeWithText("Stay here").performClick()
+        assertEndAtTop("studio-detail-scroll","studio-detail-end")
+        compose.onNodeWithTag("studio-back").performClick()
+        compose.onNodeWithText("Leave").performClick()
+        mainList().assertExists()
+        // Re-enter the same editor: its scroll state is retained.
+        mainList().performScrollToIndex(2)
+        compose.onNodeWithContentDescription("Expand Customize").performClick()
+        assertEndAtTop("studio-detail-scroll","studio-detail-end")
+    }
+
+    @Test fun expandedSettingsLastSectionCanReachTop() {
+        mainList().performScrollToIndex(3)
+        compose.onNodeWithContentDescription("Expand Settings").performClick()
+        compose.onNodeWithTag("studio-detail-scroll")
+            .performSemanticsAction(SemanticsActions.ScrollBy) { it(0f,100000f) }
+        assertEndAtTop("studio-detail-scroll","studio-detail-end")
+    }
+}

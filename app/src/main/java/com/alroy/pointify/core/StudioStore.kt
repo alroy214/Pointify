@@ -18,6 +18,7 @@ data class StudioState(val draft: PointerDesign = PointerDesign(
     val favorites: Set<String> = emptySet(), val theme: ThemeMode = ThemeMode.System, val dynamic: Boolean = false,
     val densityDisplay: Int? = null,
     val externalScale: Float = 1f,
+    val tabletScale: Float = 1f,
     val appearance: Appearance = Appearance(),
     val remouseOnBoot: Boolean = false,
     val lastPointerRequest: PointerRequest? = null)
@@ -68,7 +69,7 @@ class StudioStore(context: Context) {
         o.optDouble("x",d.hotspotX.toDouble()).toFloat(),o.optDouble("y",d.hotspotY.toDouble()).toFloat(),
         if(o.isNull("image")) null else o.optString("image").takeIf { it.matches(Regex("[a-f0-9-]{36}")) }).validated() }
     private fun encode(s: StudioState): String = JSONObject().put("draft",design(s.draft)).put("saved",JSONArray().apply { s.saved.forEach { put(JSONObject().put("id",it.id).put("name",it.name).put("design",design(it.design))) } }).put("favorites",JSONArray(s.favorites.toList())).put("theme",s.theme.name).put("dynamic",s.dynamic)
-        .put("display",s.densityDisplay ?: JSONObject.NULL).put("externalScale",s.externalScale.toDouble())
+        .put("display",s.densityDisplay ?: JSONObject.NULL).put("externalScale",s.externalScale.toDouble()).put("tabletScale",s.tabletScale.toDouble())
         .put("appearance",s.appearance.encode()).put("remouseOnBoot",s.remouseOnBoot)
         .put("lastPointerRequest",s.lastPointerRequest?.let {
             JSONObject().put("design",design(it.design)).put("density",it.density.toDouble())
@@ -78,6 +79,7 @@ class StudioStore(context: Context) {
         StudioState(parse(o.optJSONObject("draft") ?: JSONObject()),(0 until saved.length()).map { val item=saved.getJSONObject(it); SavedPointer(item.getString("id"),item.getString("name"),parse(item.getJSONObject("design"))) },(0 until fav.length()).map { fav.getString(it) }.toSet(),runCatching { ThemeMode.valueOf(o.optString("theme")) }.getOrDefault(ThemeMode.System),o.optBoolean("dynamic",false),
             densityDisplay = if(o.isNull("display")) null else o.optInt("display"),
             externalScale = o.optDouble("externalScale",1.0).toFloat().takeIf { it.isFinite() }?.coerceIn(.25f,2f) ?: 1f,
+            tabletScale = o.optDouble("tabletScale",1.0).toFloat().takeIf { it.isFinite() }?.coerceIn(.25f,2f) ?: 1f,
             appearance = Appearance.decode(o.optJSONObject("appearance")),
             remouseOnBoot = o.optBoolean("remouseOnBoot"),
             lastPointerRequest = o.optJSONObject("lastPointerRequest")?.let { request ->

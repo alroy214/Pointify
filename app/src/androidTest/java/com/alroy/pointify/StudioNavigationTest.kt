@@ -23,20 +23,27 @@ class StudioNavigationTest {
 
     private fun assertEndAtTop(scrollTag:String, endTag:String) {
         compose.waitForIdle()
-        val viewport=compose.onNodeWithTag(scrollTag).fetchSemanticsNode().boundsInRoot
-        val end=compose.onNodeWithTag(endTag).fetchSemanticsNode().boundsInRoot
-        val offset=end.top-viewport.top
+        val viewport=compose.onNodeWithTag(scrollTag).fetchSemanticsNode().positionInRoot
+        val end=compose.onNodeWithTag(endTag).fetchSemanticsNode().positionInRoot
+        val offset=end.y-viewport.y
         val limit=with(compose.density) { 24.dp.toPx() }
         assertTrue("Last section offset was $offset px, expected <= $limit", offset >= -1f && offset <= limit)
     }
 
     @Test fun lastMainSectionCanReachTop() {
-        mainList().performScrollToIndex(3)
+        mainList()
+        compose.onNodeWithTag("nav-Settings").performClick()
+        assertEndAtTop("studio-main-scroll","studio-main-end")
+    }
+
+    @Test fun manualScrollCanReachSameLastSectionAnchor() {
+        mainList().performSemanticsAction(SemanticsActions.ScrollBy) { it(0f,100000f) }
         assertEndAtTop("studio-main-scroll","studio-main-end")
     }
 
     @Test fun editorEndCanReachTopAndBackRequiresConfirmation() {
-        mainList().performScrollToIndex(2)
+        mainList()
+        compose.onNodeWithTag("nav-Editor").performClick()
         compose.onNodeWithContentDescription("Expand Customize").performClick()
         val scroll=compose.onNodeWithTag("studio-detail-scroll")
         // Scroll the actual expanded editor to its end.
@@ -50,13 +57,15 @@ class StudioNavigationTest {
         compose.onNodeWithText("Leave").performClick()
         mainList().assertExists()
         // Re-enter the same editor: its scroll state is retained.
-        mainList().performScrollToIndex(2)
+        mainList()
+        compose.onNodeWithTag("nav-Editor").performClick()
         compose.onNodeWithContentDescription("Expand Customize").performClick()
         assertEndAtTop("studio-detail-scroll","studio-detail-end")
     }
 
     @Test fun expandedSettingsLastSectionCanReachTop() {
-        mainList().performScrollToIndex(3)
+        mainList()
+        compose.onNodeWithTag("nav-Settings").performClick()
         compose.onNodeWithContentDescription("Expand Settings").performClick()
         compose.onNodeWithTag("studio-detail-scroll")
             .performSemanticsAction(SemanticsActions.ScrollBy) { it(0f,100000f) }

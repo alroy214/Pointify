@@ -42,3 +42,27 @@ approval. Preserve ordinary cursor handoff and contextual cursor types.
 Different scales on both screens, automatic transitions after Pointify's process
 has exited, native pointer and clicks remain functional, no persistent app
 service. No claim of completion until these tests pass on the actual tablet.
+
+## Additional source audit
+
+An independently decompiled Samsung framework snapshot corroborates the global
+default slot (not a verified copy of the SM-X840 Android 17 firmware):
+
+- [PointerIcon.java](https://github.com/488315/samsung_framework/blob/HEAD/framework/sources/android/view/PointerIcon.java):
+  the OEM setter forwards tool type, icon and forced flag to the input service.
+- [InputManagerService.java](https://github.com/488315/samsung_framework/blob/HEAD/services/sources/com/android/server/input/InputManagerService.java):
+  the default and forced default each have a single PointerIcon field, with a
+  separate tool-type field; neither is indexed by display. Forced mode is not
+  a second display profile. Global pointer scale updates the system-icon cache.
+- [PointerIconCache.java](https://github.com/488315/samsung_framework/blob/HEAD/services/sources/com/android/server/input/PointerIconCache.java):
+  system icon caching differs from storage of a custom default bitmap.
+- AOSP's [InputManagerService](https://android.googlesource.com/platform/frameworks/base/+/master/services/core/java/com/android/server/input/InputManagerService.java)
+  also contains a display-specific accessibility scale path, routed through
+  InputManagerInternal, not a public app API. This does not demonstrate scaling
+  of Samsung's custom default bitmap.
+
+No suitable service-free global per-display custom-icon registration was found.
+Do not invoke the forced setter, modify system settings, or ship privileged
+workarounds on the basis of this audit. Next blocker is exact firmware evidence
+from the read-only diagnostic included in PR #9, or an authorized local
+firmware inspection. Ordinary app permissions remain unchanged.

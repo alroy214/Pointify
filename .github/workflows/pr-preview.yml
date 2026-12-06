@@ -2,6 +2,8 @@ name: Pointify PR preview candidate
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [ui/linked-studio-navigation]
   workflow_dispatch:
 permissions:
   contents: read
@@ -11,6 +13,8 @@ concurrency:
   cancel-in-progress: true
 jobs:
   preview:
+    # The owner branch gets its candidate from the push event, not a duplicate PR build.
+    if: github.event_name != 'pull_request' || github.head_ref != 'ui/linked-studio-navigation'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -116,11 +120,10 @@ jobs:
         run: |
           printf 'Preview APK (ZIP artifact): %s\n' "$ARTIFACT_URL" >> "$GITHUB_STEP_SUMMARY"
 
-  # Owner-triggered bridge for testing the current PR before the trusted
-  # workflow_run publisher on main has been upgraded. No PR code is executed
-  # in this job; the dedicated environment must be configured by the owner.
+  # Temporary owner-only branch bridge until the trusted main publisher is merged.
+  # No PR checkout or execution occurs in the signing job.
   stable-preview:
-    if: github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && github.ref == 'refs/heads/ui/linked-studio-navigation'
+    if: (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && github.actor == github.repository_owner && github.ref == 'refs/heads/ui/linked-studio-navigation'
     needs: preview
     runs-on: ubuntu-latest
     environment: pointify-preview-signing
@@ -128,6 +131,15 @@ jobs:
       contents: write
       actions: read
     steps:
+      - name: Confirm exact current PR head and successful checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          current=$(gh api "repos/$GITHUB_REPOSITORY/pulls/9" --jq 'if .state == "open" then .head.sha else "" end')
+          [[ "$current" == "$GITHUB_SHA" ]]
+          result=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/checks.yml/runs" -f head_sha="$GITHUB_SHA" -f event=pull_request -f per_page=20 --jq '.workflow_runs | sort_by(.created_at) | last | .conclusion')
+          [[ "$result" == "success" ]]
       - uses: actions/download-artifact@v4
         with:
           name: Pointify-PR-preview-candidate
@@ -169,5 +181,5 @@ jobs:
           [[ ${#apks[@]} -eq 1 ]]
           filename=${apks[0]##*/}
           tag="pointify-stable-preview-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          gh release create "$tag" "${apks[0]}#$filename" preview/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Pointify Preview $GITHUB_RUN_NUMBER (permanent signature)" --notes "Owner-triggered permanently signed preview. Separate app ID. Old debug-signed installations may require a one-time migration." --prerelease --latest=false
+          gh release create "$tag" "${apks[0]}#$filename" preview/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Pointify Preview $GITHUB_RUN_NUMBER (permanent signature)" --notes "Permanently signed preview after successful checks for the exact PR commit. Separate app ID. Old debug-signed installations may require a one-time migration." --prerelease --latest=false
           gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | select(.name | endswith(".apk")) | .url' >> "$GITHUB_STEP_SUMMARY"

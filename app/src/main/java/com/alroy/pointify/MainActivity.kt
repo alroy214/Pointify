@@ -36,6 +36,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -109,8 +110,11 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
     val scope=rememberCoroutineScope()
     var screen by rememberSaveable { mutableStateOf(Screen.Home.name) }
     val page=Screen.valueOf(screen)
-    BackHandler(enabled=page!=Screen.Home) { screen=Screen.Home.name }
     val homeScroll=rememberLazyListState()
+    val editorScroll=rememberScrollState()
+    val libraryScroll=rememberScrollState()
+    val settingsScroll=rememberScrollState()
+    var pendingExit by remember { mutableStateOf<(() -> Unit)?>(null) }
     var pendingSection by rememberSaveable { mutableStateOf<String?>(null) }
     val scrollProgress by remember { derivedStateOf {
         val layout=homeScroll.layoutInfo
@@ -127,9 +131,17 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
             pendingSection=null
         }
     }
+    fun requestExit(action:()->Unit) {
+        if(page==Screen.Editor || page==Screen.Settings) pendingExit=action
+        else action()
+    }
+    fun backToMain() {
+        requestExit { pendingSection=page.name; screen=Screen.Home.name }
+    }
+    BackHandler(enabled=page!=Screen.Home) { backToMain() }
     fun navigate(section:Screen) {
         if(page==Screen.Home) scope.launch { homeScroll.animateScrollToItem(section.ordinal) }
-        else { pendingSection=section.name; screen=Screen.Home.name }
+        else if(section!=page) requestExit { pendingSection=section.name; screen=Screen.Home.name }
     }
     var draft by remember { mutableStateOf(state.draft) }
     var busy by remember { mutableStateOf(false) }
@@ -195,7 +207,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
     LaunchedEffect(status) { status?.let { snack.showSnackbar(it); status=null } }
     val nav:@Composable (Boolean)->Unit = { rail ->
         if(rail) StudioRail(if(page==Screen.Home) scrollProgress else page.ordinal.toFloat(),
-            select={navigate(it)},expand={if(it==Screen.Home) navigate(it) else screen=it.name})
+            select={navigate(it)},expand={if(it==Screen.Home) navigate(it) else if(it!=page) requestExit { screen=it.name }})
         else NavigationBar { Screen.entries.forEach { s -> NavigationBarItem(selected=(if(page==Screen.Home) visibleSection else page)==s,onClick={navigate(s)},icon={NavGlyph(s)},label={Text(s.title)}) } }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -204,11 +216,21 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
         val compact = state.appearance.compact
         Row(Modifier.fillMaxSize()) {
             if(rail) nav(true)
-            Scaffold(modifier=Modifier.weight(1f),snackbarHost={SnackbarHost(snack)},topBar={ CenterAlignedTopAppBar(title={ Text(if(page==Screen.Home) "Pointify" else page.title,fontWeight=FontWeight.SemiBold) },navigationIcon={if(page!=Screen.Home) TextButton(onClick={screen=Screen.Home.name}) {Text("Overview")}},
+            Scaffold(modifier=Modifier.weight(1f),snackbarHost={SnackbarHost(snack)},topBar={ CenterAlignedTopAppBar(title={ Text(if(page==Screen.Home) "Pointify" else page.title,fontWeight=FontWeight.SemiBold) },navigationIcon={if(page!=Screen.Home) IconButton(onClick={backToMain()},modifier=Modifier.testTag("studio-back").semantics{contentDescription="Back"}) {
+                    val color=LocalContentColor.current
+                    Canvas(Modifier.size(24.dp)) {
+                        val p=Path().apply { moveTo(size.width*.62f,size.height*.2f);lineTo(size.width*.3f,size.height*.5f);lineTo(size.width*.62f,size.height*.8f) }
+                        drawPath(p,color,style=Stroke(width=2.dp.toPx(),cap=StrokeCap.Round,join=StrokeJoin.Round))
+                        drawLine(color,Offset(size.width*.3f,size.height*.5f),Offset(size.width*.83f,size.height*.5f),2.dp.toPx(),StrokeCap.Round)
+                    }
+                }},
                 actions={if(page==Screen.Editor || (page==Screen.Home && visibleSection==Screen.Editor)) TextButton(onClick={saveDialog=true}) { Text("Save") }}) },bottomBar={if(!rail) nav(false)}) { inset ->
                 if(page==Screen.Home) {
-                    LazyColumn(state=homeScroll,modifier=Modifier.fillMaxSize().padding(inset),
-                        contentPadding=PaddingValues(horizontal=if(wide && !compact) 32.dp else 16.dp,vertical=if(compact) 10.dp else 18.dp),
+                    BoxWithConstraints(Modifier.fillMaxSize().padding(inset)) {
+                    val verticalPadding=if(compact) 10.dp else 18.dp
+                    val contentHeight=(maxHeight-verticalPadding*2).coerceAtLeast(0.dp)
+                    LazyColumn(state=homeScroll,modifier=Modifier.fillMaxSize().testTag("studio-main-scroll"),
+                        contentPadding=PaddingValues(horizontal=if(wide && !compact) 32.dp else 16.dp,vertical=verticalPadding),
                         verticalArrangement=Arrangement.spacedBy(if(compact) 12.dp else 20.dp)) {
                         item(key="Home") {
                             Column(modifier=Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(12.dp)) {
@@ -259,7 +281,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                             }
                         }
                         item(key="Settings") {
-                            Column(modifier=Modifier.fillMaxWidth().fillParentMaxHeight(),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                            Column(modifier=Modifier.fillMaxWidth().heightIn(min=contentHeight).testTag("studio-main-end"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                                 StudioSection("Settings","Pointer behavior and app preferences",{screen=Screen.Settings.name},reset=::resetSettings) {
                                     ToggleRow("Remouse on boot","Reapply the last pointer after restart.",state.remouseOnBoot){ enabled ->
                                         scope.launch{store.change{it.copy(remouseOnBoot=enabled)}}
@@ -271,10 +293,12 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                             }
                         }
                     }
+                    }
                 } else key(page) {
                     BoxWithConstraints(Modifier.fillMaxSize().padding(inset)) {
                     val contentHeight = (maxHeight - (if(compact) 20.dp else 36.dp)).coerceAtLeast(0.dp)
-                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=if(wide && !compact) 32.dp else 16.dp,vertical=if(compact) 10.dp else 18.dp),verticalArrangement=Arrangement.spacedBy(if(compact) 12.dp else 20.dp)) {
+                    val detailScroll=when(page){Screen.Editor->editorScroll;Screen.Library->libraryScroll;else->settingsScroll}
+                    Column(Modifier.fillMaxSize().testTag("studio-detail-scroll").verticalScroll(detailScroll).padding(horizontal=if(wide && !compact) 32.dp else 16.dp,vertical=if(compact) 10.dp else 18.dp),verticalArrangement=Arrangement.spacedBy(if(compact) 12.dp else 20.dp)) {
                         val problem = if (!engine.available) "This device does not expose Samsung pointer customization. You can still preview and save designs." else engineError
                         if (problem != null && page in listOf(Screen.Home, Screen.Editor, Screen.Settings)) {
                             Surface(shape=panelShape,color=MaterialTheme.colorScheme.errorContainer) {
@@ -304,25 +328,29 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                     "Suggested" -> Presets.collections.firstOrNull{it.name==suggestedFilter}?.pointers ?: Presets.all
                                     else -> Presets.all+state.saved
                                 }
-                                if(entries.isEmpty()) FeaturePanel("Nothing here yet",if(filter=="Favorites") "Find a favorite" else "Make it personal",if(filter=="Favorites") "Tap the heart on any pointer to save it here." else "Save a pointer from Customize or import an image.")
+                                if(entries.isEmpty()) Column(Modifier.fillMaxWidth().heightIn(min=contentHeight).testTag("studio-detail-end")) {
+                                    FeaturePanel("Nothing here yet",if(filter=="Favorites") "Find a favorite" else "Make it personal",if(filter=="Favorites") "Tap the heart on any pointer to save it here." else "Save a pointer from Customize or import an image.")
+                                }
                                 if(filter=="All") {
                                     if(state.saved.isNotEmpty()) {
                                         Text("My designs",style=MaterialTheme.typography.titleLarge)
                                         PointerGrid(state.saved,columns,images,state.favorites,{edit(it.design);screen=Screen.Editor.name},{p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}})
                                     }
                                     Text("Suggested",style=MaterialTheme.typography.titleLarge)
-                                    PointerGrid(Presets.all,columns,images,state.favorites,{edit(it.design);screen=Screen.Editor.name},{p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}})
+                                    PointerGrid(Presets.all,columns,images,state.favorites,{edit(it.design);screen=Screen.Editor.name},{p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}},lastRowMinHeight=contentHeight)
                                 } else if(filter=="Suggested" && suggestedFilter=="All styles") {
                                     Presets.collections.forEach { collection ->
                                         Text(collection.name,style=MaterialTheme.typography.titleLarge)
-                                        PointerGrid(collection.pointers,columns,images,state.favorites,{edit(it.design);screen=Screen.Editor.name},{p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}})
+                                        PointerGrid(collection.pointers,columns,images,state.favorites,{edit(it.design);screen=Screen.Editor.name},{p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}},lastRowMinHeight=if(collection==Presets.collections.last()) contentHeight else 0.dp)
                                     }
-                                } else PointerGrid(entries,columns,images,state.favorites,{edit(it.design);screen=Screen.Editor.name},{p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}})
+                                } else PointerGrid(entries,columns,images,state.favorites,{edit(it.design);screen=Screen.Editor.name},{p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}},lastRowMinHeight=if(filter=="My designs") 0.dp else contentHeight)
                                 if(filter=="My designs" && state.saved.isNotEmpty()) {
+                                    Column(Modifier.fillMaxWidth().heightIn(min=contentHeight).testTag("studio-detail-end")) {
                                     Panel("Manage designs") {
                                         state.saved.forEach { p -> Row(verticalAlignment=Alignment.CenterVertically) {
                                             Text(p.name,Modifier.weight(1f)); TextButton(onClick={scope.launch{store.change{it.copy(saved=it.saved.filterNot{item->item.id==p.id},favorites=it.favorites-p.id)}}}){Text("Remove")}
                                         } }
+                                    }
                                     }
                                 }
                             }
@@ -330,6 +358,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                 SectionTitle("POINTER STUDIO","Make it yours","Fine-tune the shape, color and precision.")
                                 if(wide) Row(horizontalArrangement=Arrangement.spacedBy(24.dp)) { Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(16.dp)) { Hero(draft,images,false); Precision(draft,images,::edit) }; Column(Modifier.weight(1f)) { EditorControls(draft,::edit) } }
                                 else { Hero(draft,images,false); EditorControls(draft,::edit); Precision(draft,images,::edit) }
+                                Column(Modifier.fillMaxWidth().heightIn(min=contentHeight).testTag("studio-detail-end"),verticalArrangement=Arrangement.spacedBy(if(compact) 12.dp else 20.dp)) {
                                 Panel("Display scaling",reset=::resetProfiles) {
                                     Text("Size profiles",style=MaterialTheme.typography.titleMedium)
                                     Text("Save a different size for each display type. Choose the reference below before applying; Samsung currently accepts only one global cursor bitmap.",style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
@@ -370,6 +399,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
 
                                 }
                                 Button(onClick={apply()},enabled=engine.available&&!busy,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)) { Text("Apply") }
+                                }
                             }
                             Screen.Settings -> {
                                 Text("Settings",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.SemiBold)
@@ -382,7 +412,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                 }
                                 Text("App appearance",style=MaterialTheme.typography.titleLarge)
                                 AppearanceControls(state) { transform -> scope.launch { store.change(transform) } }
-                                Column(Modifier.fillMaxWidth().heightIn(min=contentHeight)) {
+                                Column(Modifier.fillMaxWidth().heightIn(min=contentHeight).testTag("studio-detail-end")) {
                                 Panel("About") {
                                     SectionLink("Compatibility & credits","Version, supported devices and developer",{about=true})
                                     HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
@@ -397,6 +427,13 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                 }
             }
         }
+    }
+    pendingExit?.let { exit ->
+        AlertDialog(onDismissRequest={pendingExit=null},
+            title={Text("Leave ${page.title}?")},
+            text={Text(if(page==Screen.Editor) "Your current pointer draft will be kept. To keep a named design in your library, use Save before leaving." else "Your current settings will be kept. You can return to this screen at any time.")},
+            confirmButton={TextButton(onClick={pendingExit=null;exit()}){Text("Leave")}},
+            dismissButton={TextButton(onClick={pendingExit=null}){Text("Stay here")}})
     }
     if(saveDialog) { var name by remember {mutableStateOf("")}; AlertDialog(onDismissRequest={saveDialog=false},title={Text("Save your design")},text={OutlinedTextField(value=name,onValueChange={name=it.take(40)},label={Text("Name")},singleLine=true,keyboardOptions=KeyboardOptions(capitalization=KeyboardCapitalization.Words))},confirmButton={TextButton(enabled=name.isNotBlank(),onClick={val p=SavedPointer(UUID.randomUUID().toString(),name.trim(),draft);scope.launch{store.change{it.copy(saved=it.saved+p)}};saveDialog=false}){Text("Save")}},dismissButton={TextButton(onClick={saveDialog=false}){Text("Cancel")}}) }
     if(confirmRestore) AlertDialog(onDismissRequest={confirmRestore=false},title={Text("Restore system pointer?")},text={Text("Your saved designs stay in the library.")},confirmButton={TextButton(onClick={confirmRestore=false;restore()}){Text("Restore")}},dismissButton={TextButton(onClick={confirmRestore=false}){Text("Cancel")}})
@@ -413,7 +450,7 @@ private fun toggle(set:Set<String>,id:String)=if(id in set)set-id else set+id
                     Text(subtitle,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if(reset!=null) ResetButton(title,reset)
-                ExpandButton(open)
+                ExpandButton(title,open)
             }
             content()
         }
@@ -428,10 +465,13 @@ private fun toggle(set:Set<String>,id:String)=if(id in set)set-id else set+id
         Text("›",fontSize=26.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
-@Composable private fun PointerGrid(entries:List<SavedPointer>,columns:Int,images:LocalImages,favorites:Set<String>,choose:(SavedPointer)->Unit,favorite:(SavedPointer)->Unit) {
+@Composable private fun PointerGrid(entries:List<SavedPointer>,columns:Int,images:LocalImages,favorites:Set<String>,choose:(SavedPointer)->Unit,favorite:(SavedPointer)->Unit,lastRowMinHeight:androidx.compose.ui.unit.Dp=0.dp) {
     Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
-        entries.chunked(columns).forEach { row ->
-            Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+        val rows=entries.chunked(columns)
+        rows.forEachIndexed { index,row ->
+            val isEnd=index==rows.lastIndex && lastRowMinHeight>0.dp
+            Row(modifier=if(isEnd) Modifier.fillMaxWidth().heightIn(min=lastRowMinHeight).testTag("studio-detail-end") else Modifier,
+                horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.Top) {
                 row.forEach { p -> PointerTile(p,images,p.id in favorites,{choose(p)},{favorite(p)},Modifier.weight(1f)) }
                 repeat(columns-row.size){Spacer(Modifier.weight(1f))}
             }
@@ -472,10 +512,10 @@ private fun toggle(set:Set<String>,id:String)=if(id in set)set-id else set+id
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable private fun ExpandButton(open:()->Unit) {
+@Composable private fun ExpandButton(section:String,open:()->Unit) {
     TooltipBox(positionProvider=TooltipDefaults.rememberPlainTooltipPositionProvider(),
         tooltip={PlainTooltip { Text("Expand") }},state=rememberTooltipState()) {
-        IconButton(onClick=open,modifier=Modifier.semantics { contentDescription="Expand" }) {
+        IconButton(onClick=open,modifier=Modifier.semantics { contentDescription="Expand $section" }) {
             val color=LocalContentColor.current
             Canvas(Modifier.size(24.dp)) {
                 val w=size.width; val h=size.height

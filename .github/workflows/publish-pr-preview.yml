@@ -1,7 +1,7 @@
 name: Publish Pointify PR preview
 on:
   workflow_run:
-    workflows: ["Pointify PR preview"]
+    workflows: ["Pointify PR preview candidate"]
     types: [completed]
 permissions:
   actions: read
@@ -22,7 +22,7 @@ jobs:
       # No checkout or execution of PR code in this privileged job.
       - uses: actions/download-artifact@v4
         with:
-          name: Pointify-PR-preview
+          name: Pointify-PR-preview-candidate
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
           path: preview

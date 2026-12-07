@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -21,7 +20,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,6 +47,7 @@ private val PREVIEW_LIGHT_GRID = Color(0xffe0e2e5)
 private val PREVIEW_DARK_GRID = Color(0xff333438)
 private val PREVIEW_LIGHT_LABEL = Color(0xff546175)
 private val PREVIEW_DARK_LABEL = Color(0xffc0c9da)
+
 @Composable
 internal fun Hero(d: PointerDesign, images: LocalImages, wide: Boolean, labelTag: String? = null) {
     Card(

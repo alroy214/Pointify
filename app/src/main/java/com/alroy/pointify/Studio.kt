@@ -121,17 +121,12 @@ internal val panelShape: RoundedCornerShape
             pointerActions.cancelPreview()
         }
     }
-    fun changePreference(action: suspend () -> Unit) {
-        scope.launch {
-            try {
-                action()
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                status = context.getString(R.string.status_save_preferences_failed)
-            }
+    val transactions = remember(scope, context, operations, files, store, engine) {
+        StudioTransactions(scope, operations, files, store, engine) { feedback ->
+            status = feedback.resolve(context)
         }
     }
+    fun changePreference(action: suspend () -> Unit) = transactions.preference(action)
     var scale by remember { mutableFloatStateOf(state.externalScale) }
     var tabletScale by remember { mutableFloatStateOf(state.tabletScale) }
     var saveDialog by rememberSaveable { mutableStateOf(false) }
@@ -164,19 +159,12 @@ internal val panelShape: RoundedCornerShape
         val id=p.id.takeIf { candidate -> state.saved.any { it.id==candidate } }
         editor.select(snapshot,id)
     }
-    fun persistDesign(id:String,name:String?) {
-        if(savingDesign || busy) return
-        val snapshot=draft
-        savingDesign=true
-        scope.launch {
-            try {
-                operations.saveDesign(id,name,snapshot)
-                editor.markSaved(snapshot,id)
-                saveDialog=false
-                status=if(name==null) context.getString(R.string.status_design_updated) else context.getString(R.string.status_design_saved)
-            } catch(e:CancellationException) { throw e }
-            catch(e:Exception) { status=context.getString(R.string.status_save_design_failed) }
-            finally { savingDesign=false }
+    fun persistDesign(id: String, name: String?) {
+        if (savingDesign || busy) return
+        val snapshot = draft
+        transactions.saveDesign(id, name, snapshot, { savingDesign = it }) {
+            editor.markSaved(snapshot, id)
+            saveDialog = false
         }
     }
     fun saveCurrent() {
@@ -190,40 +178,34 @@ internal val panelShape: RoundedCornerShape
     }
     fun resetDraft() { edit(StudioState().draft); resetProfiles() }
     fun resetSettings() {
-        if(busy||savingDesign) return
-        busy=true
-        scope.launch {
-            try {
-                operations.resetSettings()
-                resetOptions=false; confirmSettingsReset=false; status=context.getString(R.string.status_settings_reset)
-            } catch(e:CancellationException) { throw e }
-            catch(e:Exception) { status=context.getString(R.string.status_settings_reset_failed) }
-            finally { busy=false }
+        if (busy || savingDesign) return
+        transactions.resetSettings({ busy = it }) {
+            resetOptions = false
+            confirmSettingsReset = false
         }
     }
     fun factoryReset() {
-        if(busy||savingDesign) return
-        busy=true; savingDesign=true
-        scope.launch {
-            try {
-                val result=PointerRequests.factoryReset(store,engine)
-                val defaults=StudioState()
+        if (busy || savingDesign) return
+        transactions.factoryReset(
+            onRunning = { busy = it; savingDesign = it },
+            onReset = {
+                val defaults = StudioState()
                 editor.reset(defaults.draft)
-                scale=defaults.externalScale; tabletScale=defaults.tabletScale
-                filterId = LibraryFilter.All.name; suggestedFilterId = null; removeDesignId=null; pendingExit=null
-                val cleaned = files.clearAll()
-                engineError=if(result is EngineResult.Failed && engine.available) context.getString(R.string.error_restore_system_pointer, result.reason) else null
-                status=when {
-                    !cleaned -> context.getString(R.string.status_reset_files_failed)
-                    result is EngineResult.Failed && engine.available -> context.getString(R.string.status_reset_pointer_failed)
-                    else -> context.getString(R.string.status_factory_reset)
-                }
-                confirmFactoryReset=false; resetOptions=false
-                pendingSection=Screen.Home.name; screen=Screen.Home.name
-            } catch(e:CancellationException) { throw e }
-            catch(e:Exception) { status=context.getString(R.string.status_factory_reset_failed) }
-            finally { busy=false; savingDesign=false }
-        }
+                scale = defaults.externalScale
+                tabletScale = defaults.tabletScale
+                filterId = LibraryFilter.All.name
+                suggestedFilterId = null
+                removeDesignId = null
+                pendingExit = null
+            },
+            onResult = { error ->
+                engineError = error?.resolve(context)
+                confirmFactoryReset = false
+                resetOptions = false
+                pendingSection = Screen.Home.name
+                screen = Screen.Home.name
+            }
+        )
     }
     fun apply() {
         if (busy || savingDesign || !engine.available) return
@@ -413,17 +395,10 @@ internal val panelShape: RoundedCornerShape
         removeDesign = state.saved.firstOrNull { it.id==removeDesignId },
         dismissRemove = { removeDesignId=null },
         confirmRemove = { p ->
-            removeDesignId=null
-                savingDesign=true
-                scope.launch {
-                    try {
-                        operations.removeDesign(p.id)
-                        editor.removeProfile(p.id)
-                        status=context.getString(R.string.status_design_removed)
-                    } catch(e:CancellationException) { throw e }
-                    catch(e:Exception) { status=context.getString(R.string.status_remove_failed) }
-                    finally { savingDesign=false }
-                }
+            removeDesignId = null
+            transactions.removeDesign(p.id, { savingDesign = it }) {
+                editor.removeProfile(p.id)
+            }
         },
         saveDialog = saveDialog,
         savedNames = state.saved.map { it.name },
@@ -528,4 +503,94 @@ private fun StudioTopBar(page: Screen, onBack: () -> Unit) {
             }
         }
     )
+}
+
+/** Coordinates persistence transactions and their feedback, not Compose layout. */
+private class StudioTransactions(
+    private val scope: kotlinx.coroutines.CoroutineScope,
+    private val operations: StudioPersistence,
+    private val files: StudioFileOperations,
+    private val store: StudioStore,
+    private val engine: PointerEngine,
+    private val onMessage: (PointerFeedback) -> Unit
+) {
+    fun preference(action: suspend () -> Unit) {
+        launch(R.string.status_save_preferences_failed, {}, action)
+    }
+
+    fun saveDesign(
+        id: String,
+        name: String?,
+        design: PointerDesign,
+        onRunning: (Boolean) -> Unit,
+        onSaved: () -> Unit
+    ) {
+        launch(R.string.status_save_design_failed, onRunning) {
+            operations.saveDesign(id, name, design)
+            onSaved()
+            message(if (name == null) R.string.status_design_updated else R.string.status_design_saved)
+        }
+    }
+
+    fun removeDesign(id: String, onRunning: (Boolean) -> Unit, onRemoved: () -> Unit) {
+        launch(R.string.status_remove_failed, onRunning) {
+            operations.removeDesign(id)
+            onRemoved()
+            message(R.string.status_design_removed)
+        }
+    }
+
+    fun resetSettings(onRunning: (Boolean) -> Unit, onReset: () -> Unit) {
+        launch(R.string.status_settings_reset_failed, onRunning) {
+            operations.resetSettings()
+            onReset()
+            message(R.string.status_settings_reset)
+        }
+    }
+
+    fun factoryReset(
+        onRunning: (Boolean) -> Unit,
+        onReset: () -> Unit,
+        onResult: (PointerFeedback?) -> Unit
+    ) {
+        launch(R.string.status_factory_reset_failed, onRunning) {
+            val result = PointerRequests.factoryReset(store, engine)
+            onReset()
+            val cleaned = files.clearAll()
+            val error = (result as? EngineResult.Failed)?.takeIf { engine.available }?.let {
+                PointerFeedback(R.string.error_restore_system_pointer, it.reason)
+            }
+            message(
+                when {
+                    !cleaned -> R.string.status_reset_files_failed
+                    error != null -> R.string.status_reset_pointer_failed
+                    else -> R.string.status_factory_reset
+                }
+            )
+            onResult(error)
+        }
+    }
+
+    private fun message(@androidx.annotation.StringRes resource: Int) {
+        onMessage(PointerFeedback(resource))
+    }
+
+    private fun launch(
+        @androidx.annotation.StringRes failure: Int,
+        onRunning: (Boolean) -> Unit,
+        action: suspend () -> Unit
+    ) {
+        onRunning(true)
+        scope.launch {
+            try {
+                action()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                message(failure)
+            } finally {
+                onRunning(false)
+            }
+        }
+    }
 }

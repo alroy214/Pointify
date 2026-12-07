@@ -25,19 +25,31 @@ object PointerRenderer {
         val bitmap = Bitmap.createBitmap(pixels, pixels, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         if (d.imageId != null) {
-            requireNotNull(imported) { "Imported image missing" }
-            val ratio = minOf(pixels.toFloat()/imported.width, pixels.toFloat()/imported.height)
-            val w = imported.width*ratio; val h = imported.height*ratio
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { alpha = (d.opacity*255).roundToInt() }
-            canvas.drawBitmap(imported, null, RectF((pixels-w)/2,(pixels-h)/2,(pixels+w)/2,(pixels+h)/2),paint)
-            return Rendered(bitmap,(d.hotspotX*pixels).coerceAtMost(pixels-1f),(d.hotspotY*pixels).coerceAtMost(pixels-1f))
+            drawImported(canvas, d, pixels, requireNotNull(imported) { "Imported image missing" })
+        } else {
+            canvas.scale(pixels / 100f, pixels / 100f)
+            drawVector(canvas, d, shapePath(d.shape))
         }
-        canvas.scale(pixels / 100f, pixels / 100f)
+        return Rendered(
+            bitmap,
+            (d.hotspotX * pixels).coerceAtMost(pixels - 1f),
+            (d.hotspotY * pixels).coerceAtMost(pixels - 1f)
+        )
+    }
+
+    private fun drawImported(canvas: Canvas, d: PointerDesign, pixels: Int, imported: Bitmap) {
+        val ratio = minOf(pixels.toFloat()/imported.width, pixels.toFloat()/imported.height)
+        val w = imported.width*ratio; val h = imported.height*ratio
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { alpha = (d.opacity*255).roundToInt() }
+        canvas.drawBitmap(imported, null, RectF((pixels-w)/2,(pixels-h)/2,(pixels+w)/2,(pixels+h)/2),paint)
+    }
+
+    private fun shapePath(shape: Shape): Path {
         val path = Path()
         fun polygon(vararg xy: Float) {
             path.moveTo(xy[0], xy[1]); for (i in 2 until xy.size step 2) path.lineTo(xy[i], xy[i+1]); path.close()
         }
-        when(d.shape) {
+        when(shape) {
             Shape.Arrow -> polygon(16f,12f,16f,78f,34f,61f,48f,90f,61f,83f,47f,55f,83f,54f)
             Shape.ClassicArrow -> polygon(18f,10f,18f,78f,33f,64f,46f,91f,57f,86f,44f,59f,66f,57f)
             Shape.SlimArrow -> polygon(20f,11f,25f,81f,40f,66f,54f,90f,63f,84f,49f,60f,72f,55f)
@@ -72,10 +84,13 @@ object PointerRenderer {
             Shape.Triangle -> polygon(50f,12f,88f,85f,12f,85f)
             Shape.Cross -> polygon(42f,12f,58f,12f,58f,42f,88f,42f,88f,58f,58f,58f,58f,88f,42f,88f,42f,58f,12f,58f,12f,42f,42f,42f)
         }
+        return path
+    }
+
+    private fun drawVector(canvas: Canvas, d: PointerDesign, path: Path) {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND }
         fun colorWithOpacity(c: Int) = (c and 0xffffff) or (((Color.alpha(c)*d.opacity).roundToInt()) shl 24)
         paint.color = colorWithOpacity(d.fill); paint.style = Paint.Style.FILL; canvas.drawPath(path,paint)
         if(d.strokeDp > 0) { paint.color = colorWithOpacity(d.outline); paint.style = Paint.Style.STROKE; paint.strokeWidth = (d.strokeDp / d.sizeDp * 100f).coerceAtMost(16f); canvas.drawPath(path,paint) }
-        return Rendered(bitmap,(d.hotspotX*pixels).coerceAtMost(pixels-1f),(d.hotspotY*pixels).coerceAtMost(pixels-1f))
     }
 }

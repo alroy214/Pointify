@@ -1,14 +1,48 @@
 package com.alroy.pointify
 
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class ColorEditorStateTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    @Test
+    fun brightnessExposesAdjustableRangeAndTouchTarget() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        compose.setContent {
+            MaterialTheme {
+                ColorDialog("Test", 0xffffffff.toInt(), {}, {})
+            }
+        }
+        val brightness = compose.onNodeWithContentDescription(
+            context.getString(R.string.a11y_brightness)
+        )
+        brightness.assertWidthIsAtLeast(StudioDimensions.MinTouchTarget)
+        brightness.performSemanticsAction(SemanticsActions.SetProgress) { action ->
+            assertTrue(action(0.5f))
+        }
+        assertEquals(
+            0.5f,
+            brightness.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current,
+            0.01f
+        )
+    }
+
     @Test
     fun incompleteHexCannotBeAppliedAndValidHexUpdatesRgb() {
         val state = ColorEditorState(0xff000000.toInt())

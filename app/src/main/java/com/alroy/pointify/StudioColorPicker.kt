@@ -45,9 +45,12 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -239,7 +242,8 @@ private fun ColorSpectrum(editor: ColorEditorState, original: Int) {
 @Composable
 private fun BrightnessSpectrum(editor: ColorEditorState, brightnessDescription: String) {
     Canvas(
-        Modifier.width(36.dp).height(180.dp).clip(RoundedCornerShape(10.dp))
+        Modifier.width(StudioDimensions.MinTouchTarget).height(180.dp)
+            .clip(RoundedCornerShape(10.dp))
             .pointerInput(editor) {
                 detectTapGestures { p -> editor.selectBrightness(p.y / size.height) }
             }
@@ -248,7 +252,14 @@ private fun BrightnessSpectrum(editor: ColorEditorState, brightnessDescription: 
                     editor.selectBrightness(change.position.y / size.height)
                     change.consume()
                 }
-            }.semantics { contentDescription = brightnessDescription }
+            }.semantics {
+                contentDescription = brightnessDescription
+                progressBarRangeInfo = ProgressBarRangeInfo(editor.brightness, 0f..1f)
+                setProgress { value ->
+                    editor.selectBrightness(1f - value)
+                    true
+                }
+            }
     ) {
         drawRect(
             Brush.verticalGradient(
@@ -274,7 +285,7 @@ private fun ColorComparison(editor: ColorEditorState, original: Int) {
     ) {
         Box(sample.background(editor.chosen).semantics { contentDescription = selected })
         Box(
-            sample.background(Color(original)).clickable { editor.select(original) }
+            sample.background(Color(original)).clickable(role = Role.Button) { editor.select(original) }
                 .semantics { contentDescription = previous }
         )
     }

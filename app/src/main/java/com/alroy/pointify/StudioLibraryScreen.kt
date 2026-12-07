@@ -1,0 +1,64 @@
+package com.alroy.pointify
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.alroy.pointify.core.*
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun StudioLibraryScreen(
+    state: StudioState,
+    images: LocalImages,
+    wide: Boolean,
+    filter: String,
+    suggestedFilter: String,
+    onFilter: (String) -> Unit,
+    onSuggestedFilter: (String) -> Unit,
+    actions: DesignActions,
+    choose: (SavedPointer) -> Unit,
+    favorite: (SavedPointer) -> Unit,
+    importImage: () -> Unit,
+    importDesign: () -> Unit
+) {
+    Text("Pointers",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.SemiBold)
+    val tabs=listOf("All","Favorites","My designs","Suggested")
+    ScrollableTabRow(selectedTabIndex=tabs.indexOf(filter).coerceAtLeast(0),edgePadding=0.dp) {
+        tabs.forEach { tab -> Tab(selected=filter==tab,onClick={onFilter(tab)},text={Text(tab,maxLines=1)}) }
+    }
+    if(filter=="Suggested") {
+        FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            (listOf("All styles")+Presets.collections.map{it.name}).forEach{ style ->
+                FilterChip(selected=suggestedFilter==style,onClick={onSuggestedFilter(style)},label={Text(style)})
+            }
+        }
+    }
+    if(filter=="All" || filter=="My designs") DesignImportActions(actions.enabled,importImage,importDesign)
+    val columns=if(wide) 4 else 2
+    val entries=when(filter) {
+        "My designs" -> state.saved
+        "Favorites" -> (Presets.all+state.saved).filter{it.id in state.favorites}
+        "Suggested" -> Presets.collections.firstOrNull{it.name==suggestedFilter}?.pointers ?: Presets.all
+        else -> Presets.all+state.saved
+    }
+    if(entries.isEmpty()) Column(Modifier.fillMaxWidth().testTag("studio-detail-end")) {
+        FeaturePanel("Nothing here yet",if(filter=="Favorites") "Find a favorite" else "Make it personal",if(filter=="Favorites") "Tap the heart on any pointer to save it here." else "Save a pointer from Customize or import a design.")
+    }
+    if(filter=="All") {
+        if(state.saved.isNotEmpty()) {
+            Text("My designs",style=MaterialTheme.typography.titleLarge)
+            PointerGrid(state.saved,columns,images,state.favorites,choose,favorite,actions=actions)
+        }
+        Text("Suggested",style=MaterialTheme.typography.titleLarge)
+        PointerGrid(Presets.all,columns,images,state.favorites,choose,favorite,markEnd=true)
+    } else if(filter=="Suggested" && suggestedFilter=="All styles") {
+        Presets.collections.forEach { collection ->
+            Text(collection.name,style=MaterialTheme.typography.titleLarge)
+            PointerGrid(collection.pointers,columns,images,state.favorites,choose,favorite,markEnd=collection==Presets.collections.last())
+        }
+    } else PointerGrid(entries,columns,images,state.favorites,choose,favorite,markEnd=true,actions=actions)
+}

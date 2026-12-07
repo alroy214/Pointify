@@ -545,44 +545,20 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                         }
                         when(page) {
                             Screen.Home -> Unit
-                            Screen.Library -> {
-                                Text("Pointers",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.SemiBold)
-                                val tabs=listOf("All","Favorites","My designs","Suggested")
-                                ScrollableTabRow(selectedTabIndex=tabs.indexOf(filter).coerceAtLeast(0),edgePadding=0.dp) {
-                                    tabs.forEach { tab -> Tab(selected=filter==tab,onClick={filter=tab},text={Text(tab,maxLines=1)}) }
-                                }
-                                if(filter=="Suggested") {
-                                    FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                                        (listOf("All styles")+Presets.collections.map{it.name}).forEach{ style ->
-                                            FilterChip(selected=suggestedFilter==style,onClick={suggestedFilter=style},label={Text(style)})
-                                        }
-                                    }
-                                }
-                                if(filter=="All" || filter=="My designs") DesignImportActions(!busy&&!savingDesign,{importer.launch("image/*")},{profileImporter.launch(arrayOf("*/*"))})
-                                val columns=if(wide) 4 else 2
-                                val entries=when(filter) {
-                                    "My designs" -> state.saved
-                                    "Favorites" -> (Presets.all+state.saved).filter{it.id in state.favorites}
-                                    "Suggested" -> Presets.collections.firstOrNull{it.name==suggestedFilter}?.pointers ?: Presets.all
-                                    else -> Presets.all+state.saved
-                                }
-                                if(entries.isEmpty()) Column(Modifier.fillMaxWidth().testTag("studio-detail-end")) {
-                                    FeaturePanel("Nothing here yet",if(filter=="Favorites") "Find a favorite" else "Make it personal",if(filter=="Favorites") "Tap the heart on any pointer to save it here." else "Save a pointer from Customize or import a design.")
-                                }
-                                if(filter=="All") {
-                                    if(state.saved.isNotEmpty()) {
-                                        Text("My designs",style=MaterialTheme.typography.titleLarge)
-                                        PointerGrid(state.saved,columns,images,state.favorites,{selectPointer(it)},{p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}},actions=designActions)
-                                    }
-                                    Text("Suggested",style=MaterialTheme.typography.titleLarge)
-                                    PointerGrid(Presets.all,columns,images,state.favorites,{selectPointer(it)},{p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}},markEnd=true)
-                                } else if(filter=="Suggested" && suggestedFilter=="All styles") {
-                                    Presets.collections.forEach { collection ->
-                                        Text(collection.name,style=MaterialTheme.typography.titleLarge)
-                                        PointerGrid(collection.pointers,columns,images,state.favorites,{selectPointer(it)},{p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}},markEnd=collection==Presets.collections.last())
-                                    }
-                                } else PointerGrid(entries,columns,images,state.favorites,{selectPointer(it)},{p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}},markEnd=true,actions=designActions)
-                            }
+                            Screen.Library -> StudioLibraryScreen(
+                                state = state,
+                                images = images,
+                                wide = wide,
+                                filter = filter,
+                                suggestedFilter = suggestedFilter,
+                                onFilter = { filter = it },
+                                onSuggestedFilter = { suggestedFilter = it },
+                                actions = designActions,
+                                choose = ::selectPointer,
+                                favorite = { p -> scope.launch { store.change { it.copy(favorites=toggle(it.favorites,p.id)) } } },
+                                importImage = { importer.launch("image/*") },
+                                importDesign = { profileImporter.launch(arrayOf("*/*")) }
+                            )
                             Screen.Editor -> {
                                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                                     Box(Modifier.weight(1f)) { SectionTitle("POINTER STUDIO","Make it yours","Fine-tune the shape, color and precision.") }

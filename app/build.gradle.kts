@@ -1,6 +1,5 @@
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 val prPreview = providers.gradleProperty("pointifyPreview").orNull == "true"
@@ -8,12 +7,12 @@ val pointifyVersion = providers.gradleProperty("pointifyVersion").orElse("0.2.0"
 val pointifyVersionCode = providers.gradleProperty("pointifyVersionCode").orElse("2").get().toInt()
 android {
     namespace = "com.alroy.pointify"
-    compileSdk = 35
+    compileSdk = 37
     defaultConfig {
         applicationId = "com.alroy.pointify"
         manifestPlaceholders["pointifyLabel"] = if (prPreview) "Pointify Preview" else "@string/app_name"
-        minSdk = 35
-        targetSdk = 35
+        minSdk = 29
+        targetSdk = 37
         versionCode = pointifyVersionCode
         versionName = pointifyVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -49,7 +48,6 @@ android {
     }
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
-    kotlinOptions { jvmTarget = "17" }
 }
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2025.05.01"))

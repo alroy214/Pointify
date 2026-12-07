@@ -231,28 +231,33 @@ private fun ColorSpectrum(editor: ColorEditorState, original: Int) {
             drawCircle(Color.Black, 8.dp.toPx(), point, style = Stroke(4.dp.toPx()))
             drawCircle(Color.White, 8.dp.toPx(), point, style = Stroke(2.dp.toPx()))
         }
-        Canvas(
-            Modifier.width(36.dp).height(180.dp).clip(RoundedCornerShape(10.dp))
-                .pointerInput(editor) {
-                    detectTapGestures { p -> editor.selectBrightness(p.y / size.height) }
-                }
-                .pointerInput(editor) {
-                    detectDragGestures { change, _ ->
-                        editor.selectBrightness(change.position.y / size.height)
-                        change.consume()
-                    }
-                }.semantics { contentDescription = brightnessDescription }
-        ) {
-            drawRect(
-                Brush.verticalGradient(
-                    listOf(Color.hsv(editor.hue, editor.saturation, 1f), Color.Black)
-                )
-            )
-            val y = (1f - editor.brightness) * size.height
-            drawLine(Color.Black, Offset(0f, y), Offset(size.width, y), strokeWidth = 5.dp.toPx())
-            drawLine(Color.White, Offset(0f, y), Offset(size.width, y), strokeWidth = 2.dp.toPx())
-        }
+        BrightnessSpectrum(editor, brightnessDescription)
         ColorComparison(editor, original)
+    }
+}
+
+@Composable
+private fun BrightnessSpectrum(editor: ColorEditorState, brightnessDescription: String) {
+    Canvas(
+        Modifier.width(36.dp).height(180.dp).clip(RoundedCornerShape(10.dp))
+            .pointerInput(editor) {
+                detectTapGestures { p -> editor.selectBrightness(p.y / size.height) }
+            }
+            .pointerInput(editor) {
+                detectDragGestures { change, _ ->
+                    editor.selectBrightness(change.position.y / size.height)
+                    change.consume()
+                }
+            }.semantics { contentDescription = brightnessDescription }
+    ) {
+        drawRect(
+            Brush.verticalGradient(
+                listOf(Color.hsv(editor.hue, editor.saturation, 1f), Color.Black)
+            )
+        )
+        val y = (1f - editor.brightness) * size.height
+        drawLine(Color.Black, Offset(0f, y), Offset(size.width, y), strokeWidth = 5.dp.toPx())
+        drawLine(Color.White, Offset(0f, y), Offset(size.width, y), strokeWidth = 2.dp.toPx())
     }
 }
 
@@ -322,6 +327,12 @@ private fun ColorSwatches(editor: ColorEditorState) {
             )
         }
     }
+    PersonalColorSwatches(editor, personal)
+}
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
+@Composable
+private fun PersonalColorSwatches(editor: ColorEditorState, personal: PersonalPalette) {
     Text(stringResource(R.string.ui_my_colors), style = MaterialTheme.typography.titleSmall)
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),

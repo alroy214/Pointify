@@ -39,7 +39,7 @@ class MainActivity : ComponentActivity() {
             val wallpaperActive =
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && state?.dynamic == true
             val scheme = when {
-                wallpaperActive -> if (dark) {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && wallpaperActive -> if (dark) {
                     dynamicDarkColorScheme(this)
                 } else {
                     dynamicLightColorScheme(this)

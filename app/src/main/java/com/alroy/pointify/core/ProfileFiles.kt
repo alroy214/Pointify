@@ -175,7 +175,9 @@ internal object ProfileFiles {
         }
 
     private fun opaqueColor(color: Int): Int {
-        require(color ushr PointerLimits.ALPHA_SHIFT == PointerLimits.OPAQUE_ALPHA) { "Pointer colors must be opaque; use transparency instead" }
+        require(color ushr PointerLimits.ALPHA_SHIFT == PointerLimits.OPAQUE_ALPHA) {
+            "Pointer colors must be opaque; use transparency instead"
+        }
         return color
     }
 }

@@ -1,6 +1,7 @@
 package com.alroy.pointify
 
 import android.os.Bundle
+import android.os.Build
 import android.content.Intent
 import android.content.ClipData
 import androidx.core.content.FileProvider
@@ -72,7 +73,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by produceState<StudioState?>(null, store) { store.states.collect { value = it } }
             val dark = when(state?.theme) { ThemeMode.Light -> false; ThemeMode.Dark -> true; else -> isSystemInDarkTheme() }
-            val scheme = if(state?.dynamic == true) {
+            val wallpaperActive = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && state?.dynamic == true
+            val scheme = if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && state?.dynamic == true) {
                 if(dark) dynamicDarkColorScheme(this) else dynamicLightColorScheme(this)
             } else if(dark) darkColorScheme(primary=Color(0xffc8bfff),onPrimary=Color(0xff2d2158),primaryContainer=Color(0xff49377d),onPrimaryContainer=Color(0xffe8deff),secondary=Color(0xff9ee6d7),onSecondary=Color(0xff123b36),secondaryContainer=Color(0xff25534b),onSecondaryContainer=Color(0xffc3f3e9),background=Color(0xff16141c),surface=Color(0xff16141c),onSurface=Color(0xffe3e2e7),onBackground=Color(0xffe3e2e7),surfaceContainerLowest=Color(0xff100e15),surfaceContainerLow=Color(0xff211e2a),surfaceContainer=Color(0xff272332),surfaceContainerHigh=Color(0xff312c3c),surfaceContainerHighest=Color(0xff3d364a),surfaceTint=Color(0xffc8bfff))
             else lightColorScheme(primary=Color(0xff6446b5),onPrimary=Color.White,primaryContainer=Color(0xffe8deff),onPrimaryContainer=Color(0xff291650),secondary=Color(0xff196b60),onSecondary=Color.White,secondaryContainer=Color(0xffc3f3e9),onSecondaryContainer=Color(0xff073b35),background=Color(0xfffaf7ff),surface=Color(0xfffaf7ff),onSurface=Color(0xff211b2b),onBackground=Color(0xff211b2b),surfaceContainerLowest=Color.White,surfaceContainerLow=Color(0xfff2ecfa),surfaceContainer=Color(0xffeae2f5),surfaceContainerHigh=Color(0xffe1d7ee),surfaceContainerHighest=Color(0xffd9cce8),surfaceTint=Color(0xff6446b5))
@@ -94,7 +96,7 @@ class MainActivity : ComponentActivity() {
                 LocalAppearance provides appearance,
                 LocalPersonalPalette provides palette
             ) {
-                MaterialTheme(colorScheme = customizedColors(scheme, appearance, wallpaperColors = state?.dynamic == true)) {
+                MaterialTheme(colorScheme = customizedColors(scheme, appearance, wallpaperColors = wallpaperActive)) {
                     Surface(Modifier.fillMaxSize()) { state?.let { Studio(it,store,images,engine) } ?: Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) { CircularProgressIndicator() } }
                 }
             }
@@ -417,7 +419,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                         scope.launch{store.change{it.copy(remouseOnBoot=enabled)}}
                                     }
                                     HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
-                                    SectionLink("App appearance", if(state.dynamic) "Wallpaper colors" else state.theme.name, {screen=Screen.Settings.name})
+                                    SectionLink("App appearance", if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && state.dynamic) "Wallpaper colors" else state.theme.name, {screen=Screen.Settings.name})
                                     SectionLink("About","Privacy and app details",{screen=Screen.Settings.name})
                                 }
                             }
@@ -577,7 +579,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
             dismissButton={TextButton(enabled=!savingDesign,onClick={saveDialog=false}){Text("Cancel")}})
     }
     if(confirmRestore) AlertDialog(onDismissRequest={confirmRestore=false},title={Text("Restore system pointer?")},text={Text("Your saved designs stay in the library.")},confirmButton={TextButton(onClick={confirmRestore=false;restore()}){Text("Restore")}},dismissButton={TextButton(onClick={confirmRestore=false}){Text("Cancel")}})
-    if(about) AlertDialog(onDismissRequest={about=false},title={Text("Pointify")},text={Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)){Text("Custom Mouse Pointers · "+(context.packageManager.getPackageInfo(context.packageName,0).versionName ?: "Unknown"));Text("Experimental Samsung native customization for Android 15+. API availability is not a guarantee of firmware support. Other devices and root support are planned.");Text("Independent implementation informed by the CustomCursor and OpenMouse investigations. Launcher artwork from CustomCursor.");Text("Private by design: no internet permission, trackers, Accessibility service or background service. Imported images remain in the app's private storage.");Text("Developer: Eitan Alroy")}},confirmButton={TextButton(onClick={about=false}){Text("Done")}})
+    if(about) AlertDialog(onDismissRequest={about=false},title={Text("Pointify")},text={Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)){Text("Custom Mouse Pointers · "+(context.packageManager.getPackageInfo(context.packageName,0).versionName ?: "Unknown"));Text("Android 10+ app compatibility. Native pointer customization requires a compatible Samsung firmware; API availability is not a guarantee of support. Other devices and root support are planned.");Text("Independent implementation informed by the CustomCursor and OpenMouse investigations. Launcher artwork from CustomCursor.");Text("Private by design: no internet permission, trackers, Accessibility service or background service. Imported images remain in the app's private storage.");Text("Developer: Eitan Alroy")}},confirmButton={TextButton(onClick={about=false}){Text("Done")}})
 }
 private fun toggle(set:Set<String>,id:String)=if(id in set)set-id else set+id
 

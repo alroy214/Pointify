@@ -27,6 +27,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            testProguardFiles("proguard-android-test.pro")
             // CI-only signature for candidates and local instrumentation; never distributed as-is.
             if (prPreview || optimizedTest) signingConfig = signingConfigs.getByName("debug")
         }
@@ -62,9 +63,10 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.datastore:datastore-preferences:1.1.4")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    // Keep the existing Lifecycle version: Compose requires it transitively.
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.0")
     if (auditLegacyDependencies) {
         implementation("androidx.compose.ui:ui-tooling-preview")
-        implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.0")
     }
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")

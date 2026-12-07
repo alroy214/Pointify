@@ -110,17 +110,7 @@ internal val panelShape: RoundedCornerShape
         if(page==Screen.Home) pendingSection=section.name
         else if(section!=page) requestExit { pendingSection=section.name; screen=Screen.Home.name }
     }
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(lifecycle) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) pointerActions.cancelPreview()
-        }
-        lifecycle.addObserver(observer)
-        onDispose {
-            lifecycle.removeObserver(observer)
-            pointerActions.cancelPreview()
-        }
-    }
+    val lifecycle = BindPointerPreviewLifecycle(pointerActions)
     val transactions = remember(scope, context, operations, files, store, engine) {
         StudioTransactions(scope, operations, files, store, engine) { feedback ->
             status = feedback.resolve(context)
@@ -207,24 +197,15 @@ internal val panelShape: RoundedCornerShape
             }
         )
     }
-    fun apply() {
-        if (busy || savingDesign || !engine.available) return
-        val snapshot = if (page == Screen.Home) homeDraft else draft
-        val profileId = if (page == Screen.Home) homeProfileId else activeProfileId
-        display.logApply(snapshot)
-        pointerActions.apply(PointerRequest(snapshot, pointerDensity), profileId) {
-            editor.markApplied(snapshot, profileId)
-            if (Screen.valueOf(screen) != Screen.Editor) restoreEditorFromHome()
-        }
-    }
-    fun previewPointer() {
-        if (busy || savingDesign || !engine.available ||
-            !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
-        pointerActions.preview(PointerRequest(draft, pointerDensity))
-    }
-    fun restore() {
-        if (!busy && !savingDesign) pointerActions.restore()
-    }
+    val pointerControls = StudioPointerControls(
+        actions = pointerActions,
+        editor = editor,
+        display = display,
+        available = engine.available,
+        enabled = !busy && !savingDesign,
+        lifecycle = lifecycle,
+        currentScreen = { Screen.valueOf(screen) }
+    )
     val fileActions = rememberStudioFileActions(
         files = files,
         profiles = state.saved,
@@ -276,7 +257,7 @@ internal val panelShape: RoundedCornerShape
                         actions = designActions,
                         tabletScale = tabletScale,
                         scale = scale,
-                        apply = ::apply,
+                        apply = pointerControls::apply,
                         edit = ::edit,
                         openDetail = ::openDetail,
                         openLibrary = { selected ->
@@ -339,8 +320,8 @@ internal val panelShape: RoundedCornerShape
                         edit = ::edit,
                         save = ::saveCurrent,
                         saveNew = {saveDialog=true},
-                        apply = ::apply,
-                        preview = ::previewPointer,
+                        apply = pointerControls::apply,
+                        preview = pointerControls::preview,
                         cancelPreview = {pointerActions.cancelPreview()},
                         importImage = {fileActions.importImage()},
                         importDesign = {fileActions.importDesign()}
@@ -364,11 +345,8 @@ internal val panelShape: RoundedCornerShape
                             changeExternalScale = { scale=it },
                             commitExternalScale = { val selected=scale; changePreference { operations.setExternalScale(selected) } },
                             copyDiagnostics = {
-                                val report = display.diagnostics(draft, engine)
-                                context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(
-                                    android.content.ClipData.newPlainText("Pointify diagnostics", report)
-                                )
-                                status=context.getString(R.string.status_diagnostics_copied)
+                                copyDisplayDiagnostics(context, display, draft, engine)
+                                status = context.getString(R.string.status_diagnostics_copied)
                             }
                         )
                     }
@@ -416,7 +394,7 @@ internal val panelShape: RoundedCornerShape
         factoryReset = ::factoryReset,
         confirmRestore = confirmRestore,
         dismissRestore = { confirmRestore=false },
-        restore = { confirmRestore=false; restore() },
+        restore = { confirmRestore=false; pointerControls.restore() },
         about = about,
         dismissAbout = { about=false },
         versionName = { context.packageManager.getPackageInfo(context.packageName,0).versionName },
@@ -593,4 +571,65 @@ private class StudioTransactions(
             }
         }
     }
+}
+
+/** Keeps preview observation bound to the actual lifecycle and coordinator instance. */
+@Composable
+private fun BindPointerPreviewLifecycle(actions: StudioPointerActions): Lifecycle {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, actions) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) actions.cancelPreview()
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            actions.cancelPreview()
+        }
+    }
+    return lifecycle
+}
+
+/** Converts the current editor selection into native requests without owning layout. */
+private class StudioPointerControls(
+    private val actions: StudioPointerActions,
+    private val editor: StudioEditorState,
+    private val display: StudioDisplay,
+    private val available: Boolean,
+    private val enabled: Boolean,
+    private val lifecycle: Lifecycle,
+    private val currentScreen: () -> Screen
+) {
+    fun apply() {
+        if (!enabled || !available) return
+        val home = currentScreen() == Screen.Home
+        val design = if (home) editor.homeDraft.value else editor.draft.value
+        val profileId = if (home) editor.homeProfileId.value else editor.activeProfileId.value
+        display.logApply(design)
+        actions.apply(PointerRequest(design, display.pointerDensity), profileId) {
+            editor.markApplied(design, profileId)
+            if (currentScreen() != Screen.Editor) editor.restoreFromHome()
+        }
+    }
+
+    fun preview() {
+        if (!enabled || !available || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+        actions.preview(PointerRequest(editor.draft.value, display.pointerDensity))
+    }
+
+    fun restore() {
+        if (enabled) actions.restore()
+    }
+}
+
+private fun copyDisplayDiagnostics(
+    context: android.content.Context,
+    display: StudioDisplay,
+    design: PointerDesign,
+    engine: PointerEngine
+) {
+    val report = display.diagnostics(design, engine)
+    context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(
+        android.content.ClipData.newPlainText("Pointify diagnostics", report)
+    )
 }

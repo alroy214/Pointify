@@ -5,6 +5,7 @@ internal object PointerLimits {
     const val DEFAULT_SIZE_DP = 28f
     const val DEFAULT_STROKE_DP = 1.5f
     const val MAX_OPACITY = 1f
+
     // Keep the v1 JSON decimal boundary distinct from binary Float 0.1f.
     const val MIN_OPACITY_WIRE = 0.1
     const val MAX_NAME_LENGTH = 40

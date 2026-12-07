@@ -72,25 +72,43 @@ private fun readDisplays(context: Context, manager: DisplayManager): List<Displa
 
 /** Own the display listener for exactly the lifetime of the visible composition. */
 @Composable
-internal fun rememberStudioDisplay(referenceId: Int?, tabletScale: Float, externalScale: Float): StudioDisplay {
+internal fun rememberStudioDisplay(
+    referenceId: Int?,
+    tabletScale: Float,
+    externalScale: Float
+): StudioDisplay {
     val context = LocalContext.current
-    val manager = remember(context) { requireNotNull(context.getSystemService(DisplayManager::class.java)) }
+    val manager =
+        remember(context) { requireNotNull(context.getSystemService(DisplayManager::class.java)) }
     var displays by remember(context, manager) { mutableStateOf(readDisplays(context, manager)) }
     DisposableEffect(context, manager) {
         val listener = object : DisplayManager.DisplayListener {
-            override fun onDisplayAdded(displayId: Int) { displays = readDisplays(context, manager) }
-            override fun onDisplayRemoved(displayId: Int) { displays = readDisplays(context, manager) }
-            override fun onDisplayChanged(displayId: Int) { displays = readDisplays(context, manager) }
+            override fun onDisplayAdded(displayId: Int) {
+                displays = readDisplays(context, manager)
+            }
+            override fun onDisplayRemoved(displayId: Int) {
+                displays =
+                    readDisplays(context, manager)
+            }
+            override fun onDisplayChanged(displayId: Int) {
+                displays =
+                    readDisplays(context, manager)
+            }
         }
         manager.registerDisplayListener(listener, Handler(Looper.getMainLooper()))
         onDispose { manager.unregisterDisplayListener(listener) }
     }
     val target = displays.firstOrNull { it.id == referenceId }
     val current = LocalView.current.display
-    val external = (target?.id ?: current?.displayId ?: Display.DEFAULT_DISPLAY) != Display.DEFAULT_DISPLAY
+    val external =
+        (target?.id ?: current?.displayId ?: Display.DEFAULT_DISPLAY) != Display.DEFAULT_DISPLAY
     return StudioDisplay(
-        displays, target, current, external,
+        displays,
+        target,
+        current,
+        external,
         target?.density ?: context.resources.displayMetrics.density,
-        tabletScale, externalScale
+        tabletScale,
+        externalScale
     )
 }

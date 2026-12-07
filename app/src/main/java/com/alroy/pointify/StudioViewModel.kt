@@ -32,7 +32,13 @@ internal class StudioViewModel(application: Application) : AndroidViewModel(appl
     fun addColor(color: Int) {
         viewModelScope.launch {
             store.change { current ->
-                current.copy(customColors = (listOf(color) + current.customColors).distinct().take(PointerLimits.MAX_PERSONAL_COLORS))
+                current.copy(
+                    customColors = (
+                        listOf(
+                            color
+                        ) + current.customColors
+                        ).distinct().take(PointerLimits.MAX_PERSONAL_COLORS)
+                )
             }
         }
     }

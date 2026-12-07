@@ -50,7 +50,8 @@ internal fun StudioDetailLayout(
             coordinates?.isAttached == true &&
             scroll.maxValue != Int.MAX_VALUE
         ) {
-            val offset = coordinates.localPositionOf(destination, Offset.Zero).y.roundToInt() + scroll.value
+            val offset =
+                coordinates.localPositionOf(destination, Offset.Zero).y.roundToInt() + scroll.value
             scroll.scrollTo(offset.coerceIn(0, scroll.maxValue))
             onAnchorReached()
         }

@@ -1,7 +1,7 @@
 package com.alroy.pointify
 
-import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.compose.runtime.saveable.SaverScope
+import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.core.StudioState
 import org.junit.Assert.*
@@ -46,6 +46,7 @@ class StudioEditorStateTest {
         assertEquals(original, editor.draft.value)
         assertFalse(editor.isDirty)
     }
+
     @Test fun savedSnapshotRestoresDirtyCandidateAndProfileIdentity() {
         val home = StudioState().draft
         val profile = SavedPointer("profile", "Design", home.copy(sizeDp = 48f))
@@ -70,9 +71,15 @@ class StudioEditorStateTest {
         editor.select(profile.design, profile.id)
         val saver = StudioEditorState.saver(persisted) { true }
         val snapshot = requireNotNull(with(saver) { SaverScope { true }.save(editor) })
-        val updated = persisted.copy(saved = listOf(profile.copy(design = profile.design.copy(sizeDp = 32f))))
+        val updated = persisted.copy(
+            saved = listOf(profile.copy(design = profile.design.copy(sizeDp = 32f)))
+        )
         assertNull(StudioEditorState.saver(updated) { true }.restore(snapshot))
-        assertNull(StudioEditorState.saver(persisted.copy(saved = emptyList())) { true }.restore(snapshot))
+        assertNull(
+            StudioEditorState.saver(persisted.copy(saved = emptyList())) {
+                true
+            }.restore(snapshot)
+        )
     }
 
     @Test fun snapshotRejectsMissingImageAndChangedHome() {
@@ -85,5 +92,4 @@ class StudioEditorStateTest {
         val changed = persisted.copy(draft = persisted.draft.copy(sizeDp = 48f))
         assertNull(StudioEditorState.saver(changed) { true }.restore(snapshot))
     }
-
 }

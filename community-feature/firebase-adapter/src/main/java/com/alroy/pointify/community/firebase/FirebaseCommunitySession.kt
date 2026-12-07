@@ -34,6 +34,7 @@ class FirebaseCommunitySession(
         viewModel?.resetSession()
         repository = null
         viewModel = null
-        identity = null
+        // Retain only the identity marker so an explicit re-entry can recreate the session.
+        // open() verifies that it still matches Firebase Auth. identityChanged(null) clears it on logout.
     }
 }

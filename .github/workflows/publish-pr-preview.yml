@@ -50,6 +50,7 @@ jobs:
           PREVIEW_KEYSTORE: ${{ secrets.POINTIFY_PREVIEW_KEYSTORE_BASE64 }}
           PREVIEW_PASSWORD: ${{ secrets.POINTIFY_PREVIEW_STORE_PASSWORD }}
           PREVIEW_CERT: ${{ vars.POINTIFY_PREVIEW_CERT_SHA256 }}
+          BUILD: ${{ github.event.workflow_run.run_number }}
         run: |
           set -euo pipefail
           [[ -n "$PREVIEW_KEYSTORE" && -n "$PREVIEW_PASSWORD" && "$PREVIEW_CERT" =~ ^[a-fA-F0-9]{64}$ ]] || { echo "::error::Configure the dedicated preview signing environment first."; exit 1; }
@@ -65,7 +66,7 @@ jobs:
           badging=$("$tools/aapt" dump badging "$apk")
           grep "^package: name='com.alroy.pointify.preview'" <<< "$badging"
           version_code=$(sed -n "s/^package: .*versionCode='\([0-9]*\)'.*/\1/p" <<< "$badging")
-          [[ "$version_code" =~ ^[0-9]+$ && "$version_code" -gt 100071 ]]
+          [[ "$BUILD" =~ ^[0-9]+$ && "$version_code" =~ ^[0-9]+$ && "$version_code" -eq $((100000 + BUILD)) && "$version_code" -gt 100071 ]]
           "$tools/apksigner" sign --ks "$key" --ks-key-alias pointify-preview --ks-pass env:PREVIEW_PASSWORD --key-pass env:PREVIEW_PASSWORD --out "$RUNNER_TEMP/preview-signed.apk" "$apk"
           actual=$("$tools/apksigner" verify --print-certs "$RUNNER_TEMP/preview-signed.apk" | awk -F ': ' '/^Signer #1 certificate SHA-256 digest:/ {print $2}')
           [[ "${actual,,}" == "${PREVIEW_CERT,,}" ]]
@@ -78,6 +79,7 @@ jobs:
           RUN_ID: ${{ github.event.workflow_run.id }}
           ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           BUILD: ${{ github.event.workflow_run.run_number }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
           SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
@@ -90,7 +92,22 @@ jobs:
           [[ "$filename" =~ ^Pointify\ ([A-Za-z0-9][A-Za-z0-9._-]*)\ Preview\ ${BUILD}\.apk$ ]]
           version=${BASH_REMATCH[1]}
           TAG="pointify-pr-$PR-$RUN_ID-$ATTEMPT"
+          # Preserve already-open PRs' numbering. Count distinct build runs, not
+          # attempts or successful publications; retries retain their number.
           preview_number="$BUILD"
+          if (( PR >= 11 )); then
+            numbers=$(gh api --paginate -X GET "repos/$GH_REPO/actions/workflows/pr-preview.yml/runs" \
+              -f event=pull_request -f branch="$HEAD_BRANCH" -f per_page=100 \
+              --jq ".workflow_runs[] | select(.run_number <= $BUILD and any(.pull_requests[]?; .number == $PR)) | .run_number")
+            grep -Fxq "$BUILD" <<< "$numbers"
+            preview_number=$(printf '%s\n' "$numbers" | sort -nu | grep -c '^[0-9][0-9]*$')
+            [[ "$preview_number" =~ ^[1-9][0-9]*$ ]]
+          fi
+          new_filename="Pointify $version Preview $preview_number.apk"
+          if [[ "$filename" != "$new_filename" ]]; then
+            mv -- "${apks[0]}" "preview/$new_filename"
+          fi
+          filename="$new_filename"
           current=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq 'if .state == "open" then .head.sha else "" end')
           [[ "$current" == "$SHA" ]]
           (cd preview && sha256sum "$filename" > SHA256SUMS.txt)

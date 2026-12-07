@@ -47,7 +47,9 @@ a shell /data/adb/magisk/magisk -v
 echo "PHASE=install-vector"
 a push "$tmp/vector.zip" /data/local/tmp/pointify-vector.zip
 a shell /data/adb/magisk/magisk --install-module /data/local/tmp/pointify-vector.zip
-a shell /data/adb/magisk/magisk --sqlite "INSERT OR REPLACE INTO settings (key,value) VALUES ('zygisk',1);"
+a shell "/data/adb/magisk/magisk --sqlite \"INSERT OR REPLACE INTO settings (key,value) VALUES ('zygisk',1);\""
+a shell "/data/adb/magisk/magisk --sqlite \"SELECT value FROM settings WHERE key='zygisk';\"" | tr -d '\r' | tee "$tmp/zygisk-setting.txt"
+grep -Eq '(^|[| ])value=1($|[| ])' "$tmp/zygisk-setting.txt"
 echo "PHASE=restart-temporary-runtime"
 python3 "$tmp/Magisk/build.py" emulator "$tmp/magisk.apk"
 wait_boot

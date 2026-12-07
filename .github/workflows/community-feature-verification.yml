@@ -1,0 +1,29 @@
+name: Pointify Community library verification
+on:
+  push:
+    branches: [feature/community-foundation]
+    paths:
+      - '.github/workflows/community-feature-verification.yml'
+permissions:
+  contents: read
+jobs:
+  library:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+      - uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+      - name: Verify reusable library only
+        run: gradle -p community-feature testDebugUnitTest lintDebug assembleDebug

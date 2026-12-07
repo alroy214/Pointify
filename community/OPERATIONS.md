@@ -14,7 +14,7 @@ An account deletion request must be accessible even when the community is disabl
 
 During the pilot keep design slots terminal until all associated data is removed by a trusted administrator. Before slot reuse, verify descendants and any future index/ranking references have been removed. Previously exported/downloaded designs cannot be remotely recalled.
 
-No account deletion UI, automated cleanup, identity verification workflow or moderation queue is implemented yet. Establish these and validate deletion against a disposable emulator before a public launch.
+The dependency-free `src/account-cleanup-plan.mjs` models deletion against a complete disposable snapshot. It returns a membership revocation, owned designs to hide, paired star/counter changes (including hidden designs), descendant-first deletes, and the Auth UID to remove last. It is a pure planner, not a trusted adapter or execution engine. Run `node --test tests/account-cleanup-plan.test.mjs` from `community/`. Do not execute a stale plan: revoke admission before scanning, re-read each star and parent in a transaction, retry conflicts, verify descendants and remaining references, then remove Auth and the inactive membership record when safe under the retention policy. Keep the member denied on failure. Unknown or incomplete snapshots are not supported. No account deletion UI, live cleanup, identity verification workflow or moderation queue is implemented yet. Validate the future adapter against a disposable emulator before a public launch.
 
 ## Rankings and quotas
 

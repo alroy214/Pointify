@@ -23,6 +23,16 @@ android {
         versionCode = 1
         versionName = "0.1-experimental"
     }
+    buildTypes {
+        getByName("release") {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            // Sandbox only: never use the production signing identity.
+            signingConfig = signingConfigs.getByName("debug")
+            versionNameSuffix = "-optimized"
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+        }
+    }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 }
 dependencies {

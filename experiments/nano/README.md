@@ -14,3 +14,9 @@ Open the sandbox and check availability. Download only on explicit request; Goog
 Candidate fields mirror the documented vector subset of Pointify v1. A narrow parser rejects unknown, duplicate, missing, coerced and out-of-range fields. The sandbox displays candidate data only; preview rendering and integration await #23. It deliberately avoids experimental typed schema/KSP dependencies until hardware feasibility is verified.
 
 Official reference: https://developers.google.com/ml-kit/genai/prompt/android/get-started
+
+## Size experiment and future UX
+
+The sandbox CI builds debug and an R8/resource-shrunk, debug-key-signed optimized APK, runs both variants' unit tests and lint, validates manifests/signatures, and reports actual APK bytes and compressed component categories. Both APKs use the same sandbox app ID; CI debug certificates may differ between runs, so uninstalling the old sandbox may be necessary. Never use this signing for production. Test optimized inference on physical hardware before integration. Compare production baseline and AI-enabled release builds from the same revision/toolchain later to measure actual incremental size.
+
+Production UX direction (#31): a single Generate with AI entry in the editor; check capability automatically, show a concise one-time model preparation/download confirmation only if necessary, progress and cancel, then an editable preview. No manual availability checks, provider selection or raw JSON. Unsupported devices retain manual editing. Begin with supported vector parameters, then evaluate bounded layered procedural geometry (no arbitrary SVG/code, external images, or bundled model) if needed for richer original designs. Any schema expansion requires renderer/validation/format compatibility review after #23 and explicit tests; no production integration in this branch.

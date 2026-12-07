@@ -32,27 +32,63 @@ jobs:
           cmdline-tools-version: '15859902'
           packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
       - name: Compile, test and lint isolated sandbox
-        run: gradle -p experiments/nano :testDebugUnitTest :lintDebug :assembleDebug --continue
+        run: gradle -p experiments/nano :testDebugUnitTest :testReleaseUnitTest :lintDebug :lintRelease :assembleDebug :assembleRelease --continue
       - name: Inspect APK manifest
         run: |
           set -euo pipefail
-          mapfile -t apks < <(find experiments/nano/build/outputs/apk/debug -name '*.apk')
-          test "${#apks[@]}" -eq 1
-          "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "${apks[0]}" | tee nano-apk-badging.txt
-          "$ANDROID_HOME/build-tools/37.0.0/aapt" dump permissions "${apks[0]}" | tee nano-apk-permissions.txt
-          grep -q "package: name='com.alroy.pointify.nanosandbox'" nano-apk-badging.txt
-          grep -q "sdkVersion:'29'" nano-apk-badging.txt
-          if grep -q "android.permission.INTERNET" nano-apk-permissions.txt; then
-            echo "::error::Unexpected INTERNET permission; review merged manifest before distribution"
-            exit 1
-          fi
           mkdir -p nano-artifact
-          cp "${apks[0]}" nano-artifact/Pointify-Nano-Sandbox-debug.apk
-          (cd nano-artifact && sha256sum Pointify-Nano-Sandbox-debug.apk > SHA256SUMS)
+          for variant in debug release; do
+            mapfile -t apks < <(find "experiments/nano/build/outputs/apk/$variant" -name '*.apk')
+            test "${#apks[@]}" -eq 1
+            "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "${apks[0]}" | tee "nano-apk-$variant-badging.txt"
+            "$ANDROID_HOME/build-tools/37.0.0/aapt" dump permissions "${apks[0]}" | tee "nano-apk-$variant-permissions.txt"
+            grep -q "package: name='com.alroy.pointify.nanosandbox'" "nano-apk-$variant-badging.txt"
+            grep -q "sdkVersion:'29'" "nano-apk-$variant-badging.txt"
+            if grep -q "android.permission.INTERNET" "nano-apk-$variant-permissions.txt"; then
+              echo "::error::Unexpected INTERNET permission in $variant"
+              exit 1
+            fi
+            "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify "${apks[0]}"
+            label="$variant"
+            if [[ "$variant" == release ]]; then label=optimized; fi
+            cp "${apks[0]}" "nano-artifact/Pointify-Nano-Sandbox-$label.apk"
+          done
+          (cd nano-artifact && sha256sum *.apk > SHA256SUMS)
+      - name: Measure APK size
+        run: |
+          python3 - <<'PY' | tee nano-apk-size.txt
+          from pathlib import Path
+          from zipfile import ZipFile
+          from collections import Counter
+          root = Path("nano-artifact")
+          sizes = {}
+          for label in ("debug", "optimized"):
+              apk = root / f"Pointify-Nano-Sandbox-{label}.apk"
+              sizes[label] = apk.stat().st_size
+              groups = Counter()
+              with ZipFile(apk) as z:
+                  for item in z.infolist():
+                      name = item.filename
+                      group = "DEX" if name.startswith("classes") and name.endswith(".dex") else name.split("/")[0]
+                      groups[group] += item.compress_size
+              print(f"{label}: {sizes[label]:,} bytes ({sizes[label]/1e6:.2f} MB)")
+              for group, size in groups.most_common(10):
+                  print(f"  {group}: {size:,} compressed bytes")
+          print(f"Reduction: {100*(1-sizes['optimized']/sizes['debug']):.1f}%")
+          print("Standalone optimized size is not the incremental production APK size.")
+          PY
+          cat nano-apk-size.txt >> "$GITHUB_STEP_SUMMARY"
       - name: Upload directly installable APK
         uses: actions/upload-artifact@v7
         with:
           path: nano-artifact/Pointify-Nano-Sandbox-debug.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload optimized APK directly
+        uses: actions/upload-artifact@v7
+        with:
+          path: nano-artifact/Pointify-Nano-Sandbox-optimized.apk
           archive: false
           if-no-files-found: error
           retention-days: 7
@@ -71,5 +107,6 @@ jobs:
             experiments/nano/build/reports/
             experiments/nano/build/test-results/
             nano-apk-*.txt
+            experiments/nano/build/outputs/mapping/release/
           if-no-files-found: ignore
           retention-days: 7

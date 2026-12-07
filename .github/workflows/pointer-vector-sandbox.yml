@@ -25,6 +25,8 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+      - name: Validate shell syntax before emulator allocation
+        run: bash -n sandbox/pointer-vector/emulator-smoke.sh
       - name: Build isolated read-only Xposed module
         working-directory: sandbox/pointer-vector
         run: gradle :app:assembleDebug --no-daemon

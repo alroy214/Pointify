@@ -38,14 +38,6 @@ internal val panelShape: RoundedCornerShape
     val scope=rememberCoroutineScope()
     val operations = remember(store) { StudioPersistence(store) }
     val files = remember(store, images) { StudioFileOperations(context.applicationContext, store, images) }
-    var screen by rememberSaveable { mutableStateOf(Screen.Home.name) }
-    val page=Screen.valueOf(screen)
-    val homeScroll=rememberScrollState()
-    var geometry by remember { mutableStateOf(StageGeometry()) }
-    val editorScroll=rememberScrollState()
-    val libraryScroll=rememberScrollState()
-    val settingsScroll=rememberScrollState()
-    var pendingDetail by rememberSaveable { mutableStateOf<String?>(null) }
     // The Home design is independent of the temporary editor selection.
     val editor = rememberSaveable(saver = StudioEditorState.saver(state, images::contains)) { StudioEditorState(state) }
     var homeDraft by editor.homeDraft
@@ -65,51 +57,12 @@ internal val panelShape: RoundedCornerShape
         )
     }
     val previewSeconds = pointerActions.previewSeconds
-    fun restoreEditorFromHome() = editor.restoreFromHome()
-    fun finishEditor() {
-        pointerActions.cancelPreview()
-        restoreEditorFromHome()
-    }
-    fun openDetail(section:Screen,anchor:String="top") {
-        val previous=Screen.valueOf(screen)
-        if(previous==Screen.Editor && section!=Screen.Editor) finishEditor()
-        if(previous!=Screen.Editor && section==Screen.Editor) restoreEditorFromHome()
-        pendingDetail=anchor
-        screen=section.name
-    }
-    val dirty = editor.isDirty
-    var pendingExit by remember { mutableStateOf<(() -> Unit)?>(null) }
-    var pendingSection by rememberSaveable { mutableStateOf<String?>(null) }
-    val scrollProgress by remember { derivedStateOf { geometry.progress(homeScroll.value) } }
-    val visibleSection=Screen.entries[geometry.active(homeScroll.value)]
-    val mainExtent=homeScroll.maxValue
-    LaunchedEffect(page,pendingSection,geometry,mainExtent) {
-        val targetSection=pendingSection
-        if(page==Screen.Home && targetSection!=null && geometry.ready && mainExtent!=Int.MAX_VALUE) {
-            // Wait for the scroll modifier to publish the same natural extent.
-            if(mainExtent==geometry.maxScroll) {
-                val offset=geometry.targets[Screen.valueOf(targetSection).ordinal]
-                homeScroll.animateScrollTo(offset)
-                pendingSection=null
-            }
-        }
-    }
-    fun requestExit(action:()->Unit) {
-        if(savingDesign || (busy && !pointerActions.isPreviewing)) return
-        if(page==Screen.Editor) {
-            pointerActions.cancelPreview()
-            val leave:()->Unit={ finishEditor(); action() }
-            if(dirty) pendingExit=leave else leave()
-        } else action()
-    }
-    fun backToMain() {
-        requestExit { pendingSection=null; screen=Screen.Home.name }
-    }
-    BackHandler(enabled=page!=Screen.Home) { backToMain() }
-    fun navigate(section:Screen) {
-        if(page==Screen.Home) pendingSection=section.name
-        else if(section!=page) requestExit { pendingSection=section.name; screen=Screen.Home.name }
-    }
+    val navigation = rememberStudioNavigation(
+        editor = editor,
+        pointerActions = pointerActions,
+        canLeave = { !savingDesign && (!busy || pointerActions.isPreviewing) }
+    )
+    val page = navigation.page
     val lifecycle = BindPointerPreviewLifecycle(pointerActions)
     val transactions = remember(scope, context, operations, files, store, engine) {
         StudioTransactions(scope, operations, files, store, engine) { feedback ->
@@ -144,7 +97,7 @@ internal val panelShape: RoundedCornerShape
     }
     fun selectPointer(p:SavedPointer) {
         if(savingDesign || busy) return
-        openDetail(Screen.Editor)
+        navigation.openDetail(Screen.Editor)
         val snapshot=p.design.validated()
         val id=p.id.takeIf { candidate -> state.saved.any { it.id==candidate } }
         editor.select(snapshot,id)
@@ -186,14 +139,13 @@ internal val panelShape: RoundedCornerShape
                 filterId = LibraryFilter.All.name
                 suggestedFilterId = null
                 removeDesignId = null
-                pendingExit = null
+                navigation.dismissExit()
             },
             onResult = { error ->
                 engineError = error?.resolve(context)
                 confirmFactoryReset = false
                 resetOptions = false
-                pendingSection = Screen.Home.name
-                screen = Screen.Home.name
+                navigation.resetToHome()
             }
         )
     }
@@ -204,7 +156,7 @@ internal val panelShape: RoundedCornerShape
         available = engine.available,
         enabled = { !busy && !savingDesign },
         lifecycle = lifecycle,
-        currentScreen = { Screen.valueOf(screen) }
+        currentScreen = { navigation.page }
     )
     val fileActions = rememberStudioFileActions(
         files = files,
@@ -213,12 +165,12 @@ internal val panelShape: RoundedCornerShape
         onBusy = { busy = it },
         onMessage = { status = it },
         onImageImported = { id ->
-            openDetail(Screen.Editor)
+            navigation.openDetail(Screen.Editor)
             editor.importImage(id)
         },
         onDesignImported = {
             filterId = LibraryFilter.MyDesigns.name
-            openDetail(Screen.Library)
+            navigation.openDetail(Screen.Library)
         },
         onRemove = { profile -> removeDesignId = profile.id }
     )
@@ -228,23 +180,20 @@ internal val panelShape: RoundedCornerShape
     StudioScaffold(
         page = page,
         appearance = state.appearance,
-        scrollProgress = scrollProgress,
-        visibleSection = visibleSection,
+        scrollProgress = navigation.scrollProgress,
+        visibleSection = navigation.visibleSection,
         previewSeconds = previewSeconds,
         snackbar = snack,
-        onBack = ::backToMain,
-        onSelect = ::navigate,
-        onExpand = { section ->
-            if (section == Screen.Home) navigate(section)
-            else if (section != page) requestExit { openDetail(section) }
-        }
+        onBack = navigation::back,
+        onSelect = navigation::select,
+        onExpand = navigation::expand
     ) { inset, wide, compact ->
         if(page==Screen.Home) {
             BoxWithConstraints(Modifier.fillMaxSize().padding(inset)) {
             val viewport=constraints.maxHeight
             val horizontal=if(wide && !compact) 32.dp else 16.dp
             val vertical=if(compact) 10.dp else 18.dp
-            StudioStageLayout(viewport,homeScroll,horizontal,vertical,if(compact) 12.dp else 20.dp,{ if(geometry!=it) geometry=it }) {
+            StudioStageLayout(viewport, navigation.homeScroll, horizontal, vertical, if (compact) 12.dp else 20.dp, navigation::updateGeometry) {
                     StudioHomeScreen(
                         state = state,
                         images = images,
@@ -259,11 +208,11 @@ internal val panelShape: RoundedCornerShape
                         scale = scale,
                         apply = pointerControls::apply,
                         edit = ::edit,
-                        openDetail = ::openDetail,
+                        openDetail = navigation::openDetail,
                         openLibrary = { selected ->
                             filterId = selected.name
                             if (selected == LibraryFilter.Suggested) suggestedFilterId = null
-                            openDetail(Screen.Library)
+                            navigation.openDetail(Screen.Library)
                         },
                         choose = ::selectPointer,
                         favorite = { p -> changePreference { operations.toggleFavorite(p.id) } },
@@ -275,12 +224,12 @@ internal val panelShape: RoundedCornerShape
             }
             }
         } else key(page) {
-            val detailScroll=when(page){Screen.Editor->editorScroll;Screen.Library->libraryScroll;else->settingsScroll}
+            val detailScroll = navigation.detailScroll(page)
             StudioDetailLayout(
                 modifier = Modifier.fillMaxSize().padding(inset),
                 scroll = detailScroll,
-                requestedAnchor = pendingDetail,
-                onAnchorReached = { pendingDetail = null },
+                requestedAnchor = navigation.pendingDetail,
+                onAnchorReached = navigation::completeDetailAnchor,
                 wide = wide,
                 compact = compact
             ) { anchor ->
@@ -366,10 +315,10 @@ internal val panelShape: RoundedCornerShape
         }
     }
     StudioDialogs(
-        showExit = pendingExit != null,
+        showExit = navigation.showExit,
         pageTitle = stringResource(page.titleRes),
-        dismissExit = { pendingExit=null },
-        confirmExit = { val exit=pendingExit; pendingExit=null; exit?.invoke() },
+        dismissExit = navigation::dismissExit,
+        confirmExit = navigation::confirmExit,
         removeDesign = state.saved.firstOrNull { it.id==removeDesignId },
         dismissRemove = { removeDesignId=null },
         confirmRemove = { p ->
@@ -632,4 +581,160 @@ private fun copyDisplayDiagnostics(
     context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(
         android.content.ClipData.newPlainText("Pointify diagnostics", report)
     )
+}
+
+/** A destination is data, not a captured UI callback. */
+private sealed interface StudioDestination {
+    data class Home(val section: Screen?) : StudioDestination
+    data class Detail(val screen: Screen, val anchor: String = "top") : StudioDestination
+}
+
+/** Owns navigation transitions and scroll positions independently of the screen layout. */
+private class StudioNavigationState(
+    private val screenName: MutableState<String>,
+    private val detailAnchor: MutableState<String?>,
+    private val sectionName: MutableState<String?>,
+    val homeScroll: ScrollState,
+    private val editorScroll: ScrollState,
+    private val libraryScroll: ScrollState,
+    private val settingsScroll: ScrollState,
+    private val editor: StudioEditorState,
+    private val cancelPreview: () -> Unit,
+    private val canLeave: () -> Boolean
+) {
+    var geometry by mutableStateOf(StageGeometry())
+        private set
+    private var pendingExit by mutableStateOf<StudioDestination?>(null)
+
+    val page: Screen get() = Screen.valueOf(screenName.value)
+    val pendingDetail: String? get() = detailAnchor.value
+    val pendingSection: Screen? get() = sectionName.value?.let(Screen::valueOf)
+    val showExit: Boolean get() = pendingExit != null
+    val scrollProgress: Float get() = geometry.progress(homeScroll.value)
+    val visibleSection: Screen get() = Screen.entries[geometry.active(homeScroll.value)]
+
+    fun updateGeometry(value: StageGeometry) {
+        if (geometry != value) geometry = value
+    }
+
+    fun detailScroll(screen: Screen): ScrollState = when (screen) {
+        Screen.Editor -> editorScroll
+        Screen.Library -> libraryScroll
+        else -> settingsScroll
+    }
+
+    fun completeDetailAnchor() {
+        detailAnchor.value = null
+    }
+
+    fun completeHomeSection(section: Screen) {
+        if (pendingSection == section) sectionName.value = null
+    }
+
+    fun openDetail(section: Screen, anchor: String = "top") {
+        val previous = page
+        if (previous == Screen.Editor && section != Screen.Editor) finishEditor()
+        if (previous != Screen.Editor && section == Screen.Editor) editor.restoreFromHome()
+        detailAnchor.value = anchor
+        screenName.value = section.name
+    }
+
+    fun back() = requestExit(StudioDestination.Home(null))
+
+    fun select(section: Screen) {
+        if (page == Screen.Home) sectionName.value = section.name
+        else if (section != page) requestExit(StudioDestination.Home(section))
+    }
+
+    fun expand(section: Screen) {
+        if (section == Screen.Home) select(section)
+        else if (section != page) requestExit(StudioDestination.Detail(section))
+    }
+
+    fun dismissExit() {
+        pendingExit = null
+    }
+
+    fun confirmExit() {
+        val destination = pendingExit ?: return
+        pendingExit = null
+        leaveEditor(destination)
+    }
+
+    fun resetToHome() {
+        sectionName.value = Screen.Home.name
+        screenName.value = Screen.Home.name
+    }
+
+    private fun requestExit(destination: StudioDestination) {
+        if (!canLeave()) return
+        if (page != Screen.Editor) {
+            go(destination)
+            return
+        }
+        cancelPreview()
+        if (editor.isDirty) pendingExit = destination else leaveEditor(destination)
+    }
+
+    private fun finishEditor() {
+        cancelPreview()
+        editor.restoreFromHome()
+    }
+
+    private fun leaveEditor(destination: StudioDestination) {
+        finishEditor()
+        go(destination)
+    }
+
+    private fun go(destination: StudioDestination) {
+        when (destination) {
+            is StudioDestination.Home -> {
+                sectionName.value = destination.section?.name
+                screenName.value = Screen.Home.name
+            }
+            is StudioDestination.Detail -> openDetail(destination.screen, destination.anchor)
+        }
+    }
+}
+
+@Composable
+private fun rememberStudioNavigation(
+    editor: StudioEditorState,
+    pointerActions: StudioPointerActions,
+    canLeave: () -> Boolean
+): StudioNavigationState {
+    val screen = rememberSaveable { mutableStateOf(Screen.Home.name) }
+    val detail = rememberSaveable { mutableStateOf<String?>(null) }
+    val section = rememberSaveable { mutableStateOf<String?>(null) }
+    val homeScroll = rememberScrollState()
+    val editorScroll = rememberScrollState()
+    val libraryScroll = rememberScrollState()
+    val settingsScroll = rememberScrollState()
+    val latestCanLeave by rememberUpdatedState(canLeave)
+    val navigation = remember(editor, pointerActions, homeScroll, editorScroll, libraryScroll, settingsScroll) {
+        StudioNavigationState(
+            screen, detail, section, homeScroll, editorScroll, libraryScroll, settingsScroll,
+            editor, pointerActions::cancelPreview, { latestCanLeave() }
+        )
+    }
+    BackHandler(enabled = navigation.page != Screen.Home, onBack = navigation::back)
+    BindHomeSectionScroll(navigation)
+    return navigation
+}
+
+@Composable
+private fun BindHomeSectionScroll(navigation: StudioNavigationState) {
+    val page = navigation.page
+    val target = navigation.pendingSection
+    val geometry = navigation.geometry
+    val extent = navigation.homeScroll.maxValue
+    LaunchedEffect(navigation, page, target, geometry, extent) {
+        // Wait for the scroll modifier to publish the same natural extent.
+        if (page == Screen.Home && target != null && geometry.ready &&
+            extent != Int.MAX_VALUE && extent == geometry.maxScroll
+        ) {
+            navigation.homeScroll.animateScrollTo(geometry.targets[target.ordinal])
+            navigation.completeHomeSection(target)
+        }
+    }
 }

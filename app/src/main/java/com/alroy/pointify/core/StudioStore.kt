@@ -247,19 +247,20 @@ class StudioStore(context: Context) {
                         ).any { saved.getJSONObject(it).getString("id") == id }
                 }
             },
-            lastPointerRequest = o.optJSONObject("lastPointerRequest")?.let { request ->
-                val density = request.optDouble("density").toFloat()
-                val pointer = request.optJSONObject("design")
-                if (pointer != null && density.isFinite() &&
-                    density > 0f
-                ) {
-                    PointerRequest(parse(pointer), density)
-                } else {
-                    null
-                }
-            }
+            lastPointerRequest = decodeRequest(o.optJSONObject("lastPointerRequest"))
         )
     }.getOrDefault(StudioState())
+
+    private fun decodeRequest(request: JSONObject?): PointerRequest? {
+        if (request == null) return null
+        val density = request.optDouble("density").toFloat()
+        val pointer = request.optJSONObject("design")
+        return if (pointer != null && density.isFinite() && density > 0f) {
+            PointerRequest(parse(pointer), density)
+        } else {
+            null
+        }
+    }
 }
 
 enum class PresetStyle { Windows, Dex, Ios, Studio }

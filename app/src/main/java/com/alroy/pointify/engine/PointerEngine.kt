@@ -2,6 +2,7 @@ package com.alroy.pointify.engine
 
 import android.view.MotionEvent
 import android.view.PointerIcon
+import java.lang.reflect.InvocationTargetException
 
 sealed interface EngineResult {
     data object Submitted : EngineResult
@@ -56,8 +57,14 @@ class SamsungEngine : PointerEngine {
         return try {
             method.invoke(null, MotionEvent.TOOL_TYPE_MOUSE, icon)
             EngineResult.Submitted
-        } catch (e: Exception) {
+        } catch (e: InvocationTargetException) {
             EngineResult.Failed(e.cause?.javaClass?.simpleName ?: e.javaClass.simpleName)
+        } catch (e: ReflectiveOperationException) {
+            EngineResult.Failed(e.javaClass.simpleName)
+        } catch (e: SecurityException) {
+            EngineResult.Failed(e.javaClass.simpleName)
+        } catch (e: IllegalArgumentException) {
+            EngineResult.Failed(e.javaClass.simpleName)
         }
     }
 }

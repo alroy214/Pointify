@@ -15,13 +15,22 @@ export function planAccountDeletion(snapshot, uid) {
   const ratingChanges = [];
   for (const [path, data] of entries) {
     const parts = path.split('/');
+    if (parts.length === 4 && parts[0] === 'profiles' && parts[2] === 'blocks'
+        && (parts[1] === uid || parts[3] === uid)) {
+      deletes.add(path);
+    }
     if (parts[0] !== 'designs') continue;
     const parent = parts.slice(0, 2).join('/');
     if (ownDesigns.has(parent)) {
       if (parts.length > 2) deletes.add(path);
       continue;
     }
-    if (parts.length !== 4 || parts[3] !== uid) continue;
+    if (parts.length !== 4) continue;
+    if (parts[2] === 'commentReports' && (parts[3] === uid || data.targetUid === uid)) {
+      deletes.add(path);
+      continue;
+    }
+    if (parts[3] !== uid) continue;
     if (['comments','reports'].includes(parts[2])) {
       deletes.add(path);
     } else if (parts[2] === 'stars') {

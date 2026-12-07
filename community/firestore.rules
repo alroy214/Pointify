@@ -86,6 +86,19 @@ service cloud.firestore {
       allow delete: if owner(uid);
     }
 
+    // Private one-way ignore list. This is a presentation preference, not a
+    // prohibition on viewing otherwise public pilot content or contacting a user.
+    match /profiles/{uid}/blocks/{targetUid} {
+      allow get: if admitted() && owner(uid);
+      allow list: if admitted() && owner(uid) && page(20);
+      allow create: if admitted() && owner(uid) && targetUid != uid
+        && exists(/databases/$(database)/documents/members/$(targetUid))
+        && exact(request.resource.data,['createdAt'])
+        && request.resource.data.createdAt == request.time;
+      allow update: if false;
+      allow delete: if owner(uid);
+    }
+
     match /designs/{id} {
       allow get: if admitted() && (resource.data.status == 'published' || owner(resource.data.ownerUid));
       allow list: if admitted() && page(20)
@@ -146,6 +159,20 @@ service cloud.firestore {
           && bounded(request.resource.data.text,1,500)
           && request.resource.data.updatedAt == request.time;
         allow delete: if owner(uid);
+      }
+      // One private comment report per reporter per design during the pilot.
+      match /commentReports/{uid} {
+        allow get: if admitted() && owner(uid);
+        allow list: if false;
+        allow create: if admitted() && owner(uid) && published(id)
+          && exact(request.resource.data,['targetUid','reason','details','createdAt'])
+          && request.resource.data.targetUid is string
+          && request.resource.data.targetUid != uid
+          && exists(/databases/$(database)/documents/designs/$(id)/comments/$(request.resource.data.targetUid))
+          && request.resource.data.reason in ['spam','abuse','copyright','other']
+          && bounded(request.resource.data.details,0,280)
+          && request.resource.data.createdAt == request.time;
+        allow update, delete: if false;
       }
       match /reports/{uid} {
         allow get: if admitted() && owner(uid);

@@ -187,3 +187,45 @@ test('concurrent and adversarial star writes preserve the published rating', asy
   await assertRating(0);
   assert.equal((await getDoc(doc(b,path,'stars','bob'))).exists(),false);
 });
+
+test('private creator ignores and comment reports enforce ownership and visibility', async () => {
+  await env.withSecurityRulesDisabled(async ctx => {
+    const admin = ctx.firestore();
+    await setDoc(doc(admin,'config/community'),{enabled:true});
+    for (const uid of ['alice','bob','charlie']) {
+      await setDoc(doc(admin,'members',uid),{active:true});
+    }
+  });
+  const a = db('alice'), b = db('bob'), c = db('charlie');
+  const block = doc(b,'profiles/bob/blocks/alice');
+  await assertSucceeds(setDoc(block,{createdAt:serverTimestamp()}));
+  await assertSucceeds(getDoc(block));
+  await assertFails(getDoc(doc(a,'profiles/bob/blocks/alice')));
+  await assertFails(getDocs(collection(b,'profiles/bob/blocks')));
+  await assertSucceeds(getDocs(query(collection(b,'profiles/bob/blocks'),limit(20))));
+  await assertFails(setDoc(doc(a,'profiles/bob/blocks/charlie'),{createdAt:serverTimestamp()}));
+  await assertFails(setDoc(doc(b,'profiles/bob/blocks/bob'),{createdAt:serverTimestamp()}));
+  await assertFails(setDoc(doc(b,'profiles/bob/blocks/missing'),{createdAt:serverTimestamp()}));
+  await assertFails(setDoc(block,{createdAt:serverTimestamp(),privateNote:'x'}));
+  const path = 'designs/alice_4';
+  await assertSucceeds(setDoc(doc(a,path),draft('alice','4')));
+  await assertSucceeds(updateDoc(doc(a,path),{status:'published',updatedAt:serverTimestamp()}));
+  // Ignore does not change access to published content at the rules layer.
+  await assertSucceeds(getDoc(doc(b,path)));
+  await assertSucceeds(setDoc(doc(c,path,'comments','charlie'),{text:'Comment',updatedAt:serverTimestamp()}));
+  const report = doc(b,path,'commentReports','bob');
+  const data = {targetUid:'charlie',reason:'abuse',details:'',createdAt:serverTimestamp()};
+  await assertFails(setDoc(report,{...data,targetUid:'missing'}));
+  await assertFails(setDoc(report,{...data,targetUid:'bob'}));
+  await assertFails(setDoc(doc(b,path,'commentReports','alice'),data));
+  await assertSucceeds(setDoc(report,data));
+  await assertSucceeds(getDoc(report));
+  await assertFails(getDoc(doc(a,path,'commentReports','bob')));
+  await assertFails(getDoc(doc(c,path,'commentReports','bob')));
+  await assertFails(getDocs(query(collection(b,path,'commentReports'),limit(20))));
+  await assertFails(setDoc(report,{...data,details:'changed'}));
+  await assertFails(deleteDoc(report));
+  await env.withSecurityRulesDisabled(ctx => updateDoc(doc(ctx.firestore(),'members/bob'),{active:false}));
+  await assertFails(getDoc(block));
+  await assertSucceeds(deleteDoc(block));
+});

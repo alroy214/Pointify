@@ -65,3 +65,21 @@ test('already cleaned snapshot produces no duplicate rating decrements', () => {
   assert.deepEqual(plan.ratingChanges,[]);
   assert.deepEqual(plan.hideDesigns,[]);
 });
+
+test('remove incoming and outgoing blocks and reports referencing deleted comments', () => {
+  const snapshot = {...fixture,
+    'profiles/alice/blocks/bob': {},
+    'profiles/bob/blocks/alice': {},
+    'profiles/bob/blocks/charlie': {},
+    'designs/bob_1/commentReports/alice': {targetUid:'bob'},
+    'designs/bob_1/commentReports/charlie': {targetUid:'alice'},
+    'designs/bob_1/commentReports/bob': {targetUid:'charlie'}
+  };
+  const paths = planAccountDeletion(snapshot,'alice').deletePaths;
+  for (const path of ['profiles/alice/blocks/bob','profiles/bob/blocks/alice',
+    'designs/bob_1/commentReports/alice','designs/bob_1/commentReports/charlie']) {
+    assert.ok(paths.includes(path),path);
+  }
+  assert.ok(!paths.includes('profiles/bob/blocks/charlie'));
+  assert.ok(!paths.includes('designs/bob_1/commentReports/bob'));
+});

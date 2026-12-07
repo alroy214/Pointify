@@ -32,6 +32,16 @@ internal enum class Screen(@StringRes val titleRes: Int) {
     Editor(R.string.ui_customize), Settings(R.string.ui_settings)
 }
 
+/** Stable anchor keys are persisted and used for test tags; never localized. */
+internal enum class DetailAnchor(val key: String) {
+    Top("top"), Shape("shape"), Scaling("scaling"), Precision("precision"),
+    Appearance("appearance"), About("about");
+
+    companion object {
+        fun fromKey(key: String?): DetailAnchor? = entries.firstOrNull { it.key == key }
+    }
+}
+
 // Match the viewport measured by the scroll modifier itself, not display metrics
 // or the dimensions of an outer Scaffold. Preserve the natural height of the
 // last item and only supply the space necessary for its top to reach the anchor.

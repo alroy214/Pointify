@@ -15,7 +15,7 @@ internal fun StudioCustomizeScreen(
     draft: PointerDesign,
     images: LocalImages,
     wide: Boolean,
-    anchor: (String) -> Modifier,
+    anchor: (DetailAnchor) -> Modifier,
     profile: SavedPointer?,
     hasSavedDesign: Boolean,
     actions: DesignActions,
@@ -46,16 +46,16 @@ internal fun StudioCustomizeScreen(
         Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Hero(draft, images, false)
-                Precision(draft, images, edit, anchor("precision"))
+                Precision(draft, images, edit, anchor(DetailAnchor.Precision))
             }
             Column(Modifier.weight(1f)) {
-                EditorControls(draft, edit, anchor("shape"))
+                EditorControls(draft, edit, anchor(DetailAnchor.Shape))
             }
         }
     } else {
         Hero(draft, images, false)
-        EditorControls(draft, edit, anchor("shape"))
-        Precision(draft, images, edit, anchor("precision"))
+        EditorControls(draft, edit, anchor(DetailAnchor.Shape))
+        Precision(draft, images, edit, anchor(DetailAnchor.Precision))
     }
     displayScaling()
 }

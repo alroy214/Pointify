@@ -34,7 +34,7 @@ internal fun StudioHomeScreen(
     scale: Float,
     apply: () -> Unit,
     edit: (PointerDesign) -> Unit,
-    openDetail: (Screen, String) -> Unit,
+    openDetail: (Screen, DetailAnchor) -> Unit,
     openLibrary: (LibraryFilter) -> Unit,
     choose: (SavedPointer) -> Unit,
     favorite: (SavedPointer) -> Unit,
@@ -58,7 +58,7 @@ private fun HomePointerStage(
     busy: Boolean,
     canApply: Boolean,
     apply: () -> Unit,
-    openDetail: (Screen, String) -> Unit
+    openDetail: (Screen, DetailAnchor) -> Unit
 ) {
     Column(modifier=Modifier.fillMaxWidth().testTag("stage-Home"),verticalArrangement=Arrangement.spacedBy(StudioDimensions.ContentGap)) {
         if (problem != null) {
@@ -70,7 +70,7 @@ private fun HomePointerStage(
         Hero(homeDraft,images,wide,labelTag="home-preview-label")
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(StudioDimensions.ContentGap)) {
             Button(onClick={apply()},enabled=canApply,modifier=Modifier.weight(1f).heightIn(min=StudioDimensions.PrimaryActionHeight)) { ActionGlyph(StudioGlyph.Apply); Spacer(Modifier.width(StudioDimensions.IconGap)); Text(if(busy) stringResource(R.string.ui_working) else stringResource(R.string.ui_apply_pointer)) }
-            OutlinedButton(onClick={openDetail(Screen.Editor,"top")},modifier=Modifier.weight(1f).heightIn(min=StudioDimensions.PrimaryActionHeight)) { Text(stringResource(R.string.ui_customize)) }
+            OutlinedButton(onClick={openDetail(Screen.Editor,DetailAnchor.Top)},modifier=Modifier.weight(1f).heightIn(min=StudioDimensions.PrimaryActionHeight)) { Text(stringResource(R.string.ui_customize)) }
         }
     }
 }
@@ -116,10 +116,10 @@ private fun HomeEditorStage(
     tabletScale: Float,
     scale: Float,
     edit: (PointerDesign) -> Unit,
-    openDetail: (Screen, String) -> Unit
+    openDetail: (Screen, DetailAnchor) -> Unit
 ) {
     Column(modifier=Modifier.fillMaxWidth().testTag("stage-Editor"),verticalArrangement=Arrangement.spacedBy(StudioDimensions.ContentGap)) {
-        StudioSection(stringResource(R.string.ui_customize),stringResource(R.string.ui_make_the_pointer_yours),{openDetail(Screen.Editor,"top")}) {
+        StudioSection(stringResource(R.string.ui_customize),stringResource(R.string.ui_make_the_pointer_yours),{openDetail(Screen.Editor,DetailAnchor.Top)}) {
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                 Text(stringResource(R.string.ui_quick_adjustments),style=MaterialTheme.typography.titleMedium,modifier=Modifier.weight(1f))
                 ResetButton(stringResource(R.string.ui_quick_adjustments)) {
@@ -130,11 +130,11 @@ private fun HomeEditorStage(
             ValueSlider(stringResource(R.string.ui_size),draft.sizeDp,PointerLimits.SIZE,SliderValueFormat.SizeDp){edit(draft.copy(sizeDp=it))}
             ValueSlider(stringResource(R.string.ui_transparency),(1f-draft.opacity)*100,PointerLimits.TRANSPARENCY_PERCENT,SliderValueFormat.Percent){edit(draft.copy(opacity=1f-it/100))}
             MiniDivider()
-            SectionLink(stringResource(R.string.ui_shape_colors), if(draft.imageId==null) draft.shape.displayLabel() else stringResource(R.string.ui_imported_image), {openDetail(Screen.Editor,"shape")}, icon = StudioGlyph.Palette)
+            SectionLink(stringResource(R.string.ui_shape_colors), if(draft.imageId==null) draft.shape.displayLabel() else stringResource(R.string.ui_imported_image), {openDetail(Screen.Editor,DetailAnchor.Shape)}, icon = StudioGlyph.Palette)
             MiniDivider()
-            SectionLink(stringResource(R.string.ui_display_scaling), stringResource(R.string.ui_display_scale_summary, (tabletScale*100).roundToInt(), (scale*100).roundToInt()), {openDetail(Screen.Editor,"scaling")}, icon = StudioGlyph.Display)
+            SectionLink(stringResource(R.string.ui_display_scaling), stringResource(R.string.ui_display_scale_summary, (tabletScale*100).roundToInt(), (scale*100).roundToInt()), {openDetail(Screen.Editor,DetailAnchor.Scaling)}, icon = StudioGlyph.Display)
             MiniDivider()
-            SectionLink(stringResource(R.string.ui_click_point), stringResource(R.string.ui_adjust_precision), {openDetail(Screen.Editor,"precision")}, icon = StudioGlyph.Target)
+            SectionLink(stringResource(R.string.ui_click_point), stringResource(R.string.ui_adjust_precision), {openDetail(Screen.Editor,DetailAnchor.Precision)}, icon = StudioGlyph.Target)
         }
     }
 }
@@ -142,19 +142,19 @@ private fun HomeEditorStage(
 @Composable
 private fun HomeSettingsStage(
     state: StudioState,
-    openDetail: (Screen, String) -> Unit,
+    openDetail: (Screen, DetailAnchor) -> Unit,
     setRemouse: (Boolean) -> Unit,
     showReset: () -> Unit
 ) {
     Column(modifier=Modifier.fillMaxWidth().testTag("studio-main-end"),verticalArrangement=Arrangement.spacedBy(StudioDimensions.ContentGap)) {
-        StudioSection(stringResource(R.string.ui_settings),stringResource(R.string.ui_pointer_behavior_and_app_preferences),{openDetail(Screen.Settings,"top")}) {
+        StudioSection(stringResource(R.string.ui_settings),stringResource(R.string.ui_pointer_behavior_and_app_preferences),{openDetail(Screen.Settings,DetailAnchor.Top)}) {
             ToggleRow(stringResource(R.string.ui_remouse_on_boot),stringResource(R.string.ui_reapply_the_last_pointer_after_restart),state.remouseOnBoot){ enabled ->
                 setRemouse(enabled)
             }
             MiniDivider()
-            SectionLink(stringResource(R.string.ui_app_appearance), if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && state.dynamic) stringResource(R.string.ui_wallpaper_colors) else state.theme.displayLabel(), {openDetail(Screen.Settings,"appearance")}, icon = StudioGlyph.Palette)
+            SectionLink(stringResource(R.string.ui_app_appearance), if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && state.dynamic) stringResource(R.string.ui_wallpaper_colors) else state.theme.displayLabel(), {openDetail(Screen.Settings,DetailAnchor.Appearance)}, icon = StudioGlyph.Palette)
             MiniDivider()
-            SectionLink(stringResource(R.string.ui_about),stringResource(R.string.ui_privacy_and_app_details),{openDetail(Screen.Settings,"about")}, icon = StudioGlyph.Info)
+            SectionLink(stringResource(R.string.ui_about),stringResource(R.string.ui_privacy_and_app_details),{openDetail(Screen.Settings,DetailAnchor.About)}, icon = StudioGlyph.Info)
             MiniDivider()
             SectionLink(stringResource(R.string.ui_reset),stringResource(R.string.ui_settings_and_factory_reset),showReset,icon = StudioGlyph.Reset)
         }

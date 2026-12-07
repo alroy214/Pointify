@@ -14,7 +14,7 @@ import com.alroy.pointify.core.StudioState
 @Composable
 internal fun StudioSettingsScreen(
     state: StudioState,
-    anchor: (String) -> Modifier,
+    anchor: (DetailAnchor) -> Modifier,
     setRemouse: (Boolean) -> Unit,
     canRestore: Boolean,
     restore: () -> Unit,
@@ -31,9 +31,9 @@ internal fun StudioSettingsScreen(
         MiniDivider()
         OutlinedButton(onClick=restore,enabled=canRestore,modifier=Modifier.fillMaxWidth()){ActionGlyph(StudioGlyph.Reset); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.ui_restore_system_pointer_3455a13e))}
     }
-    Text(stringResource(R.string.ui_app_appearance),modifier=anchor("appearance"),style=MaterialTheme.typography.titleLarge)
+    Text(stringResource(R.string.ui_app_appearance),modifier=anchor(DetailAnchor.Appearance),style=MaterialTheme.typography.titleLarge)
     AppearanceControls(state, changeAppearance)
-    Panel(stringResource(R.string.ui_about),modifier=anchor("about")) {
+    Panel(stringResource(R.string.ui_about),modifier=anchor(DetailAnchor.About)) {
         SectionLink(stringResource(R.string.ui_compatibility_credits),stringResource(R.string.ui_version_supported_devices_and_developer),showAbout, icon = StudioGlyph.Info)
         MiniDivider()
         Text(stringResource(R.string.ui_privacy),style=MaterialTheme.typography.titleMedium)

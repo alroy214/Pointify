@@ -102,7 +102,7 @@ internal val panelShape: RoundedCornerShape
         onMessage = { runtime.status = it },
         onImageImported = editorActions::importImage,
         onDesignImported = {
-            library.filterId = LibraryFilter.MyDesigns.name
+            library.filter = LibraryFilter.MyDesigns
             navigation.openDetail(Screen.Library)
         },
         onRemove = { profile -> dialogs.removeId = profile.id }
@@ -160,8 +160,8 @@ internal val panelShape: RoundedCornerShape
                     wide = wide,
                     filter = library.filter,
                     suggestedFilter = library.suggestedFilter,
-                    onFilter = { library.filterId = it.name },
-                    onSuggestedFilter = { library.suggestedFilterId = it?.name },
+                    onFilter = { library.filter = it },
+                    onSuggestedFilter = { library.suggestedFilter = it },
                     actions = designActions,
                     choose = editorActions::select,
                     favorite = { p -> changePreference { operations.toggleFavorite(p.id) } },
@@ -191,7 +191,7 @@ internal val panelShape: RoundedCornerShape
                     importDesign = {fileActions.importDesign()}
                 ) {
                     DisplayScalingPanel(
-                        modifier = anchor("scaling"),
+                        modifier = anchor(DetailAnchor.Scaling),
                         displays = display.displays,
                         target = display.target,
                         currentDisplayId = display.current?.displayId,
@@ -500,7 +500,7 @@ private fun copyDisplayDiagnostics(
 /** A destination is data, not a captured UI callback. */
 private sealed interface StudioDestination {
     data class Home(val section: Screen?) : StudioDestination
-    data class Detail(val screen: Screen, val anchor: String = "top") : StudioDestination
+    data class Detail(val screen: Screen, val anchor: DetailAnchor = DetailAnchor.Top) : StudioDestination
 }
 
 /** Owns navigation transitions and scroll positions independently of the screen layout. */
@@ -520,9 +520,9 @@ private class StudioNavigationState(
         private set
     private var pendingExit by mutableStateOf<StudioDestination?>(null)
 
-    val page: Screen get() = Screen.valueOf(screenName.value)
-    val pendingDetail: String? get() = detailAnchor.value
-    val pendingSection: Screen? get() = sectionName.value?.let { Screen.valueOf(it) }
+    val page: Screen get() = Screen.entries.firstOrNull { it.name == screenName.value } ?: Screen.Home
+    val pendingDetail: DetailAnchor? get() = DetailAnchor.fromKey(detailAnchor.value)
+    val pendingSection: Screen? get() = Screen.entries.firstOrNull { it.name == sectionName.value }
     val showExit: Boolean get() = pendingExit != null
     val scrollProgress: Float get() = geometry.progress(homeScroll.value)
     val visibleSection: Screen get() = Screen.entries[geometry.active(homeScroll.value)]
@@ -545,11 +545,11 @@ private class StudioNavigationState(
         if (pendingSection == section) sectionName.value = null
     }
 
-    fun openDetail(section: Screen, anchor: String = "top") {
+    fun openDetail(section: Screen, anchor: DetailAnchor = DetailAnchor.Top) {
         val previous = page
         if (previous == Screen.Editor && section != Screen.Editor) finishEditor()
         if (previous != Screen.Editor && section == Screen.Editor) editor.restoreFromHome()
-        detailAnchor.value = anchor
+        detailAnchor.value = anchor.key
         screenName.value = section.name
     }
 
@@ -726,8 +726,8 @@ private fun StudioScreenRouter(
     problem: String?,
     home: @Composable () -> Unit,
     library: @Composable () -> Unit,
-    editor: @Composable ((String) -> Modifier) -> Unit,
-    settings: @Composable ((String) -> Modifier) -> Unit
+    editor: @Composable ((DetailAnchor) -> Modifier) -> Unit,
+    settings: @Composable ((DetailAnchor) -> Modifier) -> Unit
 ) {
     val page = navigation.page
     if (page == Screen.Home) {
@@ -822,18 +822,18 @@ private class StudioLibraryState(
     private val filterState: MutableState<String>,
     private val suggestedState: MutableState<String?>
 ) {
-    var filterId by filterState
-    var suggestedFilterId by suggestedState
     fun open(selected: LibraryFilter, navigation: StudioNavigationState) {
-        filterId = selected.name
-        if (selected == LibraryFilter.Suggested) suggestedFilterId = null
+        filter = selected
+        if (selected == LibraryFilter.Suggested) suggestedFilter = null
         navigation.openDetail(Screen.Library)
     }
 
-    val filter: LibraryFilter
-        get() = LibraryFilter.entries.firstOrNull { it.name == filterId } ?: LibraryFilter.All
-    val suggestedFilter: PresetStyle?
-        get() = PresetStyle.entries.firstOrNull { it.name == suggestedFilterId }
+    var filter: LibraryFilter
+        get() = LibraryFilter.entries.firstOrNull { it.name == filterState.value } ?: LibraryFilter.All
+        set(value) { filterState.value = value.name }
+    var suggestedFilter: PresetStyle?
+        get() = PresetStyle.entries.firstOrNull { it.name == suggestedState.value }
+        set(value) { suggestedState.value = value?.name }
 }
 
 @Composable
@@ -917,8 +917,8 @@ private class StudioResetActions(
                 val defaults = StudioState()
                 editor.reset(defaults.draft)
                 scaling.reset(defaults)
-                library.filterId = LibraryFilter.All.name
-                library.suggestedFilterId = null
+                library.filter = LibraryFilter.All
+                library.suggestedFilter = null
                 dialogs.removeId = null
                 navigation.dismissExit()
             },

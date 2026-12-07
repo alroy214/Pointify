@@ -27,21 +27,21 @@ import kotlin.math.roundToInt
 internal fun StudioDetailLayout(
     modifier: Modifier,
     scroll: ScrollState,
-    requestedAnchor: String?,
+    requestedAnchor: DetailAnchor?,
     onAnchorReached: () -> Unit,
     wide: Boolean,
     compact: Boolean,
-    content: @Composable ((String) -> Modifier) -> Unit
+    content: @Composable ((DetailAnchor) -> Modifier) -> Unit
 ) {
     var viewport by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    val anchors = remember { mutableStateMapOf<String, LayoutCoordinates>() }
-    fun anchor(name: String): Modifier =
-        Modifier.testTag("detail-$name").onGloballyPositioned { anchors[name] = it }
+    val anchors = remember { mutableStateMapOf<DetailAnchor, LayoutCoordinates>() }
+    fun anchor(name: DetailAnchor): Modifier =
+        Modifier.testTag("detail-${name.key}").onGloballyPositioned { anchors[name] = it }
 
     val destination = requestedAnchor?.let { anchors[it] }
     val coordinates = viewport
     LaunchedEffect(requestedAnchor, destination, coordinates, scroll.maxValue) {
-        if (requestedAnchor == "top") {
+        if (requestedAnchor == DetailAnchor.Top) {
             scroll.scrollTo(0)
             onAnchorReached()
         } else if (

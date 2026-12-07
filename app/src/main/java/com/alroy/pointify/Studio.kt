@@ -6,9 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineStart
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -60,11 +58,20 @@ internal val panelShape: RoundedCornerShape
     var activeProfileId by editor.activeProfileId
     var savingDesign by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
-    var previewJob by remember { mutableStateOf<Job?>(null) }
-    var previewSeconds by remember { mutableIntStateOf(0) }
+    var status by remember { mutableStateOf<String?>(null) }
+    var engineError by remember { mutableStateOf<String?>(null) }
+    val pointerActions = remember(scope, store, images, engine, context) {
+        StudioPointerActions(
+            scope, store, images, engine,
+            onBusy = { busy = it },
+            onMessage = { status = it.resolve(context) },
+            onError = { engineError = it?.resolve(context) }
+        )
+    }
+    val previewSeconds = pointerActions.previewSeconds
     fun restoreEditorFromHome() = editor.restoreFromHome()
     fun finishEditor() {
-        previewJob?.cancel()
+        pointerActions.cancelPreview()
         restoreEditorFromHome()
     }
     fun openDetail(section:Screen,anchor:String="top") {
@@ -92,9 +99,9 @@ internal val panelShape: RoundedCornerShape
         }
     }
     fun requestExit(action:()->Unit) {
-        if(savingDesign || (busy && previewJob==null)) return
+        if(savingDesign || (busy && !pointerActions.isPreviewing)) return
         if(page==Screen.Editor) {
-            previewJob?.cancel()
+            pointerActions.cancelPreview()
             val leave:()->Unit={ finishEditor(); action() }
             if(dirty) pendingExit=leave else leave()
         } else action()
@@ -110,16 +117,14 @@ internal val panelShape: RoundedCornerShape
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) previewJob?.cancel()
+            if (event == Lifecycle.Event.ON_STOP) pointerActions.cancelPreview()
         }
         lifecycle.addObserver(observer)
         onDispose {
             lifecycle.removeObserver(observer)
-            previewJob?.cancel()
+            pointerActions.cancelPreview()
         }
     }
-    var status by remember { mutableStateOf<String?>(null) }
-    var engineError by remember { mutableStateOf<String?>(null) }
     fun changePreference(action: suspend () -> Unit) {
         scope.launch {
             try {
@@ -225,70 +230,22 @@ internal val panelShape: RoundedCornerShape
         }
     }
     fun apply() {
-        if(busy || savingDesign || !engine.available) return
-        val snapshot=if(page==Screen.Home) homeDraft else draft
-        val profileId=if(page==Screen.Home) homeProfileId else activeProfileId
-        busy=true
+        if (busy || savingDesign || !engine.available) return
+        val snapshot = if (page == Screen.Home) homeDraft else draft
+        val profileId = if (page == Screen.Home) homeProfileId else activeProfileId
         display.logApply(snapshot)
-        scope.launch {
-            try {
-                when(val result=PointerRequests.apply(PointerRequest(snapshot,pointerDensity),store,images,engine,profileId)) {
-                    EngineResult.Submitted -> {
-                        editor.markApplied(snapshot,profileId)
-                        if(Screen.valueOf(screen)!=Screen.Editor) restoreEditorFromHome()
-                        engineError=null
-                        status=context.getString(R.string.status_pointer_sent)
-                    }
-                    is EngineResult.Failed -> engineError=context.getString(R.string.error_apply_pointer, result.reason)
-                }
-            } catch(e:CancellationException) { throw e }
-            catch(e:Exception) { engineError=context.getString(R.string.error_apply_pointer, e.message ?: e.javaClass.simpleName) } finally { busy=false }
+        pointerActions.apply(PointerRequest(snapshot, pointerDensity), profileId) {
+            editor.markApplied(snapshot, profileId)
+            if (Screen.valueOf(screen) != Screen.Editor) restoreEditorFromHome()
         }
     }
     fun previewPointer() {
         if (busy || savingDesign || !engine.available ||
             !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
-        val request = PointerRequest(draft, pointerDensity)
-        busy = true
-        val job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            var rollbackFailed = false
-            try {
-                val result = PointerRequests.preview(
-                    request, store, images, engine,
-                    onTick = { previewSeconds = it },
-                    onRollback = { rollback ->
-                        rollbackFailed = rollback is EngineResult.Failed
-                        if (rollback is EngineResult.Failed) {
-                            engineError = context.getString(R.string.error_rollback_pointer, rollback.reason)
-                            status = context.getString(R.string.status_preview_rollback_failed)
-                        }
-                    }
-                )
-                if (!rollbackFailed) {
-                    when (result) {
-                        EngineResult.Submitted -> engineError = null
-                        is EngineResult.Failed -> engineError = context.getString(R.string.error_preview_pointer, result.reason)
-                    }
-                }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                if (!rollbackFailed) engineError = context.getString(R.string.error_preview_pointer, error.message ?: error.javaClass.simpleName)
-            } finally {
-                previewSeconds = 0
-                busy = false
-                previewJob = null
-            }
-        }
-        previewJob = job.takeUnless { it.isCompleted }
+        pointerActions.preview(PointerRequest(draft, pointerDensity))
     }
     fun restore() {
-        if(busy) return; busy=true
-        scope.launch { try { when(val r=PointerRequests.restore(store,engine)) {
-            EngineResult.Submitted -> { engineError=null; status=context.getString(R.string.status_system_default) }
-            is EngineResult.Failed -> engineError=context.getString(R.string.error_restore_pointer, r.reason)
-        } } catch(e:CancellationException) { throw e }
-        catch(e:Exception) { engineError=context.getString(R.string.error_restore_pointer, e.javaClass.simpleName) } finally { busy=false } }
+        if (!busy && !savingDesign) pointerActions.restore()
     }
     val fileActions = rememberStudioFileActions(
         files = files,
@@ -427,7 +384,7 @@ internal val panelShape: RoundedCornerShape
                                 saveNew = {saveDialog=true},
                                 apply = ::apply,
                                 preview = ::previewPointer,
-                                cancelPreview = {previewJob?.cancel()},
+                                cancelPreview = {pointerActions.cancelPreview()},
                                 importImage = {fileActions.importImage()},
                                 importDesign = {fileActions.importDesign()}
                             ) {

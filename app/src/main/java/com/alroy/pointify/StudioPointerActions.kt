@@ -1,0 +1,126 @@
+package com.alroy.pointify
+
+import android.content.Context
+import androidx.annotation.StringRes
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.alroy.pointify.core.LocalImages
+import com.alroy.pointify.core.PointerRequest
+import com.alroy.pointify.core.StudioStore
+import com.alroy.pointify.engine.EngineResult
+import com.alroy.pointify.engine.PointerEngine
+import com.alroy.pointify.engine.PointerRequests
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+
+/** Resolve user-facing text at the presentation boundary. */
+internal data class PointerFeedback(@StringRes val resource: Int, val detail: String? = null) {
+    fun resolve(context: Context): String =
+        if (detail == null) context.getString(resource) else context.getString(resource, detail)
+}
+
+/**
+ * Coordinates native requests for one visible studio session. Does not own an
+ * Activity, navigation, editor state or persistence implementation. The caller
+ * cancels the temporary preview on exit/stop; PointerRequests owns rollback.
+ */
+internal class StudioPointerActions(
+    private val scope: CoroutineScope,
+    private val store: StudioStore,
+    private val images: LocalImages,
+    private val engine: PointerEngine,
+    private val onBusy: (Boolean) -> Unit,
+    private val onMessage: (PointerFeedback) -> Unit,
+    private val onError: (PointerFeedback?) -> Unit
+) {
+    private var previewJob by mutableStateOf<Job?>(null)
+    var previewSeconds by mutableIntStateOf(0)
+        private set
+    val isPreviewing: Boolean
+        get() = previewJob != null
+
+    fun cancelPreview() {
+        previewJob?.cancel()
+    }
+
+    fun apply(request: PointerRequest, profileId: String?, onApplied: () -> Unit) {
+        submit(R.string.error_apply_pointer, R.string.status_pointer_sent, onApplied) {
+            PointerRequests.apply(request, store, images, engine, profileId)
+        }
+    }
+
+    fun restore() {
+        submit(R.string.error_restore_pointer, R.string.status_system_default, {}) {
+            PointerRequests.restore(store, engine)
+        }
+    }
+
+    private fun submit(
+        @StringRes errorResource: Int,
+        @StringRes successResource: Int,
+        onSuccess: () -> Unit,
+        request: suspend () -> EngineResult
+    ) {
+        onBusy(true)
+        scope.launch {
+            try {
+                when (val result = request()) {
+                    EngineResult.Submitted -> {
+                        onSuccess()
+                        onError(null)
+                        onMessage(PointerFeedback(successResource))
+                    }
+                    is EngineResult.Failed -> onError(PointerFeedback(errorResource, result.reason))
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                onError(PointerFeedback(errorResource, error.message ?: error.javaClass.simpleName))
+            } finally {
+                onBusy(false)
+            }
+        }
+    }
+
+    fun preview(request: PointerRequest) {
+        onBusy(true)
+        val job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            var rollbackFailed = false
+            try {
+                val result = PointerRequests.preview(
+                    request, store, images, engine,
+                    onTick = { previewSeconds = it },
+                    onRollback = { rollback ->
+                        if (rollback is EngineResult.Failed) {
+                            rollbackFailed = true
+                            onError(PointerFeedback(R.string.error_rollback_pointer, rollback.reason))
+                            onMessage(PointerFeedback(R.string.status_preview_rollback_failed))
+                        }
+                    }
+                )
+                if (!rollbackFailed) {
+                    when (result) {
+                        EngineResult.Submitted -> onError(null)
+                        is EngineResult.Failed -> onError(PointerFeedback(R.string.error_preview_pointer, result.reason))
+                    }
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (!rollbackFailed) {
+                    onError(PointerFeedback(R.string.error_preview_pointer, error.message ?: error.javaClass.simpleName))
+                }
+            } finally {
+                previewSeconds = 0
+                previewJob = null
+                onBusy(false)
+            }
+        }
+        previewJob = job.takeUnless { it.isCompleted }
+    }
+}

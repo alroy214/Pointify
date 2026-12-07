@@ -131,3 +131,59 @@ test('admission revocation, anonymous access and bounded gallery queries', async
   await assertSucceeds(deleteDoc(doc(b,'profiles/bob')));
   await assertFails(getDoc(doc(anonymous,'profiles/alice')));
 });
+
+test('concurrent and adversarial star writes preserve the published rating', async () => {
+  await env.withSecurityRulesDisabled(async ctx => {
+    const admin = ctx.firestore();
+    await setDoc(doc(admin, 'config/community'), {enabled:true});
+    for (const uid of ['alice','bob','charlie']) {
+      await setDoc(doc(admin, 'members', uid), {active:true});
+    }
+  });
+  const a = db('alice'), b = db('bob'), c = db('charlie');
+  const path = 'designs/alice_3';
+  await assertSucceeds(setDoc(doc(a,path),draft('alice','3')));
+  await assertSucceeds(updateDoc(doc(a,path),{status:'published',updatedAt:serverTimestamp()}));
+  const vote = (client, uid, delta, counterDelta = delta) => {
+    const batch = writeBatch(client);
+    const star = doc(client,path,'stars',uid);
+    if (delta === 1) batch.set(star,{createdAt:serverTimestamp()});
+    else batch.delete(star);
+    batch.update(doc(client,path),{rating:increment(counterDelta)});
+    return batch.commit();
+  };
+  const assertRating = async expected => {
+    assert.equal((await getDoc(doc(a,path))).data().rating,expected);
+  };
+  await assertFails(vote(b,'bob',1,2));
+  await assertRating(0);
+  await Promise.all([
+    assertSucceeds(vote(b,'bob',1)),
+    assertSucceeds(vote(c,'charlie',1))
+  ]);
+  await assertRating(2);
+  await assertFails(vote(b,'bob',-1,-2));
+  await assertRating(2);
+  await Promise.all([
+    assertSucceeds(vote(b,'bob',-1)),
+    assertSucceeds(vote(c,'charlie',-1))
+  ]);
+  await assertRating(0);
+
+  // Independent clients with the same authenticated UID may race.
+  const b2 = db('bob');
+  const duplicate = await Promise.allSettled([vote(b,'bob',1),vote(b2,'bob',1)]);
+  assert.equal(duplicate.filter(result => result.status === 'fulfilled').length,1);
+  for (const result of duplicate.filter(result => result.status === 'rejected')) {
+    assert.equal(result.reason.code,'permission-denied');
+  }
+  await assertRating(1);
+  assert.equal((await getDoc(doc(b,path,'stars','bob'))).exists(),true);
+  const removal = await Promise.allSettled([vote(b,'bob',-1),vote(b2,'bob',-1)]);
+  assert.equal(removal.filter(result => result.status === 'fulfilled').length,1);
+  for (const result of removal.filter(result => result.status === 'rejected')) {
+    assert.equal(result.reason.code,'permission-denied');
+  }
+  await assertRating(0);
+  assert.equal((await getDoc(doc(b,path,'stars','bob'))).exists(),false);
+});

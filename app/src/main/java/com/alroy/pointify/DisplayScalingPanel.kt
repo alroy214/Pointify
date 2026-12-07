@@ -44,8 +44,6 @@ internal fun DisplayScalingPanel(
     commitExternalScale: () -> Unit,
     copyDiagnostics: () -> Unit
 ) {
-    val tabletFactor = stringResource(R.string.a11y_tablet_factor)
-    val externalFactor = stringResource(R.string.a11y_external_factor)
     Column(Modifier.fillMaxWidth().testTag("studio-detail-end")) {
         Panel(stringResource(R.string.ui_display_scaling), reset = reset, modifier = modifier) {
             Text(
@@ -59,57 +57,14 @@ internal fun DisplayScalingPanel(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = target == null, onClick = {
-                    selectDisplay(null)
-                }, label = { Text(stringResource(R.string.ui_current_screen)) })
-                displays.filter {
-                    it.id != currentDisplayId || it.id == target?.id
-                }.forEach { display ->
-                    FilterChip(selected = target?.id == display.id, onClick = {
-                        selectDisplay(display.id)
-                    }, label = {
-                        Text(
-                            if (display.id ==
-                                Display.DEFAULT_DISPLAY
-                            ) {
-                                stringResource(R.string.display_tablet)
-                            } else {
-                                display.name
-                            }
-                        )
-                    })
-                }
-            }
-            Text(
-                stringResource(
-                    R.string.display_tablet_size,
-                    (tabletScale * PointerLimits.PERCENT).roundToInt()
-                ),
-                style = MaterialTheme.typography.titleMedium
-            )
-            Slider(
-                value = tabletScale,
-                onValueChange = changeTabletScale,
-                valueRange = PointerLimits.DISPLAY_SCALE,
-                steps = PointerLimits.DISPLAY_SCALE_STEPS,
-                onValueChangeFinished = commitTabletScale,
-                modifier = Modifier.semantics { contentDescription = tabletFactor }
-            )
-            Text(
-                stringResource(
-                    R.string.display_external_size,
-                    (scale * PointerLimits.PERCENT).roundToInt()
-                ),
-                style = MaterialTheme.typography.titleMedium
-            )
-            Slider(
-                value = scale,
-                onValueChange = changeExternalScale,
-                valueRange = PointerLimits.DISPLAY_SCALE,
-                steps = PointerLimits.DISPLAY_SCALE_STEPS,
-                onValueChangeFinished = commitExternalScale,
-                modifier = Modifier.semantics { contentDescription = externalFactor }
+            DisplayChoices(displays, target, currentDisplayId, selectDisplay)
+            DisplayScaleSliders(
+                tabletScale,
+                scale,
+                changeTabletScale,
+                commitTabletScale,
+                changeExternalScale,
+                commitExternalScale
             )
             val pixels = PointerRenderer.pixelSize(draft, pointerDensity)
             Text(
@@ -142,4 +97,79 @@ internal fun DisplayScalingPanel(
             }
         }
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DisplayChoices(
+    displays: List<DisplaySpec>,
+    target: DisplaySpec?,
+    currentDisplayId: Int?,
+    selectDisplay: (Int?) -> Unit
+) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(selected = target == null, onClick = {
+            selectDisplay(null)
+        }, label = { Text(stringResource(R.string.ui_current_screen)) })
+        displays.filter {
+            it.id != currentDisplayId || it.id == target?.id
+        }.forEach { display ->
+            FilterChip(selected = target?.id == display.id, onClick = {
+                selectDisplay(display.id)
+            }, label = {
+                Text(
+                    if (display.id ==
+                        Display.DEFAULT_DISPLAY
+                    ) {
+                        stringResource(R.string.display_tablet)
+                    } else {
+                        display.name
+                    }
+                )
+            })
+        }
+    }
+}
+
+@Composable
+private fun DisplayScaleSliders(
+    tabletScale: Float,
+    scale: Float,
+    changeTabletScale: (Float) -> Unit,
+    commitTabletScale: () -> Unit,
+    changeExternalScale: (Float) -> Unit,
+    commitExternalScale: () -> Unit
+) {
+    val tabletFactor = stringResource(R.string.a11y_tablet_factor)
+    val externalFactor = stringResource(R.string.a11y_external_factor)
+    Text(
+        stringResource(
+            R.string.display_tablet_size,
+            (tabletScale * PointerLimits.PERCENT).roundToInt()
+        ),
+        style = MaterialTheme.typography.titleMedium
+    )
+    Slider(
+        value = tabletScale,
+        onValueChange = changeTabletScale,
+        valueRange = PointerLimits.DISPLAY_SCALE,
+        steps = PointerLimits.DISPLAY_SCALE_STEPS,
+        onValueChangeFinished = commitTabletScale,
+        modifier = Modifier.semantics { contentDescription = tabletFactor }
+    )
+    Text(
+        stringResource(
+            R.string.display_external_size,
+            (scale * PointerLimits.PERCENT).roundToInt()
+        ),
+        style = MaterialTheme.typography.titleMedium
+    )
+    Slider(
+        value = scale,
+        onValueChange = changeExternalScale,
+        valueRange = PointerLimits.DISPLAY_SCALE,
+        steps = PointerLimits.DISPLAY_SCALE_STEPS,
+        onValueChangeFinished = commitExternalScale,
+        modifier = Modifier.semantics { contentDescription = externalFactor }
+    )
 }

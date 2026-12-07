@@ -66,6 +66,7 @@ dependencies {
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation(platform("androidx.compose:compose-bom:2025.05.01"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
     // Compose pulls an older Espresso transitively. 3.7.0 fixes InputManager reflection on API 37.
     // https://github.com/android/android-test/issues/2507
     androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")

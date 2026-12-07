@@ -6,10 +6,13 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.runner.RunWith
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
+@RunWith(AndroidJUnit4::class)
 class StudioRtlTest {
     @get:Rule
     val compose = createComposeRule()

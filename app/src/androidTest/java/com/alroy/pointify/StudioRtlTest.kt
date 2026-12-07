@@ -12,6 +12,7 @@ import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -68,8 +69,10 @@ class StudioRtlTest {
         val active = mutableStateOf(Screen.Home)
         val expanded = mutableStateOf<Screen?>(null)
         lateinit var inputModeManager: InputModeManager
+        var doubleTapTimeout = 0L
         compose.setContent {
             inputModeManager = LocalInputModeManager.current
+            doubleTapTimeout = LocalViewConfiguration.current.doubleTapTimeoutMillis
             MaterialTheme {
                 StudioBottomBar(
                     active.value.ordinal.toFloat(),
@@ -101,6 +104,9 @@ class StudioRtlTest {
         settings.performSemanticsAction(SemanticsActions.RequestFocus)
         settings.assertIsFocused()
         settings.performKeyInput { pressKey(Key.Enter) }
+        // CombinedClickable waits for a possible second key press before committing a click.
+        compose.mainClock.advanceTimeBy(doubleTapTimeout)
+        compose.mainClock.advanceTimeByFrame()
         settings.assertIsSelected()
         settings.performSemanticsAction(SemanticsActions.OnLongClick)
         compose.runOnIdle {

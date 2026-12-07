@@ -36,8 +36,8 @@ import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerDesign
 import com.alroy.pointify.core.PointerLimits
 import com.alroy.pointify.core.PointerRenderer
+import com.alroy.pointify.core.recoverOperation
 import kotlin.math.roundToInt
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -185,17 +185,17 @@ internal fun PointerPreview(d: PointerDesign, images: LocalImages, modifier: Mod
         value = withContext(Dispatchers.IO) {
             var source: android.graphics.Bitmap? = null
             try {
-                source = images.get(d.imageId)
-                PointerRenderer.render(
-                    d,
-                    PointerLimits.PREVIEW_DENSITY,
-                    source
-                ).bitmap.asImageBitmap()
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                Log.w("Pointify", "Pointer preview rendering failed", error)
-                null
+                recoverOperation(onFailure = { error ->
+                    Log.w("Pointify", "Pointer preview rendering failed", error)
+                    null
+                }) {
+                    source = images.get(d.imageId)
+                    PointerRenderer.render(
+                        d,
+                        PointerLimits.PREVIEW_DENSITY,
+                        source
+                    ).bitmap.asImageBitmap()
+                }
             } finally {
                 source?.recycle()
             }

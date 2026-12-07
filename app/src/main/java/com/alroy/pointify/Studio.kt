@@ -16,7 +16,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,11 +38,11 @@ import com.alroy.pointify.core.PresetStyle
 import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.core.StudioState
 import com.alroy.pointify.core.StudioStore
+import com.alroy.pointify.core.recoverOperation
 import com.alroy.pointify.engine.EngineResult
 import com.alroy.pointify.engine.PointerEngine
 import com.alroy.pointify.engine.PointerRequests
 import java.util.UUID
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
@@ -222,7 +221,10 @@ private fun rememberStudioActions(bindings: StudioBindings): StudioActions = wit
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
-private class StudioContent(private val bindings: StudioBindings, private val actions: StudioActions) {
+private class StudioContent(
+    private val bindings: StudioBindings,
+    private val actions: StudioActions
+) {
     private val state get() = bindings.state
     private val images get() = bindings.images
     private val engine get() = bindings.engine
@@ -246,7 +248,8 @@ private class StudioContent(private val bindings: StudioBindings, private val ac
     private val pointerDensity get() = display.pointerDensity
     private val designActions get() = fileActions.designs
 
-    private fun changePreference(action: suspend () -> Unit) = bindings.transactions.preference(action)
+    private fun changePreference(action: suspend () -> Unit) =
+        bindings.transactions.preference(action)
 
     @Composable
     fun Home(wide: Boolean, problem: String?) {
@@ -410,7 +413,9 @@ private class StudioContent(private val bindings: StudioBindings, private val ac
             },
             about = dialogs.about,
             dismissAbout = { dialogs.about = false },
-            versionName = { context.packageManager.getPackageInfo(context.packageName, 0).versionName },
+            versionName = {
+                context.packageManager.getPackageInfo(context.packageName, 0).versionName
+            },
             busy = runtime.busy,
             savingDesign = runtime.savingDesign
         )
@@ -511,13 +516,13 @@ private class StudioTransactions(
         onRunning(true)
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
-                coroutineContext.ensureActive()
-                action()
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                Log.w("Pointify", "Studio transaction failed", error)
-                message(failure)
+                recoverOperation(onFailure = { error ->
+                    Log.w("Pointify", "Studio transaction failed", error)
+                    message(failure)
+                }) {
+                    coroutineContext.ensureActive()
+                    action()
+                }
             } finally {
                 onRunning(false)
             }
@@ -724,7 +729,6 @@ internal class StudioNavigationScroll(
     fun completeHomeSection(section: Screen) {
         if (pendingSection == section) sectionName.value = null
     }
-
 }
 
 @Composable

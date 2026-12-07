@@ -9,10 +9,10 @@ import androidx.compose.runtime.setValue
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerRequest
 import com.alroy.pointify.core.StudioStore
+import com.alroy.pointify.core.recoverOperation
 import com.alroy.pointify.engine.EngineResult
 import com.alroy.pointify.engine.PointerEngine
 import com.alroy.pointify.engine.PointerRequests
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -70,19 +70,19 @@ internal class StudioPointerActions(
         onBusy(true)
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
-                coroutineContext.ensureActive()
-                when (val result = request()) {
-                    EngineResult.Submitted -> {
-                        onSuccess()
-                        onError(null)
-                        onMessage(PointerFeedback(successResource))
+                recoverOperation(onFailure = { error ->
+                    onError(PointerFeedback(errorResource, error.message ?: error.javaClass.simpleName))
+                }) {
+                    coroutineContext.ensureActive()
+                    when (val result = request()) {
+                        EngineResult.Submitted -> {
+                            onSuccess()
+                            onError(null)
+                            onMessage(PointerFeedback(successResource))
+                        }
+                        is EngineResult.Failed -> onError(PointerFeedback(errorResource, result.reason))
                     }
-                    is EngineResult.Failed -> onError(PointerFeedback(errorResource, result.reason))
                 }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                onError(PointerFeedback(errorResource, error.message ?: error.javaClass.simpleName))
             } finally {
                 onBusy(false)
             }
@@ -94,41 +94,41 @@ internal class StudioPointerActions(
         val job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             var rollbackFailed = false
             try {
-                coroutineContext.ensureActive()
-                val result = PointerRequests.preview(
-                    request,
-                    store,
-                    images,
-                    engine,
-                    onTick = { previewSeconds = it },
-                    onRollback = { rollback ->
-                        if (rollback is EngineResult.Failed) {
-                            rollbackFailed = true
-                            onError(
-                                PointerFeedback(R.string.error_rollback_pointer, rollback.reason)
+                recoverOperation(onFailure = { error ->
+                    if (!rollbackFailed) {
+                        onError(
+                            PointerFeedback(
+                                R.string.error_preview_pointer,
+                                error.message ?: error.javaClass.simpleName
                             )
-                            onMessage(PointerFeedback(R.string.status_preview_rollback_failed))
+                        )
+                    }
+                }) {
+                    coroutineContext.ensureActive()
+                    val result = PointerRequests.preview(
+                        request,
+                        store,
+                        images,
+                        engine,
+                        onTick = { previewSeconds = it },
+                        onRollback = { rollback ->
+                            if (rollback is EngineResult.Failed) {
+                                rollbackFailed = true
+                                onError(
+                                    PointerFeedback(R.string.error_rollback_pointer, rollback.reason)
+                                )
+                                onMessage(PointerFeedback(R.string.status_preview_rollback_failed))
+                            }
+                        }
+                    )
+                    if (!rollbackFailed) {
+                        when (result) {
+                            EngineResult.Submitted -> onError(null)
+                            is EngineResult.Failed -> onError(
+                                PointerFeedback(R.string.error_preview_pointer, result.reason)
+                            )
                         }
                     }
-                )
-                if (!rollbackFailed) {
-                    when (result) {
-                        EngineResult.Submitted -> onError(null)
-                        is EngineResult.Failed -> onError(
-                            PointerFeedback(R.string.error_preview_pointer, result.reason)
-                        )
-                    }
-                }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                if (!rollbackFailed) {
-                    onError(
-                        PointerFeedback(
-                            R.string.error_preview_pointer,
-                            error.message ?: error.javaClass.simpleName
-                        )
-                    )
                 }
             } finally {
                 previewSeconds = 0

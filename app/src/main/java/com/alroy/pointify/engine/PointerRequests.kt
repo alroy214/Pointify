@@ -9,6 +9,7 @@ import com.alroy.pointify.core.PointerRenderer
 import com.alroy.pointify.core.PointerRequest
 import com.alroy.pointify.core.StudioState
 import com.alroy.pointify.core.StudioStore
+import com.alroy.pointify.core.recoverOperation
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -122,10 +123,13 @@ internal object PointerRequests {
         } finally {
             if (attempted) {
                 withContext(NonCancellable + Dispatchers.Main.immediate) {
-                    val result = try {
+                    val result = recoverOperation(
+                        propagateCancellation = false,
+                        onFailure = { error ->
+                            EngineResult.Failed(error.message ?: error.javaClass.simpleName)
+                        }
+                    ) {
                         if (previousIcon == null) engine.restore() else engine.apply(previousIcon)
-                    } catch (error: Exception) {
-                        EngineResult.Failed(error.message ?: error.javaClass.simpleName)
                     }
                     onRollback(result)
                 }
@@ -177,20 +181,22 @@ class RemouseOnBootReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val result = withTimeout(BOOT_TIMEOUT_MS) {
-                    PointerRequests.onBoot(StudioStore(app), LocalImages(app), SamsungEngine())
-                }
-                if (result is EngineResult.Failed) {
+                recoverOperation(propagateCancellation = false, onFailure = { error ->
                     Log.w(
                         "Pointify",
-                        "Could not reapply pointer after boot: ${result.reason}"
+                        "Could not reapply pointer after boot: ${error.javaClass.simpleName}"
                     )
+                }) {
+                    val result = withTimeout(BOOT_TIMEOUT_MS) {
+                        PointerRequests.onBoot(StudioStore(app), LocalImages(app), SamsungEngine())
+                    }
+                    if (result is EngineResult.Failed) {
+                        Log.w(
+                            "Pointify",
+                            "Could not reapply pointer after boot: ${result.reason}"
+                        )
+                    }
                 }
-            } catch (error: Exception) {
-                Log.w(
-                    "Pointify",
-                    "Could not reapply pointer after boot: ${error.javaClass.simpleName}"
-                )
             } finally {
                 pending.finish()
             }

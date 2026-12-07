@@ -14,7 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.alroy.pointify.core.ProfileFiles
 import com.alroy.pointify.core.SavedPointer
-import kotlinx.coroutines.CancellationException
+import com.alroy.pointify.core.recoverOperation
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -129,13 +129,13 @@ private class FileActionExecutor(
         onBusy(true)
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
-                coroutineContext.ensureActive()
-                action()
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                Log.w("Pointify", "Studio file action failed", error)
-                onMessage(errorMessage(error))
+                recoverOperation(onFailure = { error ->
+                    Log.w("Pointify", "Studio file action failed", error)
+                    onMessage(errorMessage(error))
+                }) {
+                    coroutineContext.ensureActive()
+                    action()
+                }
             } finally {
                 onBusy(false)
             }

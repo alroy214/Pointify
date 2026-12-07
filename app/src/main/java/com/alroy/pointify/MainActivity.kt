@@ -15,19 +15,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import com.alroy.pointify.core.*
-import com.alroy.pointify.engine.SamsungEngine
-import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.launch
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val engine = SamsungEngine()
-        val store = StudioStore(applicationContext)
-        val images = LocalImages(applicationContext)
+        val model = ViewModelProvider(this)[StudioViewModel::class.java]
         setContent {
-            val state by produceState<StudioState?>(null, store) { store.states.collect { value = it } }
+            val state by model.state.collectAsStateWithLifecycle()
             val dark = when(state?.theme) { ThemeMode.Light -> false; ThemeMode.Dark -> true; else -> isSystemInDarkTheme() }
             val wallpaperActive = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && state?.dynamic == true
             val scheme = if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && state?.dynamic == true) {
@@ -36,16 +33,11 @@ class MainActivity : ComponentActivity() {
             else lightColorScheme(primary=Color(0xff6446b5),onPrimary=Color.White,primaryContainer=Color(0xffe8deff),onPrimaryContainer=Color(0xff291650),secondary=Color(0xff196b60),onSecondary=Color.White,secondaryContainer=Color(0xffc3f3e9),onSecondaryContainer=Color(0xff073b35),background=Color(0xfffaf7ff),surface=Color(0xfffaf7ff),onSurface=Color(0xff211b2b),onBackground=Color(0xff211b2b),surfaceContainerLowest=Color.White,surfaceContainerLow=Color(0xfff2ecfa),surfaceContainer=Color(0xffeae2f5),surfaceContainerHigh=Color(0xffe1d7ee),surfaceContainerHighest=Color(0xffd9cce8),surfaceTint=Color(0xff6446b5))
             val appearance = state?.appearance ?: Appearance()
             val density = LocalDensity.current
-            val colorScope = rememberCoroutineScope()
-            val palette = PersonalPalette(state?.customColors.orEmpty(), add={ color ->
-                colorScope.launch { store.change { current ->
-                    current.copy(customColors=(listOf(color)+current.customColors).distinct().take(24))
-                } }
-            }, remove={ color ->
-                colorScope.launch { store.change { current ->
-                    current.copy(customColors=current.customColors.filterNot { it==color })
-                } }
-            })
+            val palette = PersonalPalette(
+                colors = state?.customColors.orEmpty(),
+                add = model::addColor,
+                remove = model::removeColor
+            )
             CompositionLocalProvider(
                 LocalDensity provides Density(density.density * appearance.uiScale, density.fontScale * appearance.textScale),
                 androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr,
@@ -53,7 +45,7 @@ class MainActivity : ComponentActivity() {
                 LocalPersonalPalette provides palette
             ) {
                 MaterialTheme(colorScheme = customizedColors(scheme, appearance, wallpaperColors = wallpaperActive)) {
-                    Surface(Modifier.fillMaxSize()) { state?.let { Studio(it,store,images,engine) } ?: Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) { CircularProgressIndicator() } }
+                    Surface(Modifier.fillMaxSize()) { state?.let { Studio(it,model.store,model.images,model.engine) } ?: Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) { CircularProgressIndicator() } }
                 }
             }
         }

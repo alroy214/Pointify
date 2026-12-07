@@ -85,8 +85,8 @@ internal fun StudioHomeScreen(
                     edit(draft.copy(sizeDp=defaults.sizeDp,opacity=defaults.opacity))
                 }
             }
-            ValueSlider(stringResource(R.string.ui_size),draft.sizeDp,16f..64f," dp"){edit(draft.copy(sizeDp=it))}
-            ValueSlider(stringResource(R.string.ui_transparency),(1f-draft.opacity)*100,0f..90f,"%"){edit(draft.copy(opacity=1f-it/100))}
+            ValueSlider(stringResource(R.string.ui_size),draft.sizeDp,PointerLimits.SIZE," dp"){edit(draft.copy(sizeDp=it))}
+            ValueSlider(stringResource(R.string.ui_transparency),(1f-draft.opacity)*100,PointerLimits.TRANSPARENCY_PERCENT,"%"){edit(draft.copy(opacity=1f-it/100))}
             MiniDivider()
             SectionLink(stringResource(R.string.ui_shape_colors), if(draft.imageId==null) draft.shape.label else "Imported image", {openDetail(Screen.Editor,"shape")}, icon = StudioGlyph.Palette)
             MiniDivider()

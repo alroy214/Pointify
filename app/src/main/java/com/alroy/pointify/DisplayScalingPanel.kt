@@ -1,5 +1,7 @@
 package com.alroy.pointify
 
+import com.alroy.pointify.core.PointerLimits
+
 import androidx.compose.ui.res.stringResource
 
 import android.view.Display
@@ -47,11 +49,11 @@ internal fun DisplayScalingPanel(
             }
         }
         Text("Tablet size  ${(tabletScale * 100).roundToInt()}%",style=MaterialTheme.typography.titleMedium)
-        Slider(value=tabletScale,onValueChange=changeTabletScale,valueRange=.25f..2f,steps=34,
+        Slider(value=tabletScale,onValueChange=changeTabletScale,valueRange=PointerLimits.DISPLAY_SCALE,steps=PointerLimits.DISPLAY_SCALE_STEPS,
             onValueChangeFinished=commitTabletScale,
             modifier=Modifier.semantics{contentDescription="Tablet pointer size factor"})
         Text("External size  ${(scale * 100).roundToInt()}%",style=MaterialTheme.typography.titleMedium)
-        Slider(value=scale,onValueChange=changeExternalScale,valueRange=.25f..2f,steps=34,
+        Slider(value=scale,onValueChange=changeExternalScale,valueRange=PointerLimits.DISPLAY_SCALE,steps=PointerLimits.DISPLAY_SCALE_STEPS,
             onValueChangeFinished=commitExternalScale,
             modifier=Modifier.semantics{contentDescription="External screen size factor"})
         val pixels=PointerRenderer.pixelSize(draft,pointerDensity)

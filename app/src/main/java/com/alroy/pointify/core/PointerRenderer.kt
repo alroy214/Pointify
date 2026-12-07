@@ -11,13 +11,13 @@ object PointerRenderer {
     }
     fun effectiveDensity(density: Float, external: Boolean, scale: Float): Float =
         (if (density.isFinite() && density > 0f) density else 1f) *
-            (if (external && scale.isFinite()) scale.coerceIn(.25f, 2f) else 1f)
+            (if (external && scale.isFinite()) scale.coerceIn(PointerLimits.DISPLAY_SCALE) else 1f)
 
     fun profileDensity(density: Float, external: Boolean, tabletScale: Float, externalScale: Float): Float =
         effectiveDensity(density, true, if (external) externalScale else tabletScale)
 
     fun pixelSize(design: PointerDesign, density: Float): Int =
-        (design.validated().sizeDp * density).roundToInt().coerceIn(8, 384)
+        (design.validated().sizeDp * density).roundToInt().coerceIn(PointerLimits.MIN_BITMAP_PX, PointerLimits.MAX_BITMAP_PX)
 
     fun render(design: PointerDesign, density: Float, imported: Bitmap? = null): Rendered {
         val d = design.validated()

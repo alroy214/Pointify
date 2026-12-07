@@ -33,6 +33,6 @@ internal fun ActionGlyph(glyph: StudioGlyph) {
     Icon(
         painter = painterResource(glyph.drawable),
         contentDescription = null,
-        modifier = Modifier.size(20.dp)
+        modifier = Modifier.size(StudioDimensions.ActionIcon)
     )
 }

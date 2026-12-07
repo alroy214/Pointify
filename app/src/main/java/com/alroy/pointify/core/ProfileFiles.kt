@@ -114,12 +114,12 @@ internal object ProfileFiles {
             shape = shape,
             fill = opaqueColor(integer("fill")),
             outline = opaqueColor(integer("outline")),
-            sizeDp = number("size", 16.0, 64.0),
-            strokeDp = number("stroke", 0.0, 4.0),
-            opacity = number("opacity", 0.1, 1.0),
+            sizeDp = number("size", PointerLimits.SIZE.start.toDouble(), PointerLimits.SIZE.endInclusive.toDouble()),
+            strokeDp = number("stroke", PointerLimits.STROKE.start.toDouble(), PointerLimits.STROKE.endInclusive.toDouble()),
+            opacity = number("opacity", PointerLimits.MIN_OPACITY_WIRE, PointerLimits.MAX_OPACITY.toDouble()),
             // Float 0.99 exported as Double is slightly above decimal 0.99.
-            hotspotX = number("x", 0.0, .99f.toDouble()),
-            hotspotY = number("y", 0.0, .99f.toDouble())
+            hotspotX = number("x", 0.0, PointerLimits.HOTSPOT.endInclusive.toDouble()),
+            hotspotY = number("y", 0.0, PointerLimits.HOTSPOT.endInclusive.toDouble())
         )
         // All scalar validation precedes any filesystem side effects.
         val id = UUID.randomUUID().toString()

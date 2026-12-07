@@ -22,6 +22,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
 internal object PointerRequests {
+    private const val PREVIEW_SECONDS = 5
+    private const val SECOND_MS = 1_000L
     private val lock = Mutex()
 
     suspend fun apply(request: PointerRequest, store: StudioStore, images: LocalImages, engine: PointerEngine, profileId: String? = null) =
@@ -80,9 +82,9 @@ internal object PointerRequests {
                 engine.apply(candidateIcon)
             }
             if (result == EngineResult.Submitted) {
-                for (seconds in 5 downTo 1) {
+                for (seconds in PREVIEW_SECONDS downTo 1) {
                     onTick(seconds)
-                    delay(1000L)
+                    delay(SECOND_MS)
                 }
             }
             result

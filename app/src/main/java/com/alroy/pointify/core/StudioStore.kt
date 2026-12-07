@@ -92,8 +92,8 @@ class StudioStore(context: Context) {
         val o=JSONObject(raw ?: return StudioState()); val saved=o.optJSONArray("saved") ?: JSONArray(); val fav=o.optJSONArray("favorites") ?: JSONArray()
         StudioState(parse(o.optJSONObject("draft") ?: JSONObject()),(0 until saved.length()).map { val item=saved.getJSONObject(it); SavedPointer(item.getString("id"),item.getString("name"),parse(item.getJSONObject("design"))) },(0 until fav.length()).map { fav.getString(it) }.toSet(),runCatching { ThemeMode.valueOf(o.optString("theme")) }.getOrDefault(ThemeMode.System),o.optBoolean("dynamic",false),
             densityDisplay = if(o.isNull("display")) null else o.optInt("display"),
-            externalScale = o.optDouble("externalScale",1.0).toFloat().takeIf { it.isFinite() }?.coerceIn(.25f,2f) ?: 1f,
-            tabletScale = o.optDouble("tabletScale",1.0).toFloat().takeIf { it.isFinite() }?.coerceIn(.25f,2f) ?: 1f,
+            externalScale = o.optDouble("externalScale",1.0).toFloat().takeIf { it.isFinite() }?.coerceIn(PointerLimits.DISPLAY_SCALE) ?: 1f,
+            tabletScale = o.optDouble("tabletScale",1.0).toFloat().takeIf { it.isFinite() }?.coerceIn(PointerLimits.DISPLAY_SCALE) ?: 1f,
             appearance = Appearance.decode(o.optJSONObject("appearance")),
             customColors = o.optJSONArray("customColors")?.let { colors ->
                 (0 until minOf(colors.length(), 24)).map { colors.getInt(it) or 0xff000000.toInt() }.distinct()

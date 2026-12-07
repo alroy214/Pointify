@@ -185,7 +185,7 @@ internal fun AppearanceControls(state: StudioState, change: ((StudioState) -> St
             Text("Wallpaper colors require Android 12 or later.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        SuggestedThemeStrip(state,change)
+        SuggestedThemeStrip(if(wallpaperSupported) state else state.copy(dynamic=false),change)
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Text("Custom colors",style=MaterialTheme.typography.titleSmall)
         if(wallpaperActive) Text("Your custom colors are saved and return when wallpaper colors are turned off.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)

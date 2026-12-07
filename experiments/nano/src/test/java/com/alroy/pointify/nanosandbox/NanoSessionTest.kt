@@ -62,7 +62,7 @@ class NanoSessionTest {
         fake.status = Availability.DOWNLOADABLE
         fake.failDownload = true
         session.download { snapshots.add(it) }
-        assertEquals(NanoState.Failed, snapshots.last().state)
+        assertEquals(NanoState.Failed(NanoStage.DOWNLOAD, "IllegalStateException"), snapshots.last().state)
     }
 
     @Test fun cancellationIsNotAProviderFailure() = runBlocking {

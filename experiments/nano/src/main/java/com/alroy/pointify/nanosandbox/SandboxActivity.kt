@@ -82,7 +82,9 @@ class SandboxActivity : Activity() {
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                render(snapshot.copy(state = NanoState.Failed))
+                render(snapshot.copy(state = failure(NanoStage.INITIALIZE, e)))
+            } catch (e: LinkageError) {
+                render(snapshot.copy(state = failure(NanoStage.INITIALIZE, e)))
             } finally {
                 busy = false
                 if (!isDestroyed) updateButtons()
@@ -103,7 +105,12 @@ class SandboxActivity : Activity() {
             NanoState.Generating -> getString(R.string.generating)
             NanoState.InvalidCandidate -> getString(R.string.invalid)
             NanoState.Cancelled -> getString(R.string.cancelled)
-            NanoState.Failed -> getString(R.string.error)
+            is NanoState.Failed -> getString(
+                R.string.error_detail,
+                state.stage.name,
+                state.kind,
+                state.code?.toString() ?: getString(R.string.no_error_code),
+            )
         }
         output.text = value.candidate?.let {
             getString(R.string.candidate_summary, it.shape, it.fillRgb, it.outlineRgb,

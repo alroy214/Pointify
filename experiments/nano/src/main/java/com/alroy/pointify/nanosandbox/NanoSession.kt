@@ -1,5 +1,6 @@
 package com.alroy.pointify.nanosandbox
 
+import com.google.mlkit.genai.common.GenAiException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -15,7 +16,15 @@ sealed interface NanoState {
     data object Generating : NanoState
     data object InvalidCandidate : NanoState
     data object Cancelled : NanoState
-    data object Failed : NanoState
+    data class Failed(val stage: NanoStage, val kind: String, val code: Int? = null) : NanoState
+}
+
+enum class NanoStage { INITIALIZE, CHECK, MODEL_NAME, DOWNLOAD, GENERATE, VALIDATE }
+
+internal fun failure(stage: NanoStage, error: Throwable): NanoState.Failed = when (error) {
+    is GenAiException -> NanoState.Failed(stage, "GenAiException", error.errorCode)
+    is TimeoutCancellationException -> NanoState.Failed(stage, "Timeout")
+    else -> NanoState.Failed(stage, error.javaClass.simpleName.ifBlank { "Unknown" })
 }
 
 data class NanoSnapshot(
@@ -26,6 +35,7 @@ data class NanoSnapshot(
 /** Single caller/operation at a time; Activity owns job serialization and lifecycle. */
 class NanoSession(private val provider: NanoProvider) {
     private var snapshot = NanoSnapshot()
+    private var stage = NanoStage.CHECK
 
     suspend fun check(emit: (NanoSnapshot) -> Unit) = operation(emit) {
         publish(NanoState.Checking, emit)
@@ -33,11 +43,13 @@ class NanoSession(private val provider: NanoProvider) {
     }
 
     suspend fun download(emit: (NanoSnapshot) -> Unit) = operation(emit) {
+        stage = NanoStage.CHECK
         if (withTimeout(STATUS_TIMEOUT_MS) { provider.availability() } != Availability.DOWNLOADABLE) {
             refresh(emit)
             return@operation
         }
         publish(NanoState.Downloading(owned = true), emit)
+        stage = NanoStage.DOWNLOAD
         withTimeout(DOWNLOAD_TIMEOUT_MS) {
             provider.download { bytes ->
                 publish(NanoState.Downloading(bytes.coerceAtLeast(0), owned = true), emit)
@@ -47,14 +59,17 @@ class NanoSession(private val provider: NanoProvider) {
     }
 
     suspend fun generate(description: String, emit: (NanoSnapshot) -> Unit) = operation(emit) {
+        stage = NanoStage.VALIDATE
         val prompt = CandidateParser.prompt(description)
         if (withTimeout(STATUS_TIMEOUT_MS) { provider.availability() } != Availability.READY) {
             refresh(emit)
             return@operation
         }
         publish(NanoState.Generating, emit)
+        stage = NanoStage.GENERATE
         val raw = withTimeout(GENERATION_TIMEOUT_MS) { provider.generate(prompt) }
         currentCoroutineContext().ensureActive()
+        stage = NanoStage.VALIDATE
         val candidate = raw?.let(CandidateParser::parse)
         if (candidate == null) {
             publish(NanoState.InvalidCandidate, emit)
@@ -65,9 +80,13 @@ class NanoSession(private val provider: NanoProvider) {
     }
 
     private suspend fun refresh(emit: (NanoSnapshot) -> Unit) {
+        stage = NanoStage.CHECK
         val state = withTimeout(STATUS_TIMEOUT_MS) {
             when (provider.availability()) {
-                Availability.READY -> NanoState.Ready(provider.modelName())
+                Availability.READY -> {
+                    stage = NanoStage.MODEL_NAME
+                    NanoState.Ready(provider.modelName())
+                }
                 Availability.DOWNLOADABLE -> NanoState.DownloadRequired
                 Availability.DOWNLOADING -> NanoState.Downloading()
                 Availability.UNAVAILABLE -> NanoState.Unavailable
@@ -89,12 +108,14 @@ class NanoSession(private val provider: NanoProvider) {
         try {
             block()
         } catch (e: TimeoutCancellationException) {
-            publish(NanoState.Failed, emit)
+            publish(failure(stage, e), emit)
         } catch (e: CancellationException) {
             publish(NanoState.Cancelled, emit)
             throw e
         } catch (e: Exception) {
-            publish(NanoState.Failed, emit)
+            publish(failure(stage, e), emit)
+        } catch (e: LinkageError) {
+            publish(failure(stage, e), emit)
         }
     }
 

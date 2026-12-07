@@ -174,6 +174,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
     var about by remember { mutableStateOf(false) }
     var confirmRestore by remember { mutableStateOf(false) }
     var resetOptions by rememberSaveable { mutableStateOf(false) }
+    var confirmSettingsReset by rememberSaveable { mutableStateOf(false) }
     var confirmFactoryReset by rememberSaveable { mutableStateOf(false) }
     var filter by rememberSaveable { mutableStateOf("All") }
     var suggestedFilter by rememberSaveable { mutableStateOf("All styles") }
@@ -240,7 +241,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
         scope.launch {
             try {
                 store.change { it.copy(remouseOnBoot=false,theme=ThemeMode.System,dynamic=false,appearance=Appearance()) }
-                resetOptions=false; status="Settings reset"
+                resetOptions=false; confirmSettingsReset=false; status="Settings reset"
             } catch(e:kotlinx.coroutines.CancellationException) { throw e }
             catch(e:Exception) { status="Could not reset settings" }
             finally { busy=false }
@@ -464,6 +465,8 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                     SectionLink("App appearance", if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && state.dynamic) "Wallpaper colors" else state.theme.name, {openDetail(Screen.Settings,"appearance")})
                                     MiniDivider()
                                     SectionLink("About","Privacy and app details",{openDetail(Screen.Settings,"about")})
+                                    MiniDivider()
+                                    SectionLink("Reset","Settings and factory reset",{if(!busy&&!savingDesign) resetOptions=true},icon="reset")
                                 }
                             }
                     }
@@ -539,7 +542,11 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                     Box(Modifier.weight(1f)) { SectionTitle("POINTER STUDIO","Make it yours","Fine-tune the shape, color and precision.") }
                                     ResetButton("Design",::resetDraft)
                                 }
-                                DesignSaveActions(activeProfileId!=null,!busy&&!savingDesign,::saveCurrent,{saveDialog=true},engine.available&&!busy&&!savingDesign,::apply)
+                                Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                                    DesignSaveActions(activeProfileId!=null,!busy&&!savingDesign,::saveCurrent,{saveDialog=true},engine.available&&!busy&&!savingDesign,::apply)
+                                    EditorFileActions(state.saved.firstOrNull { it.id==activeProfileId },designActions,
+                                        {importer.launch("image/*")},{profileImporter.launch(arrayOf("*/*"))})
+                                }
                                 if(wide) Row(horizontalArrangement=Arrangement.spacedBy(24.dp)) { Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(16.dp)) { Hero(draft,images,false); Precision(draft,images,::edit,anchor("precision")) }; Column(Modifier.weight(1f)) { EditorControls(draft,::edit,anchor("shape")) } }
                                 else { Hero(draft,images,false); EditorControls(draft,::edit,anchor("shape")); Precision(draft,images,::edit,anchor("precision")) }
                                 Column(Modifier.fillMaxWidth().testTag("studio-detail-end")) {
@@ -602,8 +609,11 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                     Text("On-device only. No internet access, analytics, mouse monitoring or accessibility service.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 Column(Modifier.fillMaxWidth().testTag("studio-detail-end")) {
-                                    MiniDivider()
-                                    SectionLink("Reset","Settings and factory reset",{resetOptions=true},icon="reset")
+                                    Panel("Reset") {
+                                        SectionLink("Reset settings","Restore preferences and appearance; keep designs.",{if(!busy&&!savingDesign) confirmSettingsReset=true})
+                                        MiniDivider()
+                                        SectionLink("Factory reset","Delete Pointify data and restore defaults.",{if(!busy&&!savingDesign) confirmFactoryReset=true})
+                                    }
                                 }
                             }
                         }
@@ -658,13 +668,21 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
         onDismissRequest={if(!busy) resetOptions=false},
         title={Text("Reset options")},
         text={Column {
-            SectionLink("Reset settings","Restore preferences and appearance. Keep your designs.",{resetSettings()})
+            SectionLink("Reset settings","Restore preferences and appearance. Keep your designs.",{
+                if(!busy&&!savingDesign) { resetOptions=false; confirmSettingsReset=true }
+            })
             MiniDivider()
             SectionLink("Factory reset","Delete Pointify data and restore its defaults.",{
                 if(!busy) { resetOptions=false; confirmFactoryReset=true }
             })
         }},
         confirmButton={TextButton(enabled=!busy,onClick={resetOptions=false}){Text("Cancel")}})
+    if(confirmSettingsReset) AlertDialog(
+        onDismissRequest={if(!busy) confirmSettingsReset=false},
+        title={Text("Reset settings?")},
+        text={Text("Restore Pointify's preferences and appearance to their defaults. Your saved designs, favorites and current pointer design will be kept.")},
+        confirmButton={TextButton(enabled=!busy&&!savingDesign,onClick={resetSettings()}){Text("Reset settings")}},
+        dismissButton={TextButton(enabled=!busy,onClick={confirmSettingsReset=false}){Text("Cancel")}})
     if(confirmFactoryReset) AlertDialog(
         onDismissRequest={if(!busy) confirmFactoryReset=false},
         title={Text("Confirm factory reset?")},
@@ -685,6 +703,9 @@ internal fun nextMouseDesignName(names:List<String>):String {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable private fun DesignSaveActions(hasSavedDesign:Boolean,enabled:Boolean,save:()->Unit,saveNew:()->Unit,canApply:Boolean,apply:()->Unit) {
     FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+        FilledTonalButton(onClick=apply,enabled=canApply,modifier=Modifier.testTag("apply-design")) {
+            ActionGlyph("apply"); Spacer(Modifier.width(8.dp)); Text("Apply")
+        }
         if(hasSavedDesign) Button(onClick=save,enabled=enabled,modifier=Modifier.testTag("save-design")) {
             DesignSaveIcon(false); Spacer(Modifier.width(8.dp)); Text("Save")
         }
@@ -693,8 +714,32 @@ internal fun nextMouseDesignName(names:List<String>):String {
         } else Button(onClick=saveNew,enabled=enabled,modifier=Modifier.testTag("save-new-design")) {
             DesignSaveIcon(true); Spacer(Modifier.width(8.dp)); Text("Save as new")
         }
-        Button(onClick=apply,enabled=canApply,modifier=Modifier.testTag("apply-design")) {
-            ActionGlyph("apply"); Spacer(Modifier.width(8.dp)); Text("Apply")
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable private fun EditorFileActions(profile:SavedPointer?,actions:DesignActions,importImage:()->Unit,importDesign:()->Unit) {
+    var importMenu by remember { mutableStateOf(false) }
+    val canManage=actions.enabled && profile!=null
+    FlowRow(horizontalArrangement=Arrangement.spacedBy(4.dp),verticalArrangement=Arrangement.spacedBy(0.dp)) {
+        Box {
+            TextButton(onClick={importMenu=true},enabled=actions.enabled,modifier=Modifier.testTag("editor-import")) {
+                ActionGlyph("import"); Spacer(Modifier.width(6.dp)); Text("Import")
+            }
+            DropdownMenu(expanded=importMenu,onDismissRequest={importMenu=false}) {
+                DropdownMenuItem(text={Text("Import image")},leadingIcon={ActionGlyph("image")},onClick={importMenu=false;importImage()})
+                DropdownMenuItem(text={Text("Import design")},leadingIcon={ActionGlyph("import")},onClick={importMenu=false;importDesign()})
+            }
+        }
+        TextButton(onClick={profile?.let(actions.export)},enabled=canManage,modifier=Modifier.testTag("editor-export")) {
+            ActionGlyph("export"); Spacer(Modifier.width(6.dp)); Text("Export")
+        }
+        TextButton(onClick={profile?.let(actions.share)},enabled=canManage,modifier=Modifier.testTag("editor-share")) {
+            ActionGlyph("share"); Spacer(Modifier.width(6.dp)); Text("Share")
+        }
+        TextButton(onClick={profile?.let(actions.remove)},enabled=canManage,modifier=Modifier.testTag("editor-remove"),
+            colors=ButtonDefaults.textButtonColors(contentColor=MaterialTheme.colorScheme.error)) {
+            ActionGlyph("remove"); Spacer(Modifier.width(6.dp)); Text("Remove")
         }
     }
 }
@@ -975,10 +1020,14 @@ private data class DesignActions(val ids:Set<String>,val enabled:Boolean,
                     PointerPreview(p.design,images,Modifier.size(66.dp))
                 }
                 if(actions!=null) Box(Modifier.align(Alignment.TopEnd).padding(2.dp)) {
-                    FilledTonalIconButton(onClick={menuOpen=true},enabled=actions.enabled,modifier=Modifier.semantics{contentDescription="Actions for ${p.name}"}) {
+                    FilledTonalIconButton(onClick={menuOpen=true},enabled=actions.enabled,
+                        colors=IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor=MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor=MaterialTheme.colorScheme.onSurfaceVariant),
+                        modifier=Modifier.semantics{contentDescription="Actions for ${p.name}"}) {
                         val color=LocalContentColor.current
                         Canvas(Modifier.size(24.dp)) {
-                            for(y in listOf(.25f,.5f,.75f)) drawCircle(color,radius=2.2.dp.toPx(),center=Offset(size.width*.5f,size.height*y))
+                            for(y in listOf(.25f,.5f,.75f)) drawCircle(color,radius=1.8.dp.toPx(),center=Offset(size.width*.5f,size.height*y))
                         }
                     }
                     DropdownMenu(expanded=menuOpen,onDismissRequest={menuOpen=false}) {

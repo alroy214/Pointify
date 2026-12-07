@@ -45,7 +45,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -298,10 +300,12 @@ private fun ColorSwatches(editor: ColorEditorState) {
         presetColors.forEach { color ->
             val description = stringResource(R.string.a11y_color_hex, colorHex(color))
             Box(
-                swatch(color, editor.rgb).clickable { editor.select(color) }.semantics {
-                    contentDescription =
-                        description
-                }
+                swatch(color, editor.rgb)
+                    .clickable(role = Role.Button) { editor.select(color) }
+                    .semantics {
+                        contentDescription = description
+                        selected = color == editor.rgb
+                    }
             )
         }
     }
@@ -315,9 +319,13 @@ private fun ColorSwatches(editor: ColorEditorState) {
             Box(
                 swatch(color, editor.rgb).combinedClickable(
                     onClick = { editor.select(color) },
+                    role = Role.Button,
                     onLongClick = { personal.remove(color) },
                     onLongClickLabel = stringResource(R.string.a11y_remove_saved_color)
-                ).semantics { contentDescription = description }
+                ).semantics {
+                    contentDescription = description
+                    selected = color == editor.rgb
+                }
             )
         }
         val description = stringResource(R.string.a11y_save_color)

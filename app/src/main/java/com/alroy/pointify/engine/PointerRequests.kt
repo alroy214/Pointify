@@ -34,31 +34,34 @@ internal object PointerRequests {
         engine: PointerEngine,
         profileId: String? = null
     ) = lock.withLock {
-        submit(request, images, engine).also { result ->
-            if (result == EngineResult.Submitted) {
-                store.change { current ->
-                    current.copy(
-                        lastPointerRequest = request,
-                        draft = request.design,
-                        savedDraft = request.design,
-                        activeProfileId = profileId?.takeIf { id ->
-                            current.saved.any {
-                                it.id ==
-                                    id
+        val icon = renderIcon(request, images)
+        coroutineContext.ensureActive()
+        // Once submitted, finish the durable record even if the Activity goes away.
+        withContext(NonCancellable) {
+            withContext(Dispatchers.Main.immediate) { engine.apply(icon) }.also { result ->
+                if (result == EngineResult.Submitted) {
+                    store.change { current ->
+                        current.copy(
+                            lastPointerRequest = request,
+                            draft = request.design,
+                            savedDraft = request.design,
+                            activeProfileId = profileId?.takeIf { id ->
+                                current.saved.any { it.id == id }
                             }
-                        }
-                    )
+                        )
+                    }
                 }
             }
         }
     }
 
     suspend fun restore(store: StudioStore, engine: PointerEngine) = lock.withLock {
-        withContext(Dispatchers.Main.immediate) { engine.restore() }.also { result ->
-            if (result ==
-                EngineResult.Submitted
-            ) {
-                store.change { it.copy(lastPointerRequest = null) }
+        coroutineContext.ensureActive()
+        withContext(NonCancellable) {
+            withContext(Dispatchers.Main.immediate) { engine.restore() }.also { result ->
+                if (result == EngineResult.Submitted) {
+                    store.change { it.copy(lastPointerRequest = null) }
+                }
             }
         }
     }
@@ -162,13 +165,17 @@ internal object PointerRequests {
 }
 
 class RemouseOnBootReceiver : BroadcastReceiver() {
+    private companion object {
+        const val BOOT_TIMEOUT_MS = 8_000L
+    }
+
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
         val app = context.applicationContext
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val result = withTimeout(8_000) {
+                val result = withTimeout(BOOT_TIMEOUT_MS) {
                     PointerRequests.onBoot(StudioStore(app), LocalImages(app), SamsungEngine())
                 }
                 if (result is EngineResult.Failed) {

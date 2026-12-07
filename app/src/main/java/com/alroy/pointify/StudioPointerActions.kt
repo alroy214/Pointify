@@ -16,6 +16,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 /** Resolve user-facing text at the presentation boundary. */
@@ -67,8 +68,9 @@ internal class StudioPointerActions(
         request: suspend () -> EngineResult
     ) {
         onBusy(true)
-        scope.launch {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
+                coroutineContext.ensureActive()
                 when (val result = request()) {
                     EngineResult.Submitted -> {
                         onSuccess()
@@ -92,6 +94,7 @@ internal class StudioPointerActions(
         val job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             var rollbackFailed = false
             try {
+                coroutineContext.ensureActive()
                 val result = PointerRequests.preview(
                     request,
                     store,

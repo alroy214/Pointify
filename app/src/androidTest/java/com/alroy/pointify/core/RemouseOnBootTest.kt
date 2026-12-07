@@ -7,6 +7,8 @@ import com.alroy.pointify.engine.EngineResult
 import com.alroy.pointify.engine.PointerEngine
 import com.alroy.pointify.engine.PointerRequests
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -124,11 +126,34 @@ class RemouseOnBootTest {
         }
     }
 
-    private class RecordingEngine : PointerEngine {
+    @Test
+    fun cancellationDuringNativeSubmissionStillPersistsAppliedRequest() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val store = StudioStore(context)
+        val original = store.states.first()
+        val images = LocalImages(context)
+        val request = PointerRequest(PointerDesign().withShape(Shape.Ring), 2f)
+        lateinit var job: Job
+        val engine = RecordingEngine(onApply = { job.cancel() })
+        try {
+            job = launch(start = CoroutineStart.LAZY) {
+                PointerRequests.apply(request, store, images, engine)
+            }
+            job.start()
+            withTimeout(10_000) { job.join() }
+            assertEquals(1, engine.applies)
+            assertEquals(request, store.states.first().lastPointerRequest)
+        } finally {
+            store.change { original }
+        }
+    }
+
+    private class RecordingEngine(private val onApply: () -> Unit = {}) : PointerEngine {
         override val available = true
         var applies = 0
         override fun apply(icon: PointerIcon): EngineResult {
             applies++
+            onApply()
             return EngineResult.Submitted
         }
         var restores = 0

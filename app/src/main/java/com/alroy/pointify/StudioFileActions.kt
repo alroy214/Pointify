@@ -14,6 +14,8 @@ import androidx.compose.ui.platform.LocalContext
 import com.alroy.pointify.core.ProfileFiles
 import com.alroy.pointify.core.SavedPointer
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 internal data class StudioFileActions(
@@ -114,8 +116,9 @@ private class FileActionExecutor(
     fun execute(errorMessage: (Exception) -> String, action: suspend () -> Unit) {
         if (!canStart()) return
         onBusy(true)
-        scope.launch {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
+                coroutineContext.ensureActive()
                 action()
             } catch (error: CancellationException) {
                 throw error

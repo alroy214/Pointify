@@ -59,6 +59,10 @@ import com.alroy.pointify.engine.EngineResult
 import com.alroy.pointify.engine.PointerEngine
 import com.alroy.pointify.engine.PointerRequests
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import java.util.UUID
 
@@ -486,9 +490,11 @@ private class StudioTransactions(
         onResult: (PointerFeedback?) -> Unit
     ) {
         launch(R.string.status_factory_reset_failed, onRunning) {
-            val result = PointerRequests.factoryReset(store, engine)
+            val (result, cleaned) = withContext(NonCancellable) {
+                val restored = PointerRequests.factoryReset(store, engine)
+                restored to files.clearAll()
+            }
             onReset()
-            val cleaned = files.clearAll()
             val error = (result as? EngineResult.Failed)?.takeIf { engine.available }?.let {
                 PointerFeedback(R.string.error_restore_system_pointer, it.reason)
             }
@@ -513,8 +519,9 @@ private class StudioTransactions(
         action: suspend () -> Unit
     ) {
         onRunning(true)
-        scope.launch {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
+                coroutineContext.ensureActive()
                 action()
             } catch (error: CancellationException) {
                 throw error

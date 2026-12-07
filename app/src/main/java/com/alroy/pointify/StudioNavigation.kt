@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
@@ -161,7 +162,7 @@ internal fun StudioBottomBar(
                     val weight = (1f - abs(animated - section.ordinal)).coerceIn(0f, 1f)
                     Column(
                         Modifier.weight(1f).height(80.dp).clip(RoundedCornerShape(16.dp))
-                            .combinedClickable(onClick = {
+                            .combinedClickable(role = Role.Tab, onClick = {
                                 select(section)
                             }, onDoubleClick = {
                                 expand(section)
@@ -261,7 +262,7 @@ internal fun StudioRail(
                                 Modifier.fillMaxWidth().height(
                                     72.dp
                                 ).clip(RoundedCornerShape(24.dp))
-                                    .combinedClickable(onClick = {
+                                    .combinedClickable(role = Role.Tab, onClick = {
                                         select(s)
                                     }, onDoubleClick = {
                                         expand(s)

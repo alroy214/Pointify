@@ -101,7 +101,7 @@ import com.alroy.pointify.core.Shape as PointerShape
             verticalArrangement = Arrangement.spacedBy(StudioDimensions.ContentGap)
         ) {
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = open),
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = open),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f)) {
@@ -134,7 +134,7 @@ internal fun SectionLink(title: String, subtitle: String, onClick: () -> Unit, i
     Row(
         Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .heightIn(min = StudioDimensions.MinTouchTarget)
             .padding(vertical = 10.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -530,7 +530,7 @@ internal fun PointerPreview(d: PointerDesign, images: LocalImages, modifier: Mod
                 ).background(MaterialTheme.colorScheme.surfaceContainerLowest)
             ) {
                 Box(
-                    Modifier.matchParentSize().clickable(onClick = onChoose).semantics {
+                    Modifier.matchParentSize().clickable(role = Role.Button, onClick = onChoose).semantics {
                         contentDescription =
                             chooseDescription
                     },
@@ -595,7 +595,7 @@ internal fun PointerPreview(d: PointerDesign, images: LocalImages, modifier: Mod
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     displayName,
-                    Modifier.weight(1f).clickable(onClick = onChoose),
+                    Modifier.weight(1f).clickable(role = Role.Button, onClick = onChoose),
                     style = MaterialTheme.typography.titleSmall,
                     maxLines = 1
                 )
@@ -827,7 +827,7 @@ internal fun ToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
+            .heightIn(min = StudioDimensions.MinTouchTarget)
             .clip(RoundedCornerShape(12.dp))
             .toggleable(value = checked, role = Role.Switch, onValueChange = onChange),
         verticalAlignment = Alignment.CenterVertically

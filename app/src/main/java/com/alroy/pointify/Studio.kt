@@ -59,13 +59,13 @@ import com.alroy.pointify.core.StudioStore
 import com.alroy.pointify.engine.EngineResult
 import com.alroy.pointify.engine.PointerEngine
 import com.alroy.pointify.engine.PointerRequests
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
-import java.util.UUID
+import kotlinx.coroutines.withContext
 
 internal val LocalAppearance = compositionLocalOf { Appearance() }
 internal data class PersonalPalette(

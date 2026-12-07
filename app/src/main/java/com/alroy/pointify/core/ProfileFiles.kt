@@ -106,7 +106,9 @@ internal object ProfileFiles {
                     else -> {
                         require(token == JsonToken.NUMBER) { "Invalid $key type" }
                         reader.nextString().also {
-                            require(it.length <= PointerLimits.MAX_NUMBER_TEXT_LENGTH) { "Invalid $key number" }
+                            require(it.length <= PointerLimits.MAX_NUMBER_TEXT_LENGTH) {
+                                "Invalid $key number"
+                            }
                         }
                     }
                 }

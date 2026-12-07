@@ -50,8 +50,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -119,7 +119,8 @@ internal class ColorEditorState(value: Int) {
         if (validHex) select(confirmedColor())
     }
 
-    fun confirmedColor(): Int = (PointerLimits.OPAQUE_ARGB or hex.toLong(PointerLimits.HEX_RADIX)).toInt()
+    fun confirmedColor(): Int =
+        (PointerLimits.OPAQUE_ARGB or hex.toLong(PointerLimits.HEX_RADIX)).toInt()
 
     fun editRgb(index: Int, input: String) {
         if (!input.matches(rgbPattern)) return
@@ -285,7 +286,9 @@ private fun ColorComparison(editor: ColorEditorState, original: Int) {
     ) {
         Box(sample.background(editor.chosen).semantics { contentDescription = selected })
         Box(
-            sample.background(Color(original)).clickable(role = Role.Button) { editor.select(original) }
+            sample.background(Color(original)).clickable(role = Role.Button) {
+                editor.select(original)
+            }
                 .semantics { contentDescription = previous }
         )
     }

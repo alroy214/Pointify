@@ -153,7 +153,9 @@ internal fun StudioBottomBar(
                         pill
                     ).height(
                         height
-                    ).testTag("navigation-indicator").clip(RoundedCornerShape(PILL_CORNER_PERCENT)).background(
+                    ).testTag(
+                        "navigation-indicator"
+                    ).clip(RoundedCornerShape(PILL_CORNER_PERCENT)).background(
                         lerp(
                             indicator,
                             MaterialTheme.colorScheme.primaryContainer,
@@ -254,7 +256,11 @@ internal fun StudioRail(
                             72.dp - 8.dp * morph
                         ).height(height).clip(RoundedCornerShape(24.dp + 8.dp * morph))
                         .background(
-                            lerp(active, MaterialTheme.colorScheme.secondaryContainer, RAIL_INDICATOR_BLEND * morph)
+                            lerp(
+                                active,
+                                MaterialTheme.colorScheme.secondaryContainer,
+                                RAIL_INDICATOR_BLEND * morph
+                            )
                         )
                 )
                 Column {

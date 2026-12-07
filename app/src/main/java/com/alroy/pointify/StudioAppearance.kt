@@ -89,9 +89,15 @@ internal fun customizedColors(
         fun layer(fraction: Float) = lerp(surface, text, fraction)
         scheme = scheme.copy(
             background = surface, onBackground = text, surface = surface, onSurface = text,
-            surfaceVariant = layer(SURFACE_VARIANT_BLEND), onSurfaceVariant = text, surfaceTint = Color.Transparent,
+            surfaceVariant = layer(
+                SURFACE_VARIANT_BLEND
+            ),
+            onSurfaceVariant = text, surfaceTint = Color.Transparent,
             surfaceContainerLowest = surface, surfaceContainerLow = layer(SURFACE_LOW_BLEND),
-            surfaceContainer = layer(SURFACE_BLEND), surfaceContainerHigh = layer(SURFACE_HIGH_BLEND),
+            surfaceContainer = layer(
+                SURFACE_BLEND
+            ),
+            surfaceContainerHigh = layer(SURFACE_HIGH_BLEND),
             surfaceContainerHighest = layer(
                 SURFACE_HIGHEST_BLEND
             ),
@@ -103,7 +109,8 @@ internal fun customizedColors(
         val container = lerp(scheme.surface, accent, ACCENT_CONTAINER_BLEND)
         val surface = scheme.surface.luminance()
         val color = accent.luminance()
-        val contrast = (maxOf(surface, color) + CONTRAST_OFFSET) / (minOf(surface, color) + CONTRAST_OFFSET)
+        val contrast =
+            (maxOf(surface, color) + CONTRAST_OFFSET) / (minOf(surface, color) + CONTRAST_OFFSET)
         val foreground = if (contrast >= MIN_TEXT_CONTRAST) accent else readableOn(scheme.surface)
         scheme = scheme.copy(
             primary = foreground, onPrimary = readableOn(foreground),
@@ -164,7 +171,9 @@ private fun ThemeSample(theme: SuggestedTheme, modifier: Modifier = Modifier) {
             Box(
                 Modifier.width(
                     42.dp
-                ).height(5.dp).clip(CircleShape).background(colors.onSurface.copy(alpha = SAMPLE_PRIMARY_ALPHA))
+                ).height(
+                    5.dp
+                ).clip(CircleShape).background(colors.onSurface.copy(alpha = SAMPLE_PRIMARY_ALPHA))
             )
         }
         Column(
@@ -262,7 +271,9 @@ private fun SuggestedThemeStrip(
                         Box(
                             Modifier.size(
                                 12.dp
-                            ).clip(CircleShape).background(lerp(surface, accent, ACCENT_CONTAINER_BLEND))
+                            ).clip(
+                                CircleShape
+                            ).background(lerp(surface, accent, ACCENT_CONTAINER_BLEND))
                         )
                         Spacer(Modifier.width(4.dp))
                         Box(Modifier.size(8.dp).clip(CircleShape).background(foreground))
@@ -506,7 +517,11 @@ private fun AppearanceScale(
 ) {
     var pending by remember(saved) { mutableFloatStateOf(saved) }
     Text(
-        stringResource(R.string.ui_percent_label, label, (pending * PointerLimits.PERCENT).roundToInt())
+        stringResource(
+            R.string.ui_percent_label,
+            label,
+            (pending * PointerLimits.PERCENT).roundToInt()
+        )
     )
     Slider(
         value = pending,

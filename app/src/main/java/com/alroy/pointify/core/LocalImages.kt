@@ -124,7 +124,10 @@ class LocalImages(private val context: Context) {
             var visible = false
             for (y in 0 until bitmap.height) {
                 bitmap.getPixels(row, 0, bitmap.width, 0, y, bitmap.width, 1)
-                if (row.any { it ushr PointerLimits.ALPHA_SHIFT >= PointerLimits.MIN_VISIBLE_ALPHA }) {
+                if (row.any {
+                        it ushr PointerLimits.ALPHA_SHIFT >= PointerLimits.MIN_VISIBLE_ALPHA
+                    }
+                ) {
                     visible = true
                     break
                 }

@@ -52,7 +52,8 @@ internal data class StageGeometry(
         val points = targets
         val distance = (points[i + 1] - points[i]).coerceAtLeast(1)
         val fraction = (position - points[i]).toFloat() / distance
-        return i * TRANSITION_STEPS + (fraction * TRANSITION_STEPS).roundToInt().coerceIn(0, INTERMEDIATE_STEPS)
+        return i * TRANSITION_STEPS +
+            (fraction * TRANSITION_STEPS).roundToInt().coerceIn(0, INTERMEDIATE_STEPS)
     }
     fun progress(position: Int): Float = step(position).toFloat() / TRANSITION_STEPS
 
@@ -60,7 +61,8 @@ internal data class StageGeometry(
         fun fromSizes(sizes: List<Int>, spacing: Int, padding: Int, viewport: Int): StageGeometry {
             require(sizes.size == STAGE_COUNT && sizes.all { it >= 0 })
             val anchors = sizes.runningFold(0) { sum, size -> sum + size + spacing }.dropLast(1)
-            val contentHeight = sizes.sum() + LAST_STAGE * spacing + VERTICAL_PADDING_EDGES * padding
+            val contentHeight =
+                sizes.sum() + LAST_STAGE * spacing + VERTICAL_PADDING_EDGES * padding
             return StageGeometry(anchors, contentHeight, viewport)
         }
     }

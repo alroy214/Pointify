@@ -40,8 +40,12 @@ data class PointerDesign(
             PointerLimits.DEFAULT_STROKE_DP
         ).coerceIn(PointerLimits.STROKE),
         opacity = opacity.finiteOr(PointerLimits.MAX_OPACITY).coerceIn(PointerLimits.OPACITY),
-        hotspotX = hotspotX.finiteOr(PointerLimits.DEFAULT_HOTSPOT_X).coerceIn(PointerLimits.HOTSPOT),
-        hotspotY = hotspotY.finiteOr(PointerLimits.DEFAULT_HOTSPOT_Y).coerceIn(PointerLimits.HOTSPOT)
+        hotspotX = hotspotX.finiteOr(
+            PointerLimits.DEFAULT_HOTSPOT_X
+        ).coerceIn(PointerLimits.HOTSPOT),
+        hotspotY = hotspotY.finiteOr(
+            PointerLimits.DEFAULT_HOTSPOT_Y
+        ).coerceIn(PointerLimits.HOTSPOT)
     )
     fun withShape(value: Shape): PointerDesign =
         copy(shape = value, imageId = null, hotspotX = value.tipX, hotspotY = value.tipY)

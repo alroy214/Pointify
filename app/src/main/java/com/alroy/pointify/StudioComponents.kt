@@ -1,8 +1,8 @@
 package com.alroy.pointify
 
+import android.util.Log
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
-import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -76,12 +76,12 @@ import com.alroy.pointify.core.PointerDesign
 import com.alroy.pointify.core.PointerLimits
 import com.alroy.pointify.core.PointerRenderer
 import com.alroy.pointify.core.SavedPointer
+import com.alroy.pointify.core.Shape as PointerShape
 import com.alroy.pointify.core.StudioState
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlin.math.roundToInt
-import com.alroy.pointify.core.Shape as PointerShape
 
 private val PREVIEW_LIGHT_BG = Color(0xfff3f4f6)
 private val PREVIEW_DARK_BG = Color(0xff202124)
@@ -356,12 +356,7 @@ internal fun ResetButton(section: String, reset: () -> Unit) {
 }
 
 @Composable
-internal fun Hero(
-    d: PointerDesign,
-    images: LocalImages,
-    wide: Boolean,
-    labelTag: String? = null
-) {
+internal fun Hero(d: PointerDesign, images: LocalImages, wide: Boolean, labelTag: String? = null) {
     Card(
         shape = panelShape,
         colors = CardDefaults.cardColors(
@@ -550,9 +545,9 @@ internal fun PointerPreview(d: PointerDesign, images: LocalImages, modifier: Mod
                 Box(
                     Modifier.matchParentSize()
                         .clickable(role = Role.Button, onClick = onChoose).semantics {
-                        contentDescription =
-                            chooseDescription
-                    },
+                            contentDescription =
+                                chooseDescription
+                        },
                     contentAlignment = Alignment.Center
                 ) {
                     PointerPreview(p.design, images, Modifier.size(66.dp))

@@ -45,6 +45,9 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/designs/$(id)).data;
     }
     function published(id) { return design(id).status == 'published'; }
+    function draftAfter(id) {
+      return getAfter(/databases/$(database)/documents/designs/$(id)).data.status == 'draft';
+    }
 
     match /profiles/{uid} {
       allow get: if admitted();
@@ -75,7 +78,7 @@ service cloud.firestore {
           (resource.data.status == 'draft' && request.resource.data.status == 'draft')
           || (resource.data.status == 'draft' && request.resource.data.status == 'published'
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt'])
-            && (resource.data.hasImage == exists(/databases/$(database)/documents/designs/$(id)/payload/icon)))
+            && (resource.data.hasImage == existsAfter(/databases/$(database)/documents/designs/$(id)/payload/icon)))
           || (resource.data.status in ['draft','published'] && request.resource.data.status == 'hidden'
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt']))
         );
@@ -86,12 +89,13 @@ service cloud.firestore {
           && ((published(id) && design(id).hasImage == true) || owner(design(id).ownerUid));
         allow list: if false;
         allow create, update: if name == 'icon' && admitted() && owner(design(id).ownerUid)
-          && design(id).status == 'draft' && design(id).hasImage == true
+          && design(id).status == 'draft' && draftAfter(id)
+          && getAfter(/databases/$(database)/documents/designs/$(id)).data.hasImage == true
           && exact(request.resource.data,['png'])
           && request.resource.data.png is bytes
           && request.resource.data.png.size() > 0 && request.resource.data.png.size() <= 51200;
         allow delete: if name == 'icon' && admitted() && owner(design(id).ownerUid)
-          && design(id).status == 'draft';
+          && design(id).status == 'draft' && draftAfter(id);
       }
 
       // Document ID is the authenticated UID: one star and one comment per member.

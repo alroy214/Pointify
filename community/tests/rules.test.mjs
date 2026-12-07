@@ -2,7 +2,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
-import { doc, setDoc, updateDoc, getDoc, getDocs, collection, query, where, limit, serverTimestamp, Bytes, deleteDoc } from 'firebase/firestore';
+import { doc, setDoc, updateDoc, getDoc, getDocs, collection, query, where, limit, serverTimestamp, Bytes, deleteDoc, writeBatch } from 'firebase/firestore';
 
 let env;
 const db = uid => env.authenticatedContext(uid).firestore();
@@ -42,6 +42,15 @@ test('closed pilot, ownership, bounded schema, publication and interactions', as
   await assertSucceeds(updateDoc(doc(a,path),{hasImage:false,updatedAt:serverTimestamp()}));
   await assertFails(updateDoc(doc(a,path),{status:'published',updatedAt:serverTimestamp()}));
   await assertSucceeds(updateDoc(doc(a,path),{hasImage:true,updatedAt:serverTimestamp()}));
+  // Publishing and changing/removing the icon in one atomic batch must fail.
+  const removeDuringPublish=writeBatch(a);
+  removeDuringPublish.update(doc(a,path),{status:'published',updatedAt:serverTimestamp()});
+  removeDuringPublish.delete(image);
+  await assertFails(removeDuringPublish.commit());
+  const replaceDuringPublish=writeBatch(a);
+  replaceDuringPublish.update(doc(a,path),{status:'published',updatedAt:serverTimestamp()});
+  replaceDuringPublish.set(image,{png:Bytes.fromUint8Array(new Uint8Array([9]))});
+  await assertFails(replaceDuringPublish.commit());
   await assertSucceeds(updateDoc(doc(a,path),{status:'published',updatedAt:serverTimestamp()}));
   await assertSucceeds(getDoc(doc(b,path)));
   await assertSucceeds(getDoc(doc(b,path,'payload','icon')));

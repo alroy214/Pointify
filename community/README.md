@@ -25,7 +25,7 @@ Use Firebase Auth UIDs (no email, phone number, token or device identifier in pu
 
 1. Create a draft with exact supported shape/colors/geometry. Use server timestamps for createdAt/updatedAt. No local ID, settings or profile file path.
 2. For images, normalize and verify a static visible PNG locally, cap at 50 KiB and write the binary payload. Rules enforce size/type, not PNG decoding. Treat all downloaded content as untrusted; use the hardened local importer/decoder after reconstruction of the portable design. Do not execute embedded data.
-3. Publish by changing only status and updatedAt. The rules require an image document for image designs. Fetch published designs with where(status == published), orderBy(createdAt, desc), limit(20), and cursors; add category equality for category feeds. Fetch image bytes only on demand; no realtime listeners for gallery.
+3. Publish by changing only status and updatedAt. The rules validate image presence against the final atomic write state. Icon mutations are only allowed while the parent remains a draft; publishing and changing/deleting the icon in the same batch is denied. Publish as a separate operation. Fetch published designs with where(status == published), orderBy(createdAt, desc), limit(20), and cursors; add category equality for category feeds. Fetch image bytes only on demand; no realtime listeners for gallery.
 4. Hide a design to remove it from public reads. Previously downloaded copies cannot be recalled. Draft and hidden cleanup, account deletion and moderation require trusted admin operations; deleting a parent document does not remove subcollections. Do not enable public registration until these processes are implemented.
 
 ## Explicit limitations / public-release blockers

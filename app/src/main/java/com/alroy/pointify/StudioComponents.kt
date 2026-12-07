@@ -50,6 +50,7 @@ import com.alroy.pointify.core.*
 import com.alroy.pointify.core.Shape as PointerShape
 import com.alroy.pointify.engine.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
@@ -86,6 +87,7 @@ internal fun SectionLink(
         Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
+            .heightIn(min = StudioDimensions.MinTouchTarget)
             .padding(vertical = 10.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -154,7 +156,7 @@ internal fun SectionLink(
 @Composable internal fun SectionTitle(eyebrow:String,title:String,body:String) { Column(verticalArrangement=Arrangement.spacedBy(6.dp)){Text(eyebrow,color=MaterialTheme.colorScheme.primary,fontSize=12.sp,fontWeight=FontWeight.Bold,letterSpacing=2.sp);Text(title,style=MaterialTheme.typography.displaySmall,fontWeight=FontWeight.SemiBold,letterSpacing=(-1).sp);Text(body,style=MaterialTheme.typography.bodyLarge,color=MaterialTheme.colorScheme.onSurfaceVariant)} }
 @Composable internal fun Panel(title:String,reset:(()->Unit)?=null,modifier:Modifier=Modifier,content:@Composable ColumnScope.()->Unit) {
     Card(shape=panelShape,colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceContainerLow),modifier=modifier.fillMaxWidth()){
-        Column(Modifier.padding(20.dp),verticalArrangement=Arrangement.spacedBy(StudioDimensions.ContentGap)){
+        Column(Modifier.padding(StudioDimensions.LargePanelPadding),verticalArrangement=Arrangement.spacedBy(StudioDimensions.ContentGap)){
             if(reset==null) Text(title,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
             else Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                 Text(title,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f))
@@ -166,7 +168,32 @@ internal fun SectionLink(
 }
 @Composable internal fun FeaturePanel(title:String,subtitle:String,body:String) { Panel(title){Text(subtitle,color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.SemiBold);Text(body,color=MaterialTheme.colorScheme.onSurfaceVariant)} }
 @Composable internal fun Hero(d:PointerDesign,images:LocalImages,wide:Boolean,labelTag:String?=null) { Card(shape=panelShape,colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceContainerLow),modifier=Modifier.fillMaxWidth()) { Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(StudioDimensions.ContentGap)) { Row(Modifier.fillMaxWidth().padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically){Text(stringResource(R.string.ui_preview),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Medium,modifier=Modifier.weight(1f))};Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){listOf(Color(0xfff3f4f6),Color(0xff202124)).forEachIndexed { i,bg -> Box(Modifier.weight(1f).height(if(wide) 232.dp else 170.dp).clip(RoundedCornerShape(20.dp)).background(bg),contentAlignment=Alignment.Center){Canvas(Modifier.matchParentSize()){val step=24.dp.toPx();var x=step/2;while(x<size.width){var y=step/2;while(y<size.height){drawCircle(if(i==0)Color(0xffe0e2e5) else Color(0xff333438),radius=.8.dp.toPx(),center=Offset(x,y));y+=step};x+=step}};PointerPreview(d,images,Modifier.size(if(wide)128.dp else 104.dp));Text(if(i==0)stringResource(R.string.ui_light) else stringResource(R.string.ui_dark),Modifier.align(Alignment.BottomStart).padding(12.dp),color=if(i==0)Color(0xff546175) else Color(0xffc0c9da),fontSize=10.sp,letterSpacing=1.sp)}}};Text(if(d.imageId==null) stringResource(R.string.ui_pointer_size_summary, d.shape.displayLabel(), d.sizeDp.roundToInt()) else stringResource(R.string.ui_imported_size_summary, d.sizeDp.roundToInt()),Modifier.padding(horizontal=6.dp).then(if(labelTag!=null) Modifier.testTag(labelTag) else Modifier),style=MaterialTheme.typography.labelLarge)} } }
-@Composable internal fun PointerPreview(d:PointerDesign,images:LocalImages,modifier:Modifier) { val bmp by produceState<ImageBitmap?>(null,d,images){value=withContext(Dispatchers.Default){runCatching{PointerRenderer.render(d,3f,images.get(d.imageId)).bitmap.asImageBitmap()}.getOrNull()}};val preview=bmp;if(preview!=null)Image(preview,stringResource(R.string.a11y_pointer_preview),modifier) else Box(modifier,contentAlignment=Alignment.Center){Text(stringResource(R.string.ui_image_missing),style=MaterialTheme.typography.bodySmall)} }
+@Composable
+internal fun PointerPreview(d: PointerDesign, images: LocalImages, modifier: Modifier) {
+    val bitmap by produceState<ImageBitmap?>(null, d, images) {
+        value = withContext(Dispatchers.IO) {
+            var source: android.graphics.Bitmap? = null
+            try {
+                source = images.get(d.imageId)
+                PointerRenderer.render(d, PointerLimits.PREVIEW_DENSITY, source).bitmap.asImageBitmap()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                null
+            } finally {
+                source?.recycle()
+            }
+        }
+    }
+    val preview = bitmap
+    if (preview != null) {
+        Image(preview, stringResource(R.string.a11y_pointer_preview), modifier)
+    } else {
+        Box(modifier, contentAlignment = Alignment.Center) {
+            Text(stringResource(R.string.ui_image_missing), style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
 @Composable private fun PointerTile(p:SavedPointer,images:LocalImages,fav:Boolean,onChoose:()->Unit,onFavorite:()->Unit,modifier:Modifier,actions:DesignActions?=null) {
     val displayName = p.displayName()
     val chooseDescription = stringResource(R.string.a11y_choose_design, displayName)
@@ -331,7 +358,7 @@ internal fun ValueSlider(
             FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                 palette.forEach { color ->
                     val description = stringResource(R.string.a11y_color_hex, String.format(java.util.Locale.ROOT, "%06X", color and 0xffffff))
-                    Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Color(color))
+                    Box(Modifier.size(StudioDimensions.SwatchSize).clip(RoundedCornerShape(10.dp)).background(Color(color))
                     .border(if(color==rgb)3.dp else 1.dp,if(color==rgb)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,RoundedCornerShape(10.dp))
                     .clickable{setColor(color)}.semantics{contentDescription=description}) }
             }
@@ -339,11 +366,11 @@ internal fun ValueSlider(
             FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                 personal.colors.forEach { color ->
                     val description = stringResource(R.string.a11y_saved_color_hex, String.format(java.util.Locale.ROOT, "%06X", color and 0xffffff))
-                    Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Color(color))
+                    Box(Modifier.size(StudioDimensions.SwatchSize).clip(RoundedCornerShape(10.dp)).background(Color(color))
                     .border(if(color==rgb)3.dp else 1.dp,if(color==rgb)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,RoundedCornerShape(10.dp))
                     .combinedClickable(onClick={setColor(color)},onLongClick={personal.remove(color)},onLongClickLabel=stringResource(R.string.a11y_remove_saved_color))
                     .semantics{contentDescription=description}) }
-                OutlinedButton(onClick={personal.add(rgb)},enabled=valid&&rgb !in personal.colors,contentPadding=PaddingValues(0.dp),modifier=Modifier.size(40.dp)) { Text("+",fontSize=22.sp,modifier=Modifier.semantics{contentDescription=saveColorDescription}) }
+                OutlinedButton(onClick={personal.add(rgb)},enabled=valid&&rgb !in personal.colors,contentPadding=PaddingValues(0.dp),modifier=Modifier.size(StudioDimensions.SwatchSize)) { Text("+",fontSize=22.sp,modifier=Modifier.semantics{contentDescription=saveColorDescription}) }
             }
             if(personal.colors.isNotEmpty()) Text(stringResource(R.string.ui_hold_a_saved_color_to_remove_it),style=MaterialTheme.typography.bodySmall)
             if(reset!=null)TextButton(onClick={confirmDefault=true}){Text(stringResource(R.string.ui_use_default))}

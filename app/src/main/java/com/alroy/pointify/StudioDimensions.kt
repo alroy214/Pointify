@@ -13,4 +13,8 @@ internal object StudioDimensions {
     val PanelPadding = 16.dp
     val WideLayoutBreakpoint = 720.dp
     val PrimaryActionHeight = 52.dp
+    val MinTouchTarget = 48.dp
+    val SwatchSize = 48.dp
+    val LargePanelPadding = 20.dp
+    val SectionCornerRadius = 12.dp
 }

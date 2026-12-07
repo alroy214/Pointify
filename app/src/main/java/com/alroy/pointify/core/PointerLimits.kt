@@ -8,6 +8,13 @@ internal object PointerLimits {
     // Keep the v1 JSON decimal boundary distinct from binary Float 0.1f.
     const val MIN_OPACITY_WIRE = 0.1
     const val MAX_NAME_LENGTH = 40
+    const val MAX_PERSONAL_COLORS = 24
+    const val DEFAULT_DISPLAY_SCALE = 1f
+    const val IO_BUFFER_BYTES = 8192
+    const val MAX_SOURCE_IMAGE_DIMENSION = 4096
+    const val NORMALIZED_IMAGE_DIMENSION = 512
+    const val MIN_VISIBLE_ALPHA = 10
+    const val PREVIEW_DENSITY = 3f
     const val MIN_BITMAP_PX = 8
     const val MAX_BITMAP_PX = 384
     const val DISPLAY_SCALE_STEPS = 34

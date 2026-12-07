@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.alroy.pointify.core.LocalImages
+import com.alroy.pointify.core.PointerLimits
 import com.alroy.pointify.core.StudioState
 import com.alroy.pointify.core.StudioStore
 import com.alroy.pointify.engine.SamsungEngine
@@ -31,7 +32,7 @@ internal class StudioViewModel(application: Application) : AndroidViewModel(appl
     fun addColor(color: Int) {
         viewModelScope.launch {
             store.change { current ->
-                current.copy(customColors = (listOf(color) + current.customColors).distinct().take(24))
+                current.copy(customColors = (listOf(color) + current.customColors).distinct().take(PointerLimits.MAX_PERSONAL_COLORS))
             }
         }
     }

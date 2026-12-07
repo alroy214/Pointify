@@ -17,8 +17,8 @@ data class StudioState(val draft: PointerDesign = PointerDesign(
     ).withShape(Shape.ClassicArrow), val saved: List<SavedPointer> = emptyList(),
     val favorites: Set<String> = emptySet(), val theme: ThemeMode = ThemeMode.System, val dynamic: Boolean = false,
     val densityDisplay: Int? = null,
-    val externalScale: Float = 1f,
-    val tabletScale: Float = 1f,
+    val externalScale: Float = PointerLimits.DEFAULT_DISPLAY_SCALE,
+    val tabletScale: Float = PointerLimits.DEFAULT_DISPLAY_SCALE,
     val appearance: Appearance = Appearance(),
     val remouseOnBoot: Boolean = false,
     val lastPointerRequest: PointerRequest? = null,
@@ -88,15 +88,20 @@ class StudioStore(context: Context) {
         .put("lastPointerRequest",s.lastPointerRequest?.let {
             JSONObject().put("design",design(it.design)).put("density",it.density.toDouble())
         } ?: JSONObject.NULL).toString()
+    private fun displayScale(json: JSONObject, key: String): Float =
+        json.optDouble(key, PointerLimits.DEFAULT_DISPLAY_SCALE.toDouble()).toFloat()
+            .takeIf { it.isFinite() }?.coerceIn(PointerLimits.DISPLAY_SCALE)
+            ?: PointerLimits.DEFAULT_DISPLAY_SCALE
+
     private fun decode(raw: String?): StudioState = runCatching {
         val o=JSONObject(raw ?: return StudioState()); val saved=o.optJSONArray("saved") ?: JSONArray(); val fav=o.optJSONArray("favorites") ?: JSONArray()
         StudioState(parse(o.optJSONObject("draft") ?: JSONObject()),(0 until saved.length()).map { val item=saved.getJSONObject(it); SavedPointer(item.getString("id"),item.getString("name"),parse(item.getJSONObject("design"))) },(0 until fav.length()).map { fav.getString(it) }.toSet(),runCatching { ThemeMode.valueOf(o.optString("theme")) }.getOrDefault(ThemeMode.System),o.optBoolean("dynamic",false),
             densityDisplay = if(o.isNull("display")) null else o.optInt("display"),
-            externalScale = o.optDouble("externalScale",1.0).toFloat().takeIf { it.isFinite() }?.coerceIn(PointerLimits.DISPLAY_SCALE) ?: 1f,
-            tabletScale = o.optDouble("tabletScale",1.0).toFloat().takeIf { it.isFinite() }?.coerceIn(PointerLimits.DISPLAY_SCALE) ?: 1f,
+            externalScale = displayScale(o, "externalScale"),
+            tabletScale = displayScale(o, "tabletScale"),
             appearance = Appearance.decode(o.optJSONObject("appearance")),
             customColors = o.optJSONArray("customColors")?.let { colors ->
-                (0 until minOf(colors.length(), 24)).map { colors.getInt(it) or 0xff000000.toInt() }.distinct()
+                (0 until minOf(colors.length(), PointerLimits.MAX_PERSONAL_COLORS)).map { colors.getInt(it) or 0xff000000.toInt() }.distinct()
             } ?: emptyList(),
             remouseOnBoot = o.optBoolean("remouseOnBoot"),
             savedDraft = o.optJSONObject("savedDraft")?.let { parse(it) },

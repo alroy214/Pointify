@@ -2,18 +2,11 @@ package com.alroy.pointify
 
 import androidx.compose.ui.res.stringResource
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.core.SavedPointer
@@ -23,7 +16,7 @@ internal data class DesignActions(val ids:Set<String>,val enabled:Boolean,
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable internal fun DesignSaveActions(hasSavedDesign:Boolean,enabled:Boolean,save:()->Unit,saveNew:()->Unit,canApply:Boolean,apply:()->Unit) {
-    FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+    FlowRow(horizontalArrangement=Arrangement.spacedBy(StudioDimensions.IconGap),verticalArrangement=Arrangement.spacedBy(4.dp)) {
         FilledTonalButton(onClick=apply,enabled=canApply,modifier=Modifier.testTag("apply-design")) {
             ActionGlyph(StudioGlyph.Apply); Spacer(Modifier.width(StudioDimensions.IconGap)); Text(stringResource(R.string.ui_apply))
         }
@@ -84,7 +77,7 @@ private fun DesignSaveIcon(isNew: Boolean) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable internal fun DesignImportActions(enabled:Boolean,importImage:()->Unit,importDesign:()->Unit) {
-    FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+    FlowRow(horizontalArrangement=Arrangement.spacedBy(StudioDimensions.IconGap),verticalArrangement=Arrangement.spacedBy(4.dp)) {
         OutlinedButton(onClick=importImage,enabled=enabled,modifier=Modifier.testTag("import-image")) { ActionGlyph(StudioGlyph.Image); Spacer(Modifier.width(StudioDimensions.IconGap)); Text(stringResource(R.string.ui_import_image)) }
         OutlinedButton(onClick=importDesign,enabled=enabled,modifier=Modifier.testTag("import-design")) { ActionGlyph(StudioGlyph.Import); Spacer(Modifier.width(StudioDimensions.IconGap)); Text(stringResource(R.string.ui_import_design)) }
     }

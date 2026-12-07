@@ -8,6 +8,7 @@ import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerRenderer
 import com.alroy.pointify.core.PointerRequest
 import com.alroy.pointify.core.StudioStore
+import com.alroy.pointify.core.StudioState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -43,7 +44,7 @@ internal object PointerRequests {
     }
 
     suspend fun factoryReset(store: StudioStore, engine: PointerEngine) = lock.withLock {
-        store.change { com.alroy.pointify.core.StudioState() }
+        store.change { StudioState() }
         withContext(Dispatchers.Main.immediate) {
             if(engine.available) engine.restore() else EngineResult.Failed("Native pointer API unavailable.")
         }
@@ -114,7 +115,12 @@ internal object PointerRequests {
 
     private suspend fun submit(request: PointerRequest, images: LocalImages, engine: PointerEngine): EngineResult {
         val rendered = withContext(Dispatchers.IO) {
-            PointerRenderer.render(request.design, request.density, images.get(request.design.imageId))
+            val image = images.get(request.design.imageId)
+            try {
+                PointerRenderer.render(request.design, request.density, image)
+            } finally {
+                image?.recycle()
+            }
         }
         Log.i("Pointify", "Submitting native pointer globally: density=${request.density}, bitmap=${rendered.bitmap.width}x${rendered.bitmap.height}, hotspot=${rendered.x},${rendered.y}")
         return withContext(Dispatchers.Main.immediate) { engine.apply(rendered.icon()) }

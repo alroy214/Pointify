@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.core.content.FileProvider
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.ProfileFiles
+import com.alroy.pointify.core.PointerLimits
 import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.core.StudioStore
 import com.alroy.pointify.core.validateProfileName
@@ -99,7 +100,7 @@ internal fun uniqueImportedDesignName(rawName: String, existing: Set<String>): S
     return generateSequence(2) { it + 1 }.map { number ->
         val suffix = " ($number)"
         // Kotlin take() counts UTF-16 code units; do not split an emoji.
-        val prefix = name.take(40 - suffix.length).trimEnd()
+        val prefix = name.take(PointerLimits.MAX_NAME_LENGTH - suffix.length).trimEnd()
         validateProfileName(prefix.dropLastWhile { Character.isHighSurrogate(it) } + suffix)
     }.first { it !in existing }
 }

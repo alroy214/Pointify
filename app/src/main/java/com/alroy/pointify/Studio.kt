@@ -98,6 +98,7 @@ internal val panelShape: RoundedCornerShape
         files = files,
         profiles = state.saved,
         enabled = runtime.idle,
+        canStart = { runtime.idle },
         onBusy = { runtime.busy = it },
         onMessage = { runtime.status = it },
         onImageImported = editorActions::importImage,

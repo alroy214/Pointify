@@ -23,7 +23,7 @@ internal object ProfileFiles {
 
     fun filename(profile: SavedPointer): String =
         profile.name.replace(Regex("[^\\p{L}\\p{N} _.-]"), "_").trim(' ', '.')
-            .take(40).ifBlank { "Pointer" } + ".pointify"
+            .take(PointerLimits.MAX_NAME_LENGTH).ifBlank { "Pointer" } + ".pointify"
 
     fun encode(profile: SavedPointer, images: LocalImages): ByteArray {
         val d = profile.design.validated()
@@ -43,7 +43,7 @@ internal object ProfileFiles {
     fun read(context: Context, uri: Uri, images: LocalImages): SavedPointer {
         val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
             val out = ByteArrayOutputStream()
-            val buffer = ByteArray(8192)
+            val buffer = ByteArray(PointerLimits.IO_BUFFER_BYTES)
             while (true) {
                 val n = input.read(buffer)
                 if (n < 0) break

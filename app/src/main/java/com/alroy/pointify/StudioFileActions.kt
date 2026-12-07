@@ -31,6 +31,7 @@ internal fun rememberStudioFileActions(
     files: StudioFileOperations,
     profiles: List<SavedPointer>,
     enabled: Boolean,
+    canStart: () -> Boolean,
     onBusy: (Boolean) -> Unit,
     onMessage: (String) -> Unit,
     onImageImported: (String) -> Unit,
@@ -41,7 +42,7 @@ internal fun rememberStudioFileActions(
     val scope = rememberCoroutineScope()
     var exportProfileId by rememberSaveable { mutableStateOf<String?>(null) }
 
-    val executor = FileActionExecutor(scope, enabled, onBusy, onMessage)
+    val executor = FileActionExecutor(scope, canStart, onBusy, onMessage)
 
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
@@ -79,7 +80,7 @@ internal fun rememberStudioFileActions(
         ids = profiles.map { it.id }.toSet(),
         enabled = enabled,
         export = { profile ->
-            if (enabled) {
+            if (canStart()) {
                 exportProfileId = profile.id
                 exportLauncher.launch(ProfileFiles.filename(profile))
             }
@@ -94,19 +95,19 @@ internal fun rememberStudioFileActions(
     )
     return StudioFileActions(
         designs = designs,
-        importImage = { if (enabled) importer.launch("image/*") },
-        importDesign = { if (enabled) profileImporter.launch(arrayOf("*/*")) }
+        importImage = { if (canStart()) importer.launch("image/*") },
+        importDesign = { if (canStart()) profileImporter.launch(arrayOf("*/*")) }
     )
 }
 
 private class FileActionExecutor(
     private val scope: kotlinx.coroutines.CoroutineScope,
-    private val enabled: Boolean,
+    private val canStart: () -> Boolean,
     private val onBusy: (Boolean) -> Unit,
     private val onMessage: (String) -> Unit
 ) {
     fun execute(errorMessage: (Exception) -> String, action: suspend () -> Unit) {
-        if (!enabled) return
+        if (!canStart()) return
         onBusy(true)
         scope.launch {
             try {

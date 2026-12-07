@@ -29,7 +29,7 @@ class LocalImages(private val context: Context) {
     fun import(uri: Uri): String {
         val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
             val out = ByteArrayOutputStream()
-            val buffer = ByteArray(8192)
+            val buffer = ByteArray(PointerLimits.IO_BUFFER_BYTES)
             while (true) {
                 val n = input.read(buffer)
                 if (n < 0) break
@@ -86,27 +86,27 @@ class LocalImages(private val context: Context) {
             val width = info.size.width
             val height = info.size.height
             require(info.mimeType in setOf("image/png", "image/webp", "image/jpeg") &&
-                width in 1..4096 && height in 1..4096) {
+                width in 1..PointerLimits.MAX_SOURCE_IMAGE_DIMENSION && height in 1..PointerLimits.MAX_SOURCE_IMAGE_DIMENSION) {
                 "Choose PNG, WebP or JPEG up to 4096 pixels"
             }
             require(!info.isAnimated) { "Animated pointer images are not supported" }
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
             decoder.setOnPartialImageListener { false }
-            val scale = minOf(1.0, 512.0 / maxOf(width, height))
+            val scale = minOf(1.0, PointerLimits.NORMALIZED_IMAGE_DIMENSION.toDouble() / maxOf(width, height))
             decoder.setTargetSize(
-                (width * scale).roundToInt().coerceIn(1, 512),
-                (height * scale).roundToInt().coerceIn(1, 512)
+                (width * scale).roundToInt().coerceIn(1, PointerLimits.NORMALIZED_IMAGE_DIMENSION),
+                (height * scale).roundToInt().coerceIn(1, PointerLimits.NORMALIZED_IMAGE_DIMENSION)
             )
         }
         try {
-            require(bitmap.width in 1..512 && bitmap.height in 1..512) { "Invalid decoded image dimensions" }
+            require(bitmap.width in 1..PointerLimits.NORMALIZED_IMAGE_DIMENSION && bitmap.height in 1..PointerLimits.NORMALIZED_IMAGE_DIMENSION) { "Invalid decoded image dimensions" }
             // Transparent backgrounds are supported, but a wholly invisible cursor is not.
             val row = IntArray(bitmap.width)
             var visible = false
             for (y in 0 until bitmap.height) {
                 bitmap.getPixels(row, 0, bitmap.width, 0, y, bitmap.width, 1)
-                if (row.any { it ushr 24 >= 10 }) {
+                if (row.any { it ushr 24 >= PointerLimits.MIN_VISIBLE_ALPHA }) {
                     visible = true
                     break
                 }

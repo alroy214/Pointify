@@ -131,6 +131,11 @@ class StudioNavigationTest {
         compose.onNodeWithText("Save").performClick()
         compose.onNode(hasSetTextAction()).performTextInput("Test pointer")
         compose.onAllNodesWithText("Save").filterToOne(hasAnyAncestor(isDialog())).performClick()
+        // DataStore writes run on IO, outside Compose idling. Wait for successful
+        // persistence (the save dialog closes only after the write completes).
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithText("Save your design").fetchSemanticsNodes().isEmpty()
+        }
         compose.waitForIdle()
         compose.onNodeWithTag("studio-back").performClick()
         compose.onNodeWithText("Leave Customize?").assertDoesNotExist()

@@ -75,7 +75,7 @@ service cloud.firestore {
           (resource.data.status == 'draft' && request.resource.data.status == 'draft')
           || (resource.data.status == 'draft' && request.resource.data.status == 'published'
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt'])
-            && (!resource.data.hasImage || exists(/databases/$(database)/documents/designs/$(id)/payload/icon)))
+            && (resource.data.hasImage == exists(/databases/$(database)/documents/designs/$(id)/payload/icon)))
           || (resource.data.status in ['draft','published'] && request.resource.data.status == 'hidden'
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt']))
         );
@@ -83,7 +83,7 @@ service cloud.firestore {
 
       match /payload/{name} {
         allow get: if name == 'icon' && admitted()
-          && (published(id) || owner(design(id).ownerUid));
+          && ((published(id) && design(id).hasImage == true) || owner(design(id).ownerUid));
         allow list: if false;
         allow create, update: if name == 'icon' && admitted() && owner(design(id).ownerUid)
           && design(id).status == 'draft' && design(id).hasImage == true

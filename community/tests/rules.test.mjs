@@ -39,6 +39,9 @@ test('closed pilot, ownership, bounded schema, publication and interactions', as
   // Rules enforce byte bounds only; decoder validation is a separate client gate.
   await assertSucceeds(setDoc(image,{png:Bytes.fromUint8Array(new Uint8Array([1,2,3]))}));
   await assertFails(getDoc(doc(b,path,'payload','icon')));
+  await assertSucceeds(updateDoc(doc(a,path),{hasImage:false,updatedAt:serverTimestamp()}));
+  await assertFails(updateDoc(doc(a,path),{status:'published',updatedAt:serverTimestamp()}));
+  await assertSucceeds(updateDoc(doc(a,path),{hasImage:true,updatedAt:serverTimestamp()}));
   await assertSucceeds(updateDoc(doc(a,path),{status:'published',updatedAt:serverTimestamp()}));
   await assertSucceeds(getDoc(doc(b,path)));
   await assertSucceeds(getDoc(doc(b,path,'payload','icon')));

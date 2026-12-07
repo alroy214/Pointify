@@ -41,25 +41,11 @@ internal fun rememberStudioFileActions(
     val scope = rememberCoroutineScope()
     var exportProfileId by rememberSaveable { mutableStateOf<String?>(null) }
 
-    fun execute(errorMessage: (Exception) -> String, action: suspend () -> Unit) {
-        if (!enabled) return
-        onBusy(true)
-        scope.launch {
-            try {
-                action()
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                onMessage(errorMessage(error))
-            } finally {
-                onBusy(false)
-            }
-        }
-    }
+    val executor = FileActionExecutor(scope, enabled, onBusy, onMessage)
 
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
-            execute({ it.message ?: context.getString(R.string.status_image_import_failed) }) {
+            executor.execute({ it.message ?: context.getString(R.string.status_image_import_failed) }) {
                 onImageImported(files.importImage(uri))
                 onMessage(context.getString(R.string.status_image_imported))
             }
@@ -71,7 +57,7 @@ internal fun rememberStudioFileActions(
         val profile = profiles.firstOrNull { it.id == exportProfileId }
         exportProfileId = null
         if (uri != null && profile != null) {
-            execute({ context.getString(R.string.status_export_failed) }) {
+            executor.execute({ context.getString(R.string.status_export_failed) }) {
                 files.export(profile, uri)
                 onMessage(context.getString(R.string.status_design_exported))
             }
@@ -79,7 +65,7 @@ internal fun rememberStudioFileActions(
     }
     val profileImporter = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            execute({
+            executor.execute({
                 context.getString(R.string.error_import_design,
                     it.message ?: context.getString(R.string.error_invalid_file))
             }) {
@@ -99,15 +85,9 @@ internal fun rememberStudioFileActions(
             }
         },
         share = { profile ->
-            execute({ context.getString(R.string.status_share_failed) }) {
+            executor.execute({ context.getString(R.string.status_share_failed) }) {
                 val uri = files.prepareShare(profile)
-                val intent = Intent(Intent.ACTION_SEND).apply {
-                    type = "application/octet-stream"
-                    putExtra(Intent.EXTRA_STREAM, uri)
-                    clipData = ClipData.newRawUri(profile.name, uri)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }
-                context.startActivity(Intent.createChooser(intent, context.getString(R.string.share_chooser_title)))
+                launchProfileShare(context, profile, uri)
             }
         },
         remove = onRemove
@@ -117,4 +97,37 @@ internal fun rememberStudioFileActions(
         importImage = { if (enabled) importer.launch("image/*") },
         importDesign = { if (enabled) profileImporter.launch(arrayOf("*/*")) }
     )
+}
+
+private class FileActionExecutor(
+    private val scope: kotlinx.coroutines.CoroutineScope,
+    private val enabled: Boolean,
+    private val onBusy: (Boolean) -> Unit,
+    private val onMessage: (String) -> Unit
+) {
+    fun execute(errorMessage: (Exception) -> String, action: suspend () -> Unit) {
+        if (!enabled) return
+        onBusy(true)
+        scope.launch {
+            try {
+                action()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                onMessage(errorMessage(error))
+            } finally {
+                onBusy(false)
+            }
+        }
+    }
+}
+
+private fun launchProfileShare(context: android.content.Context, profile: SavedPointer, uri: android.net.Uri) {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/octet-stream"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = ClipData.newRawUri(profile.name, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(intent, context.getString(R.string.share_chooser_title)))
 }

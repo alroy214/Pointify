@@ -43,37 +43,33 @@ internal val panelShape: RoundedCornerShape
     val homeDraft by editor.homeDraft
     val draft by editor.draft
     val activeProfileId by editor.activeProfileId
-    var savingDesign by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf<String?>(null) }
-    var engineError by remember { mutableStateOf<String?>(null) }
+    val runtime = remember { StudioRuntimeState() }
     val pointerActions = remember(scope, store, images, engine, context) {
         StudioPointerActions(
             scope, store, images, engine,
-            onBusy = { busy = it },
-            onMessage = { status = it.resolve(context) },
-            onError = { engineError = it?.resolve(context) }
+            onBusy = { runtime.busy = it },
+            onMessage = { runtime.status = it.resolve(context) },
+            onError = { runtime.engineError = it?.resolve(context) }
         )
     }
     val previewSeconds = pointerActions.previewSeconds
     val navigation = rememberStudioNavigation(
         editor = editor,
         pointerActions = pointerActions,
-        canLeave = { !savingDesign && (!busy || pointerActions.isPreviewing) }
+        canLeave = { runtime.canLeave(pointerActions.isPreviewing) }
     )
     val page = navigation.page
     val lifecycle = BindPointerPreviewLifecycle(pointerActions)
     val transactions = remember(scope, context, operations, files, store, engine) {
         StudioTransactions(scope, operations, files, store, engine) { feedback ->
-            status = feedback.resolve(context)
+            runtime.status = feedback.resolve(context)
         }
     }
     fun changePreference(action: suspend () -> Unit) = transactions.preference(action)
-    var scale by remember { mutableFloatStateOf(state.externalScale) }
-    var tabletScale by remember { mutableFloatStateOf(state.tabletScale) }
+    val scaling = remember { StudioScalingState(state) }
     val dialogs = rememberStudioDialogState()
     val library = rememberStudioLibraryState()
-    val display = rememberStudioDisplay(state.densityDisplay, tabletScale, scale)
+    val display = rememberStudioDisplay(state.densityDisplay, scaling.tablet, scaling.external)
     val pointerDensity = display.pointerDensity
     val editorActions = StudioEditorActions(
         editor = editor,
@@ -81,59 +77,29 @@ internal val panelShape: RoundedCornerShape
         persistence = operations,
         transactions = transactions,
         profiles = { state.saved },
-        enabled = { !savingDesign && !busy },
-        onSaving = { savingDesign = it },
+        enabled = { runtime.idle },
+        onSaving = { runtime.savingDesign = it },
         showSaveDialog = { dialogs.save = it }
     )
-    fun resetProfiles() {
-        scale=1f; tabletScale=1f
-        changePreference { operations.resetDisplayProfiles() }
-    }
-    fun resetDraft() { editorActions.edit(StudioState().draft); resetProfiles() }
-    fun resetSettings() {
-        if (busy || savingDesign) return
-        transactions.resetSettings({ busy = it }) {
-            dialogs.resetOptions = false
-            dialogs.settingsReset = false
-        }
-    }
-    fun factoryReset() {
-        if (busy || savingDesign) return
-        transactions.factoryReset(
-            onRunning = { busy = it; savingDesign = it },
-            onReset = {
-                val defaults = StudioState()
-                editor.reset(defaults.draft)
-                scale = defaults.externalScale
-                tabletScale = defaults.tabletScale
-                library.filterId = LibraryFilter.All.name
-                library.suggestedFilterId = null
-                dialogs.removeId = null
-                navigation.dismissExit()
-            },
-            onResult = { error ->
-                engineError = error?.resolve(context)
-                dialogs.factoryReset = false
-                dialogs.resetOptions = false
-                navigation.resetToHome()
-            }
-        )
-    }
+    val resetActions = StudioResetActions(
+        runtime, scaling, editor, editorActions, dialogs, library, navigation,
+        operations, transactions, context
+    )
     val pointerControls = StudioPointerControls(
         actions = pointerActions,
         editor = editor,
         display = display,
         available = engine.available,
-        enabled = { !busy && !savingDesign },
+        enabled = { runtime.idle },
         lifecycle = lifecycle,
         currentScreen = { navigation.page }
     )
     val fileActions = rememberStudioFileActions(
         files = files,
         profiles = state.saved,
-        enabled = !busy && !savingDesign,
-        onBusy = { busy = it },
-        onMessage = { status = it },
+        enabled = runtime.idle,
+        onBusy = { runtime.busy = it },
+        onMessage = { runtime.status = it },
         onImageImported = editorActions::importImage,
         onDesignImported = {
             library.filterId = LibraryFilter.MyDesigns.name
@@ -143,7 +109,7 @@ internal val panelShape: RoundedCornerShape
     )
     val designActions = fileActions.designs
     val snack=remember { SnackbarHostState() }
-    LaunchedEffect(status) { status?.let { snack.showSnackbar(it); status=null } }
+    StudioStatusEffect(runtime, snack)
     StudioScaffold(
         page = page,
         appearance = state.appearance,
@@ -155,9 +121,7 @@ internal val panelShape: RoundedCornerShape
         onSelect = navigation::select,
         onExpand = navigation::expand
     ) { inset, wide, compact ->
-        val problem = if (!engine.available) {
-            stringResource(R.string.error_unsupported_device)
-        } else engineError
+        val problem = runtime.engineProblem(engine.available)
         StudioScreenRouter(
             modifier = Modifier.fillMaxSize().padding(inset),
             navigation = navigation,
@@ -172,25 +136,21 @@ internal val panelShape: RoundedCornerShape
                     homeDraft = homeDraft,
                     draft = draft,
                     problem = problem,
-                    busy = busy,
-                    canApply = engine.available&&!busy,
+                    busy = runtime.busy,
+                    canApply = engine.available&&!runtime.busy,
                     actions = designActions,
-                    tabletScale = tabletScale,
-                    scale = scale,
+                    tabletScale = scaling.tablet,
+                    scale = scaling.external,
                     apply = pointerControls::apply,
                     edit = editorActions::edit,
                     openDetail = navigation::openDetail,
-                    openLibrary = { selected ->
-                        library.filterId = selected.name
-                        if (selected == LibraryFilter.Suggested) library.suggestedFilterId = null
-                        navigation.openDetail(Screen.Library)
-                    },
+                    openLibrary = { selected -> library.open(selected, navigation) },
                     choose = editorActions::select,
                     favorite = { p -> changePreference { operations.toggleFavorite(p.id) } },
                     importImage = { fileActions.importImage() },
                     importDesign = { fileActions.importDesign() },
                     setRemouse = { enabled -> changePreference { operations.setRemouse(enabled) } },
-                    showReset = { if(!busy&&!savingDesign) dialogs.resetOptions=true }
+                    showReset = { if(runtime.idle) dialogs.resetOptions=true }
                 )
             },
             library = {
@@ -218,9 +178,9 @@ internal val panelShape: RoundedCornerShape
                     profile = state.saved.firstOrNull { it.id==activeProfileId },
                     hasSavedDesign = activeProfileId!=null,
                     actions = designActions,
-                    canApply = engine.available&&!busy&&!savingDesign,
+                    canApply = engine.available&&runtime.idle,
                     previewSeconds = previewSeconds,
-                    reset = ::resetDraft,
+                    reset = resetActions::resetDraft,
                     edit = editorActions::edit,
                     save = editorActions::saveCurrent,
                     saveNew = editorActions::requestSaveNew,
@@ -240,17 +200,17 @@ internal val panelShape: RoundedCornerShape
                         density = display.density,
                         pointerDensity = pointerDensity,
                         external = display.external,
-                        tabletScale = tabletScale,
-                        scale = scale,
-                        reset = ::resetProfiles,
+                        tabletScale = scaling.tablet,
+                        scale = scaling.external,
+                        reset = resetActions::resetProfiles,
                         selectDisplay = { id -> changePreference { operations.selectDisplay(id) } },
-                        changeTabletScale = { tabletScale=it },
-                        commitTabletScale = { val selected=tabletScale; changePreference { operations.setTabletScale(selected) } },
-                        changeExternalScale = { scale=it },
-                        commitExternalScale = { val selected=scale; changePreference { operations.setExternalScale(selected) } },
+                        changeTabletScale = { scaling.tablet=it },
+                        commitTabletScale = { val selected=scaling.tablet; changePreference { operations.setTabletScale(selected) } },
+                        changeExternalScale = { scaling.external=it },
+                        commitExternalScale = { val selected=scaling.external; changePreference { operations.setExternalScale(selected) } },
                         copyDiagnostics = {
                             copyDisplayDiagnostics(context, display, draft, engine)
-                            status = context.getString(R.string.status_diagnostics_copied)
+                            runtime.status = context.getString(R.string.status_diagnostics_copied)
                         }
                     )
                 }
@@ -260,12 +220,12 @@ internal val panelShape: RoundedCornerShape
                     state = state,
                     anchor = anchor,
                     setRemouse = { enabled -> changePreference { operations.setRemouse(enabled) } },
-                    canRestore = engine.available && !busy,
+                    canRestore = engine.available && !runtime.busy,
                     restore = { dialogs.restore=true },
                     changeAppearance = { transform -> changePreference { operations.updatePreferences(transform) } },
                     showAbout = { dialogs.about=true },
-                    resetSettings = { if(!busy&&!savingDesign) dialogs.settingsReset=true },
-                    factoryReset = { if(!busy&&!savingDesign) dialogs.factoryReset=true }
+                    resetSettings = { if(runtime.idle) dialogs.settingsReset=true },
+                    factoryReset = { if(runtime.idle) dialogs.factoryReset=true }
                 )
             }
         )
@@ -291,18 +251,18 @@ internal val panelShape: RoundedCornerShape
         showFactoryReset = { dialogs.resetOptions=false; dialogs.factoryReset=true },
         confirmSettingsReset = dialogs.settingsReset,
         dismissSettingsReset = { dialogs.settingsReset=false },
-        resetSettings = ::resetSettings,
+        resetSettings = resetActions::resetSettings,
         confirmFactoryReset = dialogs.factoryReset,
         dismissFactoryReset = { dialogs.factoryReset=false },
-        factoryReset = ::factoryReset,
+        factoryReset = resetActions::factoryReset,
         confirmRestore = dialogs.restore,
         dismissRestore = { dialogs.restore=false },
         restore = { dialogs.restore=false; pointerControls.restore() },
         about = dialogs.about,
         dismissAbout = { dialogs.about=false },
         versionName = { context.packageManager.getPackageInfo(context.packageName,0).versionName },
-        busy = busy,
-        savingDesign = savingDesign
+        busy = runtime.busy,
+        savingDesign = runtime.savingDesign
     )
 }
 
@@ -864,6 +824,12 @@ private class StudioLibraryState(
 ) {
     var filterId by filterState
     var suggestedFilterId by suggestedState
+    fun open(selected: LibraryFilter, navigation: StudioNavigationState) {
+        filterId = selected.name
+        if (selected == LibraryFilter.Suggested) suggestedFilterId = null
+        navigation.openDetail(Screen.Library)
+    }
+
     val filter: LibraryFilter
         get() = LibraryFilter.entries.firstOrNull { it.name == filterId } ?: LibraryFilter.All
     val suggestedFilter: PresetStyle?
@@ -875,4 +841,93 @@ private fun rememberStudioLibraryState(): StudioLibraryState {
     val filter = rememberSaveable { mutableStateOf(LibraryFilter.All.name) }
     val suggested = rememberSaveable { mutableStateOf<String?>(null) }
     return remember(filter, suggested) { StudioLibraryState(filter, suggested) }
+}
+
+/** Transient operation feedback and live interaction gates. */
+private class StudioRuntimeState {
+    var savingDesign by mutableStateOf(false)
+    var busy by mutableStateOf(false)
+    var status by mutableStateOf<String?>(null)
+    var engineError by mutableStateOf<String?>(null)
+    val idle: Boolean get() = !busy && !savingDesign
+
+    fun canLeave(previewing: Boolean): Boolean = !savingDesign && (!busy || previewing)
+
+    @Composable
+    fun engineProblem(available: Boolean): String? =
+        if (available) engineError else stringResource(R.string.error_unsupported_device)
+}
+
+@Composable
+private fun StudioStatusEffect(runtime: StudioRuntimeState, snackbar: SnackbarHostState) {
+    LaunchedEffect(runtime.status) {
+        runtime.status?.let {
+            snackbar.showSnackbar(it)
+            runtime.status = null
+        }
+    }
+}
+
+private class StudioScalingState(initial: StudioState) {
+    var external by mutableFloatStateOf(initial.externalScale)
+    var tablet by mutableFloatStateOf(initial.tabletScale)
+
+    fun reset(defaults: StudioState = StudioState()) {
+        external = defaults.externalScale
+        tablet = defaults.tabletScale
+    }
+}
+
+/** Owns reset orchestration across the independent editor, display and UI states. */
+private class StudioResetActions(
+    private val runtime: StudioRuntimeState,
+    private val scaling: StudioScalingState,
+    private val editor: StudioEditorState,
+    private val editorActions: StudioEditorActions,
+    private val dialogs: StudioDialogState,
+    private val library: StudioLibraryState,
+    private val navigation: StudioNavigationState,
+    private val operations: StudioPersistence,
+    private val transactions: StudioTransactions,
+    private val context: android.content.Context
+) {
+    fun resetProfiles() {
+        scaling.reset()
+        transactions.preference { operations.resetDisplayProfiles() }
+    }
+
+    fun resetDraft() {
+        editorActions.edit(StudioState().draft)
+        resetProfiles()
+    }
+
+    fun resetSettings() {
+        if (!runtime.idle) return
+        transactions.resetSettings({ runtime.busy = it }) {
+            dialogs.resetOptions = false
+            dialogs.settingsReset = false
+        }
+    }
+
+    fun factoryReset() {
+        if (!runtime.idle) return
+        transactions.factoryReset(
+            onRunning = { runtime.busy = it; runtime.savingDesign = it },
+            onReset = {
+                val defaults = StudioState()
+                editor.reset(defaults.draft)
+                scaling.reset(defaults)
+                library.filterId = LibraryFilter.All.name
+                library.suggestedFilterId = null
+                dialogs.removeId = null
+                navigation.dismissExit()
+            },
+            onResult = { error ->
+                runtime.engineError = error?.resolve(context)
+                dialogs.factoryReset = false
+                dialogs.resetOptions = false
+                navigation.resetToHome()
+            }
+        )
+    }
 }

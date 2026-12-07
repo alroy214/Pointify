@@ -42,6 +42,23 @@ internal fun StudioHomeScreen(
     setRemouse: (Boolean) -> Unit,
     showReset: () -> Unit
 ) {
+    HomePointerStage(images, wide, homeDraft, problem, busy, canApply, apply, openDetail)
+    HomeLibraryStage(state, images, wide, actions, openLibrary, choose, favorite, importImage, importDesign)
+    HomeEditorStage(draft, tabletScale, scale, edit, openDetail)
+    HomeSettingsStage(state, openDetail, setRemouse, showReset)
+}
+
+@Composable
+private fun HomePointerStage(
+    images: LocalImages,
+    wide: Boolean,
+    homeDraft: PointerDesign,
+    problem: String?,
+    busy: Boolean,
+    canApply: Boolean,
+    apply: () -> Unit,
+    openDetail: (Screen, String) -> Unit
+) {
     Column(modifier=Modifier.fillMaxWidth().testTag("stage-Home"),verticalArrangement=Arrangement.spacedBy(StudioDimensions.ContentGap)) {
         if (problem != null) {
     Surface(shape=panelShape,color=MaterialTheme.colorScheme.errorContainer) {
@@ -55,6 +72,20 @@ internal fun StudioHomeScreen(
             OutlinedButton(onClick={openDetail(Screen.Editor,"top")},modifier=Modifier.weight(1f).heightIn(min=StudioDimensions.PrimaryActionHeight)) { Text(stringResource(R.string.ui_customize)) }
         }
     }
+}
+
+@Composable
+private fun HomeLibraryStage(
+    state: StudioState,
+    images: LocalImages,
+    wide: Boolean,
+    actions: DesignActions,
+    openLibrary: (LibraryFilter) -> Unit,
+    choose: (SavedPointer) -> Unit,
+    favorite: (SavedPointer) -> Unit,
+    importImage: () -> Unit,
+    importDesign: () -> Unit
+) {
     Column(modifier=Modifier.fillMaxWidth().testTag("stage-Library"),verticalArrangement=Arrangement.spacedBy(StudioDimensions.ContentGap)) {
         val favorites=(Presets.all+state.saved).filter { it.id in state.favorites }
         val columns=if(wide) 4 else 2
@@ -76,6 +107,16 @@ internal fun StudioHomeScreen(
                 favorite)
         }
     }
+}
+
+@Composable
+private fun HomeEditorStage(
+    draft: PointerDesign,
+    tabletScale: Float,
+    scale: Float,
+    edit: (PointerDesign) -> Unit,
+    openDetail: (Screen, String) -> Unit
+) {
     Column(modifier=Modifier.fillMaxWidth().testTag("stage-Editor"),verticalArrangement=Arrangement.spacedBy(StudioDimensions.ContentGap)) {
         StudioSection(stringResource(R.string.ui_customize),stringResource(R.string.ui_make_the_pointer_yours),{openDetail(Screen.Editor,"top")}) {
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
@@ -95,6 +136,15 @@ internal fun StudioHomeScreen(
             SectionLink(stringResource(R.string.ui_click_point), stringResource(R.string.ui_adjust_precision), {openDetail(Screen.Editor,"precision")}, icon = StudioGlyph.Target)
         }
     }
+}
+
+@Composable
+private fun HomeSettingsStage(
+    state: StudioState,
+    openDetail: (Screen, String) -> Unit,
+    setRemouse: (Boolean) -> Unit,
+    showReset: () -> Unit
+) {
     Column(modifier=Modifier.fillMaxWidth().testTag("studio-main-end"),verticalArrangement=Arrangement.spacedBy(StudioDimensions.ContentGap)) {
         StudioSection(stringResource(R.string.ui_settings),stringResource(R.string.ui_pointer_behavior_and_app_preferences),{openDetail(Screen.Settings,"top")}) {
             ToggleRow(stringResource(R.string.ui_remouse_on_boot),stringResource(R.string.ui_reapply_the_last_pointer_after_restart),state.remouseOnBoot){ enabled ->

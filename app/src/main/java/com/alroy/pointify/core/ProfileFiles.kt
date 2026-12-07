@@ -62,6 +62,15 @@ internal object ProfileFiles {
             .onUnmappableCharacter(CodingErrorAction.REPORT)
             .decode(ByteBuffer.wrap(bytes)).toString()
 
+        val values = readProfileFields(json)
+        val (name, design) = decodeScalarDesign(values)
+        // All scalar validation precedes filesystem side effects.
+        val id = UUID.randomUUID().toString()
+        val image = decodeEmbeddedImage(values["image"], images)
+        return SavedPointer(id, name, design.copy(imageId = image))
+    }
+
+    private fun readProfileFields(json: String): Map<String, String?> {
         // Read a flat, exact schema. JSONObject getters coerce strings and
         // truncate numbers; duplicate keys may overwrite earlier values.
         val values = mutableMapOf<String, String?>()
@@ -96,6 +105,10 @@ internal object ProfileFiles {
             require(reader.peek() == JsonToken.END_DOCUMENT) { "Unexpected data after profile" }
         }
         require(values.keys == fields) { "Incomplete profile" }
+        return values
+    }
+
+    private fun decodeScalarDesign(values: Map<String, String?>): Pair<String, PointerDesign> {
         fun string(key: String): String = requireNotNull(values[key])
         fun integer(key: String): Int =
             requireNotNull(string(key).toIntOrNull()) { "Invalid $key integer" }
@@ -121,9 +134,11 @@ internal object ProfileFiles {
             hotspotX = number("x", 0.0, PointerLimits.HOTSPOT.endInclusive.toDouble()),
             hotspotY = number("y", 0.0, PointerLimits.HOTSPOT.endInclusive.toDouble())
         )
-        // All scalar validation precedes any filesystem side effects.
-        val id = UUID.randomUUID().toString()
-        val image = values["image"]?.let { encoded ->
+        return name to design
+    }
+
+    private fun decodeEmbeddedImage(encodedImage: String?, images: LocalImages): String? {
+        return encodedImage?.let { encoded ->
             require(encoded.isNotEmpty() && encoded.length <= IMAGE_BASE64_LIMIT) {
                 "Invalid embedded image size"
             }
@@ -134,7 +149,7 @@ internal object ProfileFiles {
             }
             images.importBytes(decoded)
         }
-        return SavedPointer(id, name, design.copy(imageId = image))
+
     }
 
     private fun opaqueColor(color: Int): Int {

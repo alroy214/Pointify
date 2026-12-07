@@ -46,13 +46,10 @@ object PointerRenderer {
 
     private fun shapePath(shape: Shape): Path {
         val path = Path()
-        fun polygon(vararg xy: Float) {
-            path.moveTo(xy[0], xy[1]); for (i in 2 until xy.size step 2) path.lineTo(xy[i], xy[i+1]); path.close()
-        }
         when(shape) {
-            Shape.Arrow -> polygon(16f,12f,16f,78f,34f,61f,48f,90f,61f,83f,47f,55f,83f,54f)
-            Shape.ClassicArrow -> polygon(18f,10f,18f,78f,33f,64f,46f,91f,57f,86f,44f,59f,66f,57f)
-            Shape.SlimArrow -> polygon(20f,11f,25f,81f,40f,66f,54f,90f,63f,84f,49f,60f,72f,55f)
+            Shape.Arrow -> path.polygon(16f,12f,16f,78f,34f,61f,48f,90f,61f,83f,47f,55f,83f,54f)
+            Shape.ClassicArrow -> path.polygon(18f,10f,18f,78f,33f,64f,46f,91f,57f,86f,44f,59f,66f,57f)
+            Shape.SlimArrow -> path.polygon(20f,11f,25f,81f,40f,66f,54f,90f,63f,84f,49f,60f,72f,55f)
             Shape.ModernDex -> {
                 // Geometry adapted from AOSP pointer_arrow_vector.xml.
                 // Copyright 2024 The Android Open Source Project.
@@ -76,13 +73,13 @@ object PointerRenderer {
                 quadTo(20f,54f,27f,52f); quadTo(32f,50f,40f,60f)
                 lineTo(40f,18f); quadTo(40f,10f,47f,10f); close()
             }
-            Shape.TextBeam -> polygon(30f,17f,70f,17f,70f,25f,54f,25f,54f,75f,70f,75f,70f,83f,
+            Shape.TextBeam -> path.polygon(30f,17f,70f,17f,70f,25f,54f,25f,54f,75f,70f,75f,70f,83f,
                 30f,83f,30f,75f,46f,75f,46f,25f,30f,25f)
             Shape.Dot -> path.addCircle(50f,50f,30f,Path.Direction.CW)
             Shape.Ring -> { path.addCircle(50f,50f,33f,Path.Direction.CW); path.addCircle(50f,50f,20f,Path.Direction.CCW) }
-            Shape.Diamond -> polygon(50f,12f,88f,50f,50f,88f,12f,50f)
-            Shape.Triangle -> polygon(50f,12f,88f,85f,12f,85f)
-            Shape.Cross -> polygon(42f,12f,58f,12f,58f,42f,88f,42f,88f,58f,58f,58f,58f,88f,42f,88f,42f,58f,12f,58f,12f,42f,42f,42f)
+            Shape.Diamond -> path.polygon(50f,12f,88f,50f,50f,88f,12f,50f)
+            Shape.Triangle -> path.polygon(50f,12f,88f,85f,12f,85f)
+            Shape.Cross -> path.polygon(42f,12f,58f,12f,58f,42f,88f,42f,88f,58f,58f,58f,58f,88f,42f,88f,42f,58f,12f,58f,12f,42f,42f,42f)
         }
         return path
     }
@@ -93,4 +90,10 @@ object PointerRenderer {
         paint.color = colorWithOpacity(d.fill); paint.style = Paint.Style.FILL; canvas.drawPath(path,paint)
         if(d.strokeDp > 0) { paint.color = colorWithOpacity(d.outline); paint.style = Paint.Style.STROKE; paint.strokeWidth = (d.strokeDp / d.sizeDp * 100f).coerceAtMost(16f); canvas.drawPath(path,paint) }
     }
+    private fun Path.polygon(vararg xy: Float) {
+        moveTo(xy[0], xy[1])
+        for (i in 2 until xy.size step 2) lineTo(xy[i], xy[i + 1])
+        close()
+    }
+
 }

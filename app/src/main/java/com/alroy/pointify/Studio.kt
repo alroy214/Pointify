@@ -1,5 +1,6 @@
 package com.alroy.pointify
 
+import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -526,6 +527,7 @@ private class StudioTransactions(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
+                Log.w("Pointify", "Studio transaction failed", error)
                 message(failure)
             } finally {
                 onRunning(false)
@@ -755,9 +757,8 @@ private fun BindHomeSectionScroll(navigation: StudioNavigationState) {
     val extent = navigation.homeScroll.maxValue
     LaunchedEffect(navigation, page, target, geometry, extent) {
         // Wait for the scroll modifier to publish the same natural extent.
-        if (page == Screen.Home && target != null && geometry.ready &&
-            extent != Int.MAX_VALUE && extent == geometry.maxScroll
-        ) {
+        val extentReady = geometry.ready && extent != Int.MAX_VALUE && extent == geometry.maxScroll
+        if (page == Screen.Home && target != null && extentReady) {
             navigation.homeScroll.animateScrollTo(geometry.targets[target.ordinal])
             navigation.completeHomeSection(target)
         }

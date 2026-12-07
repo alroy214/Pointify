@@ -28,12 +28,16 @@ internal class StudioFileOperations(
 
     suspend fun importImage(uri: Uri): String {
         var importedId: String? = null
+        var completed = false
         try {
             withContext(Dispatchers.IO) { importedId = images.import(uri) }
-            return requireNotNull(importedId)
-        } catch (error: Exception) {
-            withContext(NonCancellable + Dispatchers.IO) { importedId?.let(images::remove) }
-            throw error
+            val id = requireNotNull(importedId)
+            completed = true
+            return id
+        } finally {
+            if (!completed) {
+                withContext(NonCancellable + Dispatchers.IO) { importedId?.let(images::remove) }
+            }
         }
     }
 
@@ -82,13 +86,15 @@ internal class StudioFileOperations(
         }?.forEach { it.deleteRecursively() }
         val folder = File(shareFolder, UUID.randomUUID().toString())
         check(folder.mkdir())
+        var completed = false
         try {
             val file = File(folder, ProfileFiles.filename(profile))
             file.writeBytes(ProfileFiles.encode(profile, images))
-            FileProvider.getUriForFile(app, "${app.packageName}.profiles", file)
-        } catch (error: Exception) {
-            folder.deleteRecursively()
-            throw error
+            val uri = FileProvider.getUriForFile(app, "${app.packageName}.profiles", file)
+            completed = true
+            uri
+        } finally {
+            if (!completed) folder.deleteRecursively()
         }
     }
 

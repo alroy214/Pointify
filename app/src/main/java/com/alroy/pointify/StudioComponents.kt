@@ -2,6 +2,7 @@ package com.alroy.pointify
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -474,6 +475,7 @@ internal fun PointerPreview(d: PointerDesign, images: LocalImages, modifier: Mod
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
+                Log.w("Pointify", "Pointer preview rendering failed", error)
                 null
             } finally {
                 source?.recycle()

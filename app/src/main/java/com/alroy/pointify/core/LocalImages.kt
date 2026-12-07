@@ -111,6 +111,7 @@ class LocalImages(private val context: Context) {
                 (height * scale).roundToInt().coerceIn(1, PointerLimits.NORMALIZED_IMAGE_DIMENSION)
             )
         }
+        var accepted = false
         try {
             require(
                 bitmap.width in 1..PointerLimits.NORMALIZED_IMAGE_DIMENSION &&
@@ -129,10 +130,10 @@ class LocalImages(private val context: Context) {
                 }
             }
             require(visible) { "Pointer image must contain visible pixels" }
+            accepted = true
             return bitmap
-        } catch (error: Exception) {
-            bitmap.recycle()
-            throw error
+        } finally {
+            if (!accepted) bitmap.recycle()
         }
     }
 }

@@ -45,11 +45,11 @@ internal fun StudioDetailLayout(
             scroll.scrollTo(0)
             onAnchorReached()
         } else if (
-            requestedAnchor != null &&
-            destination?.isAttached == true &&
-            coordinates?.isAttached == true &&
-            scroll.maxValue != Int.MAX_VALUE
+            requestedAnchor != null && scroll.maxValue != Int.MAX_VALUE
         ) {
+            if (destination?.isAttached != true || coordinates?.isAttached != true) {
+                return@LaunchedEffect
+            }
             val offset =
                 coordinates.localPositionOf(destination, Offset.Zero).y.roundToInt() + scroll.value
             scroll.scrollTo(offset.coerceIn(0, scroll.maxValue))

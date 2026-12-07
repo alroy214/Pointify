@@ -29,3 +29,6 @@ Source reference: https://android.googlesource.com/platform/frameworks/base/+/ma
 RRO reference: https://source.android.com/docs/core/runtime/rros
 
 Status: source prototype only. Compilation, signing, runtime and cleanup have not yet been verified on an Android SDK/emulator. Keep isolated from #23/#30. Do not merge into main as a production feature.
+
+## Automated RRO trial
+CI now tests the signed disposable RRO APK on one mdpi API35 emulator. It verifies enabled state, resolution to the test drawable, uninstall and original lookup; no visual cursor check is claimed. The earlier FRRO scalar registration and cleanup succeeded, but binary FD registration repeatedly failed in IIdmap2; the RRO avoids that specific file transport. No overlay policy override, remount or physical-device installation. A policy rejection is a valid negative experiment.

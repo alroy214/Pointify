@@ -130,7 +130,7 @@ def probe(adb):
         "android", RESOURCE, check=False)
 
 
-def experiment(adb, serial, apk):
+def experiment(adb, serial, apk, noninteractive=False):
     if (not serial.startswith("emulator-") or prop(adb, "ro.kernel.qemu") != "1"
             or prop(adb, "ro.build.type") not in ("userdebug", "eng")):
         raise RuntimeError("Writes are restricted to disposable userdebug/eng Android emulators.")
@@ -143,17 +143,28 @@ def experiment(adb, serial, apk):
     if not Path(apk).is_file():
         raise RuntimeError("Build the sandbox overlay APK first.")
     print("This APK was built in a private temporary directory. Use a discardable snapshot.")
-    input("Record baseline pointer on Home and Settings; press Enter to install test overlay: ")
+    if noninteractive and adb("shell", "wm", "density").stdout.strip() != "Physical density: 160":
+        raise RuntimeError("Automated bitmap trial requires default mdpi emulator.")
+    if not noninteractive:
+        input("Record baseline pointer on Home and Settings; press Enter to install test overlay: ")
+    baseline = adb("shell", "cmd", "overlay", "lookup", "--user", "0", "android", RESOURCE).stdout.strip()
+    print("BASELINE:", baseline)
     attempted = False
     try:
         attempted = True
         adb("install", str(Path(apk).resolve()))
         adb("shell", "cmd", "overlay", "enable", "--user", "0", PACKAGE)
         adb("shell", "cmd", "overlay", "list", "--user", "0", "android")
-        adb("shell", "cmd", "overlay", "lookup", "--verbose", "--user", "0",
-            "android", RESOURCE, check=False)
-        input("Move real mouse across Home, Settings and text/resize fields. "
-              "Record actual cursor visually, then press Enter to restore: ")
+        active = adb("shell", "cmd", "overlay", "lookup", "--user", "0",
+                     "android", RESOURCE).stdout.strip()
+        state = adb("shell", "cmd", "overlay", "dump", "--user", "0", PACKAGE).stdout
+        changed = active != baseline
+        print("LOOKUP_CHANGED=" + str(changed).lower())
+        if "STATE_ENABLED" not in state or not changed or "pointify_arrow" not in active:
+            raise RuntimeError("Overlay not enabled or replacement resource not resolved")
+        if not noninteractive:
+            input("Move real mouse across Home, Settings and text/resize fields. "
+                  "Record actual cursor visually, then press Enter to restore: ")
     finally:
         if attempted:
             for command in (("shell", "cmd", "overlay", "disable", "--user", "0", PACKAGE),
@@ -165,8 +176,15 @@ def experiment(adb, serial, apk):
                     adb(*command, check=False)
                 except Exception as exc:
                     print("Cleanup verification error:", exc)
-            print("Inspect the cleanup results and actual pointer. "
-                  "Discard the snapshot if cleanup or restoration is uncertain.")
+            package_result = adb("shell", "pm", "path", PACKAGE, check=False)
+            listing = adb("shell", "cmd", "overlay", "list", "--user", "0", "android").stdout
+            restored = adb("shell", "cmd", "overlay", "lookup", "--user", "0", "android", RESOURCE).stdout.strip() == baseline
+            removed = not any(line.startswith("package:") for line in package_result.stdout.splitlines()) and PACKAGE not in listing
+            print("REMOVED=" + str(removed).lower())
+            print("BASELINE_RESTORED=" + str(restored).lower())
+            if not removed or not restored:
+                raise RuntimeError("Cleanup unverified; discard emulator.")
+            print("Resource restored. Visual pointer state is not measured in automated mode.")
 
 
 def main():
@@ -177,7 +195,8 @@ def main():
     b = sub.add_parser("build")
     b.add_argument("--apk", default="pointify-sandbox-overlay.apk")
     sub.add_parser("probe")
-    sub.add_parser("experiment")
+    e = sub.add_parser("experiment")
+    e.add_argument("--noninteractive", action="store_true")
     args = parser.parse_args()
     sdk = sdk_path(args.sdk)
     if args.command == "build":
@@ -188,7 +207,7 @@ def main():
         with tempfile.TemporaryDirectory(prefix="pointify-experiment-") as temp:
             apk = Path(temp) / "sandbox.apk"
             build(sdk, apk)
-            experiment(adb_command(sdk, args.serial), args.serial, apk)
+            experiment(adb_command(sdk, args.serial), args.serial, apk, args.noninteractive)
 
 
 if __name__ == "__main__":

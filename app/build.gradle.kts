@@ -29,7 +29,11 @@ android {
             if (prPreview || optimizedTest) signingConfig = signingConfigs.getByName("debug")
         }
         if (prPreview) {
-            forEach {
+            getByName("debug") {
+                applicationIdSuffix = ".preview"
+                versionNameSuffix = "-preview"
+            }
+            getByName("release") {
                 applicationIdSuffix = ".preview"
                 versionNameSuffix = "-preview"
             }

@@ -266,6 +266,21 @@ private fun StudioResetDialogs(
             }
         )
     }
+    StudioSettingsResetDialog(
+        confirmSettingsReset, dismissSettingsReset, resetSettings,
+        busy, savingDesign
+    )
+    StudioFactoryResetDialog(confirmFactoryReset, dismissFactoryReset, factoryReset, busy)
+}
+
+@Composable
+private fun StudioSettingsResetDialog(
+    confirmSettingsReset: Boolean,
+    dismissSettingsReset: () -> Unit,
+    resetSettings: () -> Unit,
+    busy: Boolean,
+    savingDesign: Boolean
+) {
     if (confirmSettingsReset) {
         AlertDialog(
             onDismissRequest = { if (!busy) dismissSettingsReset() },
@@ -289,7 +304,6 @@ private fun StudioResetDialogs(
             }
         )
     }
-    StudioFactoryResetDialog(confirmFactoryReset, dismissFactoryReset, factoryReset, busy)
 }
 
 @Composable

@@ -209,6 +209,20 @@ class StudioNavigationTest {
         enterEditor()
         compose.onNodeWithTag("studio-back").performClick()
         compose.onNodeWithText("Leave Customize?").assertDoesNotExist()
+        saveAndUpdateDesigns()
+        compose.onNodeWithTag("studio-back").performClick()
+        compose.onNodeWithText("Leave Customize?").assertDoesNotExist()
+        mainList()
+        assertEquals(
+            homeLabel,
+            compose.onNodeWithTag(
+                "home-preview-label"
+            ).fetchSemanticsNode().config[SemanticsProperties.Text]
+        )
+        assertSavedDesignActions()
+    }
+
+    private fun saveAndUpdateDesigns() {
         enterEditor()
         changeSize()
         compose.onNodeWithTag("save-new-design").performScrollTo().performClick()
@@ -235,15 +249,9 @@ class StudioNavigationTest {
         compose.waitUntil(10_000) {
             compose.onAllNodesWithText("Save your design").fetchSemanticsNodes().isEmpty()
         }
-        compose.onNodeWithTag("studio-back").performClick()
-        compose.onNodeWithText("Leave Customize?").assertDoesNotExist()
-        mainList()
-        assertEquals(
-            homeLabel,
-            compose.onNodeWithTag(
-                "home-preview-label"
-            ).fetchSemanticsNode().config[SemanticsProperties.Text]
-        )
+    }
+
+    private fun assertSavedDesignActions() {
         select("Library")
         compose.onNodeWithTag("import-design").performScrollTo().assertIsDisplayed()
         val actions = compose.onNodeWithContentDescription("Actions for Mouse Design 1")

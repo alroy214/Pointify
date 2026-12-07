@@ -188,26 +188,38 @@ private fun HomeLibraryStage(
                 importImage, importDesign
             )
             MiniDivider()
-            SectionLink(
-                stringResource(
-                    R.string.ui_suggested
-                ),
-                stringResource(R.string.ui_explore_collections),
-                {
-                    openLibrary(LibraryFilter.Suggested)
-                },
-                icon = StudioGlyph.Sparkles
-            )
-            PointerGrid(
-                Presets.featured.take(columns),
-                columns,
-                images,
-                state.favorites,
-                choose,
-                favorite
-            )
+            HomeSuggestedDesigns(state, columns, images, openLibrary, choose, favorite)
         }
     }
+}
+
+@Composable
+private fun HomeSuggestedDesigns(
+    state: StudioState,
+    columns: Int,
+    images: LocalImages,
+    openLibrary: (LibraryFilter) -> Unit,
+    choose: (SavedPointer) -> Unit,
+    favorite: (SavedPointer) -> Unit
+) {
+    SectionLink(
+        stringResource(
+            R.string.ui_suggested
+        ),
+        stringResource(R.string.ui_explore_collections),
+        {
+            openLibrary(LibraryFilter.Suggested)
+        },
+        icon = StudioGlyph.Sparkles
+    )
+    PointerGrid(
+        Presets.featured.take(columns),
+        columns,
+        images,
+        state.favorites,
+        choose,
+        favorite
+    )
 }
 
 @Composable

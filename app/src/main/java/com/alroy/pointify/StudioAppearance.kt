@@ -235,61 +235,7 @@ private fun SuggestedThemeStrip(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         suggestedThemes.forEach { theme ->
-            val selected = theme.matches(state)
-            val accent = Color(theme.accent)
-            val surface = Color(theme.surface)
-            val foreground = readableOn(surface)
-            Column(
-                Modifier.width(76.dp).clip(RoundedCornerShape(12.dp))
-                    .testTag("theme-" + theme.name).clickable(role = Role.Button, onClick = {
-                        preview = theme
-                    })
-                    .semantics { this.selected = selected },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = surface,
-                    border = BorderStroke(
-                        if (selected) 2.dp else 1.dp,
-                        if (selected) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.outlineVariant
-                        }
-                    ),
-                    modifier = Modifier.fillMaxWidth().height(42.dp)
-                ) {
-                    Row(
-                        Modifier.padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        Box(Modifier.size(17.dp).clip(CircleShape).background(accent))
-                        Spacer(Modifier.width(4.dp))
-                        Box(
-                            Modifier.size(
-                                12.dp
-                            ).clip(
-                                CircleShape
-                            ).background(lerp(surface, accent, ACCENT_CONTAINER_BLEND))
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Box(Modifier.size(8.dp).clip(CircleShape).background(foreground))
-                    }
-                }
-                Text(
-                    theme.displayLabel(),
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1,
-                    color = if (selected) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                )
-            }
+            SuggestedThemeTile(theme, theme.matches(state)) { preview = theme }
         }
     }
     preview?.let { theme ->
@@ -322,6 +268,64 @@ private fun SuggestedThemeStrip(
                 TextButton(onClick = {
                     preview = null
                 }) { Text(stringResource(R.string.ui_cancel)) }
+            }
+        )
+    }
+}
+
+@Composable
+private fun SuggestedThemeTile(theme: SuggestedTheme, selected: Boolean, open: () -> Unit) {
+    val accent = Color(theme.accent)
+    val surface = Color(theme.surface)
+    val foreground = readableOn(surface)
+    Column(
+        Modifier.width(76.dp).clip(RoundedCornerShape(12.dp))
+            .testTag("theme-" + theme.name).clickable(role = Role.Button, onClick = {
+                open()
+            })
+            .semantics { this.selected = selected },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = surface,
+            border = BorderStroke(
+                if (selected) 2.dp else 1.dp,
+                if (selected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant
+                }
+            ),
+            modifier = Modifier.fillMaxWidth().height(42.dp)
+        ) {
+            Row(
+                Modifier.padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Box(Modifier.size(17.dp).clip(CircleShape).background(accent))
+                Spacer(Modifier.width(4.dp))
+                Box(
+                    Modifier.size(
+                        12.dp
+                    ).clip(
+                        CircleShape
+                    ).background(lerp(surface, accent, ACCENT_CONTAINER_BLEND))
+                )
+                Spacer(Modifier.width(4.dp))
+                Box(Modifier.size(8.dp).clip(CircleShape).background(foreground))
+            }
+        }
+        Text(
+            theme.displayLabel(),
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+            color = if (selected) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
             }
         )
     }
@@ -373,39 +377,68 @@ internal fun AppearanceControls(
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         SuggestedThemeStrip(if (wallpaperSupported) state else state.copy(dynamic = false), change)
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        Text(stringResource(R.string.ui_custom_colors), style = MaterialTheme.typography.titleSmall)
-        if (wallpaperActive) {
-            Text(
-                stringResource(
-                    R.string.theme_saved_custom_colors
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        } else {
-            AppearanceColor(
-                stringResource(R.string.ui_accent),
-                appearance.accent,
-                MaterialTheme.colorScheme.primary
-            ) { value ->
-                update { it.copy(accent = value) }
-            }
-            AppearanceColor(
-                stringResource(R.string.ui_background),
-                appearance.surface,
-                MaterialTheme.colorScheme.surface
-            ) { value ->
-                update { it.copy(surface = value) }
-            }
-            AppearanceColor(
-                stringResource(R.string.ui_text),
-                appearance.foreground,
-                MaterialTheme.colorScheme.onSurface
-            ) { value ->
-                update { it.copy(foreground = value) }
-            }
+        AppearanceCustomColors(appearance, wallpaperActive, ::update)
+    }
+    AppearanceLayoutPanel(appearance, ::update)
+    var confirmAppearanceReset by remember { mutableStateOf(false) }
+    TextButton(onClick = { confirmAppearanceReset = true }) {
+        Text(stringResource(R.string.ui_reset_app_appearance))
+    }
+    if (confirmAppearanceReset) {
+        ConfirmDefaultsDialog(stringResource(R.string.ui_app_appearance), {
+            confirmAppearanceReset =
+                false
+        }) {
+            change { it.copy(theme = ThemeMode.System, dynamic = false, appearance = Appearance()) }
         }
     }
+}
+
+@Composable
+private fun AppearanceCustomColors(
+    appearance: Appearance,
+    wallpaperActive: Boolean,
+    update: ((Appearance) -> Appearance) -> Unit
+) {
+    Text(stringResource(R.string.ui_custom_colors), style = MaterialTheme.typography.titleSmall)
+    if (wallpaperActive) {
+        Text(
+            stringResource(
+                R.string.theme_saved_custom_colors
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    } else {
+        AppearanceColor(
+            stringResource(R.string.ui_accent),
+            appearance.accent,
+            MaterialTheme.colorScheme.primary
+        ) { value ->
+            update { it.copy(accent = value) }
+        }
+        AppearanceColor(
+            stringResource(R.string.ui_background),
+            appearance.surface,
+            MaterialTheme.colorScheme.surface
+        ) { value ->
+            update { it.copy(surface = value) }
+        }
+        AppearanceColor(
+            stringResource(R.string.ui_text),
+            appearance.foreground,
+            MaterialTheme.colorScheme.onSurface
+        ) { value ->
+            update { it.copy(foreground = value) }
+        }
+    }
+}
+
+@Composable
+private fun AppearanceLayoutPanel(
+    appearance: Appearance,
+    update: ((Appearance) -> Appearance) -> Unit
+) {
     Panel(stringResource(R.string.ui_app_interface_layout), reset = {
         update {
             it.copy(
@@ -457,18 +490,6 @@ internal fun AppearanceControls(
             appearance.bottomNavigation
         ) { value ->
             update { it.copy(bottomNavigation = value) }
-        }
-    }
-    var confirmAppearanceReset by remember { mutableStateOf(false) }
-    TextButton(onClick = { confirmAppearanceReset = true }) {
-        Text(stringResource(R.string.ui_reset_app_appearance))
-    }
-    if (confirmAppearanceReset) {
-        ConfirmDefaultsDialog(stringResource(R.string.ui_app_appearance), {
-            confirmAppearanceReset =
-                false
-        }) {
-            change { it.copy(theme = ThemeMode.System, dynamic = false, appearance = Appearance()) }
         }
     }
 }

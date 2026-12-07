@@ -205,8 +205,29 @@ internal fun SectionLink(
     }
 }
 @OptIn(ExperimentalLayoutApi::class)
-@Composable internal fun EditorControls(d:PointerDesign,onEdit:(PointerDesign)->Unit,modifier:Modifier=Modifier) { Column(modifier,verticalArrangement=Arrangement.spacedBy(16.dp)){Panel(stringResource(R.string.ui_shape),reset={onEdit(d.withShape(StudioState().draft.shape))}) {FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){PointerShape.entries.forEach { s -> FilterChip(selected=d.imageId==null&&d.shape==s,onClick={onEdit(d.withShape(s))},label={Text(s.displayLabel())})}}};if(d.imageId==null)Panel(stringResource(R.string.ui_color_outline),reset={val default=StudioState().draft;onEdit(d.copy(fill=default.fill,outline=default.outline,strokeDp=default.strokeDp))}){ColorPicker(stringResource(R.string.ui_fill),d.fill){onEdit(d.copy(fill=it))};ColorPicker(stringResource(R.string.ui_outline),d.outline){onEdit(d.copy(outline=it))};ValueSlider(stringResource(R.string.ui_outline_width),d.strokeDp,PointerLimits.STROKE," dp"){onEdit(d.copy(strokeDp=it))}};Panel(stringResource(R.string.ui_size_visibility),reset={onEdit(d.copy(sizeDp=PointerLimits.DEFAULT_SIZE_DP,opacity=PointerLimits.MAX_OPACITY))}){ValueSlider(stringResource(R.string.ui_size),d.sizeDp,PointerLimits.SIZE," dp"){onEdit(d.copy(sizeDp=it))};ValueSlider(stringResource(R.string.ui_transparency),(1f-d.opacity)*100,PointerLimits.TRANSPARENCY_PERCENT,"%"){onEdit(d.copy(opacity=1f-it/100))}}} }
-@Composable internal fun ValueSlider(label:String,value:Float,range:ClosedFloatingPointRange<Float>,suffix:String,change:(Float)->Unit) { Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text(label,Modifier.weight(1f));Text(if(suffix==" dp"&&range.endInclusive==4f)"${(value*10).roundToInt()/10f}$suffix" else "${value.roundToInt()}$suffix",color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.Medium)};Slider(value=value,onValueChange=change,valueRange=range,modifier=Modifier.semantics{contentDescription=label}) }
+@Composable internal fun EditorControls(d:PointerDesign,onEdit:(PointerDesign)->Unit,modifier:Modifier=Modifier) { Column(modifier,verticalArrangement=Arrangement.spacedBy(16.dp)){Panel(stringResource(R.string.ui_shape),reset={onEdit(d.withShape(StudioState().draft.shape))}) {FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){PointerShape.entries.forEach { s -> FilterChip(selected=d.imageId==null&&d.shape==s,onClick={onEdit(d.withShape(s))},label={Text(s.displayLabel())})}}};if(d.imageId==null)Panel(stringResource(R.string.ui_color_outline),reset={val default=StudioState().draft;onEdit(d.copy(fill=default.fill,outline=default.outline,strokeDp=default.strokeDp))}){ColorPicker(stringResource(R.string.ui_fill),d.fill){onEdit(d.copy(fill=it))};ColorPicker(stringResource(R.string.ui_outline),d.outline){onEdit(d.copy(outline=it))};ValueSlider(stringResource(R.string.ui_outline_width),d.strokeDp,PointerLimits.STROKE,SliderValueFormat.OutlineDp){onEdit(d.copy(strokeDp=it))}};Panel(stringResource(R.string.ui_size_visibility),reset={onEdit(d.copy(sizeDp=PointerLimits.DEFAULT_SIZE_DP,opacity=PointerLimits.MAX_OPACITY))}){ValueSlider(stringResource(R.string.ui_size),d.sizeDp,PointerLimits.SIZE,SliderValueFormat.SizeDp){onEdit(d.copy(sizeDp=it))};ValueSlider(stringResource(R.string.ui_transparency),(1f-d.opacity)*100,PointerLimits.TRANSPARENCY_PERCENT,SliderValueFormat.Percent){onEdit(d.copy(opacity=1f-it/100))}}} }
+internal enum class SliderValueFormat { SizeDp, OutlineDp, Percent }
+
+@Composable
+internal fun ValueSlider(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    format: SliderValueFormat,
+    change: (Float) -> Unit
+) {
+    val display = when (format) {
+        SliderValueFormat.SizeDp -> stringResource(R.string.value_size_dp, value.roundToInt())
+        SliderValueFormat.OutlineDp -> stringResource(R.string.value_outline_dp, (value * 10).roundToInt() / 10f)
+        SliderValueFormat.Percent -> stringResource(R.string.value_percent, value.roundToInt())
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f))
+        Text(display, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium)
+    }
+    Slider(value = value, onValueChange = change, valueRange = range,
+        modifier = Modifier.semantics { contentDescription = label })
+}
 @Composable internal fun ColorPicker(label:String,value:Int,onChange:(Int)->Unit) {
     var open by remember { mutableStateOf(false) }
     OutlinedButton(onClick={open=true},modifier=Modifier.fillMaxWidth()) {
@@ -300,16 +321,20 @@ internal fun SectionLink(
             }
             Text(stringResource(R.string.ui_preset_colors),style=MaterialTheme.typography.titleSmall)
             FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                palette.forEach { color->Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Color(color))
+                palette.forEach { color ->
+                    val description = stringResource(R.string.a11y_color_hex, String.format(java.util.Locale.ROOT, "%06X", color and 0xffffff))
+                    Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Color(color))
                     .border(if(color==rgb)3.dp else 1.dp,if(color==rgb)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,RoundedCornerShape(10.dp))
-                    .clickable{setColor(color)}.semantics{contentDescription="Color #"+String.format("%06X",color and 0xffffff)}) }
+                    .clickable{setColor(color)}.semantics{contentDescription=description}) }
             }
             Text(stringResource(R.string.ui_my_colors),style=MaterialTheme.typography.titleSmall)
             FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                personal.colors.forEach { color->Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Color(color))
+                personal.colors.forEach { color ->
+                    val description = stringResource(R.string.a11y_saved_color_hex, String.format(java.util.Locale.ROOT, "%06X", color and 0xffffff))
+                    Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Color(color))
                     .border(if(color==rgb)3.dp else 1.dp,if(color==rgb)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,RoundedCornerShape(10.dp))
                     .combinedClickable(onClick={setColor(color)},onLongClick={personal.remove(color)},onLongClickLabel=stringResource(R.string.a11y_remove_saved_color))
-                    .semantics{contentDescription="Saved color #"+String.format("%06X",color and 0xffffff)}) }
+                    .semantics{contentDescription=description}) }
                 OutlinedButton(onClick={personal.add(rgb)},enabled=valid&&rgb !in personal.colors,contentPadding=PaddingValues(0.dp),modifier=Modifier.size(40.dp)) { Text("+",fontSize=22.sp,modifier=Modifier.semantics{contentDescription=saveColorDescription}) }
             }
             if(personal.colors.isNotEmpty()) Text(stringResource(R.string.ui_hold_a_saved_color_to_remove_it),style=MaterialTheme.typography.bodySmall)
@@ -318,7 +343,7 @@ internal fun SectionLink(
     },confirmButton={TextButton(enabled=valid,onClick={choose((0xff000000L or hex.toLong(16)).toInt())}){Text(stringResource(R.string.ui_apply_color))}},dismissButton={TextButton(onClick=dismiss){Text(stringResource(R.string.ui_cancel))}})
     if(confirmDefault && reset!=null) ConfirmDefaultsDialog(stringResource(R.string.dialog_color_title, label),{confirmDefault=false},reset)
 }
-@Composable internal fun Precision(d:PointerDesign,images:LocalImages,onEdit:(PointerDesign)->Unit,modifier:Modifier=Modifier){Panel(stringResource(R.string.ui_click_point),reset={onEdit(d.resetHotspot())},modifier=modifier){Text(stringResource(R.string.ui_move_the_target_to_the_exact_click_location),color=MaterialTheme.colorScheme.onSurfaceVariant);Box(Modifier.size(150.dp).align(Alignment.CenterHorizontally).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainerLowest),contentAlignment=Alignment.Center){PointerPreview(d,images,Modifier.fillMaxSize());Canvas(Modifier.fillMaxSize()){val p=Offset(size.width*d.hotspotX,size.height*d.hotspotY);drawCircle(Color.White,7.dp.toPx(),p);drawCircle(Color(0xffd23b57),4.dp.toPx(),p)}};CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) { ValueSlider(stringResource(R.string.ui_horizontal),d.hotspotX*100,PointerLimits.HOTSPOT_PERCENT,"%"){onEdit(d.copy(hotspotX=it/100))} };ValueSlider(stringResource(R.string.ui_vertical),d.hotspotY*100,PointerLimits.HOTSPOT_PERCENT,"%"){onEdit(d.copy(hotspotY=it/100))}} }
+@Composable internal fun Precision(d:PointerDesign,images:LocalImages,onEdit:(PointerDesign)->Unit,modifier:Modifier=Modifier){Panel(stringResource(R.string.ui_click_point),reset={onEdit(d.resetHotspot())},modifier=modifier){Text(stringResource(R.string.ui_move_the_target_to_the_exact_click_location),color=MaterialTheme.colorScheme.onSurfaceVariant);Box(Modifier.size(150.dp).align(Alignment.CenterHorizontally).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainerLowest),contentAlignment=Alignment.Center){PointerPreview(d,images,Modifier.fillMaxSize());Canvas(Modifier.fillMaxSize()){val p=Offset(size.width*d.hotspotX,size.height*d.hotspotY);drawCircle(Color.White,7.dp.toPx(),p);drawCircle(Color(0xffd23b57),4.dp.toPx(),p)}};CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) { ValueSlider(stringResource(R.string.ui_horizontal),d.hotspotX*100,PointerLimits.HOTSPOT_PERCENT,SliderValueFormat.Percent){onEdit(d.copy(hotspotX=it/100))} };ValueSlider(stringResource(R.string.ui_vertical),d.hotspotY*100,PointerLimits.HOTSPOT_PERCENT,SliderValueFormat.Percent){onEdit(d.copy(hotspotY=it/100))}} }
 @Composable
 internal fun ToggleRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(

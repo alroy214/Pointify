@@ -266,9 +266,9 @@ internal val panelShape: RoundedCornerShape
     )
 }
 
-internal fun nextMouseDesignName(names:List<String>):String {
+internal fun nextMouseDesignName(names: List<String>, format: (Int) -> String): String {
     val used=names.map { it.trim().lowercase(java.util.Locale.ROOT) }.toSet()
-    return generateSequence(1) { it+1 }.map { "Mouse Design $it" }
+    return generateSequence(1) { it + 1 }.map(format)
         .first { it.lowercase(java.util.Locale.ROOT) !in used }
 }
 

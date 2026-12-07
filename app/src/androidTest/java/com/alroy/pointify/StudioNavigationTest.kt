@@ -227,8 +227,9 @@ class StudioNavigationTest {
     }
 
     @Test fun suggestedDesignNamesSkipExistingNames() {
-        assertEquals("Mouse Design 1",nextMouseDesignName(emptyList()))
-        assertEquals("Mouse Design 3",nextMouseDesignName(listOf("Mouse Design 1","mouse design 2","Other")))
+        assertEquals("Mouse Design 1", nextMouseDesignName(emptyList()) { "Mouse Design $it" })
+        assertEquals("Mouse Design 3", nextMouseDesignName(listOf("Mouse Design 1","mouse design 2","Other")) { "Mouse Design $it" })
+        assertEquals("Diseño 2", nextMouseDesignName(listOf("Diseño 1")) { "Diseño $it" })
     }
 
     @Test fun overviewQuickAdjustmentsAndDetailLinks() {

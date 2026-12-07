@@ -1,6 +1,7 @@
 package com.alroy.pointify
 
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
 
 import android.os.Build
 import androidx.compose.foundation.layout.*
@@ -90,12 +91,12 @@ private fun HomeLibraryStage(
         val favorites=(Presets.all+state.saved).filter { it.id in state.favorites }
         val columns=if(wide) 4 else 2
         StudioSection(stringResource(R.string.ui_pointers),stringResource(R.string.ui_your_collection), {openLibrary(LibraryFilter.All)}) {
-            SectionLink(stringResource(R.string.ui_favorites), stringResource(R.string.ui_saved_count, favorites.size), {openLibrary(LibraryFilter.Favorites)}, icon = StudioGlyph.Heart)
+            SectionLink(stringResource(R.string.ui_favorites), pluralStringResource(R.plurals.ui_saved_count, favorites.size, favorites.size), {openLibrary(LibraryFilter.Favorites)}, icon = StudioGlyph.Heart)
             if(favorites.isNotEmpty()) PointerGrid(favorites.take(columns),columns,images,state.favorites,
                 choose,
                 favorite,actions=actions)
             MiniDivider()
-            SectionLink(stringResource(R.string.ui_my_designs), stringResource(R.string.ui_design_count, state.saved.size), {openLibrary(LibraryFilter.MyDesigns)}, icon = StudioGlyph.Library)
+            SectionLink(stringResource(R.string.ui_my_designs), pluralStringResource(R.plurals.ui_design_count, state.saved.size, state.saved.size), {openLibrary(LibraryFilter.MyDesigns)}, icon = StudioGlyph.Library)
             if(state.saved.isNotEmpty()) PointerGrid(state.saved.take(columns),columns,images,state.favorites,
                 choose,
                 favorite,actions=actions)
@@ -126,8 +127,8 @@ private fun HomeEditorStage(
                     edit(draft.copy(sizeDp=defaults.sizeDp,opacity=defaults.opacity))
                 }
             }
-            ValueSlider(stringResource(R.string.ui_size),draft.sizeDp,PointerLimits.SIZE," dp"){edit(draft.copy(sizeDp=it))}
-            ValueSlider(stringResource(R.string.ui_transparency),(1f-draft.opacity)*100,PointerLimits.TRANSPARENCY_PERCENT,"%"){edit(draft.copy(opacity=1f-it/100))}
+            ValueSlider(stringResource(R.string.ui_size),draft.sizeDp,PointerLimits.SIZE,SliderValueFormat.SizeDp){edit(draft.copy(sizeDp=it))}
+            ValueSlider(stringResource(R.string.ui_transparency),(1f-draft.opacity)*100,PointerLimits.TRANSPARENCY_PERCENT,SliderValueFormat.Percent){edit(draft.copy(opacity=1f-it/100))}
             MiniDivider()
             SectionLink(stringResource(R.string.ui_shape_colors), if(draft.imageId==null) draft.shape.displayLabel() else stringResource(R.string.ui_imported_image), {openDetail(Screen.Editor,"shape")}, icon = StudioGlyph.Palette)
             MiniDivider()

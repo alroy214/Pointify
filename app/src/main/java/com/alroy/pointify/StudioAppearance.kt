@@ -122,7 +122,7 @@ private fun SuggestedThemeStrip(state: StudioState, change: ((StudioState) -> St
     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
         Text(stringResource(R.string.ui_suggested_themes),Modifier.weight(1f),style=MaterialTheme.typography.titleSmall)
         applied?.let {
-            Text(it.name,style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.primary)
+            Text(it.displayLabel(),style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.primary)
         }
     }
     Row(Modifier.fillMaxWidth().testTag("suggested-themes-strip").horizontalScroll(rememberScrollState()),

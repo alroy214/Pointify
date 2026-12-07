@@ -1,6 +1,7 @@
 package com.alroy.pointify
 
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalContext
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -78,7 +79,8 @@ private fun StudioSaveDialog(
 ) {
     if(saveDialog) {
         var name by rememberSaveable {mutableStateOf("")}
-        val suggestedName=nextMouseDesignName(savedNames)
+        val context = LocalContext.current
+        val suggestedName = nextMouseDesignName(savedNames) { context.getString(R.string.default_design_name, it) }
         AlertDialog(onDismissRequest={if(!savingDesign) dismissSave()},
             title={Text(stringResource(R.string.ui_save_your_design))},
             text={Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {

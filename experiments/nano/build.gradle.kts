@@ -20,8 +20,8 @@ android {
         applicationId = "com.alroy.pointify.nanosandbox"
         minSdk = 29
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1-experimental"
+        versionCode = 2
+        versionName = "0.2-experimental"
     }
     buildTypes {
         getByName("release") {
@@ -30,7 +30,7 @@ android {
             // Sandbox only: never use the production signing identity.
             signingConfig = signingConfigs.getByName("debug")
             versionNameSuffix = "-optimized"
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }

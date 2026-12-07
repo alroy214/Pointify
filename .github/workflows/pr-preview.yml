@@ -41,8 +41,10 @@ jobs:
           [[ "$patch" -ge 1 ]]
           echo "POINTIFY_VERSION=0.2.$patch" >> "$GITHUB_ENV"
           echo "POINTIFY_VERSION_CODE=$((100000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+      # Main Debug lint/unit tests are required by the exact-commit checks below.
+      # Retain the Preview-specific Release lint/build and debug size comparison.
       - name: Build optimized preview and debug size baseline
-        run: gradle :app:lintDebug :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease -PpointifyPreview=true -PpointifyVersion="$POINTIFY_VERSION" -PpointifyVersionCode="$POINTIFY_VERSION_CODE"
+        run: gradle :app:assembleDebug :app:assembleRelease -PpointifyPreview=true -PpointifyVersion="$POINTIFY_VERSION" -PpointifyVersionCode="$POINTIFY_VERSION_CODE"
       - name: Verify preview APK
         env:
           PR_NUMBER: ${{ github.event.pull_request.number || 0 }}

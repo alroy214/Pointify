@@ -429,7 +429,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                         Text(stringResource(R.string.ui_temporary_pointer_preview_the_previous_pointify_pointer_or_system_default_w))
                     }
                 } else SnackbarHost(snack)
-            },topBar={ CenterAlignedTopAppBar(title={ Text(if(page==Screen.Home) "Pointify" else page.title,fontWeight=FontWeight.SemiBold) },navigationIcon={if(page!=Screen.Home) IconButton(onClick={backToMain()},modifier=Modifier.testTag("studio-back").semantics{contentDescription="Back"}) {
+            },topBar={ CenterAlignedTopAppBar(title={ Text(if(page==Screen.Home) stringResource(R.string.app_name) else stringResource(page.titleRes),fontWeight=FontWeight.SemiBold) },navigationIcon={if(page!=Screen.Home) IconButton(onClick={backToMain()},modifier=Modifier.testTag("studio-back").semantics{contentDescription="Back"}) {
                     val color=LocalContentColor.current
                     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
                     Canvas(Modifier.size(24.dp).graphicsLayer { scaleX = if (rtl) -1f else 1f }) {
@@ -592,7 +592,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
     }
     StudioDialogs(
         showExit = pendingExit != null,
-        pageTitle = page.title,
+        pageTitle = stringResource(page.titleRes),
         dismissExit = { pendingExit=null },
         confirmExit = { val exit=pendingExit; pendingExit=null; exit?.invoke() },
         removeDesign = state.saved.firstOrNull { it.id==removeDesignId },

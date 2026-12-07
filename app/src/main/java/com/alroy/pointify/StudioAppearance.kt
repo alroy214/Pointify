@@ -158,7 +158,7 @@ private fun SuggestedThemeStrip(state: StudioState, change: ((StudioState) -> St
         AlertDialog(onDismissRequest={preview=null},title={Text(theme.name)},
             text={Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 ThemeSample(theme,Modifier.fillMaxWidth())
-                Text(if(state.dynamic) stringResource(R.string.ui_apply_this_palette_instead_of_wallpaper_colors_pointer_designs_and_layout_s) else stringResource(R.string.ui_apply_this_palette_to_pointify_pointer_designs_and_layout_settings_stay_unc)))
+                Text(if(state.dynamic) stringResource(R.string.ui_apply_this_palette_instead_of_wallpaper_colors_pointer_designs_and_layout_s) else stringResource(R.string.ui_apply_this_palette_to_pointify_pointer_designs_and_layout_settings_stay_unc))
             }},
             confirmButton={TextButton(onClick={change { theme.applyTo(it) };preview=null}) { Text(stringResource(R.string.ui_apply_theme)) }},
             dismissButton={TextButton(onClick={preview=null}) { Text(stringResource(R.string.ui_cancel)) }})
@@ -177,7 +177,7 @@ internal fun AppearanceControls(state: StudioState, change: ((StudioState) -> St
     Panel(stringResource(R.string.ui_theme),reset={change { it.copy(theme=ThemeMode.System,dynamic=false,appearance=it.appearance.copy(accent=null,surface=null,foreground=null)) }}) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ThemeMode.entries.forEach { mode ->
-                FilterChip(selected = state.theme == mode, onClick = { change { it.copy(theme = mode) } }, label = { Text(mode.name) })
+                FilterChip(selected = state.theme == mode, onClick = { change { it.copy(theme = mode) } }, label = { Text(mode.displayLabel()) })
             }
         }
         if (wallpaperSupported) {
@@ -230,7 +230,7 @@ private fun AppearanceColor(label: String, value: Int?, default: Color, change: 
 @Composable
 private fun AppearanceScale(label: String, saved: Float, range: ClosedFloatingPointRange<Float>, change: (Float) -> Unit) {
     var pending by remember(saved) { mutableFloatStateOf(saved) }
-    Text("$label ${(pending * 100).roundToInt()}%")
+    Text(stringResource(R.string.ui_percent_label, label, (pending * 100).roundToInt()))
     Slider(
         value = pending, onValueChange = { pending = it }, valueRange = range,
         onValueChangeFinished = { change(pending) },

@@ -1,5 +1,8 @@
 package com.alroy.pointify
 
+import androidx.annotation.StringRes
+import androidx.compose.ui.res.stringResource
+
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.*
@@ -24,7 +27,10 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.sin
 
-internal enum class Screen(val title:String) { Home("Home"), Library("Pointers"), Editor("Customize"), Settings("Settings") }
+internal enum class Screen(@StringRes val titleRes: Int) {
+    Home(R.string.ui_home), Library(R.string.ui_pointers),
+    Editor(R.string.ui_customize), Settings(R.string.ui_settings)
+}
 
 // Match the viewport measured by the scroll modifier itself, not display metrics
 // or the dimensions of an outer Scaffold. Preserve the natural height of the
@@ -72,7 +78,7 @@ internal enum class Screen(val title:String) { Home("Home"), Library("Pointers")
                     val selected=section==activeSection
                     val weight=(1f-abs(animated-section.ordinal)).coerceIn(0f,1f)
                     Column(Modifier.weight(1f).height(80.dp).clip(RoundedCornerShape(16.dp))
-                        .combinedClickable(onClick={select(section)},onDoubleClick={expand(section)},onLongClick={expand(section)},onLongClickLabel="Expand")
+                        .combinedClickable(onClick={select(section)},onDoubleClick={expand(section)},onLongClick={expand(section)},onLongClickLabel=stringResource(R.string.ui_expand))
                         .testTag("nav-"+section.name).semantics { this.selected=selected },
                         horizontalAlignment=Alignment.CenterHorizontally) {
                         Spacer(Modifier.height(16.dp))
@@ -80,7 +86,7 @@ internal enum class Screen(val title:String) { Home("Home"), Library("Pointers")
                             CompositionLocalProvider(LocalContentColor provides lerp(idle,active,weight)) { NavGlyph(section) }
                         }
                         Spacer(Modifier.height(8.dp))
-                        Text(section.title,style=MaterialTheme.typography.labelMedium,color=lerp(idle,MaterialTheme.colorScheme.onSurface,weight),maxLines=1)
+                        Text(stringResource(section.titleRes),style=MaterialTheme.typography.labelMedium,color=lerp(idle,MaterialTheme.colorScheme.onSurface,weight),maxLines=1)
                     }
                 }
             }
@@ -112,11 +118,11 @@ internal enum class Screen(val title:String) { Home("Home"), Library("Pointers")
                         val weight=(1f-kotlin.math.abs(animated-s.ordinal)).coerceIn(0f,1f)
                         CompositionLocalProvider(LocalContentColor provides lerp(idle,selected,weight)) {
                             Column(Modifier.fillMaxWidth().height(72.dp).clip(RoundedCornerShape(24.dp))
-                                .combinedClickable(onClick={select(s)},onDoubleClick={expand(s)},onLongClick={expand(s)},onLongClickLabel="Expand")
+                                .combinedClickable(onClick={select(s)},onDoubleClick={expand(s)},onLongClick={expand(s)},onLongClickLabel=stringResource(R.string.ui_expand))
                                 .testTag("nav-"+s.name).semantics { this.selected=activeSection==s },
                                 horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
                                 Box(Modifier.graphicsLayer { scaleX=1f+.09f*weight;scaleY=scaleX;translationY=-2.dp.toPx()*weight }) { NavGlyph(s) }
-                                Text(s.title,style=MaterialTheme.typography.labelMedium,color=LocalContentColor.current)
+                                Text(stringResource(s.titleRes),style=MaterialTheme.typography.labelMedium,color=LocalContentColor.current)
                             }
                         }
                     }

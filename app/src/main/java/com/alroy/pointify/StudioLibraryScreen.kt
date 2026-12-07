@@ -30,12 +30,12 @@ internal fun StudioLibraryScreen(
     Text(stringResource(R.string.ui_pointers),style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.SemiBold)
     val tabs=listOf("All","Favorites","My designs","Suggested")
     ScrollableTabRow(selectedTabIndex=tabs.indexOf(filter).coerceAtLeast(0),edgePadding=0.dp) {
-        tabs.forEach { tab -> Tab(selected=filter==tab,onClick={onFilter(tab)},text={Text(tab,maxLines=1)}) }
+        tabs.forEach { tab -> Tab(selected=filter==tab,onClick={onFilter(tab)},text={Text(libraryFilterLabel(tab),maxLines=1)}) }
     }
     if(filter=="Suggested") {
         FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             (listOf("All styles")+Presets.collections.map{it.name}).forEach{ style ->
-                FilterChip(selected=suggestedFilter==style,onClick={onSuggestedFilter(style)},label={Text(style)})
+                FilterChip(selected=suggestedFilter==style,onClick={onSuggestedFilter(style)},label={Text(libraryFilterLabel(style))})
             }
         }
     }
@@ -48,7 +48,7 @@ internal fun StudioLibraryScreen(
         else -> Presets.all+state.saved
     }
     if(entries.isEmpty()) Column(Modifier.fillMaxWidth().testTag("studio-detail-end")) {
-        FeaturePanel(stringResource(R.string.ui_nothing_here_yet),if(filter=="Favorites") "Find a favorite" else "Make it personal",if(filter=="Favorites") "Tap the heart on any pointer to save it here." else "Save a pointer from Customize or import a design.")
+        FeaturePanel(stringResource(R.string.ui_nothing_here_yet),if(filter=="Favorites") stringResource(R.string.ui_find_favorite) else stringResource(R.string.ui_make_personal),if(filter=="Favorites") stringResource(R.string.ui_favorite_hint) else stringResource(R.string.ui_save_design_hint))
     }
     if(filter=="All") {
         if(state.saved.isNotEmpty()) {

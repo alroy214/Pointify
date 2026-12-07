@@ -71,17 +71,8 @@ internal val panelShape: RoundedCornerShape
     fun changePreference(action: suspend () -> Unit) = transactions.preference(action)
     var scale by remember { mutableFloatStateOf(state.externalScale) }
     var tabletScale by remember { mutableFloatStateOf(state.tabletScale) }
-    var saveDialog by rememberSaveable { mutableStateOf(false) }
-    var removeDesignId by rememberSaveable { mutableStateOf<String?>(null) }
-    var about by remember { mutableStateOf(false) }
-    var confirmRestore by remember { mutableStateOf(false) }
-    var resetOptions by rememberSaveable { mutableStateOf(false) }
-    var confirmSettingsReset by rememberSaveable { mutableStateOf(false) }
-    var confirmFactoryReset by rememberSaveable { mutableStateOf(false) }
-    var filterId by rememberSaveable { mutableStateOf(LibraryFilter.All.name) }
-    val filter = LibraryFilter.entries.firstOrNull { it.name == filterId } ?: LibraryFilter.All
-    var suggestedFilterId by rememberSaveable { mutableStateOf<String?>(null) }
-    val suggestedFilter = PresetStyle.entries.firstOrNull { it.name == suggestedFilterId }
+    val dialogs = rememberStudioDialogState()
+    val library = rememberStudioLibraryState()
     val display = rememberStudioDisplay(state.densityDisplay, tabletScale, scale)
     val pointerDensity = display.pointerDensity
     val editorActions = StudioEditorActions(
@@ -92,7 +83,7 @@ internal val panelShape: RoundedCornerShape
         profiles = { state.saved },
         enabled = { !savingDesign && !busy },
         onSaving = { savingDesign = it },
-        showSaveDialog = { saveDialog = it }
+        showSaveDialog = { dialogs.save = it }
     )
     fun resetProfiles() {
         scale=1f; tabletScale=1f
@@ -102,8 +93,8 @@ internal val panelShape: RoundedCornerShape
     fun resetSettings() {
         if (busy || savingDesign) return
         transactions.resetSettings({ busy = it }) {
-            resetOptions = false
-            confirmSettingsReset = false
+            dialogs.resetOptions = false
+            dialogs.settingsReset = false
         }
     }
     fun factoryReset() {
@@ -115,15 +106,15 @@ internal val panelShape: RoundedCornerShape
                 editor.reset(defaults.draft)
                 scale = defaults.externalScale
                 tabletScale = defaults.tabletScale
-                filterId = LibraryFilter.All.name
-                suggestedFilterId = null
-                removeDesignId = null
+                library.filterId = LibraryFilter.All.name
+                library.suggestedFilterId = null
+                dialogs.removeId = null
                 navigation.dismissExit()
             },
             onResult = { error ->
                 engineError = error?.resolve(context)
-                confirmFactoryReset = false
-                resetOptions = false
+                dialogs.factoryReset = false
+                dialogs.resetOptions = false
                 navigation.resetToHome()
             }
         )
@@ -145,10 +136,10 @@ internal val panelShape: RoundedCornerShape
         onMessage = { status = it },
         onImageImported = editorActions::importImage,
         onDesignImported = {
-            filterId = LibraryFilter.MyDesigns.name
+            library.filterId = LibraryFilter.MyDesigns.name
             navigation.openDetail(Screen.Library)
         },
-        onRemove = { profile -> removeDesignId = profile.id }
+        onRemove = { profile -> dialogs.removeId = profile.id }
     )
     val designActions = fileActions.designs
     val snack=remember { SnackbarHostState() }
@@ -190,8 +181,8 @@ internal val panelShape: RoundedCornerShape
                     edit = editorActions::edit,
                     openDetail = navigation::openDetail,
                     openLibrary = { selected ->
-                        filterId = selected.name
-                        if (selected == LibraryFilter.Suggested) suggestedFilterId = null
+                        library.filterId = selected.name
+                        if (selected == LibraryFilter.Suggested) library.suggestedFilterId = null
                         navigation.openDetail(Screen.Library)
                     },
                     choose = editorActions::select,
@@ -199,7 +190,7 @@ internal val panelShape: RoundedCornerShape
                     importImage = { fileActions.importImage() },
                     importDesign = { fileActions.importDesign() },
                     setRemouse = { enabled -> changePreference { operations.setRemouse(enabled) } },
-                    showReset = { if(!busy&&!savingDesign) resetOptions=true }
+                    showReset = { if(!busy&&!savingDesign) dialogs.resetOptions=true }
                 )
             },
             library = {
@@ -207,10 +198,10 @@ internal val panelShape: RoundedCornerShape
                     state = state,
                     images = images,
                     wide = wide,
-                    filter = filter,
-                    suggestedFilter = suggestedFilter,
-                    onFilter = { filterId = it.name },
-                    onSuggestedFilter = { suggestedFilterId = it?.name },
+                    filter = library.filter,
+                    suggestedFilter = library.suggestedFilter,
+                    onFilter = { library.filterId = it.name },
+                    onSuggestedFilter = { library.suggestedFilterId = it?.name },
                     actions = designActions,
                     choose = editorActions::select,
                     favorite = { p -> changePreference { operations.toggleFavorite(p.id) } },
@@ -270,11 +261,11 @@ internal val panelShape: RoundedCornerShape
                     anchor = anchor,
                     setRemouse = { enabled -> changePreference { operations.setRemouse(enabled) } },
                     canRestore = engine.available && !busy,
-                    restore = { confirmRestore=true },
+                    restore = { dialogs.restore=true },
                     changeAppearance = { transform -> changePreference { operations.updatePreferences(transform) } },
-                    showAbout = { about=true },
-                    resetSettings = { if(!busy&&!savingDesign) confirmSettingsReset=true },
-                    factoryReset = { if(!busy&&!savingDesign) confirmFactoryReset=true }
+                    showAbout = { dialogs.about=true },
+                    resetSettings = { if(!busy&&!savingDesign) dialogs.settingsReset=true },
+                    factoryReset = { if(!busy&&!savingDesign) dialogs.factoryReset=true }
                 )
             }
         )
@@ -284,31 +275,31 @@ internal val panelShape: RoundedCornerShape
         pageTitle = stringResource(page.titleRes),
         dismissExit = navigation::dismissExit,
         confirmExit = navigation::confirmExit,
-        removeDesign = state.saved.firstOrNull { it.id==removeDesignId },
-        dismissRemove = { removeDesignId=null },
+        removeDesign = state.saved.firstOrNull { it.id==dialogs.removeId },
+        dismissRemove = { dialogs.removeId=null },
         confirmRemove = { p ->
-            removeDesignId = null
+            dialogs.removeId = null
             editorActions.remove(p.id)
         },
-        saveDialog = saveDialog,
+        saveDialog = dialogs.save,
         savedNames = state.saved.map { it.name },
-        dismissSave = { saveDialog=false },
+        dismissSave = { dialogs.save=false },
         save = editorActions::saveNew,
-        resetOptions = resetOptions,
-        dismissResetOptions = { resetOptions=false },
-        showSettingsReset = { resetOptions=false; confirmSettingsReset=true },
-        showFactoryReset = { resetOptions=false; confirmFactoryReset=true },
-        confirmSettingsReset = confirmSettingsReset,
-        dismissSettingsReset = { confirmSettingsReset=false },
+        resetOptions = dialogs.resetOptions,
+        dismissResetOptions = { dialogs.resetOptions=false },
+        showSettingsReset = { dialogs.resetOptions=false; dialogs.settingsReset=true },
+        showFactoryReset = { dialogs.resetOptions=false; dialogs.factoryReset=true },
+        confirmSettingsReset = dialogs.settingsReset,
+        dismissSettingsReset = { dialogs.settingsReset=false },
         resetSettings = ::resetSettings,
-        confirmFactoryReset = confirmFactoryReset,
-        dismissFactoryReset = { confirmFactoryReset=false },
+        confirmFactoryReset = dialogs.factoryReset,
+        dismissFactoryReset = { dialogs.factoryReset=false },
         factoryReset = ::factoryReset,
-        confirmRestore = confirmRestore,
-        dismissRestore = { confirmRestore=false },
-        restore = { confirmRestore=false; pointerControls.restore() },
-        about = about,
-        dismissAbout = { about=false },
+        confirmRestore = dialogs.restore,
+        dismissRestore = { dialogs.restore=false },
+        restore = { dialogs.restore=false; pointerControls.restore() },
+        about = dialogs.about,
+        dismissAbout = { dialogs.about=false },
         versionName = { context.packageManager.getPackageInfo(context.packageName,0).versionName },
         busy = busy,
         savingDesign = savingDesign
@@ -837,4 +828,51 @@ private fun StudioProblemBanner(problem: String?) {
             color = MaterialTheme.colorScheme.onErrorContainer
         )
     }
+}
+
+private class StudioDialogState(
+    private val saveState: MutableState<Boolean>,
+    private val removeState: MutableState<String?>,
+    private val optionsState: MutableState<Boolean>,
+    private val settingsState: MutableState<Boolean>,
+    private val factoryState: MutableState<Boolean>
+) {
+    var save by saveState
+    var removeId by removeState
+    var resetOptions by optionsState
+    var settingsReset by settingsState
+    var factoryReset by factoryState
+    var about by mutableStateOf(false)
+    var restore by mutableStateOf(false)
+}
+
+@Composable
+private fun rememberStudioDialogState(): StudioDialogState {
+    val save = rememberSaveable { mutableStateOf(false) }
+    val remove = rememberSaveable { mutableStateOf<String?>(null) }
+    val options = rememberSaveable { mutableStateOf(false) }
+    val settings = rememberSaveable { mutableStateOf(false) }
+    val factory = rememberSaveable { mutableStateOf(false) }
+    return remember(save, remove, options, settings, factory) {
+        StudioDialogState(save, remove, options, settings, factory)
+    }
+}
+
+private class StudioLibraryState(
+    private val filterState: MutableState<String>,
+    private val suggestedState: MutableState<String?>
+) {
+    var filterId by filterState
+    var suggestedFilterId by suggestedState
+    val filter: LibraryFilter
+        get() = LibraryFilter.entries.firstOrNull { it.name == filterId } ?: LibraryFilter.All
+    val suggestedFilter: PresetStyle?
+        get() = PresetStyle.entries.firstOrNull { it.name == suggestedFilterId }
+}
+
+@Composable
+private fun rememberStudioLibraryState(): StudioLibraryState {
+    val filter = rememberSaveable { mutableStateOf(LibraryFilter.All.name) }
+    val suggested = rememberSaveable { mutableStateOf<String?>(null) }
+    return remember(filter, suggested) { StudioLibraryState(filter, suggested) }
 }

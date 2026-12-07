@@ -50,7 +50,9 @@ class LocalImages(private val context: Context) {
         bytes
     }
 
-    fun remove(id: String) { file(id).delete() }
+    fun remove(id: String) {
+        file(id).delete()
+    }
 
     fun clearAll(): Boolean {
         val children = folder.listFiles() ?: return !folder.exists()
@@ -67,8 +69,12 @@ class LocalImages(private val context: Context) {
             // No user-controlled filenames or original encoded data are persisted.
             val temp = File.createTempFile("pointer-", ".tmp", folder)
             try {
-                temp.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
-                check(temp.length() in 1..MAX_POINTER_IMAGE_BYTES.toLong()) { "Invalid normalized image" }
+                temp.outputStream().use {
+                    check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+                }
+                check(temp.length() in 1..MAX_POINTER_IMAGE_BYTES.toLong()) {
+                    "Invalid normalized image"
+                }
                 check(!output.exists() && temp.renameTo(output)) { "Could not store image" }
                 return id
             } finally {
@@ -85,22 +91,33 @@ class LocalImages(private val context: Context) {
         val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
             val width = info.size.width
             val height = info.size.height
-            require(info.mimeType in setOf("image/png", "image/webp", "image/jpeg") &&
-                width in 1..PointerLimits.MAX_SOURCE_IMAGE_DIMENSION && height in 1..PointerLimits.MAX_SOURCE_IMAGE_DIMENSION) {
+            require(
+                info.mimeType in setOf("image/png", "image/webp", "image/jpeg") &&
+                    width in 1..PointerLimits.MAX_SOURCE_IMAGE_DIMENSION &&
+                    height in 1..PointerLimits.MAX_SOURCE_IMAGE_DIMENSION
+            ) {
                 "Choose PNG, WebP or JPEG up to 4096 pixels"
             }
             require(!info.isAnimated) { "Animated pointer images are not supported" }
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
             decoder.setOnPartialImageListener { false }
-            val scale = minOf(1.0, PointerLimits.NORMALIZED_IMAGE_DIMENSION.toDouble() / maxOf(width, height))
+            val scale = minOf(
+                1.0,
+                PointerLimits.NORMALIZED_IMAGE_DIMENSION.toDouble() / maxOf(width, height)
+            )
             decoder.setTargetSize(
                 (width * scale).roundToInt().coerceIn(1, PointerLimits.NORMALIZED_IMAGE_DIMENSION),
                 (height * scale).roundToInt().coerceIn(1, PointerLimits.NORMALIZED_IMAGE_DIMENSION)
             )
         }
         try {
-            require(bitmap.width in 1..PointerLimits.NORMALIZED_IMAGE_DIMENSION && bitmap.height in 1..PointerLimits.NORMALIZED_IMAGE_DIMENSION) { "Invalid decoded image dimensions" }
+            require(
+                bitmap.width in 1..PointerLimits.NORMALIZED_IMAGE_DIMENSION &&
+                    bitmap.height in 1..PointerLimits.NORMALIZED_IMAGE_DIMENSION
+            ) {
+                "Invalid decoded image dimensions"
+            }
             // Transparent backgrounds are supported, but a wholly invisible cursor is not.
             val row = IntArray(bitmap.width)
             var visible = false

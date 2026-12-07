@@ -7,14 +7,14 @@ import android.util.Log
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerRenderer
 import com.alroy.pointify.core.PointerRequest
-import com.alroy.pointify.core.StudioStore
 import com.alroy.pointify.core.StudioState
+import com.alroy.pointify.core.StudioStore
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
-import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -27,34 +27,61 @@ internal object PointerRequests {
     private const val SECOND_MS = 1_000L
     private val lock = Mutex()
 
-    suspend fun apply(request: PointerRequest, store: StudioStore, images: LocalImages, engine: PointerEngine, profileId: String? = null) =
-        lock.withLock {
-            submit(request, images, engine).also { result ->
-                if (result == EngineResult.Submitted) store.change { current ->
-                    current.copy(lastPointerRequest = request, draft = request.design,
-                        savedDraft = request.design, activeProfileId = profileId?.takeIf { id -> current.saved.any { it.id == id } })
+    suspend fun apply(
+        request: PointerRequest,
+        store: StudioStore,
+        images: LocalImages,
+        engine: PointerEngine,
+        profileId: String? = null
+    ) = lock.withLock {
+        submit(request, images, engine).also { result ->
+            if (result == EngineResult.Submitted) {
+                store.change { current ->
+                    current.copy(
+                        lastPointerRequest = request,
+                        draft = request.design,
+                        savedDraft = request.design,
+                        activeProfileId = profileId?.takeIf { id ->
+                            current.saved.any {
+                                it.id ==
+                                    id
+                            }
+                        }
+                    )
                 }
             }
         }
+    }
 
     suspend fun restore(store: StudioStore, engine: PointerEngine) = lock.withLock {
         withContext(Dispatchers.Main.immediate) { engine.restore() }.also { result ->
-            if (result == EngineResult.Submitted) store.change { it.copy(lastPointerRequest = null) }
+            if (result ==
+                EngineResult.Submitted
+            ) {
+                store.change { it.copy(lastPointerRequest = null) }
+            }
         }
     }
 
     suspend fun factoryReset(store: StudioStore, engine: PointerEngine) = lock.withLock {
         store.change { StudioState() }
         withContext(Dispatchers.Main.immediate) {
-            if(engine.available) engine.restore() else EngineResult.Failed("Native pointer API unavailable.")
+            if (engine.available) {
+                engine.restore()
+            } else {
+                EngineResult.Failed(
+                    "Native pointer API unavailable."
+                )
+            }
         }
     }
 
-    suspend fun onBoot(store: StudioStore, images: LocalImages, engine: PointerEngine) = lock.withLock {
-        val state = store.states.first()
-        val request = state.lastPointerRequest
-        if (state.remouseOnBoot && request != null) submit(request, images, engine) else null
-    }
+    suspend fun onBoot(store: StudioStore, images: LocalImages, engine: PointerEngine) =
+        lock.withLock {
+            val state = store.states.first()
+            val request = state.lastPointerRequest
+            if (state.remouseOnBoot && request != null) submit(request, images, engine) else null
+        }
 
     /**
      * A temporary native request, never persisted. Hold the same lock used by
@@ -113,7 +140,11 @@ internal object PointerRequests {
             }
         }
 
-    private suspend fun submit(request: PointerRequest, images: LocalImages, engine: PointerEngine): EngineResult {
+    private suspend fun submit(
+        request: PointerRequest,
+        images: LocalImages,
+        engine: PointerEngine
+    ): EngineResult {
         val rendered = withContext(Dispatchers.IO) {
             val image = images.get(request.design.imageId)
             try {
@@ -122,7 +153,10 @@ internal object PointerRequests {
                 image?.recycle()
             }
         }
-        Log.i("Pointify", "Submitting native pointer globally: density=${request.density}, bitmap=${rendered.bitmap.width}x${rendered.bitmap.height}, hotspot=${rendered.x},${rendered.y}")
+        Log.i(
+            "Pointify",
+            "Submitting native pointer globally: density=${request.density}, bitmap=${rendered.bitmap.width}x${rendered.bitmap.height}, hotspot=${rendered.x},${rendered.y}"
+        )
         return withContext(Dispatchers.Main.immediate) { engine.apply(rendered.icon()) }
     }
 }
@@ -137,9 +171,17 @@ class RemouseOnBootReceiver : BroadcastReceiver() {
                 val result = withTimeout(8_000) {
                     PointerRequests.onBoot(StudioStore(app), LocalImages(app), SamsungEngine())
                 }
-                if (result is EngineResult.Failed) Log.w("Pointify", "Could not reapply pointer after boot: ${result.reason}")
+                if (result is EngineResult.Failed) {
+                    Log.w(
+                        "Pointify",
+                        "Could not reapply pointer after boot: ${result.reason}"
+                    )
+                }
             } catch (error: Exception) {
-                Log.w("Pointify", "Could not reapply pointer after boot: ${error.javaClass.simpleName}")
+                Log.w(
+                    "Pointify",
+                    "Could not reapply pointer after boot: ${error.javaClass.simpleName}"
+                )
             } finally {
                 pending.finish()
             }

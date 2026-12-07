@@ -6,8 +6,12 @@ enum class Shape(val label: String, val tipX: Float = .5f, val tipY: Float = .5f
     SlimArrow("Slim arrow", .20f, .11f),
     LinkHand("Link hand", .47f, .10f),
     TextBeam("Text beam"),
-    Dot("Dot"), Diamond("Diamond"), Ring("Ring"), Cross("Cross"), Triangle("Triangle"),
-    ModernDex("Modern DeX", 4.5f/24f, 3.5f/24f)
+    Dot("Dot"),
+    Diamond("Diamond"),
+    Ring("Ring"),
+    Cross("Cross"),
+    Triangle("Triangle"),
+    ModernDex("Modern DeX", 4.5f / 24f, 3.5f / 24f)
 }
 data class PointerDesign(
     val shape: Shape = Shape.Arrow,
@@ -22,7 +26,9 @@ data class PointerDesign(
 ) {
     fun validated() = copy(
         sizeDp = sizeDp.finiteOr(PointerLimits.DEFAULT_SIZE_DP).coerceIn(PointerLimits.SIZE),
-        strokeDp = strokeDp.finiteOr(PointerLimits.DEFAULT_STROKE_DP).coerceIn(PointerLimits.STROKE),
+        strokeDp = strokeDp.finiteOr(
+            PointerLimits.DEFAULT_STROKE_DP
+        ).coerceIn(PointerLimits.STROKE),
         opacity = opacity.finiteOr(PointerLimits.MAX_OPACITY).coerceIn(PointerLimits.OPACITY),
         hotspotX = hotspotX.finiteOr(.16f).coerceIn(PointerLimits.HOTSPOT),
         hotspotY = hotspotY.finiteOr(.12f).coerceIn(PointerLimits.HOTSPOT)
@@ -37,20 +43,25 @@ data class PointerDesign(
 }
 private fun Float.finiteOr(default: Float) = if (isFinite()) this else default
 
-
 /** Use the same name contract for a locally saved design and an imported one. */
 internal fun validateProfileName(raw: String): String {
     val name = raw.trim()
-    require(name.isNotEmpty() && name.length <= PointerLimits.MAX_NAME_LENGTH &&
-        name.none { it.isISOControl() || it in '\u202a'..'\u202e' || it in '\u2066'..'\u2069' } &&
-        name.any { !it.isWhitespace() && Character.getType(it) != Character.FORMAT.toInt() }) {
+    require(
+        name.isNotEmpty() && name.length <= PointerLimits.MAX_NAME_LENGTH &&
+            name.none {
+                it.isISOControl() || it in '\u202a'..'\u202e' || it in '\u2066'..'\u2069'
+            } &&
+            name.any { !it.isWhitespace() && Character.getType(it) != Character.FORMAT.toInt() }
+    ) {
         "Invalid design name"
     }
     var index = 0
     while (index < name.length) {
         val ch = name[index++]
         if (Character.isHighSurrogate(ch)) {
-            require(index < name.length && Character.isLowSurrogate(name[index++])) { "Invalid design name" }
+            require(index < name.length && Character.isLowSurrogate(name[index++])) {
+                "Invalid design name"
+            }
         } else {
             require(!Character.isLowSurrogate(ch)) { "Invalid design name" }
         }

@@ -5,12 +5,12 @@ import android.net.Uri
 import android.util.Base64
 import android.util.JsonReader
 import android.util.JsonToken
-import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.StringReader
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.util.UUID
+import org.json.JSONObject
 
 /** A profile is portable design data only, never an application-state snapshot. */
 internal object ProfileFiles {
@@ -34,9 +34,12 @@ internal object ProfileFiles {
             .put("size", d.sizeDp.toDouble()).put("stroke", d.strokeDp.toDouble())
             .put("opacity", d.opacity.toDouble()).put("x", d.hotspotX.toDouble())
             .put("y", d.hotspotY.toDouble())
-            .put("image", d.imageId?.let {
-                Base64.encodeToString(images.exportBytes(it), Base64.NO_WRAP)
-            } ?: JSONObject.NULL)
+            .put(
+                "image",
+                d.imageId?.let {
+                    Base64.encodeToString(images.exportBytes(it), Base64.NO_WRAP)
+                } ?: JSONObject.NULL
+            )
             .toString().toByteArray(Charsets.UTF_8).also { require(it.size <= LIMIT) }
     }
 
@@ -47,7 +50,9 @@ internal object ProfileFiles {
             while (true) {
                 val n = input.read(buffer)
                 if (n < 0) break
-                require(n > 0 && out.size() + n <= LIMIT) { "Profile exceeds 12 MB or cannot be read" }
+                require(n > 0 && out.size() + n <= LIMIT) {
+                    "Profile exceeds 12 MB or cannot be read"
+                }
                 out.write(buffer, 0, n)
             }
             out.toByteArray()
@@ -56,7 +61,9 @@ internal object ProfileFiles {
     }
 
     fun decode(bytes: ByteArray, images: LocalImages): SavedPointer {
-        require(bytes.isNotEmpty() && bytes.size <= LIMIT) { "Invalid profile size (maximum 12 MB)" }
+        require(bytes.isNotEmpty() && bytes.size <= LIMIT) {
+            "Invalid profile size (maximum 12 MB)"
+        }
         val json = Charsets.UTF_8.newDecoder()
             .onMalformedInput(CodingErrorAction.REPORT)
             .onUnmappableCharacter(CodingErrorAction.REPORT)
@@ -89,7 +96,10 @@ internal object ProfileFiles {
                         reader.nextString()
                     }
                     "image" -> when (token) {
-                        JsonToken.NULL -> { reader.nextNull(); null }
+                        JsonToken.NULL -> {
+                            reader.nextNull()
+                            null
+                        }
                         JsonToken.STRING -> reader.nextString()
                         else -> error("Invalid image type")
                     }
@@ -127,9 +137,21 @@ internal object ProfileFiles {
             shape = shape,
             fill = opaqueColor(integer("fill")),
             outline = opaqueColor(integer("outline")),
-            sizeDp = number("size", PointerLimits.SIZE.start.toDouble(), PointerLimits.SIZE.endInclusive.toDouble()),
-            strokeDp = number("stroke", PointerLimits.STROKE.start.toDouble(), PointerLimits.STROKE.endInclusive.toDouble()),
-            opacity = number("opacity", PointerLimits.MIN_OPACITY_WIRE, PointerLimits.MAX_OPACITY.toDouble()),
+            sizeDp = number(
+                "size",
+                PointerLimits.SIZE.start.toDouble(),
+                PointerLimits.SIZE.endInclusive.toDouble()
+            ),
+            strokeDp = number(
+                "stroke",
+                PointerLimits.STROKE.start.toDouble(),
+                PointerLimits.STROKE.endInclusive.toDouble()
+            ),
+            opacity = number(
+                "opacity",
+                PointerLimits.MIN_OPACITY_WIRE,
+                PointerLimits.MAX_OPACITY.toDouble()
+            ),
             // Float 0.99 exported as Double is slightly above decimal 0.99.
             hotspotX = number("x", 0.0, PointerLimits.HOTSPOT.endInclusive.toDouble()),
             hotspotY = number("y", 0.0, PointerLimits.HOTSPOT.endInclusive.toDouble())
@@ -137,20 +159,20 @@ internal object ProfileFiles {
         return name to design
     }
 
-    private fun decodeEmbeddedImage(encodedImage: String?, images: LocalImages): String? {
-        return encodedImage?.let { encoded ->
+    private fun decodeEmbeddedImage(encodedImage: String?, images: LocalImages): String? =
+        encodedImage?.let { encoded ->
             require(encoded.isNotEmpty() && encoded.length <= IMAGE_BASE64_LIMIT) {
                 "Invalid embedded image size"
             }
             val decoded = Base64.decode(encoded, Base64.DEFAULT)
-            require(decoded.size <= MAX_POINTER_IMAGE_BYTES &&
-                Base64.encodeToString(decoded, Base64.NO_WRAP) == encoded) {
+            require(
+                decoded.size <= MAX_POINTER_IMAGE_BYTES &&
+                    Base64.encodeToString(decoded, Base64.NO_WRAP) == encoded
+            ) {
                 "Invalid embedded image encoding"
             }
             images.importBytes(decoded)
         }
-
-    }
 
     private fun opaqueColor(color: Int): Int {
         require(color ushr 24 == 255) { "Pointer colors must be opaque; use transparency instead" }

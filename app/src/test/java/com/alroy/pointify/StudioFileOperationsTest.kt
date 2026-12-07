@@ -7,7 +7,10 @@ class StudioFileOperationsTest {
     @Test
     fun preservesUniqueNamesAndIncrementsExistingSuffix() {
         assertEquals("Pointer", uniqueImportedDesignName("Pointer", emptySet()))
-        assertEquals("Pointer (3)", uniqueImportedDesignName("Pointer", setOf("Pointer", "Pointer (2)")))
+        assertEquals(
+            "Pointer (3)",
+            uniqueImportedDesignName("Pointer", setOf("Pointer", "Pointer (2)"))
+        )
     }
 
     @Test

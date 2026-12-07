@@ -94,20 +94,17 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
     val settingsScroll=rememberScrollState()
     var pendingDetail by rememberSaveable { mutableStateOf<String?>(null) }
     // The Home design is independent of the temporary editor selection.
-    var homeDraft by remember { mutableStateOf(state.draft) }
-    var homeProfileId by remember { mutableStateOf(state.activeProfileId) }
-    var draft by remember { mutableStateOf(homeDraft) }
-    var savedDraft by remember { mutableStateOf(homeDraft) }
-    var activeProfileId by remember { mutableStateOf(homeProfileId) }
+    val editor = remember { StudioEditorState(state) }
+    var homeDraft by editor.homeDraft
+    var homeProfileId by editor.homeProfileId
+    var draft by editor.draft
+    var savedDraft by editor.savedDraft
+    var activeProfileId by editor.activeProfileId
     var savingDesign by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var previewJob by remember { mutableStateOf<Job?>(null) }
     var previewSeconds by remember { mutableIntStateOf(0) }
-    fun restoreEditorFromHome() {
-        draft=homeDraft
-        savedDraft=homeDraft
-        activeProfileId=homeProfileId
-    }
+    fun restoreEditorFromHome() = editor.restoreFromHome()
     fun finishEditor() {
         previewJob?.cancel()
         restoreEditorFromHome()
@@ -119,7 +116,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
         pendingDetail=anchor
         screen=section.name
     }
-    val dirty = draft != savedDraft
+    val dirty = editor.isDirty
     var pendingExit by remember { mutableStateOf<(() -> Unit)?>(null) }
     var pendingSection by rememberSaveable { mutableStateOf<String?>(null) }
     val scrollProgress by remember { derivedStateOf { geometry.progress(homeScroll.value) } }
@@ -196,8 +193,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
         draft=d.validated()
         if(page==Screen.Home) {
             val snapshot=draft
-            homeDraft=snapshot
-            savedDraft=snapshot
+            editor.adjustHome(snapshot)
             val id=homeProfileId
             scope.launch { store.change { it.copy(draft=snapshot,savedDraft=snapshot,activeProfileId=id?.takeIf { candidate -> it.saved.any { p -> p.id==candidate } }) } }
         }
@@ -207,9 +203,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
         openDetail(Screen.Editor)
         val snapshot=p.design.validated()
         val id=p.id.takeIf { candidate -> state.saved.any { it.id==candidate } }
-        draft=snapshot
-        savedDraft=snapshot
-        activeProfileId=id
+        editor.select(snapshot,id)
     }
     fun persistDesign(id:String,name:String?) {
         if(savingDesign || busy) return
@@ -218,8 +212,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
         scope.launch {
             try {
                 store.change { it.saveProfile(id,name,snapshot) }
-                activeProfileId=id
-                savedDraft=snapshot
+                editor.markSaved(snapshot,id)
                 saveDialog=false
                 status=if(name==null) "Design updated" else "Design saved"
             } catch(e:kotlinx.coroutines.CancellationException) { throw e }
@@ -256,8 +249,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
             try {
                 val result=PointerRequests.factoryReset(store,engine)
                 val defaults=StudioState()
-                homeDraft=defaults.draft; homeProfileId=null
-                draft=defaults.draft; savedDraft=defaults.draft; activeProfileId=null
+                editor.reset(defaults.draft)
                 scale=defaults.externalScale; tabletScale=defaults.tabletScale
                 filter="All"; suggestedFilter="All styles"; removeDesignId=null; pendingExit=null
                 val cleaned=withContext(Dispatchers.IO) {
@@ -288,8 +280,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
             try {
                 when(val result=PointerRequests.apply(PointerRequest(snapshot,pointerDensity),store,images,engine,profileId)) {
                     EngineResult.Submitted -> {
-                        homeDraft=snapshot
-                        homeProfileId=profileId
+                        editor.markApplied(snapshot,profileId)
                         if(Screen.valueOf(screen)!=Screen.Editor) restoreEditorFromHome()
                         engineError=null
                         status="Pointer request sent"
@@ -695,8 +686,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                     try {
                         store.change { it.copy(saved=it.saved.filterNot { item->item.id==p.id },
                             favorites=it.favorites-p.id,activeProfileId=it.activeProfileId.takeUnless { id->id==p.id }) }
-                        if(activeProfileId==p.id) activeProfileId=null
-                        if(homeProfileId==p.id) homeProfileId=null
+                        editor.removeProfile(p.id)
                         status="Design removed"
                     } catch(e:kotlinx.coroutines.CancellationException) { throw e }
                     catch(e:Exception) { status="Could not remove design" }

@@ -613,31 +613,17 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                 }
                                 }
                             }
-                            Screen.Settings -> {
-                                Text("Settings",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.SemiBold)
-                                Panel("Pointer behavior",reset={scope.launch { store.change { it.copy(remouseOnBoot=false) } }}) {
-                                    ToggleRow("Remouse on boot","Reapply the last pointer after restart.",state.remouseOnBoot) { enabled ->
-                                        scope.launch{store.change{it.copy(remouseOnBoot=enabled)}}
-                                    }
-                                    MiniDivider()
-                                    OutlinedButton(onClick={confirmRestore=true},enabled=engine.available&&!busy,modifier=Modifier.fillMaxWidth()){ActionGlyph("reset"); Spacer(Modifier.width(8.dp)); Text("Restore system pointer")}
-                                }
-                                Text("App appearance",modifier=anchor("appearance"),style=MaterialTheme.typography.titleLarge)
-                                AppearanceControls(state) { transform -> scope.launch { store.change(transform) } }
-                                Panel("About",modifier=anchor("about")) {
-                                    SectionLink("Compatibility & credits","Version, supported devices and developer",{about=true})
-                                    MiniDivider()
-                                    Text("Privacy",style=MaterialTheme.typography.titleMedium)
-                                    Text("On-device only. No internet access, analytics, mouse monitoring or accessibility service.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                Column(Modifier.fillMaxWidth().testTag("studio-detail-end")) {
-                                    Panel("Reset") {
-                                        SectionLink("Reset settings","Restore preferences and appearance; keep designs.",{if(!busy&&!savingDesign) confirmSettingsReset=true})
-                                        MiniDivider()
-                                        SectionLink("Factory reset","Delete Pointify data and restore defaults.",{if(!busy&&!savingDesign) confirmFactoryReset=true})
-                                    }
-                                }
-                            }
+                            Screen.Settings -> StudioSettingsScreen(
+                                state = state,
+                                anchor = ::anchor,
+                                setRemouse = { enabled -> scope.launch { store.change { it.copy(remouseOnBoot=enabled) } } },
+                                canRestore = engine.available && !busy,
+                                restore = { confirmRestore=true },
+                                changeAppearance = { transform -> scope.launch { store.change(transform) } },
+                                showAbout = { about=true },
+                                resetSettings = { if(!busy&&!savingDesign) confirmSettingsReset=true },
+                                factoryReset = { if(!busy&&!savingDesign) confirmFactoryReset=true }
+                            )
                         }
                     }
                     }

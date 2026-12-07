@@ -48,13 +48,14 @@ jobs:
           export POINTIFY_KEYSTORE_PATH="$RUNNER_TEMP/pointify.p12"
           trap 'rm -f "$POINTIFY_KEYSTORE_PATH"' EXIT
           printf '%s' "$KEYSTORE" | base64 --decode > "$POINTIFY_KEYSTORE_PATH"
-          gradle :app:assembleDebug -PpointifyVersion="$POINTIFY_VERSION" -PpointifyVersionCode="$POINTIFY_VERSION_CODE"
-          APK=app/build/outputs/apk/debug/app-debug.apk
+          gradle :app:assembleRelease -PpointifyVersion="$POINTIFY_VERSION" -PpointifyVersionCode="$POINTIFY_VERSION_CODE"
+          APK=app/build/outputs/apk/release/app-release.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK" > "$RUNNER_TEMP/cert.txt"
           actual=$(awk -F ': ' '/^Signer #1 certificate SHA-256 digest:/ {print $2}' "$RUNNER_TEMP/cert.txt")
           [[ "${actual,,}" == "${CERT_PIN,,}" ]] || { echo "::error::Signing certificate pin mismatch"; exit 1; }
           mkdir -p dist
           badging=$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK")
+          grep "^package: name='com.alroy.pointify'" <<< "$badging"
           version=$(sed -n "s/^package: .*versionName='\([^']*\)'.*/\1/p" <<< "$badging")
           [[ "$version" == "$POINTIFY_VERSION" ]]
           filename="Pointify ${version}.apk"

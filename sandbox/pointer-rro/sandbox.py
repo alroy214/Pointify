@@ -142,8 +142,7 @@ def experiment(adb, serial, apk):
         raise RuntimeError("Existing sandbox overlay found. Inspect and clean it manually first.")
     if not Path(apk).is_file():
         raise RuntimeError("Build the sandbox overlay APK first.")
-    # Never accept an arbitrary package masquerading as the sandbox.
-    print("Use only the APK produced by this script, on a snapshot you can discard.")
+    print("This APK was built in a private temporary directory. Use a discardable snapshot.")
     input("Record baseline pointer on Home and Settings; press Enter to install test overlay: ")
     attempted = False
     try:
@@ -157,15 +156,17 @@ def experiment(adb, serial, apk):
               "Record actual cursor visually, then press Enter to restore: ")
     finally:
         if attempted:
-            adb("shell", "cmd", "overlay", "disable", "--user", "0", PACKAGE, check=False)
-            adb("uninstall", PACKAGE, check=False)
-            status = adb("shell", "pm", "path", PACKAGE, check=False)
-            if status.returncode == 0:
-                print("WARNING: package still installed. Discard emulator snapshot.")
-            else:
-                print("Package not reported by pm path; verify restoration visually.")
-            adb("shell", "cmd", "overlay", "lookup", "--verbose", "--user", "0",
-                "android", RESOURCE, check=False)
+            for command in (("shell", "cmd", "overlay", "disable", "--user", "0", PACKAGE),
+                            ("uninstall", PACKAGE),
+                            ("shell", "pm", "path", PACKAGE),
+                            ("shell", "cmd", "overlay", "lookup", "--verbose", "--user", "0",
+                             "android", RESOURCE)):
+                try:
+                    adb(*command, check=False)
+                except Exception as exc:
+                    print("Cleanup verification error:", exc)
+            print("Inspect the cleanup results and actual pointer. "
+                  "Discard the snapshot if cleanup or restoration is uncertain.")
 
 
 def main():
@@ -176,8 +177,7 @@ def main():
     b = sub.add_parser("build")
     b.add_argument("--apk", default="pointify-sandbox-overlay.apk")
     sub.add_parser("probe")
-    t = sub.add_parser("experiment")
-    t.add_argument("--apk", default="pointify-sandbox-overlay.apk")
+    sub.add_parser("experiment")
     args = parser.parse_args()
     sdk = sdk_path(args.sdk)
     if args.command == "build":
@@ -185,7 +185,10 @@ def main():
     elif args.command == "probe":
         probe(adb_command(sdk, args.serial))
     else:
-        experiment(adb_command(sdk, args.serial), args.serial, args.apk)
+        with tempfile.TemporaryDirectory(prefix="pointify-experiment-") as temp:
+            apk = Path(temp) / "sandbox.apk"
+            build(sdk, apk)
+            experiment(adb_command(sdk, args.serial), args.serial, apk)
 
 
 if __name__ == "__main__":

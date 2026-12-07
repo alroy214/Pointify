@@ -2,10 +2,11 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
-import { doc, setDoc, updateDoc, getDoc, getDocs, collection, query, where, limit, serverTimestamp, Bytes, deleteDoc, writeBatch, increment, orderBy } from 'firebase/firestore';
+import { doc, setDoc, updateDoc, getDoc, getDocs, collection, query, where, limit, serverTimestamp, Bytes, deleteDoc, writeBatch, increment, orderBy, Timestamp } from 'firebase/firestore';
 
 let env;
-const db = uid => env.authenticatedContext(uid).firestore();
+const db = (uid, claims = {email_verified:true}) => env.authenticatedContext(uid, claims).firestore();
+const activeMember = () => ({active:true,expiresAt:Timestamp.fromMillis(Date.now()+24*60*60*1000)});
 const ptr = {shape:'Arrow',fill:-1,outline:-16777216,size:28,stroke:1.5,opacity:1,x:.16,y:.12};
 const draft = (uid,slot='1',hasImage=false) => ({ownerUid:uid,slot,title:'Pointer',description:'',category:'classic',version:1,pointer:ptr,hasImage,status:'draft',rating:0,createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
 before(async () => {
@@ -14,7 +15,7 @@ before(async () => {
   await env.withSecurityRulesDisabled(async ctx => {
     const admin=ctx.firestore();
     await setDoc(doc(admin,'config/community'),{enabled:true});
-    for (const uid of ['alice','bob']) await setDoc(doc(admin,'members',uid),{active:true});
+    for (const uid of ['alice','bob']) await setDoc(doc(admin,'members',uid),activeMember());
   });
 });
 after(async () => { await env?.cleanup(); });
@@ -22,7 +23,7 @@ after(async () => { await env?.cleanup(); });
 test('closed pilot, ownership, bounded schema, publication and interactions', async () => {
   const a=db('alice'), b=db('bob'), stranger=db('mallory');
   const path='designs/alice_1';
-  await assertFails(setDoc(doc(stranger,'members/mallory'),{active:true}));
+  await assertFails(setDoc(doc(stranger,'members/mallory'),activeMember()));
   await assertFails(setDoc(doc(stranger,'designs/mallory_1'),draft('mallory')));
   await assertFails(setDoc(doc(a,'config/community'),{enabled:false}));
   await assertFails(setDoc(doc(b,path),draft('alice')));
@@ -110,7 +111,7 @@ test('admission revocation, anonymous access and bounded gallery queries', async
   await env.withSecurityRulesDisabled(async ctx => {
     const admin=ctx.firestore();
     await setDoc(doc(admin,'config/community'),{enabled:true});
-    await setDoc(doc(admin,'members/bob'),{active:true});
+    await setDoc(doc(admin,'members/bob'),activeMember());
   });
   const path='designs/alice_2';
   await assertSucceeds(setDoc(doc(a,path),draft('alice','2')));
@@ -137,7 +138,7 @@ test('concurrent and adversarial star writes preserve the published rating', asy
     const admin = ctx.firestore();
     await setDoc(doc(admin, 'config/community'), {enabled:true});
     for (const uid of ['alice','bob','charlie']) {
-      await setDoc(doc(admin, 'members', uid), {active:true});
+      await setDoc(doc(admin, 'members', uid), activeMember());
     }
   });
   const a = db('alice'), b = db('bob'), c = db('charlie');
@@ -193,7 +194,7 @@ test('private creator ignores and comment reports enforce ownership and visibili
     const admin = ctx.firestore();
     await setDoc(doc(admin,'config/community'),{enabled:true});
     for (const uid of ['alice','bob','charlie']) {
-      await setDoc(doc(admin,'members',uid),{active:true});
+      await setDoc(doc(admin,'members',uid),activeMember());
     }
   });
   const a = db('alice'), b = db('bob'), c = db('charlie');
@@ -228,4 +229,42 @@ test('private creator ignores and comment reports enforce ownership and visibili
   await env.withSecurityRulesDisabled(ctx => updateDoc(doc(ctx.firestore(),'members/bob'),{active:false}));
   await assertFails(getDoc(block));
   await assertSucceeds(deleteDoc(block));
+});
+
+
+test('verified identity and expiring admission are enforced independently of device', async () => {
+  const path = 'designs/alice_5';
+  const a = db('alice'), b = db('bob');
+  const setMember = (data) => env.withSecurityRulesDisabled(ctx =>
+    setDoc(doc(ctx.firestore(),'members/bob'),data));
+  await env.withSecurityRulesDisabled(async ctx => {
+    const admin=ctx.firestore();
+    await setDoc(doc(admin,'config/community'),{enabled:true});
+    await setDoc(doc(admin,'members/alice'),activeMember());
+  });
+  await assertSucceeds(setDoc(doc(a,path),draft('alice','5')));
+  await assertSucceeds(updateDoc(doc(a,path),{status:'published',updatedAt:serverTimestamp()}));
+  await setMember(activeMember());
+  await assertSucceeds(getDoc(doc(b,path)));
+  await assertFails(getDoc(doc(db('bob',{email_verified:false}),path)));
+  await assertFails(getDoc(doc(db('bob',{}),path)));
+  await assertFails(setDoc(doc(db('bob',{email_verified:false}),'designs/bob_5'),draft('bob','5')));
+  for (const invalid of [
+    {active:true},
+    {active:true,expiresAt:'tomorrow'},
+    {active:true,expiresAt:Timestamp.fromMillis(Date.now()-60000)},
+    {...activeMember(),active:false}
+  ]) {
+    await setMember(invalid);
+    await assertFails(getDoc(doc(b,path)));
+    await assertFails(setDoc(doc(b,'designs/bob_5'),draft('bob','5')));
+  }
+  await setMember(activeMember());
+  await assertFails(setDoc(doc(b,'members/bob'),activeMember()));
+  await assertSucceeds(getDoc(doc(b,path)));
+  await env.withSecurityRulesDisabled(ctx => deleteDoc(doc(ctx.firestore(),'config/community')));
+  await assertFails(getDoc(doc(b,path)));
+  await assertFails(setDoc(doc(b,'designs/bob_5'),draft('bob','5')));
+  // Explicit owner cleanup is still available when admission is denied.
+  await assertSucceeds(deleteDoc(doc(db('bob',{email_verified:false}),'profiles/bob')));
 });

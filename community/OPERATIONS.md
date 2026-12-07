@@ -36,3 +36,7 @@ For trusted deletion, remove each existing star and decrement the corresponding 
 - [ ] Store UGC/privacy review, moderation ownership, abuse testing and human approval before enabling access.
 
 No production or public release is authorized by this document.
+
+## Device-neutral admission hardening
+
+All clients are untrusted, regardless of Root, bootloader state, OS or installation source. Require a Firebase-authenticated, verified email and an explicit administrator-issued membership (`active: true`, `expiresAt`: future Firestore timestamp), plus the global enabled switch. Existing membership documents without an expiry are denied until reviewed and migrated by an administrator. Start with a small time-limited pilot. Revocation and expiry stop new admitted operations, but do not erase cached/exported copies or prevent denied requests from consuming rule evaluation resources. Existing owner cleanup exceptions remain. This is not per-user rate limiting; repeated allowed reads/writes and rejected requests can still exhaust Spark quota. Do not open public admission until the residual risk and operational controls are reviewed.

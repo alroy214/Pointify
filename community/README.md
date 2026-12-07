@@ -11,7 +11,7 @@ Use a separate Firebase **Spark** project, no billing account, no Cloud Storage 
 | Path | Purpose |
 | --- | --- |
 | config/community | Admin-only kill switch: enabled (boolean) |
-| members/{uid} | Admin-only pilot admission: active (boolean) |
+| members/{uid} | Admin-only pilot admission: active (boolean), expiresAt (Firestore timestamp) |
 | profiles/{uid} | Explicit public display name and bio, readable by admitted members |
 | profiles/{uid}/blocks/{targetUid} | Private one-way creator ignore; client-side filtering, not access control |
 | designs/{uid}_{slot} | Ten slots per member, exact versioned design metadata; draft → published → hidden |
@@ -21,7 +21,7 @@ Use a separate Firebase **Spark** project, no billing account, no Cloud Storage 
 | designs/{id}/reports/{uid} | One private report per member per design, admin review |
 | designs/{id}/commentReports/{uid} | One private comment report per member per design, admin review |
 
-Use Firebase Auth UIDs (no email, phone number, token or device identifier in public documents). Pilot profiles and comments are visible to admitted members; clearly disclose this. No client can administer memberships or the kill switch. A published design's rating is updated exclusively with the caller's own star in an atomic two-document write. A draft is private to its owner. A published design is immutable except hiding it; hidden slots cannot be reused without trusted administrative cleanup. This avoids reassigning reactions to different designs. Administrators use the console/authorized tools; admin SDKs bypass rules and require separate access control.
+Use Firebase Auth UIDs (no email, phone number, token or device identifier in public documents). Pilot profiles and comments are visible to admitted members; clearly disclose this. No client can administer memberships or the kill switch. Admission requires a verified email claim, active membership and an unexpired administrator-set timestamp. Missing, malformed or expired membership fails closed. Refresh Auth ID token after verifying email. This does not inspect device state. A published design's rating is updated exclusively with the caller's own star in an atomic two-document write. A draft is private to its owner. A published design is immutable except hiding it; hidden slots cannot be reused without trusted administrative cleanup. This avoids reassigning reactions to different designs. Administrators use the console/authorized tools; admin SDKs bypass rules and require separate access control.
 
 ## Publishing and browsing
 

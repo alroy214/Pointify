@@ -3,6 +3,8 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+// Temporary comparison switch for the dependency audit; normal builds omit unused declarations.
+val auditLegacyDependencies = providers.gradleProperty("pointifyAuditLegacyDependencies").orNull == "true"
 val optimizedTest = providers.gradleProperty("pointifyOptimizedTest").orNull == "true"
 val prPreview = providers.gradleProperty("pointifyPreview").orNull == "true"
 val pointifyVersion = providers.gradleProperty("pointifyVersion").orElse("0.2.0").get()
@@ -57,14 +59,18 @@ dependencies {
     implementation(platform("androidx.compose:compose-bom:2025.05.01"))
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.activity:activity-compose:1.10.1")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.0")
     implementation("androidx.datastore:datastore-preferences:1.1.4")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    if (auditLegacyDependencies) {
+        implementation("androidx.compose.ui:ui-tooling-preview")
+        implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.0")
+    }
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test:runner:1.6.2")
+    // AndroidX Test references these annotations when its test APK is minified.
+    androidTestImplementation("com.google.errorprone:error_prone_annotations:2.36.0")
     androidTestImplementation(platform("androidx.compose:compose-bom:2025.05.01"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
 }

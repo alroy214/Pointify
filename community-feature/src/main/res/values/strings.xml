@@ -20,4 +20,9 @@
     <string name="community_open_preview">Open local preview</string>
     <string name="community_preview_notice">Previewing does not apply or save a design.</string>
     <string name="community_report_design">Report design</string>
+    <string name="community_publish_title">Publish design</string>
+    <string name="community_choose_design">Choose a local design</string>
+    <string name="community_public_title">Public title (up to 40 characters)</string>
+    <string name="community_description">Description (up to 280 characters)</string>
+    <string name="community_public_confirmation">I want to share this design and its public metadata with community members.</string>
 </resources>

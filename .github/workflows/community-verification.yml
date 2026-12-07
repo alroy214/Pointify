@@ -1,0 +1,32 @@
+name: Pointify Community verification
+on:
+  push:
+    branches: [feature/community-foundation]
+    paths:
+      - '.github/workflows/community-verification.yml'
+permissions:
+  contents: read
+jobs:
+  community:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: community
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Offline unit tests
+        run: npm run test:offline
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install emulator test dependencies
+        run: npm install --no-audit --no-fund
+      - name: Verify Firestore rules against demo project
+        run: npm test

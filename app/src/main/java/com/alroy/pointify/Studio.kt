@@ -448,73 +448,33 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                     val horizontal=if(wide && !compact) 32.dp else 16.dp
                     val vertical=if(compact) 10.dp else 18.dp
                     StudioStageLayout(viewport,homeScroll,horizontal,vertical,if(compact) 12.dp else 20.dp,{ if(geometry!=it) geometry=it }) {
-                            Column(modifier=Modifier.fillMaxWidth().testTag("stage-Home"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                        val problem = if (!engine.available) "This device does not expose Samsung pointer customization. You can still preview and save designs." else engineError
-                        if (problem != null) {
-                            Surface(shape=panelShape,color=MaterialTheme.colorScheme.errorContainer) {
-                                Text(problem,Modifier.fillMaxWidth().padding(16.dp),color=MaterialTheme.colorScheme.onErrorContainer)
-                            }
-                        }
-                                Text("Your studio",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.SemiBold)
-                                Hero(homeDraft,images,wide,labelTag="home-preview-label")
-                                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                                    Button(onClick={apply()},enabled=engine.available&&!busy,modifier=Modifier.weight(1f).heightIn(min=52.dp)) { ActionGlyph("apply"); Spacer(Modifier.width(8.dp)); Text(if(busy) "Working…" else "Apply pointer") }
-                                    OutlinedButton(onClick={openDetail(Screen.Editor)},modifier=Modifier.weight(1f).heightIn(min=52.dp)) { Text("Customize") }
-                                }
-                            }
-                            Column(modifier=Modifier.fillMaxWidth().testTag("stage-Library"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                                val favorites=(Presets.all+state.saved).filter { it.id in state.favorites }
-                                val columns=if(wide) 4 else 2
-                                StudioSection("Pointers","Your collection", {filter="All";openDetail(Screen.Library)}) {
-                                    SectionLink("Favorites", "${favorites.size} saved", {filter="Favorites";openDetail(Screen.Library)})
-                                    if(favorites.isNotEmpty()) PointerGrid(favorites.take(columns),columns,images,state.favorites,
-                                        {selectPointer(it)},
-                                        {p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}},actions=designActions)
-                                    MiniDivider()
-                                    SectionLink("My designs", "${state.saved.size} designs", {filter="My designs";openDetail(Screen.Library)})
-                                    if(state.saved.isNotEmpty()) PointerGrid(state.saved.take(columns),columns,images,state.favorites,
-                                        {selectPointer(it)},
-                                        {p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}},actions=designActions)
-                                    DesignImportActions(!busy&&!savingDesign,{importer.launch("image/*")},{profileImporter.launch(arrayOf("*/*"))})
-                                    MiniDivider()
-                                    SectionLink("Suggested", "Explore collections", {filter="Suggested";suggestedFilter="All styles";openDetail(Screen.Library)})
-                                    PointerGrid(Presets.featured.take(columns),columns,images,state.favorites,
-                                        {selectPointer(it)},
-                                        {p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}})
-                                }
-                            }
-                            Column(modifier=Modifier.fillMaxWidth().testTag("stage-Editor"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                                StudioSection("Customize","Make the pointer yours",{openDetail(Screen.Editor)}) {
-                                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                                        Text("Quick adjustments",style=MaterialTheme.typography.titleMedium,modifier=Modifier.weight(1f))
-                                        ResetButton("Quick adjustments") {
-                                            val defaults=StudioState().draft
-                                            edit(draft.copy(sizeDp=defaults.sizeDp,opacity=defaults.opacity))
-                                        }
-                                    }
-                                    ValueSlider("Size",draft.sizeDp,16f..64f," dp"){edit(draft.copy(sizeDp=it))}
-                                    ValueSlider("Transparency",(1f-draft.opacity)*100,0f..90f,"%"){edit(draft.copy(opacity=1f-it/100))}
-                                    MiniDivider()
-                                    SectionLink("Shape & colors", if(draft.imageId==null) draft.shape.label else "Imported image", {openDetail(Screen.Editor,"shape")})
-                                    MiniDivider()
-                                    SectionLink("Display scaling", "Tablet ${(tabletScale*100).roundToInt()}% · External ${(scale*100).roundToInt()}%", {openDetail(Screen.Editor,"scaling")})
-                                    MiniDivider()
-                                    SectionLink("Click point", "Adjust precision", {openDetail(Screen.Editor,"precision")})
-                                }
-                            }
-                            Column(modifier=Modifier.fillMaxWidth().testTag("studio-main-end"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                                StudioSection("Settings","Pointer behavior and app preferences",{openDetail(Screen.Settings)}) {
-                                    ToggleRow("Remouse on boot","Reapply the last pointer after restart.",state.remouseOnBoot){ enabled ->
-                                        scope.launch{store.change{it.copy(remouseOnBoot=enabled)}}
-                                    }
-                                    MiniDivider()
-                                    SectionLink("App appearance", if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && state.dynamic) "Wallpaper colors" else state.theme.name, {openDetail(Screen.Settings,"appearance")})
-                                    MiniDivider()
-                                    SectionLink("About","Privacy and app details",{openDetail(Screen.Settings,"about")})
-                                    MiniDivider()
-                                    SectionLink("Reset","Settings and factory reset",{if(!busy&&!savingDesign) resetOptions=true},icon="reset")
-                                }
-                            }
+                            StudioHomeScreen(
+                                state = state,
+                                images = images,
+                                wide = wide,
+                                homeDraft = homeDraft,
+                                draft = draft,
+                                problem = if (!engine.available) "This device does not expose Samsung pointer customization. You can still preview and save designs." else engineError,
+                                busy = busy,
+                                canApply = engine.available&&!busy,
+                                actions = designActions,
+                                tabletScale = tabletScale,
+                                scale = scale,
+                                apply = ::apply,
+                                edit = ::edit,
+                                openDetail = ::openDetail,
+                                openLibrary = { selected ->
+                                    filter=selected
+                                    if(selected=="Suggested") suggestedFilter="All styles"
+                                    openDetail(Screen.Library)
+                                },
+                                choose = ::selectPointer,
+                                favorite = { p -> scope.launch { store.change { it.copy(favorites=toggle(it.favorites,p.id)) } } },
+                                importImage = { importer.launch("image/*") },
+                                importDesign = { profileImporter.launch(arrayOf("*/*")) },
+                                setRemouse = { enabled -> scope.launch { store.change { it.copy(remouseOnBoot=enabled) } } },
+                                showReset = { if(!busy&&!savingDesign) resetOptions=true }
+                            )
                     }
                     }
                 } else key(page) {

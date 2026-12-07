@@ -1,5 +1,7 @@
 package com.alroy.pointify
 
+import androidx.compose.ui.res.stringResource
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -32,9 +34,9 @@ internal fun StudioCustomizeScreen(
 ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) {
-            SectionTitle("POINTER STUDIO", "Make it yours", "Fine-tune the shape, color and precision.")
+            SectionTitle(stringResource(R.string.ui_pointer_studio), stringResource(R.string.ui_make_it_yours), stringResource(R.string.ui_fine_tune_the_shape_color_and_precision))
         }
-        ResetButton("Design", reset)
+        ResetButton(stringResource(R.string.ui_design), reset)
     }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         DesignSaveActions(hasSavedDesign, actions.enabled, save, saveNew, canApply, apply)

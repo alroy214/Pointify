@@ -1,5 +1,7 @@
 package com.alroy.pointify
 
+import androidx.compose.ui.res.stringResource
+
 import android.view.Display
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -35,11 +37,11 @@ internal fun DisplayScalingPanel(
     copyDiagnostics: () -> Unit
 ) {
     Column(Modifier.fillMaxWidth().testTag("studio-detail-end")) {
-    Panel("Display scaling",reset=reset,modifier=modifier) {
-        Text("Size profiles",style=MaterialTheme.typography.titleMedium)
-        Text("Save a different size for each display type. Choose the reference below before applying; Samsung currently accepts only one global cursor bitmap.",style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+    Panel(stringResource(R.string.ui_display_scaling),reset=reset,modifier=modifier) {
+        Text(stringResource(R.string.ui_size_profiles),style=MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.ui_save_a_different_size_for_each_display_type_choose_the_reference_below_befo),style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
         FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected=target==null,onClick={selectDisplay(null)},label={Text("Current screen")})
+            FilterChip(selected=target==null,onClick={selectDisplay(null)},label={Text(stringResource(R.string.ui_current_screen))})
             displays.filter { it.id != currentDisplayId || it.id == target?.id }.forEach { display ->
                 FilterChip(selected=target?.id==display.id,onClick={selectDisplay(display.id)},label={Text(if(display.id==Display.DEFAULT_DISPLAY) "Tablet" else display.name)})
             }
@@ -55,8 +57,8 @@ internal fun DisplayScalingPanel(
         val pixels=PointerRenderer.pixelSize(draft,pointerDensity)
         Text("Next Apply: $pixels px · ${target?.name ?: currentDisplayName ?: "this screen"} · display density ${(density * 100).roundToInt()/100f} · ${if(external) "external" else "tablet"}",
             style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-        Text("Separate profiles are stored, but Samsung applies one global cursor. Independent live scaling is unavailable with this engine.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-        TextButton(onClick=copyDiagnostics) { Text("Copy display diagnostics") }
+        Text(stringResource(R.string.ui_separate_profiles_are_stored_but_samsung_applies_one_global_cursor_independ),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        TextButton(onClick=copyDiagnostics) { Text(stringResource(R.string.ui_copy_display_diagnostics)) }
 
 
     }

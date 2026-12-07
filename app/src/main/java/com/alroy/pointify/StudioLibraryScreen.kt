@@ -1,5 +1,7 @@
 package com.alroy.pointify
 
+import androidx.compose.ui.res.stringResource
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -25,7 +27,7 @@ internal fun StudioLibraryScreen(
     importImage: () -> Unit,
     importDesign: () -> Unit
 ) {
-    Text("Pointers",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.SemiBold)
+    Text(stringResource(R.string.ui_pointers),style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.SemiBold)
     val tabs=listOf("All","Favorites","My designs","Suggested")
     ScrollableTabRow(selectedTabIndex=tabs.indexOf(filter).coerceAtLeast(0),edgePadding=0.dp) {
         tabs.forEach { tab -> Tab(selected=filter==tab,onClick={onFilter(tab)},text={Text(tab,maxLines=1)}) }
@@ -46,14 +48,14 @@ internal fun StudioLibraryScreen(
         else -> Presets.all+state.saved
     }
     if(entries.isEmpty()) Column(Modifier.fillMaxWidth().testTag("studio-detail-end")) {
-        FeaturePanel("Nothing here yet",if(filter=="Favorites") "Find a favorite" else "Make it personal",if(filter=="Favorites") "Tap the heart on any pointer to save it here." else "Save a pointer from Customize or import a design.")
+        FeaturePanel(stringResource(R.string.ui_nothing_here_yet),if(filter=="Favorites") "Find a favorite" else "Make it personal",if(filter=="Favorites") "Tap the heart on any pointer to save it here." else "Save a pointer from Customize or import a design.")
     }
     if(filter=="All") {
         if(state.saved.isNotEmpty()) {
-            Text("My designs",style=MaterialTheme.typography.titleLarge)
+            Text(stringResource(R.string.ui_my_designs),style=MaterialTheme.typography.titleLarge)
             PointerGrid(state.saved,columns,images,state.favorites,choose,favorite,actions=actions)
         }
-        Text("Suggested",style=MaterialTheme.typography.titleLarge)
+        Text(stringResource(R.string.ui_suggested),style=MaterialTheme.typography.titleLarge)
         PointerGrid(Presets.all,columns,images,state.favorites,choose,favorite,markEnd=true)
     } else if(filter=="Suggested" && suggestedFilter=="All styles") {
         Presets.collections.forEach { collection ->

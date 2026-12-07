@@ -1,5 +1,7 @@
 package com.alroy.pointify
 
+import androidx.compose.ui.res.stringResource
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -23,15 +25,15 @@ internal data class DesignActions(val ids:Set<String>,val enabled:Boolean,
 @Composable internal fun DesignSaveActions(hasSavedDesign:Boolean,enabled:Boolean,save:()->Unit,saveNew:()->Unit,canApply:Boolean,apply:()->Unit) {
     FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
         FilledTonalButton(onClick=apply,enabled=canApply,modifier=Modifier.testTag("apply-design")) {
-            ActionGlyph(StudioGlyph.Apply); Spacer(Modifier.width(8.dp)); Text("Apply")
+            ActionGlyph(StudioGlyph.Apply); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.ui_apply))
         }
         if(hasSavedDesign) Button(onClick=save,enabled=enabled,modifier=Modifier.testTag("save-design")) {
-            DesignSaveIcon(false); Spacer(Modifier.width(8.dp)); Text("Save")
+            DesignSaveIcon(false); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.ui_save))
         }
         if(hasSavedDesign) OutlinedButton(onClick=saveNew,enabled=enabled,modifier=Modifier.testTag("save-new-design")) {
-            DesignSaveIcon(true); Spacer(Modifier.width(8.dp)); Text("Save as new")
+            DesignSaveIcon(true); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.ui_save_as_new))
         } else Button(onClick=saveNew,enabled=enabled,modifier=Modifier.testTag("save-new-design")) {
-            DesignSaveIcon(true); Spacer(Modifier.width(8.dp)); Text("Save as new")
+            DesignSaveIcon(true); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.ui_save_as_new))
         }
     }
 }
@@ -42,31 +44,31 @@ internal data class DesignActions(val ids:Set<String>,val enabled:Boolean,
     FlowRow(horizontalArrangement=Arrangement.spacedBy(4.dp),verticalArrangement=Arrangement.spacedBy(0.dp)) {
         Row(verticalAlignment=Alignment.CenterVertically) {
             TextButton(onClick=preview,enabled=canPreview,modifier=Modifier.testTag("preview-design")) {
-                ActionGlyph(StudioGlyph.Preview); Spacer(Modifier.width(6.dp)); Text(if(previewSeconds>0) "Preview · ${previewSeconds}s" else "Preview")
+                ActionGlyph(StudioGlyph.Preview); Spacer(Modifier.width(6.dp)); Text(if(previewSeconds>0) stringResource(R.string.ui_preview_1_ds, previewSeconds) else stringResource(R.string.ui_preview))
             }
             if(previewSeconds>0) TextButton(onClick=cancelPreview,modifier=Modifier.testTag("cancel-preview")) {
-                Text("Cancel")
+                Text(stringResource(R.string.ui_cancel))
             }
         }
         Box {
             TextButton(onClick={importMenu=true},enabled=actions.enabled,modifier=Modifier.testTag("editor-import")) {
-                ActionGlyph(StudioGlyph.Import); Spacer(Modifier.width(6.dp)); Text("Import")
+                ActionGlyph(StudioGlyph.Import); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.ui_import))
             }
             DropdownMenu(expanded=importMenu,onDismissRequest={importMenu=false}) {
-                DropdownMenuItem(text={Text("Import image")},leadingIcon={ActionGlyph(StudioGlyph.Image)},onClick={importMenu=false;importImage()})
-                DropdownMenuItem(text={Text("Import design")},leadingIcon={ActionGlyph(StudioGlyph.Import)},onClick={importMenu=false;importDesign()})
+                DropdownMenuItem(text={Text(stringResource(R.string.ui_import_image))},leadingIcon={ActionGlyph(StudioGlyph.Image)},onClick={importMenu=false;importImage()})
+                DropdownMenuItem(text={Text(stringResource(R.string.ui_import_design))},leadingIcon={ActionGlyph(StudioGlyph.Import)},onClick={importMenu=false;importDesign()})
             }
         }
         if (actions.enabled && profile != null) {
             TextButton(onClick={actions.export(profile)},modifier=Modifier.testTag("editor-export")) {
-                ActionGlyph(StudioGlyph.Export); Spacer(Modifier.width(6.dp)); Text("Export")
+                ActionGlyph(StudioGlyph.Export); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.ui_export))
             }
             TextButton(onClick={actions.share(profile)},modifier=Modifier.testTag("editor-share")) {
-                ActionGlyph(StudioGlyph.Share); Spacer(Modifier.width(6.dp)); Text("Share")
+                ActionGlyph(StudioGlyph.Share); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.ui_share))
             }
             TextButton(onClick={actions.remove(profile)},modifier=Modifier.testTag("editor-remove"),
                 colors=ButtonDefaults.textButtonColors(contentColor=MaterialTheme.colorScheme.error)) {
-                ActionGlyph(StudioGlyph.Remove); Spacer(Modifier.width(6.dp)); Text("Remove")
+                ActionGlyph(StudioGlyph.Remove); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.ui_remove))
             }
         }
     }
@@ -94,8 +96,8 @@ internal data class DesignActions(val ids:Set<String>,val enabled:Boolean,
 @OptIn(ExperimentalLayoutApi::class)
 @Composable internal fun DesignImportActions(enabled:Boolean,importImage:()->Unit,importDesign:()->Unit) {
     FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-        OutlinedButton(onClick=importImage,enabled=enabled,modifier=Modifier.testTag("import-image")) { ActionGlyph(StudioGlyph.Image); Spacer(Modifier.width(8.dp)); Text("Import image") }
-        OutlinedButton(onClick=importDesign,enabled=enabled,modifier=Modifier.testTag("import-design")) { ActionGlyph(StudioGlyph.Import); Spacer(Modifier.width(8.dp)); Text("Import design") }
+        OutlinedButton(onClick=importImage,enabled=enabled,modifier=Modifier.testTag("import-image")) { ActionGlyph(StudioGlyph.Image); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.ui_import_image)) }
+        OutlinedButton(onClick=importDesign,enabled=enabled,modifier=Modifier.testTag("import-design")) { ActionGlyph(StudioGlyph.Import); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.ui_import_design)) }
     }
 }
 

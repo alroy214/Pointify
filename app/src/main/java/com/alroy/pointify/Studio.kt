@@ -1,5 +1,7 @@
 package com.alroy.pointify
 
+import androidx.compose.ui.res.stringResource
+
 import android.os.Build
 import android.content.Intent
 import android.content.ClipData
@@ -424,7 +426,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                     Snackbar(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     ) {
-                        Text("Temporary pointer preview. The previous Pointify pointer or system default will be restored.")
+                        Text(stringResource(R.string.ui_temporary_pointer_preview_the_previous_pointify_pointer_or_system_default_w))
                     }
                 } else SnackbarHost(snack)
             },topBar={ CenterAlignedTopAppBar(title={ Text(if(page==Screen.Home) "Pointify" else page.title,fontWeight=FontWeight.SemiBold) },navigationIcon={if(page!=Screen.Home) IconButton(onClick={backToMain()},modifier=Modifier.testTag("studio-back").semantics{contentDescription="Back"}) {

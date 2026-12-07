@@ -1,5 +1,7 @@
 package com.alroy.pointify
 
+import androidx.compose.ui.res.stringResource
+
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
@@ -46,58 +48,58 @@ internal fun StudioDialogs(
 ) {
     if(showExit) {
         AlertDialog(onDismissRequest=dismissExit,
-            title={Text("Leave $pageTitle?")},
-            text={Text("Unsaved editor changes will be discarded. Save a design to keep it in your library, or Apply to change the Home pointer.")},
-            confirmButton={TextButton(onClick=confirmExit){Text("Leave")}},
-            dismissButton={TextButton(onClick=dismissExit){Text("Stay here")}})
+            title={Text(stringResource(R.string.ui_leave_1_s, pageTitle))},
+            text={Text(stringResource(R.string.ui_unsaved_editor_changes_will_be_discarded_save_a_design_to_keep_it_in_your_l))},
+            confirmButton={TextButton(onClick=confirmExit){Text(stringResource(R.string.ui_leave))}},
+            dismissButton={TextButton(onClick=dismissExit){Text(stringResource(R.string.ui_stay_here))}})
     }
     removeDesign?.let { p ->
-        AlertDialog(onDismissRequest=dismissRemove,title={Text("Remove design?")},
-            text={Text("Remove \"${p.name}\" from My designs?")},
-            confirmButton={TextButton(enabled=!busy&&!savingDesign,onClick={confirmRemove(p)}){Text("Remove")}},dismissButton={TextButton(onClick=dismissRemove){Text("Cancel")}})
+        AlertDialog(onDismissRequest=dismissRemove,title={Text(stringResource(R.string.ui_remove_design))},
+            text={Text(stringResource(R.string.ui_remove_1_s_from_my_designs, p.name))},
+            confirmButton={TextButton(enabled=!busy&&!savingDesign,onClick={confirmRemove(p)}){Text(stringResource(R.string.ui_remove))}},dismissButton={TextButton(onClick=dismissRemove){Text(stringResource(R.string.ui_cancel))}})
     }
     if(saveDialog) {
         var name by rememberSaveable {mutableStateOf("")}
         val suggestedName=nextMouseDesignName(savedNames)
         AlertDialog(onDismissRequest={if(!savingDesign) dismissSave()},
-            title={Text("Save your design")},
+            title={Text(stringResource(R.string.ui_save_your_design))},
             text={Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                Text("Design name",style=MaterialTheme.typography.labelMedium)
+                Text(stringResource(R.string.ui_design_name),style=MaterialTheme.typography.labelMedium)
                 OutlinedTextField(value=name,onValueChange={name=it.take(40)},enabled=!savingDesign,
                     modifier=Modifier.fillMaxWidth().testTag("design-name"),placeholder={Text(suggestedName)},
                     singleLine=true,keyboardOptions=KeyboardOptions(capitalization=KeyboardCapitalization.Words))
             }},
             confirmButton={TextButton(enabled=!savingDesign,onClick={
                 save(name.trim().ifBlank { suggestedName })
-            }){Text("Save")}},
-            dismissButton={TextButton(enabled=!savingDesign,onClick=dismissSave){Text("Cancel")}})
+            }){Text(stringResource(R.string.ui_save))}},
+            dismissButton={TextButton(enabled=!savingDesign,onClick=dismissSave){Text(stringResource(R.string.ui_cancel))}})
     }
     if(resetOptions) AlertDialog(
         onDismissRequest={if(!busy) dismissResetOptions()},
-        title={Text("Reset options")},
+        title={Text(stringResource(R.string.ui_reset_options))},
         text={Column {
-            SectionLink("Reset settings","Restore preferences and appearance. Keep your designs.",{
+            SectionLink(stringResource(R.string.ui_reset_settings),stringResource(R.string.ui_restore_preferences_and_appearance_keep_your_designs),{
                 if(!busy&&!savingDesign) showSettingsReset()
             }, icon = StudioGlyph.Reset)
             MiniDivider()
-            SectionLink("Factory reset","Delete Pointify data and restore its defaults.",{
+            SectionLink(stringResource(R.string.ui_factory_reset),stringResource(R.string.ui_delete_pointify_data_and_restore_its_defaults),{
                 if(!busy) showFactoryReset()
             }, icon = StudioGlyph.ShieldAlert)
         }},
-        confirmButton={TextButton(enabled=!busy,onClick=dismissResetOptions){Text("Cancel")}})
+        confirmButton={TextButton(enabled=!busy,onClick=dismissResetOptions){Text(stringResource(R.string.ui_cancel))}})
     if(confirmSettingsReset) AlertDialog(
         onDismissRequest={if(!busy) dismissSettingsReset()},
-        title={Text("Reset settings?")},
-        text={Text("Restore Pointify's preferences and appearance to their defaults. Your saved designs, favorites and current pointer design will be kept.")},
-        confirmButton={TextButton(enabled=!busy&&!savingDesign,onClick=resetSettings){Text("Reset settings")}},
-        dismissButton={TextButton(enabled=!busy,onClick=dismissSettingsReset){Text("Cancel")}})
+        title={Text(stringResource(R.string.ui_reset_settings_6e5eaacb))},
+        text={Text(stringResource(R.string.ui_restore_pointify_s_preferences_and_appearance_to_their_defaults_your_saved))},
+        confirmButton={TextButton(enabled=!busy&&!savingDesign,onClick=resetSettings){Text(stringResource(R.string.ui_reset_settings))}},
+        dismissButton={TextButton(enabled=!busy,onClick=dismissSettingsReset){Text(stringResource(R.string.ui_cancel))}})
     if(confirmFactoryReset) AlertDialog(
         onDismissRequest={if(!busy) dismissFactoryReset()},
         icon={CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.error){ActionGlyph(StudioGlyph.ShieldAlert)}},
-        title={Text("Confirm factory reset?")},
-        text={Text("This permanently deletes Pointify's saved designs, imported images, favorites, custom colors and preferences. It does not reset your device. Exported files outside Pointify are not deleted.")},
-        confirmButton={TextButton(enabled=!busy,onClick=factoryReset,colors=ButtonDefaults.textButtonColors(contentColor=MaterialTheme.colorScheme.error)){Text("Factory reset")}},
-        dismissButton={TextButton(enabled=!busy,onClick=dismissFactoryReset){Text("Cancel")}})
-    if(confirmRestore) AlertDialog(onDismissRequest=dismissRestore,title={Text("Restore system pointer?")},text={Text("Your saved designs stay in the library.")},confirmButton={TextButton(onClick=restore){Text("Restore")}},dismissButton={TextButton(onClick=dismissRestore){Text("Cancel")}})
-    if(about) AlertDialog(onDismissRequest=dismissAbout,title={Text("Pointify")},text={Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)){Text("Custom Mouse Pointers · "+(versionName() ?: "Unknown"));Text("Android 10+ app compatibility. Native pointer customization requires a compatible Samsung firmware; API availability is not a guarantee of support. Other devices and root support are planned.");Text("Independent implementation informed by the CustomCursor and OpenMouse investigations. Launcher artwork from CustomCursor.");Text("Private by design: no internet permission, trackers, Accessibility service or background service. Imported images remain in the app's private storage.");Text("Developer: Eitan Alroy")}},confirmButton={TextButton(onClick=dismissAbout){Text("Done")}})
+        title={Text(stringResource(R.string.ui_confirm_factory_reset))},
+        text={Text(stringResource(R.string.ui_this_permanently_deletes_pointify_s_saved_designs_imported_images_favorites))},
+        confirmButton={TextButton(enabled=!busy,onClick=factoryReset,colors=ButtonDefaults.textButtonColors(contentColor=MaterialTheme.colorScheme.error)){Text(stringResource(R.string.ui_factory_reset))}},
+        dismissButton={TextButton(enabled=!busy,onClick=dismissFactoryReset){Text(stringResource(R.string.ui_cancel))}})
+    if(confirmRestore) AlertDialog(onDismissRequest=dismissRestore,title={Text(stringResource(R.string.ui_restore_system_pointer))},text={Text(stringResource(R.string.ui_your_saved_designs_stay_in_the_library))},confirmButton={TextButton(onClick=restore){Text(stringResource(R.string.ui_restore))}},dismissButton={TextButton(onClick=dismissRestore){Text(stringResource(R.string.ui_cancel))}})
+    if(about) AlertDialog(onDismissRequest=dismissAbout,title={Text(stringResource(R.string.app_name))},text={Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)){Text(stringResource(R.string.ui_custom_mouse_pointers_1_s, versionName() ?: stringResource(R.string.ui_unknown)));Text(stringResource(R.string.ui_android_10_app_compatibility_native_pointer_customization_requires_a_compat));Text(stringResource(R.string.ui_independent_implementation_informed_by_the_customcursor_and_openmouse_inves));Text(stringResource(R.string.ui_private_by_design_no_internet_permission_trackers_accessibility_service_or));Text(stringResource(R.string.ui_developer_eitan_alroy))}},confirmButton={TextButton(onClick=dismissAbout){Text(stringResource(R.string.ui_done))}})
 }

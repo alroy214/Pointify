@@ -1,5 +1,7 @@
 package com.alroy.pointify
 
+import androidx.compose.ui.res.stringResource
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -21,27 +23,27 @@ internal fun StudioSettingsScreen(
     resetSettings: () -> Unit,
     factoryReset: () -> Unit
 ) {
-    Text("Settings",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.SemiBold)
-    Panel("Pointer behavior",reset={setRemouse(false)}) {
-        ToggleRow("Remouse on boot","Reapply the last pointer after restart.",state.remouseOnBoot) { enabled ->
+    Text(stringResource(R.string.ui_settings),style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.SemiBold)
+    Panel(stringResource(R.string.ui_pointer_behavior),reset={setRemouse(false)}) {
+        ToggleRow(stringResource(R.string.ui_remouse_on_boot),stringResource(R.string.ui_reapply_the_last_pointer_after_restart),state.remouseOnBoot) { enabled ->
             setRemouse(enabled)
         }
         MiniDivider()
-        OutlinedButton(onClick=restore,enabled=canRestore,modifier=Modifier.fillMaxWidth()){ActionGlyph(StudioGlyph.Reset); Spacer(Modifier.width(8.dp)); Text("Restore system pointer")}
+        OutlinedButton(onClick=restore,enabled=canRestore,modifier=Modifier.fillMaxWidth()){ActionGlyph(StudioGlyph.Reset); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.ui_restore_system_pointer_3455a13e))}
     }
-    Text("App appearance",modifier=anchor("appearance"),style=MaterialTheme.typography.titleLarge)
+    Text(stringResource(R.string.ui_app_appearance),modifier=anchor("appearance"),style=MaterialTheme.typography.titleLarge)
     AppearanceControls(state, changeAppearance)
-    Panel("About",modifier=anchor("about")) {
-        SectionLink("Compatibility & credits","Version, supported devices and developer",showAbout, icon = StudioGlyph.Info)
+    Panel(stringResource(R.string.ui_about),modifier=anchor("about")) {
+        SectionLink(stringResource(R.string.ui_compatibility_credits),stringResource(R.string.ui_version_supported_devices_and_developer),showAbout, icon = StudioGlyph.Info)
         MiniDivider()
-        Text("Privacy",style=MaterialTheme.typography.titleMedium)
-        Text("On-device only. No internet access, analytics, mouse monitoring or accessibility service.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(R.string.ui_privacy),style=MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.ui_on_device_only_no_internet_access_analytics_mouse_monitoring_or_accessibili),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
     }
     Column(Modifier.fillMaxWidth().testTag("studio-detail-end")) {
-        Panel("Reset") {
-            SectionLink("Reset settings","Restore preferences and appearance; keep designs.",resetSettings, icon = StudioGlyph.Reset)
+        Panel(stringResource(R.string.ui_reset)) {
+            SectionLink(stringResource(R.string.ui_reset_settings),stringResource(R.string.ui_restore_preferences_and_appearance_keep_designs),resetSettings, icon = StudioGlyph.Reset)
             MiniDivider()
-            SectionLink("Factory reset","Delete Pointify data and restore defaults.",factoryReset, icon = StudioGlyph.ShieldAlert)
+            SectionLink(stringResource(R.string.ui_factory_reset),stringResource(R.string.ui_delete_pointify_data_and_restore_defaults),factoryReset, icon = StudioGlyph.ShieldAlert)
         }
     }
 }

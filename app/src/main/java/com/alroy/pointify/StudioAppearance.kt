@@ -1,5 +1,7 @@
 package com.alroy.pointify
 
+import androidx.compose.ui.res.stringResource
+
 import android.os.Build
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
@@ -118,7 +120,7 @@ private fun SuggestedThemeStrip(state: StudioState, change: ((StudioState) -> St
     var preview by remember { mutableStateOf<SuggestedTheme?>(null) }
     val applied=suggestedThemes.firstOrNull { it.matches(state) }
     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-        Text("Suggested themes",Modifier.weight(1f),style=MaterialTheme.typography.titleSmall)
+        Text(stringResource(R.string.ui_suggested_themes),Modifier.weight(1f),style=MaterialTheme.typography.titleSmall)
         applied?.let {
             Text(it.name,style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.primary)
         }
@@ -156,11 +158,10 @@ private fun SuggestedThemeStrip(state: StudioState, change: ((StudioState) -> St
         AlertDialog(onDismissRequest={preview=null},title={Text(theme.name)},
             text={Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 ThemeSample(theme,Modifier.fillMaxWidth())
-                Text(if(state.dynamic) "Apply this palette instead of wallpaper colors? Pointer designs and layout settings stay unchanged."
-                    else "Apply this palette to Pointify? Pointer designs and layout settings stay unchanged.")
+                Text(if(state.dynamic) stringResource(R.string.ui_apply_this_palette_instead_of_wallpaper_colors_pointer_designs_and_layout_s) else stringResource(R.string.ui_apply_this_palette_to_pointify_pointer_designs_and_layout_settings_stay_unc)))
             }},
-            confirmButton={TextButton(onClick={change { theme.applyTo(it) };preview=null}) { Text("Apply theme") }},
-            dismissButton={TextButton(onClick={preview=null}) { Text("Cancel") }})
+            confirmButton={TextButton(onClick={change { theme.applyTo(it) };preview=null}) { Text(stringResource(R.string.ui_apply_theme)) }},
+            dismissButton={TextButton(onClick={preview=null}) { Text(stringResource(R.string.ui_cancel)) }})
     }
 }
 
@@ -173,42 +174,42 @@ internal fun AppearanceControls(state: StudioState, change: ((StudioState) -> St
     fun update(transform: (Appearance) -> Appearance) {
         change { it.copy(appearance = transform(it.appearance)) }
     }
-    Panel("Theme",reset={change { it.copy(theme=ThemeMode.System,dynamic=false,appearance=it.appearance.copy(accent=null,surface=null,foreground=null)) }}) {
+    Panel(stringResource(R.string.ui_theme),reset={change { it.copy(theme=ThemeMode.System,dynamic=false,appearance=it.appearance.copy(accent=null,surface=null,foreground=null)) }}) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ThemeMode.entries.forEach { mode ->
                 FilterChip(selected = state.theme == mode, onClick = { change { it.copy(theme = mode) } }, label = { Text(mode.name) })
             }
         }
         if (wallpaperSupported) {
-            ToggleRow("Wallpaper colors", "Override custom app colors with the system palette", state.dynamic) { value -> change { it.copy(dynamic = value) } }
+            ToggleRow(stringResource(R.string.ui_wallpaper_colors), stringResource(R.string.ui_override_custom_app_colors_with_the_system_palette), state.dynamic) { value -> change { it.copy(dynamic = value) } }
         } else {
-            Text("Wallpaper colors require Android 12 or later.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.ui_wallpaper_colors_require_android_12_or_later),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         SuggestedThemeStrip(if(wallpaperSupported) state else state.copy(dynamic=false),change)
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        Text("Custom colors",style=MaterialTheme.typography.titleSmall)
-        if(wallpaperActive) Text("Your custom colors are saved and return when wallpaper colors are turned off.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(R.string.ui_custom_colors),style=MaterialTheme.typography.titleSmall)
+        if(wallpaperActive) Text(stringResource(R.string.ui_your_custom_colors_are_saved_and_return_when_wallpaper_colors_are_turned_of),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
         else {
-            AppearanceColor("Accent", appearance.accent, MaterialTheme.colorScheme.primary) { value -> update { it.copy(accent = value) } }
-            AppearanceColor("Background", appearance.surface, MaterialTheme.colorScheme.surface) { value -> update { it.copy(surface = value) } }
-            AppearanceColor("Text", appearance.foreground, MaterialTheme.colorScheme.onSurface) { value -> update { it.copy(foreground = value) } }
+            AppearanceColor(stringResource(R.string.ui_accent), appearance.accent, MaterialTheme.colorScheme.primary) { value -> update { it.copy(accent = value) } }
+            AppearanceColor(stringResource(R.string.ui_background), appearance.surface, MaterialTheme.colorScheme.surface) { value -> update { it.copy(surface = value) } }
+            AppearanceColor(stringResource(R.string.ui_text), appearance.foreground, MaterialTheme.colorScheme.onSurface) { value -> update { it.copy(foreground = value) } }
         }
     }
-    Panel("App interface & layout",reset={update { it.copy(uiScale=1f,textScale=1f,roundedPanels=true,compact=false,bottomNavigation=false) }}) {
-        Text("Changes Pointify only, not the mouse pointer.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-        AppearanceScale("Interface scale", appearance.uiScale, .85f..1.25f) { value -> update { it.copy(uiScale = value) } }
-        AppearanceScale("App text scale", appearance.textScale, .85f..1.3f) { value -> update { it.copy(textScale = value) } }
+    Panel(stringResource(R.string.ui_app_interface_layout),reset={update { it.copy(uiScale=1f,textScale=1f,roundedPanels=true,compact=false,bottomNavigation=false) }}) {
+        Text(stringResource(R.string.ui_changes_pointify_only_not_the_mouse_pointer),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        AppearanceScale(stringResource(R.string.ui_interface_scale), appearance.uiScale, .85f..1.25f) { value -> update { it.copy(uiScale = value) } }
+        AppearanceScale(stringResource(R.string.ui_app_text_scale), appearance.textScale, .85f..1.3f) { value -> update { it.copy(textScale = value) } }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        ToggleRow("Rounded cards", "Use rounded surfaces", appearance.roundedPanels) { value -> update { it.copy(roundedPanels = value) } }
-        ToggleRow("Compact spacing", "Show more content on each screen", appearance.compact) { value -> update { it.copy(compact = value) } }
-        ToggleRow("Bottom navigation", "Use the bottom bar on wide screens too", appearance.bottomNavigation) { value -> update { it.copy(bottomNavigation = value) } }
+        ToggleRow(stringResource(R.string.ui_rounded_cards), stringResource(R.string.ui_use_rounded_surfaces), appearance.roundedPanels) { value -> update { it.copy(roundedPanels = value) } }
+        ToggleRow(stringResource(R.string.ui_compact_spacing), stringResource(R.string.ui_show_more_content_on_each_screen), appearance.compact) { value -> update { it.copy(compact = value) } }
+        ToggleRow(stringResource(R.string.ui_bottom_navigation), stringResource(R.string.ui_use_the_bottom_bar_on_wide_screens_too), appearance.bottomNavigation) { value -> update { it.copy(bottomNavigation = value) } }
     }
     var confirmAppearanceReset by remember { mutableStateOf(false) }
     TextButton(onClick = { confirmAppearanceReset=true }) {
-        Text("Reset app appearance")
+        Text(stringResource(R.string.ui_reset_app_appearance))
     }
-    if(confirmAppearanceReset) ConfirmDefaultsDialog("App appearance",{confirmAppearanceReset=false}) {
+    if(confirmAppearanceReset) ConfirmDefaultsDialog(stringResource(R.string.ui_app_appearance),{confirmAppearanceReset=false}) {
         change { it.copy(theme=ThemeMode.System,dynamic=false,appearance=Appearance()) }
     }
 }

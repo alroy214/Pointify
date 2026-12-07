@@ -52,6 +52,11 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.sin
 
+private const val PILL_CORNER_PERCENT = 50
+private const val BOTTOM_INDICATOR_BLEND = .22f
+private const val RAIL_INDICATOR_BLEND = .25f
+private const val NAVIGATION_SCALE_GAIN = .09f
+
 internal enum class Screen(@StringRes val titleRes: Int) {
     Home(R.string.ui_home),
     Library(R.string.ui_pointers),
@@ -148,11 +153,11 @@ internal fun StudioBottomBar(
                         pill
                     ).height(
                         height
-                    ).testTag("navigation-indicator").clip(RoundedCornerShape(50)).background(
+                    ).testTag("navigation-indicator").clip(RoundedCornerShape(PILL_CORNER_PERCENT)).background(
                         lerp(
                             indicator,
                             MaterialTheme.colorScheme.primaryContainer,
-                            .22f * morph
+                            BOTTOM_INDICATOR_BLEND * morph
                         )
                     )
             )
@@ -175,7 +180,7 @@ internal fun StudioBottomBar(
                         Spacer(Modifier.height(16.dp))
                         Box(
                             Modifier.graphicsLayer {
-                                scaleX = 1f + .09f * weight
+                                scaleX = 1f + NAVIGATION_SCALE_GAIN * weight
                                 scaleY = scaleX
                                 translationY =
                                     -2.dp.toPx() * weight
@@ -249,7 +254,7 @@ internal fun StudioRail(
                             72.dp - 8.dp * morph
                         ).height(height).clip(RoundedCornerShape(24.dp + 8.dp * morph))
                         .background(
-                            lerp(active, MaterialTheme.colorScheme.secondaryContainer, .25f * morph)
+                            lerp(active, MaterialTheme.colorScheme.secondaryContainer, RAIL_INDICATOR_BLEND * morph)
                         )
                 )
                 Column {
@@ -277,7 +282,7 @@ internal fun StudioRail(
                             ) {
                                 Box(
                                     Modifier.graphicsLayer {
-                                        scaleX = 1f + .09f * weight
+                                        scaleX = 1f + NAVIGATION_SCALE_GAIN * weight
                                         scaleY = scaleX
                                         translationY =
                                             -2.dp.toPx() * weight

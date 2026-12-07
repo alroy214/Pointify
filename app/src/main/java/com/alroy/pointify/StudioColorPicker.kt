@@ -52,8 +52,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.alroy.pointify.core.PointerLimits
 import java.util.Locale
 
+private const val HUE_SEGMENTS = 6
+private const val HUE_SEGMENT_DEGREES = 60f
+private const val FULL_HUE = 360f
 private const val MAX_HUE = 359.99f
 private const val RGB_MAX = 255
 private const val HEX_LENGTH = 6
@@ -68,7 +72,7 @@ private val presetColors = listOf(
     it.toInt()
 }
 
-private fun colorHex(color: Int): String = String.format(Locale.ROOT, "%06X", color and 0xffffff)
+private fun colorHex(color: Int): String = String.format(Locale.ROOT, "%06X", color and PointerLimits.RGB_MASK)
 
 internal class ColorEditorState(value: Int) {
     private val initial = FloatArray(3).also { android.graphics.Color.colorToHSV(value, it) }
@@ -111,7 +115,7 @@ internal class ColorEditorState(value: Int) {
         if (validHex) select(confirmedColor())
     }
 
-    fun confirmedColor(): Int = (0xff000000L or hex.toLong(16)).toInt()
+    fun confirmedColor(): Int = (PointerLimits.OPAQUE_ARGB or hex.toLong(PointerLimits.HEX_RADIX)).toInt()
 
     fun editRgb(index: Int, input: String) {
         if (!input.matches(rgbPattern)) return
@@ -214,7 +218,7 @@ private fun ColorSpectrum(editor: ColorEditorState, original: Int) {
                     }
                 }.semantics { contentDescription = hueDescription }
         ) {
-            drawRect(Brush.horizontalGradient((0..6).map { Color.hsv((it * 60f) % 360f, 1f, 1f) }))
+            drawRect(Brush.horizontalGradient((0..HUE_SEGMENTS).map { Color.hsv((it * HUE_SEGMENT_DEGREES) % FULL_HUE, 1f, 1f) }))
             drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.White)))
             val point = Offset(
                 editor.hue / MAX_HUE * size.width,

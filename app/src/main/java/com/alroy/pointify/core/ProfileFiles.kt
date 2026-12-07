@@ -106,7 +106,7 @@ internal object ProfileFiles {
                     else -> {
                         require(token == JsonToken.NUMBER) { "Invalid $key type" }
                         reader.nextString().also {
-                            require(it.length <= 64) { "Invalid $key number" }
+                            require(it.length <= PointerLimits.MAX_NUMBER_TEXT_LENGTH) { "Invalid $key number" }
                         }
                     }
                 }
@@ -175,7 +175,7 @@ internal object ProfileFiles {
         }
 
     private fun opaqueColor(color: Int): Int {
-        require(color ushr 24 == 255) { "Pointer colors must be opaque; use transparency instead" }
+        require(color ushr PointerLimits.ALPHA_SHIFT == PointerLimits.OPAQUE_ALPHA) { "Pointer colors must be opaque; use transparency instead" }
         return color
     }
 }

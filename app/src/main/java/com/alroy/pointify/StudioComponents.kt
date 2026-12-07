@@ -83,6 +83,14 @@ import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 import com.alroy.pointify.core.Shape as PointerShape
 
+private val PREVIEW_LIGHT_BG = Color(0xfff3f4f6)
+private val PREVIEW_DARK_BG = Color(0xff202124)
+private val PREVIEW_LIGHT_GRID = Color(0xffe0e2e5)
+private val PREVIEW_DARK_GRID = Color(0xff333438)
+private val PREVIEW_LIGHT_LABEL = Color(0xff546175)
+private val PREVIEW_DARK_LABEL = Color(0xffc0c9da)
+private val HOTSPOT_MARKER = Color(0xffd23b57)
+
 @Composable internal fun StudioSection(
     title: String,
     subtitle: String,
@@ -377,7 +385,7 @@ internal fun Hero(
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(Color(0xfff3f4f6), Color(0xff202124)).forEachIndexed { i, bg ->
+                listOf(PREVIEW_LIGHT_BG, PREVIEW_DARK_BG).forEachIndexed { i, bg ->
                     Box(
                         Modifier.weight(
                             1f
@@ -402,9 +410,9 @@ internal fun Hero(
                                         if (i ==
                                             0
                                         ) {
-                                            Color(0xffe0e2e5)
+                                            PREVIEW_LIGHT_GRID
                                         } else {
-                                            Color(0xff333438)
+                                            PREVIEW_DARK_GRID
                                         },
                                         radius = .8.dp.toPx(),
                                         center = Offset(x, y)
@@ -428,9 +436,9 @@ internal fun Hero(
                             color = if (i ==
                                 0
                             ) {
-                                Color(0xff546175)
+                                PREVIEW_LIGHT_LABEL
                             } else {
-                                Color(0xffc0c9da)
+                                PREVIEW_DARK_LABEL
                             },
                             fontSize = 10.sp,
                             letterSpacing = 1.sp
@@ -694,14 +702,14 @@ internal fun EditorControls(
             }
             ValueSlider(
                 stringResource(R.string.ui_transparency),
-                (1f - d.opacity) * 100,
+                (1f - d.opacity) * PointerLimits.PERCENT,
                 PointerLimits.TRANSPARENCY_PERCENT,
                 SliderValueFormat.Percent
             ) {
                 onEdit(
                     d.copy(
                         opacity =
-                        1f - it / 100
+                        1f - it / PointerLimits.PERCENT
                     )
                 )
             }
@@ -762,7 +770,7 @@ internal fun ValueSlider(
         )
         Spacer(Modifier.width(StudioDimensions.ContentGap))
         Text(label, Modifier.weight(1f))
-        Text("#" + String.format("%06X", value and 0xffffff))
+        Text("#" + String.format("%06X", value and PointerLimits.RGB_MASK))
     }
     if (open) {
         ColorDialog(label, value, { open = false }, {
@@ -799,12 +807,12 @@ internal fun ValueSlider(
             Canvas(Modifier.fillMaxSize()) {
                 val p = Offset(size.width * d.hotspotX, size.height * d.hotspotY)
                 drawCircle(Color.White, 7.dp.toPx(), p)
-                drawCircle(Color(0xffd23b57), 4.dp.toPx(), p)
+                drawCircle(HOTSPOT_MARKER, 4.dp.toPx(), p)
             }
         }
         ValueSlider(
             stringResource(R.string.ui_horizontal),
-            d.hotspotX * 100,
+            d.hotspotX * PointerLimits.PERCENT,
             PointerLimits.HOTSPOT_PERCENT,
             SliderValueFormat.Percent,
             physicalCoordinates = true
@@ -812,20 +820,20 @@ internal fun ValueSlider(
             onEdit(
                 d.copy(
                     hotspotX =
-                    it / 100
+                    it / PointerLimits.PERCENT
                 )
             )
         }
         ValueSlider(
             stringResource(R.string.ui_vertical),
-            d.hotspotY * 100,
+            d.hotspotY * PointerLimits.PERCENT,
             PointerLimits.HOTSPOT_PERCENT,
             SliderValueFormat.Percent
         ) {
             onEdit(
                 d.copy(
                     hotspotY =
-                    it / 100
+                    it / PointerLimits.PERCENT
                 )
             )
         }

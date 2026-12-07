@@ -5,6 +5,17 @@ internal object PointerLimits {
     const val DEFAULT_SIZE_DP = 28f
     const val DEFAULT_STROKE_DP = 1.5f
     const val MAX_OPACITY = 1f
+    const val PERCENT = 100
+    const val ALPHA_SHIFT = 24
+    const val OPAQUE_ALPHA = 255
+    const val RGB_MASK = 0xffffff
+    const val OPAQUE_ARGB = 0xff000000L
+    const val HEX_RADIX = 16
+    const val MAX_NUMBER_TEXT_LENGTH = 64
+    const val DEFAULT_HOTSPOT_X = .16f
+    const val DEFAULT_HOTSPOT_Y = .12f
+    val TEXT_SCALE = .85f..1.3f
+    val UI_SCALE = .85f..1.25f
 
     // Keep the v1 JSON decimal boundary distinct from binary Float 0.1f.
     const val MIN_OPACITY_WIRE = 0.1

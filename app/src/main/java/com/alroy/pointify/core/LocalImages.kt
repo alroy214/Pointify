@@ -70,7 +70,7 @@ class LocalImages(private val context: Context) {
             val temp = File.createTempFile("pointer-", ".tmp", folder)
             try {
                 temp.outputStream().use {
-                    check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+                    check(bitmap.compress(Bitmap.CompressFormat.PNG, PointerLimits.PERCENT, it))
                 }
                 check(temp.length() in 1..MAX_POINTER_IMAGE_BYTES.toLong()) {
                     "Invalid normalized image"
@@ -124,7 +124,7 @@ class LocalImages(private val context: Context) {
             var visible = false
             for (y in 0 until bitmap.height) {
                 bitmap.getPixels(row, 0, bitmap.width, 0, y, bitmap.width, 1)
-                if (row.any { it ushr 24 >= PointerLimits.MIN_VISIBLE_ALPHA }) {
+                if (row.any { it ushr PointerLimits.ALPHA_SHIFT >= PointerLimits.MIN_VISIBLE_ALPHA }) {
                     visible = true
                     break
                 }

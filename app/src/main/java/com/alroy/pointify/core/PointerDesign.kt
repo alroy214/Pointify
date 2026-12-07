@@ -1,7 +1,7 @@
 package com.alroy.pointify.core
 
 enum class Shape(val label: String, val tipX: Float = .5f, val tipY: Float = .5f) {
-    Arrow("Studio arrow", .16f, .12f),
+    Arrow("Studio arrow", PointerLimits.DEFAULT_HOTSPOT_X, PointerLimits.DEFAULT_HOTSPOT_Y),
     ClassicArrow("Classic arrow", .18f, .10f),
     SlimArrow("Slim arrow", .20f, .11f),
     LinkHand("Link hand", .47f, .10f),
@@ -30,8 +30,8 @@ data class PointerDesign(
             PointerLimits.DEFAULT_STROKE_DP
         ).coerceIn(PointerLimits.STROKE),
         opacity = opacity.finiteOr(PointerLimits.MAX_OPACITY).coerceIn(PointerLimits.OPACITY),
-        hotspotX = hotspotX.finiteOr(.16f).coerceIn(PointerLimits.HOTSPOT),
-        hotspotY = hotspotY.finiteOr(.12f).coerceIn(PointerLimits.HOTSPOT)
+        hotspotX = hotspotX.finiteOr(PointerLimits.DEFAULT_HOTSPOT_X).coerceIn(PointerLimits.HOTSPOT),
+        hotspotY = hotspotY.finiteOr(PointerLimits.DEFAULT_HOTSPOT_Y).coerceIn(PointerLimits.HOTSPOT)
     )
     fun withShape(value: Shape): PointerDesign =
         copy(shape = value, imageId = null, hotspotX = value.tipX, hotspotY = value.tipY)

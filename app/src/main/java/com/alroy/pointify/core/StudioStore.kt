@@ -94,12 +94,12 @@ data class Appearance(
                 textScale =
                 o.optDouble("textScale", 1.0).toFloat().takeIf {
                     it.isFinite()
-                }?.coerceIn(.85f, 1.3f)
+                }?.coerceIn(PointerLimits.TEXT_SCALE)
                     ?: 1f,
                 uiScale =
                 o.optDouble("uiScale", 1.0).toFloat().takeIf {
                     it.isFinite()
-                }?.coerceIn(.85f, 1.25f)
+                }?.coerceIn(PointerLimits.UI_SCALE)
                     ?: 1f,
                 roundedPanels = o.optBoolean("roundedPanels", true),
                 compact = o.optBoolean("compact"),

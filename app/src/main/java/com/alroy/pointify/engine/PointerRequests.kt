@@ -158,7 +158,9 @@ internal object PointerRequests {
         }
         Log.i(
             "Pointify",
-            "Submitting native pointer globally: density=${request.density}, bitmap=${rendered.bitmap.width}x${rendered.bitmap.height}, hotspot=${rendered.x},${rendered.y}"
+            "Submitting native pointer globally: density=${request.density}, " +
+                "bitmap=${rendered.bitmap.width}x${rendered.bitmap.height}, " +
+                "hotspot=${rendered.x},${rendered.y}"
         )
         return withContext(Dispatchers.Main.immediate) { engine.apply(rendered.icon()) }
     }

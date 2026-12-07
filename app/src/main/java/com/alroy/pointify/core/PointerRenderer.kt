@@ -104,7 +104,8 @@ object PointerRenderer {
                     )
                     .toPath()
                 val nativePath = source.asAndroidPath()
-                nativePath.transform(Matrix().apply { setScale(VECTOR_VIEWPORT / NATIVE_ARROW_VIEWPORT, VECTOR_VIEWPORT / NATIVE_ARROW_VIEWPORT) })
+                val scale = VECTOR_VIEWPORT / NATIVE_ARROW_VIEWPORT
+                nativePath.transform(Matrix().apply { setScale(scale, scale) })
                 path.addPath(nativePath)
             }
             Shape.LinkHand -> path.apply {

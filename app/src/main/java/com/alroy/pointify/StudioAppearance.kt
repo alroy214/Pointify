@@ -54,12 +54,24 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.core.Appearance
+import com.alroy.pointify.core.PointerLimits
 import com.alroy.pointify.core.StudioState
 import com.alroy.pointify.core.ThemeMode
 import kotlin.math.roundToInt
 
+private const val READABLE_LUMINANCE = .179f
+private const val SURFACE_VARIANT_BLEND = .08f
+private const val SURFACE_LOW_BLEND = .035f
+private const val SURFACE_BLEND = .065f
+private const val SURFACE_HIGH_BLEND = .10f
+private const val SURFACE_HIGHEST_BLEND = .13f
+private const val OUTLINE_BLEND = .55f
+private const val OUTLINE_VARIANT_BLEND = .30f
+private const val SAMPLE_PRIMARY_ALPHA = .72f
+private const val SAMPLE_SECONDARY_ALPHA = .48f
+
 private fun readableOn(color: Color): Color =
-    if (color.luminance() > .179f) Color.Black else Color.White
+    if (color.luminance() > READABLE_LUMINANCE) Color.Black else Color.White
 
 internal fun customizedColors(
     base: ColorScheme,
@@ -74,13 +86,13 @@ internal fun customizedColors(
         fun layer(fraction: Float) = lerp(surface, text, fraction)
         scheme = scheme.copy(
             background = surface, onBackground = text, surface = surface, onSurface = text,
-            surfaceVariant = layer(.08f), onSurfaceVariant = text, surfaceTint = Color.Transparent,
-            surfaceContainerLowest = surface, surfaceContainerLow = layer(.035f),
-            surfaceContainer = layer(.065f), surfaceContainerHigh = layer(.10f),
+            surfaceVariant = layer(SURFACE_VARIANT_BLEND), onSurfaceVariant = text, surfaceTint = Color.Transparent,
+            surfaceContainerLowest = surface, surfaceContainerLow = layer(SURFACE_LOW_BLEND),
+            surfaceContainer = layer(SURFACE_BLEND), surfaceContainerHigh = layer(SURFACE_HIGH_BLEND),
             surfaceContainerHighest = layer(
-                .13f
+                SURFACE_HIGHEST_BLEND
             ),
-            outline = layer(.55f), outlineVariant = layer(.30f)
+            outline = layer(OUTLINE_BLEND), outlineVariant = layer(OUTLINE_VARIANT_BLEND)
         )
     }
     settings.accent?.let { argb ->
@@ -149,7 +161,7 @@ private fun ThemeSample(theme: SuggestedTheme, modifier: Modifier = Modifier) {
             Box(
                 Modifier.width(
                     42.dp
-                ).height(5.dp).clip(CircleShape).background(colors.onSurface.copy(alpha = .72f))
+                ).height(5.dp).clip(CircleShape).background(colors.onSurface.copy(alpha = SAMPLE_PRIMARY_ALPHA))
             )
         }
         Column(
@@ -160,12 +172,12 @@ private fun ThemeSample(theme: SuggestedTheme, modifier: Modifier = Modifier) {
         ) {
             Box(
                 Modifier.fillMaxWidth(
-                    .72f
+                    SAMPLE_PRIMARY_ALPHA
                 ).height(5.dp).clip(CircleShape).background(colors.onSurface.copy(alpha = .65f))
             )
             Box(
                 Modifier.fillMaxWidth(
-                    .48f
+                    SAMPLE_SECONDARY_ALPHA
                 ).height(4.dp).clip(CircleShape).background(colors.onSurface.copy(alpha = .36f))
             )
             Box(Modifier.width(44.dp).height(13.dp).clip(CircleShape).background(colors.primary))
@@ -247,7 +259,7 @@ private fun SuggestedThemeStrip(
                         Box(
                             Modifier.size(
                                 12.dp
-                            ).clip(CircleShape).background(lerp(surface, accent, .30f))
+                            ).clip(CircleShape).background(lerp(surface, accent, OUTLINE_VARIANT_BLEND))
                         )
                         Spacer(Modifier.width(4.dp))
                         Box(Modifier.size(8.dp).clip(CircleShape).background(foreground))
@@ -399,14 +411,14 @@ internal fun AppearanceControls(
         AppearanceScale(
             stringResource(R.string.ui_interface_scale),
             appearance.uiScale,
-            .85f..1.25f
+            PointerLimits.UI_SCALE
         ) { value ->
             update { it.copy(uiScale = value) }
         }
         AppearanceScale(
             stringResource(R.string.ui_app_text_scale),
             appearance.textScale,
-            .85f..1.3f
+            PointerLimits.TEXT_SCALE
         ) { value ->
             update { it.copy(textScale = value) }
         }
@@ -490,7 +502,7 @@ private fun AppearanceScale(
     change: (Float) -> Unit
 ) {
     var pending by remember(saved) { mutableFloatStateOf(saved) }
-    Text(stringResource(R.string.ui_percent_label, label, (pending * 100).roundToInt()))
+    Text(stringResource(R.string.ui_percent_label, label, (pending * PointerLimits.PERCENT).roundToInt()))
     Slider(
         value = pending,
         onValueChange = { pending = it },

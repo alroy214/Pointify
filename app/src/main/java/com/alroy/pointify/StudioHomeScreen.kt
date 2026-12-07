@@ -274,14 +274,14 @@ private fun HomeEditorStage(
             }
             ValueSlider(
                 stringResource(R.string.ui_transparency),
-                (1f - draft.opacity) * 100,
+                (1f - draft.opacity) * PointerLimits.PERCENT,
                 PointerLimits.TRANSPARENCY_PERCENT,
                 SliderValueFormat.Percent
             ) {
                 edit(
                     draft.copy(
                         opacity =
-                        1f - it / 100
+                        1f - it / PointerLimits.PERCENT
                     )
                 )
             }
@@ -305,9 +305,9 @@ private fun HomeEditorStage(
                     R.string.ui_display_scale_summary,
                     (
                         tabletScale *
-                            100
+                            PointerLimits.PERCENT
                         ).roundToInt(),
-                    (scale * 100).roundToInt()
+                    (scale * PointerLimits.PERCENT).roundToInt()
                 ),
                 {
                     openDetail(Screen.Editor, DetailAnchor.Scaling)

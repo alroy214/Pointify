@@ -1,8 +1,5 @@
 package com.alroy.pointify
 
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.res.pluralStringResource
-
 import android.os.Build
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -10,6 +7,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.core.*
@@ -60,17 +59,60 @@ private fun HomePointerStage(
     apply: () -> Unit,
     openDetail: (Screen, DetailAnchor) -> Unit
 ) {
-    Column(modifier=Modifier.fillMaxWidth().testTag("stage-Home"),verticalArrangement=Arrangement.spacedBy(StudioDimensions.ContentGap)) {
+    Column(
+        modifier = Modifier.fillMaxWidth().testTag("stage-Home"),
+        verticalArrangement = Arrangement.spacedBy(StudioDimensions.ContentGap)
+    ) {
         if (problem != null) {
-    Surface(shape=panelShape,color=MaterialTheme.colorScheme.errorContainer) {
-        Text(problem,Modifier.fillMaxWidth().padding(StudioDimensions.PanelPadding),color=MaterialTheme.colorScheme.onErrorContainer)
-    }
-    }
-        Text(stringResource(R.string.ui_your_studio),style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.SemiBold)
-        Hero(homeDraft,images,wide,labelTag="home-preview-label")
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(StudioDimensions.ContentGap)) {
-            Button(onClick={apply()},enabled=canApply,modifier=Modifier.weight(1f).heightIn(min=StudioDimensions.PrimaryActionHeight)) { ActionGlyph(StudioGlyph.Apply); Spacer(Modifier.width(StudioDimensions.IconGap)); Text(if(busy) stringResource(R.string.ui_working) else stringResource(R.string.ui_apply_pointer)) }
-            OutlinedButton(onClick={openDetail(Screen.Editor,DetailAnchor.Top)},modifier=Modifier.weight(1f).heightIn(min=StudioDimensions.PrimaryActionHeight)) { Text(stringResource(R.string.ui_customize)) }
+            Surface(shape = panelShape, color = MaterialTheme.colorScheme.errorContainer) {
+                Text(
+                    problem,
+                    Modifier.fillMaxWidth().padding(StudioDimensions.PanelPadding),
+                    color = MaterialTheme.colorScheme.onErrorContainer
+                )
+            }
+        }
+        Text(
+            stringResource(R.string.ui_your_studio),
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.SemiBold
+        )
+        Hero(homeDraft, images, wide, labelTag = "home-preview-label")
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(StudioDimensions.ContentGap)
+        ) {
+            Button(
+                onClick = {
+                    apply()
+                },
+                enabled = canApply,
+                modifier = Modifier.weight(
+                    1f
+                ).heightIn(min = StudioDimensions.PrimaryActionHeight)
+            ) {
+                ActionGlyph(StudioGlyph.Apply)
+                Spacer(Modifier.width(StudioDimensions.IconGap))
+                Text(
+                    if (busy) {
+                        stringResource(
+                            R.string.ui_working
+                        )
+                    } else {
+                        stringResource(R.string.ui_apply_pointer)
+                    }
+                )
+            }
+            OutlinedButton(
+                onClick = {
+                    openDetail(Screen.Editor, DetailAnchor.Top)
+                },
+                modifier = Modifier.weight(
+                    1f
+                ).heightIn(min = StudioDimensions.PrimaryActionHeight)
+            ) {
+                Text(stringResource(R.string.ui_customize))
+            }
         }
     }
 }
@@ -87,25 +129,88 @@ private fun HomeLibraryStage(
     importImage: () -> Unit,
     importDesign: () -> Unit
 ) {
-    Column(modifier=Modifier.fillMaxWidth().testTag("stage-Library"),verticalArrangement=Arrangement.spacedBy(StudioDimensions.ContentGap)) {
-        val favorites=(Presets.all+state.saved).filter { it.id in state.favorites }
-        val columns=if(wide) 4 else 2
-        StudioSection(stringResource(R.string.ui_pointers),stringResource(R.string.ui_your_collection), {openLibrary(LibraryFilter.All)}) {
-            SectionLink(stringResource(R.string.ui_favorites), pluralStringResource(R.plurals.ui_saved_count, favorites.size, favorites.size), {openLibrary(LibraryFilter.Favorites)}, icon = StudioGlyph.Heart)
-            if(favorites.isNotEmpty()) PointerGrid(favorites.take(columns),columns,images,state.favorites,
-                choose,
-                favorite,actions=actions)
+    Column(
+        modifier = Modifier.fillMaxWidth().testTag("stage-Library"),
+        verticalArrangement = Arrangement.spacedBy(StudioDimensions.ContentGap)
+    ) {
+        val favorites = (Presets.all + state.saved).filter { it.id in state.favorites }
+        val columns = if (wide) 4 else 2
+        StudioSection(
+            stringResource(
+                R.string.ui_pointers
+            ),
+            stringResource(R.string.ui_your_collection),
+            {
+                openLibrary(LibraryFilter.All)
+            }
+        ) {
+            SectionLink(
+                stringResource(
+                    R.string.ui_favorites
+                ),
+                pluralStringResource(R.plurals.ui_saved_count, favorites.size, favorites.size),
+                {
+                    openLibrary(LibraryFilter.Favorites)
+                },
+                icon = StudioGlyph.Heart
+            )
+            if (favorites.isNotEmpty()) {
+                PointerGrid(
+                    favorites.take(columns),
+                    columns,
+                    images,
+                    state.favorites,
+                    choose,
+                    favorite,
+                    actions = actions
+                )
+            }
             MiniDivider()
-            SectionLink(stringResource(R.string.ui_my_designs), pluralStringResource(R.plurals.ui_design_count, state.saved.size, state.saved.size), {openLibrary(LibraryFilter.MyDesigns)}, icon = StudioGlyph.Library)
-            if(state.saved.isNotEmpty()) PointerGrid(state.saved.take(columns),columns,images,state.favorites,
-                choose,
-                favorite,actions=actions)
-            DesignImportActions(actions.enabled,importImage,importDesign)
+            SectionLink(
+                stringResource(
+                    R.string.ui_my_designs
+                ),
+                pluralStringResource(
+                    R.plurals.ui_design_count,
+                    state.saved.size,
+                    state.saved.size
+                ),
+                {
+                    openLibrary(LibraryFilter.MyDesigns)
+                },
+                icon = StudioGlyph.Library
+            )
+            if (state.saved.isNotEmpty()) {
+                PointerGrid(
+                    state.saved.take(columns),
+                    columns,
+                    images,
+                    state.favorites,
+                    choose,
+                    favorite,
+                    actions = actions
+                )
+            }
+            DesignImportActions(actions.enabled, importImage, importDesign)
             MiniDivider()
-            SectionLink(stringResource(R.string.ui_suggested), stringResource(R.string.ui_explore_collections), {openLibrary(LibraryFilter.Suggested)}, icon = StudioGlyph.Sparkles)
-            PointerGrid(Presets.featured.take(columns),columns,images,state.favorites,
+            SectionLink(
+                stringResource(
+                    R.string.ui_suggested
+                ),
+                stringResource(R.string.ui_explore_collections),
+                {
+                    openLibrary(LibraryFilter.Suggested)
+                },
+                icon = StudioGlyph.Sparkles
+            )
+            PointerGrid(
+                Presets.featured.take(columns),
+                columns,
+                images,
+                state.favorites,
                 choose,
-                favorite)
+                favorite
+            )
         }
     }
 }
@@ -118,23 +223,91 @@ private fun HomeEditorStage(
     edit: (PointerDesign) -> Unit,
     openDetail: (Screen, DetailAnchor) -> Unit
 ) {
-    Column(modifier=Modifier.fillMaxWidth().testTag("stage-Editor"),verticalArrangement=Arrangement.spacedBy(StudioDimensions.ContentGap)) {
-        StudioSection(stringResource(R.string.ui_customize),stringResource(R.string.ui_make_the_pointer_yours),{openDetail(Screen.Editor,DetailAnchor.Top)}) {
-            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                Text(stringResource(R.string.ui_quick_adjustments),style=MaterialTheme.typography.titleMedium,modifier=Modifier.weight(1f))
+    Column(
+        modifier = Modifier.fillMaxWidth().testTag("stage-Editor"),
+        verticalArrangement = Arrangement.spacedBy(StudioDimensions.ContentGap)
+    ) {
+        StudioSection(
+            stringResource(
+                R.string.ui_customize
+            ),
+            stringResource(R.string.ui_make_the_pointer_yours),
+            {
+                openDetail(Screen.Editor, DetailAnchor.Top)
+            }
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.ui_quick_adjustments),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f)
+                )
                 ResetButton(stringResource(R.string.ui_quick_adjustments)) {
-                    val defaults=StudioState().draft
-                    edit(draft.copy(sizeDp=defaults.sizeDp,opacity=defaults.opacity))
+                    val defaults = StudioState().draft
+                    edit(draft.copy(sizeDp = defaults.sizeDp, opacity = defaults.opacity))
                 }
             }
-            ValueSlider(stringResource(R.string.ui_size),draft.sizeDp,PointerLimits.SIZE,SliderValueFormat.SizeDp){edit(draft.copy(sizeDp=it))}
-            ValueSlider(stringResource(R.string.ui_transparency),(1f-draft.opacity)*100,PointerLimits.TRANSPARENCY_PERCENT,SliderValueFormat.Percent){edit(draft.copy(opacity=1f-it/100))}
+            ValueSlider(
+                stringResource(R.string.ui_size),
+                draft.sizeDp,
+                PointerLimits.SIZE,
+                SliderValueFormat.SizeDp
+            ) {
+                edit(draft.copy(sizeDp = it))
+            }
+            ValueSlider(
+                stringResource(R.string.ui_transparency),
+                (1f - draft.opacity) * 100,
+                PointerLimits.TRANSPARENCY_PERCENT,
+                SliderValueFormat.Percent
+            ) {
+                edit(
+                    draft.copy(
+                        opacity =
+                        1f - it / 100
+                    )
+                )
+            }
             MiniDivider()
-            SectionLink(stringResource(R.string.ui_shape_colors), if(draft.imageId==null) draft.shape.displayLabel() else stringResource(R.string.ui_imported_image), {openDetail(Screen.Editor,DetailAnchor.Shape)}, icon = StudioGlyph.Palette)
+            SectionLink(
+                stringResource(R.string.ui_shape_colors),
+                if (draft.imageId ==
+                    null
+                ) {
+                    draft.shape.displayLabel()
+                } else {
+                    stringResource(R.string.ui_imported_image)
+                },
+                { openDetail(Screen.Editor, DetailAnchor.Shape) },
+                icon = StudioGlyph.Palette
+            )
             MiniDivider()
-            SectionLink(stringResource(R.string.ui_display_scaling), stringResource(R.string.ui_display_scale_summary, (tabletScale*100).roundToInt(), (scale*100).roundToInt()), {openDetail(Screen.Editor,DetailAnchor.Scaling)}, icon = StudioGlyph.Display)
+            SectionLink(
+                stringResource(R.string.ui_display_scaling),
+                stringResource(
+                    R.string.ui_display_scale_summary,
+                    (
+                        tabletScale *
+                            100
+                        ).roundToInt(),
+                    (scale * 100).roundToInt()
+                ),
+                {
+                    openDetail(Screen.Editor, DetailAnchor.Scaling)
+                },
+                icon = StudioGlyph.Display
+            )
             MiniDivider()
-            SectionLink(stringResource(R.string.ui_click_point), stringResource(R.string.ui_adjust_precision), {openDetail(Screen.Editor,DetailAnchor.Precision)}, icon = StudioGlyph.Target)
+            SectionLink(
+                stringResource(
+                    R.string.ui_click_point
+                ),
+                stringResource(R.string.ui_adjust_precision),
+                {
+                    openDetail(Screen.Editor, DetailAnchor.Precision)
+                },
+                icon = StudioGlyph.Target
+            )
         }
     }
 }
@@ -146,17 +319,60 @@ private fun HomeSettingsStage(
     setRemouse: (Boolean) -> Unit,
     showReset: () -> Unit
 ) {
-    Column(modifier=Modifier.fillMaxWidth().testTag("studio-main-end"),verticalArrangement=Arrangement.spacedBy(StudioDimensions.ContentGap)) {
-        StudioSection(stringResource(R.string.ui_settings),stringResource(R.string.ui_pointer_behavior_and_app_preferences),{openDetail(Screen.Settings,DetailAnchor.Top)}) {
-            ToggleRow(stringResource(R.string.ui_remouse_on_boot),stringResource(R.string.ui_reapply_the_last_pointer_after_restart),state.remouseOnBoot){ enabled ->
+    Column(
+        modifier = Modifier.fillMaxWidth().testTag("studio-main-end"),
+        verticalArrangement = Arrangement.spacedBy(StudioDimensions.ContentGap)
+    ) {
+        StudioSection(
+            stringResource(
+                R.string.ui_settings
+            ),
+            stringResource(R.string.ui_pointer_behavior_and_app_preferences),
+            {
+                openDetail(Screen.Settings, DetailAnchor.Top)
+            }
+        ) {
+            ToggleRow(
+                stringResource(R.string.ui_remouse_on_boot),
+                stringResource(R.string.ui_reapply_the_last_pointer_after_restart),
+                state.remouseOnBoot
+            ) { enabled ->
                 setRemouse(enabled)
             }
             MiniDivider()
-            SectionLink(stringResource(R.string.ui_app_appearance), if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && state.dynamic) stringResource(R.string.ui_wallpaper_colors) else state.theme.displayLabel(), {openDetail(Screen.Settings,DetailAnchor.Appearance)}, icon = StudioGlyph.Palette)
+            SectionLink(
+                stringResource(R.string.ui_app_appearance),
+                if (Build.VERSION.SDK_INT >=
+                    Build.VERSION_CODES.S &&
+                    state.dynamic
+                ) {
+                    stringResource(R.string.ui_wallpaper_colors)
+                } else {
+                    state.theme.displayLabel()
+                },
+                {
+                    openDetail(Screen.Settings, DetailAnchor.Appearance)
+                },
+                icon = StudioGlyph.Palette
+            )
             MiniDivider()
-            SectionLink(stringResource(R.string.ui_about),stringResource(R.string.ui_privacy_and_app_details),{openDetail(Screen.Settings,DetailAnchor.About)}, icon = StudioGlyph.Info)
+            SectionLink(
+                stringResource(
+                    R.string.ui_about
+                ),
+                stringResource(R.string.ui_privacy_and_app_details),
+                {
+                    openDetail(Screen.Settings, DetailAnchor.About)
+                },
+                icon = StudioGlyph.Info
+            )
             MiniDivider()
-            SectionLink(stringResource(R.string.ui_reset),stringResource(R.string.ui_settings_and_factory_reset),showReset,icon = StudioGlyph.Reset)
+            SectionLink(
+                stringResource(R.string.ui_reset),
+                stringResource(R.string.ui_settings_and_factory_reset),
+                showReset,
+                icon = StudioGlyph.Reset
+            )
         }
     }
 }

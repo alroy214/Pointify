@@ -3,19 +3,25 @@ package com.alroy.pointify.core
 import android.content.Context
 import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
+import java.io.IOException
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.IOException
 
 private val Context.studioData by preferencesDataStore("studio")
 enum class ThemeMode { System, Light, Dark }
 data class SavedPointer(val id: String, val name: String, val design: PointerDesign)
-data class StudioState(val draft: PointerDesign = PointerDesign(
-        fill = 0xfffafafa.toInt(), outline = 0xff171717.toInt(), strokeDp = 1.1f
-    ).withShape(Shape.ClassicArrow), val saved: List<SavedPointer> = emptyList(),
-    val favorites: Set<String> = emptySet(), val theme: ThemeMode = ThemeMode.System, val dynamic: Boolean = false,
+data class StudioState(
+    val draft: PointerDesign = PointerDesign(
+        fill = 0xfffafafa.toInt(),
+        outline = 0xff171717.toInt(),
+        strokeDp = 1.1f
+    ).withShape(Shape.ClassicArrow),
+    val saved: List<SavedPointer> = emptyList(),
+    val favorites: Set<String> = emptySet(),
+    val theme: ThemeMode = ThemeMode.System,
+    val dynamic: Boolean = false,
     val densityDisplay: Int? = null,
     val externalScale: Float = PointerLimits.DEFAULT_DISPLAY_SCALE,
     val tabletScale: Float = PointerLimits.DEFAULT_DISPLAY_SCALE,
@@ -24,14 +30,30 @@ data class StudioState(val draft: PointerDesign = PointerDesign(
     val lastPointerRequest: PointerRequest? = null,
     val customColors: List<Int> = emptyList(),
     val savedDraft: PointerDesign? = null,
-    val activeProfileId: String? = null)
+    val activeProfileId: String? = null
+)
 
-internal fun StudioState.saveProfile(id: String, name: String?, snapshot: PointerDesign): StudioState {
+internal fun StudioState.saveProfile(
+    id: String,
+    name: String?,
+    snapshot: PointerDesign
+): StudioState {
     val existing = saved.firstOrNull { it.id == id }
-    val profile = if (existing != null) existing.copy(design=snapshot.validated())
-        else SavedPointer(id, validateProfileName(requireNotNull(name)), snapshot.validated())
+    val profile = if (existing != null) {
+        existing.copy(design = snapshot.validated())
+    } else {
+        SavedPointer(id, validateProfileName(requireNotNull(name)), snapshot.validated())
+    }
     // Saving a library entry is not applying it to the Home pointer.
-    return copy(saved=if(existing==null) saved+profile else saved.map { if(it.id==id) profile else it })
+    return copy(
+        saved = if (existing ==
+            null
+        ) {
+            saved + profile
+        } else {
+            saved.map { if (it.id == id) profile else it }
+        }
+    )
 }
 
 data class PointerRequest(val design: PointerDesign, val density: Float)
@@ -49,18 +71,37 @@ data class Appearance(
     fun encode() = JSONObject().put("accent", accent ?: JSONObject.NULL)
         .put("surface", surface ?: JSONObject.NULL).put("foreground", foreground ?: JSONObject.NULL)
         .put("textScale", textScale.toDouble()).put("uiScale", uiScale.toDouble())
-        .put("roundedPanels", roundedPanels).put("compact", compact).put("bottomNavigation", bottomNavigation)
+        .put(
+            "roundedPanels",
+            roundedPanels
+        ).put("compact", compact).put("bottomNavigation", bottomNavigation)
 
     companion object {
         fun decode(json: JSONObject?): Appearance {
             val o = json ?: return Appearance()
-            fun color(key: String) = if (o.isNull(key)) null else o.optInt(key) or 0xff000000.toInt()
+            fun color(key: String) = if (o.isNull(key)) {
+                null
+            } else {
+                o.optInt(key) or
+                    0xff000000.toInt()
+            }
             return Appearance(
-                accent = color("accent"), surface = color("surface"), foreground = color("foreground"),
-                textScale = o.optDouble("textScale", 1.0).toFloat().takeIf { it.isFinite() }?.coerceIn(.85f, 1.3f) ?: 1f,
-                uiScale = o.optDouble("uiScale", 1.0).toFloat().takeIf { it.isFinite() }?.coerceIn(.85f, 1.25f) ?: 1f,
+                accent = color("accent"),
+                surface = color("surface"),
+                foreground = color("foreground"),
+                textScale =
+                o.optDouble("textScale", 1.0).toFloat().takeIf {
+                    it.isFinite()
+                }?.coerceIn(.85f, 1.3f)
+                    ?: 1f,
+                uiScale =
+                o.optDouble("uiScale", 1.0).toFloat().takeIf {
+                    it.isFinite()
+                }?.coerceIn(.85f, 1.25f)
+                    ?: 1f,
                 roundedPanels = o.optBoolean("roundedPanels", true),
-                compact = o.optBoolean("compact"), bottomNavigation = o.optBoolean("bottomNavigation")
+                compact = o.optBoolean("compact"),
+                bottomNavigation = o.optBoolean("bottomNavigation")
             )
         }
     }
@@ -69,48 +110,153 @@ data class Appearance(
 class StudioStore(context: Context) {
     private val data = context.applicationContext.studioData
     private val key = stringPreferencesKey("studio_state_v1")
-    val states = data.data.catch { if (it is IOException) emit(emptyPreferences()) else throw it }.map { decode(it[key]) }
-    suspend fun change(transform: (StudioState) -> StudioState) { data.edit { p -> p[key] = encode(transform(decode(p[key]))) } }
-    private fun design(d: PointerDesign) = JSONObject().put("shape",d.shape.name).put("fill",d.fill).put("outline",d.outline)
-        .put("size",d.sizeDp.toDouble()).put("stroke",d.strokeDp.toDouble()).put("opacity",d.opacity.toDouble())
-        .put("x",d.hotspotX.toDouble()).put("y",d.hotspotY.toDouble()).put("image",d.imageId ?: JSONObject.NULL)
-    private fun parse(o: JSONObject): PointerDesign { val d=PointerDesign(); return PointerDesign(
-        runCatching { Shape.valueOf(o.optString("shape")) }.getOrDefault(Shape.Arrow),o.optInt("fill",d.fill),o.optInt("outline",d.outline),
-        o.optDouble("size",d.sizeDp.toDouble()).toFloat(),o.optDouble("stroke",d.strokeDp.toDouble()).toFloat(),o.optDouble("opacity",1.0).toFloat(),
-        o.optDouble("x",d.hotspotX.toDouble()).toFloat(),o.optDouble("y",d.hotspotY.toDouble()).toFloat(),
-        if(o.isNull("image")) null else o.optString("image").takeIf { it.matches(Regex("[a-f0-9-]{36}")) }).validated() }
-    private fun encode(s: StudioState): String = JSONObject().put("draft",design(s.draft)).put("saved",JSONArray().apply { s.saved.forEach { put(JSONObject().put("id",it.id).put("name",it.name).put("design",design(it.design))) } }).put("favorites",JSONArray(s.favorites.toList())).put("theme",s.theme.name).put("dynamic",s.dynamic)
-        .put("display",s.densityDisplay ?: JSONObject.NULL).put("externalScale",s.externalScale.toDouble()).put("tabletScale",s.tabletScale.toDouble())
-        .put("appearance",s.appearance.encode()).put("remouseOnBoot",s.remouseOnBoot)
-        .put("customColors",JSONArray(s.customColors))
-        .put("activeProfileId",s.activeProfileId ?: JSONObject.NULL)
-        .put("savedDraft",s.savedDraft?.let { design(it) } ?: JSONObject.NULL)
-        .put("lastPointerRequest",s.lastPointerRequest?.let {
-            JSONObject().put("design",design(it.design)).put("density",it.density.toDouble())
-        } ?: JSONObject.NULL).toString()
+    val states = data.data.catch {
+        if (it is IOException) emit(emptyPreferences()) else throw it
+    }.map { decode(it[key]) }
+    suspend fun change(transform: (StudioState) -> StudioState) {
+        data.edit { p ->
+            p[key] =
+                encode(transform(decode(p[key])))
+        }
+    }
+    private fun design(d: PointerDesign) =
+        JSONObject().put("shape", d.shape.name).put("fill", d.fill).put("outline", d.outline)
+            .put(
+                "size",
+                d.sizeDp.toDouble()
+            ).put("stroke", d.strokeDp.toDouble()).put("opacity", d.opacity.toDouble())
+            .put("x", d.hotspotX.toDouble()).put("y", d.hotspotY.toDouble()).put(
+                "image",
+                d.imageId ?: JSONObject.NULL
+            )
+    private fun parse(o: JSONObject): PointerDesign {
+        val d = PointerDesign()
+        return PointerDesign(
+            runCatching {
+                Shape.valueOf(o.optString("shape"))
+            }.getOrDefault(Shape.Arrow),
+            o.optInt("fill", d.fill), o.optInt("outline", d.outline),
+            o.optDouble(
+                "size",
+                d.sizeDp.toDouble()
+            ).toFloat(),
+            o.optDouble(
+                "stroke",
+                d.strokeDp.toDouble()
+            ).toFloat(),
+            o.optDouble("opacity", 1.0).toFloat(),
+            o.optDouble(
+                "x",
+                d.hotspotX.toDouble()
+            ).toFloat(),
+            o.optDouble("y", d.hotspotY.toDouble()).toFloat(),
+            if (o.isNull("image")) {
+                null
+            } else {
+                o.optString("image").takeIf {
+                    it.matches(Regex("[a-f0-9-]{36}"))
+                }
+            }
+        ).validated()
+    }
+    private fun encode(s: StudioState): String = JSONObject().put("draft", design(s.draft)).put(
+        "saved",
+        JSONArray().apply {
+            s.saved.forEach {
+                put(
+                    JSONObject().put(
+                        "id",
+                        it.id
+                    ).put("name", it.name).put("design", design(it.design))
+                )
+            }
+        }
+    ).put(
+        "favorites",
+        JSONArray(s.favorites.toList())
+    ).put("theme", s.theme.name).put("dynamic", s.dynamic)
+        .put(
+            "display",
+            s.densityDisplay ?: JSONObject.NULL
+        ).put(
+            "externalScale",
+            s.externalScale.toDouble()
+        ).put("tabletScale", s.tabletScale.toDouble())
+        .put("appearance", s.appearance.encode()).put("remouseOnBoot", s.remouseOnBoot)
+        .put("customColors", JSONArray(s.customColors))
+        .put("activeProfileId", s.activeProfileId ?: JSONObject.NULL)
+        .put("savedDraft", s.savedDraft?.let { design(it) } ?: JSONObject.NULL)
+        .put(
+            "lastPointerRequest",
+            s.lastPointerRequest?.let {
+                JSONObject().put("design", design(it.design)).put("density", it.density.toDouble())
+            } ?: JSONObject.NULL
+        ).toString()
     private fun displayScale(json: JSONObject, key: String): Float =
         json.optDouble(key, PointerLimits.DEFAULT_DISPLAY_SCALE.toDouble()).toFloat()
             .takeIf { it.isFinite() }?.coerceIn(PointerLimits.DISPLAY_SCALE)
             ?: PointerLimits.DEFAULT_DISPLAY_SCALE
 
     private fun decode(raw: String?): StudioState = runCatching {
-        val o=JSONObject(raw ?: return StudioState()); val saved=o.optJSONArray("saved") ?: JSONArray(); val fav=o.optJSONArray("favorites") ?: JSONArray()
-        StudioState(parse(o.optJSONObject("draft") ?: JSONObject()),(0 until saved.length()).map { val item=saved.getJSONObject(it); SavedPointer(item.getString("id"),item.getString("name"),parse(item.getJSONObject("design"))) },(0 until fav.length()).map { fav.getString(it) }.toSet(),runCatching { ThemeMode.valueOf(o.optString("theme")) }.getOrDefault(ThemeMode.System),o.optBoolean("dynamic",false),
-            densityDisplay = if(o.isNull("display")) null else o.optInt("display"),
+        val o = JSONObject(raw ?: return StudioState())
+        val saved =
+            o.optJSONArray("saved") ?: JSONArray()
+        val fav =
+            o.optJSONArray("favorites") ?: JSONArray()
+        StudioState(
+            parse(o.optJSONObject("draft") ?: JSONObject()),
+            (0 until saved.length()).map {
+                val item = saved.getJSONObject(it)
+                SavedPointer(
+                    item.getString("id"),
+                    item.getString("name"),
+                    parse(item.getJSONObject("design"))
+                )
+            },
+            (
+                0 until
+                    fav.length()
+                ).map {
+                fav.getString(it)
+            }.toSet(),
+            runCatching {
+                ThemeMode.valueOf(o.optString("theme"))
+            }.getOrDefault(ThemeMode.System),
+            o.optBoolean("dynamic", false),
+            densityDisplay = if (o.isNull("display")) null else o.optInt("display"),
             externalScale = displayScale(o, "externalScale"),
             tabletScale = displayScale(o, "tabletScale"),
             appearance = Appearance.decode(o.optJSONObject("appearance")),
             customColors = o.optJSONArray("customColors")?.let { colors ->
-                (0 until minOf(colors.length(), PointerLimits.MAX_PERSONAL_COLORS)).map { colors.getInt(it) or 0xff000000.toInt() }.distinct()
+                (0 until minOf(colors.length(), PointerLimits.MAX_PERSONAL_COLORS)).map {
+                    colors.getInt(it) or
+                        0xff000000.toInt()
+                }.distinct()
             } ?: emptyList(),
             remouseOnBoot = o.optBoolean("remouseOnBoot"),
             savedDraft = o.optJSONObject("savedDraft")?.let { parse(it) },
-            activeProfileId = if(o.isNull("activeProfileId")) null else o.optString("activeProfileId").takeIf { id -> (0 until saved.length()).any { saved.getJSONObject(it).getString("id")==id } },
+            activeProfileId = if (o.isNull("activeProfileId")) {
+                null
+            } else {
+                o.optString("activeProfileId").takeIf { id ->
+                    (
+                        0 until
+                            saved.length()
+                        ).any { saved.getJSONObject(it).getString("id") == id }
+                }
+            },
             lastPointerRequest = o.optJSONObject("lastPointerRequest")?.let { request ->
                 val density = request.optDouble("density").toFloat()
                 val pointer = request.optJSONObject("design")
-                if (pointer != null && density.isFinite() && density > 0f) PointerRequest(parse(pointer),density) else null
-            })
+                if (pointer != null && density.isFinite() &&
+                    density > 0f
+                ) {
+                    PointerRequest(parse(pointer), density)
+                } else {
+                    null
+                }
+            }
+        )
     }.getOrDefault(StudioState())
 }
 
@@ -119,41 +265,109 @@ enum class PresetStyle { Windows, Dex, Ios, Studio }
 object Presets {
     data class Collection(val style: PresetStyle, val pointers: List<SavedPointer>)
 
-    private fun item(id:String,name:String,shape:Shape,fill:Long,outline:Long,stroke:Float=1.5f,opacity:Float=1f) =
-        SavedPointer(id,name,PointerDesign(fill=fill.toInt(),outline=outline.toInt(),strokeDp=stroke,opacity=opacity).withShape(shape))
+    private fun item(
+        id: String,
+        name: String,
+        shape: Shape,
+        fill: Long,
+        outline: Long,
+        stroke: Float = 1.5f,
+        opacity: Float = 1f
+    ) = SavedPointer(
+        id,
+        name,
+        PointerDesign(
+            fill = fill.toInt(),
+            outline = outline.toInt(),
+            strokeDp = stroke,
+            opacity = opacity
+        ).withShape(shape)
+    )
 
     private val studio = listOf(
-        item("glacier","Glacier",Shape.Arrow,0xff94caff,0xff143c65),
-        item("paper","Paper",Shape.Arrow,0xfffafafa,0xff252932),
-        item("ink","Ink",Shape.Arrow,0xff171c28,0xffeeeeee),
-        item("orchid","Orchid",Shape.Arrow,0xffc3a5ff,0xff432870),
-        item("mint","Mint",Shape.Dot,0xff86e1c2,0xff145c4a),
-        item("solar","Solar",Shape.Ring,0xffffcc80,0xff684116),
-        item("quartz","Quartz",Shape.Diamond,0xffefb5d9,0xff683255),
-        item("target","Target",Shape.Cross,0xfff2f3fa,0xff333c56),
-        item("prism","Prism",Shape.Triangle,0xffa6b5ff,0xff313d83),
-        item("cobalt","Cobalt",Shape.Arrow,0xff4169e1,0xff14274c))
+        item("glacier", "Glacier", Shape.Arrow, 0xff94caff, 0xff143c65),
+        item("paper", "Paper", Shape.Arrow, 0xfffafafa, 0xff252932),
+        item("ink", "Ink", Shape.Arrow, 0xff171c28, 0xffeeeeee),
+        item("orchid", "Orchid", Shape.Arrow, 0xffc3a5ff, 0xff432870),
+        item("mint", "Mint", Shape.Dot, 0xff86e1c2, 0xff145c4a),
+        item("solar", "Solar", Shape.Ring, 0xffffcc80, 0xff684116),
+        item("quartz", "Quartz", Shape.Diamond, 0xffefb5d9, 0xff683255),
+        item("target", "Target", Shape.Cross, 0xfff2f3fa, 0xff333c56),
+        item("prism", "Prism", Shape.Triangle, 0xffa6b5ff, 0xff313d83),
+        item("cobalt", "Cobalt", Shape.Arrow, 0xff4169e1, 0xff14274c)
+    )
 
     val collections = listOf(
-        Collection(PresetStyle.Windows, listOf(
-            item("classic-white","Classic white",Shape.ClassicArrow,0xfffafafa,0xff171717,1.1f),
-            item("classic-black","Classic black",Shape.ClassicArrow,0xff111111,0xffeeeeee,1.1f),
-            item("classic-hand","Link hand",Shape.LinkHand,0xfffafafa,0xff171717,1.1f),
-            item("classic-text","Text beam",Shape.TextBeam,0xff111111,0xffeeeeee,.75f)
-        )),
-        Collection(PresetStyle.Dex, listOf(
-            item("dex-modern-white","Modern DeX light",Shape.ModernDex,0xfffafafa,0xff171717,2f),
-            item("dex-modern-black","Modern DeX dark",Shape.ModernDex,0xff171717,0xfffafafa,2f),
-            item("dex-modern-blue","Modern DeX blue",Shape.ModernDex,0xff99c7ff,0xff142d59,2f),
-            item("slim-white","Classic DeX light",Shape.SlimArrow,0xffeeeeee,0xff292c32,1f),
-            item("slim-dark","Classic DeX dark",Shape.SlimArrow,0xff171c25,0xffeeeeee,1f),
-            item("slim-blue","Classic DeX blue",Shape.SlimArrow,0xff99c7ff,0xff142d59,1f)
-        )),
-        Collection(PresetStyle.Ios, listOf(
-            item("soft-circle","Soft circle",Shape.Dot,0xff7d858e,0xffe0e5eb,1.25f,.72f),
-            item("bright-ring","Bright ring",Shape.Ring,0xffeeeeee,0xff373d46,1.1f,.88f),
-            item("dark-circle","Dark circle",Shape.Dot,0xff252831,0xffcdd2da,1.2f,.82f)
-        )),
+        Collection(
+            PresetStyle.Windows,
+            listOf(
+                item(
+                    "classic-white",
+                    "Classic white",
+                    Shape.ClassicArrow,
+                    0xfffafafa,
+                    0xff171717,
+                    1.1f
+                ),
+                item(
+                    "classic-black",
+                    "Classic black",
+                    Shape.ClassicArrow,
+                    0xff111111,
+                    0xffeeeeee,
+                    1.1f
+                ),
+                item("classic-hand", "Link hand", Shape.LinkHand, 0xfffafafa, 0xff171717, 1.1f),
+                item("classic-text", "Text beam", Shape.TextBeam, 0xff111111, 0xffeeeeee, .75f)
+            )
+        ),
+        Collection(
+            PresetStyle.Dex,
+            listOf(
+                item(
+                    "dex-modern-white",
+                    "Modern DeX light",
+                    Shape.ModernDex,
+                    0xfffafafa,
+                    0xff171717,
+                    2f
+                ),
+                item(
+                    "dex-modern-black",
+                    "Modern DeX dark",
+                    Shape.ModernDex,
+                    0xff171717,
+                    0xfffafafa,
+                    2f
+                ),
+                item(
+                    "dex-modern-blue",
+                    "Modern DeX blue",
+                    Shape.ModernDex,
+                    0xff99c7ff,
+                    0xff142d59,
+                    2f
+                ),
+                item(
+                    "slim-white",
+                    "Classic DeX light",
+                    Shape.SlimArrow,
+                    0xffeeeeee,
+                    0xff292c32,
+                    1f
+                ),
+                item("slim-dark", "Classic DeX dark", Shape.SlimArrow, 0xff171c25, 0xffeeeeee, 1f),
+                item("slim-blue", "Classic DeX blue", Shape.SlimArrow, 0xff99c7ff, 0xff142d59, 1f)
+            )
+        ),
+        Collection(
+            PresetStyle.Ios,
+            listOf(
+                item("soft-circle", "Soft circle", Shape.Dot, 0xff7d858e, 0xffe0e5eb, 1.25f, .72f),
+                item("bright-ring", "Bright ring", Shape.Ring, 0xffeeeeee, 0xff373d46, 1.1f, .88f),
+                item("dark-circle", "Dark circle", Shape.Dot, 0xff252831, 0xffcdd2da, 1.2f, .82f)
+            )
+        ),
         Collection(PresetStyle.Studio, studio)
     )
     val all = collections.flatMap { it.pointers }

@@ -59,3 +59,12 @@ Spark: documented email verification quota 1,000/day, reset 150/day and email-li
 Console verification checklist (owner/read-only evidence): each app's exact SHA-256 is shown under SHA certificate fingerprints; Spark is visible on both projects; no linked billing or Analytics. A console URL alone is not proof. Preview only: Authentication > Get started > Sign-in method > Email/Password (not Email link), after approval. Do not create public accounts or enable the community. Verify disabled-by-default database rules, membership controls and App Check before live use.
 
 Sources: https://firebase.google.com/docs/auth/limits ; https://firebase.google.com/docs/auth/android/password-auth ; https://firebase.google.com/docs/auth/android/google-signin ; https://firebase.google.com/docs/auth/faq-and-troubleshooting ; https://firebase.google.com/docs/app-check/android/play-integrity-provider .
+
+## Google Sign-In certificate addendum (2026-12-08)
+
+| Environment | Release certificate SHA-1 |
+| --- | --- |
+| Production | `B6:C2:52:0C:19:54:3F:94:A4:7F:79:4C:11:13:DC:F7:51:FB:FC:80` |
+| Preview | `29:59:5D:11:BF:C6:7F:CF:A9:79:0F:4D:C6:C1:FA:47:FA:0F:A8:8A` |
+
+[Signing inspection run 47942247550](https://github.com/alroy214/Pointify/actions/runs/47942247550) succeeded and matched both previously verified SHA-256 pins and package IDs. Preview Email/Password and Google providers are enabled per owner confirmation and screenshot, email link disabled. SHA-1 registration and refreshed Preview OAuth client configuration are pending. Production Google provider remains disabled. Add fingerprints alongside existing SHA-256, never replace them. Verify refreshed Android OAuth client and web client ID before implementing Credential Manager. No public community activation.

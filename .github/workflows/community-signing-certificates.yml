@@ -20,7 +20,7 @@ jobs:
             sdkmanager 'build-tools;35.0.0' >/dev/null
           fi
           inspect() {
-            local env="$1" expected="$2" url="$3"
+            local env="$1" expected="$2" url="$3" expected_sha="$4"
             local apk="$RUNNER_TEMP/$env.apk"
             curl --fail --silent --show-error --location --retry 2 --max-time 60 "$url" -o "$apk"
             package=$("$tools/aapt" dump badging "$apk" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
@@ -30,8 +30,13 @@ jobs:
             [[ "$sha" =~ ^[a-fA-F0-9]{64}$ ]]
             [[ $(printf '%s\n' "$cert" | grep -c '^Signer #[0-9]* certificate SHA-256 digest:') == 1 ]]
             formatted=$(printf '%s' "$sha" | tr '[:lower:]' '[:upper:]' | sed 's/../&:/g;s/:$//')
-            echo "$env | $package | $formatted"
+            [[ "$formatted" == "$expected_sha" ]] || { echo "Certificate pin mismatch"; exit 1; }
+            sha1=$(printf '%s\n' "$cert" | awk -F ': ' '/^Signer #1 certificate SHA-1 digest:/ {print $2}')
+            [[ "$sha1" =~ ^[a-fA-F0-9]{40}$ ]]
+            formatted_sha1=$(printf '%s' "$sha1" | tr '[:lower:]' '[:upper:]' | sed 's/../&:/g;s/:$//')
+            echo "$env | $package | SHA-1: $formatted_sha1 | SHA-256: $formatted"
+            printf '%s | SHA-1: %s\n' "$env" "$formatted_sha1" >> "$GITHUB_STEP_SUMMARY"
             printf '%s | %s | %s\n' "$env" "$package" "$formatted" >> "$GITHUB_STEP_SUMMARY"
           }
-          inspect Production com.alroy.pointify 'https://github.com/alroy214/Pointify/releases/download/v0.2.5/Pointify.0.2.5.apk'
-          inspect Preview com.alroy.pointify.preview 'https://github.com/alroy214/Pointify/releases/download/pointify-pr-30-47935467378-1/Pointify.0.2.12.Preview.29.apk'
+          inspect Production com.alroy.pointify 'https://github.com/alroy214/Pointify/releases/download/v0.2.5/Pointify.0.2.5.apk' '89:38:87:1D:E7:0E:E2:BC:DF:DE:73:D6:B8:8B:96:48:E0:4B:82:1C:79:AC:C9:73:0A:E2:8F:5D:CF:2C:5A:E9'
+          inspect Preview com.alroy.pointify.preview 'https://github.com/alroy214/Pointify/releases/download/pointify-pr-30-47935467378-1/Pointify.0.2.12.Preview.29.apk' '5E:D9:EC:95:92:FE:C3:00:42:BA:E9:B5:76:12:0D:70:52:B0:AC:DF:48:7F:5D:33:D4:0B:97:83:0F:E4:40:FA'

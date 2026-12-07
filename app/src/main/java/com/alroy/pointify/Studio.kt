@@ -40,10 +40,9 @@ internal val panelShape: RoundedCornerShape
     val files = remember(store, images) { StudioFileOperations(context.applicationContext, store, images) }
     // The Home design is independent of the temporary editor selection.
     val editor = rememberSaveable(saver = StudioEditorState.saver(state, images::contains)) { StudioEditorState(state) }
-    var homeDraft by editor.homeDraft
-    var homeProfileId by editor.homeProfileId
-    var draft by editor.draft
-    var activeProfileId by editor.activeProfileId
+    val homeDraft by editor.homeDraft
+    val draft by editor.draft
+    val activeProfileId by editor.activeProfileId
     var savingDesign by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
@@ -85,41 +84,21 @@ internal val panelShape: RoundedCornerShape
     val suggestedFilter = PresetStyle.entries.firstOrNull { it.name == suggestedFilterId }
     val display = rememberStudioDisplay(state.densityDisplay, tabletScale, scale)
     val pointerDensity = display.pointerDensity
-    fun edit(d:PointerDesign) {
-        if(savingDesign || busy) return
-        draft=d.validated()
-        if(page==Screen.Home) {
-            val snapshot=draft
-            editor.adjustHome(snapshot)
-            val id=homeProfileId
-            changePreference { operations.adjustHome(snapshot, id) }
-        }
-    }
-    fun selectPointer(p:SavedPointer) {
-        if(savingDesign || busy) return
-        navigation.openDetail(Screen.Editor)
-        val snapshot=p.design.validated()
-        val id=p.id.takeIf { candidate -> state.saved.any { it.id==candidate } }
-        editor.select(snapshot,id)
-    }
-    fun persistDesign(id: String, name: String?) {
-        if (savingDesign || busy) return
-        val snapshot = draft
-        transactions.saveDesign(id, name, snapshot, { savingDesign = it }) {
-            editor.markSaved(snapshot, id)
-            saveDialog = false
-        }
-    }
-    fun saveCurrent() {
-        if(savingDesign || busy) return
-        val id=activeProfileId
-        if(id==null) saveDialog=true else persistDesign(id,null)
-    }
+    val editorActions = StudioEditorActions(
+        editor = editor,
+        navigation = navigation,
+        persistence = operations,
+        transactions = transactions,
+        profiles = { state.saved },
+        enabled = { !savingDesign && !busy },
+        onSaving = { savingDesign = it },
+        showSaveDialog = { saveDialog = it }
+    )
     fun resetProfiles() {
         scale=1f; tabletScale=1f
         changePreference { operations.resetDisplayProfiles() }
     }
-    fun resetDraft() { edit(StudioState().draft); resetProfiles() }
+    fun resetDraft() { editorActions.edit(StudioState().draft); resetProfiles() }
     fun resetSettings() {
         if (busy || savingDesign) return
         transactions.resetSettings({ busy = it }) {
@@ -164,10 +143,7 @@ internal val panelShape: RoundedCornerShape
         enabled = !busy && !savingDesign,
         onBusy = { busy = it },
         onMessage = { status = it },
-        onImageImported = { id ->
-            navigation.openDetail(Screen.Editor)
-            editor.importImage(id)
-        },
+        onImageImported = editorActions::importImage,
         onDesignImported = {
             filterId = LibraryFilter.MyDesigns.name
             navigation.openDetail(Screen.Library)
@@ -207,14 +183,14 @@ internal val panelShape: RoundedCornerShape
                         tabletScale = tabletScale,
                         scale = scale,
                         apply = pointerControls::apply,
-                        edit = ::edit,
+                        edit = editorActions::edit,
                         openDetail = navigation::openDetail,
                         openLibrary = { selected ->
                             filterId = selected.name
                             if (selected == LibraryFilter.Suggested) suggestedFilterId = null
                             navigation.openDetail(Screen.Library)
                         },
-                        choose = ::selectPointer,
+                        choose = editorActions::select,
                         favorite = { p -> changePreference { operations.toggleFavorite(p.id) } },
                         importImage = { fileActions.importImage() },
                         importDesign = { fileActions.importDesign() },
@@ -250,7 +226,7 @@ internal val panelShape: RoundedCornerShape
                         onFilter = { filterId = it.name },
                         onSuggestedFilter = { suggestedFilterId = it?.name },
                         actions = designActions,
-                        choose = ::selectPointer,
+                        choose = editorActions::select,
                         favorite = { p -> changePreference { operations.toggleFavorite(p.id) } },
                         importImage = { fileActions.importImage() },
                         importDesign = { fileActions.importDesign() }
@@ -266,9 +242,9 @@ internal val panelShape: RoundedCornerShape
                         canApply = engine.available&&!busy&&!savingDesign,
                         previewSeconds = previewSeconds,
                         reset = ::resetDraft,
-                        edit = ::edit,
-                        save = ::saveCurrent,
-                        saveNew = {saveDialog=true},
+                        edit = editorActions::edit,
+                        save = editorActions::saveCurrent,
+                        saveNew = editorActions::requestSaveNew,
                         apply = pointerControls::apply,
                         preview = pointerControls::preview,
                         cancelPreview = {pointerActions.cancelPreview()},
@@ -323,14 +299,12 @@ internal val panelShape: RoundedCornerShape
         dismissRemove = { removeDesignId=null },
         confirmRemove = { p ->
             removeDesignId = null
-            transactions.removeDesign(p.id, { savingDesign = it }) {
-                editor.removeProfile(p.id)
-            }
+            editorActions.remove(p.id)
         },
         saveDialog = saveDialog,
         savedNames = state.saved.map { it.name },
         dismissSave = { saveDialog=false },
-        save = { name -> persistDesign(UUID.randomUUID().toString(),name) },
+        save = editorActions::saveNew,
         resetOptions = resetOptions,
         dismissResetOptions = { resetOptions=false },
         showSettingsReset = { resetOptions=false; confirmSettingsReset=true },
@@ -735,6 +709,69 @@ private fun BindHomeSectionScroll(navigation: StudioNavigationState) {
         ) {
             navigation.homeScroll.animateScrollTo(geometry.targets[target.ordinal])
             navigation.completeHomeSection(target)
+        }
+    }
+}
+
+/** Editor commands coordinate the session and persistence; presentation only dispatches events. */
+private class StudioEditorActions(
+    private val editor: StudioEditorState,
+    private val navigation: StudioNavigationState,
+    private val persistence: StudioPersistence,
+    private val transactions: StudioTransactions,
+    private val profiles: () -> List<SavedPointer>,
+    private val enabled: () -> Boolean,
+    private val onSaving: (Boolean) -> Unit,
+    private val showSaveDialog: (Boolean) -> Unit
+) {
+    fun edit(design: PointerDesign) {
+        if (!enabled()) return
+        val snapshot = design.validated()
+        editor.draft.value = snapshot
+        if (navigation.page == Screen.Home) {
+            editor.adjustHome(snapshot)
+            val id = editor.homeProfileId.value
+            transactions.preference { persistence.adjustHome(snapshot, id) }
+        }
+    }
+
+    fun select(profile: SavedPointer) {
+        if (!enabled()) return
+        navigation.openDetail(Screen.Editor)
+        val id = profile.id.takeIf { candidate -> profiles().any { it.id == candidate } }
+        editor.select(profile.design.validated(), id)
+    }
+
+    fun importImage(id: String) {
+        // Import completion is delivered while file operations still own the busy flag.
+        navigation.openDetail(Screen.Editor)
+        editor.importImage(id)
+    }
+
+    fun saveCurrent() {
+        if (!enabled()) return
+        val id = editor.activeProfileId.value
+        if (id == null) showSaveDialog(true) else persist(id, null)
+    }
+
+    fun requestSaveNew() {
+        if (enabled()) showSaveDialog(true)
+    }
+
+    fun saveNew(name: String) {
+        if (enabled()) persist(UUID.randomUUID().toString(), name)
+    }
+
+    fun remove(id: String) {
+        if (!enabled()) return
+        transactions.removeDesign(id, onSaving) { editor.removeProfile(id) }
+    }
+
+    private fun persist(id: String, name: String?) {
+        val snapshot = editor.draft.value
+        transactions.saveDesign(id, name, snapshot, onSaving) {
+            editor.markSaved(snapshot, id)
+            showSaveDialog(false)
         }
     }
 }

@@ -131,6 +131,11 @@ class StudioNavigationTest {
         compose.onNodeWithText("Save").performClick()
         compose.onNode(hasSetTextAction()).performTextInput("Test pointer")
         compose.onAllNodesWithText("Save").filterToOne(hasAnyAncestor(isDialog())).performClick()
+        // DataStore writes run on IO, outside Compose idling. Wait for successful
+        // persistence (the save dialog closes only after the write completes).
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithText("Save your design").fetchSemanticsNodes().isEmpty()
+        }
         compose.waitForIdle()
         compose.onNodeWithTag("studio-back").performClick()
         compose.onNodeWithText("Leave Customize?").assertDoesNotExist()
@@ -162,6 +167,20 @@ class StudioNavigationTest {
         compose.onNodeWithText("Leave Customize?").assertDoesNotExist()
         mainList()
         assertEquals(previous,scrollPosition("studio-main-scroll"),2f)
+    }
+
+    @Test fun wallpaperColorsAreAvailableOnlyOnAndroid12AndLater() {
+        mainList()
+        select("Settings")
+        compose.onNodeWithContentDescription("Expand Settings").performClick()
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            compose.onNodeWithText("Wallpaper colors").assertExists()
+            compose.onNodeWithText("Wallpaper colors require Android 12 or later.").assertDoesNotExist()
+        } else {
+            compose.onNodeWithText("Wallpaper colors").assertDoesNotExist()
+            compose.onNodeWithText("Wallpaper colors require Android 12 or later.").assertExists()
+            compose.onNodeWithText("Custom colors").assertExists()
+        }
     }
 
     @Test fun navigationDoubleTapExpandsSection() {

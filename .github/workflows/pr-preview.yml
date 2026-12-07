@@ -40,15 +40,15 @@ jobs:
           [[ "$patch" -ge 1 ]]
           echo "POINTIFY_VERSION=0.2.$patch" >> "$GITHUB_ENV"
           echo "POINTIFY_VERSION_CODE=$((100000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
-      - name: Build separate debug preview
-        run: gradle :app:lintDebug :app:testDebugUnitTest :app:assembleDebug -PpointifyPreview=true -PpointifyVersion="$POINTIFY_VERSION" -PpointifyVersionCode="$POINTIFY_VERSION_CODE"
+      - name: Build optimized preview and debug size baseline
+        run: gradle :app:lintDebug :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease -PpointifyPreview=true -PpointifyVersion="$POINTIFY_VERSION" -PpointifyVersionCode="$POINTIFY_VERSION_CODE"
       - name: Verify preview APK
         env:
           PR_NUMBER: ${{ github.event.pull_request.number || 0 }}
         run: |
           set -euo pipefail
           mkdir -p dist
-          APK=app/build/outputs/apk/debug/app-debug.apk
+          APK=app/build/outputs/apk/release/app-release.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
           badging=$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK")
           grep "^package: name='com.alroy.pointify.preview'" <<< "$badging"
@@ -60,7 +60,7 @@ jobs:
           (cd dist && sha256sum "$filename" > SHA256SUMS.txt)
       - name: Report APK size breakdown
         run: |
-          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          python3 - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
           import collections
           import pathlib
           import zipfile
@@ -80,7 +80,10 @@ jobs:
                   else:
                       group = "Other ZIP entries"
                   totals[group] += entry.compress_size
-          print(f"### APK size: {apk.stat().st_size / 1_000_000:.2f} MB")
+          baseline = pathlib.Path("app/build/outputs/apk/debug/app-debug.apk").stat().st_size
+          actual = apk.stat().st_size
+          print(f"### Optimized APK: {actual:,} bytes; debug baseline: {baseline:,} bytes; reduction: {100*(1-actual/baseline):.1f}%")
+          assert actual < baseline, "Optimized APK must be smaller than debug"
           print("| Category | Compressed MB |")
           print("|---|---:|")
           for group, count in totals.most_common():

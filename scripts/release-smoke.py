@@ -1,0 +1,62 @@
+"""Exercise the actual minified Preview APK using Android's shell UI automation.
+No app instrumentation dependencies are linked into this test.
+Run only against the disposable CI emulator.
+"""
+import re
+import subprocess
+import time
+import xml.etree.ElementTree as ET
+
+PACKAGE = "com.alroy.pointify.preview"
+ACTIVITY = PACKAGE + "/com.alroy.pointify.MainActivity"
+
+def adb(*args):
+    return subprocess.check_output(["adb", *args], text=True, stderr=subprocess.STDOUT, timeout=45)
+
+def ui():
+    adb("shell", "uiautomator", "dump", "/sdcard/pointify-smoke.xml")
+    return ET.fromstring(adb("shell", "cat", "/sdcard/pointify-smoke.xml"))
+
+def matches(root, label):
+    return [n for n in root.iter("node") if n.get("package") == PACKAGE and
+            any(label in (n.get(k) or "").splitlines() for k in ("text", "content-desc"))]
+
+def wait_for(*labels):
+    for _ in range(12):
+        try:
+            root = ui()
+            if all(matches(root, label) for label in labels):
+                return root
+        except (ET.ParseError, subprocess.SubprocessError):
+            pass
+        time.sleep(1)
+    print(adb("logcat", "-d", "-s", "AndroidRuntime:E"))
+    raise AssertionError("Optimized Preview UI did not show " + repr(labels))
+
+def tap(root, label):
+    nodes = matches(root, label)
+    assert nodes, label
+    bounds = [tuple(map(int, re.findall(r"\d+", n.get("bounds", "")))) for n in nodes]
+    valid = [b for b in bounds if len(b) == 4 and b[2] > b[0] and b[3] > b[1]]
+    assert valid, label
+    # On phone the bottom navigation is below any duplicate section heading.
+    x1, y1, x2, y2 = max(valid, key=lambda b: b[3])
+    adb("shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2))
+
+def launch():
+    result = adb("shell", "am", "start", "-W", "-n", ACTIVITY)
+    assert "Status: ok" in result, result
+    return wait_for("Pointify", "Customize", "Settings")
+
+adb("logcat", "-c")
+root = launch()
+tap(root, "Settings")
+root = wait_for("App appearance", "Remouse on boot")
+tap(root, "App appearance")
+wait_for("Settings", "Pointer behavior")
+adb("shell", "am", "force-stop", PACKAGE)
+launch()
+assert adb("shell", "pidof", PACKAGE).strip()
+crashes = adb("logcat", "-d", "-s", "AndroidRuntime:E")
+assert not ("FATAL EXCEPTION" in crashes and PACKAGE in crashes), crashes
+print("Optimized Preview smoke test passed: launch, navigation, settings and cold relaunch.")

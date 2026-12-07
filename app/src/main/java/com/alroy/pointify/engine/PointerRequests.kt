@@ -181,7 +181,7 @@ class RemouseOnBootReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                recoverOperation(propagateCancellation = false, onFailure = { error ->
+                recoverOperation<Unit>(propagateCancellation = false, onFailure = { error ->
                     Log.w(
                         "Pointify",
                         "Could not reapply pointer after boot: ${error.javaClass.simpleName}"

@@ -71,7 +71,9 @@ internal class StudioPointerActions(
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 recoverOperation(onFailure = { error ->
-                    onError(PointerFeedback(errorResource, error.message ?: error.javaClass.simpleName))
+                    onError(
+                        PointerFeedback(errorResource, error.message ?: error.javaClass.simpleName)
+                    )
                 }) {
                     coroutineContext.ensureActive()
                     when (val result = request()) {
@@ -80,7 +82,9 @@ internal class StudioPointerActions(
                             onError(null)
                             onMessage(PointerFeedback(successResource))
                         }
-                        is EngineResult.Failed -> onError(PointerFeedback(errorResource, result.reason))
+                        is EngineResult.Failed -> onError(
+                            PointerFeedback(errorResource, result.reason)
+                        )
                     }
                 }
             } finally {
@@ -115,7 +119,10 @@ internal class StudioPointerActions(
                             if (rollback is EngineResult.Failed) {
                                 rollbackFailed = true
                                 onError(
-                                    PointerFeedback(R.string.error_rollback_pointer, rollback.reason)
+                                    PointerFeedback(
+                                        R.string.error_rollback_pointer,
+                                        rollback.reason
+                                    )
                                 )
                                 onMessage(PointerFeedback(R.string.status_preview_rollback_failed))
                             }

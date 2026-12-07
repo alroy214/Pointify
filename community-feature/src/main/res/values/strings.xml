@@ -1,0 +1,16 @@
+<resources>
+    <string name="community_gallery_title">Community</string>
+    <string name="community_search_loaded">Search loaded designs</string>
+    <string name="community_all">All</string>
+    <string name="community_category_classic">Classic</string>
+    <string name="community_category_minimal">Minimal</string>
+    <string name="community_category_dex">DeX</string>
+    <string name="community_category_creative">Creative</string>
+    <string name="community_category_other">Other</string>
+    <string name="community_no_results">No matching designs</string>
+    <string name="community_by_creator">By %1$s</string>
+    <plurals name="community_stars">
+        <item quantity="one">%d star</item>
+        <item quantity="other">%d stars</item>
+    </plurals>
+</resources>

@@ -48,7 +48,7 @@ BoM 35.2.0 failed CI (Auth 25.0.0, Kotlin metadata 2.4 versus compiler 2.2). Pin
 
 Source APKs: [Production v0.2.5](https://github.com/alroy214/Pointify/releases/tag/v0.2.5) and [permanently signed Preview PR #30](https://github.com/alroy214/Pointify/releases/tag/pointify-pr-30-47935467378-1). [CI run 47938767299](https://github.com/alroy214/Pointify/actions/runs/47938767299) successfully verified both APK signatures and exact package IDs using apksigner and aapt. These are public signing certificate fingerprints, not APK digests or private keys. Do not substitute temporary debug certificates or interchange environments. Reverify when distribution signing changes.
 
-Console registration: pending owner confirmation; no independently verified registration or enforcement yet. Use the matching [Production](https://console.firebase.google.com/project/pointify-community/settings/general) or [Preview](https://console.firebase.google.com/project/pointify-community-preview/settings/general) project settings. No API keys or private signing material belong in this registry.
+Console registration: owner confirmed both SHA-256 fingerprints were added on 2026-12-08. Independent console readback and actual App Check attestation/enforcement remain pending. Use the matching [Production](https://console.firebase.google.com/project/pointify-community/settings/general) or [Preview](https://console.firebase.google.com/project/pointify-community-preview/settings/general) project settings. No API keys or private signing material belong in this registry.
 
 ## 26.11.4 — Preview authentication proposal and verification gate
 

@@ -7,7 +7,7 @@ This branch depends on PR #25. Do not merge before Phase 1 is merged and the mig
 - Keep the existing pr-preview.yml identity and run numbering. It calls checks.yml as a reusable workflow. checks.yml remains independently dispatchable for manual checks.
 - The shared build produces production Release, Debug and instrumentation APKs, plus the exact versioned Preview APK with Release lint. All four emulator jobs smoke-test the same checksummed Preview bytes; API 31 retains Gradle instrumentation for the Debug suite.
 - A single downstream validated-candidate job runs only after all validation jobs succeed. It verifies the shared checksum, package, version code, APK signature and size baseline, then publishes the same APK bytes as the candidate. No second Gradle build and no cross-workflow polling.
-- The protected Main publisher checks the source workflow identity, current same-repository PR head, successful source run attempt and six required successful job names. It verifies the candidate checksum before applying the existing permanent Preview certificate. No PR checkout or PR code execution in the privileged job. Existing environment approvals and certificate pin remain unchanged.
+- The protected Main publisher checks the source workflow identity, current same-repository PR head, successful source run attempt and six required successful job names. It independently downloads the run-scoped shared emulator artifact and compares the candidate APK byte-for-byte before applying the existing permanent Preview certificate. No PR checkout or PR code execution in the privileged job. Existing environment approvals and certificate pin remain unchanged.
 - Fork PRs still run validation but cannot produce a publishable candidate.
 
 ## Migration checklist (must verify before merging)
@@ -19,3 +19,5 @@ This branch depends on PR #25. Do not merge before Phase 1 is merged and the mig
 5. Compare aggregate runner minutes and test counts to Phase 1's 36.0 minutes. No claim of savings until measured.
 
 No environment, secrets, branch protection, certificate or Main release configuration is modified by this branch preparation. Existing Preview and Main signing keys are not interchangeable.
+
+The shared emulator artifact is retained for three days. If it has expired before owner approval, publication deliberately fails closed; use a fresh full run. Partial reruns must not bypass the required job checks. Confirm actual job names and rerun artifact handling in migration testing.

@@ -59,6 +59,19 @@ jobs:
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
           path: preview
+      - uses: actions/download-artifact@v4
+        with:
+          name: Pointify-shared-test-apks
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+          path: tested-apks
+      - name: Verify candidate byte identity before signing
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          apks=(preview/*.apk)
+          [[ ${#apks[@]} -eq 1 && -f tested-apks/preview-release.apk ]]
+          cmp -- "${apks[0]}" tested-apks/preview-release.apk
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
@@ -79,7 +92,6 @@ jobs:
           apks=(preview/*.apk)
           [[ ${#apks[@]} -eq 1 ]]
           apk=${apks[0]}
-          (cd preview && sha256sum -c SHA256SUMS.txt)
           tools="$ANDROID_HOME/build-tools/35.0.0"
           badging=$("$tools/aapt" dump badging "$apk")
           grep "^package: name='com.alroy.pointify.preview'" <<< "$badging"

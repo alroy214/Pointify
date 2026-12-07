@@ -1,12 +1,6 @@
 package com.alroy.pointify
 
-import androidx.compose.ui.res.stringResource
-
 import androidx.activity.compose.BackHandler
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import kotlinx.coroutines.CancellationException
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,34 +13,59 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.alroy.pointify.core.*
 import com.alroy.pointify.engine.*
-import kotlinx.coroutines.launch
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 internal val LocalAppearance = compositionLocalOf { Appearance() }
-internal data class PersonalPalette(val colors:List<Int>,val add:(Int)->Unit,val remove:(Int)->Unit)
-internal val LocalPersonalPalette = compositionLocalOf { PersonalPalette(emptyList(),{}, {}) }
+internal data class PersonalPalette(
+    val colors: List<Int>,
+    val add: (Int) -> Unit,
+    val remove: (Int) -> Unit
+)
+internal val LocalPersonalPalette = compositionLocalOf { PersonalPalette(emptyList(), {}, {}) }
 internal val panelShape: RoundedCornerShape
-    @Composable get() = RoundedCornerShape(if (LocalAppearance.current.roundedPanels) 28.dp else 0.dp)
+    @Composable get() = RoundedCornerShape(
+        if (LocalAppearance.current.roundedPanels) 28.dp else 0.dp
+    )
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
-@Composable internal fun Studio(state:StudioState, store:StudioStore, images:LocalImages, engine:PointerEngine) {
-    val context=LocalContext.current
-    val scope=rememberCoroutineScope()
+@Composable
+internal fun Studio(
+    state: StudioState,
+    store: StudioStore,
+    images: LocalImages,
+    engine: PointerEngine
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val operations = remember(store) { StudioPersistence(store) }
-    val files = remember(store, images) { StudioFileOperations(context.applicationContext, store, images) }
+    val files =
+        remember(store, images) { StudioFileOperations(context.applicationContext, store, images) }
     // The Home design is independent of the temporary editor selection.
-    val editor = rememberSaveable(saver = StudioEditorState.saver(state, images::contains)) { StudioEditorState(state) }
+    val editor =
+        rememberSaveable(saver = StudioEditorState.saver(state, images::contains)) {
+            StudioEditorState(state)
+        }
     val homeDraft by editor.homeDraft
     val draft by editor.draft
     val activeProfileId by editor.activeProfileId
     val runtime = remember { StudioRuntimeState() }
     val pointerActions = remember(scope, store, images, engine, context) {
         StudioPointerActions(
-            scope, store, images, engine,
+            scope,
+            store,
+            images,
+            engine,
             onBusy = { runtime.busy = it },
             onMessage = { runtime.status = it.resolve(context) },
             onError = { runtime.engineError = it?.resolve(context) }
@@ -109,7 +128,7 @@ internal val panelShape: RoundedCornerShape
         onRemove = { profile -> dialogs.removeId = profile.id }
     )
     val designActions = fileActions.designs
-    val snack=remember { SnackbarHostState() }
+    val snack = remember { SnackbarHostState() }
     StudioStatusEffect(runtime, snack)
     StudioScaffold(
         page = page,
@@ -138,7 +157,7 @@ internal val panelShape: RoundedCornerShape
                     draft = draft,
                     problem = problem,
                     busy = runtime.busy,
-                    canApply = engine.available&&!runtime.busy,
+                    canApply = engine.available && !runtime.busy,
                     actions = designActions,
                     tabletScale = scaling.tablet,
                     scale = scaling.external,
@@ -151,7 +170,7 @@ internal val panelShape: RoundedCornerShape
                     importImage = { fileActions.importImage() },
                     importDesign = { fileActions.importDesign() },
                     setRemouse = { enabled -> changePreference { operations.setRemouse(enabled) } },
-                    showReset = { if(runtime.idle) dialogs.resetOptions=true }
+                    showReset = { if (runtime.idle) dialogs.resetOptions = true }
                 )
             },
             library = {
@@ -176,10 +195,10 @@ internal val panelShape: RoundedCornerShape
                     images = images,
                     wide = wide,
                     anchor = anchor,
-                    profile = state.saved.firstOrNull { it.id==activeProfileId },
-                    hasSavedDesign = activeProfileId!=null,
+                    profile = state.saved.firstOrNull { it.id == activeProfileId },
+                    hasSavedDesign = activeProfileId != null,
                     actions = designActions,
-                    canApply = engine.available&&runtime.idle,
+                    canApply = engine.available && runtime.idle,
                     previewSeconds = previewSeconds,
                     reset = resetActions::resetDraft,
                     edit = editorActions::edit,
@@ -187,9 +206,9 @@ internal val panelShape: RoundedCornerShape
                     saveNew = editorActions::requestSaveNew,
                     apply = pointerControls::apply,
                     preview = pointerControls::preview,
-                    cancelPreview = {pointerActions.cancelPreview()},
-                    importImage = {fileActions.importImage()},
-                    importDesign = {fileActions.importDesign()}
+                    cancelPreview = { pointerActions.cancelPreview() },
+                    importImage = { fileActions.importImage() },
+                    importDesign = { fileActions.importDesign() }
                 ) {
                     DisplayScalingPanel(
                         modifier = anchor(DetailAnchor.Scaling),
@@ -205,10 +224,16 @@ internal val panelShape: RoundedCornerShape
                         scale = scaling.external,
                         reset = resetActions::resetProfiles,
                         selectDisplay = { id -> changePreference { operations.selectDisplay(id) } },
-                        changeTabletScale = { scaling.tablet=it },
-                        commitTabletScale = { val selected=scaling.tablet; changePreference { operations.setTabletScale(selected) } },
-                        changeExternalScale = { scaling.external=it },
-                        commitExternalScale = { val selected=scaling.external; changePreference { operations.setExternalScale(selected) } },
+                        changeTabletScale = { scaling.tablet = it },
+                        commitTabletScale = {
+                            val selected = scaling.tablet
+                            changePreference { operations.setTabletScale(selected) }
+                        },
+                        changeExternalScale = { scaling.external = it },
+                        commitExternalScale = {
+                            val selected = scaling.external
+                            changePreference { operations.setExternalScale(selected) }
+                        },
                         copyDiagnostics = {
                             copyDisplayDiagnostics(context, display, draft, engine)
                             runtime.status = context.getString(R.string.status_diagnostics_copied)
@@ -222,11 +247,13 @@ internal val panelShape: RoundedCornerShape
                     anchor = anchor,
                     setRemouse = { enabled -> changePreference { operations.setRemouse(enabled) } },
                     canRestore = engine.available && !runtime.busy,
-                    restore = { dialogs.restore=true },
-                    changeAppearance = { transform -> changePreference { operations.updatePreferences(transform) } },
-                    showAbout = { dialogs.about=true },
-                    resetSettings = { if(runtime.idle) dialogs.settingsReset=true },
-                    factoryReset = { if(runtime.idle) dialogs.factoryReset=true }
+                    restore = { dialogs.restore = true },
+                    changeAppearance = { transform ->
+                        changePreference { operations.updatePreferences(transform) }
+                    },
+                    showAbout = { dialogs.about = true },
+                    resetSettings = { if (runtime.idle) dialogs.settingsReset = true },
+                    factoryReset = { if (runtime.idle) dialogs.factoryReset = true }
                 )
             }
         )
@@ -236,43 +263,51 @@ internal val panelShape: RoundedCornerShape
         pageTitle = stringResource(page.titleRes),
         dismissExit = navigation::dismissExit,
         confirmExit = navigation::confirmExit,
-        removeDesign = state.saved.firstOrNull { it.id==dialogs.removeId },
-        dismissRemove = { dialogs.removeId=null },
+        removeDesign = state.saved.firstOrNull { it.id == dialogs.removeId },
+        dismissRemove = { dialogs.removeId = null },
         confirmRemove = { p ->
             dialogs.removeId = null
             editorActions.remove(p.id)
         },
         saveDialog = dialogs.save,
         savedNames = state.saved.map { it.name },
-        dismissSave = { dialogs.save=false },
+        dismissSave = { dialogs.save = false },
         save = editorActions::saveNew,
         resetOptions = dialogs.resetOptions,
-        dismissResetOptions = { dialogs.resetOptions=false },
-        showSettingsReset = { dialogs.resetOptions=false; dialogs.settingsReset=true },
-        showFactoryReset = { dialogs.resetOptions=false; dialogs.factoryReset=true },
+        dismissResetOptions = { dialogs.resetOptions = false },
+        showSettingsReset = {
+            dialogs.resetOptions = false
+            dialogs.settingsReset = true
+        },
+        showFactoryReset = {
+            dialogs.resetOptions = false
+            dialogs.factoryReset = true
+        },
         confirmSettingsReset = dialogs.settingsReset,
-        dismissSettingsReset = { dialogs.settingsReset=false },
+        dismissSettingsReset = { dialogs.settingsReset = false },
         resetSettings = resetActions::resetSettings,
         confirmFactoryReset = dialogs.factoryReset,
-        dismissFactoryReset = { dialogs.factoryReset=false },
+        dismissFactoryReset = { dialogs.factoryReset = false },
         factoryReset = resetActions::factoryReset,
         confirmRestore = dialogs.restore,
-        dismissRestore = { dialogs.restore=false },
-        restore = { dialogs.restore=false; pointerControls.restore() },
+        dismissRestore = { dialogs.restore = false },
+        restore = {
+            dialogs.restore = false
+            pointerControls.restore()
+        },
         about = dialogs.about,
-        dismissAbout = { dialogs.about=false },
-        versionName = { context.packageManager.getPackageInfo(context.packageName,0).versionName },
+        dismissAbout = { dialogs.about = false },
+        versionName = { context.packageManager.getPackageInfo(context.packageName, 0).versionName },
         busy = runtime.busy,
         savingDesign = runtime.savingDesign
     )
 }
 
 internal fun nextMouseDesignName(names: List<String>, format: (Int) -> String): String {
-    val used=names.map { it.trim().lowercase(java.util.Locale.ROOT) }.toSet()
+    val used = names.map { it.trim().lowercase(java.util.Locale.ROOT) }.toSet()
     return generateSequence(1) { it + 1 }.map(format)
         .first { it.lowercase(java.util.Locale.ROOT) !in used }
 }
-
 
 /** Responsive presentation shell; it does not own editor or navigation transitions. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -301,7 +336,14 @@ private fun StudioScaffold(
                 snackbarHost = { StudioSnackbar(previewSeconds, snackbar) },
                 topBar = { StudioTopBar(page, onBack) },
                 bottomBar = {
-                    if (!rail) StudioBottomBar(progress, selected, select = onSelect, expand = onExpand)
+                    if (!rail) {
+                        StudioBottomBar(
+                            progress,
+                            selected,
+                            select = onSelect,
+                            expand = onExpand
+                        )
+                    }
                 }
             ) { inset ->
                 content(inset, wide, appearance.compact)
@@ -314,7 +356,11 @@ private fun StudioScaffold(
 private fun StudioSnackbar(previewSeconds: Int, snackbar: SnackbarHostState) {
     if (previewSeconds > 0) {
         Snackbar(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Text(stringResource(R.string.ui_temporary_pointer_preview_the_previous_pointify_pointer_or_system_default_w))
+            Text(
+                stringResource(
+                    R.string.ui_temporary_pointer_preview_the_previous_pointify_pointer_or_system_default_w
+                )
+            )
         }
     } else {
         SnackbarHost(snackbar)
@@ -370,7 +416,15 @@ private class StudioTransactions(
         launch(R.string.status_save_design_failed, onRunning) {
             operations.saveDesign(id, name, design)
             onSaved()
-            message(if (name == null) R.string.status_design_updated else R.string.status_design_saved)
+            message(
+                if (name ==
+                    null
+                ) {
+                    R.string.status_design_updated
+                } else {
+                    R.string.status_design_saved
+                }
+            )
         }
     }
 
@@ -477,7 +531,11 @@ private class StudioPointerControls(
     }
 
     fun preview() {
-        if (!enabled() || !available || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+        if (!enabled() || !available ||
+            !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        ) {
+            return
+        }
         actions.preview(PointerRequest(editor.draft.value, display.pointerDensity))
     }
 
@@ -501,7 +559,8 @@ private fun copyDisplayDiagnostics(
 /** A destination is data, not a captured UI callback. */
 private sealed interface StudioDestination {
     data class Home(val section: Screen?) : StudioDestination
-    data class Detail(val screen: Screen, val anchor: DetailAnchor = DetailAnchor.Top) : StudioDestination
+    data class Detail(val screen: Screen, val anchor: DetailAnchor = DetailAnchor.Top) :
+        StudioDestination
 }
 
 /** Owns navigation transitions and scroll positions independently of the screen layout. */
@@ -521,7 +580,8 @@ private class StudioNavigationState(
         private set
     private var pendingExit by mutableStateOf<StudioDestination?>(null)
 
-    val page: Screen get() = Screen.entries.firstOrNull { it.name == screenName.value } ?: Screen.Home
+    val page: Screen get() = Screen.entries.firstOrNull { it.name == screenName.value }
+        ?: Screen.Home
     val pendingDetail: DetailAnchor? get() = DetailAnchor.fromKey(detailAnchor.value)
     val pendingSection: Screen? get() = Screen.entries.firstOrNull { it.name == sectionName.value }
     val showExit: Boolean get() = pendingExit != null
@@ -557,13 +617,19 @@ private class StudioNavigationState(
     fun back() = requestExit(StudioDestination.Home(null))
 
     fun select(section: Screen) {
-        if (page == Screen.Home) sectionName.value = section.name
-        else if (section != page) requestExit(StudioDestination.Home(section))
+        if (page == Screen.Home) {
+            sectionName.value = section.name
+        } else if (section != page) {
+            requestExit(StudioDestination.Home(section))
+        }
     }
 
     fun expand(section: Screen) {
-        if (section == Screen.Home) select(section)
-        else if (section != page) requestExit(StudioDestination.Detail(section))
+        if (section == Screen.Home) {
+            select(section)
+        } else if (section != page) {
+            requestExit(StudioDestination.Detail(section))
+        }
     }
 
     fun dismissExit() {
@@ -626,12 +692,13 @@ private fun rememberStudioNavigation(
     val libraryScroll = rememberScrollState()
     val settingsScroll = rememberScrollState()
     val latestCanLeave by rememberUpdatedState(canLeave)
-    val navigation = remember(editor, pointerActions, homeScroll, editorScroll, libraryScroll, settingsScroll) {
-        StudioNavigationState(
-            screen, detail, section, homeScroll, editorScroll, libraryScroll, settingsScroll,
-            editor, pointerActions::cancelPreview, { latestCanLeave() }
-        )
-    }
+    val navigation =
+        remember(editor, pointerActions, homeScroll, editorScroll, libraryScroll, settingsScroll) {
+            StudioNavigationState(
+                screen, detail, section, homeScroll, editorScroll, libraryScroll, settingsScroll,
+                editor, pointerActions::cancelPreview, { latestCanLeave() }
+            )
+        }
     BackHandler(enabled = navigation.page != Screen.Home, onBack = navigation::back)
     BindHomeSectionScroll(navigation)
     return navigation
@@ -733,23 +800,25 @@ private fun StudioScreenRouter(
     val page = navigation.page
     if (page == Screen.Home) {
         StudioHomeViewport(modifier, navigation, wide, compact, home)
-    } else key(page) {
-        StudioDetailLayout(
-            modifier = modifier,
-            scroll = navigation.detailScroll(page),
-            requestedAnchor = navigation.pendingDetail,
-            onAnchorReached = navigation::completeDetailAnchor,
-            wide = wide,
-            compact = compact
-        ) { anchor ->
-            if (page == Screen.Editor || page == Screen.Settings) {
-                StudioProblemBanner(problem)
-            }
-            when (page) {
-                Screen.Home -> Unit
-                Screen.Library -> library()
-                Screen.Editor -> editor(anchor)
-                Screen.Settings -> settings(anchor)
+    } else {
+        key(page) {
+            StudioDetailLayout(
+                modifier = modifier,
+                scroll = navigation.detailScroll(page),
+                requestedAnchor = navigation.pendingDetail,
+                onAnchorReached = navigation::completeDetailAnchor,
+                wide = wide,
+                compact = compact
+            ) { anchor ->
+                if (page == Screen.Editor || page == Screen.Settings) {
+                    StudioProblemBanner(problem)
+                }
+                when (page) {
+                    Screen.Home -> Unit
+                    Screen.Library -> library()
+                    Screen.Editor -> editor(anchor)
+                    Screen.Settings -> settings(anchor)
+                }
             }
         }
     }
@@ -830,11 +899,16 @@ private class StudioLibraryState(
     }
 
     var filter: LibraryFilter
-        get() = LibraryFilter.entries.firstOrNull { it.name == filterState.value } ?: LibraryFilter.All
-        set(value) { filterState.value = value.name }
+        get() = LibraryFilter.entries.firstOrNull { it.name == filterState.value }
+            ?: LibraryFilter.All
+        set(value) {
+            filterState.value = value.name
+        }
     var suggestedFilter: PresetStyle?
         get() = PresetStyle.entries.firstOrNull { it.name == suggestedState.value }
-        set(value) { suggestedState.value = value?.name }
+        set(value) {
+            suggestedState.value = value?.name
+        }
 }
 
 @Composable
@@ -913,7 +987,10 @@ private class StudioResetActions(
     fun factoryReset() {
         if (!runtime.idle) return
         transactions.factoryReset(
-            onRunning = { runtime.busy = it; runtime.savingDesign = it },
+            onRunning = {
+                runtime.busy = it
+                runtime.savingDesign = it
+            },
             onReset = {
                 val defaults = StudioState()
                 editor.reset(defaults.draft)

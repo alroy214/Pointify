@@ -6,8 +6,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
-import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.lifecycle.ViewModelProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlin.math.abs
 import org.junit.Assert.*
 import org.junit.Rule
@@ -25,61 +25,68 @@ class StudioNavigationTest {
         return compose.onNodeWithTag("studio-main-scroll")
     }
 
-    private fun range(tag:String) =
-        compose.onNodeWithTag(tag).fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+    private fun range(tag: String) = compose.onNodeWithTag(
+        tag
+    ).fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
 
-    private fun scrollPosition(tag:String)=range(tag).value()
+    private fun scrollPosition(tag: String) = range(tag).value()
 
-    private fun select(stage:String) {
-        compose.onNodeWithTag("nav-"+stage).performClick()
+    private fun select(stage: String) {
+        compose.onNodeWithTag("nav-" + stage).performClick()
         compose.waitUntil(10_000) {
-            compose.onAllNodes(hasTestTag("nav-"+stage) and isSelected()).fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodes(
+                hasTestTag("nav-" + stage) and isSelected()
+            ).fetchSemanticsNodes().isNotEmpty()
         }
         compose.waitForIdle()
     }
 
-    private fun assertNaturalBottom(scrollTag:String,endTag:String) {
+    private fun assertNaturalBottom(scrollTag: String, endTag: String) {
         compose.waitForIdle()
-        val extent=range(scrollTag)
-        val scroll=compose.onNodeWithTag(scrollTag).fetchSemanticsNode()
-        val end=compose.onNodeWithTag(endTag).fetchSemanticsNode()
-        val gap=scroll.positionInRoot.y+scroll.size.height-end.positionInRoot.y-end.size.height
-        val limit=with(compose.density) { 24.dp.toPx() }
-        assertEquals("Scroll must reach its natural maximum",extent.maxValue(),extent.value(),2f)
-        if(extent.maxValue()>0f) {
-            assertTrue("Artificial space after final content: $gap px",gap>=-2f && gap<=limit)
+        val extent = range(scrollTag)
+        val scroll = compose.onNodeWithTag(scrollTag).fetchSemanticsNode()
+        val end = compose.onNodeWithTag(endTag).fetchSemanticsNode()
+        val gap =
+            scroll.positionInRoot.y + scroll.size.height - end.positionInRoot.y - end.size.height
+        val limit = with(compose.density) { 24.dp.toPx() }
+        assertEquals("Scroll must reach its natural maximum", extent.maxValue(), extent.value(), 2f)
+        if (extent.maxValue() > 0f) {
+            assertTrue("Artificial space after final content: $gap px", gap >= -2f && gap <= limit)
         }
     }
 
-    private fun scrollToBottom(tag:String) {
-        val extent=range(tag)
-        if(extent.maxValue()>extent.value()+1f)
-            compose.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f,100000f) }
+    private fun scrollToBottom(tag: String) {
+        val extent = range(tag)
+        if (extent.maxValue() > extent.value() + 1f) {
+            compose.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.ScrollBy) {
+                it(0f, 100000f)
+            }
+        }
         compose.waitForIdle()
     }
 
     @Test fun settingsNavigationReachesNaturalContentEnd() {
         mainList()
         select("Settings")
-        assertNaturalBottom("studio-main-scroll","studio-main-end")
+        assertNaturalBottom("studio-main-scroll", "studio-main-end")
     }
 
     @Test fun manualScrollReachesSameNaturalEnd() {
         mainList()
         scrollToBottom("studio-main-scroll")
-        assertNaturalBottom("studio-main-scroll","studio-main-end")
+        assertNaturalBottom("studio-main-scroll", "studio-main-end")
         compose.onNodeWithTag("nav-Settings").assertIsSelected()
     }
 
     @Test fun actualTouchSwipesReachNaturalEnd() {
-        val scroll=mainList()
+        val scroll = mainList()
         repeat(12) {
             scroll.performTouchInput {
-                swipe(Offset(8f,height*.85f),Offset(8f,height*.15f),durationMillis=350)
+                swipe(Offset(8f, height * .85f), Offset(8f, height * .15f), durationMillis = 350)
             }
             compose.waitForIdle()
         }
-        assertNaturalBottom("studio-main-scroll","studio-main-end")
+        assertNaturalBottom("studio-main-scroll", "studio-main-end")
         compose.onNodeWithTag("nav-Settings").assertIsSelected()
     }
 
@@ -93,44 +100,65 @@ class StudioNavigationTest {
     @Test fun cleanEditorExitsWithoutConfirmationAndReopensAtTop() {
         mainList()
         select("Editor")
-        val expand=compose.onNodeWithContentDescription("Expand Customize")
+        val expand = compose.onNodeWithContentDescription("Expand Customize")
         expand.performScrollTo()
-        val mainPosition=scrollPosition("studio-main-scroll")
+        val mainPosition = scrollPosition("studio-main-scroll")
         expand.performClick()
         scrollToBottom("studio-detail-scroll")
-        assertNaturalBottom("studio-detail-scroll","studio-detail-end")
+        assertNaturalBottom("studio-detail-scroll", "studio-detail-end")
         compose.onNodeWithTag("studio-back").performClick()
         compose.onNodeWithText("Leave Customize?").assertDoesNotExist()
         mainList()
-        assertEquals(mainPosition,scrollPosition("studio-main-scroll"),2f)
+        assertEquals(mainPosition, scrollPosition("studio-main-scroll"), 2f)
         expand.performClick()
         compose.waitForIdle()
-        assertEquals(0f,scrollPosition("studio-detail-scroll"),2f)
+        assertEquals(0f, scrollPosition("studio-detail-scroll"), 2f)
     }
 
     private fun changeSize() {
-        val slider=compose.onNodeWithContentDescription("Size").performScrollTo()
-        val previous=slider.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current
-        slider.performSemanticsAction(SemanticsActions.SetProgress) { it(if(previous<40f) 48f else 24f) }
+        val slider = compose.onNodeWithContentDescription("Size").performScrollTo()
+        val previous = slider.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current
+        slider.performSemanticsAction(SemanticsActions.SetProgress) {
+            it(
+                if (previous <
+                    40f
+                ) {
+                    48f
+                } else {
+                    24f
+                }
+            )
+        }
         compose.waitForIdle()
     }
 
     @Test fun dirtyEditorPromptsUntilSaved() {
         mainList()
-        val homeLabel=compose.onNodeWithTag("home-preview-label").fetchSemanticsNode().config[SemanticsProperties.Text]
+        val homeLabel = compose.onNodeWithTag(
+            "home-preview-label"
+        ).fetchSemanticsNode().config[SemanticsProperties.Text]
         compose.onNodeWithTag("home-preview").assertDoesNotExist()
         select("Library")
         compose.onNodeWithContentDescription("Expand Pointers").performScrollTo().performClick()
         compose.onNode(hasText("Suggested") and hasClickAction()).performClick()
-        compose.onAllNodes(hasContentDescription("Choose ",substring=true)).onFirst().performScrollTo().performClick()
+        compose.onAllNodes(
+            hasContentDescription("Choose ", substring = true)
+        ).onFirst().performScrollTo().performClick()
         compose.onNodeWithTag("studio-back").performClick()
         compose.onNodeWithText("Leave Customize?").assertDoesNotExist()
         mainList()
-        assertEquals(homeLabel,compose.onNodeWithTag("home-preview-label").fetchSemanticsNode().config[SemanticsProperties.Text])
+        assertEquals(
+            homeLabel,
+            compose.onNodeWithTag(
+                "home-preview-label"
+            ).fetchSemanticsNode().config[SemanticsProperties.Text]
+        )
         select("Library")
         compose.onNodeWithContentDescription("Expand Pointers").performScrollTo().performClick()
         compose.onNode(hasText("Suggested") and hasClickAction()).performClick()
-        compose.onAllNodes(hasContentDescription("Choose ",substring=true)).onFirst().performScrollTo().performClick()
+        compose.onAllNodes(
+            hasContentDescription("Choose ", substring = true)
+        ).onFirst().performScrollTo().performClick()
         compose.onNodeWithTag("save-design").assertDoesNotExist()
         compose.onNodeWithTag("save-new-design").assertExists()
         compose.onNodeWithTag("editor-import").assertIsEnabled()
@@ -144,7 +172,12 @@ class StudioNavigationTest {
         compose.onNodeWithTag("studio-back").performClick()
         compose.onNodeWithText("Leave").performClick()
         mainList()
-        assertEquals(homeLabel,compose.onNodeWithTag("home-preview-label").fetchSemanticsNode().config[SemanticsProperties.Text])
+        assertEquals(
+            homeLabel,
+            compose.onNodeWithTag(
+                "home-preview-label"
+            ).fetchSemanticsNode().config[SemanticsProperties.Text]
+        )
         enterEditor()
         compose.onNodeWithTag("studio-back").performClick()
         compose.onNodeWithText("Leave Customize?").assertDoesNotExist()
@@ -155,35 +188,46 @@ class StudioNavigationTest {
         compose.onNodeWithTag("design-name").performTextInput("Test pointer")
         compose.onNodeWithText("Mouse Design 1").assertDoesNotExist()
         compose.onAllNodesWithText("Save").filterToOne(hasAnyAncestor(isDialog())).performClick()
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("Save your design").fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("Save your design").fetchSemanticsNodes().isEmpty()
+        }
         compose.waitForIdle()
         compose.onNodeWithTag("editor-export").assertIsEnabled()
         compose.onNodeWithTag("editor-share").assertIsEnabled()
         compose.onNodeWithTag("editor-remove").assertIsEnabled()
         changeSize()
         compose.onNodeWithTag("save-design").performScrollTo().performClick()
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("Design updated").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("Design updated").fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithText("Save your design").assertDoesNotExist()
         compose.onNodeWithTag("save-new-design").performScrollTo().performClick()
         compose.onNodeWithText("Mouse Design 1").assertExists()
         compose.onAllNodesWithText("Save").filterToOne(hasAnyAncestor(isDialog())).performClick()
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("Save your design").fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("Save your design").fetchSemanticsNodes().isEmpty()
+        }
         compose.onNodeWithTag("studio-back").performClick()
         compose.onNodeWithText("Leave Customize?").assertDoesNotExist()
         mainList()
-        assertEquals(homeLabel,compose.onNodeWithTag("home-preview-label").fetchSemanticsNode().config[SemanticsProperties.Text])
+        assertEquals(
+            homeLabel,
+            compose.onNodeWithTag(
+                "home-preview-label"
+            ).fetchSemanticsNode().config[SemanticsProperties.Text]
+        )
         select("Library")
         compose.onNodeWithTag("import-design").performScrollTo().assertIsDisplayed()
-        val actions=compose.onNodeWithContentDescription("Actions for Mouse Design 1")
+        val actions = compose.onNodeWithContentDescription("Actions for Mouse Design 1")
         actions.performScrollTo()
         compose.waitForIdle()
         // Bring the overflow anchor away from the viewport edge before opening
         // the platform popup (older Android versions clip edge-anchored menus).
-        val viewport=mainList().fetchSemanticsNode()
-        val anchor=actions.fetchSemanticsNode()
-        val delta=(anchor.positionInRoot.y+anchor.size.height/2f)-
-            (viewport.positionInRoot.y+viewport.size.height/2f)
-        mainList().performSemanticsAction(SemanticsActions.ScrollBy) { it(0f,delta) }
+        val viewport = mainList().fetchSemanticsNode()
+        val anchor = actions.fetchSemanticsNode()
+        val delta = (anchor.positionInRoot.y + anchor.size.height / 2f) -
+            (viewport.positionInRoot.y + viewport.size.height / 2f)
+        mainList().performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, delta) }
         compose.waitForIdle()
         actions.assertIsDisplayed().performClick()
         compose.waitUntil(10_000) {
@@ -210,8 +254,12 @@ class StudioNavigationTest {
         compose.waitUntil(15_000) {
             compose.onAllNodesWithTag("studio-detail-scroll").fetchSemanticsNodes().isNotEmpty()
         }
-        assertEquals(before, slider.performScrollTo().fetchSemanticsNode()
-            .config[SemanticsProperties.ProgressBarRangeInfo].current, 0.1f)
+        assertEquals(
+            before,
+            slider.performScrollTo().fetchSemanticsNode()
+                .config[SemanticsProperties.ProgressBarRangeInfo].current,
+            0.1f
+        )
         compose.onNodeWithTag("save-new-design").performScrollTo().performClick()
         compose.onNodeWithTag("design-name").performTextInput("Unsaved candidate")
         compose.activityRule.scenario.recreate()
@@ -228,7 +276,12 @@ class StudioNavigationTest {
 
     @Test fun suggestedDesignNamesSkipExistingNames() {
         assertEquals("Mouse Design 1", nextMouseDesignName(emptyList()) { "Mouse Design $it" })
-        assertEquals("Mouse Design 3", nextMouseDesignName(listOf("Mouse Design 1","mouse design 2","Other")) { "Mouse Design $it" })
+        assertEquals(
+            "Mouse Design 3",
+            nextMouseDesignName(listOf("Mouse Design 1", "mouse design 2", "Other")) {
+                "Mouse Design $it"
+            }
+        )
         assertEquals("Diseño 2", nextMouseDesignName(listOf("Diseño 1")) { "Diseño $it" })
     }
 
@@ -237,14 +290,22 @@ class StudioNavigationTest {
         compose.onNodeWithTag("save-design").assertDoesNotExist()
         compose.onNodeWithTag("save-new-design").assertDoesNotExist()
         select("Editor")
-        val size=compose.onNodeWithContentDescription("Size").performScrollTo()
+        val size = compose.onNodeWithContentDescription("Size").performScrollTo()
         size.performSemanticsAction(SemanticsActions.SetProgress) { it(48f) }
-        compose.onNodeWithContentDescription("Restore defaults: Quick adjustments").performScrollTo().performClick()
+        compose.onNodeWithContentDescription(
+            "Restore defaults: Quick adjustments"
+        ).performScrollTo().performClick()
         compose.onNode(hasText("Restore defaults") and hasClickAction()).performClick()
-        assertEquals(com.alroy.pointify.core.StudioState().draft.sizeDp,size.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current,0.1f)
+        assertEquals(
+            com.alroy.pointify.core.StudioState().draft.sizeDp,
+            size.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current,
+            0.1f
+        )
         compose.onNodeWithText("Display scaling").performScrollTo().performClick()
-        compose.waitUntil(10_000) { compose.onAllNodesWithTag("detail-scaling").fetchSemanticsNodes().isNotEmpty() &&
-            scrollPosition("studio-detail-scroll")>0f }
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithTag("detail-scaling").fetchSemanticsNodes().isNotEmpty() &&
+                scrollPosition("studio-detail-scroll") > 0f
+        }
         compose.onNodeWithTag("detail-scaling").assertIsDisplayed()
         compose.onNodeWithTag("apply-design").assertExists()
     }
@@ -274,29 +335,32 @@ class StudioNavigationTest {
 
     @Test fun allNavigationTargetsAreOrderedAndReachable() {
         mainList()
-        var previous=-1f
-        listOf("Home","Library","Editor","Settings").forEach { stage ->
+        var previous = -1f
+        listOf("Home", "Library", "Editor", "Settings").forEach { stage ->
             select(stage)
-            val current=scrollPosition("studio-main-scroll")
-            assertTrue("Navigation target $stage must advance, got $current after $previous",current>previous)
-            previous=current
+            val current = scrollPosition("studio-main-scroll")
+            assertTrue(
+                "Navigation target $stage must advance, got $current after $previous",
+                current > previous
+            )
+            previous = current
         }
-        assertNaturalBottom("studio-main-scroll","studio-main-end")
+        assertNaturalBottom("studio-main-scroll", "studio-main-end")
         select("Home")
-        assertEquals(0f,scrollPosition("studio-main-scroll"),2f)
+        assertEquals(0f, scrollPosition("studio-main-scroll"), 2f)
     }
 
     @Test fun settingsExpandAndReturnWithoutConfirmation() {
         mainList()
         select("Settings")
-        val previous=scrollPosition("studio-main-scroll")
+        val previous = scrollPosition("studio-main-scroll")
         compose.onNodeWithContentDescription("Expand Settings").performClick()
         scrollToBottom("studio-detail-scroll")
-        assertNaturalBottom("studio-detail-scroll","studio-detail-end")
+        assertNaturalBottom("studio-detail-scroll", "studio-detail-end")
         compose.onNodeWithTag("studio-back").performClick()
         compose.onNodeWithText("Leave Customize?").assertDoesNotExist()
         mainList()
-        assertEquals(previous,scrollPosition("studio-main-scroll"),2f)
+        assertEquals(previous, scrollPosition("studio-main-scroll"), 2f)
     }
 
     @Test fun navigationDoubleTapExpandsSection() {
@@ -313,7 +377,9 @@ class StudioNavigationTest {
         compose.onNodeWithContentDescription("Expand Settings").performClick()
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
             compose.onNodeWithText("Wallpaper colors").assertExists()
-            compose.onNodeWithText("Wallpaper colors require Android 12 or later.").assertDoesNotExist()
+            compose.onNodeWithText(
+                "Wallpaper colors require Android 12 or later."
+            ).assertDoesNotExist()
         } else {
             compose.onNodeWithText("Wallpaper colors").assertDoesNotExist()
             compose.onNodeWithText("Wallpaper colors require Android 12 or later.").assertExists()

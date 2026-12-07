@@ -27,6 +27,8 @@ jobs:
           PR: ${{ github.event.workflow_run.pull_requests[0].number }}
           SHA: ${{ github.event.workflow_run.head_sha }}
           SOURCE_WORKFLOW: ${{ github.event.workflow_run.workflow_id }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
         run: |
           set -euo pipefail
           [[ "$PR" =~ ^[0-9]+$ && "$SHA" =~ ^[a-f0-9]{40}$ && "$SOURCE_WORKFLOW" =~ ^[0-9]+$ ]]
@@ -34,8 +36,23 @@ jobs:
           [[ "$workflow" == "$SOURCE_WORKFLOW" ]]
           current=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq 'if .state == "open" and .head.repo.full_name == .base.repo.full_name then .head.sha else "" end')
           [[ "$current" == "$SHA" ]]
-          result=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/checks.yml/runs" -f head_sha="$SHA" -f event=pull_request -f per_page=20 --jq ".workflow_runs | map(select(any(.pull_requests[]?; .number == $PR))) | sort_by(.created_at) | last | .conclusion")
-          [[ "$result" == "success" ]]
+          # The source workflow now owns the complete validation DAG.
+          # Verify the successful attempt and all required jobs, not another run
+          # that merely happens to share the same commit.
+          [[ "$RUN_ID" =~ ^[0-9]+$ && "$ATTEMPT" =~ ^[0-9]+$ ]]
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$ATTEMPT")
+          jq -e --arg sha "$SHA" --argjson workflow "$SOURCE_WORKFLOW" '
+            .head_sha == $sha and .workflow_id == $workflow and
+            .event == "pull_request" and .status == "completed" and .conclusion == "success"
+          ' <<< "$run" >/dev/null
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" > "$RUNNER_TEMP/source-jobs.json"
+          jq -e '
+            [.[].jobs[]] as $jobs |
+            ["validate / checks", "validate / emulator (29)", "validate / emulator (31)",
+             "validate / emulator (35)", "validate / emulator (37.0)", "validated-candidate"] |
+            all(.[]; . as $name | [$jobs[] | select(.name == $name)] |
+              length == 1 and .[0].conclusion == "success")
+          ' "$RUNNER_TEMP/source-jobs.json" >/dev/null
       - uses: actions/download-artifact@v4
         with:
           name: Pointify-PR-preview-candidate
@@ -62,6 +79,7 @@ jobs:
           apks=(preview/*.apk)
           [[ ${#apks[@]} -eq 1 ]]
           apk=${apks[0]}
+          (cd preview && sha256sum -c SHA256SUMS.txt)
           tools="$ANDROID_HOME/build-tools/35.0.0"
           badging=$("$tools/aapt" dump badging "$apk")
           grep "^package: name='com.alroy.pointify.preview'" <<< "$badging"

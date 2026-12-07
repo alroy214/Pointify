@@ -59,6 +59,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
 @Composable internal fun Studio(state:StudioState, store:StudioStore, images:LocalImages, engine:PointerEngine) {
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
+    val operations=remember(store) { StudioPersistence(store) }
     var screen by rememberSaveable { mutableStateOf(Screen.Home.name) }
     val page=Screen.valueOf(screen)
     val homeScroll=rememberScrollState()
@@ -169,7 +170,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
             val snapshot=draft
             editor.adjustHome(snapshot)
             val id=homeProfileId
-            scope.launch { store.change { it.copy(draft=snapshot,savedDraft=snapshot,activeProfileId=id?.takeIf { candidate -> it.saved.any { p -> p.id==candidate } }) } }
+            scope.launch { operations.adjustHome(snapshot,id) }
         }
     }
     fun selectPointer(p:SavedPointer) {
@@ -185,7 +186,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
         savingDesign=true
         scope.launch {
             try {
-                store.change { it.saveProfile(id,name,snapshot) }
+                operations.saveDesign(id,name,snapshot)
                 editor.markSaved(snapshot,id)
                 saveDialog=false
                 status=if(name==null) "Design updated" else "Design saved"
@@ -201,7 +202,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
     }
     fun resetProfiles() {
         scale=1f; tabletScale=1f
-        scope.launch { store.change { it.copy(externalScale=1f,tabletScale=1f,densityDisplay=null) } }
+        scope.launch { operations.resetDisplayProfiles() }
     }
     fun resetDraft() { edit(StudioState().draft); resetProfiles() }
     fun resetSettings() {
@@ -209,7 +210,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
         busy=true
         scope.launch {
             try {
-                store.change { it.copy(remouseOnBoot=false,theme=ThemeMode.System,dynamic=false,appearance=Appearance()) }
+                operations.resetSettings()
                 resetOptions=false; confirmSettingsReset=false; status="Settings reset"
             } catch(e:kotlinx.coroutines.CancellationException) { throw e }
             catch(e:Exception) { status="Could not reset settings" }
@@ -270,7 +271,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
             !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
         val request = PointerRequest(draft, pointerDensity)
         busy = true
-        previewJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        val job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             var rollbackFailed = false
             try {
                 val result = PointerRequests.preview(
@@ -300,6 +301,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                 previewJob = null
             }
         }
+        previewJob = job.takeUnless { it.isCompleted }
     }
     fun restore() {
         if(busy) return; busy=true
@@ -310,7 +312,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
         catch(e:Exception) { engineError="Could not restore the pointer. ${e.javaClass.simpleName}" } finally { busy=false } }
     }
     val importer=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> if(uri!=null && !busy) {
-        busy=true; scope.launch { try { val id=withContext(Dispatchers.IO) { images.import(uri) }; openDetail(Screen.Editor); activeProfileId=null; draft=draft.copy(imageId=id,hotspotX=.5f,hotspotY=.5f).validated(); status="Image imported. Adjust the click point before applying." } catch(e:Exception) { status=e.message ?: "Unable to import image" } finally { busy=false } }
+        busy=true; scope.launch { try { val id=withContext(Dispatchers.IO) { images.import(uri) }; openDetail(Screen.Editor); activeProfileId=null; draft=draft.copy(imageId=id,hotspotX=.5f,hotspotY=.5f).validated(); status="Image imported. Adjust the click point before applying." } catch(e:kotlinx.coroutines.CancellationException) { throw e } catch(e:Exception) { status=e.message ?: "Unable to import image" } finally { busy=false } }
     } }
     var exportProfileId by rememberSaveable { mutableStateOf<String?>(null) }
     val exportLauncher=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
@@ -579,8 +581,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                 savingDesign=true
                 scope.launch {
                     try {
-                        store.change { it.copy(saved=it.saved.filterNot { item->item.id==p.id },
-                            favorites=it.favorites-p.id,activeProfileId=it.activeProfileId.takeUnless { id->id==p.id }) }
+                        operations.removeDesign(p.id)
                         editor.removeProfile(p.id)
                         status="Design removed"
                     } catch(e:kotlinx.coroutines.CancellationException) { throw e }

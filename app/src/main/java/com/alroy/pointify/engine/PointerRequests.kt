@@ -24,10 +24,13 @@ import kotlinx.coroutines.withTimeout
 internal object PointerRequests {
     private val lock = Mutex()
 
-    suspend fun apply(request: PointerRequest, store: StudioStore, images: LocalImages, engine: PointerEngine) =
+    suspend fun apply(request: PointerRequest, store: StudioStore, images: LocalImages, engine: PointerEngine, profileId: String? = null) =
         lock.withLock {
             submit(request, images, engine).also { result ->
-                if (result == EngineResult.Submitted) store.change { it.copy(lastPointerRequest = request) }
+                if (result == EngineResult.Submitted) store.change { current ->
+                    current.copy(lastPointerRequest = request, draft = request.design,
+                        savedDraft = request.design, activeProfileId = profileId?.takeIf { id -> current.saved.any { it.id == id } })
+                }
             }
         }
 

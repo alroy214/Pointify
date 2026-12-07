@@ -30,8 +30,8 @@ internal fun StudioState.saveProfile(id: String, name: String?, snapshot: Pointe
     val existing = saved.firstOrNull { it.id == id }
     val profile = if (existing != null) existing.copy(design=snapshot.validated())
         else SavedPointer(id, validateProfileName(requireNotNull(name)), snapshot.validated())
-    return copy(saved=if(existing==null) saved+profile else saved.map { if(it.id==id) profile else it },
-        draft=profile.design,savedDraft=profile.design,activeProfileId=id)
+    // Saving a library entry is not applying it to the Home pointer.
+    return copy(saved=if(existing==null) saved+profile else saved.map { if(it.id==id) profile else it })
 }
 
 data class PointerRequest(val design: PointerDesign, val density: Float)

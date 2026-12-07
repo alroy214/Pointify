@@ -11,11 +11,13 @@ class ProfileSaveTest {
         val updated=first.saveProfile("one",null,changed)
         assertEquals(listOf(SavedPointer("one","My pointer",changed)),updated.saved)
         assertEquals(setOf("one"),updated.favorites)
-        assertEquals("one",updated.activeProfileId)
-        assertEquals(changed,updated.savedDraft)
+        assertNull(updated.activeProfileId)
+        assertEquals(StudioState().draft,updated.draft)
+        assertNull(updated.savedDraft)
         val copy=updated.saveProfile("two","Copy",changed)
         assertEquals(2,copy.saved.size)
-        assertEquals("two",copy.activeProfileId)
+        assertNull(copy.activeProfileId)
+        assertEquals(first.draft,copy.draft)
     }
     @Test(expected=IllegalArgumentException::class) fun missingProfileCannotBeSilentlyRecreated() {
         StudioState().saveProfile("missing",null,PointerDesign())

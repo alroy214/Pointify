@@ -135,11 +135,32 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
     val libraryScroll=rememberScrollState()
     val settingsScroll=rememberScrollState()
     var pendingDetail by rememberSaveable { mutableStateOf<String?>(null) }
-    fun openDetail(section:Screen,anchor:String="top") { pendingDetail=anchor; screen=section.name }
-    var draft by remember { mutableStateOf(state.draft) }
-    var savedDraft by remember { mutableStateOf(state.savedDraft ?: state.draft) }
-    var activeProfileId by remember { mutableStateOf(state.activeProfileId) }
+    // The Home design is independent of the temporary editor selection.
+    var homeDraft by remember { mutableStateOf(state.draft) }
+    var homeProfileId by remember { mutableStateOf(state.activeProfileId) }
+    var draft by remember { mutableStateOf(homeDraft) }
+    var savedDraft by remember { mutableStateOf(homeDraft) }
+    var activeProfileId by remember { mutableStateOf(homeProfileId) }
     var savingDesign by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var previewJob by remember { mutableStateOf<Job?>(null) }
+    var previewSeconds by remember { mutableIntStateOf(0) }
+    fun restoreEditorFromHome() {
+        draft=homeDraft
+        savedDraft=homeDraft
+        activeProfileId=homeProfileId
+    }
+    fun finishEditor() {
+        previewJob?.cancel()
+        restoreEditorFromHome()
+    }
+    fun openDetail(section:Screen,anchor:String="top") {
+        val previous=Screen.valueOf(screen)
+        if(previous==Screen.Editor && section!=Screen.Editor) finishEditor()
+        if(previous!=Screen.Editor && section==Screen.Editor) restoreEditorFromHome()
+        pendingDetail=anchor
+        screen=section.name
+    }
     val dirty = draft != savedDraft
     var pendingExit by remember { mutableStateOf<(() -> Unit)?>(null) }
     var pendingSection by rememberSaveable { mutableStateOf<String?>(null) }
@@ -158,9 +179,12 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
         }
     }
     fun requestExit(action:()->Unit) {
-        if(savingDesign) return
-        if(page==Screen.Editor && dirty) pendingExit=action
-        else action()
+        if(savingDesign || (busy && previewJob==null)) return
+        if(page==Screen.Editor) {
+            previewJob?.cancel()
+            val leave:()->Unit={ finishEditor(); action() }
+            if(dirty) pendingExit=leave else leave()
+        } else action()
     }
     fun backToMain() {
         requestExit { pendingSection=null; screen=Screen.Home.name }
@@ -170,9 +194,6 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
         if(page==Screen.Home) pendingSection=section.name
         else if(section!=page) requestExit { pendingSection=section.name; screen=Screen.Home.name }
     }
-    var busy by remember { mutableStateOf(false) }
-    var previewJob by remember { mutableStateOf<Job?>(null) }
-    var previewSeconds by remember { mutableIntStateOf(0) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
@@ -213,20 +234,24 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
     val density = target?.density ?: context.resources.displayMetrics.density
     val pointerDensity = PointerRenderer.profileDensity(density, external, tabletScale, scale)
     fun edit(d:PointerDesign) {
-        if(savingDesign) return
+        if(savingDesign || busy) return
         draft=d.validated()
-        val snapshot=draft
-        val baseline=savedDraft
-        val id=activeProfileId
-        scope.launch { store.change { it.copy(draft=snapshot,savedDraft=baseline,activeProfileId=id) } }
+        if(page==Screen.Home) {
+            val snapshot=draft
+            homeDraft=snapshot
+            savedDraft=snapshot
+            val id=homeProfileId
+            scope.launch { store.change { it.copy(draft=snapshot,savedDraft=snapshot,activeProfileId=id?.takeIf { candidate -> it.saved.any { p -> p.id==candidate } }) } }
+        }
     }
     fun selectPointer(p:SavedPointer) {
-        if(savingDesign) return
+        if(savingDesign || busy) return
+        openDetail(Screen.Editor)
         val snapshot=p.design.validated()
         val id=p.id.takeIf { candidate -> state.saved.any { it.id==candidate } }
-        draft=snapshot; savedDraft=snapshot; activeProfileId=id
-        scope.launch { store.change { it.copy(draft=snapshot,savedDraft=snapshot,activeProfileId=id) } }
-        openDetail(Screen.Editor)
+        draft=snapshot
+        savedDraft=snapshot
+        activeProfileId=id
     }
     fun persistDesign(id:String,name:String?) {
         if(savingDesign || busy) return
@@ -273,6 +298,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
             try {
                 val result=PointerRequests.factoryReset(store,engine)
                 val defaults=StudioState()
+                homeDraft=defaults.draft; homeProfileId=null
                 draft=defaults.draft; savedDraft=defaults.draft; activeProfileId=null
                 scale=defaults.externalScale; tabletScale=defaults.tabletScale
                 filter="All"; suggestedFilter="All styles"; removeDesignId=null; pendingExit=null
@@ -295,13 +321,21 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
         }
     }
     fun apply() {
-        if(busy || !engine.available) return
-        val snapshot=draft; busy=true
+        if(busy || savingDesign || !engine.available) return
+        val snapshot=if(page==Screen.Home) homeDraft else draft
+        val profileId=if(page==Screen.Home) homeProfileId else activeProfileId
+        busy=true
         android.util.Log.i("Pointify", "Apply: display=${target?.id ?: currentDisplay?.displayId} name=${target?.name ?: currentDisplay?.name} external=$external density=$density factor=${if(external) scale else tabletScale} bitmapPx=${PointerRenderer.pixelSize(snapshot,pointerDensity)} mode=${currentDisplay?.mode?.physicalWidth}x${currentDisplay?.mode?.physicalHeight}")
         scope.launch {
             try {
-                when(val result=PointerRequests.apply(PointerRequest(snapshot,pointerDensity),store,images,engine)) {
-                    EngineResult.Submitted -> { engineError=null; status="Pointer request sent" }
+                when(val result=PointerRequests.apply(PointerRequest(snapshot,pointerDensity),store,images,engine,profileId)) {
+                    EngineResult.Submitted -> {
+                        homeDraft=snapshot
+                        homeProfileId=profileId
+                        if(Screen.valueOf(screen)!=Screen.Editor) restoreEditorFromHome()
+                        engineError=null
+                        status="Pointer request sent"
+                    }
                     is EngineResult.Failed -> engineError="Could not apply the pointer. ${result.reason}"
                 }
             } catch(e:kotlinx.coroutines.CancellationException) { throw e }
@@ -353,7 +387,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
         catch(e:Exception) { engineError="Could not restore the pointer. ${e.javaClass.simpleName}" } finally { busy=false } }
     }
     val importer=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> if(uri!=null && !busy) {
-        busy=true; scope.launch { try { val id=withContext(Dispatchers.IO) { images.import(uri) }; activeProfileId=null; edit(draft.copy(imageId=id,hotspotX=.5f,hotspotY=.5f)); openDetail(Screen.Editor); status="Image imported. Adjust the click point before applying." } catch(e:Exception) { status=e.message ?: "Unable to import image" } finally { busy=false } }
+        busy=true; scope.launch { try { val id=withContext(Dispatchers.IO) { images.import(uri) }; openDetail(Screen.Editor); activeProfileId=null; draft=draft.copy(imageId=id,hotspotX=.5f,hotspotY=.5f).validated(); status="Image imported. Adjust the click point before applying." } catch(e:Exception) { status=e.message ?: "Unable to import image" } finally { busy=false } }
     } }
     var exportProfileId by rememberSaveable { mutableStateOf<String?>(null) }
     val exportLauncher=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
@@ -446,14 +480,8 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                 if (previewSeconds > 0) {
                     Snackbar(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        action = {
-                            TextButton(
-                                onClick = { previewJob?.cancel() },
-                                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.inversePrimary)
-                            ) { Text("Cancel") }
-                        }
                     ) {
-                        Text("Pointer preview · ${previewSeconds}s\nReturns to the previous Pointify pointer or system default.")
+                        Text("Temporary pointer preview. The previous Pointify pointer or system default will be restored.")
                     }
                 } else SnackbarHost(snack)
             },topBar={ CenterAlignedTopAppBar(title={ Text(if(page==Screen.Home) "Pointify" else page.title,fontWeight=FontWeight.SemiBold) },navigationIcon={if(page!=Screen.Home) IconButton(onClick={backToMain()},modifier=Modifier.testTag("studio-back").semantics{contentDescription="Back"}) {
@@ -479,13 +507,10 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                             }
                         }
                                 Text("Your studio",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.SemiBold)
-                                Hero(draft,images,wide)
+                                Hero(homeDraft,images,wide,labelTag="home-preview-label")
                                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                                     Button(onClick={apply()},enabled=engine.available&&!busy,modifier=Modifier.weight(1f).heightIn(min=52.dp)) { ActionGlyph("apply"); Spacer(Modifier.width(8.dp)); Text(if(busy) "Working…" else "Apply pointer") }
                                     OutlinedButton(onClick={openDetail(Screen.Editor)},modifier=Modifier.weight(1f).heightIn(min=52.dp)) { Text("Customize") }
-                                }
-                                TextButton(onClick=::previewPointer,enabled=engine.available&&!busy&&!savingDesign,modifier=Modifier.align(Alignment.CenterHorizontally).testTag("home-preview")) {
-                                    ActionGlyph("preview"); Spacer(Modifier.width(8.dp)); Text("Preview")
                                 }
                             }
                             Column(modifier=Modifier.fillMaxWidth().testTag("stage-Library"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
@@ -616,7 +641,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                 }
                                 Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
                                     DesignSaveActions(activeProfileId!=null,!busy&&!savingDesign,::saveCurrent,{saveDialog=true},engine.available&&!busy&&!savingDesign,::apply)
-                                    EditorFileActions(state.saved.firstOrNull { it.id==activeProfileId },designActions,engine.available&&!busy&&!savingDesign,::previewPointer,
+                                    EditorFileActions(state.saved.firstOrNull { it.id==activeProfileId },designActions,engine.available&&!busy&&!savingDesign,::previewPointer,previewSeconds,{previewJob?.cancel()},
                                         {importer.launch("image/*")},{profileImporter.launch(arrayOf("*/*"))})
                                 }
                                 if(wide) Row(horizontalArrangement=Arrangement.spacedBy(24.dp)) { Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(16.dp)) { Hero(draft,images,false); Precision(draft,images,::edit,anchor("precision")) }; Column(Modifier.weight(1f)) { EditorControls(draft,::edit,anchor("shape")) } }
@@ -698,7 +723,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
     pendingExit?.let { exit ->
         AlertDialog(onDismissRequest={pendingExit=null},
             title={Text("Leave ${page.title}?")},
-            text={Text("Your current pointer draft will be kept. To keep a named design in your library, use Save or Save as new before leaving.")},
+            text={Text("Unsaved editor changes will be discarded. Save a design to keep it in your library, or Apply to change the Home pointer.")},
             confirmButton={TextButton(onClick={pendingExit=null;exit()}){Text("Leave")}},
             dismissButton={TextButton(onClick={pendingExit=null}){Text("Stay here")}})
     }
@@ -713,6 +738,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                         store.change { it.copy(saved=it.saved.filterNot { item->item.id==p.id },
                             favorites=it.favorites-p.id,activeProfileId=it.activeProfileId.takeUnless { id->id==p.id }) }
                         if(activeProfileId==p.id) activeProfileId=null
+                        if(homeProfileId==p.id) homeProfileId=null
                         status="Design removed"
                     } catch(e:kotlinx.coroutines.CancellationException) { throw e }
                     catch(e:Exception) { status="Could not remove design" }
@@ -791,11 +817,16 @@ internal fun nextMouseDesignName(names:List<String>):String {
 }
 
 @OptIn(ExperimentalLayoutApi::class)
-@Composable private fun EditorFileActions(profile:SavedPointer?,actions:DesignActions,canPreview:Boolean,preview:()->Unit,importImage:()->Unit,importDesign:()->Unit) {
+@Composable private fun EditorFileActions(profile:SavedPointer?,actions:DesignActions,canPreview:Boolean,preview:()->Unit,previewSeconds:Int,cancelPreview:()->Unit,importImage:()->Unit,importDesign:()->Unit) {
     var importMenu by remember { mutableStateOf(false) }
     FlowRow(horizontalArrangement=Arrangement.spacedBy(4.dp),verticalArrangement=Arrangement.spacedBy(0.dp)) {
-        TextButton(onClick=preview,enabled=canPreview,modifier=Modifier.testTag("preview-design")) {
-            ActionGlyph("preview"); Spacer(Modifier.width(6.dp)); Text("Preview")
+        Row(verticalAlignment=Alignment.CenterVertically) {
+            TextButton(onClick=preview,enabled=canPreview,modifier=Modifier.testTag("preview-design")) {
+                ActionGlyph("preview"); Spacer(Modifier.width(6.dp)); Text(if(previewSeconds>0) "Preview · ${previewSeconds}s" else "Preview")
+            }
+            if(previewSeconds>0) TextButton(onClick=cancelPreview,modifier=Modifier.testTag("cancel-preview")) {
+                Text("Cancel")
+            }
         }
         Box {
             TextButton(onClick={importMenu=true},enabled=actions.enabled,modifier=Modifier.testTag("editor-import")) {
@@ -1173,7 +1204,7 @@ private data class DesignActions(val ids:Set<String>,val enabled:Boolean,
     }
 }
 @Composable private fun FeaturePanel(title:String,subtitle:String,body:String) { Panel(title){Text(subtitle,color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.SemiBold);Text(body,color=MaterialTheme.colorScheme.onSurfaceVariant)} }
-@Composable private fun Hero(d:PointerDesign,images:LocalImages,wide:Boolean) { Card(shape=panelShape,colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceContainerLow),modifier=Modifier.fillMaxWidth()) { Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) { Row(Modifier.fillMaxWidth().padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically){Text("Preview",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Medium,modifier=Modifier.weight(1f))};Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){listOf(Color(0xfff3f4f6),Color(0xff202124)).forEachIndexed { i,bg -> Box(Modifier.weight(1f).height(if(wide) 232.dp else 170.dp).clip(RoundedCornerShape(20.dp)).background(bg),contentAlignment=Alignment.Center){Canvas(Modifier.matchParentSize()){val step=24.dp.toPx();var x=step/2;while(x<size.width){var y=step/2;while(y<size.height){drawCircle(if(i==0)Color(0xffe0e2e5) else Color(0xff333438),radius=.8.dp.toPx(),center=Offset(x,y));y+=step};x+=step}};PointerPreview(d,images,Modifier.size(if(wide)128.dp else 104.dp));Text(if(i==0)"LIGHT" else "DARK",Modifier.align(Alignment.BottomStart).padding(12.dp),color=if(i==0)Color(0xff546175) else Color(0xffc0c9da),fontSize=10.sp,letterSpacing=1.sp)}}};Text(if(d.imageId==null)"${d.shape.label} · ${d.sizeDp.roundToInt()} dp" else "Imported · ${d.sizeDp.roundToInt()} dp",Modifier.padding(horizontal=6.dp),style=MaterialTheme.typography.labelLarge)} } }
+@Composable private fun Hero(d:PointerDesign,images:LocalImages,wide:Boolean,labelTag:String?=null) { Card(shape=panelShape,colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceContainerLow),modifier=Modifier.fillMaxWidth()) { Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) { Row(Modifier.fillMaxWidth().padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically){Text("Preview",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Medium,modifier=Modifier.weight(1f))};Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){listOf(Color(0xfff3f4f6),Color(0xff202124)).forEachIndexed { i,bg -> Box(Modifier.weight(1f).height(if(wide) 232.dp else 170.dp).clip(RoundedCornerShape(20.dp)).background(bg),contentAlignment=Alignment.Center){Canvas(Modifier.matchParentSize()){val step=24.dp.toPx();var x=step/2;while(x<size.width){var y=step/2;while(y<size.height){drawCircle(if(i==0)Color(0xffe0e2e5) else Color(0xff333438),radius=.8.dp.toPx(),center=Offset(x,y));y+=step};x+=step}};PointerPreview(d,images,Modifier.size(if(wide)128.dp else 104.dp));Text(if(i==0)"LIGHT" else "DARK",Modifier.align(Alignment.BottomStart).padding(12.dp),color=if(i==0)Color(0xff546175) else Color(0xffc0c9da),fontSize=10.sp,letterSpacing=1.sp)}}};Text(if(d.imageId==null)"${d.shape.label} · ${d.sizeDp.roundToInt()} dp" else "Imported · ${d.sizeDp.roundToInt()} dp",Modifier.padding(horizontal=6.dp).then(if(labelTag!=null) Modifier.testTag(labelTag) else Modifier),style=MaterialTheme.typography.labelLarge)} } }
 @Composable private fun PointerPreview(d:PointerDesign,images:LocalImages,modifier:Modifier) { val bmp by produceState<ImageBitmap?>(null,d,images){value=withContext(Dispatchers.Default){runCatching{PointerRenderer.render(d,3f,images.get(d.imageId)).bitmap.asImageBitmap()}.getOrNull()}};val preview=bmp;if(preview!=null)Image(preview,"Pointer preview",modifier) else Box(modifier,contentAlignment=Alignment.Center){Text("Image missing",style=MaterialTheme.typography.bodySmall)} }
 @Composable private fun PointerTile(p:SavedPointer,images:LocalImages,fav:Boolean,onChoose:()->Unit,onFavorite:()->Unit,modifier:Modifier,actions:DesignActions?=null) {
     var menuOpen by remember { mutableStateOf(false) }

@@ -49,10 +49,18 @@ jobs:
           mkdir -p nano-artifact
           cp "${apks[0]}" nano-artifact/Pointify-Nano-Sandbox-debug.apk
           (cd nano-artifact && sha256sum Pointify-Nano-Sandbox-debug.apk > SHA256SUMS)
-      - uses: actions/upload-artifact@v4
+      - name: Upload directly installable APK
+        uses: actions/upload-artifact@v7
         with:
-          name: Pointify-Nano-Sandbox-debug
-          path: nano-artifact/
+          path: nano-artifact/Pointify-Nano-Sandbox-debug.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload APK checksum
+        uses: actions/upload-artifact@v7
+        with:
+          path: nano-artifact/SHA256SUMS
+          archive: false
           if-no-files-found: error
           retention-days: 7
       - uses: actions/upload-artifact@v4

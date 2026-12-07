@@ -58,6 +58,24 @@ internal fun StudioDialogs(
             text={Text(stringResource(R.string.ui_remove_1_s_from_my_designs, p.name))},
             confirmButton={TextButton(enabled=!busy&&!savingDesign,onClick={confirmRemove(p)}){Text(stringResource(R.string.ui_remove))}},dismissButton={TextButton(onClick=dismissRemove){Text(stringResource(R.string.ui_cancel))}})
     }
+    StudioSaveDialog(saveDialog, savedNames, dismissSave, save, savingDesign)
+    StudioResetDialogs(
+        resetOptions, dismissResetOptions, showSettingsReset, showFactoryReset,
+        confirmSettingsReset, dismissSettingsReset, resetSettings,
+        confirmFactoryReset, dismissFactoryReset, factoryReset, busy, savingDesign
+    )
+    if(confirmRestore) AlertDialog(onDismissRequest=dismissRestore,title={Text(stringResource(R.string.ui_restore_system_pointer))},text={Text(stringResource(R.string.ui_your_saved_designs_stay_in_the_library))},confirmButton={TextButton(onClick=restore){Text(stringResource(R.string.ui_restore))}},dismissButton={TextButton(onClick=dismissRestore){Text(stringResource(R.string.ui_cancel))}})
+    if(about) AlertDialog(onDismissRequest=dismissAbout,title={Text(stringResource(R.string.app_name))},text={Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)){Text(stringResource(R.string.ui_custom_mouse_pointers_1_s, versionName() ?: stringResource(R.string.ui_unknown)));Text(stringResource(R.string.ui_android_10_app_compatibility_native_pointer_customization_requires_a_compat));Text(stringResource(R.string.ui_independent_implementation_informed_by_the_customcursor_and_openmouse_inves));Text(stringResource(R.string.ui_private_by_design_no_internet_permission_trackers_accessibility_service_or));Text(stringResource(R.string.ui_developer_eitan_alroy))}},confirmButton={TextButton(onClick=dismissAbout){Text(stringResource(R.string.ui_done))}})
+}
+
+@Composable
+private fun StudioSaveDialog(
+    saveDialog: Boolean,
+    savedNames: List<String>,
+    dismissSave: () -> Unit,
+    save: (String) -> Unit,
+    savingDesign: Boolean
+) {
     if(saveDialog) {
         var name by rememberSaveable {mutableStateOf("")}
         val suggestedName=nextMouseDesignName(savedNames)
@@ -74,6 +92,23 @@ internal fun StudioDialogs(
             }){Text(stringResource(R.string.ui_save))}},
             dismissButton={TextButton(enabled=!savingDesign,onClick=dismissSave){Text(stringResource(R.string.ui_cancel))}})
     }
+}
+
+@Composable
+private fun StudioResetDialogs(
+    resetOptions: Boolean,
+    dismissResetOptions: () -> Unit,
+    showSettingsReset: () -> Unit,
+    showFactoryReset: () -> Unit,
+    confirmSettingsReset: Boolean,
+    dismissSettingsReset: () -> Unit,
+    resetSettings: () -> Unit,
+    confirmFactoryReset: Boolean,
+    dismissFactoryReset: () -> Unit,
+    factoryReset: () -> Unit,
+    busy: Boolean,
+    savingDesign: Boolean
+) {
     if(resetOptions) AlertDialog(
         onDismissRequest={if(!busy) dismissResetOptions()},
         title={Text(stringResource(R.string.ui_reset_options))},
@@ -100,6 +135,4 @@ internal fun StudioDialogs(
         text={Text(stringResource(R.string.ui_this_permanently_deletes_pointify_s_saved_designs_imported_images_favorites))},
         confirmButton={TextButton(enabled=!busy,onClick=factoryReset,colors=ButtonDefaults.textButtonColors(contentColor=MaterialTheme.colorScheme.error)){Text(stringResource(R.string.ui_factory_reset))}},
         dismissButton={TextButton(enabled=!busy,onClick=dismissFactoryReset){Text(stringResource(R.string.ui_cancel))}})
-    if(confirmRestore) AlertDialog(onDismissRequest=dismissRestore,title={Text(stringResource(R.string.ui_restore_system_pointer))},text={Text(stringResource(R.string.ui_your_saved_designs_stay_in_the_library))},confirmButton={TextButton(onClick=restore){Text(stringResource(R.string.ui_restore))}},dismissButton={TextButton(onClick=dismissRestore){Text(stringResource(R.string.ui_cancel))}})
-    if(about) AlertDialog(onDismissRequest=dismissAbout,title={Text(stringResource(R.string.app_name))},text={Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)){Text(stringResource(R.string.ui_custom_mouse_pointers_1_s, versionName() ?: stringResource(R.string.ui_unknown)));Text(stringResource(R.string.ui_android_10_app_compatibility_native_pointer_customization_requires_a_compat));Text(stringResource(R.string.ui_independent_implementation_informed_by_the_customcursor_and_openmouse_inves));Text(stringResource(R.string.ui_private_by_design_no_internet_permission_trackers_accessibility_service_or));Text(stringResource(R.string.ui_developer_eitan_alroy))}},confirmButton={TextButton(onClick=dismissAbout){Text(stringResource(R.string.ui_done))}})
 }

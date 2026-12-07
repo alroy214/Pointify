@@ -351,10 +351,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                         drawLine(color,Offset(size.width*.3f,size.height*.5f),Offset(size.width*.83f,size.height*.5f),2.dp.toPx(),StrokeCap.Round)
                     }
                 }},
-                actions={if(page==Screen.Editor || (page==Screen.Home && visibleSection==Screen.Editor)) {
-                    TextButton(onClick={saveCurrent()},enabled=!savingDesign&&!busy) { Text("Save") }
-
-                }}) },bottomBar={if(!rail) nav(false)}) { inset ->
+                ) },bottomBar={if(!rail) nav(false)}) { inset ->
                 if(page==Screen.Home) {
                     BoxWithConstraints(Modifier.fillMaxSize().padding(inset)) {
                     val viewport=constraints.maxHeight
@@ -382,21 +379,21 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                     SectionLink("Favorites", "${favorites.size} saved", {filter="Favorites";screen=Screen.Library.name})
                                     if(favorites.isNotEmpty()) PointerGrid(favorites.take(columns),columns,images,state.favorites,
                                         {selectPointer(it)},
-                                        {p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}})
+                                        {p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}},actions=designActions)
                                     SectionLink("My designs", "${state.saved.size} designs", {filter="My designs";screen=Screen.Library.name})
+                                    DesignImportActions(!busy&&!savingDesign,{importer.launch("image/*")},{profileImporter.launch(arrayOf("*/*"))})
                                     if(state.saved.isNotEmpty()) PointerGrid(state.saved.take(columns),columns,images,state.favorites,
                                         {selectPointer(it)},
-                                        {p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}})
+                                        {p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}},actions=designActions)
                                     SectionLink("Suggested", "Explore collections", {filter="Suggested";suggestedFilter="All styles";screen=Screen.Library.name})
                                     PointerGrid(Presets.featured.take(columns),columns,images,state.favorites,
                                         {selectPointer(it)},
                                         {p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}})
-                                    TextButton(onClick={importer.launch("image/*")},enabled=!busy) { Text("Import image") }
                                 }
                             }
                             Column(modifier=Modifier.fillMaxWidth().testTag("stage-Editor"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                                 StudioSection("Customize","Make the pointer yours",{screen=Screen.Editor.name},reset=::resetDraft) {
-                                    if(activeProfileId!=null) TextButton(onClick={saveDialog=true},enabled=!busy&&!savingDesign) { Text("Save as new") }
+                                    DesignSaveActions(activeProfileId!=null,!busy&&!savingDesign,::saveCurrent,{saveDialog=true})
                                     SectionLink("Shape & colors", if(draft.imageId==null) draft.shape.label else "Imported image", {screen=Screen.Editor.name})
                                     ValueSlider("Size",draft.sizeDp,16f..64f," dp"){edit(draft.copy(sizeDp=it))}
                                     ValueSlider("Transparency",(1f-draft.opacity)*100,0f..90f,"%"){edit(draft.copy(opacity=1f-it/100))}
@@ -441,10 +438,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                         }
                                     }
                                 }
-                                if(filter=="All" || filter=="My designs") Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                                    OutlinedButton(onClick={importer.launch("image/*")},enabled=!busy&&!savingDesign,modifier=Modifier.weight(1f)) { Text("Import image") }
-                                    OutlinedButton(onClick={profileImporter.launch(arrayOf("*/*"))},enabled=!busy&&!savingDesign,modifier=Modifier.weight(1f)) { Text("Import design") }
-                                }
+                                if(filter=="All" || filter=="My designs") DesignImportActions(!busy&&!savingDesign,{importer.launch("image/*")},{profileImporter.launch(arrayOf("*/*"))})
                                 val columns=if(wide) 4 else 2
                                 val entries=when(filter) {
                                     "My designs" -> state.saved
@@ -471,7 +465,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                             }
                             Screen.Editor -> {
                                 SectionTitle("POINTER STUDIO","Make it yours","Fine-tune the shape, color and precision.")
-                                if(activeProfileId!=null) TextButton(onClick={saveDialog=true},enabled=!busy&&!savingDesign) { Text("Save as new") }
+                                DesignSaveActions(activeProfileId!=null,!busy&&!savingDesign,::saveCurrent,{saveDialog=true})
                                 if(wide) Row(horizontalArrangement=Arrangement.spacedBy(24.dp)) { Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(16.dp)) { Hero(draft,images,false); Precision(draft,images,::edit) }; Column(Modifier.weight(1f)) { EditorControls(draft,::edit) } }
                                 else { Hero(draft,images,false); EditorControls(draft,::edit); Precision(draft,images,::edit) }
                                 Panel("Display scaling",reset=::resetProfiles) {
@@ -547,7 +541,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
     pendingExit?.let { exit ->
         AlertDialog(onDismissRequest={pendingExit=null},
             title={Text("Leave ${page.title}?")},
-            text={Text("Your current pointer draft will be kept. To keep a named design in your library, use Save before leaving.")},
+            text={Text("Your current pointer draft will be kept. To keep a named design in your library, use Save or Save as new before leaving.")},
             confirmButton={TextButton(onClick={pendingExit=null;exit()}){Text("Leave")}},
             dismissButton={TextButton(onClick={pendingExit=null}){Text("Stay here")}})
     }
@@ -570,12 +564,18 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
             }){Text("Remove")}},dismissButton={TextButton(onClick={removeDesignId=null}){Text("Cancel")}})
     }
     if(saveDialog) {
-        var name by remember {mutableStateOf("")}
+        var name by rememberSaveable {mutableStateOf("")}
+        val suggestedName=nextMouseDesignName(state.saved.map { it.name })
         AlertDialog(onDismissRequest={if(!savingDesign) saveDialog=false},
             title={Text("Save your design")},
-            text={OutlinedTextField(value=name,onValueChange={name=it.take(40)},enabled=!savingDesign,label={Text("Design name")},singleLine=true,keyboardOptions=KeyboardOptions(capitalization=KeyboardCapitalization.Words))},
-            confirmButton={TextButton(enabled=name.isNotBlank()&&!savingDesign,onClick={
-                persistDesign(UUID.randomUUID().toString(),name.trim())
+            text={Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                Text("Design name",style=MaterialTheme.typography.labelMedium)
+                OutlinedTextField(value=name,onValueChange={name=it.take(40)},enabled=!savingDesign,
+                    modifier=Modifier.fillMaxWidth().testTag("design-name"),placeholder={Text(suggestedName)},
+                    singleLine=true,keyboardOptions=KeyboardOptions(capitalization=KeyboardCapitalization.Words))
+            }},
+            confirmButton={TextButton(enabled=!savingDesign,onClick={
+                persistDesign(UUID.randomUUID().toString(),name.trim().ifBlank { suggestedName })
             }){Text("Save")}},
             dismissButton={TextButton(enabled=!savingDesign,onClick={saveDialog=false}){Text("Cancel")}})
     }
@@ -583,6 +583,53 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
     if(about) AlertDialog(onDismissRequest={about=false},title={Text("Pointify")},text={Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)){Text("Custom Mouse Pointers · "+(context.packageManager.getPackageInfo(context.packageName,0).versionName ?: "Unknown"));Text("Android 10+ app compatibility. Native pointer customization requires a compatible Samsung firmware; API availability is not a guarantee of support. Other devices and root support are planned.");Text("Independent implementation informed by the CustomCursor and OpenMouse investigations. Launcher artwork from CustomCursor.");Text("Private by design: no internet permission, trackers, Accessibility service or background service. Imported images remain in the app's private storage.");Text("Developer: Eitan Alroy")}},confirmButton={TextButton(onClick={about=false}){Text("Done")}})
 }
 private fun toggle(set:Set<String>,id:String)=if(id in set)set-id else set+id
+
+internal fun nextMouseDesignName(names:List<String>):String {
+    val used=names.map { it.trim().lowercase(java.util.Locale.ROOT) }.toSet()
+    return generateSequence(1) { it+1 }.map { "Mouse Design $it" }
+        .first { it.lowercase(java.util.Locale.ROOT) !in used }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable private fun DesignSaveActions(hasSavedDesign:Boolean,enabled:Boolean,save:()->Unit,saveNew:()->Unit) {
+    FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+        if(hasSavedDesign) Button(onClick=save,enabled=enabled,modifier=Modifier.testTag("save-design")) {
+            DesignSaveIcon(false); Spacer(Modifier.width(8.dp)); Text("Save")
+        }
+        if(hasSavedDesign) OutlinedButton(onClick=saveNew,enabled=enabled,modifier=Modifier.testTag("save-new-design")) {
+            DesignSaveIcon(true); Spacer(Modifier.width(8.dp)); Text("Save as new")
+        } else Button(onClick=saveNew,enabled=enabled,modifier=Modifier.testTag("save-new-design")) {
+            DesignSaveIcon(true); Spacer(Modifier.width(8.dp)); Text("Save as new")
+        }
+    }
+}
+
+@Composable private fun DesignSaveIcon(isNew:Boolean) {
+    val color=LocalContentColor.current
+    Canvas(Modifier.size(18.dp)) {
+        val w=size.width; val h=size.height
+        val stroke=Stroke(width=1.6.dp.toPx(),cap=StrokeCap.Round,join=StrokeJoin.Round)
+        val path=Path().apply {
+            moveTo(w*.12f,h*.12f); lineTo(w*.69f,h*.12f); lineTo(w*.88f,h*.31f)
+            if(isNew) { lineTo(w*.88f,h*.49f); moveTo(w*.49f,h*.88f) } else lineTo(w*.88f,h*.88f)
+            lineTo(w*.12f,h*.88f); lineTo(w*.12f,h*.12f)
+        }
+        drawPath(path,color,style=stroke)
+        drawRect(color,Offset(w*.29f,h*.12f),Size(w*.31f,h*.28f),style=stroke)
+        if(isNew) {
+            drawLine(color,Offset(w*.62f,h*.72f),Offset(w*.98f,h*.72f),stroke.width,StrokeCap.Round)
+            drawLine(color,Offset(w*.80f,h*.54f),Offset(w*.80f,h*.90f),stroke.width,StrokeCap.Round)
+        } else drawRect(color,Offset(w*.29f,h*.57f),Size(w*.42f,h*.31f),style=stroke)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable private fun DesignImportActions(enabled:Boolean,importImage:()->Unit,importDesign:()->Unit) {
+    FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+        OutlinedButton(onClick=importImage,enabled=enabled,modifier=Modifier.testTag("import-image")) { Text("Import image") }
+        OutlinedButton(onClick=importDesign,enabled=enabled,modifier=Modifier.testTag("import-design")) { Text("Import design") }
+    }
+}
 
 // Match the viewport measured by the scroll modifier itself, not display metrics
 // or the dimensions of an outer Scaffold. Preserve the natural height of the

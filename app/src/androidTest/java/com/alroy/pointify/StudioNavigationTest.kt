@@ -121,7 +121,8 @@ class StudioNavigationTest {
         compose.onNodeWithContentDescription("Expand Pointers").performScrollTo().performClick()
         compose.onNode(hasText("Suggested") and hasClickAction()).performClick()
         compose.onAllNodes(hasContentDescription("Choose ",substring=true)).onFirst().performScrollTo().performClick()
-        compose.onNodeWithText("Save as new").assertDoesNotExist()
+        compose.onNodeWithTag("save-design").assertDoesNotExist()
+        compose.onNodeWithTag("save-new-design").assertExists()
         changeSize()
         compose.onNodeWithTag("studio-back").performClick()
         compose.onNodeWithText("Leave Customize?").assertIsDisplayed()
@@ -133,22 +134,35 @@ class StudioNavigationTest {
         compose.onNodeWithTag("studio-back").performClick()
         compose.onNodeWithText("Leave Customize?").assertIsDisplayed()
         compose.onNodeWithText("Stay here").performClick()
-        compose.onNodeWithText("Save").performClick()
-        compose.onNode(hasSetTextAction()).performTextInput("Test pointer")
+        compose.onNodeWithTag("save-new-design").performScrollTo().performClick()
+        compose.onNodeWithText("Mouse Design 1").assertExists()
+        compose.onNodeWithTag("design-name").performTextInput("Test pointer")
+        compose.onNodeWithText("Mouse Design 1").assertDoesNotExist()
         compose.onAllNodesWithText("Save").filterToOne(hasAnyAncestor(isDialog())).performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Save your design").fetchSemanticsNodes().isEmpty() }
         compose.waitForIdle()
         changeSize()
-        compose.onNodeWithText("Save").performClick()
+        compose.onNodeWithTag("save-design").performScrollTo().performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Design updated").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Save your design").assertDoesNotExist()
-        compose.onNodeWithText("Save as new").performScrollTo().performClick()
-        compose.onNode(hasSetTextAction()).performTextInput("Second design")
+        compose.onNodeWithTag("save-new-design").performScrollTo().performClick()
+        compose.onNodeWithText("Mouse Design 1").assertExists()
         compose.onAllNodesWithText("Save").filterToOne(hasAnyAncestor(isDialog())).performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Save your design").fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithTag("studio-back").performClick()
         compose.onNodeWithText("Leave Customize?").assertDoesNotExist()
         mainList()
+        select("Library")
+        compose.onNodeWithTag("import-design").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Actions for Mouse Design 1").performScrollTo().performClick()
+        compose.onNodeWithText("Export").assertIsDisplayed()
+        compose.onNodeWithText("Share").assertIsDisplayed()
+        compose.onNodeWithText("Remove").assertIsDisplayed()
+    }
+
+    @Test fun suggestedDesignNamesSkipExistingNames() {
+        assertEquals("Mouse Design 1",nextMouseDesignName(emptyList()))
+        assertEquals("Mouse Design 3",nextMouseDesignName(listOf("Mouse Design 1","mouse design 2","Other")))
     }
 
     @Test fun allNavigationTargetsAreOrderedAndReachable() {

@@ -1,48 +1,71 @@
 package com.alroy.pointify.core
 
+import android.graphics.Bitmap
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import android.graphics.Bitmap
+import java.io.ByteArrayOutputStream
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.ByteArrayOutputStream
-import org.json.JSONObject
 
 @RunWith(AndroidJUnit4::class)
 class ProfileFilesTest {
-    private val images=LocalImages(InstrumentationRegistry.getInstrumentation().targetContext)
+    private val images = LocalImages(InstrumentationRegistry.getInstrumentation().targetContext)
 
     @Test fun vectorRoundTripCreatesIndependentIdentity() {
-        val original=SavedPointer("local-id","My pointer",PointerDesign().withShape(Shape.ModernDex).copy(sizeDp=44f,opacity=.25f))
-        val restored=ProfileFiles.decode(ProfileFiles.encode(original,images),images)
-        assertNotEquals(original.id,restored.id)
-        assertEquals(original.name,restored.name)
-        assertEquals(original.design,restored.design)
+        val original =
+            SavedPointer(
+                "local-id",
+                "My pointer",
+                PointerDesign().withShape(Shape.ModernDex).copy(sizeDp = 44f, opacity = .25f)
+            )
+        val restored = ProfileFiles.decode(ProfileFiles.encode(original, images), images)
+        assertNotEquals(original.id, restored.id)
+        assertEquals(original.name, restored.name)
+        assertEquals(original.design, restored.design)
     }
+
     @Test fun imageRoundTripEmbedsImageNotLocalId() {
-        val bitmap=Bitmap.createBitmap(4,4,Bitmap.Config.ARGB_8888)
+        val bitmap = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
         bitmap.eraseColor(0xff123456.toInt())
-        val bytes=ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG,100,it); bitmap.recycle() }.toByteArray()
-        val id=images.importBytes(bytes)
-        var imported:String?=null
+        val bytes = ByteArrayOutputStream().also {
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+            bitmap.recycle()
+        }.toByteArray()
+        val id = images.importBytes(bytes)
+        var imported: String? = null
         try {
-            val profile=SavedPointer("original","Image",PointerDesign(imageId=id))
-            val encoded=ProfileFiles.encode(profile,images)
+            val profile = SavedPointer("original", "Image", PointerDesign(imageId = id))
+            val encoded = ProfileFiles.encode(profile, images)
             assertFalse(encoded.toString(Charsets.UTF_8).contains(id))
-            val result=ProfileFiles.decode(encoded,images)
-            imported=result.design.imageId
-            assertNotEquals(id,imported)
-            val loaded=images.get(imported)!!
-            try { assertEquals(0xff123456.toInt(),loaded.getPixel(0,0)) } finally { loaded.recycle() }
-            assertEquals(profile.design.copy(imageId=imported),result.design)
-        } finally { images.remove(id); imported?.let { images.remove(it) } }
+            val result = ProfileFiles.decode(encoded, images)
+            imported = result.design.imageId
+            assertNotEquals(id, imported)
+            val loaded = images.get(imported)!!
+            try {
+                assertEquals(0xff123456.toInt(), loaded.getPixel(0, 0))
+            } finally {
+                loaded.recycle()
+            }
+            assertEquals(profile.design.copy(imageId = imported), result.design)
+        } finally {
+            images.remove(id)
+            imported?.let { images.remove(it) }
+        }
     }
+
     @Test fun rejectsInvalidVersionAndOutOfRangeSize() {
-        val data=ProfileFiles.encode(SavedPointer("id","Pointer",PointerDesign()),images)
-        for (invalid in listOf(JSONObject(data.toString(Charsets.UTF_8)).put("version",2),
-            JSONObject(data.toString(Charsets.UTF_8)).put("size",1000))) {
-            assertTrue(runCatching { ProfileFiles.decode(invalid.toString().toByteArray(),images) }.isFailure)
+        val data = ProfileFiles.encode(SavedPointer("id", "Pointer", PointerDesign()), images)
+        for (invalid in listOf(
+            JSONObject(data.toString(Charsets.UTF_8)).put("version", 2),
+            JSONObject(data.toString(Charsets.UTF_8)).put("size", 1000)
+        )) {
+            assertTrue(
+                runCatching {
+                    ProfileFiles.decode(invalid.toString().toByteArray(), images)
+                }.isFailure
+            )
         }
     }
 }

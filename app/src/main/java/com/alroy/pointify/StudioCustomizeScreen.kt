@@ -1,12 +1,11 @@
 package com.alroy.pointify
 
-import androidx.compose.ui.res.stringResource
-
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.core.*
 
@@ -34,13 +33,26 @@ internal fun StudioCustomizeScreen(
 ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) {
-            SectionTitle(stringResource(R.string.ui_pointer_studio), stringResource(R.string.ui_make_it_yours), stringResource(R.string.ui_fine_tune_the_shape_color_and_precision))
+            SectionTitle(
+                stringResource(R.string.ui_pointer_studio),
+                stringResource(R.string.ui_make_it_yours),
+                stringResource(R.string.ui_fine_tune_the_shape_color_and_precision)
+            )
         }
         ResetButton(stringResource(R.string.ui_design), reset)
     }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         DesignSaveActions(hasSavedDesign, actions.enabled, save, saveNew, canApply, apply)
-        EditorFileActions(profile, actions, canApply, preview, previewSeconds, cancelPreview, importImage, importDesign)
+        EditorFileActions(
+            profile,
+            actions,
+            canApply,
+            preview,
+            previewSeconds,
+            cancelPreview,
+            importImage,
+            importDesign
+        )
     }
     if (wide) {
         Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {

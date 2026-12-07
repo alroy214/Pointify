@@ -93,12 +93,17 @@ internal class StudioPointerActions(
             var rollbackFailed = false
             try {
                 val result = PointerRequests.preview(
-                    request, store, images, engine,
+                    request,
+                    store,
+                    images,
+                    engine,
                     onTick = { previewSeconds = it },
                     onRollback = { rollback ->
                         if (rollback is EngineResult.Failed) {
                             rollbackFailed = true
-                            onError(PointerFeedback(R.string.error_rollback_pointer, rollback.reason))
+                            onError(
+                                PointerFeedback(R.string.error_rollback_pointer, rollback.reason)
+                            )
                             onMessage(PointerFeedback(R.string.status_preview_rollback_failed))
                         }
                     }
@@ -106,14 +111,21 @@ internal class StudioPointerActions(
                 if (!rollbackFailed) {
                     when (result) {
                         EngineResult.Submitted -> onError(null)
-                        is EngineResult.Failed -> onError(PointerFeedback(R.string.error_preview_pointer, result.reason))
+                        is EngineResult.Failed -> onError(
+                            PointerFeedback(R.string.error_preview_pointer, result.reason)
+                        )
                     }
                 }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
                 if (!rollbackFailed) {
-                    onError(PointerFeedback(R.string.error_preview_pointer, error.message ?: error.javaClass.simpleName))
+                    onError(
+                        PointerFeedback(
+                            R.string.error_preview_pointer,
+                            error.message ?: error.javaClass.simpleName
+                        )
+                    )
                 }
             } finally {
                 previewSeconds = 0

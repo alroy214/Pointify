@@ -4,18 +4,18 @@ import android.content.Context
 import android.net.Uri
 import androidx.core.content.FileProvider
 import com.alroy.pointify.core.LocalImages
-import com.alroy.pointify.core.ProfileFiles
 import com.alroy.pointify.core.PointerLimits
+import com.alroy.pointify.core.ProfileFiles
 import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.core.StudioStore
 import com.alroy.pointify.core.validateProfileName
+import java.io.File
+import java.util.UUID
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.util.UUID
-import kotlin.coroutines.coroutineContext
 
 /** File and persistence transactions. Activity launchers and feedback belong to the UI. */
 internal class StudioFileOperations(
@@ -48,7 +48,13 @@ internal class StudioFileOperations(
             // after a committed write must never delete the referenced image.
             withContext(NonCancellable) {
                 store.change { current ->
-                    val name = uniqueImportedDesignName(profile.name, current.saved.map { it.name }.toSet())
+                    val name =
+                        uniqueImportedDesignName(
+                            profile.name,
+                            current.saved.map {
+                                it.name
+                            }.toSet()
+                        )
                     current.copy(saved = current.saved + profile.copy(name = name))
                 }
                 committed = true
@@ -64,13 +70,16 @@ internal class StudioFileOperations(
 
     suspend fun export(profile: SavedPointer, uri: Uri) = withContext(Dispatchers.IO) {
         val bytes = ProfileFiles.encode(profile, images)
-        app.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error("File unavailable")
+        app.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+            ?: error("File unavailable")
     }
 
     suspend fun prepareShare(profile: SavedPointer): Uri = withContext(Dispatchers.IO) {
         check(shareFolder.mkdirs() || shareFolder.isDirectory)
         val cutoff = System.currentTimeMillis() - SHARE_RETENTION_MS
-        shareFolder.listFiles()?.filter { it.lastModified() < cutoff }?.forEach { it.deleteRecursively() }
+        shareFolder.listFiles()?.filter {
+            it.lastModified() < cutoff
+        }?.forEach { it.deleteRecursively() }
         val folder = File(shareFolder, UUID.randomUUID().toString())
         check(folder.mkdir())
         try {

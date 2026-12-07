@@ -46,7 +46,9 @@ internal fun rememberStudioFileActions(
 
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
-            executor.execute({ it.message ?: context.getString(R.string.status_image_import_failed) }) {
+            executor.execute({
+                it.message ?: context.getString(R.string.status_image_import_failed)
+            }) {
                 onImageImported(files.importImage(uri))
                 onMessage(context.getString(R.string.status_image_imported))
             }
@@ -64,18 +66,21 @@ internal fun rememberStudioFileActions(
             }
         }
     }
-    val profileImporter = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            executor.execute({
-                context.getString(R.string.error_import_design,
-                    it.message ?: context.getString(R.string.error_invalid_file))
-            }) {
-                files.importDesign(uri)
-                onMessage(context.getString(R.string.status_design_imported))
-                onDesignImported()
+    val profileImporter =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) {
+                executor.execute({
+                    context.getString(
+                        R.string.error_import_design,
+                        it.message ?: context.getString(R.string.error_invalid_file)
+                    )
+                }) {
+                    files.importDesign(uri)
+                    onMessage(context.getString(R.string.status_design_imported))
+                    onDesignImported()
+                }
             }
         }
-    }
     val designs = DesignActions(
         ids = profiles.map { it.id }.toSet(),
         enabled = enabled,
@@ -123,12 +128,18 @@ private class FileActionExecutor(
     }
 }
 
-private fun launchProfileShare(context: android.content.Context, profile: SavedPointer, uri: android.net.Uri) {
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "application/octet-stream"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            clipData = ClipData.newRawUri(profile.name, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        context.startActivity(Intent.createChooser(intent, context.getString(R.string.share_chooser_title)))
+private fun launchProfileShare(
+    context: android.content.Context,
+    profile: SavedPointer,
+    uri: android.net.Uri
+) {
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "application/octet-stream"
+        putExtra(Intent.EXTRA_STREAM, uri)
+        clipData = ClipData.newRawUri(profile.name, uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(
+        Intent.createChooser(intent, context.getString(R.string.share_chooser_title))
+    )
 }

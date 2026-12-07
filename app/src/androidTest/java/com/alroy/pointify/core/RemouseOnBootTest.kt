@@ -6,12 +6,12 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.alroy.pointify.engine.EngineResult
 import com.alroy.pointify.engine.PointerEngine
 import com.alroy.pointify.engine.PointerRequests
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -27,12 +27,20 @@ class RemouseOnBootTest {
         store.change { it.copy(remouseOnBoot = false, lastPointerRequest = null) }
         try {
             val pointer = PointerRequest(PointerDesign().withShape(Shape.ClassicArrow), 3f)
-            assertEquals(EngineResult.Submitted, PointerRequests.apply(pointer, store, images, engine))
+            assertEquals(
+                EngineResult.Submitted,
+                PointerRequests.apply(pointer, store, images, engine)
+            )
             assertNull(PointerRequests.onBoot(StudioStore(context), images, engine))
             assertEquals(1, engine.applies)
 
-            store.change { it.copy(remouseOnBoot = true, draft = PointerDesign().withShape(Shape.Ring)) }
-            assertEquals(EngineResult.Submitted, PointerRequests.onBoot(StudioStore(context), images, engine))
+            store.change {
+                it.copy(remouseOnBoot = true, draft = PointerDesign().withShape(Shape.Ring))
+            }
+            assertEquals(
+                EngineResult.Submitted,
+                PointerRequests.onBoot(StudioStore(context), images, engine)
+            )
             assertEquals(2, engine.applies)
 
             assertEquals(EngineResult.Submitted, PointerRequests.restore(store, engine))
@@ -53,11 +61,19 @@ class RemouseOnBootTest {
         val started = CompletableDeferred<Unit>()
         val restored = CompletableDeferred<EngineResult>()
         try {
-            assertEquals(EngineResult.Submitted, PointerRequests.apply(previous, store, images, engine))
+            assertEquals(
+                EngineResult.Submitted,
+                PointerRequests.apply(previous, store, images, engine)
+            )
             val job = launch {
-                PointerRequests.preview(candidate, store, images, engine,
+                PointerRequests.preview(
+                    candidate,
+                    store,
+                    images,
+                    engine,
                     onTick = { started.complete(Unit) },
-                    onRollback = { restored.complete(it) })
+                    onRollback = { restored.complete(it) }
+                )
             }
             try {
                 withTimeout(10_000) { started.await() }
@@ -85,9 +101,14 @@ class RemouseOnBootTest {
         try {
             val candidate = PointerRequest(PointerDesign().withShape(Shape.Ring), 2f)
             val job = launch {
-                PointerRequests.preview(candidate, store, images, engine,
+                PointerRequests.preview(
+                    candidate,
+                    store,
+                    images,
+                    engine,
                     onTick = { started.complete(Unit) },
-                    onRollback = { rolledBack.complete(it) })
+                    onRollback = { rolledBack.complete(it) }
+                )
             }
             try {
                 withTimeout(10_000) { started.await() }

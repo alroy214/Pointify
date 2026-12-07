@@ -49,7 +49,7 @@ internal fun StudioHomeScreen(
         Text("Your studio",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.SemiBold)
         Hero(homeDraft,images,wide,labelTag="home-preview-label")
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-            Button(onClick={apply()},enabled=canApply,modifier=Modifier.weight(1f).heightIn(min=52.dp)) { ActionGlyph("apply"); Spacer(Modifier.width(8.dp)); Text(if(busy) "Working…" else "Apply pointer") }
+            Button(onClick={apply()},enabled=canApply,modifier=Modifier.weight(1f).heightIn(min=52.dp)) { ActionGlyph(StudioGlyph.Apply); Spacer(Modifier.width(8.dp)); Text(if(busy) "Working…" else "Apply pointer") }
             OutlinedButton(onClick={openDetail(Screen.Editor,"top")},modifier=Modifier.weight(1f).heightIn(min=52.dp)) { Text("Customize") }
         }
     }
@@ -57,18 +57,18 @@ internal fun StudioHomeScreen(
         val favorites=(Presets.all+state.saved).filter { it.id in state.favorites }
         val columns=if(wide) 4 else 2
         StudioSection("Pointers","Your collection", {openLibrary("All")}) {
-            SectionLink("Favorites", "${favorites.size} saved", {openLibrary("Favorites")})
+            SectionLink("Favorites", "${favorites.size} saved", {openLibrary("Favorites")}, icon = StudioGlyph.Heart)
             if(favorites.isNotEmpty()) PointerGrid(favorites.take(columns),columns,images,state.favorites,
                 choose,
                 favorite,actions=actions)
             MiniDivider()
-            SectionLink("My designs", "${state.saved.size} designs", {openLibrary("My designs")})
+            SectionLink("My designs", "${state.saved.size} designs", {openLibrary("My designs")}, icon = StudioGlyph.Library)
             if(state.saved.isNotEmpty()) PointerGrid(state.saved.take(columns),columns,images,state.favorites,
                 choose,
                 favorite,actions=actions)
             DesignImportActions(actions.enabled,importImage,importDesign)
             MiniDivider()
-            SectionLink("Suggested", "Explore collections", {openLibrary("Suggested")})
+            SectionLink("Suggested", "Explore collections", {openLibrary("Suggested")}, icon = StudioGlyph.Sparkles)
             PointerGrid(Presets.featured.take(columns),columns,images,state.favorites,
                 choose,
                 favorite)
@@ -86,11 +86,11 @@ internal fun StudioHomeScreen(
             ValueSlider("Size",draft.sizeDp,16f..64f," dp"){edit(draft.copy(sizeDp=it))}
             ValueSlider("Transparency",(1f-draft.opacity)*100,0f..90f,"%"){edit(draft.copy(opacity=1f-it/100))}
             MiniDivider()
-            SectionLink("Shape & colors", if(draft.imageId==null) draft.shape.label else "Imported image", {openDetail(Screen.Editor,"shape")})
+            SectionLink("Shape & colors", if(draft.imageId==null) draft.shape.label else "Imported image", {openDetail(Screen.Editor,"shape")}, icon = StudioGlyph.Palette)
             MiniDivider()
-            SectionLink("Display scaling", "Tablet ${(tabletScale*100).roundToInt()}% · External ${(scale*100).roundToInt()}%", {openDetail(Screen.Editor,"scaling")})
+            SectionLink("Display scaling", "Tablet ${(tabletScale*100).roundToInt()}% · External ${(scale*100).roundToInt()}%", {openDetail(Screen.Editor,"scaling")}, icon = StudioGlyph.Display)
             MiniDivider()
-            SectionLink("Click point", "Adjust precision", {openDetail(Screen.Editor,"precision")})
+            SectionLink("Click point", "Adjust precision", {openDetail(Screen.Editor,"precision")}, icon = StudioGlyph.Target)
         }
     }
     Column(modifier=Modifier.fillMaxWidth().testTag("studio-main-end"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
@@ -99,11 +99,11 @@ internal fun StudioHomeScreen(
                 setRemouse(enabled)
             }
             MiniDivider()
-            SectionLink("App appearance", if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && state.dynamic) "Wallpaper colors" else state.theme.name, {openDetail(Screen.Settings,"appearance")})
+            SectionLink("App appearance", if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && state.dynamic) "Wallpaper colors" else state.theme.name, {openDetail(Screen.Settings,"appearance")}, icon = StudioGlyph.Palette)
             MiniDivider()
-            SectionLink("About","Privacy and app details",{openDetail(Screen.Settings,"about")})
+            SectionLink("About","Privacy and app details",{openDetail(Screen.Settings,"about")}, icon = StudioGlyph.Info)
             MiniDivider()
-            SectionLink("Reset","Settings and factory reset",showReset,icon="reset")
+            SectionLink("Reset","Settings and factory reset",showReset,icon = StudioGlyph.Reset)
         }
     }
 }

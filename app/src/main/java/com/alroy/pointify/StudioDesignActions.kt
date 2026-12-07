@@ -23,7 +23,7 @@ internal data class DesignActions(val ids:Set<String>,val enabled:Boolean,
 @Composable internal fun DesignSaveActions(hasSavedDesign:Boolean,enabled:Boolean,save:()->Unit,saveNew:()->Unit,canApply:Boolean,apply:()->Unit) {
     FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
         FilledTonalButton(onClick=apply,enabled=canApply,modifier=Modifier.testTag("apply-design")) {
-            ActionGlyph("apply"); Spacer(Modifier.width(8.dp)); Text("Apply")
+            ActionGlyph(StudioGlyph.Apply); Spacer(Modifier.width(8.dp)); Text("Apply")
         }
         if(hasSavedDesign) Button(onClick=save,enabled=enabled,modifier=Modifier.testTag("save-design")) {
             DesignSaveIcon(false); Spacer(Modifier.width(8.dp)); Text("Save")
@@ -42,7 +42,7 @@ internal data class DesignActions(val ids:Set<String>,val enabled:Boolean,
     FlowRow(horizontalArrangement=Arrangement.spacedBy(4.dp),verticalArrangement=Arrangement.spacedBy(0.dp)) {
         Row(verticalAlignment=Alignment.CenterVertically) {
             TextButton(onClick=preview,enabled=canPreview,modifier=Modifier.testTag("preview-design")) {
-                ActionGlyph("preview"); Spacer(Modifier.width(6.dp)); Text(if(previewSeconds>0) "Preview · ${previewSeconds}s" else "Preview")
+                ActionGlyph(StudioGlyph.Preview); Spacer(Modifier.width(6.dp)); Text(if(previewSeconds>0) "Preview · ${previewSeconds}s" else "Preview")
             }
             if(previewSeconds>0) TextButton(onClick=cancelPreview,modifier=Modifier.testTag("cancel-preview")) {
                 Text("Cancel")
@@ -50,23 +50,23 @@ internal data class DesignActions(val ids:Set<String>,val enabled:Boolean,
         }
         Box {
             TextButton(onClick={importMenu=true},enabled=actions.enabled,modifier=Modifier.testTag("editor-import")) {
-                ActionGlyph("import"); Spacer(Modifier.width(6.dp)); Text("Import")
+                ActionGlyph(StudioGlyph.Import); Spacer(Modifier.width(6.dp)); Text("Import")
             }
             DropdownMenu(expanded=importMenu,onDismissRequest={importMenu=false}) {
-                DropdownMenuItem(text={Text("Import image")},leadingIcon={ActionGlyph("image")},onClick={importMenu=false;importImage()})
-                DropdownMenuItem(text={Text("Import design")},leadingIcon={ActionGlyph("import")},onClick={importMenu=false;importDesign()})
+                DropdownMenuItem(text={Text("Import image")},leadingIcon={ActionGlyph(StudioGlyph.Image)},onClick={importMenu=false;importImage()})
+                DropdownMenuItem(text={Text("Import design")},leadingIcon={ActionGlyph(StudioGlyph.Import)},onClick={importMenu=false;importDesign()})
             }
         }
         if (actions.enabled && profile != null) {
             TextButton(onClick={actions.export(profile)},modifier=Modifier.testTag("editor-export")) {
-                ActionGlyph("export"); Spacer(Modifier.width(6.dp)); Text("Export")
+                ActionGlyph(StudioGlyph.Export); Spacer(Modifier.width(6.dp)); Text("Export")
             }
             TextButton(onClick={actions.share(profile)},modifier=Modifier.testTag("editor-share")) {
-                ActionGlyph("share"); Spacer(Modifier.width(6.dp)); Text("Share")
+                ActionGlyph(StudioGlyph.Share); Spacer(Modifier.width(6.dp)); Text("Share")
             }
             TextButton(onClick={actions.remove(profile)},modifier=Modifier.testTag("editor-remove"),
                 colors=ButtonDefaults.textButtonColors(contentColor=MaterialTheme.colorScheme.error)) {
-                ActionGlyph("remove"); Spacer(Modifier.width(6.dp)); Text("Remove")
+                ActionGlyph(StudioGlyph.Remove); Spacer(Modifier.width(6.dp)); Text("Remove")
             }
         }
     }
@@ -94,8 +94,8 @@ internal data class DesignActions(val ids:Set<String>,val enabled:Boolean,
 @OptIn(ExperimentalLayoutApi::class)
 @Composable internal fun DesignImportActions(enabled:Boolean,importImage:()->Unit,importDesign:()->Unit) {
     FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-        OutlinedButton(onClick=importImage,enabled=enabled,modifier=Modifier.testTag("import-image")) { ActionGlyph("image"); Spacer(Modifier.width(8.dp)); Text("Import image") }
-        OutlinedButton(onClick=importDesign,enabled=enabled,modifier=Modifier.testTag("import-design")) { ActionGlyph("import"); Spacer(Modifier.width(8.dp)); Text("Import design") }
+        OutlinedButton(onClick=importImage,enabled=enabled,modifier=Modifier.testTag("import-image")) { ActionGlyph(StudioGlyph.Image); Spacer(Modifier.width(8.dp)); Text("Import image") }
+        OutlinedButton(onClick=importDesign,enabled=enabled,modifier=Modifier.testTag("import-design")) { ActionGlyph(StudioGlyph.Import); Spacer(Modifier.width(8.dp)); Text("Import design") }
     }
 }
 

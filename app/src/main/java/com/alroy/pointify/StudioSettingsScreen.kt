@@ -27,21 +27,21 @@ internal fun StudioSettingsScreen(
             setRemouse(enabled)
         }
         MiniDivider()
-        OutlinedButton(onClick=restore,enabled=canRestore,modifier=Modifier.fillMaxWidth()){ActionGlyph("reset"); Spacer(Modifier.width(8.dp)); Text("Restore system pointer")}
+        OutlinedButton(onClick=restore,enabled=canRestore,modifier=Modifier.fillMaxWidth()){ActionGlyph(StudioGlyph.Reset); Spacer(Modifier.width(8.dp)); Text("Restore system pointer")}
     }
     Text("App appearance",modifier=anchor("appearance"),style=MaterialTheme.typography.titleLarge)
     AppearanceControls(state, changeAppearance)
     Panel("About",modifier=anchor("about")) {
-        SectionLink("Compatibility & credits","Version, supported devices and developer",showAbout)
+        SectionLink("Compatibility & credits","Version, supported devices and developer",showAbout, icon = StudioGlyph.Info)
         MiniDivider()
         Text("Privacy",style=MaterialTheme.typography.titleMedium)
         Text("On-device only. No internet access, analytics, mouse monitoring or accessibility service.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
     }
     Column(Modifier.fillMaxWidth().testTag("studio-detail-end")) {
         Panel("Reset") {
-            SectionLink("Reset settings","Restore preferences and appearance; keep designs.",resetSettings)
+            SectionLink("Reset settings","Restore preferences and appearance; keep designs.",resetSettings, icon = StudioGlyph.Reset)
             MiniDivider()
-            SectionLink("Factory reset","Delete Pointify data and restore defaults.",factoryReset)
+            SectionLink("Factory reset","Delete Pointify data and restore defaults.",factoryReset, icon = StudioGlyph.ShieldAlert)
         }
     }
 }

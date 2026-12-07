@@ -78,11 +78,11 @@ internal fun StudioDialogs(
         text={Column {
             SectionLink("Reset settings","Restore preferences and appearance. Keep your designs.",{
                 if(!busy&&!savingDesign) showSettingsReset()
-            })
+            }, icon = StudioGlyph.Reset)
             MiniDivider()
             SectionLink("Factory reset","Delete Pointify data and restore its defaults.",{
                 if(!busy) showFactoryReset()
-            })
+            }, icon = StudioGlyph.ShieldAlert)
         }},
         confirmButton={TextButton(enabled=!busy,onClick=dismissResetOptions){Text("Cancel")}})
     if(confirmSettingsReset) AlertDialog(
@@ -93,7 +93,7 @@ internal fun StudioDialogs(
         dismissButton={TextButton(enabled=!busy,onClick=dismissSettingsReset){Text("Cancel")}})
     if(confirmFactoryReset) AlertDialog(
         onDismissRequest={if(!busy) dismissFactoryReset()},
-        icon={CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.error){ActionGlyph("shield-alert")}},
+        icon={CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.error){ActionGlyph(StudioGlyph.ShieldAlert)}},
         title={Text("Confirm factory reset?")},
         text={Text("This permanently deletes Pointify's saved designs, imported images, favorites, custom colors and preferences. It does not reset your device. Exported files outside Pointify are not deleted.")},
         confirmButton={TextButton(enabled=!busy,onClick=factoryReset,colors=ButtonDefaults.textButtonColors(contentColor=MaterialTheme.colorScheme.error)){Text("Factory reset")}},

@@ -73,28 +73,24 @@ import kotlin.math.roundToInt
     }
 }
 @Composable internal fun MiniDivider() { HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.65f)) }
-@Composable internal fun SectionLink(title:String,subtitle:String,onClick:()->Unit,icon:String?=null) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick=onClick).padding(vertical=10.dp,horizontal=4.dp),verticalAlignment=Alignment.CenterVertically) {
-        val glyph=icon ?: when(title) {
-            "Favorites" -> "heart"
-            "My designs" -> "library"
-            "Suggested" -> "sparkles"
-            "Shape & colors" -> "palette"
-            "Display scaling" -> "display"
-            "Click point" -> "target"
-            "App appearance" -> "palette"
-            "About" -> "info"
-            "Compatibility & credits" -> "info"
-            "Reset settings" -> "reset"
-            "Factory reset" -> "shield-alert"
-            else -> null
-        }
-        if(glyph!=null) {
-            val glyphColor = if (title == "Factory reset") MaterialTheme.colorScheme.error
-                else MaterialTheme.colorScheme.onSurfaceVariant
-            CompositionLocalProvider(LocalContentColor provides glyphColor) { ActionGlyph(glyph) }
-            Spacer(Modifier.width(12.dp))
-        }
+@Composable
+internal fun SectionLink(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    icon: StudioGlyph
+) {
+    Row(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        val glyphColor = if (icon == StudioGlyph.ShieldAlert) MaterialTheme.colorScheme.error
+            else MaterialTheme.colorScheme.onSurfaceVariant
+        CompositionLocalProvider(LocalContentColor provides glyphColor) { ActionGlyph(icon) }
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)){
             Text(title,style=MaterialTheme.typography.titleMedium)
             Text(subtitle,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
@@ -209,10 +205,10 @@ import kotlin.math.roundToInt
                         }
                     }
                     DropdownMenu(expanded=menuOpen,onDismissRequest={menuOpen=false}) {
-                        DropdownMenuItem(text={Text("Export")},leadingIcon={ActionGlyph("export")},onClick={menuOpen=false;actions.export(p)})
-                        DropdownMenuItem(text={Text("Share")},leadingIcon={ActionGlyph("share")},onClick={menuOpen=false;actions.share(p)})
+                        DropdownMenuItem(text={Text("Export")},leadingIcon={ActionGlyph(StudioGlyph.Export)},onClick={menuOpen=false;actions.export(p)})
+                        DropdownMenuItem(text={Text("Share")},leadingIcon={ActionGlyph(StudioGlyph.Share)},onClick={menuOpen=false;actions.share(p)})
                         MiniDivider()
-                        DropdownMenuItem(text={Text("Remove",color=MaterialTheme.colorScheme.error)},leadingIcon={CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.error){ActionGlyph("remove")}},onClick={menuOpen=false;actions.remove(p)})
+                        DropdownMenuItem(text={Text("Remove",color=MaterialTheme.colorScheme.error)},leadingIcon={CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.error){ActionGlyph(StudioGlyph.Remove)}},onClick={menuOpen=false;actions.remove(p)})
                     }
                 }
             }

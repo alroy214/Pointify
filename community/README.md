@@ -45,3 +45,9 @@ References:
 - https://firebase.google.com/docs/firestore/security/rules-conditions
 - https://firebase.google.com/docs/firestore/security/rules-query
 - https://firebase.google.com/docs/app-check/android/play-integrity-provider
+
+## Portable profile contract
+
+The dependency-free reference mapper in `src/profile-contract.mjs` converts an already strictly parsed portable profile to draft metadata and separately returns canonical Base64 for the icon. The eventual client must decode it into Firestore Bytes, enforce the 50 KiB limit after normalization, validate static visible PNG content, and use the existing Android importer for downloaded designs. The reverse mapping includes only the portable design fields; creator identity, descriptions and social metadata remain separate. It refuses hidden/draft records and inconsistent image presence. It does not accept raw JSON or replace the native strict duplicate-key/UTF-8/image checks. No upload or native apply is performed.
+
+Run `npm run test:contract` with Node.js; no npm install, emulator or live service is needed for this test. The emulator rules suite is still required separately.

@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "firebase emulators:exec --only firestore --project demo-pointify-community \"node --test tests/rules.test.mjs\""
+    "test": "firebase emulators:exec --only firestore --project demo-pointify-community \"node --test tests/rules.test.mjs\"",
+    "test:contract": "node --test tests/profile-contract.test.mjs"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^4.0.1",

@@ -3,30 +3,17 @@ package com.alroy.pointify
 import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Snackbar
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -39,11 +26,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -87,6 +70,65 @@ internal fun Studio(
     images: LocalImages,
     engine: PointerEngine
 ) {
+    val bindings = rememberStudioBindings(state, store, images, engine)
+    val actions = rememberStudioActions(bindings)
+    val content = StudioContent(bindings, actions)
+    val navigation = bindings.navigation
+    val snack = remember { SnackbarHostState() }
+    StudioStatusEffect(bindings.runtime, snack)
+    StudioScaffold(
+        page = navigation.page,
+        appearance = state.appearance,
+        scrollProgress = navigation.scroll.scrollProgress,
+        visibleSection = navigation.scroll.visibleSection,
+        previewSeconds = bindings.pointerActions.previewSeconds,
+        snackbar = snack,
+        onBack = navigation::back,
+        onSelect = navigation::select,
+        onExpand = navigation::expand
+    ) { inset, wide, compact ->
+        val problem = bindings.runtime.engineProblem(engine.available)
+        StudioScreenRouter(
+            modifier = Modifier.fillMaxSize().padding(inset),
+            navigation = navigation,
+            wide = wide,
+            compact = compact,
+            problem = problem,
+            home = { content.Home(wide, problem) },
+            library = { content.Library(wide) },
+            editor = { anchor -> content.Editor(wide, anchor) },
+            settings = { anchor -> content.Settings(anchor) }
+        )
+    }
+    content.Dialogs()
+}
+
+private class StudioBindings(
+    val state: StudioState,
+    val images: LocalImages,
+    val engine: PointerEngine,
+    val context: android.content.Context,
+    val operations: StudioPersistence,
+    val files: StudioFileOperations,
+    val editor: StudioEditorState,
+    val runtime: StudioRuntimeState,
+    val pointerActions: StudioPointerActions,
+    val navigation: StudioNavigationState,
+    val lifecycle: Lifecycle,
+    val transactions: StudioTransactions,
+    val scaling: StudioScalingState,
+    val dialogs: StudioDialogState,
+    val library: StudioLibraryState,
+    val display: StudioDisplay
+)
+
+@Composable
+private fun rememberStudioBindings(
+    state: StudioState,
+    store: StudioStore,
+    images: LocalImages,
+    engine: PointerEngine
+): StudioBindings {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val operations = remember(store) { StudioPersistence(store) }
@@ -97,9 +139,6 @@ internal fun Studio(
         rememberSaveable(saver = StudioEditorState.saver(state, images::contains)) {
             StudioEditorState(state)
         }
-    val homeDraft by editor.homeDraft
-    val draft by editor.draft
-    val activeProfileId by editor.activeProfileId
     val runtime = remember { StudioRuntimeState() }
     val pointerActions = remember(scope, store, images, engine, context) {
         StudioPointerActions(
@@ -112,25 +151,36 @@ internal fun Studio(
             onError = { runtime.engineError = it?.resolve(context) }
         )
     }
-    val previewSeconds = pointerActions.previewSeconds
     val navigation = rememberStudioNavigation(
         editor = editor,
         pointerActions = pointerActions,
         canLeave = { runtime.canLeave(pointerActions.isPreviewing) }
     )
-    val page = navigation.page
     val lifecycle = BindPointerPreviewLifecycle(pointerActions)
     val transactions = remember(scope, context, operations, files, store, engine) {
         StudioTransactions(scope, operations, files, store, engine) { feedback ->
             runtime.status = feedback.resolve(context)
         }
     }
-    fun changePreference(action: suspend () -> Unit) = transactions.preference(action)
     val scaling = remember { StudioScalingState(state) }
     val dialogs = rememberStudioDialogState()
     val library = rememberStudioLibraryState()
     val display = rememberStudioDisplay(state.densityDisplay, scaling.tablet, scaling.external)
-    val pointerDensity = display.pointerDensity
+    return StudioBindings(
+        state, images, engine, context, operations, files, editor, runtime, pointerActions,
+        navigation, lifecycle, transactions, scaling, dialogs, library, display
+    )
+}
+
+private class StudioActions(
+    val editorActions: StudioEditorActions,
+    val resetActions: StudioResetActions,
+    val pointerControls: StudioPointerControls,
+    val fileActions: StudioFileActions
+)
+
+@Composable
+private fun rememberStudioActions(bindings: StudioBindings): StudioActions = with(bindings) {
     val editorActions = StudioEditorActions(
         editor = editor,
         navigation = navigation,
@@ -168,270 +218,209 @@ internal fun Studio(
         },
         onRemove = { profile -> dialogs.removeId = profile.id }
     )
-    val designActions = fileActions.designs
-    val snack = remember { SnackbarHostState() }
-    StudioStatusEffect(runtime, snack)
-    StudioScaffold(
-        page = page,
-        appearance = state.appearance,
-        scrollProgress = navigation.scrollProgress,
-        visibleSection = navigation.visibleSection,
-        previewSeconds = previewSeconds,
-        snackbar = snack,
-        onBack = navigation::back,
-        onSelect = navigation::select,
-        onExpand = navigation::expand
-    ) { inset, wide, compact ->
-        val problem = runtime.engineProblem(engine.available)
-        StudioScreenRouter(
-            modifier = Modifier.fillMaxSize().padding(inset),
-            navigation = navigation,
+    StudioActions(editorActions, resetActions, pointerControls, fileActions)
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+private class StudioContent(private val bindings: StudioBindings, private val actions: StudioActions) {
+    private val state get() = bindings.state
+    private val images get() = bindings.images
+    private val engine get() = bindings.engine
+    private val context get() = bindings.context
+    private val operations get() = bindings.operations
+    private val runtime get() = bindings.runtime
+    private val pointerActions get() = bindings.pointerActions
+    private val navigation get() = bindings.navigation
+    private val scaling get() = bindings.scaling
+    private val dialogs get() = bindings.dialogs
+    private val library get() = bindings.library
+    private val display get() = bindings.display
+    private val editorActions get() = actions.editorActions
+    private val resetActions get() = actions.resetActions
+    private val pointerControls get() = actions.pointerControls
+    private val fileActions get() = actions.fileActions
+    private val homeDraft get() = bindings.editor.homeDraft.value
+    private val draft get() = bindings.editor.draft.value
+    private val activeProfileId get() = bindings.editor.activeProfileId.value
+    private val previewSeconds get() = pointerActions.previewSeconds
+    private val pointerDensity get() = display.pointerDensity
+    private val designActions get() = fileActions.designs
+
+    private fun changePreference(action: suspend () -> Unit) = bindings.transactions.preference(action)
+
+    @Composable
+    fun Home(wide: Boolean, problem: String?) {
+        StudioHomeScreen(
+            state = state,
+            images = images,
             wide = wide,
-            compact = compact,
+            homeDraft = homeDraft,
+            draft = draft,
             problem = problem,
-            home = {
-                StudioHomeScreen(
-                    state = state,
-                    images = images,
-                    wide = wide,
-                    homeDraft = homeDraft,
-                    draft = draft,
-                    problem = problem,
-                    busy = runtime.busy,
-                    canApply = engine.available && !runtime.busy,
-                    actions = designActions,
-                    tabletScale = scaling.tablet,
-                    scale = scaling.external,
-                    apply = pointerControls::apply,
-                    edit = editorActions::edit,
-                    openDetail = navigation::openDetail,
-                    openLibrary = { selected -> library.open(selected, navigation) },
-                    choose = editorActions::select,
-                    favorite = { p -> changePreference { operations.toggleFavorite(p.id) } },
-                    importImage = { fileActions.importImage() },
-                    importDesign = { fileActions.importDesign() },
-                    setRemouse = { enabled -> changePreference { operations.setRemouse(enabled) } },
-                    showReset = { if (runtime.idle) dialogs.resetOptions = true }
-                )
+            busy = runtime.busy,
+            canApply = engine.available && !runtime.busy,
+            actions = designActions,
+            tabletScale = scaling.tablet,
+            scale = scaling.external,
+            apply = pointerControls::apply,
+            edit = editorActions::edit,
+            openDetail = navigation::openDetail,
+            openLibrary = { selected -> library.open(selected, navigation) },
+            choose = editorActions::select,
+            favorite = { p -> changePreference { operations.toggleFavorite(p.id) } },
+            importImage = { fileActions.importImage() },
+            importDesign = { fileActions.importDesign() },
+            setRemouse = { enabled -> changePreference { operations.setRemouse(enabled) } },
+            showReset = { if (runtime.idle) dialogs.resetOptions = true }
+        )
+    }
+
+    @Composable
+    fun Library(wide: Boolean) {
+        StudioLibraryScreen(
+            state = state,
+            images = images,
+            wide = wide,
+            filter = library.filter,
+            suggestedFilter = library.suggestedFilter,
+            onFilter = { library.filter = it },
+            onSuggestedFilter = { library.suggestedFilter = it },
+            actions = designActions,
+            choose = editorActions::select,
+            favorite = { p -> changePreference { operations.toggleFavorite(p.id) } },
+            importImage = { fileActions.importImage() },
+            importDesign = { fileActions.importDesign() }
+        )
+    }
+
+    @Composable
+    fun Editor(wide: Boolean, anchor: (DetailAnchor) -> Modifier) {
+        StudioCustomizeScreen(
+            draft = draft,
+            images = images,
+            wide = wide,
+            anchor = anchor,
+            profile = state.saved.firstOrNull { it.id == activeProfileId },
+            hasSavedDesign = activeProfileId != null,
+            actions = designActions,
+            canApply = engine.available && runtime.idle,
+            previewSeconds = previewSeconds,
+            reset = resetActions::resetDraft,
+            edit = editorActions::edit,
+            save = editorActions::saveCurrent,
+            saveNew = editorActions::requestSaveNew,
+            apply = pointerControls::apply,
+            preview = pointerControls::preview,
+            cancelPreview = { pointerActions.cancelPreview() },
+            importImage = { fileActions.importImage() },
+            importDesign = { fileActions.importDesign() }
+        ) {
+            Scaling(anchor)
+        }
+    }
+
+    @Composable
+    private fun Scaling(anchor: (DetailAnchor) -> Modifier) {
+        DisplayScalingPanel(
+            modifier = anchor(DetailAnchor.Scaling),
+            displays = display.displays,
+            target = display.target,
+            currentDisplayId = display.current?.displayId,
+            currentDisplayName = display.current?.name,
+            draft = draft,
+            density = display.density,
+            pointerDensity = pointerDensity,
+            external = display.external,
+            tabletScale = scaling.tablet,
+            scale = scaling.external,
+            reset = resetActions::resetProfiles,
+            selectDisplay = { id -> changePreference { operations.selectDisplay(id) } },
+            changeTabletScale = { scaling.tablet = it },
+            commitTabletScale = {
+                val selected = scaling.tablet
+                changePreference { operations.setTabletScale(selected) }
             },
-            library = {
-                StudioLibraryScreen(
-                    state = state,
-                    images = images,
-                    wide = wide,
-                    filter = library.filter,
-                    suggestedFilter = library.suggestedFilter,
-                    onFilter = { library.filter = it },
-                    onSuggestedFilter = { library.suggestedFilter = it },
-                    actions = designActions,
-                    choose = editorActions::select,
-                    favorite = { p -> changePreference { operations.toggleFavorite(p.id) } },
-                    importImage = { fileActions.importImage() },
-                    importDesign = { fileActions.importDesign() }
-                )
+            changeExternalScale = { scaling.external = it },
+            commitExternalScale = {
+                val selected = scaling.external
+                changePreference { operations.setExternalScale(selected) }
             },
-            editor = { anchor ->
-                StudioCustomizeScreen(
-                    draft = draft,
-                    images = images,
-                    wide = wide,
-                    anchor = anchor,
-                    profile = state.saved.firstOrNull { it.id == activeProfileId },
-                    hasSavedDesign = activeProfileId != null,
-                    actions = designActions,
-                    canApply = engine.available && runtime.idle,
-                    previewSeconds = previewSeconds,
-                    reset = resetActions::resetDraft,
-                    edit = editorActions::edit,
-                    save = editorActions::saveCurrent,
-                    saveNew = editorActions::requestSaveNew,
-                    apply = pointerControls::apply,
-                    preview = pointerControls::preview,
-                    cancelPreview = { pointerActions.cancelPreview() },
-                    importImage = { fileActions.importImage() },
-                    importDesign = { fileActions.importDesign() }
-                ) {
-                    DisplayScalingPanel(
-                        modifier = anchor(DetailAnchor.Scaling),
-                        displays = display.displays,
-                        target = display.target,
-                        currentDisplayId = display.current?.displayId,
-                        currentDisplayName = display.current?.name,
-                        draft = draft,
-                        density = display.density,
-                        pointerDensity = pointerDensity,
-                        external = display.external,
-                        tabletScale = scaling.tablet,
-                        scale = scaling.external,
-                        reset = resetActions::resetProfiles,
-                        selectDisplay = { id -> changePreference { operations.selectDisplay(id) } },
-                        changeTabletScale = { scaling.tablet = it },
-                        commitTabletScale = {
-                            val selected = scaling.tablet
-                            changePreference { operations.setTabletScale(selected) }
-                        },
-                        changeExternalScale = { scaling.external = it },
-                        commitExternalScale = {
-                            val selected = scaling.external
-                            changePreference { operations.setExternalScale(selected) }
-                        },
-                        copyDiagnostics = {
-                            copyDisplayDiagnostics(context, display, draft, engine)
-                            runtime.status = context.getString(R.string.status_diagnostics_copied)
-                        }
-                    )
-                }
-            },
-            settings = { anchor ->
-                StudioSettingsScreen(
-                    state = state,
-                    anchor = anchor,
-                    setRemouse = { enabled -> changePreference { operations.setRemouse(enabled) } },
-                    canRestore = engine.available && !runtime.busy,
-                    restore = { dialogs.restore = true },
-                    changeAppearance = { transform ->
-                        changePreference { operations.updatePreferences(transform) }
-                    },
-                    showAbout = { dialogs.about = true },
-                    resetSettings = { if (runtime.idle) dialogs.settingsReset = true },
-                    factoryReset = { if (runtime.idle) dialogs.factoryReset = true }
-                )
+            copyDiagnostics = {
+                copyDisplayDiagnostics(context, display, draft, engine)
+                runtime.status = context.getString(R.string.status_diagnostics_copied)
             }
         )
     }
-    StudioDialogs(
-        showExit = navigation.showExit,
-        pageTitle = stringResource(page.titleRes),
-        dismissExit = navigation::dismissExit,
-        confirmExit = navigation::confirmExit,
-        removeDesign = state.saved.firstOrNull { it.id == dialogs.removeId },
-        dismissRemove = { dialogs.removeId = null },
-        confirmRemove = { p ->
-            dialogs.removeId = null
-            editorActions.remove(p.id)
-        },
-        saveDialog = dialogs.save,
-        savedNames = state.saved.map { it.name },
-        dismissSave = { dialogs.save = false },
-        save = editorActions::saveNew,
-        resetOptions = dialogs.resetOptions,
-        dismissResetOptions = { dialogs.resetOptions = false },
-        showSettingsReset = {
-            dialogs.resetOptions = false
-            dialogs.settingsReset = true
-        },
-        showFactoryReset = {
-            dialogs.resetOptions = false
-            dialogs.factoryReset = true
-        },
-        confirmSettingsReset = dialogs.settingsReset,
-        dismissSettingsReset = { dialogs.settingsReset = false },
-        resetSettings = resetActions::resetSettings,
-        confirmFactoryReset = dialogs.factoryReset,
-        dismissFactoryReset = { dialogs.factoryReset = false },
-        factoryReset = resetActions::factoryReset,
-        confirmRestore = dialogs.restore,
-        dismissRestore = { dialogs.restore = false },
-        restore = {
-            dialogs.restore = false
-            pointerControls.restore()
-        },
-        about = dialogs.about,
-        dismissAbout = { dialogs.about = false },
-        versionName = { context.packageManager.getPackageInfo(context.packageName, 0).versionName },
-        busy = runtime.busy,
-        savingDesign = runtime.savingDesign
-    )
+
+    @Composable
+    fun Settings(anchor: (DetailAnchor) -> Modifier) {
+        StudioSettingsScreen(
+            state = state,
+            anchor = anchor,
+            setRemouse = { enabled -> changePreference { operations.setRemouse(enabled) } },
+            canRestore = engine.available && !runtime.busy,
+            restore = { dialogs.restore = true },
+            changeAppearance = { transform ->
+                changePreference { operations.updatePreferences(transform) }
+            },
+            showAbout = { dialogs.about = true },
+            resetSettings = { if (runtime.idle) dialogs.settingsReset = true },
+            factoryReset = { if (runtime.idle) dialogs.factoryReset = true }
+        )
+    }
+
+    @Composable
+    fun Dialogs() {
+        StudioDialogs(
+            showExit = navigation.showExit,
+            pageTitle = stringResource(navigation.page.titleRes),
+            dismissExit = navigation::dismissExit,
+            confirmExit = navigation::confirmExit,
+            removeDesign = state.saved.firstOrNull { it.id == dialogs.removeId },
+            dismissRemove = { dialogs.removeId = null },
+            confirmRemove = { p ->
+                dialogs.removeId = null
+                editorActions.remove(p.id)
+            },
+            saveDialog = dialogs.save,
+            savedNames = state.saved.map { it.name },
+            dismissSave = { dialogs.save = false },
+            save = editorActions::saveNew,
+            resetOptions = dialogs.resetOptions,
+            dismissResetOptions = { dialogs.resetOptions = false },
+            showSettingsReset = {
+                dialogs.resetOptions = false
+                dialogs.settingsReset = true
+            },
+            showFactoryReset = {
+                dialogs.resetOptions = false
+                dialogs.factoryReset = true
+            },
+            confirmSettingsReset = dialogs.settingsReset,
+            dismissSettingsReset = { dialogs.settingsReset = false },
+            resetSettings = resetActions::resetSettings,
+            confirmFactoryReset = dialogs.factoryReset,
+            dismissFactoryReset = { dialogs.factoryReset = false },
+            factoryReset = resetActions::factoryReset,
+            confirmRestore = dialogs.restore,
+            dismissRestore = { dialogs.restore = false },
+            restore = {
+                dialogs.restore = false
+                pointerControls.restore()
+            },
+            about = dialogs.about,
+            dismissAbout = { dialogs.about = false },
+            versionName = { context.packageManager.getPackageInfo(context.packageName, 0).versionName },
+            busy = runtime.busy,
+            savingDesign = runtime.savingDesign
+        )
+    }
 }
 
 internal fun nextMouseDesignName(names: List<String>, format: (Int) -> String): String {
     val used = names.map { it.trim().lowercase(java.util.Locale.ROOT) }.toSet()
     return generateSequence(1) { it + 1 }.map(format)
         .first { it.lowercase(java.util.Locale.ROOT) !in used }
-}
-
-/** Responsive presentation shell; it does not own editor or navigation transitions. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun StudioScaffold(
-    page: Screen,
-    appearance: Appearance,
-    scrollProgress: Float,
-    visibleSection: Screen,
-    previewSeconds: Int,
-    snackbar: SnackbarHostState,
-    onBack: () -> Unit,
-    onSelect: (Screen) -> Unit,
-    onExpand: (Screen) -> Unit,
-    content: @Composable (PaddingValues, Boolean, Boolean) -> Unit
-) {
-    val progress = if (page == Screen.Home) scrollProgress else page.ordinal.toFloat()
-    val selected = if (page == Screen.Home) visibleSection else page
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val wide = maxWidth >= StudioDimensions.WideLayoutBreakpoint
-        val rail = wide && !appearance.bottomNavigation
-        Row(Modifier.fillMaxSize()) {
-            if (rail) StudioRail(progress, selected, select = onSelect, expand = onExpand)
-            Scaffold(
-                modifier = Modifier.weight(1f),
-                snackbarHost = { StudioSnackbar(previewSeconds, snackbar) },
-                topBar = { StudioTopBar(page, onBack) },
-                bottomBar = {
-                    if (!rail) {
-                        StudioBottomBar(
-                            progress,
-                            selected,
-                            select = onSelect,
-                            expand = onExpand
-                        )
-                    }
-                }
-            ) { inset ->
-                content(inset, wide, appearance.compact)
-            }
-        }
-    }
-}
-
-@Composable
-private fun StudioSnackbar(previewSeconds: Int, snackbar: SnackbarHostState) {
-    if (previewSeconds > 0) {
-        Snackbar(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Text(
-                stringResource(
-                    R.string.pointer_preview_explanation
-                )
-            )
-        }
-    } else {
-        SnackbarHost(snackbar)
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun StudioTopBar(page: Screen, onBack: () -> Unit) {
-    val backDescription = stringResource(R.string.a11y_back)
-    CenterAlignedTopAppBar(
-        title = {
-            Text(
-                stringResource(if (page == Screen.Home) R.string.app_name else page.titleRes),
-                fontWeight = FontWeight.SemiBold
-            )
-        },
-        navigationIcon = {
-            if (page != Screen.Home) {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier.testTag("studio-back").semantics {
-                        contentDescription = backDescription
-                    }
-                ) {
-                    StudioVectorIcon(R.drawable.ic_action_back, StudioDimensions.NavigationIcon)
-                }
-            }
-        }
-    )
 }
 
 /** Coordinates persistence transactions and their feedback, not Compose layout. */
@@ -609,47 +598,26 @@ private sealed interface StudioDestination {
 }
 
 /** Owns navigation transitions and scroll positions independently of the screen layout. */
-private class StudioNavigationState(
+internal class StudioNavigationState(
     private val screenName: MutableState<String>,
     private val detailAnchor: MutableState<String?>,
     private val sectionName: MutableState<String?>,
-    val homeScroll: ScrollState,
-    private val editorScroll: ScrollState,
-    private val libraryScroll: ScrollState,
-    private val settingsScroll: ScrollState,
+    homeScroll: ScrollState,
+    editorScroll: ScrollState,
+    libraryScroll: ScrollState,
+    settingsScroll: ScrollState,
     private val editor: StudioEditorState,
     private val cancelPreview: () -> Unit,
     private val canLeave: () -> Boolean
 ) {
-    var geometry by mutableStateOf(StageGeometry())
-        private set
+    val scroll = StudioNavigationScroll(
+        detailAnchor, sectionName, homeScroll, editorScroll, libraryScroll, settingsScroll
+    )
     private var pendingExit by mutableStateOf<StudioDestination?>(null)
 
     val page: Screen get() = Screen.entries.firstOrNull { it.name == screenName.value }
         ?: Screen.Home
-    val pendingDetail: DetailAnchor? get() = DetailAnchor.fromKey(detailAnchor.value)
-    val pendingSection: Screen? get() = Screen.entries.firstOrNull { it.name == sectionName.value }
     val showExit: Boolean get() = pendingExit != null
-    val scrollProgress: Float get() = geometry.progress(homeScroll.value)
-    val visibleSection: Screen get() = Screen.entries[geometry.active(homeScroll.value)]
-
-    fun updateGeometry(value: StageGeometry) {
-        if (geometry != value) geometry = value
-    }
-
-    fun detailScroll(screen: Screen): ScrollState = when (screen) {
-        Screen.Editor -> editorScroll
-        Screen.Library -> libraryScroll
-        else -> settingsScroll
-    }
-
-    fun completeDetailAnchor() {
-        detailAnchor.value = null
-    }
-
-    fun completeHomeSection(section: Screen) {
-        if (pendingSection == section) sectionName.value = null
-    }
 
     fun openDetail(section: Screen, anchor: DetailAnchor = DetailAnchor.Top) {
         val previous = page
@@ -723,6 +691,42 @@ private class StudioNavigationState(
     }
 }
 
+internal class StudioNavigationScroll(
+    private val detailAnchor: MutableState<String?>,
+    private val sectionName: MutableState<String?>,
+    val homeScroll: ScrollState,
+    private val editorScroll: ScrollState,
+    private val libraryScroll: ScrollState,
+    private val settingsScroll: ScrollState
+) {
+    var geometry by mutableStateOf(StageGeometry())
+        private set
+
+    val pendingDetail: DetailAnchor? get() = DetailAnchor.fromKey(detailAnchor.value)
+    val pendingSection: Screen? get() = Screen.entries.firstOrNull { it.name == sectionName.value }
+    val scrollProgress: Float get() = geometry.progress(homeScroll.value)
+    val visibleSection: Screen get() = Screen.entries[geometry.active(homeScroll.value)]
+
+    fun updateGeometry(value: StageGeometry) {
+        if (geometry != value) geometry = value
+    }
+
+    fun detailScroll(screen: Screen): ScrollState = when (screen) {
+        Screen.Editor -> editorScroll
+        Screen.Library -> libraryScroll
+        else -> settingsScroll
+    }
+
+    fun completeDetailAnchor() {
+        detailAnchor.value = null
+    }
+
+    fun completeHomeSection(section: Screen) {
+        if (pendingSection == section) sectionName.value = null
+    }
+
+}
+
 @Composable
 private fun rememberStudioNavigation(
     editor: StudioEditorState,
@@ -752,15 +756,15 @@ private fun rememberStudioNavigation(
 @Composable
 private fun BindHomeSectionScroll(navigation: StudioNavigationState) {
     val page = navigation.page
-    val target = navigation.pendingSection
-    val geometry = navigation.geometry
-    val extent = navigation.homeScroll.maxValue
+    val target = navigation.scroll.pendingSection
+    val geometry = navigation.scroll.geometry
+    val extent = navigation.scroll.homeScroll.maxValue
     LaunchedEffect(navigation, page, target, geometry, extent) {
         // Wait for the scroll modifier to publish the same natural extent.
         val extentReady = geometry.ready && extent != Int.MAX_VALUE && extent == geometry.maxScroll
         if (page == Screen.Home && target != null && extentReady) {
-            navigation.homeScroll.animateScrollTo(geometry.targets[target.ordinal])
-            navigation.completeHomeSection(target)
+            navigation.scroll.homeScroll.animateScrollTo(geometry.targets[target.ordinal])
+            navigation.scroll.completeHomeSection(target)
         }
     }
 }
@@ -825,82 +829,6 @@ private class StudioEditorActions(
             editor.markSaved(snapshot, id)
             showSaveDialog(false)
         }
-    }
-}
-
-/** Routes presentation slots without owning their data or action implementations. */
-@Composable
-private fun StudioScreenRouter(
-    modifier: Modifier,
-    navigation: StudioNavigationState,
-    wide: Boolean,
-    compact: Boolean,
-    problem: String?,
-    home: @Composable () -> Unit,
-    library: @Composable () -> Unit,
-    editor: @Composable ((DetailAnchor) -> Modifier) -> Unit,
-    settings: @Composable ((DetailAnchor) -> Modifier) -> Unit
-) {
-    val page = navigation.page
-    if (page == Screen.Home) {
-        StudioHomeViewport(modifier, navigation, wide, compact, home)
-    } else {
-        key(page) {
-            StudioDetailLayout(
-                modifier = modifier,
-                scroll = navigation.detailScroll(page),
-                requestedAnchor = navigation.pendingDetail,
-                onAnchorReached = navigation::completeDetailAnchor,
-                wide = wide,
-                compact = compact
-            ) { anchor ->
-                if (page == Screen.Editor || page == Screen.Settings) {
-                    StudioProblemBanner(problem)
-                }
-                when (page) {
-                    Screen.Home -> Unit
-                    Screen.Library -> library()
-                    Screen.Editor -> editor(anchor)
-                    Screen.Settings -> settings(anchor)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun StudioHomeViewport(
-    modifier: Modifier,
-    navigation: StudioNavigationState,
-    wide: Boolean,
-    compact: Boolean,
-    content: @Composable () -> Unit
-) {
-    BoxWithConstraints(modifier) {
-        val horizontal = if (wide && !compact) 32.dp else 16.dp
-        val vertical = if (compact) 10.dp else 18.dp
-        val spacing = if (compact) 12.dp else 20.dp
-        StudioStageLayout(
-            constraints.maxHeight,
-            navigation.homeScroll,
-            horizontal,
-            vertical,
-            spacing,
-            navigation::updateGeometry,
-            content
-        )
-    }
-}
-
-@Composable
-private fun StudioProblemBanner(problem: String?) {
-    if (problem == null) return
-    Surface(shape = panelShape, color = MaterialTheme.colorScheme.errorContainer) {
-        Text(
-            problem,
-            Modifier.fillMaxWidth().padding(16.dp),
-            color = MaterialTheme.colorScheme.onErrorContainer
-        )
     }
 }
 

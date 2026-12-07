@@ -58,31 +58,32 @@ internal fun PresetStyle.displayLabel(): String = stringResource(
 @Composable
 internal fun SavedPointer.displayName(): String {
     // Only built-in IDs are localized; user-chosen names are personal data.
-    val label = when (id) {
-        "glacier" -> R.string.preset_glacier
-        "paper" -> R.string.preset_paper
-        "ink" -> R.string.preset_ink
-        "orchid" -> R.string.preset_orchid
-        "mint" -> R.string.preset_mint
-        "solar" -> R.string.preset_solar
-        "quartz" -> R.string.preset_quartz
-        "target" -> R.string.preset_target
-        "prism" -> R.string.preset_prism
-        "cobalt" -> R.string.preset_cobalt
-        "classic-white" -> R.string.preset_classic_white
-        "classic-black" -> R.string.preset_classic_black
-        "classic-hand" -> R.string.preset_classic_hand
-        "classic-text" -> R.string.preset_classic_text
-        "dex-modern-white" -> R.string.preset_dex_modern_white
-        "dex-modern-black" -> R.string.preset_dex_modern_black
-        "dex-modern-blue" -> R.string.preset_dex_modern_blue
-        "slim-white" -> R.string.preset_slim_white
-        "slim-dark" -> R.string.preset_slim_dark
-        "slim-blue" -> R.string.preset_slim_blue
-        "soft-circle" -> R.string.preset_soft_circle
-        "bright-ring" -> R.string.preset_bright_ring
-        "dark-circle" -> R.string.preset_dark_circle
-        else -> null
-    }
+    val label = presetLabelResources[id]
     return if (label != null) stringResource(label) else name
 }
+
+private val presetLabelResources = mapOf(
+    "glacier" to R.string.preset_glacier,
+    "paper" to R.string.preset_paper,
+    "ink" to R.string.preset_ink,
+    "orchid" to R.string.preset_orchid,
+    "mint" to R.string.preset_mint,
+    "solar" to R.string.preset_solar,
+    "quartz" to R.string.preset_quartz,
+    "target" to R.string.preset_target,
+    "prism" to R.string.preset_prism,
+    "cobalt" to R.string.preset_cobalt,
+    "classic-white" to R.string.preset_classic_white,
+    "classic-black" to R.string.preset_classic_black,
+    "classic-hand" to R.string.preset_classic_hand,
+    "classic-text" to R.string.preset_classic_text,
+    "dex-modern-white" to R.string.preset_dex_modern_white,
+    "dex-modern-black" to R.string.preset_dex_modern_black,
+    "dex-modern-blue" to R.string.preset_dex_modern_blue,
+    "slim-white" to R.string.preset_slim_white,
+    "slim-dark" to R.string.preset_slim_dark,
+    "slim-blue" to R.string.preset_slim_blue,
+    "soft-circle" to R.string.preset_soft_circle,
+    "bright-ring" to R.string.preset_bright_ring,
+    "dark-circle" to R.string.preset_dark_circle
+)

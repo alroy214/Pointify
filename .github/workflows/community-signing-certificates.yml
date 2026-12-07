@@ -1,0 +1,37 @@
+name: Pointify community signing certificate inspection
+on:
+  push:
+    branches: [feature/community-foundation]
+    paths:
+      - '.github/workflows/community-signing-certificates.yml'
+permissions:
+  contents: read
+jobs:
+  certificates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify published APKs and print public certificate fingerprints
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          if [[ ! -x "$tools/apksigner" ]]; then
+            sdkmanager 'build-tools;35.0.0' >/dev/null
+          fi
+          inspect() {
+            local env="$1" expected="$2" url="$3"
+            local apk="$RUNNER_TEMP/$env.apk"
+            curl --fail --silent --show-error --location --retry 2 --max-time 60 "$url" -o "$apk"
+            package=$("$tools/aapt" dump badging "$apk" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
+            [[ "$package" == "$expected" ]] || { echo "Unexpected package: $package"; exit 1; }
+            cert=$("$tools/apksigner" verify --print-certs "$apk")
+            sha=$(printf '%s\n' "$cert" | awk -F ': ' '/^Signer #1 certificate SHA-256 digest:/ {print $2}')
+            [[ "$sha" =~ ^[a-fA-F0-9]{64}$ ]]
+            [[ $(printf '%s\n' "$cert" | grep -c '^Signer #[0-9]* certificate SHA-256 digest:') == 1 ]]
+            formatted=$(printf '%s' "$sha" | tr '[:lower:]' '[:upper:]' | sed 's/../&:/g;s/:$//')
+            echo "$env | $package | $formatted"
+            printf '%s | %s | %s\n' "$env" "$package" "$formatted" >> "$GITHUB_STEP_SUMMARY"
+          }
+          inspect Production com.alroy.pointify 'https://github.com/alroy214/Pointify/releases/download/v0.2.5/Pointify.0.2.5.apk'
+          inspect Preview com.alroy.pointify.preview 'https://github.com/alroy214/Pointify/releases/download/pointify-pr-30-47935467378-1/Pointify.0.2.12.Preview.29.apk'

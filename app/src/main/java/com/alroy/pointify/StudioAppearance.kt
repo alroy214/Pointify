@@ -1,5 +1,6 @@
 package com.alroy.pointify
 
+import android.os.Build
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
@@ -167,6 +168,8 @@ private fun SuggestedThemeStrip(state: StudioState, change: ((StudioState) -> St
 @Composable
 internal fun AppearanceControls(state: StudioState, change: ((StudioState) -> StudioState) -> Unit) {
     val appearance = state.appearance
+    val wallpaperSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val wallpaperActive = wallpaperSupported && state.dynamic
     fun update(transform: (Appearance) -> Appearance) {
         change { it.copy(appearance = transform(it.appearance)) }
     }
@@ -176,12 +179,16 @@ internal fun AppearanceControls(state: StudioState, change: ((StudioState) -> St
                 FilterChip(selected = state.theme == mode, onClick = { change { it.copy(theme = mode) } }, label = { Text(mode.name) })
             }
         }
-        ToggleRow("Wallpaper colors", "Override custom app colors with the system palette", state.dynamic) { value -> change { it.copy(dynamic = value) } }
+        if (wallpaperSupported) {
+            ToggleRow("Wallpaper colors", "Override custom app colors with the system palette", state.dynamic) { value -> change { it.copy(dynamic = value) } }
+        } else {
+            Text("Wallpaper colors require Android 12 or later.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         SuggestedThemeStrip(state,change)
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Text("Custom colors",style=MaterialTheme.typography.titleSmall)
-        if(state.dynamic) Text("Your custom colors are saved and return when wallpaper colors are turned off.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        if(wallpaperActive) Text("Your custom colors are saved and return when wallpaper colors are turned off.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
         else {
             AppearanceColor("Accent", appearance.accent, MaterialTheme.colorScheme.primary) { value -> update { it.copy(accent = value) } }
             AppearanceColor("Background", appearance.surface, MaterialTheme.colorScheme.surface) { value -> update { it.copy(surface = value) } }

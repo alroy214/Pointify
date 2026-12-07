@@ -3,51 +3,142 @@ package com.alroy.pointify.core
 import android.content.Context
 import android.net.Uri
 import android.util.Base64
+import android.util.JsonReader
+import android.util.JsonToken
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.io.StringReader
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
 import java.util.UUID
 
+/** A profile is portable design data only, never an application-state snapshot. */
 internal object ProfileFiles {
     private const val LIMIT = 12 * 1024 * 1024
+    private const val IMAGE_BASE64_LIMIT = ((MAX_POINTER_IMAGE_BYTES + 2) / 3) * 4
+    private val fields = setOf(
+        "format", "version", "name", "shape", "fill", "outline", "size",
+        "stroke", "opacity", "x", "y", "image"
+    )
+
     fun filename(profile: SavedPointer): String =
-        profile.name.replace(Regex("[^\\p{L}\\p{N} _.-]"), "_").trim(' ','.').take(40).ifBlank { "Pointer" } + ".pointify"
+        profile.name.replace(Regex("[^\\p{L}\\p{N} _.-]"), "_").trim(' ', '.')
+            .take(40).ifBlank { "Pointer" } + ".pointify"
 
     fun encode(profile: SavedPointer, images: LocalImages): ByteArray {
-        val d=profile.design.validated()
-        return JSONObject().put("format","pointify-profile").put("version",1).put("name",profile.name)
-            .put("shape",d.shape.name).put("fill",d.fill).put("outline",d.outline)
-            .put("size",d.sizeDp.toDouble()).put("stroke",d.strokeDp.toDouble()).put("opacity",d.opacity.toDouble())
-            .put("x",d.hotspotX.toDouble()).put("y",d.hotspotY.toDouble())
-            .put("image",d.imageId?.let { Base64.encodeToString(images.exportBytes(it),Base64.NO_WRAP) } ?: JSONObject.NULL)
-            .toString().toByteArray(Charsets.UTF_8).also { require(it.size<=LIMIT) }
+        val d = profile.design.validated()
+        return JSONObject().put("format", "pointify-profile").put("version", 1)
+            .put("name", validateProfileName(profile.name))
+            .put("shape", d.shape.name).put("fill", opaqueColor(d.fill))
+            .put("outline", opaqueColor(d.outline))
+            .put("size", d.sizeDp.toDouble()).put("stroke", d.strokeDp.toDouble())
+            .put("opacity", d.opacity.toDouble()).put("x", d.hotspotX.toDouble())
+            .put("y", d.hotspotY.toDouble())
+            .put("image", d.imageId?.let {
+                Base64.encodeToString(images.exportBytes(it), Base64.NO_WRAP)
+            } ?: JSONObject.NULL)
+            .toString().toByteArray(Charsets.UTF_8).also { require(it.size <= LIMIT) }
     }
 
     fun read(context: Context, uri: Uri, images: LocalImages): SavedPointer {
-        val bytes=context.contentResolver.openInputStream(uri)?.use { input ->
-            val out=ByteArrayOutputStream(); val buffer=ByteArray(8192)
-            while(true) {
-                val n=input.read(buffer); if(n<0) break
-                require(out.size()+n<=LIMIT) { "Profile exceeds 12 MB" }
-                out.write(buffer,0,n)
+        val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
+            val out = ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                require(n > 0 && out.size() + n <= LIMIT) { "Profile exceeds 12 MB or cannot be read" }
+                out.write(buffer, 0, n)
             }
             out.toByteArray()
         } ?: error("File unavailable")
-        return decode(bytes,images)
+        return decode(bytes, images)
     }
 
     fun decode(bytes: ByteArray, images: LocalImages): SavedPointer {
-        require(bytes.size<=LIMIT) { "Profile exceeds 12 MB" }
-        val o=JSONObject(bytes.toString(Charsets.UTF_8))
-        require(o.getString("format")=="pointify-profile" && o.getInt("version")==1) { "Unsupported profile format" }
-        val name=o.getString("name").trim()
-        require(name.isNotEmpty() && name.length<=40 && name.none { it.isISOControl() }) { "Invalid profile name" }
-        fun number(key:String,min:Double,max:Double):Float {
-            val v=o.getDouble(key); require(v.isFinite() && v in min..max) { "Invalid "+key }; return v.toFloat()
+        require(bytes.isNotEmpty() && bytes.size <= LIMIT) { "Invalid profile size (maximum 12 MB)" }
+        val json = Charsets.UTF_8.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+            .decode(ByteBuffer.wrap(bytes)).toString()
+
+        // Read a flat, exact schema. JSONObject getters coerce strings and
+        // truncate numbers; duplicate keys may overwrite earlier values.
+        val values = mutableMapOf<String, String?>()
+        JsonReader(StringReader(json)).use { reader ->
+            reader.isLenient = false
+            require(reader.peek() == JsonToken.BEGIN_OBJECT) { "Expected a profile object" }
+            reader.beginObject()
+            while (reader.hasNext()) {
+                val key = reader.nextName()
+                require(key in fields) { "Unsupported profile field" }
+                require(!values.containsKey(key)) { "Duplicate profile field" }
+                val token = reader.peek()
+                values[key] = when (key) {
+                    "format", "name", "shape" -> {
+                        require(token == JsonToken.STRING) { "Invalid $key type" }
+                        reader.nextString()
+                    }
+                    "image" -> when (token) {
+                        JsonToken.NULL -> { reader.nextNull(); null }
+                        JsonToken.STRING -> reader.nextString()
+                        else -> error("Invalid image type")
+                    }
+                    else -> {
+                        require(token == JsonToken.NUMBER) { "Invalid $key type" }
+                        reader.nextString().also {
+                            require(it.length <= 64) { "Invalid $key number" }
+                        }
+                    }
+                }
+            }
+            reader.endObject()
+            require(reader.peek() == JsonToken.END_DOCUMENT) { "Unexpected data after profile" }
         }
-        val design=PointerDesign(shape=Shape.valueOf(o.getString("shape")),fill=o.getInt("fill"),outline=o.getInt("outline"),
-            sizeDp=number("size",16.0,64.0),strokeDp=number("stroke",0.0,4.0),opacity=number("opacity",0.1,1.0),
-            hotspotX=number("x",0.0,0.990001),hotspotY=number("y",0.0,0.990001)).validated()
-        val image=if(o.isNull("image")) null else images.importBytes(Base64.decode(o.getString("image"),Base64.DEFAULT))
-        return SavedPointer(UUID.randomUUID().toString(),name,design.copy(imageId=image))
+        require(values.keys == fields) { "Incomplete profile" }
+        fun string(key: String): String = requireNotNull(values[key])
+        fun integer(key: String): Int =
+            requireNotNull(string(key).toIntOrNull()) { "Invalid $key integer" }
+        fun number(key: String, min: Double, max: Double): Float {
+            val value = string(key).toDoubleOrNull()
+            require(value != null && value.isFinite() && value in min..max) { "Invalid $key" }
+            return value.toFloat()
+        }
+        require(string("format") == "pointify-profile" && integer("version") == 1) {
+            "Unsupported profile format"
+        }
+        val name = validateProfileName(string("name"))
+        val shape = Shape.entries.firstOrNull { it.name == string("shape") }
+            ?: error("Unsupported pointer shape")
+        val design = PointerDesign(
+            shape = shape,
+            fill = opaqueColor(integer("fill")),
+            outline = opaqueColor(integer("outline")),
+            sizeDp = number("size", 16.0, 64.0),
+            strokeDp = number("stroke", 0.0, 4.0),
+            opacity = number("opacity", 0.1, 1.0),
+            // Float 0.99 exported as Double is slightly above decimal 0.99.
+            hotspotX = number("x", 0.0, .99f.toDouble()),
+            hotspotY = number("y", 0.0, .99f.toDouble())
+        )
+        // All scalar validation precedes any filesystem side effects.
+        val id = UUID.randomUUID().toString()
+        val image = values["image"]?.let { encoded ->
+            require(encoded.isNotEmpty() && encoded.length <= IMAGE_BASE64_LIMIT) {
+                "Invalid embedded image size"
+            }
+            val decoded = Base64.decode(encoded, Base64.DEFAULT)
+            require(decoded.size <= MAX_POINTER_IMAGE_BYTES &&
+                Base64.encodeToString(decoded, Base64.NO_WRAP) == encoded) {
+                "Invalid embedded image encoding"
+            }
+            images.importBytes(decoded)
+        }
+        return SavedPointer(id, name, design.copy(imageId = image))
+    }
+
+    private fun opaqueColor(color: Int): Int {
+        require(color ushr 24 == 255) { "Pointer colors must be opaque; use transparency instead" }
+        return color
     }
 }

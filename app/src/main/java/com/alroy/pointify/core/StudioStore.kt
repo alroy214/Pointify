@@ -29,7 +29,7 @@ data class StudioState(val draft: PointerDesign = PointerDesign(
 internal fun StudioState.saveProfile(id: String, name: String?, snapshot: PointerDesign): StudioState {
     val existing = saved.firstOrNull { it.id == id }
     val profile = if (existing != null) existing.copy(design=snapshot.validated())
-        else SavedPointer(id, requireNotNull(name).trim().also { require(it.isNotEmpty() && it.length<=40) }, snapshot.validated())
+        else SavedPointer(id, validateProfileName(requireNotNull(name)), snapshot.validated())
     return copy(saved=if(existing==null) saved+profile else saved.map { if(it.id==id) profile else it },
         draft=profile.design,savedDraft=profile.design,activeProfileId=id)
 }

@@ -9,8 +9,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.CancellationException
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -19,7 +17,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
@@ -29,7 +26,6 @@ import com.alroy.pointify.core.*
 import com.alroy.pointify.engine.*
 import kotlinx.coroutines.launch
 import java.util.UUID
-import kotlin.math.roundToInt
 
 internal val LocalAppearance = compositionLocalOf { Appearance() }
 internal data class PersonalPalette(val colors:List<Int>,val add:(Int)->Unit,val remove:(Int)->Unit)
@@ -328,24 +324,14 @@ internal val panelShape: RoundedCornerShape
                     }
                 } else key(page) {
                     val detailScroll=when(page){Screen.Editor->editorScroll;Screen.Library->libraryScroll;else->settingsScroll}
-                    var viewportCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
-                    val anchors=remember { mutableStateMapOf<String,LayoutCoordinates>() }
-                    fun anchor(name:String)=Modifier.testTag("detail-"+name).onGloballyPositioned { anchors[name]=it }
-                    val requested=pendingDetail
-                    val destination=requested?.let { anchors[it] }
-                    val viewport=viewportCoordinates
-                    LaunchedEffect(requested,destination,viewport,detailScroll.maxValue) {
-                        if(requested=="top") {
-                            detailScroll.scrollTo(0)
-                            pendingDetail=null
-                        } else if(requested!=null && destination?.isAttached==true && viewport?.isAttached==true && detailScroll.maxValue!=Int.MAX_VALUE) {
-                            val offset=viewport.localPositionOf(destination,Offset.Zero).y.roundToInt()+detailScroll.value
-                            detailScroll.scrollTo(offset.coerceIn(0,detailScroll.maxValue))
-                            pendingDetail=null
-                        }
-                    }
-                    Box(Modifier.fillMaxSize().padding(inset).onGloballyPositioned { viewportCoordinates=it }) {
-                    Column(Modifier.fillMaxSize().testTag("studio-detail-scroll").verticalScroll(detailScroll).padding(horizontal=if(wide && !compact) 32.dp else 16.dp,vertical=if(compact) 10.dp else 18.dp),verticalArrangement=Arrangement.spacedBy(if(compact) 12.dp else 20.dp)) {
+                    StudioDetailLayout(
+                        modifier = Modifier.fillMaxSize().padding(inset),
+                        scroll = detailScroll,
+                        requestedAnchor = pendingDetail,
+                        onAnchorReached = { pendingDetail = null },
+                        wide = wide,
+                        compact = compact
+                    ) { anchor ->
                         val problem = if (!engine.available) context.getString(R.string.error_unsupported_device) else engineError
                         if (problem != null && page in listOf(Screen.Home, Screen.Editor, Screen.Settings)) {
                             Surface(shape=panelShape,color=MaterialTheme.colorScheme.errorContainer) {
@@ -372,7 +358,7 @@ internal val panelShape: RoundedCornerShape
                                 draft = draft,
                                 images = images,
                                 wide = wide,
-                                anchor = ::anchor,
+                                anchor = anchor,
                                 profile = state.saved.firstOrNull { it.id==activeProfileId },
                                 hasSavedDesign = activeProfileId!=null,
                                 actions = designActions,
@@ -417,7 +403,7 @@ internal val panelShape: RoundedCornerShape
                             }
                             Screen.Settings -> StudioSettingsScreen(
                                 state = state,
-                                anchor = ::anchor,
+                                anchor = anchor,
                                 setRemouse = { enabled -> changePreference { operations.setRemouse(enabled) } },
                                 canRestore = engine.available && !busy,
                                 restore = { confirmRestore=true },
@@ -427,7 +413,6 @@ internal val panelShape: RoundedCornerShape
                                 factoryReset = { if(!busy&&!savingDesign) confirmFactoryReset=true }
                             )
                         }
-                    }
                     }
                 }
             }

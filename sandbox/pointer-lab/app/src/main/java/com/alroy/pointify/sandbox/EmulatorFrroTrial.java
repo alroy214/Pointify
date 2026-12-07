@@ -17,7 +17,17 @@ public final class EmulatorFrroTrial {
     private static final String RESOURCE = "android:drawable/pointer_arrow";
     private EmulatorFrroTrial() {}
 
-    public static void main(String[] args) throws Exception {
+    public static void main(String[] args) {
+        try {
+            trial();
+        } catch (Throwable failure) {
+            System.out.println("TRIAL_FAILURE:");
+            failure.printStackTrace(System.out);
+            System.exit(1);
+        }
+    }
+
+    private static void trial() throws Exception {
         if (android.os.Process.myUid() != 0 || !"1".equals(prop("ro.kernel.qemu"))
                 || !("userdebug".equals(prop("ro.build.type")) || "eng".equals(prop("ro.build.type")))) {
             throw new SecurityException("Disposable rooted emulator only");
@@ -50,9 +60,11 @@ public final class EmulatorFrroTrial {
         String baseline = lookup();
         System.out.println("BASELINE: " + baseline);
         File png = File.createTempFile("pointify-lab-", ".png", new File("/data/local/tmp"));
+        System.out.println("PHASE: temporary file created");
         boolean attempted = false;
         boolean removed = false;
         try {
+            System.out.println("PHASE: generating test PNG");
             Bitmap bitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888);
             Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
             paint.setColor(0xffff00b4);
@@ -67,18 +79,21 @@ public final class EmulatorFrroTrial {
                 bitmap.recycle();
             }
             try (ParcelFileDescriptor fd = ParcelFileDescriptor.open(png, ParcelFileDescriptor.MODE_READ_ONLY)) {
+                System.out.println("PHASE: constructing fabricated overlay");
                 Object ob = builder.getConstructor(String.class, String.class, String.class)
                     .newInstance(OWNER, NAME, TARGET);
                 builder.getMethod("setResourceValue", String.class, ParcelFileDescriptor.class, String.class)
-                    .invoke(ob, RESOURCE, fd, "xxhdpi");
+                    .invoke(ob, RESOURCE, fd, "mdpi");
                 Object fabricated = builder.getMethod("build").invoke(ob);
                 Object registration = txBuilder.getConstructor().newInstance();
                 register.invoke(registration, fabricated);
+                System.out.println("PHASE: committing registration");
                 attempted = true;
                 commit.invoke(manager, build.invoke(registration));
                 System.out.println("REGISTERED: " + info.invoke(manager, id, 0));
                 Object activation = txBuilder.getConstructor().newInstance();
                 enable.invoke(activation, id, true, 0);
+                System.out.println("PHASE: committing enable");
                 commit.invoke(manager, build.invoke(activation));
                 Object active = info.invoke(manager, id, 0);
                 System.out.println("ACTIVE: " + active);
@@ -88,6 +103,7 @@ public final class EmulatorFrroTrial {
                 System.out.println("LOOKUP DURING: " + changed);
                 System.out.println("LOOKUP_CHANGED=" + !baseline.equals(changed));
                 if (!isEnabled) throw new IllegalStateException("Overlay did not enable; policy or idmap failure");
+                if (baseline.equals(changed)) throw new IllegalStateException("Enabled but resource lookup unchanged");
             }
         } finally {
             try {

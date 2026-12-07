@@ -63,4 +63,33 @@ sleep 20
 [[ "$(prop sys.boot_completed)" == 1 ]]
 echo "SYSTEM_SERVER_STABLE_20S=true"
 echo "STATUS_QUERY_RETURNED=true"
-echo "Review Vector status and injection logs: this does not prove a Pointify hook executed."
+echo "PHASE=install-pointify-read-only-module"
+pkg=com.alroy.pointify.vectorlab
+cli() { a shell sh /data/adb/modules/zygisk_vector/cli "$@"; }
+a install sandbox/pointer-vector/app/build/outputs/apk/debug/app-debug.apk
+found=false
+for i in $(seq 1 20); do
+  if cli modules ls | grep -F "$pkg"; then found=true; break; fi
+  sleep 2
+done
+[[ "$found" == true ]]
+cli modules enable "$pkg"
+cli scope set "$pkg" android/0
+cli scope ls "$pkg"
+echo "PHASE=restart-with-module"
+python3 "$tmp/Magisk/build.py" emulator "$tmp/magisk.apk"
+wait_boot
+[[ "$(a shell getenforce | tr -d '\r')" == Enforcing ]]
+pid="$(a shell pidof system_server | tr -d '\r')"
+[[ -n "$pid" ]]
+a shell am start -a android.settings.SETTINGS
+a shell input mouse motionevent MOVE 100 100 || true
+a shell input mouse motionevent MOVE 150 150 || true
+sleep 20
+[[ "$(a shell pidof system_server | tr -d '\r')" == "$pid" ]]
+a logcat -d -s PointifyVectorLab:I | tee "$tmp/hook.log"
+grep -q "HOOK_INSTALLED" "$tmp/hook.log"
+if grep -q "HOOK_INVOKED" "$tmp/hook.log"; then echo "HOOK_CALLBACK_OBSERVED=true"; else echo "HOOK_CALLBACK_OBSERVED=false"; fi
+echo "HOOK_REGISTRATION_VERIFIED=true"
+cli modules disable "$pkg"
+echo "Module disabled for future loads; disposable emulator will be destroyed."

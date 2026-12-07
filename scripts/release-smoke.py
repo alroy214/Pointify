@@ -30,6 +30,10 @@ def wait_for(*labels):
         except (ET.ParseError, subprocess.SubprocessError):
             pass
         time.sleep(1)
+    try:
+        print("Last visible UI:", ET.tostring(ui(), encoding="unicode"))
+    except (ET.ParseError, subprocess.SubprocessError):
+        pass
     print(adb("logcat", "-d", "-s", "AndroidRuntime:E"))
     raise AssertionError("Optimized Preview UI did not show " + repr(labels))
 
@@ -53,6 +57,12 @@ root = launch()
 tap(root, "Settings")
 root = wait_for("App appearance", "Remouse on boot")
 tap(root, "App appearance")
+# The overview link now opens Settings at the appearance section, not its top.
+root = wait_for("Settings", "Theme")
+tap(root, "Back")
+root = wait_for("Pointify", "App appearance", "Expand Settings")
+tap(root, "Expand Settings")
+# Expand is deliberately different: it must reopen at the beginning.
 wait_for("Settings", "Pointer behavior")
 adb("shell", "am", "force-stop", PACKAGE)
 launch()

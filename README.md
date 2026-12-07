@@ -41,8 +41,8 @@ Pointify is a mouse pointer design studio that uses Samsung's native pointer int
 
 1. Browse a collection or start a new design.
 2. Customize the pointer, including its hotspot (the precise click location).
-3. On compatible Samsung firmware, choose Preview to try the native pointer for five seconds, or Apply to keep it. Cancel ends the preview early.
-4. Save it to your library with Save or Save as new. Saving and applying are separate actions.
+3. On compatible Samsung firmware, choose Preview to try the native pointer for five seconds, or Apply to keep it. Cancel and the remaining time appear beside Preview in Customize.
+4. Save it to your library with Save or Save as new. Saving and applying are separate actions. Selecting a library design or leaving Customize without applying does not replace the Home pointer.
 5. Use Restore to return to the system default.
 6. Import designs from the library or editor; Export, Share and Remove appear for saved designs.
 
@@ -72,9 +72,9 @@ The native engine applies one system-wide pointer. Separate size preferences do 
 
 ## Privacy
 
-No internet permission, analytics, accessibility service, pointer overlay or persistent background service. Designs and imported images stay in private app storage. Files leave the app only when the user chooses to export or share them.
+The current native studio has no internet permission, analytics, accessibility service, pointer overlay or persistent background service. Designs and imported images stay in private app storage. Files leave the app only when the user chooses to export or share them.
 
-See the [privacy policy](PRIVACY.md).
+See the [privacy policy](PRIVACY.md). Optional online community and separately distributed privileged support are future projects, not features of this release.
 
 ## Development
 

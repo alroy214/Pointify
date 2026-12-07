@@ -15,6 +15,15 @@ class LocalImages(private val context: Context) {
             val out=java.io.ByteArrayOutputStream(); val buf=ByteArray(8192); var total=0
             while(true) { val n=input.read(buf); if(n<0) break; total+=n; require(total<=8*1024*1024) { "Image exceeds 8 MB" }; out.write(buf,0,n) }; out.toByteArray()
         } ?: error("Image unavailable")
+        return importBytes(bytes)
+    }
+    fun exportBytes(id:String):ByteArray = file(id).let { f ->
+        require(f.length()<=8*1024*1024) { "Image exceeds 8 MB" }
+        f.readBytes()
+    }
+    fun remove(id:String) { file(id).delete() }
+    fun importBytes(bytes:ByteArray):String {
+        require(bytes.size<=8*1024*1024) { "Image exceeds 8 MB" }
         val bounds=BitmapFactory.Options().apply { inJustDecodeBounds=true }
         BitmapFactory.decodeByteArray(bytes,0,bytes.size,bounds)
         require(bounds.outMimeType in listOf("image/png","image/webp","image/jpeg") && bounds.outWidth in 1..4096 && bounds.outHeight in 1..4096) { "Choose PNG, WebP or JPEG up to 4096 pixels" }

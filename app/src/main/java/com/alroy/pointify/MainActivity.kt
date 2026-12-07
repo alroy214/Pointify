@@ -1,6 +1,10 @@
 package com.alroy.pointify
 
 import android.os.Bundle
+import android.content.Intent
+import android.content.ClipData
+import androidx.core.content.FileProvider
+import java.io.File
 import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.Looper
@@ -257,6 +261,75 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
     val importer=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> if(uri!=null && !busy) {
         busy=true; scope.launch { try { val id=withContext(Dispatchers.IO) { images.import(uri) }; edit(draft.copy(imageId=id,hotspotX=.5f,hotspotY=.5f)); screen=Screen.Editor.name; status="Image imported. Adjust the click point before applying." } catch(e:Exception) { status=e.message ?: "Unable to import image" } finally { busy=false } }
     } }
+    var exportProfileId by rememberSaveable { mutableStateOf<String?>(null) }
+    val exportLauncher=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val profile=state.saved.firstOrNull { it.id==exportProfileId }; exportProfileId=null
+        if(uri!=null && profile!=null) {
+            busy=true
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        val bytes=ProfileFiles.encode(profile,images)
+                        context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error("File unavailable")
+                    }
+                    status="Profile exported"
+                } catch(e:kotlinx.coroutines.CancellationException) { throw e }
+                catch(e:Exception) { status="Could not export profile" }
+                finally { busy=false }
+            }
+        }
+    }
+    val profileImporter=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if(uri!=null && !busy && !savingDesign) {
+            busy=true
+            scope.launch {
+                var imported:SavedPointer?=null
+                try {
+                    val profile=withContext(Dispatchers.IO) { ProfileFiles.read(context,uri,images) }
+                    imported=profile
+                    store.change { current ->
+                        val names=current.saved.map { it.name }.toSet()
+                        val name=if(profile.name !in names) profile.name else generateSequence(2) { it+1 }
+                            .map { n -> val suffix=" ($n)"; profile.name.take(40-suffix.length)+suffix }
+                            .first { it !in names }
+                        current.copy(saved=current.saved+profile.copy(name=name))
+                    }
+                    imported=null
+                    status="Profile imported"
+                    filter="My designs"; screen=Screen.Library.name
+                } catch(e:kotlinx.coroutines.CancellationException) { throw e }
+                catch(e:Exception) { status="Could not import profile: ${e.message ?: "Invalid file"}" }
+                finally {
+                    imported?.design?.imageId?.let { id -> images.remove(id) }
+                    busy=false
+                }
+            }
+        }
+    }
+    fun shareProfile(profile:SavedPointer) {
+        if(busy || savingDesign) return
+        busy=true
+        scope.launch {
+            try {
+                val uri=withContext(Dispatchers.IO) {
+                    val folder=File(context.cacheDir,"shared-profiles").apply { mkdirs() }
+                    folder.listFiles()?.filter { System.currentTimeMillis()-it.lastModified()>86_400_000L }?.forEach { it.deleteRecursively() }
+                    val unique=File(folder,UUID.randomUUID().toString()).apply { mkdirs() }
+                    val file=File(unique,ProfileFiles.filename(profile)).apply { writeBytes(ProfileFiles.encode(profile,images)) }
+                    FileProvider.getUriForFile(context,"${context.packageName}.profiles",file)
+                }
+                val send=Intent(Intent.ACTION_SEND).apply {
+                    type="application/octet-stream"
+                    putExtra(Intent.EXTRA_STREAM,uri)
+                    clipData=ClipData.newRawUri(profile.name,uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(Intent.createChooser(send,"Share profile"))
+            } catch(e:kotlinx.coroutines.CancellationException) { throw e }
+            catch(e:Exception) { status="Could not share profile" }
+            finally { busy=false }
+        }
+    }
     val snack=remember { SnackbarHostState() }
     LaunchedEffect(status) { status?.let { snack.showSnackbar(it); status=null } }
     val nav:@Composable (Boolean)->Unit = { rail ->
@@ -375,7 +448,10 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                         }
                                     }
                                 }
-                                if(filter=="All" || filter=="My designs") OutlinedButton(onClick={importer.launch("image/*")},enabled=!busy,modifier=Modifier.fillMaxWidth()) { Text("Import image") }
+                                if(filter=="All" || filter=="My designs") Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(onClick={importer.launch("image/*")},enabled=!busy&&!savingDesign,modifier=Modifier.weight(1f)) { Text("Import image") }
+                                    OutlinedButton(onClick={profileImporter.launch(arrayOf("*/*"))},enabled=!busy&&!savingDesign,modifier=Modifier.weight(1f)) { Text("Import profile") }
+                                }
                                 val columns=if(wide) 4 else 2
                                 val entries=when(filter) {
                                     "My designs" -> state.saved
@@ -402,9 +478,9 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                 if(filter=="My designs" && state.saved.isNotEmpty()) {
                                     Column(Modifier.fillMaxWidth().testTag("studio-detail-end")) {
                                     Panel("Manage designs") {
-                                        state.saved.forEach { p -> Row(verticalAlignment=Alignment.CenterVertically) {
-                                            Text(p.name,Modifier.weight(1f)); TextButton(enabled=!savingDesign&&!busy,onClick={if(activeProfileId==p.id) activeProfileId=null;scope.launch{store.change{it.copy(saved=it.saved.filterNot{item->item.id==p.id},favorites=it.favorites-p.id,activeProfileId=it.activeProfileId.takeUnless{ id -> id==p.id })}}}){Text("Remove")}
-                                        } }
+                                        state.saved.forEach { p -> Column(Modifier.fillMaxWidth()) { Text(p.name,style=MaterialTheme.typography.titleSmall); Row(verticalAlignment=Alignment.CenterVertically) {
+                                            TextButton(enabled=!savingDesign&&!busy,onClick={exportProfileId=p.id;exportLauncher.launch(ProfileFiles.filename(p))}){Text("Export")}; TextButton(enabled=!savingDesign&&!busy,onClick={shareProfile(p)}){Text("Share")}; Spacer(Modifier.weight(1f)); TextButton(enabled=!savingDesign&&!busy,onClick={if(activeProfileId==p.id) activeProfileId=null;scope.launch{store.change{it.copy(saved=it.saved.filterNot{item->item.id==p.id},favorites=it.favorites-p.id,activeProfileId=it.activeProfileId.takeUnless{ id -> id==p.id })}}}){Text("Remove")}
+                                        } } }
                                     }
                                     }
                                 }

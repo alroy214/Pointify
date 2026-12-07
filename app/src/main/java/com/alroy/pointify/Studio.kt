@@ -60,6 +60,8 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
     val operations=remember(store) { StudioPersistence(store) }
+    // Observe the same state that drives the editor actions, not an earlier coroutine capture.
+    val displayedState = rememberUpdatedState(state)
     var screen by rememberSaveable { mutableStateOf(Screen.Home.name) }
     val page=Screen.valueOf(screen)
     val homeScroll=rememberScrollState()
@@ -186,8 +188,11 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
         savingDesign=true
         scope.launch {
             try {
-                operations.saveDesign(id,name,snapshot)
-                editor.markSaved(snapshot,id)
+                val committed = operations.saveDesign(id,name,snapshot)
+                // Persistence completion and the lifecycle-collected UI state are separate.
+                // Keep the save dialog and action lock until this exact entry reaches the UI.
+                awaitDisplayedDesign(snapshotFlow { displayedState.value }, committed)
+                editor.markSaved(committed.design,committed.id)
                 saveDialog=false
                 status=if(name==null) "Design updated" else "Design saved"
             } catch(e:kotlinx.coroutines.CancellationException) { throw e }

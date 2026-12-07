@@ -3,6 +3,10 @@ package com.alroy.pointify
 import com.alroy.pointify.core.Appearance
 import com.alroy.pointify.core.PointerDesign
 import com.alroy.pointify.core.StudioStore
+import com.alroy.pointify.core.SavedPointer
+import com.alroy.pointify.core.StudioState
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import com.alroy.pointify.core.ThemeMode
 import com.alroy.pointify.core.saveProfile
 
@@ -21,8 +25,14 @@ internal class StudioPersistence(private val store: StudioStore) {
         }
     }
 
-    suspend fun saveDesign(id: String, name: String?, design: PointerDesign) {
-        store.change { it.saveProfile(id, name, design) }
+    suspend fun saveDesign(id: String, name: String?, design: PointerDesign): SavedPointer {
+        var committed: SavedPointer? = null
+        store.change { current ->
+            current.saveProfile(id, name, design).also { next ->
+                committed = next.saved.single { it.id == id }
+            }
+        }
+        return checkNotNull(committed)
     }
 
     suspend fun resetDisplayProfiles() {
@@ -49,4 +59,9 @@ internal class StudioPersistence(private val store: StudioStore) {
             )
         }
     }
+}
+
+/** Acknowledge the precise committed entry only after the observable UI state contains it. */
+internal suspend fun awaitDisplayedDesign(states: Flow<StudioState>, committed: SavedPointer) {
+    states.first { state -> state.saved.any { it == committed } }
 }

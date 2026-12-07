@@ -1,0 +1,54 @@
+package com.alroy.pointify.community
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+data class OwnPublicationsState(
+    val items: List<OwnPublication> = emptyList(),
+    val busy: Boolean = false,
+    val failure: CommunityFailure? = null,
+)
+
+class OwnPublicationsController(private val repository: OwnPublicationsRepository) : ViewModel() {
+    private val mutable = MutableStateFlow(OwnPublicationsState())
+    val state = mutable.asStateFlow()
+    private var job: Job? = null
+    private var revision = 0L
+    private var closed = false
+
+    fun refresh() = launchAction { repository.loadOwnPublications() }
+    fun hide(id: String) {
+        if (mutable.value.items.none { it.id == id && it.status != PublicationStatus.HIDDEN }) return
+        launchAction {
+            repository.hideOwnDesign(id)
+            repository.loadOwnPublications()
+        }
+    }
+    private fun launchAction(action: suspend () -> List<OwnPublication>) {
+        if (closed || mutable.value.busy) return
+        val generation = ++revision
+        mutable.value = OwnPublicationsState(busy = true)
+        job = viewModelScope.launch {
+            try {
+                val items = action()
+                require(items.size <= 10 && items.map { it.slot }.distinct().size == items.size)
+                if (generation == revision) mutable.value = OwnPublicationsState(items.sortedBy { it.slot })
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (generation == revision) mutable.value = OwnPublicationsState(failure = communityFailure(e))
+            }
+        }
+    }
+    fun close() {
+        closed = true
+        revision++
+        job?.cancel()
+        mutable.value = OwnPublicationsState()
+    }
+}

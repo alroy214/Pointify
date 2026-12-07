@@ -28,6 +28,7 @@ fun CommunityScreenHost(
     modifier: Modifier = Modifier,
     publishing: Boolean = false,
     onViewCreator: ((String) -> Unit)? = null,
+    onMyDesigns: (() -> Unit)? = null,
 ) {
     val state by controller.state.collectAsState()
     LaunchedEffect(controller) { controller.refresh() }
@@ -44,6 +45,7 @@ fun CommunityScreenHost(
                         Text(stringResource(R.string.community_popular))
                     }
                     TextButton(onClick = controller::openPublish) { Text(stringResource(R.string.community_publish_title)) }
+                    if (onMyDesigns != null) TextButton(onClick = onMyDesigns) { Text(stringResource(R.string.community_my_designs)) }
                     TextButton(onClick = controller::refresh) { Text(stringResource(R.string.community_refresh)) }
                 }
                 CommunityGallery(state.gallery, controller::search, controller::category,

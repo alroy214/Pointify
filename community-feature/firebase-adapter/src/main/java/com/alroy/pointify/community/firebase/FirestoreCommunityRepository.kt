@@ -18,7 +18,7 @@ import java.util.Locale
 class FirestoreCommunityRepository private constructor(
     private val auth: FirebaseAuth,
     private val db: FirebaseFirestore,
-) : CommunityCatalogRepository, CommunitySocialRepository, CommunityReportsRepository, CommunityTransferRepository {
+) : CommunityCatalogRepository, CommunitySocialRepository, CommunityReportsRepository, CommunityTransferRepository, OwnPublicationsRepository {
     constructor(app: FirebaseApp, environment: FirebaseEnvironment) :
         this(checkedAuth(app, environment), memoryFirestore(app))
     private val sessionUid = requireNotNull(auth.currentUser?.uid) { "Authentication required" }
@@ -224,6 +224,31 @@ class FirestoreCommunityRepository private constructor(
         val viewer = uid()
         designs.document(pathSegment(id)).update(mapOf("status" to "published", "updatedAt" to FieldValue.serverTimestamp())).await()
         sameSession(viewer)
+    }
+
+    override suspend fun loadOwnPublications(): List<OwnPublication> {
+        val viewer = uid()
+        try {
+            val docs = designs.whereEqualTo("ownerUid",viewer)
+                .orderBy("createdAt",Query.Direction.DESCENDING).limit(10L).get(Source.SERVER).await().documents
+            sameSession(viewer)
+            return docs.map { doc ->
+                require(doc.getString("ownerUid") == viewer)
+                val slot = requireNotNull(doc.getString("slot")).toInt()
+                require(doc.id == viewer + "_" + slot)
+                OwnPublication(doc.id,slot,requireNotNull(doc.getString("title")),
+                    PublicationStatus.valueOf(requireNotNull(doc.getString("status")).uppercase(Locale.ROOT)))
+            }
+        } catch (e: com.google.firebase.firestore.FirebaseFirestoreException) {
+            throw CommunityOperationException(when(e.code) {
+                com.google.firebase.firestore.FirebaseFirestoreException.Code.UNAVAILABLE,
+                com.google.firebase.firestore.FirebaseFirestoreException.Code.DEADLINE_EXCEEDED -> CommunityFailure.CONNECTION
+                com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED,
+                com.google.firebase.firestore.FirebaseFirestoreException.Code.UNAUTHENTICATED -> CommunityFailure.ACCESS
+                com.google.firebase.firestore.FirebaseFirestoreException.Code.RESOURCE_EXHAUSTED -> CommunityFailure.CAPACITY
+                else -> CommunityFailure.UNKNOWN
+            },e)
+        }
     }
 
     override suspend fun hideOwnDesign(id: String) {

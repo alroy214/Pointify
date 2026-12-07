@@ -49,4 +49,14 @@ internal class StudioPersistence(private val store: StudioStore) {
             )
         }
     }
+
+    suspend fun toggleFavorite(id: String) {
+        store.change { current ->
+            current.copy(favorites = if (id in current.favorites) current.favorites - id else current.favorites + id)
+        }
+    }
+
+    suspend fun updatePreferences(transform: (StudioState) -> StudioState) {
+        store.change(transform)
+    }
 }

@@ -81,7 +81,7 @@ internal class StudioEditorState(initial: StudioState) {
                 imageId = (values[offset + 8] as String).ifEmpty { null }
             ).validated()
 
-        val Saver = listSaver<StudioEditorState, Any>(
+        fun saver(persisted: StudioState, imageExists: (String) -> Boolean) = listSaver<StudioEditorState, Any>(
             save = { editor ->
                 listOf(SCHEMA_VERSION) +
                     encode(editor.homeDraft.value) +
@@ -100,6 +100,11 @@ internal class StudioEditorState(initial: StudioState) {
                         val saved = decode(values, 1 + 2 * DESIGN_FIELDS)
                         val homeId = (values[1 + 3 * DESIGN_FIELDS] as String).ifEmpty { null }
                         val activeId = (values[2 + 3 * DESIGN_FIELDS] as String).ifEmpty { null }
+                        // Persisted data wins if a save, apply or reset completed
+                        // after the saved-state snapshot. Never resurrect deleted images.
+                        require(home == persisted.draft && homeId == persisted.activeProfileId)
+                        require(activeId == null || persisted.saved.any { it.id == activeId })
+                        require(listOf(home, candidate, saved).all { it.imageId?.let(imageExists) != false })
                         StudioEditorState(StudioState(draft = home, activeProfileId = homeId)).apply {
                             draft.value = candidate
                             savedDraft.value = saved

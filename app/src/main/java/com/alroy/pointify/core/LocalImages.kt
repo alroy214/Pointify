@@ -24,6 +24,8 @@ class LocalImages(private val context: Context) {
 
     fun get(id: String?): Bitmap? = id?.let { BitmapFactory.decodeFile(file(it).absolutePath) }
 
+    internal fun contains(id: String): Boolean = runCatching { file(id).isFile }.getOrDefault(false)
+
     fun import(uri: Uri): String {
         val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
             val out = ByteArrayOutputStream()

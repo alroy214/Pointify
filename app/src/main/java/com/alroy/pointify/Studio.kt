@@ -3,8 +3,6 @@ package com.alroy.pointify
 import android.os.Build
 import android.content.Intent
 import android.content.ClipData
-import androidx.core.content.FileProvider
-import java.io.File
 import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.Looper
@@ -14,6 +12,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -39,9 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.core.*
 import com.alroy.pointify.engine.*
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.util.UUID
 import kotlin.math.roundToInt
 
@@ -59,7 +56,8 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
 @Composable internal fun Studio(state:StudioState, store:StudioStore, images:LocalImages, engine:PointerEngine) {
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
-    val operations=remember(store) { StudioPersistence(store) }
+    val operations = remember(store) { StudioPersistence(store) }
+    val files = remember(store, images) { StudioFileOperations(context.applicationContext, store, images) }
     var screen by rememberSaveable { mutableStateOf(Screen.Home.name) }
     val page=Screen.valueOf(screen)
     val homeScroll=rememberScrollState()
@@ -69,7 +67,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
     val settingsScroll=rememberScrollState()
     var pendingDetail by rememberSaveable { mutableStateOf<String?>(null) }
     // The Home design is independent of the temporary editor selection.
-    val editor = rememberSaveable(saver = StudioEditorState.Saver) { StudioEditorState(state) }
+    val editor = rememberSaveable(saver = StudioEditorState.saver(state, images::contains)) { StudioEditorState(state) }
     var homeDraft by editor.homeDraft
     var homeProfileId by editor.homeProfileId
     var draft by editor.draft
@@ -136,6 +134,17 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
     }
     var status by remember { mutableStateOf<String?>(null) }
     var engineError by remember { mutableStateOf<String?>(null) }
+    fun changePreference(action: suspend () -> Unit) {
+        scope.launch {
+            try {
+                action()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                status = "Could not save changes. Please try again."
+            }
+        }
+    }
     var scale by remember { mutableFloatStateOf(state.externalScale) }
     var tabletScale by remember { mutableFloatStateOf(state.tabletScale) }
     var saveDialog by rememberSaveable { mutableStateOf(false) }
@@ -169,7 +178,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
             val snapshot=draft
             editor.adjustHome(snapshot)
             val id=homeProfileId
-            scope.launch { operations.adjustHome(snapshot,id) }
+            changePreference { operations.adjustHome(snapshot, id) }
         }
     }
     fun selectPointer(p:SavedPointer) {
@@ -189,7 +198,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                 editor.markSaved(snapshot,id)
                 saveDialog=false
                 status=if(name==null) "Design updated" else "Design saved"
-            } catch(e:kotlinx.coroutines.CancellationException) { throw e }
+            } catch(e:CancellationException) { throw e }
             catch(e:Exception) { status="Could not save design. Please try again." }
             finally { savingDesign=false }
         }
@@ -201,7 +210,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
     }
     fun resetProfiles() {
         scale=1f; tabletScale=1f
-        scope.launch { operations.resetDisplayProfiles() }
+        changePreference { operations.resetDisplayProfiles() }
     }
     fun resetDraft() { edit(StudioState().draft); resetProfiles() }
     fun resetSettings() {
@@ -211,7 +220,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
             try {
                 operations.resetSettings()
                 resetOptions=false; confirmSettingsReset=false; status="Settings reset"
-            } catch(e:kotlinx.coroutines.CancellationException) { throw e }
+            } catch(e:CancellationException) { throw e }
             catch(e:Exception) { status="Could not reset settings" }
             finally { busy=false }
         }
@@ -226,11 +235,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                 editor.reset(defaults.draft)
                 scale=defaults.externalScale; tabletScale=defaults.tabletScale
                 filter="All"; suggestedFilter="All styles"; removeDesignId=null; pendingExit=null
-                val cleaned=withContext(Dispatchers.IO) {
-                    val local=images.clearAll()
-                    val shared=File(context.cacheDir,"shared-profiles").deleteRecursively()
-                    local && shared
-                }
+                val cleaned = files.clearAll()
                 engineError=if(result is EngineResult.Failed && engine.available) "Could not restore the system pointer. ${result.reason}" else null
                 status=when {
                     !cleaned -> "Pointify reset, but some local files could not be removed"
@@ -239,7 +244,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                 }
                 confirmFactoryReset=false; resetOptions=false
                 pendingSection=Screen.Home.name; screen=Screen.Home.name
-            } catch(e:kotlinx.coroutines.CancellationException) { throw e }
+            } catch(e:CancellationException) { throw e }
             catch(e:Exception) { status="Could not complete factory reset. Please try again." }
             finally { busy=false; savingDesign=false }
         }
@@ -261,7 +266,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                     }
                     is EngineResult.Failed -> engineError="Could not apply the pointer. ${result.reason}"
                 }
-            } catch(e:kotlinx.coroutines.CancellationException) { throw e }
+            } catch(e:CancellationException) { throw e }
             catch(e:Exception) { engineError="Could not apply the pointer. ${e.message ?: e.javaClass.simpleName}" } finally { busy=false }
         }
     }
@@ -290,7 +295,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                         is EngineResult.Failed -> engineError = "Could not preview the pointer. ${result.reason}"
                     }
                 }
-            } catch (error: kotlinx.coroutines.CancellationException) {
+            } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
                 if (!rollbackFailed) engineError = "Could not preview the pointer. ${error.message ?: error.javaClass.simpleName}"
@@ -307,79 +312,90 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
         scope.launch { try { when(val r=PointerRequests.restore(store,engine)) {
             EngineResult.Submitted -> { engineError=null; status="System default requested." }
             is EngineResult.Failed -> engineError="Could not restore the pointer. ${r.reason}"
-        } } catch(e:kotlinx.coroutines.CancellationException) { throw e }
+        } } catch(e:CancellationException) { throw e }
         catch(e:Exception) { engineError="Could not restore the pointer. ${e.javaClass.simpleName}" } finally { busy=false } }
     }
-    val importer=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> if(uri!=null && !busy) {
-        busy=true; scope.launch { try { val id=withContext(Dispatchers.IO) { images.import(uri) }; openDetail(Screen.Editor); activeProfileId=null; draft=draft.copy(imageId=id,hotspotX=.5f,hotspotY=.5f).validated(); status="Image imported. Adjust the click point before applying." } catch(e:kotlinx.coroutines.CancellationException) { throw e } catch(e:Exception) { status=e.message ?: "Unable to import image" } finally { busy=false } }
-    } }
-    var exportProfileId by rememberSaveable { mutableStateOf<String?>(null) }
-    val exportLauncher=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
-        val profile=state.saved.firstOrNull { it.id==exportProfileId }; exportProfileId=null
-        if(uri!=null && profile!=null) {
-            busy=true
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null && !busy && !savingDesign) {
+            busy = true
             scope.launch {
                 try {
-                    withContext(Dispatchers.IO) {
-                        val bytes=ProfileFiles.encode(profile,images)
-                        context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error("File unavailable")
-                    }
-                    status="Design exported"
-                } catch(e:kotlinx.coroutines.CancellationException) { throw e }
-                catch(e:Exception) { status="Could not export design" }
-                finally { busy=false }
-            }
-        }
-    }
-    val profileImporter=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if(uri!=null && !busy && !savingDesign) {
-            busy=true
-            scope.launch {
-                var imported:SavedPointer?=null
-                try {
-                    val profile=withContext(Dispatchers.IO) { ProfileFiles.read(context,uri,images) }
-                    imported=profile
-                    store.change { current ->
-                        val names=current.saved.map { it.name }.toSet()
-                        val name=if(profile.name !in names) profile.name else generateSequence(2) { it+1 }
-                            .map { n -> val suffix=" ($n)"; profile.name.take(40-suffix.length)+suffix }
-                            .first { it !in names }
-                        current.copy(saved=current.saved+profile.copy(name=name))
-                    }
-                    imported=null
-                    status="Design imported"
-                    filter="My designs"; openDetail(Screen.Library)
-                } catch(e:kotlinx.coroutines.CancellationException) { throw e }
-                catch(e:Exception) { status="Could not import design: ${e.message ?: "Invalid file"}" }
-                finally {
-                    imported?.design?.imageId?.let { id -> images.remove(id) }
-                    busy=false
+                    val id = files.importImage(uri)
+                    openDetail(Screen.Editor)
+                    activeProfileId = null
+                    draft = draft.copy(imageId = id, hotspotX = .5f, hotspotY = .5f).validated()
+                    status = "Image imported. Adjust the click point before applying."
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    status = error.message ?: "Unable to import image"
+                } finally {
+                    busy = false
                 }
             }
         }
     }
-    fun shareProfile(profile:SavedPointer) {
-        if(busy || savingDesign) return
-        busy=true
+    var exportProfileId by rememberSaveable { mutableStateOf<String?>(null) }
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        val profile = state.saved.firstOrNull { it.id == exportProfileId }
+        exportProfileId = null
+        if (uri != null && profile != null && !busy && !savingDesign) {
+            busy = true
+            scope.launch {
+                try {
+                    files.export(profile, uri)
+                    status = "Design exported"
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    status = "Could not export design"
+                } finally {
+                    busy = false
+                }
+            }
+        }
+    }
+    val profileImporter = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && !busy && !savingDesign) {
+            busy = true
+            scope.launch {
+                try {
+                    files.importDesign(uri)
+                    status = "Design imported"
+                    filter = "My designs"
+                    openDetail(Screen.Library)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    status = "Could not import design: ${error.message ?: "Invalid file"}"
+                } finally {
+                    busy = false
+                }
+            }
+        }
+    }
+    fun shareProfile(profile: SavedPointer) {
+        if (busy || savingDesign) return
+        busy = true
         scope.launch {
             try {
-                val uri=withContext(Dispatchers.IO) {
-                    val folder=File(context.cacheDir,"shared-profiles").apply { mkdirs() }
-                    folder.listFiles()?.filter { System.currentTimeMillis()-it.lastModified()>86_400_000L }?.forEach { it.deleteRecursively() }
-                    val unique=File(folder,UUID.randomUUID().toString()).apply { mkdirs() }
-                    val file=File(unique,ProfileFiles.filename(profile)).apply { writeBytes(ProfileFiles.encode(profile,images)) }
-                    FileProvider.getUriForFile(context,"${context.packageName}.profiles",file)
-                }
-                val send=Intent(Intent.ACTION_SEND).apply {
-                    type="application/octet-stream"
-                    putExtra(Intent.EXTRA_STREAM,uri)
-                    clipData=ClipData.newRawUri(profile.name,uri)
+                val uri = files.prepareShare(profile)
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "application/octet-stream"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    clipData = ClipData.newRawUri(profile.name, uri)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
-                context.startActivity(Intent.createChooser(send,"Share design"))
-            } catch(e:kotlinx.coroutines.CancellationException) { throw e }
-            catch(e:Exception) { status="Could not share design" }
-            finally { busy=false }
+                context.startActivity(Intent.createChooser(send, "Share design"))
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                status = "Could not share design"
+            } finally {
+                busy = false
+            }
         }
     }
     val designActions=DesignActions(state.saved.map { it.id }.toSet(),!busy&&!savingDesign,
@@ -444,10 +460,10 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                     openDetail(Screen.Library)
                                 },
                                 choose = ::selectPointer,
-                                favorite = { p -> scope.launch { store.change { it.copy(favorites=toggle(it.favorites,p.id)) } } },
+                                favorite = { p -> changePreference { operations.toggleFavorite(p.id) } },
                                 importImage = { importer.launch("image/*") },
                                 importDesign = { profileImporter.launch(arrayOf("*/*")) },
-                                setRemouse = { enabled -> scope.launch { store.change { it.copy(remouseOnBoot=enabled) } } },
+                                setRemouse = { enabled -> changePreference { operations.updatePreferences { it.copy(remouseOnBoot = enabled) } } },
                                 showReset = { if(!busy&&!savingDesign) resetOptions=true }
                             )
                     }
@@ -490,7 +506,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                 onSuggestedFilter = { suggestedFilter = it },
                                 actions = designActions,
                                 choose = ::selectPointer,
-                                favorite = { p -> scope.launch { store.change { it.copy(favorites=toggle(it.favorites,p.id)) } } },
+                                favorite = { p -> changePreference { operations.toggleFavorite(p.id) } },
                                 importImage = { importer.launch("image/*") },
                                 importDesign = { profileImporter.launch(arrayOf("*/*")) }
                             )
@@ -527,11 +543,11 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                     tabletScale = tabletScale,
                                     scale = scale,
                                     reset = ::resetProfiles,
-                                    selectDisplay = { id -> scope.launch { store.change { it.copy(densityDisplay=id) } } },
+                                    selectDisplay = { id -> changePreference { operations.updatePreferences { it.copy(densityDisplay = id) } } },
                                     changeTabletScale = { tabletScale=it },
-                                    commitTabletScale = { val selected=tabletScale; scope.launch { store.change { it.copy(tabletScale=selected) } } },
+                                    commitTabletScale = { val selected=tabletScale; changePreference { operations.updatePreferences { it.copy(tabletScale = selected) } } },
                                     changeExternalScale = { scale=it },
-                                    commitExternalScale = { val selected=scale; scope.launch { store.change { it.copy(externalScale=selected) } } },
+                                    commitExternalScale = { val selected=scale; changePreference { operations.updatePreferences { it.copy(externalScale = selected) } } },
                                     copyDiagnostics = {
                                         val report=buildString {
                                             appendLine("Pointify display diagnostics")
@@ -553,10 +569,10 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                             Screen.Settings -> StudioSettingsScreen(
                                 state = state,
                                 anchor = ::anchor,
-                                setRemouse = { enabled -> scope.launch { store.change { it.copy(remouseOnBoot=enabled) } } },
+                                setRemouse = { enabled -> changePreference { operations.updatePreferences { it.copy(remouseOnBoot = enabled) } } },
                                 canRestore = engine.available && !busy,
                                 restore = { confirmRestore=true },
-                                changeAppearance = { transform -> scope.launch { store.change(transform) } },
+                                changeAppearance = { transform -> changePreference { operations.updatePreferences(transform) } },
                                 showAbout = { about=true },
                                 resetSettings = { if(!busy&&!savingDesign) confirmSettingsReset=true },
                                 factoryReset = { if(!busy&&!savingDesign) confirmFactoryReset=true }
@@ -583,7 +599,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                         operations.removeDesign(p.id)
                         editor.removeProfile(p.id)
                         status="Design removed"
-                    } catch(e:kotlinx.coroutines.CancellationException) { throw e }
+                    } catch(e:CancellationException) { throw e }
                     catch(e:Exception) { status="Could not remove design" }
                     finally { savingDesign=false }
                 }
@@ -612,7 +628,6 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
         savingDesign = savingDesign
     )
 }
-private fun toggle(set:Set<String>,id:String)=if(id in set)set-id else set+id
 
 internal fun nextMouseDesignName(names:List<String>):String {
     val used=names.map { it.trim().lowercase(java.util.Locale.ROOT) }.toSet()

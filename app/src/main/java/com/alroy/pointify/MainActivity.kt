@@ -952,8 +952,8 @@ internal fun nextMouseDesignName(names:List<String>):String {
             "shield-alert" -> {
                 val path=Path().apply {
                     moveTo(w*.50f,h*.08f);lineTo(w*.86f,h*.23f);lineTo(w*.82f,h*.59f)
-                    quadTo(w*.74f,h*.80f,w*.50f,h*.92f)
-                    quadTo(w*.26f,h*.80f,w*.18f,h*.59f)
+                    cubicTo(w*.766667f,h*.73f,w*.66f,h*.84f,w*.50f,h*.92f)
+                    cubicTo(w*.34f,h*.84f,w*.233333f,h*.73f,w*.18f,h*.59f)
                     lineTo(w*.14f,h*.23f);close()
                 }
                 drawPath(path,c,style=stroke)

@@ -71,7 +71,7 @@ import kotlinx.coroutines.withContext
 import java.util.UUID
 import kotlin.math.roundToInt
 
-private data class DisplaySpec(val id:Int,val name:String,val density:Float)
+internal data class DisplaySpec(val id:Int,val name:String,val density:Float)
 internal val LocalAppearance = compositionLocalOf { Appearance() }
 internal data class PersonalPalette(val colors:List<Int>,val add:(Int)->Unit,val remove:(Int)->Unit)
 internal val LocalPersonalPalette = compositionLocalOf { PersonalPalette(emptyList(),{}, {}) }
@@ -539,29 +539,25 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                 importImage = {importer.launch("image/*")},
                                 importDesign = {profileImporter.launch(arrayOf("*/*"))}
                             ) {
-                                Column(Modifier.fillMaxWidth().testTag("studio-detail-end")) {
-                                Panel("Display scaling",reset=::resetProfiles,modifier=anchor("scaling")) {
-                                    Text("Size profiles",style=MaterialTheme.typography.titleMedium)
-                                    Text("Save a different size for each display type. Choose the reference below before applying; Samsung currently accepts only one global cursor bitmap.",style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                                    FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                                        FilterChip(selected=target==null,onClick={scope.launch{store.change{it.copy(densityDisplay=null)}}},label={Text("Current screen")})
-                                        displays.filter { it.id != currentDisplay?.displayId || it.id == target?.id }.forEach { display ->
-                                            FilterChip(selected=target?.id==display.id,onClick={scope.launch{store.change{it.copy(densityDisplay=display.id)}}},label={Text(if(display.id==Display.DEFAULT_DISPLAY) "Tablet" else display.name)})
-                                        }
-                                    }
-                                    Text("Tablet size  ${(tabletScale * 100).roundToInt()}%",style=MaterialTheme.typography.titleMedium)
-                                    Slider(value=tabletScale,onValueChange={tabletScale=it},valueRange=.25f..2f,steps=34,
-                                        onValueChangeFinished={val selected=tabletScale;scope.launch{store.change{it.copy(tabletScale=selected)}}},
-                                        modifier=Modifier.semantics{contentDescription="Tablet pointer size factor"})
-                                    Text("External size  ${(scale * 100).roundToInt()}%",style=MaterialTheme.typography.titleMedium)
-                                    Slider(value=scale,onValueChange={scale=it},valueRange=.25f..2f,steps=34,
-                                        onValueChangeFinished={val selected=scale;scope.launch{store.change{it.copy(externalScale=selected)}}},
-                                        modifier=Modifier.semantics{contentDescription="External screen size factor"})
-                                    val pixels=PointerRenderer.pixelSize(draft,pointerDensity)
-                                    Text("Next Apply: $pixels px · ${target?.name ?: currentDisplay?.name ?: "this screen"} · display density ${(density * 100).roundToInt()/100f} · ${if(external) "external" else "tablet"}",
-                                        style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text("Separate profiles are stored, but Samsung applies one global cursor. Independent live scaling is unavailable with this engine.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                                    TextButton(onClick={
+                                DisplayScalingPanel(
+                                    modifier = anchor("scaling"),
+                                    displays = displays,
+                                    target = target,
+                                    currentDisplayId = currentDisplay?.displayId,
+                                    currentDisplayName = currentDisplay?.name,
+                                    draft = draft,
+                                    density = density,
+                                    pointerDensity = pointerDensity,
+                                    external = external,
+                                    tabletScale = tabletScale,
+                                    scale = scale,
+                                    reset = ::resetProfiles,
+                                    selectDisplay = { id -> scope.launch { store.change { it.copy(densityDisplay=id) } } },
+                                    changeTabletScale = { tabletScale=it },
+                                    commitTabletScale = { val selected=tabletScale; scope.launch { store.change { it.copy(tabletScale=selected) } } },
+                                    changeExternalScale = { scale=it },
+                                    commitExternalScale = { val selected=scale; scope.launch { store.change { it.copy(externalScale=selected) } } },
+                                    copyDiagnostics = {
                                         val report=buildString {
                                             appendLine("Pointify display diagnostics")
                                             appendLine("Device: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}; API ${android.os.Build.VERSION.SDK_INT}")
@@ -576,10 +572,8 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                         context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(
                                             android.content.ClipData.newPlainText("Pointify diagnostics",report))
                                         status="Display diagnostics copied"
-                                    }) { Text("Copy display diagnostics") }
-
-                                }
-                                }
+                                    }
+                                )
                             }
                             Screen.Settings -> StudioSettingsScreen(
                                 state = state,

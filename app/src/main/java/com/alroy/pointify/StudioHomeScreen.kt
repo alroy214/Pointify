@@ -34,7 +34,7 @@ internal fun StudioHomeScreen(
     apply: () -> Unit,
     edit: (PointerDesign) -> Unit,
     openDetail: (Screen, String) -> Unit,
-    openLibrary: (String) -> Unit,
+    openLibrary: (LibraryFilter) -> Unit,
     choose: (SavedPointer) -> Unit,
     favorite: (SavedPointer) -> Unit,
     importImage: () -> Unit,
@@ -58,19 +58,19 @@ internal fun StudioHomeScreen(
     Column(modifier=Modifier.fillMaxWidth().testTag("stage-Library"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
         val favorites=(Presets.all+state.saved).filter { it.id in state.favorites }
         val columns=if(wide) 4 else 2
-        StudioSection(stringResource(R.string.ui_pointers),stringResource(R.string.ui_your_collection), {openLibrary("All")}) {
-            SectionLink(stringResource(R.string.ui_favorites), stringResource(R.string.ui_saved_count, favorites.size), {openLibrary("Favorites")}, icon = StudioGlyph.Heart)
+        StudioSection(stringResource(R.string.ui_pointers),stringResource(R.string.ui_your_collection), {openLibrary(LibraryFilter.All)}) {
+            SectionLink(stringResource(R.string.ui_favorites), stringResource(R.string.ui_saved_count, favorites.size), {openLibrary(LibraryFilter.Favorites)}, icon = StudioGlyph.Heart)
             if(favorites.isNotEmpty()) PointerGrid(favorites.take(columns),columns,images,state.favorites,
                 choose,
                 favorite,actions=actions)
             MiniDivider()
-            SectionLink(stringResource(R.string.ui_my_designs), stringResource(R.string.ui_design_count, state.saved.size), {openLibrary("My designs")}, icon = StudioGlyph.Library)
+            SectionLink(stringResource(R.string.ui_my_designs), stringResource(R.string.ui_design_count, state.saved.size), {openLibrary(LibraryFilter.MyDesigns)}, icon = StudioGlyph.Library)
             if(state.saved.isNotEmpty()) PointerGrid(state.saved.take(columns),columns,images,state.favorites,
                 choose,
                 favorite,actions=actions)
             DesignImportActions(actions.enabled,importImage,importDesign)
             MiniDivider()
-            SectionLink(stringResource(R.string.ui_suggested), stringResource(R.string.ui_explore_collections), {openLibrary("Suggested")}, icon = StudioGlyph.Sparkles)
+            SectionLink(stringResource(R.string.ui_suggested), stringResource(R.string.ui_explore_collections), {openLibrary(LibraryFilter.Suggested)}, icon = StudioGlyph.Sparkles)
             PointerGrid(Presets.featured.take(columns),columns,images,state.favorites,
                 choose,
                 favorite)

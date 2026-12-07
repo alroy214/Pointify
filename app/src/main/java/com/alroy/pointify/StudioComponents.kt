@@ -168,9 +168,10 @@ internal fun SectionLink(
 @Composable internal fun Hero(d:PointerDesign,images:LocalImages,wide:Boolean,labelTag:String?=null) { Card(shape=panelShape,colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceContainerLow),modifier=Modifier.fillMaxWidth()) { Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) { Row(Modifier.fillMaxWidth().padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically){Text(stringResource(R.string.ui_preview),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Medium,modifier=Modifier.weight(1f))};Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){listOf(Color(0xfff3f4f6),Color(0xff202124)).forEachIndexed { i,bg -> Box(Modifier.weight(1f).height(if(wide) 232.dp else 170.dp).clip(RoundedCornerShape(20.dp)).background(bg),contentAlignment=Alignment.Center){Canvas(Modifier.matchParentSize()){val step=24.dp.toPx();var x=step/2;while(x<size.width){var y=step/2;while(y<size.height){drawCircle(if(i==0)Color(0xffe0e2e5) else Color(0xff333438),radius=.8.dp.toPx(),center=Offset(x,y));y+=step};x+=step}};PointerPreview(d,images,Modifier.size(if(wide)128.dp else 104.dp));Text(if(i==0)stringResource(R.string.ui_light) else stringResource(R.string.ui_dark),Modifier.align(Alignment.BottomStart).padding(12.dp),color=if(i==0)Color(0xff546175) else Color(0xffc0c9da),fontSize=10.sp,letterSpacing=1.sp)}}};Text(if(d.imageId==null) stringResource(R.string.ui_pointer_size_summary, d.shape.displayLabel(), d.sizeDp.roundToInt()) else stringResource(R.string.ui_imported_size_summary, d.sizeDp.roundToInt()),Modifier.padding(horizontal=6.dp).then(if(labelTag!=null) Modifier.testTag(labelTag) else Modifier),style=MaterialTheme.typography.labelLarge)} } }
 @Composable internal fun PointerPreview(d:PointerDesign,images:LocalImages,modifier:Modifier) { val bmp by produceState<ImageBitmap?>(null,d,images){value=withContext(Dispatchers.Default){runCatching{PointerRenderer.render(d,3f,images.get(d.imageId)).bitmap.asImageBitmap()}.getOrNull()}};val preview=bmp;if(preview!=null)Image(preview,stringResource(R.string.a11y_pointer_preview),modifier) else Box(modifier,contentAlignment=Alignment.Center){Text(stringResource(R.string.ui_image_missing),style=MaterialTheme.typography.bodySmall)} }
 @Composable private fun PointerTile(p:SavedPointer,images:LocalImages,fav:Boolean,onChoose:()->Unit,onFavorite:()->Unit,modifier:Modifier,actions:DesignActions?=null) {
-    val chooseDescription = stringResource(R.string.a11y_choose_design, p.name)
-    val actionsDescription = stringResource(R.string.a11y_design_actions, p.name)
-    val favoriteDescription = if (fav) stringResource(R.string.a11y_remove_favorite, p.name) else stringResource(R.string.a11y_add_favorite, p.name)
+    val displayName = p.displayName()
+    val chooseDescription = stringResource(R.string.a11y_choose_design, displayName)
+    val actionsDescription = stringResource(R.string.a11y_design_actions, displayName)
+    val favoriteDescription = if (fav) stringResource(R.string.a11y_remove_favorite, displayName) else stringResource(R.string.a11y_add_favorite, displayName)
     var menuOpen by remember { mutableStateOf(false) }
     OutlinedCard(modifier=modifier,shape=RoundedCornerShape(22.dp),colors=CardDefaults.outlinedCardColors(containerColor=MaterialTheme.colorScheme.surfaceContainerLow)) {
         Column(Modifier.padding(10.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
@@ -195,7 +196,7 @@ internal fun SectionLink(
                 }
             }
             Row(verticalAlignment=Alignment.CenterVertically) {
-                Text(p.name,Modifier.weight(1f).clickable(onClick=onChoose),style=MaterialTheme.typography.titleSmall,maxLines=1)
+                Text(displayName,Modifier.weight(1f).clickable(onClick=onChoose),style=MaterialTheme.typography.titleSmall,maxLines=1)
                 IconButton(onClick=onFavorite,modifier=Modifier.semantics{contentDescription=favoriteDescription}) {
                     Text(if(fav)"♥" else "♡",color=MaterialTheme.colorScheme.primary,fontSize=24.sp)
                 }

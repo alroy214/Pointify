@@ -109,8 +109,10 @@ class StudioStore(context: Context) {
     }.getOrDefault(StudioState())
 }
 
+enum class PresetStyle { Windows, Dex, Ios, Studio }
+
 object Presets {
-    data class Collection(val name: String, val pointers: List<SavedPointer>)
+    data class Collection(val style: PresetStyle, val pointers: List<SavedPointer>)
 
     private fun item(id:String,name:String,shape:Shape,fill:Long,outline:Long,stroke:Float=1.5f,opacity:Float=1f) =
         SavedPointer(id,name,PointerDesign(fill=fill.toInt(),outline=outline.toInt(),strokeDp=stroke,opacity=opacity).withShape(shape))
@@ -128,13 +130,13 @@ object Presets {
         item("cobalt","Cobalt",Shape.Arrow,0xff4169e1,0xff14274c))
 
     val collections = listOf(
-        Collection("Windows style", listOf(
+        Collection(PresetStyle.Windows, listOf(
             item("classic-white","Classic white",Shape.ClassicArrow,0xfffafafa,0xff171717,1.1f),
             item("classic-black","Classic black",Shape.ClassicArrow,0xff111111,0xffeeeeee,1.1f),
             item("classic-hand","Link hand",Shape.LinkHand,0xfffafafa,0xff171717,1.1f),
             item("classic-text","Text beam",Shape.TextBeam,0xff111111,0xffeeeeee,.75f)
         )),
-        Collection("Samsung DeX", listOf(
+        Collection(PresetStyle.Dex, listOf(
             item("dex-modern-white","Modern DeX light",Shape.ModernDex,0xfffafafa,0xff171717,2f),
             item("dex-modern-black","Modern DeX dark",Shape.ModernDex,0xff171717,0xfffafafa,2f),
             item("dex-modern-blue","Modern DeX blue",Shape.ModernDex,0xff99c7ff,0xff142d59,2f),
@@ -142,12 +144,12 @@ object Presets {
             item("slim-dark","Classic DeX dark",Shape.SlimArrow,0xff171c25,0xffeeeeee,1f),
             item("slim-blue","Classic DeX blue",Shape.SlimArrow,0xff99c7ff,0xff142d59,1f)
         )),
-        Collection("iOS style", listOf(
+        Collection(PresetStyle.Ios, listOf(
             item("soft-circle","Soft circle",Shape.Dot,0xff7d858e,0xffe0e5eb,1.25f,.72f),
             item("bright-ring","Bright ring",Shape.Ring,0xffeeeeee,0xff373d46,1.1f,.88f),
             item("dark-circle","Dark circle",Shape.Dot,0xff252831,0xffcdd2da,1.2f,.82f)
         )),
-        Collection("Studio shapes", studio)
+        Collection(PresetStyle.Studio, studio)
     )
     val all = collections.flatMap { it.pointers }
     val featured = collections.take(3).map { it.pointers.first() }

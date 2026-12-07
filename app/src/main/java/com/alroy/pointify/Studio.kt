@@ -159,8 +159,10 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
     var resetOptions by rememberSaveable { mutableStateOf(false) }
     var confirmSettingsReset by rememberSaveable { mutableStateOf(false) }
     var confirmFactoryReset by rememberSaveable { mutableStateOf(false) }
-    var filter by rememberSaveable { mutableStateOf("All") }
-    var suggestedFilter by rememberSaveable { mutableStateOf("All styles") }
+    var filterId by rememberSaveable { mutableStateOf(LibraryFilter.All.name) }
+    val filter = LibraryFilter.entries.firstOrNull { it.name == filterId } ?: LibraryFilter.All
+    var suggestedFilterId by rememberSaveable { mutableStateOf<String?>(null) }
+    val suggestedFilter = PresetStyle.entries.firstOrNull { it.name == suggestedFilterId }
     val dm=remember { requireNotNull(context.getSystemService(DisplayManager::class.java)) }
     var displays by remember { mutableStateOf(displaySpecs(context,dm)) }
     DisposableEffect(dm) {
@@ -239,7 +241,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                 val defaults=StudioState()
                 editor.reset(defaults.draft)
                 scale=defaults.externalScale; tabletScale=defaults.tabletScale
-                filter="All"; suggestedFilter="All styles"; removeDesignId=null; pendingExit=null
+                filterId = LibraryFilter.All.name; suggestedFilterId = null; removeDesignId=null; pendingExit=null
                 val cleaned = files.clearAll()
                 engineError=if(result is EngineResult.Failed && engine.available) context.getString(R.string.error_restore_system_pointer, result.reason) else null
                 status=when {
@@ -369,7 +371,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                 try {
                     files.importDesign(uri)
                     status = context.getString(R.string.status_design_imported)
-                    filter = "My designs"
+                    filterId = LibraryFilter.MyDesigns.name
                     openDetail(Screen.Library)
                 } catch (error: CancellationException) {
                     throw error
@@ -455,8 +457,8 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                 edit = ::edit,
                                 openDetail = ::openDetail,
                                 openLibrary = { selected ->
-                                    filter=selected
-                                    if(selected=="Suggested") suggestedFilter="All styles"
+                                    filterId = selected.name
+                                    if (selected == LibraryFilter.Suggested) suggestedFilterId = null
                                     openDetail(Screen.Library)
                                 },
                                 choose = ::selectPointer,
@@ -502,8 +504,8 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                 wide = wide,
                                 filter = filter,
                                 suggestedFilter = suggestedFilter,
-                                onFilter = { filter = it },
-                                onSuggestedFilter = { suggestedFilter = it },
+                                onFilter = { filterId = it.name },
+                                onSuggestedFilter = { suggestedFilterId = it?.name },
                                 actions = designActions,
                                 choose = ::selectPointer,
                                 favorite = { p -> changePreference { operations.toggleFavorite(p.id) } },

@@ -149,13 +149,13 @@ private fun SuggestedThemeStrip(state: StudioState, change: ((StudioState) -> St
                         Box(Modifier.size(8.dp).clip(CircleShape).background(foreground))
                     }
                 }
-                Text(theme.name,style=MaterialTheme.typography.labelSmall,maxLines=1,
+                Text(theme.displayLabel(),style=MaterialTheme.typography.labelSmall,maxLines=1,
                     color=if(selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
     preview?.let { theme ->
-        AlertDialog(onDismissRequest={preview=null},title={Text(theme.name)},
+        AlertDialog(onDismissRequest={preview=null},title={Text(theme.displayLabel())},
             text={Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 ThemeSample(theme,Modifier.fillMaxWidth())
                 Text(if(state.dynamic) stringResource(R.string.ui_apply_this_palette_instead_of_wallpaper_colors_pointer_designs_and_layout_s) else stringResource(R.string.ui_apply_this_palette_to_pointify_pointer_designs_and_layout_settings_stay_unc))
@@ -237,3 +237,16 @@ private fun AppearanceScale(label: String, saved: Float, range: ClosedFloatingPo
         modifier = Modifier.semantics { contentDescription = label }
     )
 }
+
+@Composable
+private fun SuggestedTheme.displayLabel(): String = stringResource(
+    when (name) {
+        "Glacier" -> R.string.palette_glacier
+        "Lavender" -> R.string.palette_lavender
+        "Matcha" -> R.string.palette_matcha
+        "Midnight" -> R.string.palette_midnight
+        "Obsidian" -> R.string.palette_obsidian
+        "Deep ocean" -> R.string.palette_deep_ocean
+        else -> error("Unknown built-in palette")
+    }
+)

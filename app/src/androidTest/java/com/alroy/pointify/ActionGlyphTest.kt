@@ -37,6 +37,14 @@ class ActionGlyphTest {
     }
 
     @Test
+    fun saveAsNewGlyphDoesNotClipAtRightEdge() {
+        val pixels = render(R.drawable.ic_action_save_new, View.LAYOUT_DIRECTION_LTR)
+        assertTrue((0 until ICON_SIZE).all { row ->
+            Color.alpha(pixels[row * ICON_SIZE + ICON_SIZE - 1]) == 0
+        })
+    }
+
+    @Test
     fun directionalGlyphsMirrorInRtl() {
         listOf(R.drawable.ic_action_back, R.drawable.ic_chevron_end).forEach { id ->
             val ltr = render(id, View.LAYOUT_DIRECTION_LTR)

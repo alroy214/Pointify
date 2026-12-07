@@ -3,6 +3,7 @@ package com.alroy.pointify.community.firebase
 import com.alroy.pointify.community.*
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.Blob
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -17,7 +18,7 @@ import java.util.Locale
 class FirestoreCommunityRepository(
     app: FirebaseApp,
     environment: FirebaseEnvironment,
-) : CommunityCatalogRepository, CommunitySocialRepository, CommunityReportsRepository {
+) : CommunityCatalogRepository, CommunitySocialRepository, CommunityReportsRepository, CommunityTransferRepository {
     init {
         require(CommunityAuthPolicy.acceptsAuthProject(environment, app.options.projectId, app.options.applicationId))
     }
@@ -172,6 +173,78 @@ class FirestoreCommunityRepository(
             .set(mapOf("targetUid" to pathSegment(authorId), "reason" to reason.name.lowercase(Locale.ROOT),
                 "details" to details, "createdAt" to FieldValue.serverTimestamp())).await()
         sameSession(viewer)
+    }
+
+    override suspend fun createDraft(slot: Int, request: PublicationRequest, payload: CommunityDesignPayload): String {
+        val viewer = uid()
+        require(slot in 1..10)
+        require(publicationRequest(PublicationDraft(LocalPublicationSource(request.sourceId, request.title),
+            request.title, request.description, request.category, true)) == request)
+        val id = viewer + "_" + slot
+        val ref = designs.document(pathSegment(id))
+        val p = payload.pointer
+        val data = mapOf(
+            "ownerUid" to viewer, "slot" to slot.toString(), "title" to request.title,
+            "description" to request.description, "category" to request.category.name.lowercase(Locale.ROOT),
+            "version" to 1, "pointer" to mapOf("shape" to p.shape, "fill" to p.fill, "outline" to p.outline,
+                "size" to p.size, "stroke" to p.stroke, "opacity" to p.opacity, "x" to p.x, "y" to p.y),
+            "hasImage" to (payload.imageCopy() != null), "status" to "draft", "rating" to 0,
+            "createdAt" to FieldValue.serverTimestamp(), "updatedAt" to FieldValue.serverTimestamp(),
+        )
+        // Use a create-only semantic via server rules: an existing draft may never be silently overwritten.
+        db.runTransaction { tx ->
+            check(!tx.get(ref).exists()) { "Design slot already occupied" }
+            tx.set(ref, data)
+        }.await()
+        sameSession(viewer)
+        return id
+    }
+
+    override suspend fun uploadDraftIcon(id: String, image: ByteArray) {
+        val viewer = uid()
+        require(image.size in 1..51200)
+        designs.document(pathSegment(id)).collection("payload").document("icon")
+            .set(mapOf("png" to Blob.fromBytes(image.copyOf()))).await()
+        sameSession(viewer)
+    }
+
+    override suspend fun publishDraft(id: String) {
+        val viewer = uid()
+        designs.document(pathSegment(id)).update(mapOf("status" to "published", "updatedAt" to FieldValue.serverTimestamp())).await()
+        sameSession(viewer)
+    }
+
+    override suspend fun hideOwnDesign(id: String) {
+        val viewer = uid()
+        designs.document(pathSegment(id)).update(mapOf("status" to "hidden", "updatedAt" to FieldValue.serverTimestamp())).await()
+        sameSession(viewer)
+    }
+
+    override suspend fun downloadPublished(id: String): DownloadedDesign {
+        val viewer = uid()
+        val ref = designs.document(pathSegment(id))
+        val doc = ref.get(Source.SERVER).await()
+        require(doc.getString("status") == "published" && doc.getLong("version") == 1L)
+        val raw = requireNotNull(doc.get("pointer") as? Map<*, *>)
+        fun number(key: String) = requireNotNull(raw[key] as? Number).toDouble()
+        fun color(key: String): Int {
+            val value = requireNotNull(raw[key] as? Long)
+            require(value in -16777216L..-1L)
+            return value.toInt()
+        }
+        require(raw.keys == setOf("shape","fill","outline","size","stroke","opacity","x","y"))
+        val pointer = CommunityPointer(requireNotNull(raw["shape"] as? String), color("fill"), color("outline"),
+            number("size"), number("stroke"), number("opacity"), number("x"), number("y"))
+        val image = if (requireNotNull(doc.getBoolean("hasImage"))) {
+            sameSession(viewer)
+            requireNotNull(ref.collection("payload").document("icon").get(Source.SERVER).await().getBlob("png")).toBytes()
+        } else null
+        // Recheck the current status after obtaining the payload.
+        sameSession(viewer)
+        require(ref.get(Source.SERVER).await().getString("status") == "published")
+        sameSession(viewer)
+        return DownloadedDesign(id, requireNotNull(doc.getString("title")), requireNotNull(doc.getString("ownerUid")),
+            CommunityDesignPayload(pointer, image))
     }
 
     private fun DocumentSnapshot.galleryDesign(name: String) = GalleryDesign(

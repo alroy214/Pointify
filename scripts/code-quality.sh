@@ -32,7 +32,7 @@ detekt_status=0
 # Independent CLI avoids AGP 9 built-in Kotlin/Gradle plugin conflicts.
 # This is syntax-based analysis, not compiler type-resolved analysis.
 java -jar "$tools/detekt-cli-2.0.0-alpha.3-all.jar" \
-    --input app/src --build-upon-default-config \
+    --input app/src --build-upon-default-config --config config/detekt.yml \
     --report "checkstyle:$reports/detekt.xml" || detekt_status=$?
 printf 'ktlint=%s detekt=%s\n' "$lint_status" "$detekt_status"
 if (( lint_status != 0 || detekt_status != 0 )); then exit 1; fi

@@ -5,6 +5,7 @@ on:
       - 'app/src/**'
       - '**/*.gradle.kts'
       - '.editorconfig'
+      - 'config/detekt.yml'
       - 'scripts/code-quality.sh'
       - '.github/workflows/code-quality.yml'
   workflow_dispatch:

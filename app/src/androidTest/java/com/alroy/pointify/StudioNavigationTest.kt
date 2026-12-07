@@ -164,6 +164,20 @@ class StudioNavigationTest {
         assertEquals(previous,scrollPosition("studio-main-scroll"),2f)
     }
 
+    @Test fun wallpaperColorsAreAvailableOnlyOnAndroid12AndLater() {
+        mainList()
+        select("Settings")
+        compose.onNodeWithContentDescription("Expand Settings").performClick()
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            compose.onNodeWithText("Wallpaper colors").assertExists()
+            compose.onNodeWithText("Wallpaper colors require Android 12 or later.").assertDoesNotExist()
+        } else {
+            compose.onNodeWithText("Wallpaper colors").assertDoesNotExist()
+            compose.onNodeWithText("Wallpaper colors require Android 12 or later.").assertExists()
+            compose.onNodeWithText("Custom colors").assertExists()
+        }
+    }
+
     @Test fun navigationDoubleTapExpandsSection() {
         mainList()
         compose.onNodeWithTag("nav-Library").performTouchInput { doubleClick() }

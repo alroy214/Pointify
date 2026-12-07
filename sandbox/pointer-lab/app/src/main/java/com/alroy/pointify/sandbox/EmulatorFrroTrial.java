@@ -13,13 +13,15 @@ import android.graphics.Paint;
 public final class EmulatorFrroTrial {
     private static final String OWNER = "com.android.shell";
     private static final String NAME = "PointifyLabCursorTrial";
+    private static final String CONTROL_NAME = "PointifyLabScalarControl";
     private static final String TARGET = "android";
     private static final String RESOURCE = "android:drawable/pointer_arrow";
     private EmulatorFrroTrial() {}
 
     public static void main(String[] args) {
         try {
-            trial();
+            trial(true);
+            trial(false);
         } catch (Throwable failure) {
             System.out.println("TRIAL_FAILURE:");
             failure.printStackTrace(System.out);
@@ -27,7 +29,7 @@ public final class EmulatorFrroTrial {
         }
     }
 
-    private static void trial() throws Exception {
+    private static void trial(boolean scalar) throws Exception {
         if (android.os.Process.myUid() != 0 || !"1".equals(prop("ro.kernel.qemu"))
                 || !("userdebug".equals(prop("ro.build.type")) || "eng".equals(prop("ro.build.type")))) {
             throw new SecurityException("Disposable rooted emulator only");
@@ -36,6 +38,10 @@ public final class EmulatorFrroTrial {
             throw new IllegalStateException("Only user 0 supported");
         }
 
+        String name = scalar ? CONTROL_NAME : NAME;
+        String resource = scalar ? "android:color/black" : RESOURCE;
+        System.out.println("CASE=" + (scalar ? "scalar-registration-only" : "binary-cursor"));
+        System.out.println("idmap2d before: " + prop("init.svc.idmap2d"));
         Class<?> service = Class.forName("android.content.om.IOverlayManager");
         Class<?> identifier = Class.forName("android.content.om.OverlayIdentifier");
         Class<?> overlay = Class.forName("android.content.om.FabricatedOverlay");
@@ -46,7 +52,7 @@ public final class EmulatorFrroTrial {
             .getMethod("getService", String.class).invoke(null, "overlay");
         Object manager = Class.forName("android.content.om.IOverlayManager$Stub")
             .getMethod("asInterface", IBinder.class).invoke(null, binder);
-        Object id = identifier.getConstructor(String.class, String.class).newInstance(OWNER, NAME);
+        Object id = identifier.getConstructor(String.class, String.class).newInstance(OWNER, name);
         Method info = service.getMethod("getOverlayInfoByIdentifier", identifier, int.class);
         Method commit = service.getMethod("commit", txn);
         Method build = txBuilder.getMethod("build");
@@ -57,13 +63,14 @@ public final class EmulatorFrroTrial {
         if (info.invoke(manager, id, 0) != null) {
             throw new IllegalStateException("Existing test overlay; discard emulator");
         }
-        String baseline = lookup();
+        String baseline = lookup(resource);
         System.out.println("BASELINE: " + baseline);
-        File png = File.createTempFile("pointify-lab-", ".png", new File("/data/local/tmp"));
-        System.out.println("PHASE: temporary file created");
+        File png = scalar ? null : File.createTempFile("pointify-lab-", ".png", new File("/data/local/tmp"));
+        if (!scalar) System.out.println("PHASE: temporary file created");
         boolean attempted = false;
         boolean removed = false;
         try {
+            if (!scalar) {
             System.out.println("PHASE: generating test PNG");
             Bitmap bitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888);
             Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -78,19 +85,38 @@ public final class EmulatorFrroTrial {
             } finally {
                 bitmap.recycle();
             }
-            try (ParcelFileDescriptor fd = ParcelFileDescriptor.open(png, ParcelFileDescriptor.MODE_READ_ONLY)) {
+            }
+            try (ParcelFileDescriptor fd = scalar ? null : ParcelFileDescriptor.open(png, ParcelFileDescriptor.MODE_READ_ONLY)) {
                 System.out.println("PHASE: constructing fabricated overlay");
                 Object ob = builder.getConstructor(String.class, String.class, String.class)
-                    .newInstance(OWNER, NAME, TARGET);
-                builder.getMethod("setResourceValue", String.class, ParcelFileDescriptor.class, String.class)
-                    .invoke(ob, RESOURCE, fd, "mdpi");
+                    .newInstance(OWNER, name, TARGET);
+                if (scalar) {
+                    builder.getMethod("setResourceValue", String.class, int.class, int.class)
+                        .invoke(ob, resource, android.util.TypedValue.TYPE_INT_COLOR_ARGB8, 0xff010101);
+                } else {
+                    System.out.println("FD_SIZE=" + fd.getStatSize() + " PNG_SIZE=" + png.length());
+                    if (fd.getStatSize() <= 0 || fd.getStatSize() != png.length()) {
+                        throw new IllegalStateException("Invalid binary descriptor size");
+                    }
+                    builder.getMethod("setResourceValue", String.class, ParcelFileDescriptor.class, String.class)
+                        .invoke(ob, resource, fd, "mdpi");
+                }
                 Object fabricated = builder.getMethod("build").invoke(ob);
                 Object registration = txBuilder.getConstructor().newInstance();
                 register.invoke(registration, fabricated);
                 System.out.println("PHASE: committing registration");
                 attempted = true;
                 commit.invoke(manager, build.invoke(registration));
-                System.out.println("REGISTERED: " + info.invoke(manager, id, 0));
+                Object registered = info.invoke(manager, id, 0);
+                System.out.println("REGISTERED: " + registered);
+                if (registered == null) throw new IllegalStateException("Registration not observable");
+                if (scalar) {
+                    if ((Boolean) registered.getClass().getMethod("isEnabled").invoke(registered)) {
+                        throw new IllegalStateException("Unexpectedly enabled scalar control");
+                    }
+                    System.out.println("SCALAR_REGISTERED=true");
+                    return;
+                }
                 Object activation = txBuilder.getConstructor().newInstance();
                 enable.invoke(activation, id, true, 0);
                 System.out.println("PHASE: committing enable");
@@ -99,7 +125,7 @@ public final class EmulatorFrroTrial {
                 System.out.println("ACTIVE: " + active);
                 boolean isEnabled = active != null && (Boolean) active.getClass().getMethod("isEnabled").invoke(active);
                 System.out.println("ENABLED=" + isEnabled);
-                String changed = lookup();
+                String changed = lookup(resource);
                 System.out.println("LOOKUP DURING: " + changed);
                 System.out.println("LOOKUP_CHANGED=" + !baseline.equals(changed));
                 if (!isEnabled) throw new IllegalStateException("Overlay did not enable; policy or idmap failure");
@@ -116,11 +142,12 @@ public final class EmulatorFrroTrial {
                     removed = info.invoke(manager, id, 0) == null;
                 }
             } finally {
-                if (!png.delete()) System.out.println("Temporary PNG cleanup uncertain; discard emulator.");
-                String after = lookup();
+                if (png != null && !png.delete()) System.out.println("Temporary PNG cleanup uncertain; discard emulator.");
+                String after = lookup(resource);
                 System.out.println("LOOKUP AFTER: " + after);
                 System.out.println("REMOVED=" + removed);
                 System.out.println("BASELINE_RESTORED=" + baseline.equals(after));
+                System.out.println("idmap2d after: " + prop("init.svc.idmap2d"));
                 if (!removed || !baseline.equals(after)) {
                     throw new IllegalStateException("Rollback unverified; discard emulator");
                 }
@@ -132,8 +159,8 @@ public final class EmulatorFrroTrial {
         return command("/system/bin/getprop", name).trim();
     }
 
-    private static String lookup() throws Exception {
-        return command("/system/bin/cmd", "overlay", "lookup", "--user", "0", TARGET, RESOURCE).trim();
+    private static String lookup(String resource) throws Exception {
+        return command("/system/bin/cmd", "overlay", "lookup", "--user", "0", TARGET, resource).trim();
     }
 
     private static String command(String... arguments) throws Exception {

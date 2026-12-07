@@ -14,3 +14,6 @@ Root native probe now reports runtime vector flags, candidate framework resource
 
 ## Emulator FRRO trial
 The isolated workflow now runs one API 35 emulator test after APK compilation. A root-only emulator-guarded entry point attempts a bitmap FRRO registration, enable, query, unregister and baseline lookup comparison. No app UI launches this experiment and the helper refuses physical hardware. Negative policy/idmap results remain failures with cleanup evidence; a changed resource lookup does not establish a visible system-wide pointer change. No vector experiment or physical device writes yet. Discard emulator after execution, particularly on interruption.
+
+### FRRO diagnostic control
+Run scalar framework color registration without enabling it, then unregister and verify baseline. Only after successful scalar cleanup attempt binary cursor registration. Check file descriptor length and collect crash-buffer and idmap2 logs. This isolates the failing stage without weakening overlay policy. Successful scalar registration does not prove cursor overlayability. Failure remains a test failure; no physical device actions.

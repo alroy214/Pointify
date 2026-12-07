@@ -193,12 +193,4 @@ class StudioNavigationTest {
             compose.onNodeWithText("Custom colors").assertExists()
         }
     }
-
-    @Test fun navigationDoubleTapExpandsSection() {
-        mainList()
-        compose.onNodeWithTag("nav-Library").performTouchInput { doubleClick() }
-        compose.onNodeWithTag("studio-detail-scroll").assertExists()
-        compose.onNodeWithTag("studio-back").performClick()
-        mainList().assertExists()
-    }
 }

@@ -154,10 +154,24 @@ class StudioNavigationTest {
         mainList()
         select("Library")
         compose.onNodeWithTag("import-design").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithContentDescription("Actions for Mouse Design 1").performScrollTo().performClick()
-        compose.onNodeWithText("Export").assertIsDisplayed()
-        compose.onNodeWithText("Share").assertIsDisplayed()
-        compose.onNodeWithText("Remove").assertIsDisplayed()
+        val actions=compose.onNodeWithContentDescription("Actions for Mouse Design 1")
+        actions.performScrollTo()
+        compose.waitForIdle()
+        // Bring the overflow anchor away from the viewport edge before opening
+        // the platform popup (older Android versions clip edge-anchored menus).
+        val viewport=mainList().fetchSemanticsNode()
+        val anchor=actions.fetchSemanticsNode()
+        val delta=(anchor.positionInRoot.y+anchor.size.height/2f)-
+            (viewport.positionInRoot.y+viewport.size.height/2f)
+        mainList().performSemanticsAction(SemanticsActions.ScrollBy) { it(0f,delta) }
+        compose.waitForIdle()
+        actions.assertIsDisplayed().performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("Export").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Export").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Share").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Remove").performScrollTo().assertIsDisplayed()
     }
 
     @Test fun suggestedDesignNamesSkipExistingNames() {

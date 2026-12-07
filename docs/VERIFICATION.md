@@ -15,7 +15,7 @@ Record the model, Android version, One UI version, app version and channel.
 - Tablet and external-display sizing, DeX and Samsung Multi Control transitions.
 - Touch, S Pen and mouse input remain unaffected.
 - Optional reapplication after restart.
-- Profile save/update, import/export and Share, including custom images.
+- Design Save, Save as new, Import design, Export, Share and Remove, including custom images. Verify built-in designs cannot be removed or overwritten.
 - Updates preserve local profiles and use the same signing certificate.
 
 Emulator success is not proof of OEM-native support. Report device-specific behavior rather than inferring firmware compatibility from Android version alone.

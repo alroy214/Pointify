@@ -18,4 +18,4 @@ Pointify exports individual saved designs as UTF-8 JSON files with the .pointify
 
 Imports validate the format, version, numeric bounds and image payload. Files are limited to 12 MiB; images are limited to 8 MiB before decoding and normalized into private image storage. An imported profile gets a fresh local ID; duplicate names receive a numeric suffix. App themes, favorites, display settings, local paths and signing data are not included.
 
-Use the system file picker for Import and Export, or Share to send a profile through Android's share sheet. The recipient imports the file into their own library.
+Use Import design to open the system file picker. The menu on a saved design offers Export, Share and Remove; built-in designs cannot be overwritten or removed. Share sends the selected design through Android's share sheet. The recipient imports the file into their own library.

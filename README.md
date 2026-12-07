@@ -30,8 +30,8 @@ Pointify is a mouse pointer design studio that uses Samsung's native pointer int
 | :--- | :--- |
 | Pointer studio | Customize shape, fill, outline, size, transparency and click point. |
 | Curated collections | Explore Windows-style, Samsung DeX, iOS-inspired and studio designs. |
-| Personal library | Create, edit and favorite saved pointers. Save updates the selected design; Save as creates a copy. |
-| Portable profiles | Import, export and share individual .pointify files, including custom images. |
+| Personal library | Create, edit and favorite saved pointers. Save updates the selected design; Save as new creates a separate design. |
+| Portable designs | Import, export and share individual .pointify files, including custom images. |
 | Adaptive interface | Material 3 layouts for phones, tablets and wide windows, with configurable themes, colors and layout. |
 | Display sizing | Separate tablet and external-display size preferences, applied using a selected reference display. |
 | Native control | Apply or restore the system pointer; optionally reapply the last request after reboot. |
@@ -42,7 +42,7 @@ Pointify is a mouse pointer design studio that uses Samsung's native pointer int
 2. Customize the pointer, including its hotspot (the precise click location).
 3. Save it to your library and select Apply to change the system pointer.
 4. Use Restore to return to the system default.
-5. Use Import profile, Export or Share in the personal library to move designs between devices.
+5. Use Import design in the library, or Export and Share from a saved design’s menu.
 
 ## Downloads
 

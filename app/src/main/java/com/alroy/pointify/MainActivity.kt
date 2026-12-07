@@ -485,7 +485,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                     OutlinedButton(onClick={openDetail(Screen.Editor)},modifier=Modifier.weight(1f).heightIn(min=52.dp)) { Text("Customize") }
                                 }
                                 TextButton(onClick=::previewPointer,enabled=engine.available&&!busy&&!savingDesign,modifier=Modifier.align(Alignment.CenterHorizontally).testTag("home-preview")) {
-                                    ActionGlyph("preview"); Spacer(Modifier.width(8.dp)); Text("Preview · 5s")
+                                    ActionGlyph("preview"); Spacer(Modifier.width(8.dp)); Text("Preview")
                                 }
                             }
                             Column(modifier=Modifier.fillMaxWidth().testTag("stage-Library"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
@@ -615,8 +615,8 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                     ResetButton("Design",::resetDraft)
                                 }
                                 Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                                    DesignSaveActions(activeProfileId!=null,!busy&&!savingDesign,::saveCurrent,{saveDialog=true},engine.available&&!busy&&!savingDesign,::apply,::previewPointer)
-                                    EditorFileActions(state.saved.firstOrNull { it.id==activeProfileId },designActions,
+                                    DesignSaveActions(activeProfileId!=null,!busy&&!savingDesign,::saveCurrent,{saveDialog=true},engine.available&&!busy&&!savingDesign,::apply)
+                                    EditorFileActions(state.saved.firstOrNull { it.id==activeProfileId },designActions,engine.available&&!busy&&!savingDesign,::previewPointer,
                                         {importer.launch("image/*")},{profileImporter.launch(arrayOf("*/*"))})
                                 }
                                 if(wide) Row(horizontalArrangement=Arrangement.spacedBy(24.dp)) { Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(16.dp)) { Hero(draft,images,false); Precision(draft,images,::edit,anchor("precision")) }; Column(Modifier.weight(1f)) { EditorControls(draft,::edit,anchor("shape")) } }
@@ -774,13 +774,10 @@ internal fun nextMouseDesignName(names:List<String>):String {
 }
 
 @OptIn(ExperimentalLayoutApi::class)
-@Composable private fun DesignSaveActions(hasSavedDesign:Boolean,enabled:Boolean,save:()->Unit,saveNew:()->Unit,canApply:Boolean,apply:()->Unit,preview:()->Unit) {
+@Composable private fun DesignSaveActions(hasSavedDesign:Boolean,enabled:Boolean,save:()->Unit,saveNew:()->Unit,canApply:Boolean,apply:()->Unit) {
     FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
         FilledTonalButton(onClick=apply,enabled=canApply,modifier=Modifier.testTag("apply-design")) {
             ActionGlyph("apply"); Spacer(Modifier.width(8.dp)); Text("Apply")
-        }
-        OutlinedButton(onClick=preview,enabled=canApply,modifier=Modifier.testTag("preview-design")) {
-            ActionGlyph("preview"); Spacer(Modifier.width(8.dp)); Text("Preview · 5s")
         }
         if(hasSavedDesign) Button(onClick=save,enabled=enabled,modifier=Modifier.testTag("save-design")) {
             DesignSaveIcon(false); Spacer(Modifier.width(8.dp)); Text("Save")
@@ -794,9 +791,12 @@ internal fun nextMouseDesignName(names:List<String>):String {
 }
 
 @OptIn(ExperimentalLayoutApi::class)
-@Composable private fun EditorFileActions(profile:SavedPointer?,actions:DesignActions,importImage:()->Unit,importDesign:()->Unit) {
+@Composable private fun EditorFileActions(profile:SavedPointer?,actions:DesignActions,canPreview:Boolean,preview:()->Unit,importImage:()->Unit,importDesign:()->Unit) {
     var importMenu by remember { mutableStateOf(false) }
     FlowRow(horizontalArrangement=Arrangement.spacedBy(4.dp),verticalArrangement=Arrangement.spacedBy(0.dp)) {
+        TextButton(onClick=preview,enabled=canPreview,modifier=Modifier.testTag("preview-design")) {
+            ActionGlyph("preview"); Spacer(Modifier.width(6.dp)); Text("Preview")
+        }
         Box {
             TextButton(onClick={importMenu=true},enabled=actions.enabled,modifier=Modifier.testTag("editor-import")) {
                 ActionGlyph("import"); Spacer(Modifier.width(6.dp)); Text("Import")

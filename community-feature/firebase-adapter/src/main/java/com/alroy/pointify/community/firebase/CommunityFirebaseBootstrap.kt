@@ -3,13 +3,11 @@ package com.alroy.pointify.community.firebase
 import android.content.Context
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
-import com.google.firebase.appcheck.FirebaseAppCheck
-import com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory
 
 /**
  * Call only following explicit community opt-in and after live pilot approval.
  * Uses a named Firebase app; never falls back to the default app or another environment.
- * This establishes the client, not a valid attestation or authorization.
+ * No device attestation is required. Authentication and server rules govern access.
  */
 object CommunityFirebaseBootstrap {
     @Synchronized
@@ -41,9 +39,6 @@ object CommunityFirebaseBootstrap {
                 .setApiKey(config.apiKey)
                 .build(),
             name,
-        )
-        FirebaseAppCheck.getInstance(app).installAppCheckProviderFactory(
-            PlayIntegrityAppCheckProviderFactory.getInstance(),
         )
         return app
     }

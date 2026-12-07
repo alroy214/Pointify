@@ -29,7 +29,7 @@ For trusted deletion, remove each existing star and decrement the corresponding 
 ## Launch checklist
 
 - [ ] Emulator validation of rules, batch operations, cross-account access and cleanup.
-- [ ] Supported Auth method and App Check verified with Galaxy Store/sideloaded builds.
+- [ ] Supported Auth method and authorized access verified on stock, rooted and unlocked devices using Galaxy Store/sideloaded builds; no device-integrity requirement. Quota-abuse risk reviewed and accepted.
 - [ ] Separate Spark project, no billing attached, quota and kill-switch verification.
 - [ ] Explicit opt-in, public/private data notices, creator attribution, reporting, blocking and account/data deletion.
 - [ ] Native import validation, offline behavior, caching and bounded queries.

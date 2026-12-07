@@ -32,10 +32,10 @@ Use Firebase Auth UIDs (no email, phone number, token or device identifier in pu
 
 ## Explicit limitations / public-release blockers
 
-- The emulator rules are a closed pilot, not production-ready. App Check is not enforced by this repository; configure and verify Play Integrity for Galaxy Store/sideload distribution and supported devices before enabling a live community.
+- The emulator rules are a closed pilot, not production-ready. Device integrity and store licensing are not admission requirements. No Play Integrity provider or App Check enforcement is used. Review quota-abuse exposure before admitting testers; Auth and Firestore rules do not establish client authenticity.
 - Firebase Rules cannot decode images, do general per-user rate limiting, detect all spam, or prove one account per person. The ten slots and UID-keyed actions limit unique documents, not repeated writes, reads or collusion. A malicious member can exhaust quota. Disable access if needed; no billing fallback.
 - Stars are private. Rating is a nonnegative integer initialized to zero, including in drafts. Published ratings may change only by +1/-1 together with creation/deletion of the caller's unique star; no self-stars. Popularity feeds query published designs ordered by rating descending then createdAt descending (optionally by category). Download metrics, full-text search and automated moderation remain deferred. The rating rules require emulator verification; they do not prevent collusion or fake accounts.
-- No live service, identity setup, deletion workflow or moderation UI exists yet. Before real users: validate all rules against the emulator, test adversarial imports, design deletion and reporting workflows, review privacy/UGC policies, set up Auth/App Check, manually verify Spark and quotas. Use a demo project for emulator tests only.
+- No live service, identity setup, deletion workflow or moderation UI exists yet. Before real users: validate all rules against the emulator, test adversarial imports, design deletion and reporting workflows, review privacy/UGC policies, set up Auth and verify admission controls, manually verify Spark and quotas. Use a demo project for emulator tests only.
 
 ## Local verification
 

@@ -1,0 +1,85 @@
+package com.alroy.pointify.community
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import org.junit.Assert.*
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class CommunityViewModelTest {
+    private val dispatcher = StandardTestDispatcher()
+    private val design = GalleryDesign("a","creator","Creator","Arrow","",CommunityCategory.CLASSIC,1)
+    private val social = object : CommunitySocialRepository {
+        override suspend fun loadSocial(designId: String) = DesignSocialState(designId,"creator","viewer",1,false)
+        override suspend fun setStar(designId: String, starred: Boolean) = loadSocial(designId).copy(starred=starred,rating=if(starred) 2 else 1)
+        override suspend fun saveComment(designId: String, text: String) = loadSocial(designId)
+        override suspend fun deleteOwnComment(designId: String) = loadSocial(designId)
+        override suspend fun loadCreator(creatorId: String): CreatorProfile? = null
+        override suspend fun setCreatorIgnored(creatorId: String, ignored: Boolean) = Unit
+    }
+    @Before fun setup() { Dispatchers.setMain(dispatcher) }
+    @After fun teardown() { Dispatchers.resetMain() }
+
+    @Test fun pagingAndSessionReset() = runTest(dispatcher) {
+        val designs = (1..25).map { design.copy(id=it.toString(),rating=it) }
+        val vm = CommunityViewModel(InMemoryGalleryRepository(designs),social)
+        vm.refresh(); runCurrent()
+        assertEquals(20,vm.state.value.gallery.designs.size)
+        assertTrue(vm.state.value.canLoadMore)
+        vm.loadMore(); vm.loadMore(); runCurrent()
+        assertEquals(25,vm.state.value.gallery.designs.size)
+        assertFalse(vm.state.value.canLoadMore)
+        vm.resetSession()
+        assertEquals(CommunityUiState(),vm.state.value)
+    }
+
+    @Test fun cancelledRefreshCannotRestoreClearedSession() = runTest(dispatcher) {
+        val pending = CompletableDeferred<CatalogPage>()
+        val repo = object : CommunityCatalogRepository {
+            override suspend fun loadIgnoredCreators() = emptySet<String>()
+            override suspend fun loadPage(query: CatalogQuery,cursor: CatalogCursor?) = pending.await()
+        }
+        val vm = CommunityViewModel(repo,social)
+        vm.refresh(); runCurrent()
+        assertEquals(GalleryLoadState.Loading,vm.state.value.gallery.loadState)
+        vm.resetSession()
+        pending.complete(CatalogPage(listOf(design),null)); runCurrent()
+        assertEquals(CommunityUiState(),vm.state.value)
+    }
+
+    @Test fun selectionStarAndBack() = runTest(dispatcher) {
+        val vm = CommunityViewModel(InMemoryGalleryRepository(listOf(design)),social)
+        vm.refresh(); runCurrent()
+        vm.select("a"); runCurrent()
+        assertEquals(CommunityScreen.DETAILS,vm.state.value.screen)
+        vm.star(true); runCurrent()
+        assertEquals(2,vm.state.value.gallery.designs.single().rating)
+        assertTrue(requireNotNull(vm.state.value.social).starred)
+        vm.back()
+        assertNull(vm.state.value.social)
+        assertNull(vm.state.value.gallery.selectedDesignId)
+        vm.resetSession()
+    }
+
+    @Test fun publicationRequiresFreshConsentAfterChange() = runTest(dispatcher) {
+        val vm = CommunityViewModel(InMemoryGalleryRepository(emptyList()),social)
+        vm.openPublish()
+        val draft = PublicationDraft(LocalPublicationSource("local","Arrow"),"Arrow",confirmedPublic=true)
+        vm.publication(draft)
+        assertFalse(vm.state.value.publication.confirmedPublic)
+        vm.publication(vm.state.value.publication.copy(confirmedPublic=true))
+        assertNotNull(publicationRequest(vm.state.value.publication))
+        vm.publication(vm.state.value.publication.copy(title="Changed"))
+        assertNull(publicationRequest(vm.state.value.publication))
+        vm.back()
+        assertEquals(PublicationDraft(),vm.state.value.publication)
+    }
+}

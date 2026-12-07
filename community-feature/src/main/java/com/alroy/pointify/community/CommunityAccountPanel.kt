@@ -1,0 +1,82 @@
+package com.alroy.pointify.community
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+
+enum class CommunityAccountStatus { SIGNED_OUT, UNVERIFIED, VERIFIED }
+data class CommunityAccountUi(
+    val status: CommunityAccountStatus = CommunityAccountStatus.SIGNED_OUT,
+    val busy: Boolean = false,
+    val failed: Boolean = false,
+    val requestSent: Boolean = false,
+)
+
+/** UI only: caller serializes auth actions, clears session state and supplies account status. */
+@Composable
+fun CommunityAccountPanel(
+    state: CommunityAccountUi,
+    googleAvailable: Boolean,
+    onEmailSignIn: (String, String) -> Unit,
+    onGoogleSignIn: () -> Unit,
+    onResetPassword: (String) -> Unit,
+    onSendVerification: () -> Unit,
+    onRefreshVerification: () -> Unit,
+    onSignOut: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    // Never save a password to SavedStateHandle, persistent preferences or rememberSaveable.
+    var email by remember(state.status) { mutableStateOf("") }
+    var password by remember(state.status) { mutableStateOf("") }
+    Column(modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(stringResource(R.string.community_account_notice))
+        if (state.busy) CircularProgressIndicator()
+        if (state.failed) Text(stringResource(R.string.community_account_failed))
+        if (state.requestSent) Text(stringResource(R.string.community_account_request_sent))
+        when (state.status) {
+            CommunityAccountStatus.SIGNED_OUT -> {
+                OutlinedTextField(email, { email = it }, label = { Text(stringResource(R.string.community_email)) },
+                    enabled = !state.busy, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(password, { password = it }, label = { Text(stringResource(R.string.community_password)) },
+                    enabled = !state.busy, singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth())
+                Button(onClick = {
+                    val submitted = password
+                    password = ""
+                    onEmailSignIn(email.trim(), submitted)
+                }, enabled = !state.busy && email.isNotBlank() && password.isNotEmpty()) {
+                    Text(stringResource(R.string.community_sign_in))
+                }
+                if (googleAvailable) TextButton(onClick = { password = ""; onGoogleSignIn() }, enabled = !state.busy) {
+                    Text(stringResource(R.string.community_sign_in_google))
+                }
+                TextButton(onClick = { password = ""; onResetPassword(email.trim()) },
+                    enabled = !state.busy && email.isNotBlank()) { Text(stringResource(R.string.community_reset_password)) }
+            }
+            CommunityAccountStatus.UNVERIFIED -> {
+                Text(stringResource(R.string.community_verify_email))
+                TextButton(onClick = onSendVerification, enabled = !state.busy) { Text(stringResource(R.string.community_send_verification)) }
+                TextButton(onClick = onRefreshVerification, enabled = !state.busy) { Text(stringResource(R.string.community_refresh_account)) }
+            }
+            CommunityAccountStatus.VERIFIED -> Text(stringResource(R.string.community_account_ready))
+        }
+        if (state.status != CommunityAccountStatus.SIGNED_OUT) {
+            TextButton(onClick = onSignOut, enabled = !state.busy) { Text(stringResource(R.string.community_sign_out)) }
+        }
+    }
+}

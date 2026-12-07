@@ -40,13 +40,14 @@ class CommunityViewModel(
     fun refresh() {
         galleryJob?.cancel()
         socialJob?.cancel()
+        socialJob = null
         socialRevision++
         val generation = ++revision
         cursor = null
         val old = mutable.value
         mutable.value = old.copy(screen = CommunityScreen.GALLERY, gallery = old.gallery.copy(
             designs = emptyList(), selectedDesignId = null, loadState = GalleryLoadState.Loading),
-            canLoadMore = false, loadingMore = false, social = null, actionFailed = false)
+            canLoadMore = false, loadingMore = false, social = null, actionFailed = false, publication = PublicationDraft())
         galleryJob = viewModelScope.launch {
             try {
                 val ignored = catalog.loadIgnoredCreators()
@@ -117,6 +118,7 @@ class CommunityViewModel(
         socialAction { socialRepository.loadSocial(id) }
     }
 
+    fun retrySocial() = socialAction { socialRepository.loadSocial(it) }
     fun star(value: Boolean) = socialAction { socialRepository.setStar(it, value) }
     fun comment(text: String) = socialAction { socialRepository.saveComment(it, text) }
     fun deleteComment() = socialAction { socialRepository.deleteOwnComment(it) }
@@ -130,7 +132,8 @@ class CommunityViewModel(
         socialJob = viewModelScope.launch {
             try {
                 val result = action(id)
-                if (generation == socialRevision && result.designId == id) {
+                require(result.designId == id) { "Mismatched social response" }
+                if (generation == socialRevision) {
                     val now = mutable.value
                     mutable.value = now.copy(social = result.copy(submitting = false), gallery = now.gallery.copy(
                         designs = now.gallery.designs.map { if (it.id == id) it.copy(rating = result.rating) else it }))

@@ -31,7 +31,7 @@ fun CommunityScreenHost(
 ) {
     val state by controller.state.collectAsState()
     LaunchedEffect(controller) { controller.refresh() }
-    var comment by remember(state.gallery.selectedDesignId) { mutableStateOf("") }
+    var comment by remember(controller, state.gallery.selectedDesignId) { mutableStateOf("") }
     Column(modifier.fillMaxSize()) {
         if (state.actionFailed) Text(stringResource(R.string.community_action_failed))
         when (state.screen) {
@@ -54,6 +54,9 @@ fun CommunityScreenHost(
                 state.gallery, controller::back, onOpenLocalPreview, onReportDesign, preview,
                 onViewCreator = onViewCreator,
                 socialContent = { design ->
+                    if (state.social == null && state.actionFailed) {
+                        TextButton(onClick = controller::retrySocial) { Text(stringResource(R.string.community_retry)) }
+                    }
                     state.social?.takeIf { it.designId == design.id }?.let { social ->
                         CommunitySocialPanel(social, state.gallery.filter.ignoredCreators, comment, { comment = it },
                             { controller.star(it) }, { controller.comment(it) }, { controller.deleteComment() },

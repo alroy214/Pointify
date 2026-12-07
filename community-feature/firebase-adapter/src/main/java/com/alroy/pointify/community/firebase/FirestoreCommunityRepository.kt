@@ -23,15 +23,18 @@ class FirestoreCommunityRepository(
         require(CommunityAuthPolicy.acceptsAuthProject(environment, app.options.projectId, app.options.applicationId))
     }
     private val auth = FirebaseAuth.getInstance(app)
+    private val sessionUid = requireNotNull(auth.currentUser?.uid) { "Authentication required" }
+    @Volatile private var closed = false
+    fun closeSession() { closed = true }
     private val db = FirebaseFirestore.getInstance(app).also {
         it.firestoreSettings = FirebaseFirestoreSettings.Builder()
             .setLocalCacheSettings(MemoryCacheSettings.newBuilder().build()).build()
     }
     private val designs get() = db.collection("designs")
     private val profiles get() = db.collection("profiles")
-    private fun uid(): String = requireNotNull(auth.currentUser?.uid) { "Authentication required" }
+    private fun uid(): String { sameSession(sessionUid); return sessionUid }
     private fun sameSession(expected: String) {
-        check(auth.currentUser?.uid == expected) { "Community session changed" }
+        check(!closed && expected == sessionUid && auth.currentUser?.uid == expected) { "Community session changed" }
     }
     private class Cursor(
         val owner: FirestoreCommunityRepository,
@@ -96,6 +99,7 @@ class FirestoreCommunityRepository(
         require(creatorId != viewer)
         val ref = profiles.document(viewer).collection("blocks").document(pathSegment(creatorId))
         db.runTransaction { tx ->
+            sameSession(viewer)
             val current = tx.get(ref).exists()
             if (ignored && !current) tx.set(ref, mapOf("createdAt" to FieldValue.serverTimestamp()))
             if (!ignored && current) tx.delete(ref)
@@ -128,6 +132,7 @@ class FirestoreCommunityRepository(
         val design = designs.document(pathSegment(designId))
         val star = design.collection("stars").document(viewer)
         db.runTransaction { tx ->
+            sameSession(viewer)
             val parent = tx.get(design)
             require(parent.getString("status") == "published" && parent.getString("ownerUid") != viewer)
             val current = tx.get(star).exists()
@@ -193,6 +198,7 @@ class FirestoreCommunityRepository(
         )
         // Use a create-only semantic via server rules: an existing draft may never be silently overwritten.
         db.runTransaction { tx ->
+            sameSession(viewer)
             check(!tx.get(ref).exists()) { "Design slot already occupied" }
             tx.set(ref, data)
         }.await()

@@ -9,3 +9,5 @@ From repository root with the same Android SDK/Gradle versions as Pointify:
 gradle -p community-feature testDebugUnitTest lintDebug assembleDebug
 ```
 The Android build must be verified before integration.
+
+Social increment: state-hoisted star/comment controls, creator profile presentation and typed repository contract. No client-set counter or acting UID; authenticated adapters must enforce atomic votes, ownership, bounded pages and ignore policy. The current panel expects one bounded comment page. It emits requests only; actual persistence, user-session handling, and trusted moderation execution remain pending.

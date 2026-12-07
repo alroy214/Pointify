@@ -25,4 +25,14 @@
     <string name="community_public_title">Public title (up to 40 characters)</string>
     <string name="community_description">Description (up to 280 characters)</string>
     <string name="community_public_confirmation">I want to share this design and its public metadata with community members.</string>
+    <string name="community_star">Star</string>
+    <string name="community_unstar">Remove star</string>
+    <string name="community_comments">Comments</string>
+    <string name="community_delete_comment">Delete my comment</string>
+    <string name="community_report_comment">Report comment</string>
+    <string name="community_comment_hint">Your comment (up to 500 characters)</string>
+    <string name="community_save_comment">Save comment</string>
+    <string name="community_ignore_creator">Hide creator</string>
+    <string name="community_unignore_creator">Show creator</string>
+    <string name="community_view_creator">View creator</string>
 </resources>

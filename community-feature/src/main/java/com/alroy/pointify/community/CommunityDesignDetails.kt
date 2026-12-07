@@ -29,6 +29,8 @@ fun CommunityDesignDetails(
     onReport: (String) -> Unit,
     preview: @Composable (GalleryDesign, Modifier) -> Unit,
     modifier: Modifier = Modifier,
+    onViewCreator: ((String) -> Unit)? = null,
+    socialContent: @Composable (GalleryDesign) -> Unit = {},
 ) {
     val design = selectedDesign(state)
     Column(
@@ -47,6 +49,11 @@ fun CommunityDesignDetails(
             }
             Text(design.title, style = MaterialTheme.typography.headlineSmall)
             Text(stringResource(R.string.community_by_creator, design.creatorName))
+            if (onViewCreator != null) {
+                TextButton(onClick = { onViewCreator(design.creatorId) }) {
+                    Text(stringResource(R.string.community_view_creator))
+                }
+            }
             Text(stringResource(design.category.labelResource()))
             Text(pluralStringResource(R.plurals.community_stars, design.rating, design.rating))
             if (design.description.isNotBlank()) Text(design.description)
@@ -54,6 +61,7 @@ fun CommunityDesignDetails(
                 Text(stringResource(R.string.community_open_preview))
             }
             Text(stringResource(R.string.community_preview_notice))
+            socialContent(design)
             TextButton(onClick = { onReport(design.id) }) {
                 Text(stringResource(R.string.community_report_design))
             }

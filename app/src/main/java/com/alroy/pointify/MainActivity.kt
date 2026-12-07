@@ -18,6 +18,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
@@ -685,6 +686,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
         dismissButton={TextButton(enabled=!busy,onClick={confirmSettingsReset=false}){Text("Cancel")}})
     if(confirmFactoryReset) AlertDialog(
         onDismissRequest={if(!busy) confirmFactoryReset=false},
+        icon={CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.error){ActionGlyph("remove")}},
         title={Text("Confirm factory reset?")},
         text={Text("This permanently deletes Pointify's saved designs, imported images, favorites, custom colors and preferences. It does not reset your device. Exported files outside Pointify are not deleted.")},
         confirmButton={TextButton(enabled=!busy,onClick={factoryReset()},colors=ButtonDefaults.textButtonColors(contentColor=MaterialTheme.colorScheme.error)){Text("Factory reset")}},
@@ -720,7 +722,6 @@ internal fun nextMouseDesignName(names:List<String>):String {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable private fun EditorFileActions(profile:SavedPointer?,actions:DesignActions,importImage:()->Unit,importDesign:()->Unit) {
     var importMenu by remember { mutableStateOf(false) }
-    val canManage=actions.enabled && profile!=null
     FlowRow(horizontalArrangement=Arrangement.spacedBy(4.dp),verticalArrangement=Arrangement.spacedBy(0.dp)) {
         Box {
             TextButton(onClick={importMenu=true},enabled=actions.enabled,modifier=Modifier.testTag("editor-import")) {
@@ -731,15 +732,17 @@ internal fun nextMouseDesignName(names:List<String>):String {
                 DropdownMenuItem(text={Text("Import design")},leadingIcon={ActionGlyph("import")},onClick={importMenu=false;importDesign()})
             }
         }
-        TextButton(onClick={profile?.let(actions.export)},enabled=canManage,modifier=Modifier.testTag("editor-export")) {
-            ActionGlyph("export"); Spacer(Modifier.width(6.dp)); Text("Export")
-        }
-        TextButton(onClick={profile?.let(actions.share)},enabled=canManage,modifier=Modifier.testTag("editor-share")) {
-            ActionGlyph("share"); Spacer(Modifier.width(6.dp)); Text("Share")
-        }
-        TextButton(onClick={profile?.let(actions.remove)},enabled=canManage,modifier=Modifier.testTag("editor-remove"),
-            colors=ButtonDefaults.textButtonColors(contentColor=MaterialTheme.colorScheme.error)) {
-            ActionGlyph("remove"); Spacer(Modifier.width(6.dp)); Text("Remove")
+        if (actions.enabled && profile != null) {
+            TextButton(onClick={actions.export(profile)},modifier=Modifier.testTag("editor-export")) {
+                ActionGlyph("export"); Spacer(Modifier.width(6.dp)); Text("Export")
+            }
+            TextButton(onClick={actions.share(profile)},modifier=Modifier.testTag("editor-share")) {
+                ActionGlyph("share"); Spacer(Modifier.width(6.dp)); Text("Share")
+            }
+            TextButton(onClick={actions.remove(profile)},modifier=Modifier.testTag("editor-remove"),
+                colors=ButtonDefaults.textButtonColors(contentColor=MaterialTheme.colorScheme.error)) {
+                ActionGlyph("remove"); Spacer(Modifier.width(6.dp)); Text("Remove")
+            }
         }
     }
 }
@@ -931,11 +934,13 @@ internal fun nextMouseDesignName(names:List<String>):String {
             "About" -> "info"
             "Compatibility & credits" -> "info"
             "Reset settings" -> "reset"
-            "Factory reset" -> "reset"
+            "Factory reset" -> "remove"
             else -> null
         }
         if(glyph!=null) {
-            CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant) { ActionGlyph(glyph) }
+            val glyphColor = if (title == "Factory reset") MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.onSurfaceVariant
+            CompositionLocalProvider(LocalContentColor provides glyphColor) { ActionGlyph(glyph) }
             Spacer(Modifier.width(12.dp))
         }
         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)){
@@ -1218,4 +1223,22 @@ private data class DesignActions(val ids:Set<String>,val enabled:Boolean,
     if(confirmDefault && reset!=null) ConfirmDefaultsDialog("$label color",{confirmDefault=false},reset)
 }
 @Composable private fun Precision(d:PointerDesign,images:LocalImages,onEdit:(PointerDesign)->Unit,modifier:Modifier=Modifier){Panel("Click point",reset={onEdit(d.resetHotspot())},modifier=modifier){Text("Move the target to the exact click location.",color=MaterialTheme.colorScheme.onSurfaceVariant);Box(Modifier.size(150.dp).align(Alignment.CenterHorizontally).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainerLowest),contentAlignment=Alignment.Center){PointerPreview(d,images,Modifier.fillMaxSize());Canvas(Modifier.fillMaxSize()){val p=Offset(size.width*d.hotspotX,size.height*d.hotspotY);drawCircle(Color.White,7.dp.toPx(),p);drawCircle(Color(0xffd23b57),4.dp.toPx(),p)}};ValueSlider("Horizontal",d.hotspotX*100,0f..99f,"%"){onEdit(d.copy(hotspotX=it/100))};ValueSlider("Vertical",d.hotspotY*100,0f..99f,"%"){onEdit(d.copy(hotspotY=it/100))}} }
-@Composable internal fun ToggleRow(title:String,subtitle:String,checked:Boolean,onChange:(Boolean)->Unit){Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(title,fontWeight=FontWeight.Medium);Text(subtitle,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)};Switch(checked=checked,onCheckedChange=onChange)} }
+@Composable
+internal fun ToggleRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.Medium)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.width(12.dp))
+        // The parent owns the single toggle action and accessibility state.
+        Switch(checked = checked, onCheckedChange = null)
+    }
+}

@@ -9,16 +9,9 @@ Main and Preview are separate Android applications and use separate existing sig
 
 Never regenerate either key for routine updates. Preview uses globally increasing Android version codes independently of the displayed per-PR preview number.
 
-## One-time environment migration
+## Environment configuration
 
-After this workflow revision has been reviewed and merged, the repository owner must configure **only** the existing `pointify-preview-signing` environment:
-
-1. Retain the existing secrets `POINTIFY_PREVIEW_KEYSTORE_BASE64`, `POINTIFY_PREVIEW_STORE_PASSWORD` and variable `POINTIFY_PREVIEW_CERT_SHA256`. Do not replace the certificate.
-2. Restrict deployment branches/tags to the single branch `main`; remove the temporary `ui/linked-studio-navigation` allowance. Do not allow tags or arbitrary PR branches.
-3. Verify the trusted publisher is present on protected main and there is no branch signing bridge. Only then remove the required reviewer gate for the Preview environment if routine automatic publication is desired.
-4. Keep the production environment and all main branch protection unchanged.
-
-Environment settings require owner-level repository access and are not changed by this pull request.
+Restrict the existing pointify-preview-signing environment to main. Keep the existing POINTIFY_PREVIEW_KEYSTORE_BASE64 and POINTIFY_PREVIEW_STORE_PASSWORD secrets and POINTIFY_PREVIEW_CERT_SHA256 certificate pin. Only the trusted main publisher may access them. Keep production signing and branch protection separate.
 
 ## Routine publication
 
@@ -31,8 +24,8 @@ Environment settings require owner-level repository access and are not changed b
 
 Missing secrets, failed checks, unexpected package/version, stale commits and certificate mismatches fail closed. Fork PRs do not receive signed builds. The preview release must never replace the latest main release.
 
-## Acceptance
+## Installation and updates
 
-A subsequent same-repository PR must publish automatically, without manual approval after the environment migration, and install as an update to permanently signed Preview 71. Verify the certificate, version code and application ID. A legacy debug-signed installation still needs a one-time migration; save important designs first.
+Install Preview separately from Main. Permanently signed updates use the same certificate and increasing version codes. Legacy debug-signed previews may require one-time migration; export important profiles before uninstalling.
 
 Private keys and passwords belong in secure storage, never source control, logs or chat.

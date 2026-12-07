@@ -72,7 +72,7 @@ internal enum class Screen(@StringRes val titleRes: Int) {
             val pill=base+(segment-base)*.65f*morph
             val height=32.dp-5.dp*morph
             Box(Modifier.offset(x=segment*position+(segment-pill)/2,y=12.dp+(32.dp-height)/2)
-                .width(pill).height(height).clip(RoundedCornerShape(50)).background(lerp(indicator,MaterialTheme.colorScheme.primaryContainer,.22f*morph)))
+                .width(pill).height(height).testTag("navigation-indicator").clip(RoundedCornerShape(50)).background(lerp(indicator,MaterialTheme.colorScheme.primaryContainer,.22f*morph)))
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                 Screen.entries.forEach { section ->
                     val selected=section==activeSection

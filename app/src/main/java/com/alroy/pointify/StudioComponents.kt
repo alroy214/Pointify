@@ -214,6 +214,7 @@ internal fun ValueSlider(
     value: Float,
     range: ClosedFloatingPointRange<Float>,
     format: SliderValueFormat,
+    physicalCoordinates: Boolean = false,
     change: (Float) -> Unit
 ) {
     val display = when (format) {
@@ -225,8 +226,15 @@ internal fun ValueSlider(
         Text(label, Modifier.weight(1f))
         Text(display, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium)
     }
-    Slider(value = value, onValueChange = change, valueRange = range,
-        modifier = Modifier.semantics { contentDescription = label })
+    // Only the physical axis is fixed LTR; labels and surrounding layout follow the locale.
+    val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
+    CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalLayoutDirection provides
+            if (physicalCoordinates) androidx.compose.ui.unit.LayoutDirection.Ltr else layoutDirection
+    ) {
+        Slider(value = value, onValueChange = change, valueRange = range,
+            modifier = Modifier.semantics { contentDescription = label })
+    }
 }
 @Composable internal fun ColorPicker(label:String,value:Int,onChange:(Int)->Unit) {
     var open by remember { mutableStateOf(false) }
@@ -343,7 +351,7 @@ internal fun ValueSlider(
     },confirmButton={TextButton(enabled=valid,onClick={choose((0xff000000L or hex.toLong(16)).toInt())}){Text(stringResource(R.string.ui_apply_color))}},dismissButton={TextButton(onClick=dismiss){Text(stringResource(R.string.ui_cancel))}})
     if(confirmDefault && reset!=null) ConfirmDefaultsDialog(stringResource(R.string.dialog_color_title, label),{confirmDefault=false},reset)
 }
-@Composable internal fun Precision(d:PointerDesign,images:LocalImages,onEdit:(PointerDesign)->Unit,modifier:Modifier=Modifier){Panel(stringResource(R.string.ui_click_point),reset={onEdit(d.resetHotspot())},modifier=modifier){Text(stringResource(R.string.ui_move_the_target_to_the_exact_click_location),color=MaterialTheme.colorScheme.onSurfaceVariant);Box(Modifier.size(150.dp).align(Alignment.CenterHorizontally).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainerLowest),contentAlignment=Alignment.Center){PointerPreview(d,images,Modifier.fillMaxSize());Canvas(Modifier.fillMaxSize()){val p=Offset(size.width*d.hotspotX,size.height*d.hotspotY);drawCircle(Color.White,7.dp.toPx(),p);drawCircle(Color(0xffd23b57),4.dp.toPx(),p)}};CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) { ValueSlider(stringResource(R.string.ui_horizontal),d.hotspotX*100,PointerLimits.HOTSPOT_PERCENT,SliderValueFormat.Percent){onEdit(d.copy(hotspotX=it/100))} };ValueSlider(stringResource(R.string.ui_vertical),d.hotspotY*100,PointerLimits.HOTSPOT_PERCENT,SliderValueFormat.Percent){onEdit(d.copy(hotspotY=it/100))}} }
+@Composable internal fun Precision(d:PointerDesign,images:LocalImages,onEdit:(PointerDesign)->Unit,modifier:Modifier=Modifier){Panel(stringResource(R.string.ui_click_point),reset={onEdit(d.resetHotspot())},modifier=modifier){Text(stringResource(R.string.ui_move_the_target_to_the_exact_click_location),color=MaterialTheme.colorScheme.onSurfaceVariant);Box(Modifier.size(150.dp).align(Alignment.CenterHorizontally).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainerLowest),contentAlignment=Alignment.Center){PointerPreview(d,images,Modifier.fillMaxSize());Canvas(Modifier.fillMaxSize()){val p=Offset(size.width*d.hotspotX,size.height*d.hotspotY);drawCircle(Color.White,7.dp.toPx(),p);drawCircle(Color(0xffd23b57),4.dp.toPx(),p)}};ValueSlider(stringResource(R.string.ui_horizontal),d.hotspotX*100,PointerLimits.HOTSPOT_PERCENT,SliderValueFormat.Percent,physicalCoordinates=true){onEdit(d.copy(hotspotX=it/100))};ValueSlider(stringResource(R.string.ui_vertical),d.hotspotY*100,PointerLimits.HOTSPOT_PERCENT,SliderValueFormat.Percent){onEdit(d.copy(hotspotY=it/100))}} }
 @Composable
 internal fun ToggleRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(

@@ -7,7 +7,7 @@ With JDK 17, Gradle 9.3.1 and Android SDK 37.0 installed, from the repository ro
     gradle -p experiments/nano :testDebugUnitTest :lintDebug :assembleDebug
     adb install -r experiments/nano/build/outputs/apk/debug/nano-debug.apk
 
-The APK filename may differ; inspect the output directory if necessary. Build and tests are **not yet verified**. No APK has been published.
+The APK filename may differ; inspect the output directory if necessary. The isolated `Pointify Nano sandbox` workflow runs only on the experimental branch for sandbox changes. It builds, runs unit tests and lint, inspects the APK package/minSdk/permissions, and uploads a debug APK with SHA-256 only after these gates pass. No production signing, release publishing or emulator matrix is involved. Build and tests remain unverified until the exact run succeeds.
 
 Open the sandbox and check availability. Download only on explicit request; Google system downloads may need internet. After setup, test generation in airplane mode. Check the model name, time to result and whether the candidate passes validation. Try on locked Samsung hardware, Pixel, and an unsupported device. Cancel during generation and download; cancellation stops the app's coroutine, not necessarily system-managed download. No model fallback, explicit app internet permission, telemetry, persistence, pointer apply or automatic save. Inspect merged manifest and actual traffic before claiming offline/privacy verification.
 

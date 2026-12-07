@@ -1,0 +1,67 @@
+name: Pointify Nano sandbox
+on:
+  push:
+    branches: [experiment/nano-designer]
+    paths:
+      - 'experiments/nano/**'
+      - '.github/workflows/nano-sandbox.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: nano-sandbox-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  sandbox:
+    if: github.ref == 'refs/heads/experiment/nano-designer'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+      - uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+      - name: Compile, test and lint isolated sandbox
+        run: gradle -p experiments/nano :testDebugUnitTest :lintDebug :assembleDebug --continue
+      - name: Inspect APK manifest
+        run: |
+          set -euo pipefail
+          mapfile -t apks < <(find experiments/nano/build/outputs/apk/debug -name '*.apk')
+          test "${#apks[@]}" -eq 1
+          "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "${apks[0]}" | tee nano-apk-badging.txt
+          "$ANDROID_HOME/build-tools/37.0.0/aapt" dump permissions "${apks[0]}" | tee nano-apk-permissions.txt
+          grep -q "package: name='com.alroy.pointify.nanosandbox'" nano-apk-badging.txt
+          grep -q "sdkVersion:'29'" nano-apk-badging.txt
+          if grep -q "android.permission.INTERNET" nano-apk-permissions.txt; then
+            echo "::error::Unexpected INTERNET permission; review merged manifest before distribution"
+            exit 1
+          fi
+          mkdir -p nano-artifact
+          cp "${apks[0]}" nano-artifact/Pointify-Nano-Sandbox-debug.apk
+          (cd nano-artifact && sha256sum Pointify-Nano-Sandbox-debug.apk > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Pointify-Nano-Sandbox-debug
+          path: nano-artifact/
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Nano-sandbox-diagnostics
+          path: |
+            experiments/nano/build/reports/
+            experiments/nano/build/test-results/
+            nano-apk-*.txt
+          if-no-files-found: ignore
+          retention-days: 7

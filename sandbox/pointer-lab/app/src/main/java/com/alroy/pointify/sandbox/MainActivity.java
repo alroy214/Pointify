@@ -22,10 +22,11 @@ import rikka.shizuku.Shizuku;
 
 public final class MainActivity extends Activity {
     private static final int REQUEST_SHIZUKU = 27;
-    private static final int LOG_LIMIT = 16000;
+    private static final int LOG_LIMIT = 48000;
     private TextView log;
     private TextView control;
     private Button rootButton;
+    private Button nativeButton;
     private final Shizuku.OnRequestPermissionResultListener permissionListener =
         (request, result) -> {
             if (request == REQUEST_SHIZUKU) runOnUiThread(() -> {
@@ -53,7 +54,7 @@ public final class MainActivity extends Activity {
             return insets;
         });
         TextView title = new TextView(this);
-        title.setText("Pointify Sandbox 0.1");
+        title.setText("Pointify Sandbox 0.2");
         title.setTextSize(24);
         layout.addView(title);
         TextView description = new TextView(this);
@@ -61,6 +62,7 @@ public final class MainActivity extends Activity {
         layout.addView(description);
         button(layout, "Diagnostics", v -> diagnostics());
         rootButton = button(layout, "Test direct root (su -c id -u)", v -> testRoot());
+        nativeButton = button(layout, "Probe ROOT native APIs (read-only)", v -> probeNative());
         button(layout, "Inspect / authorize Shizuku", v -> inspectShizuku(true));
         button(layout, "Test LOCAL cursor", v -> localCursor());
         button(layout, "Restore LOCAL cursor", v -> {
@@ -158,6 +160,28 @@ public final class MainActivity extends Activity {
                 }
             });
         }, "sandbox-root-probe").start();
+    }
+
+    private void probeNative() {
+        final String apk = getApplicationInfo().sourceDir;
+        if (apk == null || !apk.matches("/data/app/[A-Za-z0-9_./=~+-]+/base\\.apk")
+                || apk.contains("/../") || apk.contains("/./")) {
+            append("Refusing unexpected installed APK path.");
+            return;
+        }
+        nativeButton.setEnabled(false);
+        append("Starting read-only app_process probe via su.");
+        new Thread(() -> {
+            String command = "CLASSPATH='" + apk + "' exec /system/bin/app_process /system/bin "
+                + "com.alroy.pointify.sandbox.RootNativeProbe";
+            String result = RootCommand.run(command);
+            runOnUiThread(() -> {
+                if (!isDestroyed()) {
+                    append(result);
+                    nativeButton.setEnabled(true);
+                }
+            });
+        }, "sandbox-native-probe").start();
     }
 
     private void inspectShizuku(boolean request) {

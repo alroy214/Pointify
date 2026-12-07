@@ -6,7 +6,8 @@ enum class Shape(val label: String, val tipX: Float = .5f, val tipY: Float = .5f
     SlimArrow("Slim arrow", .20f, .11f),
     LinkHand("Link hand", .47f, .10f),
     TextBeam("Text beam"),
-    Dot("Dot"), Diamond("Diamond"), Ring("Ring"), Cross("Cross"), Triangle("Triangle")
+    Dot("Dot"), Diamond("Diamond"), Ring("Ring"), Cross("Cross"), Triangle("Triangle"),
+    ModernDex("Modern DeX", 4.5f/24f, 3.5f/24f)
 }
 data class PointerDesign(
     val shape: Shape = Shape.Arrow,

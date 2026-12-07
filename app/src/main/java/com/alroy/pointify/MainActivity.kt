@@ -13,6 +13,18 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlin.math.abs
+import kotlin.math.sin
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.constrainWidth
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -29,6 +41,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -57,15 +70,27 @@ class MainActivity : ComponentActivity() {
             val dark = when(state?.theme) { ThemeMode.Light -> false; ThemeMode.Dark -> true; else -> isSystemInDarkTheme() }
             val scheme = if(state?.dynamic == true) {
                 if(dark) dynamicDarkColorScheme(this) else dynamicLightColorScheme(this)
-            } else if(dark) darkColorScheme(primary=Color(0xffaac7ff),onPrimary=Color(0xff0a305f),primaryContainer=Color(0xff244777),onPrimaryContainer=Color(0xffd6e3ff),secondary=Color(0xffbcc7db),onSecondary=Color(0xff283141),secondaryContainer=Color(0xff3e4859),onSecondaryContainer=Color(0xffd8e3f7),background=Color(0xff14161a),surface=Color(0xff14161a),onSurface=Color(0xffe3e2e7),onBackground=Color(0xffe3e2e7),surfaceContainerLowest=Color(0xff0f1014),surfaceContainerLow=Color(0xff1c1e23),surfaceContainer=Color(0xff212329),surfaceContainerHigh=Color(0xff2b2d33),surfaceContainerHighest=Color(0xff36383e),surfaceTint=Color(0xffaac7ff))
-            else lightColorScheme(primary=Color(0xff365f9d),onPrimary=Color.White,primaryContainer=Color(0xffd6e3ff),onPrimaryContainer=Color(0xff102f5b),secondary=Color(0xff545f71),onSecondary=Color.White,secondaryContainer=Color(0xffd8e3f7),onSecondaryContainer=Color(0xff1c2636),background=Color(0xfff9f9fc),surface=Color(0xfff9f9fc),onSurface=Color(0xff191b20),onBackground=Color(0xff191b20),surfaceContainerLowest=Color.White,surfaceContainerLow=Color(0xfff1f2f6),surfaceContainer=Color(0xffeceef2),surfaceContainerHigh=Color(0xffe6e8ed),surfaceContainerHighest=Color(0xffe1e3e8),surfaceTint=Color(0xff365f9d))
+            } else if(dark) darkColorScheme(primary=Color(0xffc8bfff),onPrimary=Color(0xff2d2158),primaryContainer=Color(0xff49377d),onPrimaryContainer=Color(0xffe8deff),secondary=Color(0xff9ee6d7),onSecondary=Color(0xff123b36),secondaryContainer=Color(0xff25534b),onSecondaryContainer=Color(0xffc3f3e9),background=Color(0xff16141c),surface=Color(0xff16141c),onSurface=Color(0xffe3e2e7),onBackground=Color(0xffe3e2e7),surfaceContainerLowest=Color(0xff100e15),surfaceContainerLow=Color(0xff211e2a),surfaceContainer=Color(0xff272332),surfaceContainerHigh=Color(0xff312c3c),surfaceContainerHighest=Color(0xff3d364a),surfaceTint=Color(0xffc8bfff))
+            else lightColorScheme(primary=Color(0xff6446b5),onPrimary=Color.White,primaryContainer=Color(0xffe8deff),onPrimaryContainer=Color(0xff291650),secondary=Color(0xff196b60),onSecondary=Color.White,secondaryContainer=Color(0xffc3f3e9),onSecondaryContainer=Color(0xff073b35),background=Color(0xfffaf7ff),surface=Color(0xfffaf7ff),onSurface=Color(0xff211b2b),onBackground=Color(0xff211b2b),surfaceContainerLowest=Color.White,surfaceContainerLow=Color(0xfff2ecfa),surfaceContainer=Color(0xffeae2f5),surfaceContainerHigh=Color(0xffe1d7ee),surfaceContainerHighest=Color(0xffd9cce8),surfaceTint=Color(0xff6446b5))
             val appearance = state?.appearance ?: Appearance()
             val density = LocalDensity.current
+            val colorScope = rememberCoroutineScope()
+            val palette = PersonalPalette(state?.customColors.orEmpty(), add={ color ->
+                colorScope.launch { store.change { current ->
+                    current.copy(customColors=(listOf(color)+current.customColors).distinct().take(24))
+                } }
+            }, remove={ color ->
+                colorScope.launch { store.change { current ->
+                    current.copy(customColors=current.customColors.filterNot { it==color })
+                } }
+            })
             CompositionLocalProvider(
                 LocalDensity provides Density(density.density * appearance.uiScale, density.fontScale * appearance.textScale),
-                LocalAppearance provides appearance
+                androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr,
+                LocalAppearance provides appearance,
+                LocalPersonalPalette provides palette
             ) {
-                MaterialTheme(colorScheme = customizedColors(scheme, appearance)) {
+                MaterialTheme(colorScheme = customizedColors(scheme, appearance, wallpaperColors = state?.dynamic == true)) {
                     Surface(Modifier.fillMaxSize()) { state?.let { Studio(it,store,images,engine) } ?: Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) { CircularProgressIndicator() } }
                 }
             }
@@ -76,6 +101,8 @@ class MainActivity : ComponentActivity() {
 private enum class Screen(val title:String) { Home("Home"), Library("Pointers"), Editor("Customize"), Settings("Settings") }
 private data class DisplaySpec(val id:Int,val name:String,val density:Float)
 private val LocalAppearance = compositionLocalOf { Appearance() }
+private data class PersonalPalette(val colors:List<Int>,val add:(Int)->Unit,val remove:(Int)->Unit)
+private val LocalPersonalPalette = compositionLocalOf { PersonalPalette(emptyList(),{}, {}) }
 private val panelShape: RoundedCornerShape
     @Composable get() = RoundedCornerShape(if (LocalAppearance.current.roundedPanels) 28.dp else 0.dp)
 private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List<DisplaySpec> = dm.displays.mapNotNull { display ->
@@ -88,14 +115,49 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
     val scope=rememberCoroutineScope()
     var screen by rememberSaveable { mutableStateOf(Screen.Home.name) }
     val page=Screen.valueOf(screen)
-    BackHandler(enabled=page!=Screen.Home) { screen=Screen.Home.name }
     val homeScroll=rememberScrollState()
+    var geometry by remember { mutableStateOf(StageGeometry()) }
+    val editorScroll=rememberScrollState()
+    val libraryScroll=rememberScrollState()
+    val settingsScroll=rememberScrollState()
     var draft by remember { mutableStateOf(state.draft) }
+    var savedDraft by remember { mutableStateOf(state.savedDraft ?: state.draft) }
+    val dirty = draft != savedDraft
+    var pendingExit by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var pendingSection by rememberSaveable { mutableStateOf<String?>(null) }
+    val scrollProgress by remember { derivedStateOf { geometry.progress(homeScroll.value) } }
+    val visibleSection=Screen.entries[geometry.active(homeScroll.value)]
+    val mainExtent=homeScroll.maxValue
+    LaunchedEffect(page,pendingSection,geometry,mainExtent) {
+        val targetSection=pendingSection
+        if(page==Screen.Home && targetSection!=null && geometry.ready && mainExtent!=Int.MAX_VALUE) {
+            // Wait for the scroll modifier to publish the same natural extent.
+            if(mainExtent==geometry.maxScroll) {
+                val offset=geometry.targets[Screen.valueOf(targetSection).ordinal]
+                homeScroll.animateScrollTo(offset)
+                pendingSection=null
+            }
+        }
+    }
+    fun requestExit(action:()->Unit) {
+        if(page==Screen.Editor && dirty) pendingExit=action
+        else action()
+    }
+    fun backToMain() {
+        requestExit { pendingSection=null; screen=Screen.Home.name }
+    }
+    BackHandler(enabled=page!=Screen.Home) { backToMain() }
+    fun navigate(section:Screen) {
+        if(page==Screen.Home) pendingSection=section.name
+        else if(section!=page) requestExit { pendingSection=section.name; screen=Screen.Home.name }
+    }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     var engineError by remember { mutableStateOf<String?>(null) }
     var scale by remember { mutableFloatStateOf(state.externalScale) }
+    var tabletScale by remember { mutableFloatStateOf(state.tabletScale) }
     var saveDialog by remember { mutableStateOf(false) }
+    var savingDesign by remember { mutableStateOf(false) }
     var about by remember { mutableStateOf(false) }
     var confirmRestore by remember { mutableStateOf(false) }
     var filter by rememberSaveable { mutableStateOf("All") }
@@ -114,12 +176,31 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
     val currentDisplay = LocalView.current.display
     val external = (target?.id ?: currentDisplay?.displayId ?: Display.DEFAULT_DISPLAY) != Display.DEFAULT_DISPLAY
     val density = target?.density ?: context.resources.displayMetrics.density
-    val pointerDensity = PointerRenderer.effectiveDensity(density, external, scale)
-    fun edit(d:PointerDesign) { draft=d.validated(); val snapshot=draft; scope.launch { store.change { it.copy(draft=snapshot) } } }
+    val pointerDensity = PointerRenderer.profileDensity(density, external, tabletScale, scale)
+    fun edit(d:PointerDesign) {
+        draft=d.validated()
+        val snapshot=draft
+        val baseline=savedDraft
+        scope.launch { store.change { it.copy(draft=snapshot,savedDraft=baseline) } }
+    }
+    fun selectPointer(d:PointerDesign) {
+        val snapshot=d.validated()
+        draft=snapshot; savedDraft=snapshot
+        scope.launch { store.change { it.copy(draft=snapshot,savedDraft=snapshot) } }
+        screen=Screen.Editor.name
+    }
+    fun resetProfiles() {
+        scale=1f; tabletScale=1f
+        scope.launch { store.change { it.copy(externalScale=1f,tabletScale=1f,densityDisplay=null) } }
+    }
+    fun resetDraft() { edit(StudioState().draft); resetProfiles() }
+    fun resetSettings() {
+        scope.launch { store.change { it.copy(remouseOnBoot=false,theme=ThemeMode.System,dynamic=false,appearance=Appearance()) } }
+    }
     fun apply() {
         if(busy || !engine.available) return
         val snapshot=draft; busy=true
-        android.util.Log.i("Pointify", "Apply: display=${target?.id ?: currentDisplay?.displayId} name=${target?.name ?: currentDisplay?.name} external=$external density=$density factor=$scale bitmapPx=${PointerRenderer.pixelSize(snapshot,pointerDensity)} mode=${currentDisplay?.mode?.physicalWidth}x${currentDisplay?.mode?.physicalHeight}")
+        android.util.Log.i("Pointify", "Apply: display=${target?.id ?: currentDisplay?.displayId} name=${target?.name ?: currentDisplay?.name} external=$external density=$density factor=${if(external) scale else tabletScale} bitmapPx=${PointerRenderer.pixelSize(snapshot,pointerDensity)} mode=${currentDisplay?.mode?.physicalWidth}x${currentDisplay?.mode?.physicalHeight}")
         scope.launch {
             try {
                 when(val result=PointerRequests.apply(PointerRequest(snapshot,pointerDensity),store,images,engine)) {
@@ -144,9 +225,11 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
     val snack=remember { SnackbarHostState() }
     LaunchedEffect(status) { status?.let { snack.showSnackbar(it); status=null } }
     val nav:@Composable (Boolean)->Unit = { rail ->
-        if(rail) NavigationRail(modifier=Modifier.fillMaxHeight()) {
-            Screen.entries.forEach { s -> NavigationRailItem(selected=page==s,onClick={screen=s.name},icon={ NavGlyph(s) },label={Text(s.title)}) }
-        } else NavigationBar { Screen.entries.forEach { s -> NavigationBarItem(selected=page==s,onClick={screen=s.name},icon={NavGlyph(s)},label={Text(s.title)}) } }
+        val progress=if(page==Screen.Home) scrollProgress else page.ordinal.toFloat()
+        val selected=if(page==Screen.Home) visibleSection else page
+        val expand:(Screen)->Unit={ if(it==Screen.Home) navigate(it) else if(it!=page) requestExit { screen=it.name } }
+        if(rail) StudioRail(progress,selected,select={navigate(it)},expand=expand)
+        else StudioBottomBar(progress,selected,select={navigate(it)},expand=expand)
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide=maxWidth>=720.dp
@@ -154,9 +237,79 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
         val compact = state.appearance.compact
         Row(Modifier.fillMaxSize()) {
             if(rail) nav(true)
-            Scaffold(modifier=Modifier.weight(1f),snackbarHost={SnackbarHost(snack)},topBar={ CenterAlignedTopAppBar(title={ Text("Pointify",fontWeight=FontWeight.SemiBold) }) },bottomBar={if(!rail) nav(false)}) { inset ->
-                key(page) {
-                    Column(Modifier.fillMaxSize().padding(inset).verticalScroll(if(page==Screen.Home) homeScroll else rememberScrollState()).padding(horizontal=if(wide && !compact) 32.dp else 16.dp,vertical=if(compact) 10.dp else 18.dp),verticalArrangement=Arrangement.spacedBy(if(compact) 12.dp else 20.dp)) {
+            Scaffold(modifier=Modifier.weight(1f),snackbarHost={SnackbarHost(snack)},topBar={ CenterAlignedTopAppBar(title={ Text(if(page==Screen.Home) "Pointify" else page.title,fontWeight=FontWeight.SemiBold) },navigationIcon={if(page!=Screen.Home) IconButton(onClick={backToMain()},modifier=Modifier.testTag("studio-back").semantics{contentDescription="Back"}) {
+                    val color=LocalContentColor.current
+                    Canvas(Modifier.size(24.dp)) {
+                        val p=Path().apply { moveTo(size.width*.62f,size.height*.2f);lineTo(size.width*.3f,size.height*.5f);lineTo(size.width*.62f,size.height*.8f) }
+                        drawPath(p,color,style=Stroke(width=2.dp.toPx(),cap=StrokeCap.Round,join=StrokeJoin.Round))
+                        drawLine(color,Offset(size.width*.3f,size.height*.5f),Offset(size.width*.83f,size.height*.5f),2.dp.toPx(),StrokeCap.Round)
+                    }
+                }},
+                actions={if(page==Screen.Editor || (page==Screen.Home && visibleSection==Screen.Editor)) TextButton(onClick={saveDialog=true}) { Text("Save") }}) },bottomBar={if(!rail) nav(false)}) { inset ->
+                if(page==Screen.Home) {
+                    BoxWithConstraints(Modifier.fillMaxSize().padding(inset)) {
+                    val viewport=constraints.maxHeight
+                    val horizontal=if(wide && !compact) 32.dp else 16.dp
+                    val vertical=if(compact) 10.dp else 18.dp
+                    StudioStageLayout(viewport,homeScroll,horizontal,vertical,if(compact) 12.dp else 20.dp,{ if(geometry!=it) geometry=it }) {
+                            Column(modifier=Modifier.fillMaxWidth().testTag("stage-Home"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                        val problem = if (!engine.available) "This device does not expose Samsung pointer customization. You can still preview and save designs." else engineError
+                        if (problem != null) {
+                            Surface(shape=panelShape,color=MaterialTheme.colorScheme.errorContainer) {
+                                Text(problem,Modifier.fillMaxWidth().padding(16.dp),color=MaterialTheme.colorScheme.onErrorContainer)
+                            }
+                        }
+                                Text("Your studio",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.SemiBold)
+                                Hero(draft,images,wide)
+                                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                                    Button(onClick={apply()},enabled=engine.available&&!busy,modifier=Modifier.weight(1f).heightIn(min=52.dp)) { Text(if(busy) "Working…" else "Apply pointer") }
+                                    OutlinedButton(onClick={screen=Screen.Editor.name},modifier=Modifier.weight(1f).heightIn(min=52.dp)) { Text("Customize") }
+                                }
+                            }
+                            Column(modifier=Modifier.fillMaxWidth().testTag("stage-Library"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                                val favorites=(Presets.all+state.saved).filter { it.id in state.favorites }
+                                val columns=if(wide) 4 else 2
+                                StudioSection("Pointers","Your collection", {filter="All";screen=Screen.Library.name}) {
+                                    SectionLink("Favorites", "${favorites.size} saved", {filter="Favorites";screen=Screen.Library.name})
+                                    if(favorites.isNotEmpty()) PointerGrid(favorites.take(columns),columns,images,state.favorites,
+                                        {selectPointer(it.design)},
+                                        {p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}})
+                                    SectionLink("My designs", "${state.saved.size} designs", {filter="My designs";screen=Screen.Library.name})
+                                    if(state.saved.isNotEmpty()) PointerGrid(state.saved.take(columns),columns,images,state.favorites,
+                                        {selectPointer(it.design)},
+                                        {p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}})
+                                    SectionLink("Suggested", "Explore collections", {filter="Suggested";suggestedFilter="All styles";screen=Screen.Library.name})
+                                    PointerGrid(Presets.featured.take(columns),columns,images,state.favorites,
+                                        {selectPointer(it.design)},
+                                        {p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}})
+                                    TextButton(onClick={importer.launch("image/*")},enabled=!busy) { Text("Import image") }
+                                }
+                            }
+                            Column(modifier=Modifier.fillMaxWidth().testTag("stage-Editor"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                                StudioSection("Customize","Make the pointer yours",{screen=Screen.Editor.name},reset=::resetDraft) {
+                                    SectionLink("Shape & colors", if(draft.imageId==null) draft.shape.label else "Imported image", {screen=Screen.Editor.name})
+                                    ValueSlider("Size",draft.sizeDp,16f..64f," dp"){edit(draft.copy(sizeDp=it))}
+                                    ValueSlider("Transparency",(1f-draft.opacity)*100,0f..90f,"%"){edit(draft.copy(opacity=1f-it/100))}
+                                    SectionLink("Display scaling", "Tablet ${(tabletScale*100).roundToInt()}% · External ${(scale*100).roundToInt()}%", {screen=Screen.Editor.name})
+                                    SectionLink("Click point", "Adjust precision", {screen=Screen.Editor.name})
+                                }
+                            }
+                            Column(modifier=Modifier.fillMaxWidth().testTag("studio-main-end"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                                StudioSection("Settings","Pointer behavior and app preferences",{screen=Screen.Settings.name},reset=::resetSettings) {
+                                    ToggleRow("Remouse on boot","Reapply the last pointer after restart.",state.remouseOnBoot){ enabled ->
+                                        scope.launch{store.change{it.copy(remouseOnBoot=enabled)}}
+                                    }
+                                    HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
+                                    SectionLink("App appearance", if(state.dynamic) "Wallpaper colors" else state.theme.name, {screen=Screen.Settings.name})
+                                    SectionLink("About","Privacy and app details",{screen=Screen.Settings.name})
+                                }
+                            }
+                    }
+                    }
+                } else key(page) {
+                    Box(Modifier.fillMaxSize().padding(inset)) {
+                    val detailScroll=when(page){Screen.Editor->editorScroll;Screen.Library->libraryScroll;else->settingsScroll}
+                    Column(Modifier.fillMaxSize().testTag("studio-detail-scroll").verticalScroll(detailScroll).padding(horizontal=if(wide && !compact) 32.dp else 16.dp,vertical=if(compact) 10.dp else 18.dp),verticalArrangement=Arrangement.spacedBy(if(compact) 12.dp else 20.dp)) {
                         val problem = if (!engine.available) "This device does not expose Samsung pointer customization. You can still preview and save designs." else engineError
                         if (problem != null && page in listOf(Screen.Home, Screen.Editor, Screen.Settings)) {
                             Surface(shape=panelShape,color=MaterialTheme.colorScheme.errorContainer) {
@@ -164,47 +317,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                             }
                         }
                         when(page) {
-                            Screen.Home -> {
-                                Text("Your studio",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.SemiBold)
-                                Hero(draft,images,wide)
-                                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                                    Button(onClick={apply()},enabled=engine.available&&!busy,modifier=Modifier.weight(1f).heightIn(min=52.dp)) { Text(if(busy) "Working…" else "Apply pointer") }
-                                    OutlinedButton(onClick={screen=Screen.Editor.name},modifier=Modifier.weight(1f).heightIn(min=52.dp)) { Text("Customize") }
-                                }
-                                val favorites=(Presets.all+state.saved).filter { it.id in state.favorites }
-                                val columns=if(wide) 4 else 2
-                                StudioSection("Pointers","Your collection", {filter="All";screen=Screen.Library.name}) {
-                                    SectionLink("Favorites", "${favorites.size} saved", {filter="Favorites";screen=Screen.Library.name})
-                                    if(favorites.isNotEmpty()) PointerGrid(favorites.take(columns),columns,images,state.favorites,
-                                        {edit(it.design);screen=Screen.Editor.name},
-                                        {p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}})
-                                    SectionLink("My designs", "${state.saved.size} designs", {filter="My designs";screen=Screen.Library.name})
-                                    if(state.saved.isNotEmpty()) PointerGrid(state.saved.take(columns),columns,images,state.favorites,
-                                        {edit(it.design);screen=Screen.Editor.name},
-                                        {p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}})
-                                    SectionLink("Suggested", "Explore collections", {filter="Suggested";suggestedFilter="All styles";screen=Screen.Library.name})
-                                    PointerGrid(Presets.featured.take(columns),columns,images,state.favorites,
-                                        {edit(it.design);screen=Screen.Editor.name},
-                                        {p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}})
-                                    TextButton(onClick={importer.launch("image/*")},enabled=!busy) { Text("Import image") }
-                                }
-                                StudioSection("Customize","Make the pointer yours",{screen=Screen.Editor.name}) {
-                                    SectionLink("Shape & colors", if(draft.imageId==null) draft.shape.label else "Imported image", {screen=Screen.Editor.name})
-                                    ValueSlider("Size",draft.sizeDp,16f..64f," dp"){edit(draft.copy(sizeDp=it))}
-                                    ValueSlider("Opacity",draft.opacity*100,10f..100f,"%"){edit(draft.copy(opacity=it/100))}
-                                    SectionLink("Display scaling", "${(scale*100).roundToInt()}%", {screen=Screen.Editor.name})
-                                    SectionLink("Click point", "Adjust precision", {screen=Screen.Editor.name})
-                                    OutlinedButton(onClick={saveDialog=true},modifier=Modifier.fillMaxWidth()) {Text("Save design")}
-                                }
-                                StudioSection("Settings","Pointer behavior and app preferences",{screen=Screen.Settings.name}) {
-                                    ToggleRow("Remouse on boot","Reapply the last pointer after restart.",state.remouseOnBoot){ enabled ->
-                                        scope.launch{store.change{it.copy(remouseOnBoot=enabled)}}
-                                    }
-                                    HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
-                                    SectionLink("Appearance", if(state.dynamic) "Wallpaper colors" else state.theme.name, {screen=Screen.Settings.name})
-                                    SectionLink("Privacy & information","Permissions and app details",{screen=Screen.Settings.name})
-                                }
-                            }
+                            Screen.Home -> Unit
                             Screen.Library -> {
                                 Text("Pointers",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.SemiBold)
                                 val tabs=listOf("All","Favorites","My designs","Suggested")
@@ -226,25 +339,29 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                     "Suggested" -> Presets.collections.firstOrNull{it.name==suggestedFilter}?.pointers ?: Presets.all
                                     else -> Presets.all+state.saved
                                 }
-                                if(entries.isEmpty()) FeaturePanel("Nothing here yet",if(filter=="Favorites") "Find a favorite" else "Make it personal",if(filter=="Favorites") "Tap the heart on any pointer to save it here." else "Save a pointer from Customize or import an image.")
+                                if(entries.isEmpty()) Column(Modifier.fillMaxWidth().testTag("studio-detail-end")) {
+                                    FeaturePanel("Nothing here yet",if(filter=="Favorites") "Find a favorite" else "Make it personal",if(filter=="Favorites") "Tap the heart on any pointer to save it here." else "Save a pointer from Customize or import an image.")
+                                }
                                 if(filter=="All") {
                                     if(state.saved.isNotEmpty()) {
                                         Text("My designs",style=MaterialTheme.typography.titleLarge)
-                                        PointerGrid(state.saved,columns,images,state.favorites,{edit(it.design);screen=Screen.Editor.name},{p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}})
+                                        PointerGrid(state.saved,columns,images,state.favorites,{selectPointer(it.design)},{p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}})
                                     }
                                     Text("Suggested",style=MaterialTheme.typography.titleLarge)
-                                    PointerGrid(Presets.all,columns,images,state.favorites,{edit(it.design);screen=Screen.Editor.name},{p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}})
+                                    PointerGrid(Presets.all,columns,images,state.favorites,{selectPointer(it.design)},{p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}},markEnd=true)
                                 } else if(filter=="Suggested" && suggestedFilter=="All styles") {
                                     Presets.collections.forEach { collection ->
                                         Text(collection.name,style=MaterialTheme.typography.titleLarge)
-                                        PointerGrid(collection.pointers,columns,images,state.favorites,{edit(it.design);screen=Screen.Editor.name},{p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}})
+                                        PointerGrid(collection.pointers,columns,images,state.favorites,{selectPointer(it.design)},{p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}},markEnd=collection==Presets.collections.last())
                                     }
-                                } else PointerGrid(entries,columns,images,state.favorites,{edit(it.design);screen=Screen.Editor.name},{p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}})
+                                } else PointerGrid(entries,columns,images,state.favorites,{selectPointer(it.design)},{p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}},markEnd=filter!="My designs")
                                 if(filter=="My designs" && state.saved.isNotEmpty()) {
+                                    Column(Modifier.fillMaxWidth().testTag("studio-detail-end")) {
                                     Panel("Manage designs") {
                                         state.saved.forEach { p -> Row(verticalAlignment=Alignment.CenterVertically) {
                                             Text(p.name,Modifier.weight(1f)); TextButton(onClick={scope.launch{store.change{it.copy(saved=it.saved.filterNot{item->item.id==p.id},favorites=it.favorites-p.id)}}}){Text("Remove")}
                                         } }
+                                    }
                                     }
                                 }
                             }
@@ -252,57 +369,172 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                 SectionTitle("POINTER STUDIO","Make it yours","Fine-tune the shape, color and precision.")
                                 if(wide) Row(horizontalArrangement=Arrangement.spacedBy(24.dp)) { Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(16.dp)) { Hero(draft,images,false); Precision(draft,images,::edit) }; Column(Modifier.weight(1f)) { EditorControls(draft,::edit) } }
                                 else { Hero(draft,images,false); EditorControls(draft,::edit); Precision(draft,images,::edit) }
-                                Panel("Display scaling") {
-                                    Text("Choose a display as the size reference. Samsung's native pointer request is system-wide.",style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                Panel("Display scaling",reset=::resetProfiles) {
+                                    Text("Size profiles",style=MaterialTheme.typography.titleMedium)
+                                    Text("Save a different size for each display type. Choose the reference below before applying; Samsung currently accepts only one global cursor bitmap.",style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
                                     FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                                         FilterChip(selected=target==null,onClick={scope.launch{store.change{it.copy(densityDisplay=null)}}},label={Text("Current screen")})
                                         displays.filter { it.id != currentDisplay?.displayId || it.id == target?.id }.forEach { display ->
                                             FilterChip(selected=target?.id==display.id,onClick={scope.launch{store.change{it.copy(densityDisplay=display.id)}}},label={Text(if(display.id==Display.DEFAULT_DISPLAY) "Tablet" else display.name)})
                                         }
                                     }
+                                    Text("Tablet size  ${(tabletScale * 100).roundToInt()}%",style=MaterialTheme.typography.titleMedium)
+                                    Slider(value=tabletScale,onValueChange={tabletScale=it},valueRange=.25f..2f,steps=34,
+                                        onValueChangeFinished={val selected=tabletScale;scope.launch{store.change{it.copy(tabletScale=selected)}}},
+                                        modifier=Modifier.semantics{contentDescription="Tablet pointer size factor"})
                                     Text("External size  ${(scale * 100).roundToInt()}%",style=MaterialTheme.typography.titleMedium)
                                     Slider(value=scale,onValueChange={scale=it},valueRange=.25f..2f,steps=34,
                                         onValueChangeFinished={val selected=scale;scope.launch{store.change{it.copy(externalScale=selected)}}},
                                         modifier=Modifier.semantics{contentDescription="External screen size factor"})
-                                    TextButton(onClick={scale=1f;scope.launch{store.change{it.copy(externalScale=1f)}}}) { Text("Reset to 100%") }
                                     val pixels=PointerRenderer.pixelSize(draft,pointerDensity)
                                     Text("Next Apply: $pixels px · ${target?.name ?: currentDisplay?.name ?: "this screen"} · display density ${(density * 100).roundToInt()/100f} · ${if(external) "external" else "tablet"}",
                                         style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text("If the DeX pointer is too large, try 50% and apply again. This can also change the tablet pointer.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("Separate profiles are stored, but Samsung applies one global cursor. Independent live scaling is unavailable with this engine.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                    TextButton(onClick={
+                                        val report=buildString {
+                                            appendLine("Pointify display diagnostics")
+                                            appendLine("Device: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}; API ${android.os.Build.VERSION.SDK_INT}")
+                                            displays.forEach { display ->
+                                                appendLine("Display ${display.id}: density=${display.density}; name=${display.name}")
+                                            }
+                                            appendLine("Tablet scale=$tabletScale; external scale=$scale")
+                                            appendLine("Current display=${currentDisplay?.displayId}; selected reference=${target?.id}")
+                                            appendLine("Requested bitmap=${PointerRenderer.pixelSize(draft,pointerDensity)} px")
+                                            if(engine is SamsungEngine) appendLine(engine.describePointerApis())
+                                        }
+                                        context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(
+                                            android.content.ClipData.newPlainText("Pointify diagnostics",report))
+                                        status="Display diagnostics copied"
+                                    }) { Text("Copy display diagnostics") }
+
                                 }
-                                Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) { Button(onClick={apply()},enabled=engine.available&&!busy,modifier=Modifier.weight(1f).heightIn(min=56.dp)) { Text("Apply") }; OutlinedButton(onClick={saveDialog=true},modifier=Modifier.weight(1f).heightIn(min=56.dp)) { Text("Save design") } }
+                                Column(Modifier.fillMaxWidth().testTag("studio-detail-end")) {
+                                    Button(onClick={apply()},enabled=engine.available&&!busy,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)) { Text("Apply") }
+                                }
                             }
                             Screen.Settings -> {
                                 Text("Settings",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.SemiBold)
-                                Panel("Pointer behavior") {
+                                Panel("Pointer behavior",reset={scope.launch { store.change { it.copy(remouseOnBoot=false) } }}) {
                                     ToggleRow("Remouse on boot","Reapply the last pointer after restart.",state.remouseOnBoot) { enabled ->
                                         scope.launch{store.change{it.copy(remouseOnBoot=enabled)}}
                                     }
                                     HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
                                     OutlinedButton(onClick={confirmRestore=true},enabled=engine.available&&!busy,modifier=Modifier.fillMaxWidth()){Text("Restore system pointer")}
                                 }
-                                Text("Appearance",style=MaterialTheme.typography.titleLarge)
+                                Text("App appearance",style=MaterialTheme.typography.titleLarge)
                                 AppearanceControls(state) { transform -> scope.launch { store.change(transform) } }
-                                Panel("Privacy") {
-                                    Text("On-device only. No internet access, analytics, mouse monitoring or accessibility service.",style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
+                                Column(Modifier.fillMaxWidth().testTag("studio-detail-end")) {
                                 Panel("About") {
                                     SectionLink("Compatibility & credits","Version, supported devices and developer",{about=true})
+                                    HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
+                                    Text("Privacy",style=MaterialTheme.typography.titleMedium)
+                                    Text("On-device only. No internet access, analytics, mouse monitoring or accessibility service.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                                 }
                             }
                         }
+                    }
                     }
                 }
             }
         }
     }
-    if(saveDialog) { var name by remember {mutableStateOf("")}; AlertDialog(onDismissRequest={saveDialog=false},title={Text("Save your design")},text={OutlinedTextField(value=name,onValueChange={name=it.take(40)},label={Text("Name")},singleLine=true,keyboardOptions=KeyboardOptions(capitalization=KeyboardCapitalization.Words))},confirmButton={TextButton(enabled=name.isNotBlank(),onClick={val p=SavedPointer(UUID.randomUUID().toString(),name.trim(),draft);scope.launch{store.change{it.copy(saved=it.saved+p)}};saveDialog=false}){Text("Save")}},dismissButton={TextButton(onClick={saveDialog=false}){Text("Cancel")}}) }
+    pendingExit?.let { exit ->
+        AlertDialog(onDismissRequest={pendingExit=null},
+            title={Text("Leave ${page.title}?")},
+            text={Text("Your current pointer draft will be kept. To keep a named design in your library, use Save before leaving.")},
+            confirmButton={TextButton(onClick={pendingExit=null;exit()}){Text("Leave")}},
+            dismissButton={TextButton(onClick={pendingExit=null}){Text("Stay here")}})
+    }
+    if(saveDialog) {
+        var name by remember {mutableStateOf("")}
+        AlertDialog(onDismissRequest={if(!savingDesign) saveDialog=false},
+            title={Text("Save your design")},
+            text={OutlinedTextField(value=name,onValueChange={name=it.take(40)},enabled=!savingDesign,label={Text("Name")},singleLine=true,keyboardOptions=KeyboardOptions(capitalization=KeyboardCapitalization.Words))},
+            confirmButton={TextButton(enabled=name.isNotBlank()&&!savingDesign,onClick={
+                val snapshot=draft
+                val pointer=SavedPointer(UUID.randomUUID().toString(),name.trim(),snapshot)
+                savingDesign=true
+                scope.launch {
+                    try {
+                        store.change { it.copy(saved=it.saved+pointer,draft=snapshot,savedDraft=snapshot) }
+                        savedDraft=snapshot
+                        saveDialog=false
+                    } catch(e:kotlinx.coroutines.CancellationException) { throw e }
+                    catch(e:Exception) { status="Could not save design. Please try again." }
+                    finally { savingDesign=false }
+                }
+            }){Text("Save")}},
+            dismissButton={TextButton(enabled=!savingDesign,onClick={saveDialog=false}){Text("Cancel")}})
+    }
     if(confirmRestore) AlertDialog(onDismissRequest={confirmRestore=false},title={Text("Restore system pointer?")},text={Text("Your saved designs stay in the library.")},confirmButton={TextButton(onClick={confirmRestore=false;restore()}){Text("Restore")}},dismissButton={TextButton(onClick={confirmRestore=false}){Text("Cancel")}})
-    if(about) AlertDialog(onDismissRequest={about=false},title={Text("Pointify")},text={Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)){Text("Custom Mouse Pointers · 0.2.0-dev");Text("Experimental Samsung native customization for Android 15+. API availability is not a guarantee of firmware support. Other devices and root support are planned.");Text("Independent implementation informed by the CustomCursor and OpenMouse investigations. Launcher artwork from CustomCursor.");Text("Private by design: no internet permission, trackers, Accessibility service or background service. Imported images remain in the app's private storage.");Text("Developer: Eitan Alroy")}},confirmButton={TextButton(onClick={about=false}){Text("Done")}})
+    if(about) AlertDialog(onDismissRequest={about=false},title={Text("Pointify")},text={Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)){Text("Custom Mouse Pointers · "+(context.packageManager.getPackageInfo(context.packageName,0).versionName ?: "Unknown"));Text("Experimental Samsung native customization for Android 15+. API availability is not a guarantee of firmware support. Other devices and root support are planned.");Text("Independent implementation informed by the CustomCursor and OpenMouse investigations. Launcher artwork from CustomCursor.");Text("Private by design: no internet permission, trackers, Accessibility service or background service. Imported images remain in the app's private storage.");Text("Developer: Eitan Alroy")}},confirmButton={TextButton(onClick={about=false}){Text("Done")}})
 }
 private fun toggle(set:Set<String>,id:String)=if(id in set)set-id else set+id
 
-@Composable private fun StudioSection(title:String,subtitle:String,open:()->Unit,content:@Composable ColumnScope.()->Unit) {
+// Match the viewport measured by the scroll modifier itself, not display metrics
+// or the dimensions of an outer Scaffold. Preserve the natural height of the
+// last item and only supply the space necessary for its top to reach the anchor.
+// Measure natural section heights once, with ordinary inter-card spacing.
+// No section is stretched, and the final scroll extent is the real content end.
+@Composable private fun StudioStageLayout(
+    viewport:Int,scroll:ScrollState,horizontal:androidx.compose.ui.unit.Dp,
+    vertical:androidx.compose.ui.unit.Dp,spacing:androidx.compose.ui.unit.Dp,
+    onGeometry:(StageGeometry)->Unit,content:@Composable ()->Unit
+) {
+    Layout(content=content,modifier=Modifier.fillMaxSize().testTag("studio-main-scroll")
+        .verticalScroll(scroll).padding(horizontal=horizontal,vertical=vertical)) { measurables,constraints ->
+        val children=measurables.map { it.measure(constraints.copy(minHeight=0,maxHeight=Constraints.Infinity)) }
+        val sizes=children.map { it.height }
+        val gap=spacing.roundToPx()
+        val stageGeometry=StageGeometry.fromSizes(sizes,gap,vertical.roundToPx(),viewport)
+        val width=constraints.constrainWidth(children.maxOfOrNull { it.width } ?: 0)
+        val height=constraints.constrainHeight(sizes.sum()+gap*(children.size-1).coerceAtLeast(0))
+        layout(width,height) {
+            onGeometry(stageGeometry)
+            children.forEachIndexed { i,child -> child.placeRelative(0,stageGeometry.anchors[i]) }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable private fun StudioBottomBar(progress:Float,activeSection:Screen,select:(Screen)->Unit,expand:(Screen)->Unit) {
+    val animated by animateFloatAsState(progress,animationSpec=spring(dampingRatio=.9f,stiffness=380f,visibilityThreshold=.001f),label="Navigation progress")
+    val indicator=MaterialTheme.colorScheme.secondaryContainer
+    val idle=MaterialTheme.colorScheme.onSurfaceVariant
+    val active=MaterialTheme.colorScheme.onSecondaryContainer
+    Surface(color=MaterialTheme.colorScheme.surfaceContainer,modifier=Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars)) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val segment=maxWidth/4
+            val position=animated.coerceIn(0f,3f)
+            val morph=sin((position%1f)*Math.PI).toFloat()
+            val base=minOf(64.dp,(segment-8.dp).coerceAtLeast(0.dp))
+            val pill=base+(segment-base)*.65f*morph
+            val height=32.dp-5.dp*morph
+            Box(Modifier.offset(x=segment*position+(segment-pill)/2,y=12.dp+(32.dp-height)/2)
+                .width(pill).height(height).clip(RoundedCornerShape(50)).background(lerp(indicator,MaterialTheme.colorScheme.primaryContainer,.22f*morph)))
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                Screen.entries.forEach { section ->
+                    val selected=section==activeSection
+                    val weight=(1f-abs(animated-section.ordinal)).coerceIn(0f,1f)
+                    Column(Modifier.weight(1f).height(80.dp).clip(RoundedCornerShape(16.dp))
+                        .combinedClickable(onClick={select(section)},onDoubleClick={expand(section)},onLongClick={expand(section)},onLongClickLabel="Expand")
+                        .testTag("nav-"+section.name).semantics { this.selected=selected },
+                        horizontalAlignment=Alignment.CenterHorizontally) {
+                        Spacer(Modifier.height(16.dp))
+                        Box(Modifier.graphicsLayer { scaleX=1f+.09f*weight;scaleY=scaleX;translationY=-2.dp.toPx()*weight }) {
+                            CompositionLocalProvider(LocalContentColor provides lerp(idle,active,weight)) { NavGlyph(section) }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text(section.title,style=MaterialTheme.typography.labelMedium,color=lerp(idle,MaterialTheme.colorScheme.onSurface,weight),maxLines=1)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable private fun StudioSection(title:String,subtitle:String,open:()->Unit,reset:(()->Unit)?=null,content:@Composable ColumnScope.()->Unit) {
     Card(shape=panelShape,colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceContainerLow),modifier=Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment=Alignment.CenterVertically) {
@@ -310,7 +542,8 @@ private fun toggle(set:Set<String>,id:String)=if(id in set)set-id else set+id
                     Text(title,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
                     Text(subtitle,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                TextButton(onClick=open){Text("Open")}
+                if(reset!=null) ResetButton(title,reset)
+                ExpandButton(title,open)
             }
             content()
         }
@@ -325,10 +558,13 @@ private fun toggle(set:Set<String>,id:String)=if(id in set)set-id else set+id
         Text("›",fontSize=26.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
-@Composable private fun PointerGrid(entries:List<SavedPointer>,columns:Int,images:LocalImages,favorites:Set<String>,choose:(SavedPointer)->Unit,favorite:(SavedPointer)->Unit) {
+@Composable private fun PointerGrid(entries:List<SavedPointer>,columns:Int,images:LocalImages,favorites:Set<String>,choose:(SavedPointer)->Unit,favorite:(SavedPointer)->Unit,markEnd:Boolean=false) {
     Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
-        entries.chunked(columns).forEach { row ->
-            Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+        val rows=entries.chunked(columns)
+        rows.forEachIndexed { index,row ->
+            val isEnd=index==rows.lastIndex && markEnd
+            Row(modifier=if(isEnd) Modifier.fillMaxWidth().testTag("studio-detail-end") else Modifier,
+                horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.Top) {
                 row.forEach { p -> PointerTile(p,images,p.id in favorites,{choose(p)},{favorite(p)},Modifier.weight(1f)) }
                 repeat(columns-row.size){Spacer(Modifier.weight(1f))}
             }
@@ -339,16 +575,223 @@ private fun toggle(set:Set<String>,id:String)=if(id in set)set-id else set+id
     fun line(x1:Float,y1:Float,x2:Float,y2:Float)=drawLine(c,Offset(w*x1,h*y1),Offset(w*x2,h*y2),stroke.width,StrokeCap.Round)
     when(s){Screen.Home->{val p=Path().apply{moveTo(w*.12f,h*.46f);lineTo(w*.5f,h*.12f);lineTo(w*.88f,h*.46f);lineTo(w*.77f,h*.46f);lineTo(w*.77f,h*.88f);lineTo(w*.23f,h*.88f);lineTo(w*.23f,h*.46f);close()};drawPath(p,c,style=stroke)};Screen.Library->{for(i in 0..1)for(j in 0..1)drawRoundRect(c,Offset(w*(.12f+i*.46f),h*(.12f+j*.46f)),Size(w*.32f,h*.32f),androidx.compose.ui.geometry.CornerRadius(w*.06f),style=stroke)};Screen.Editor->{line(.15f,.24f,.85f,.24f);line(.15f,.5f,.85f,.5f);line(.15f,.76f,.85f,.76f);drawCircle(c,w*.10f,Offset(w*.34f,h*.24f));drawCircle(c,w*.10f,Offset(w*.68f,h*.5f));drawCircle(c,w*.10f,Offset(w*.45f,h*.76f))};Screen.Settings->{drawCircle(c,w*.33f,style=stroke);drawCircle(c,w*.12f,style=stroke);for(i in 0..7){val a=i*Math.PI/4;val x=kotlin.math.cos(a).toFloat();val y=kotlin.math.sin(a).toFloat();line(.5f+x*.34f,.5f+y*.34f,.5f+x*.45f,.5f+y*.45f)}} }
 } }
+@OptIn(ExperimentalFoundationApi::class)
+@Composable private fun StudioRail(progress:Float,activeSection:Screen,select:(Screen)->Unit,expand:(Screen)->Unit) {
+    val animated by animateFloatAsState(progress,animationSpec=spring(dampingRatio=.9f,stiffness=380f,visibilityThreshold=.001f),label="Navigation progress")
+    val active=MaterialTheme.colorScheme.primaryContainer
+    val idle=MaterialTheme.colorScheme.onSurfaceVariant
+    val selected=MaterialTheme.colorScheme.onPrimaryContainer
+    Surface(color=MaterialTheme.colorScheme.surfaceContainerLow,modifier=Modifier.width(88.dp).fillMaxHeight().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical))) {
+        Box(contentAlignment=Alignment.Center) {
+            Box(Modifier.width(80.dp).height(288.dp)) {
+                val position=animated.coerceIn(0f,3f)
+                val morph=sin((position%1f)*Math.PI).toFloat()
+                val height=60.dp+12.dp*morph
+                Box(Modifier.offset(y=72.dp*position+(72.dp-height)/2).align(Alignment.TopCenter)
+                    .width(72.dp-8.dp*morph).height(height).clip(RoundedCornerShape(24.dp+8.dp*morph))
+                    .background(lerp(active,MaterialTheme.colorScheme.secondaryContainer,.25f*morph)))
+                Column {
+                    Screen.entries.forEach { s ->
+                        val weight=(1f-kotlin.math.abs(animated-s.ordinal)).coerceIn(0f,1f)
+                        CompositionLocalProvider(LocalContentColor provides lerp(idle,selected,weight)) {
+                            Column(Modifier.fillMaxWidth().height(72.dp).clip(RoundedCornerShape(24.dp))
+                                .combinedClickable(onClick={select(s)},onDoubleClick={expand(s)},onLongClick={expand(s)},onLongClickLabel="Expand")
+                                .testTag("nav-"+s.name).semantics { this.selected=activeSection==s },
+                                horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
+                                Box(Modifier.graphicsLayer { scaleX=1f+.09f*weight;scaleY=scaleX;translationY=-2.dp.toPx()*weight }) { NavGlyph(s) }
+                                Text(s.title,style=MaterialTheme.typography.labelMedium,color=LocalContentColor.current)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable private fun ExpandButton(section:String,open:()->Unit) {
+    TooltipBox(positionProvider=TooltipDefaults.rememberPlainTooltipPositionProvider(),
+        tooltip={PlainTooltip { Text("Expand") }},state=rememberTooltipState()) {
+        IconButton(onClick=open,modifier=Modifier.semantics { contentDescription="Expand $section" }) {
+            val color=LocalContentColor.current
+            Canvas(Modifier.size(24.dp)) {
+                val w=size.width; val h=size.height
+                val p=Path().apply {
+                    moveTo(w*.58f,h*.16f);lineTo(w*.84f,h*.16f);lineTo(w*.84f,h*.42f)
+                    moveTo(w*.84f,h*.16f);lineTo(w*.56f,h*.44f)
+                    moveTo(w*.42f,h*.84f);lineTo(w*.16f,h*.84f);lineTo(w*.16f,h*.58f)
+                    moveTo(w*.16f,h*.84f);lineTo(w*.44f,h*.56f)
+                }
+                drawPath(p,color,style=Stroke(width=2.dp.toPx(),cap=StrokeCap.Round,join=StrokeJoin.Round))
+            }
+        }
+    }
+}
+
+@Composable internal fun ConfirmDefaultsDialog(section:String,dismiss:()->Unit,reset:()->Unit) {
+    AlertDialog(onDismissRequest=dismiss,
+        title={Text("Restore defaults?")},
+        text={Text("Your changes to $section will be replaced with the default settings. Saved designs and personal color swatches will not be deleted.")},
+        confirmButton={TextButton(onClick={dismiss();reset()}){Text("Restore defaults")}},
+        dismissButton={TextButton(onClick=dismiss){Text("Cancel")}})
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable internal fun ResetButton(section:String,reset:()->Unit) {
+    var confirm by remember { mutableStateOf(false) }
+    TooltipBox(positionProvider=TooltipDefaults.rememberPlainTooltipPositionProvider(),
+        tooltip={PlainTooltip { Text("Restore defaults") }},state=rememberTooltipState()) {
+        IconButton(onClick={confirm=true},
+            modifier=Modifier.semantics { contentDescription="Restore defaults: $section" }) {
+            val color=LocalContentColor.current
+            Canvas(Modifier.size(20.dp)) {
+                val u=size.width/24f
+                val p=Path().apply {
+                    moveTo(17.65f*u,6.35f*u)
+                    cubicTo(16.2f*u,4.9f*u,14.21f*u,4*u,12*u,4*u)
+                    cubicTo(7.58f*u,4*u,4*u,7.58f*u,4*u,12*u)
+                    cubicTo(4*u,16.42f*u,7.58f*u,20*u,12*u,20*u)
+                    cubicTo(15.73f*u,20*u,18.84f*u,17.45f*u,19.73f*u,14*u)
+                    lineTo(17.65f*u,14*u)
+                    cubicTo(16.83f*u,16.33f*u,14.61f*u,18*u,12*u,18*u)
+                    cubicTo(8.69f*u,18*u,6*u,15.31f*u,6*u,12*u)
+                    cubicTo(6*u,8.69f*u,8.69f*u,6*u,12*u,6*u)
+                    cubicTo(13.66f*u,6*u,15.14f*u,6.69f*u,16.22f*u,7.78f*u)
+                    lineTo(13*u,11*u);lineTo(20*u,11*u);lineTo(20*u,4*u);close()
+                }
+                drawPath(p,color)
+            }
+        }
+    }
+    if(confirm) ConfirmDefaultsDialog(section,{confirm=false},reset)
+}
+
 @Composable private fun SectionTitle(eyebrow:String,title:String,body:String) { Column(verticalArrangement=Arrangement.spacedBy(6.dp)){Text(eyebrow,color=MaterialTheme.colorScheme.primary,fontSize=12.sp,fontWeight=FontWeight.Bold,letterSpacing=2.sp);Text(title,style=MaterialTheme.typography.displaySmall,fontWeight=FontWeight.SemiBold,letterSpacing=(-1).sp);Text(body,style=MaterialTheme.typography.bodyLarge,color=MaterialTheme.colorScheme.onSurfaceVariant)} }
-@Composable internal fun Panel(title:String,content:@Composable ColumnScope.()->Unit) { Card(shape=panelShape,colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceContainerLow),modifier=Modifier.fillMaxWidth()){Column(Modifier.padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){Text(title,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold);content()}} }
+@Composable internal fun Panel(title:String,reset:(()->Unit)?=null,content:@Composable ColumnScope.()->Unit) {
+    Card(shape=panelShape,colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceContainerLow),modifier=Modifier.fillMaxWidth()){
+        Column(Modifier.padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+            if(reset==null) Text(title,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
+            else Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                Text(title,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f))
+                ResetButton(title,reset)
+            }
+            content()
+        }
+    }
+}
 @Composable private fun FeaturePanel(title:String,subtitle:String,body:String) { Panel(title){Text(subtitle,color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.SemiBold);Text(body,color=MaterialTheme.colorScheme.onSurfaceVariant)} }
 @Composable private fun Hero(d:PointerDesign,images:LocalImages,wide:Boolean) { Card(shape=panelShape,colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceContainerLow),modifier=Modifier.fillMaxWidth()) { Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) { Row(Modifier.fillMaxWidth().padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically){Text("Preview",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Medium,modifier=Modifier.weight(1f))};Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){listOf(Color(0xfff3f4f6),Color(0xff202124)).forEachIndexed { i,bg -> Box(Modifier.weight(1f).height(if(wide) 232.dp else 170.dp).clip(RoundedCornerShape(20.dp)).background(bg),contentAlignment=Alignment.Center){Canvas(Modifier.matchParentSize()){val step=24.dp.toPx();var x=step/2;while(x<size.width){var y=step/2;while(y<size.height){drawCircle(if(i==0)Color(0xffe0e2e5) else Color(0xff333438),radius=.8.dp.toPx(),center=Offset(x,y));y+=step};x+=step}};PointerPreview(d,images,Modifier.size(if(wide)128.dp else 104.dp));Text(if(i==0)"LIGHT" else "DARK",Modifier.align(Alignment.BottomStart).padding(12.dp),color=if(i==0)Color(0xff546175) else Color(0xffc0c9da),fontSize=10.sp,letterSpacing=1.sp)}}};Text(if(d.imageId==null)"${d.shape.label} · ${d.sizeDp.roundToInt()} dp" else "Imported · ${d.sizeDp.roundToInt()} dp",Modifier.padding(horizontal=6.dp),style=MaterialTheme.typography.labelLarge)} } }
 @Composable private fun PointerPreview(d:PointerDesign,images:LocalImages,modifier:Modifier) { val bmp by produceState<ImageBitmap?>(null,d,images){value=withContext(Dispatchers.Default){runCatching{PointerRenderer.render(d,3f,images.get(d.imageId)).bitmap.asImageBitmap()}.getOrNull()}};val preview=bmp;if(preview!=null)Image(preview,"Pointer preview",modifier) else Box(modifier,contentAlignment=Alignment.Center){Text("Image missing",style=MaterialTheme.typography.bodySmall)} }
 @Composable private fun PointerTile(p:SavedPointer,images:LocalImages,fav:Boolean,onChoose:()->Unit,onFavorite:()->Unit,modifier:Modifier) { OutlinedCard(modifier=modifier,shape=RoundedCornerShape(22.dp),colors=CardDefaults.outlinedCardColors(containerColor=MaterialTheme.colorScheme.surfaceContainerLow)){Column(Modifier.padding(10.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){Box(Modifier.fillMaxWidth().height(108.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerLowest).clickable(onClick=onChoose).semantics{contentDescription="Choose ${p.name}"},contentAlignment=Alignment.Center){PointerPreview(p.design,images,Modifier.size(66.dp))};Row(verticalAlignment=Alignment.CenterVertically){Text(p.name,Modifier.weight(1f).clickable(onClick=onChoose),style=MaterialTheme.typography.titleSmall,maxLines=1);IconButton(onClick=onFavorite,modifier=Modifier.semantics{contentDescription=if(fav)"Remove ${p.name} from favorites" else "Favorite ${p.name}"}){Text(if(fav)"♥" else "♡",color=MaterialTheme.colorScheme.primary,fontSize=24.sp)}}}} }
 @OptIn(ExperimentalLayoutApi::class)
-@Composable private fun EditorControls(d:PointerDesign,onEdit:(PointerDesign)->Unit) { Column(verticalArrangement=Arrangement.spacedBy(16.dp)){Panel("Shape") {FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){PointerShape.entries.forEach { s -> FilterChip(selected=d.imageId==null&&d.shape==s,onClick={onEdit(d.withShape(s))},label={Text(s.label)})}}};if(d.imageId==null)Panel("Color & outline"){ColorPicker("Fill",d.fill){onEdit(d.copy(fill=it))};ColorPicker("Outline",d.outline){onEdit(d.copy(outline=it))};ValueSlider("Outline width",d.strokeDp,0f..4f," dp"){onEdit(d.copy(strokeDp=it))}};Panel("Size & visibility"){ValueSlider("Size",d.sizeDp,16f..64f," dp"){onEdit(d.copy(sizeDp=it))};ValueSlider("Opacity",d.opacity*100,10f..100f,"%"){onEdit(d.copy(opacity=it/100))}}} }
+@Composable private fun EditorControls(d:PointerDesign,onEdit:(PointerDesign)->Unit) { Column(verticalArrangement=Arrangement.spacedBy(16.dp)){Panel("Shape",reset={onEdit(d.withShape(StudioState().draft.shape))}) {FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){PointerShape.entries.forEach { s -> FilterChip(selected=d.imageId==null&&d.shape==s,onClick={onEdit(d.withShape(s))},label={Text(s.label)})}}};if(d.imageId==null)Panel("Color & outline",reset={val default=StudioState().draft;onEdit(d.copy(fill=default.fill,outline=default.outline,strokeDp=default.strokeDp))}){ColorPicker("Fill",d.fill){onEdit(d.copy(fill=it))};ColorPicker("Outline",d.outline){onEdit(d.copy(outline=it))};ValueSlider("Outline width",d.strokeDp,0f..4f," dp"){onEdit(d.copy(strokeDp=it))}};Panel("Size & visibility",reset={onEdit(d.copy(sizeDp=28f,opacity=1f))}){ValueSlider("Size",d.sizeDp,16f..64f," dp"){onEdit(d.copy(sizeDp=it))};ValueSlider("Transparency",(1f-d.opacity)*100,0f..90f,"%"){onEdit(d.copy(opacity=1f-it/100))}}} }
 @Composable private fun ValueSlider(label:String,value:Float,range:ClosedFloatingPointRange<Float>,suffix:String,change:(Float)->Unit) { Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text(label,Modifier.weight(1f));Text(if(suffix==" dp"&&range.endInclusive==4f)"${(value*10).roundToInt()/10f}$suffix" else "${value.roundToInt()}$suffix",color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.Medium)};Slider(value=value,onValueChange=change,valueRange=range,modifier=Modifier.semantics{contentDescription=label}) }
-@OptIn(ExperimentalLayoutApi::class)
-@Composable internal fun ColorPicker(label:String,value:Int,onChange:(Int)->Unit){val palette=listOf(0xffffffff,0xffe4e7ec,0xff151515,0xff475467,0xffff453a,0xffff7849,0xffffc928,0xffa3e635,0xff30d158,0xff00bfa5,0xff34c8ed,0xff4d96ff,0xff4763ff,0xff855cf8,0xffc05cf7,0xffff5cad,0xfffecdd3,0xffffd9aa,0xffb9f3e4,0xffc4d9ff,0xffd8c5ff,0xff8d6e63).map{it.toInt()};var custom by remember {mutableStateOf(false)};Text(label,style=MaterialTheme.typography.titleMedium);FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){palette.forEach{color -> val selected=color==value;Box(Modifier.size(48.dp).clip(CircleShape).border(if(selected)3.dp else 1.dp,if(selected)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,CircleShape).clickable{onChange(color)}.semantics{contentDescription="Color #${String.format("%06X",color and 0xffffff)}";this.selected=selected},contentAlignment=Alignment.Center){Box(Modifier.size(32.dp).clip(CircleShape).background(Color(color)))}};OutlinedButton(onClick={custom=true}){Text("Custom")}};if(custom){var hex by remember{mutableStateOf(String.format("%06X",value and 0xffffff))};val valid=hex.matches(Regex("[0-9a-fA-F]{6}"));AlertDialog(onDismissRequest={custom=false},title={Text("Custom $label color")},text={OutlinedTextField(value=hex,onValueChange={hex=it.removePrefix("#").take(6)},label={Text("RGB hex")},prefix={Text("#")},isError=!valid,singleLine=true)},confirmButton={TextButton(enabled=valid,onClick={onChange((0xff000000L or hex.toLong(16)).toInt());custom=false}){Text("Use color")}},dismissButton={TextButton(onClick={custom=false}){Text("Cancel")}})} }
-@Composable private fun Precision(d:PointerDesign,images:LocalImages,onEdit:(PointerDesign)->Unit){Panel("Click point"){Text("Move the target to the exact click location.",color=MaterialTheme.colorScheme.onSurfaceVariant);Box(Modifier.size(150.dp).align(Alignment.CenterHorizontally).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainerLowest),contentAlignment=Alignment.Center){PointerPreview(d,images,Modifier.fillMaxSize());Canvas(Modifier.fillMaxSize()){val p=Offset(size.width*d.hotspotX,size.height*d.hotspotY);drawCircle(Color.White,7.dp.toPx(),p);drawCircle(Color(0xffd23b57),4.dp.toPx(),p)}};ValueSlider("Horizontal",d.hotspotX*100,0f..99f,"%"){onEdit(d.copy(hotspotX=it/100))};ValueSlider("Vertical",d.hotspotY*100,0f..99f,"%"){onEdit(d.copy(hotspotY=it/100))};TextButton(onClick={onEdit(d.resetHotspot())}){Text("Reset click point")}} }
+@Composable internal fun ColorPicker(label:String,value:Int,onChange:(Int)->Unit) {
+    var open by remember { mutableStateOf(false) }
+    OutlinedButton(onClick={open=true},modifier=Modifier.fillMaxWidth()) {
+        Box(Modifier.size(28.dp).clip(CircleShape).background(Color(value)).border(1.dp,MaterialTheme.colorScheme.outline,CircleShape))
+        Spacer(Modifier.width(12.dp))
+        Text(label,Modifier.weight(1f))
+        Text("#"+String.format("%06X",value and 0xffffff))
+    }
+    if(open) ColorDialog(label,value,{open=false},{onChange(it);open=false})
+}
+
+@OptIn(ExperimentalLayoutApi::class,ExperimentalFoundationApi::class)
+@Composable internal fun ColorDialog(label:String,value:Int,dismiss:()->Unit,choose:(Int)->Unit,reset:(()->Unit)?=null) {
+    val personal=LocalPersonalPalette.current
+    var confirmDefault by remember { mutableStateOf(false) }
+    val initial=remember(value) { FloatArray(3).also { android.graphics.Color.colorToHSV(value,it) } }
+    var hue by remember { mutableFloatStateOf(initial[0]) }
+    var sat by remember { mutableFloatStateOf(initial[1]) }
+    var brightness by remember { mutableFloatStateOf(initial[2]) }
+    var hex by remember { mutableStateOf(String.format("%06X",value and 0xffffff)) }
+    var red by remember { mutableStateOf(((value shr 16) and 255).toString()) }
+    var green by remember { mutableStateOf(((value shr 8) and 255).toString()) }
+    var blue by remember { mutableStateOf((value and 255).toString()) }
+    fun update(h:Float,s:Float,v:Float) {
+        hue=h; sat=s; brightness=v
+        val color=android.graphics.Color.HSVToColor(floatArrayOf(h,s,v))
+        hex=String.format("%06X",color and 0xffffff)
+        red=((color shr 16) and 255).toString()
+        green=((color shr 8) and 255).toString()
+        blue=(color and 255).toString()
+    }
+    fun setColor(color:Int) {
+        val hsv=FloatArray(3);android.graphics.Color.colorToHSV(color,hsv)
+        update(if(hsv[1]==0f) hue else hsv[0],hsv[1],hsv[2])
+    }
+    fun editRgb(index:Int,input:String) {
+        if(!input.matches(Regex("[0-9]{0,3}"))) return
+        when(index){0->red=input;1->green=input;else->blue=input}
+        val r=red.toIntOrNull();val g=green.toIntOrNull();val b=blue.toIntOrNull()
+        if(r!=null&&g!=null&&b!=null&&r in 0..255&&g in 0..255&&b in 0..255) setColor(android.graphics.Color.rgb(r,g,b))
+    }
+    val chosen=Color.hsv(hue,sat,brightness)
+    val valid=hex.matches(Regex("[0-9a-fA-F]{6}"))&&listOf(red,green,blue).all{(it.toIntOrNull() ?: -1) in 0..255}
+    val palette=listOf(0xffffffff,0xffcbd5e1,0xff64748b,0xff0f172a,0xfff43f5e,0xfffb7185,0xfff97316,0xfffbbf24,0xffa3e635,0xff22c55e,0xff14b8a6,0xff06b6d4,0xff38bdf8,0xff3b82f6,0xff6366f1,0xff8b5cf6,0xffa855f7,0xffd946ef,0xffec4899,0xfff5d0fe).map{it.toInt()}
+    val rgb=chosen.toArgb()
+    AlertDialog(onDismissRequest=dismiss,title={Text("$label color")},text={
+        Column(Modifier.heightIn(max=560.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+            val setPoint: (Float,Float)->Unit={x,y->update((x.coerceIn(0f,1f)*359.99f),1f-y.coerceIn(0f,1f),brightness)}
+            val pointHandler by rememberUpdatedState(setPoint)
+            val brightnessHandler by rememberUpdatedState<(Float)->Unit>({ y->update(hue,sat,1f-y.coerceIn(0f,1f)) })
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                Canvas(Modifier.weight(1f).height(180.dp).clip(RoundedCornerShape(14.dp))
+                    .pointerInput(Unit) { detectTapGestures { p->pointHandler(p.x/size.width,p.y/size.height) } }
+                    .pointerInput(Unit) { detectDragGestures { change,_->pointHandler(change.position.x/size.width,change.position.y/size.height);change.consume() } }
+                    .semantics { contentDescription="Hue and saturation color field" }) {
+                    drawRect(Brush.horizontalGradient((0..6).map{Color.hsv((it*60f)%360f,1f,1f)}))
+                    drawRect(Brush.verticalGradient(listOf(Color.Transparent,Color.White)))
+                    val point=Offset(hue/359.99f*size.width,(1f-sat)*size.height)
+                    drawCircle(Color.Black,8.dp.toPx(),point,style=Stroke(4.dp.toPx()))
+                    drawCircle(Color.White,8.dp.toPx(),point,style=Stroke(2.dp.toPx()))
+                }
+                Canvas(Modifier.width(36.dp).height(180.dp).clip(RoundedCornerShape(10.dp))
+                    .pointerInput(Unit) { detectTapGestures { p->brightnessHandler(p.y/size.height) } }
+                    .pointerInput(Unit) { detectDragGestures { change,_->brightnessHandler(change.position.y/size.height);change.consume() } }
+                    .semantics { contentDescription="Brightness" }) {
+                    drawRect(Brush.verticalGradient(listOf(Color.hsv(hue,sat,1f),Color.Black)))
+                    val y=(1f-brightness)*size.height
+                    drawLine(Color.Black,Offset(0f,y),Offset(size.width,y),strokeWidth=5.dp.toPx())
+                    drawLine(Color.White,Offset(0f,y),Offset(size.width,y),strokeWidth=2.dp.toPx())
+                }
+                Column(Modifier.width(42.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                    Box(Modifier.fillMaxWidth().height(83.dp).clip(RoundedCornerShape(10.dp)).background(chosen).border(1.dp,MaterialTheme.colorScheme.outline,RoundedCornerShape(10.dp)).semantics{contentDescription="Selected color"})
+                    Box(Modifier.fillMaxWidth().height(83.dp).clip(RoundedCornerShape(10.dp)).background(Color(value)).border(1.dp,MaterialTheme.colorScheme.outline,RoundedCornerShape(10.dp)).clickable{setColor(value)}.semantics{contentDescription="Original color; restore"})
+                }
+            }
+            OutlinedTextField(value=hex,onValueChange={ input->
+                val next=input.removePrefix("#").take(6)
+                if(next.matches(Regex("[0-9a-fA-F]*"))) {hex=next;if(next.length==6)setColor((0xff000000L or next.toLong(16)).toInt())}
+            },label={Text("HEX")},prefix={Text("#")},singleLine=true,isError=!hex.matches(Regex("[0-9a-fA-F]{6}")),modifier=Modifier.fillMaxWidth())
+            Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                listOf(red,green,blue).forEachIndexed { i,channel ->
+                    OutlinedTextField(value=channel,onValueChange={editRgb(i,it)},label={Text(listOf("R","G","B")[i])},
+                        singleLine=true,isError=(channel.toIntOrNull() ?: -1) !in 0..255,modifier=Modifier.weight(1f),
+                        keyboardOptions=KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Number))
+                }
+            }
+            Text("Preset colors",style=MaterialTheme.typography.titleSmall)
+            FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                palette.forEach { color->Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Color(color))
+                    .border(if(color==rgb)3.dp else 1.dp,if(color==rgb)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,RoundedCornerShape(10.dp))
+                    .clickable{setColor(color)}.semantics{contentDescription="Color #"+String.format("%06X",color and 0xffffff)}) }
+            }
+            Text("My colors",style=MaterialTheme.typography.titleSmall)
+            FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                personal.colors.forEach { color->Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Color(color))
+                    .border(if(color==rgb)3.dp else 1.dp,if(color==rgb)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,RoundedCornerShape(10.dp))
+                    .combinedClickable(onClick={setColor(color)},onLongClick={personal.remove(color)},onLongClickLabel="Remove saved color")
+                    .semantics{contentDescription="Saved color #"+String.format("%06X",color and 0xffffff)}) }
+                OutlinedButton(onClick={personal.add(rgb)},enabled=valid&&rgb !in personal.colors,contentPadding=PaddingValues(0.dp),modifier=Modifier.size(40.dp)) { Text("+",fontSize=22.sp,modifier=Modifier.semantics{contentDescription="Save selected color"}) }
+            }
+            if(personal.colors.isNotEmpty()) Text("Hold a saved color to remove it.",style=MaterialTheme.typography.bodySmall)
+            if(reset!=null)TextButton(onClick={confirmDefault=true}){Text("Use default")}
+        }
+    },confirmButton={TextButton(enabled=valid,onClick={choose((0xff000000L or hex.toLong(16)).toInt())}){Text("Apply color")}},dismissButton={TextButton(onClick=dismiss){Text("Cancel")}})
+    if(confirmDefault && reset!=null) ConfirmDefaultsDialog("$label color",{confirmDefault=false},reset)
+}
+@Composable private fun Precision(d:PointerDesign,images:LocalImages,onEdit:(PointerDesign)->Unit){Panel("Click point",reset={onEdit(d.resetHotspot())}){Text("Move the target to the exact click location.",color=MaterialTheme.colorScheme.onSurfaceVariant);Box(Modifier.size(150.dp).align(Alignment.CenterHorizontally).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainerLowest),contentAlignment=Alignment.Center){PointerPreview(d,images,Modifier.fillMaxSize());Canvas(Modifier.fillMaxSize()){val p=Offset(size.width*d.hotspotX,size.height*d.hotspotY);drawCircle(Color.White,7.dp.toPx(),p);drawCircle(Color(0xffd23b57),4.dp.toPx(),p)}};ValueSlider("Horizontal",d.hotspotX*100,0f..99f,"%"){onEdit(d.copy(hotspotX=it/100))};ValueSlider("Vertical",d.hotspotY*100,0f..99f,"%"){onEdit(d.copy(hotspotY=it/100))}} }
 @Composable internal fun ToggleRow(title:String,subtitle:String,checked:Boolean,onChange:(Boolean)->Unit){Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(title,fontWeight=FontWeight.Medium);Text(subtitle,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)};Switch(checked=checked,onCheckedChange=onChange)} }

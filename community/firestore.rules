@@ -16,6 +16,11 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/config/community).data.enabled == true
         && activeMembership();
     }
+    // Default-deny writes if the administrator has not enabled them explicitly.
+    function writesAllowed() {
+      return admitted()
+        && get(/databases/$(database)/documents/config/community).data.writesEnabled == true;
+    }
     function exact(d, fields) {
       return d.keys().hasAll(fields) && d.keys().hasOnly(fields);
     }
@@ -62,7 +67,7 @@ service cloud.firestore {
       let before = resource.data;
       let after = request.resource.data;
       let star = myStarPath(id);
-      return admitted() && before.status == 'published'
+      return writesAllowed() && before.status == 'published'
         && before.ownerUid != request.auth.uid
         && after.diff(before).affectedKeys().hasOnly(['rating'])
         && after.rating is int && after.rating >= 0
@@ -85,7 +90,7 @@ service cloud.firestore {
     match /profiles/{uid} {
       allow get: if admitted();
       allow list: if false;
-      allow create, update: if admitted() && owner(uid)
+      allow create, update: if writesAllowed() && owner(uid)
         && exact(request.resource.data,['displayName','bio','updatedAt'])
         && bounded(request.resource.data.displayName,1,40)
         && bounded(request.resource.data.bio,0,160)
@@ -98,7 +103,7 @@ service cloud.firestore {
     match /profiles/{uid}/blocks/{targetUid} {
       allow get: if admitted() && owner(uid);
       allow list: if admitted() && owner(uid) && page(20);
-      allow create: if admitted() && owner(uid) && targetUid != uid
+      allow create: if writesAllowed() && owner(uid) && targetUid != uid
         && exists(/databases/$(database)/documents/members/$(targetUid))
         && exact(request.resource.data,['createdAt'])
         && request.resource.data.createdAt == request.time;
@@ -110,14 +115,14 @@ service cloud.firestore {
       allow get: if admitted() && (resource.data.status == 'published' || owner(resource.data.ownerUid));
       allow list: if admitted() && page(20)
         && (resource.data.status == 'published' || owner(resource.data.ownerUid));
-      allow create: if admitted() && owner(request.resource.data.ownerUid)
+      allow create: if writesAllowed() && owner(request.resource.data.ownerUid)
         && validDesign(request.resource.data,id)
         && request.resource.data.status == 'draft'
         && request.resource.data.rating == 0
         && request.resource.data.createdAt == request.time;
       // Publishing freezes identity, metadata and design data. Hidden slots
       // are terminal in this pilot; admin cleanup/revision policy is deferred.
-      allow update: if admitted() && owner(resource.data.ownerUid)
+      allow update: if writesAllowed() && owner(resource.data.ownerUid)
         && validDesign(request.resource.data,id)
         && request.resource.data.ownerUid == resource.data.ownerUid
         && request.resource.data.createdAt == resource.data.createdAt
@@ -130,6 +135,12 @@ service cloud.firestore {
           || (resource.data.status in ['draft','published'] && request.resource.data.status == 'hidden'
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt']))
         );
+      // An admitted creator may hide their own design even in read-only mode.
+      allow update: if admitted() && owner(resource.data.ownerUid)
+        && validDesign(request.resource.data,id)
+        && resource.data.status in ['draft','published']
+        && request.resource.data.status == 'hidden'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt']);
       allow update: if signedIn() && ratingChange(id);
       allow delete: if false;
 
@@ -137,13 +148,13 @@ service cloud.firestore {
         allow get: if name == 'icon' && admitted()
           && ((published(id) && design(id).hasImage == true) || owner(design(id).ownerUid));
         allow list: if false;
-        allow create, update: if name == 'icon' && admitted() && owner(design(id).ownerUid)
+        allow create, update: if name == 'icon' && writesAllowed() && owner(design(id).ownerUid)
           && design(id).status == 'draft' && draftAfter(id)
           && getAfter(/databases/$(database)/documents/designs/$(id)).data.hasImage == true
           && exact(request.resource.data,['png'])
           && request.resource.data.png is bytes
           && request.resource.data.png.size() > 0 && request.resource.data.png.size() <= 51200;
-        allow delete: if name == 'icon' && admitted() && owner(design(id).ownerUid)
+        allow delete: if name == 'icon' && writesAllowed() && owner(design(id).ownerUid)
           && design(id).status == 'draft' && draftAfter(id);
       }
 
@@ -152,16 +163,16 @@ service cloud.firestore {
       match /stars/{uid} {
         allow get: if admitted() && owner(uid);
         allow list: if false;
-        allow create: if admitted() && owner(uid) && published(id)
+        allow create: if writesAllowed() && owner(uid) && published(id)
           && pairedRating(id, 1) && exact(request.resource.data,['createdAt'])
           && request.resource.data.createdAt == request.time;
         allow update: if false;
-        allow delete: if admitted() && owner(uid) && pairedRating(id, -1);
+        allow delete: if writesAllowed() && owner(uid) && pairedRating(id, -1);
       }
       match /comments/{uid} {
         allow get: if admitted() && published(id);
         allow list: if admitted() && published(id) && page(20);
-        allow create, update: if admitted() && owner(uid) && published(id)
+        allow create, update: if writesAllowed() && owner(uid) && published(id)
           && exact(request.resource.data,['text','updatedAt'])
           && bounded(request.resource.data.text,1,500)
           && request.resource.data.updatedAt == request.time;
@@ -171,7 +182,7 @@ service cloud.firestore {
       match /commentReports/{uid} {
         allow get: if admitted() && owner(uid);
         allow list: if false;
-        allow create: if admitted() && owner(uid) && published(id)
+        allow create: if writesAllowed() && owner(uid) && published(id)
           && exact(request.resource.data,['targetUid','reason','details','createdAt'])
           && request.resource.data.targetUid is string
           && request.resource.data.targetUid != uid
@@ -184,7 +195,7 @@ service cloud.firestore {
       match /reports/{uid} {
         allow get: if admitted() && owner(uid);
         allow list: if false;
-        allow create: if admitted() && owner(uid) && published(id)
+        allow create: if writesAllowed() && owner(uid) && published(id)
           && exact(request.resource.data,['reason','details','createdAt'])
           && request.resource.data.reason in ['spam','abuse','copyright','unsafe_design','other']
           && bounded(request.resource.data.details,0,280)

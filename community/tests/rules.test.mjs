@@ -14,7 +14,7 @@ before(async () => {
   await env.clearFirestore();
   await env.withSecurityRulesDisabled(async ctx => {
     const admin=ctx.firestore();
-    await setDoc(doc(admin,'config/community'),{enabled:true});
+    await setDoc(doc(admin,'config/community'),{enabled:true,writesEnabled:true});
     for (const uid of ['alice','bob']) await setDoc(doc(admin,'members',uid),activeMember());
   });
 });
@@ -110,7 +110,7 @@ test('admission revocation, anonymous access and bounded gallery queries', async
   const anonymous=env.unauthenticatedContext().firestore();
   await env.withSecurityRulesDisabled(async ctx => {
     const admin=ctx.firestore();
-    await setDoc(doc(admin,'config/community'),{enabled:true});
+    await setDoc(doc(admin,'config/community'),{enabled:true,writesEnabled:true});
     await setDoc(doc(admin,'members/bob'),activeMember());
   });
   const path='designs/alice_2';
@@ -136,7 +136,7 @@ test('admission revocation, anonymous access and bounded gallery queries', async
 test('concurrent and adversarial star writes preserve the published rating', async () => {
   await env.withSecurityRulesDisabled(async ctx => {
     const admin = ctx.firestore();
-    await setDoc(doc(admin, 'config/community'), {enabled:true});
+    await setDoc(doc(admin, 'config/community'), {enabled:true,writesEnabled:true});
     for (const uid of ['alice','bob','charlie']) {
       await setDoc(doc(admin, 'members', uid), activeMember());
     }
@@ -192,7 +192,7 @@ test('concurrent and adversarial star writes preserve the published rating', asy
 test('private creator ignores and comment reports enforce ownership and visibility', async () => {
   await env.withSecurityRulesDisabled(async ctx => {
     const admin = ctx.firestore();
-    await setDoc(doc(admin,'config/community'),{enabled:true});
+    await setDoc(doc(admin,'config/community'),{enabled:true,writesEnabled:true});
     for (const uid of ['alice','bob','charlie']) {
       await setDoc(doc(admin,'members',uid),activeMember());
     }
@@ -239,7 +239,7 @@ test('verified identity and expiring admission are enforced independently of dev
     setDoc(doc(ctx.firestore(),'members/bob'),data));
   await env.withSecurityRulesDisabled(async ctx => {
     const admin=ctx.firestore();
-    await setDoc(doc(admin,'config/community'),{enabled:true});
+    await setDoc(doc(admin,'config/community'),{enabled:true,writesEnabled:true});
     await setDoc(doc(admin,'members/alice'),activeMember());
   });
   await assertSucceeds(setDoc(doc(a,path),draft('alice','5')));
@@ -267,4 +267,54 @@ test('verified identity and expiring admission are enforced independently of dev
   await assertFails(setDoc(doc(b,'designs/bob_5'),draft('bob','5')));
   // Explicit owner cleanup is still available when admission is denied.
   await assertSucceeds(deleteDoc(doc(db('bob',{email_verified:false}),'profiles/bob')));
+});
+
+test('read-only mode denies mutation but preserves reads and safety cleanup', async () => {
+  const a=db('alice'), b=db('bob');
+  const path='designs/alice_6', draftPath='designs/alice_7';
+  const config = data => env.withSecurityRulesDisabled(ctx =>
+    setDoc(doc(ctx.firestore(),'config/community'),data));
+  await env.withSecurityRulesDisabled(async ctx => {
+    const admin=ctx.firestore();
+    await setDoc(doc(admin,'members/alice'),activeMember());
+    await setDoc(doc(admin,'members/bob'),activeMember());
+  });
+  await config({enabled:true,writesEnabled:true});
+  await assertSucceeds(setDoc(doc(a,path),draft('alice','6')));
+  await assertSucceeds(updateDoc(doc(a,path),{status:'published',updatedAt:serverTimestamp()}));
+  await assertSucceeds(setDoc(doc(a,draftPath),draft('alice','7',true)));
+  await assertSucceeds(setDoc(doc(b,path,'comments','bob'),{text:'Before freeze',updatedAt:serverTimestamp()}));
+  const vote = () => {
+    const batch=writeBatch(b);
+    batch.set(doc(b,path,'stars','bob'),{createdAt:serverTimestamp()});
+    batch.update(doc(b,path),{rating:increment(1)});
+    return batch.commit();
+  };
+  for(const state of [{enabled:true,writesEnabled:false},{enabled:true},{enabled:true,writesEnabled:'true'}]) {
+    await config(state);
+    await assertSucceeds(getDoc(doc(b,path)));
+    await assertSucceeds(getDocs(query(collection(b,'designs'),where('status','==','published'),limit(20))));
+    await assertFails(setDoc(doc(b,'designs/bob_6'),draft('bob','6')));
+    await assertFails(updateDoc(doc(a,draftPath),{title:'Frozen edit',updatedAt:serverTimestamp()}));
+    await assertFails(setDoc(doc(a,draftPath,'payload','icon'),{png:Bytes.fromUint8Array(new Uint8Array([1]))}));
+    await assertFails(setDoc(doc(b,'profiles/bob'),{displayName:'Bob',bio:'',updatedAt:serverTimestamp()}));
+    await assertFails(setDoc(doc(b,path,'comments','bob'),{text:'Frozen edit',updatedAt:serverTimestamp()}));
+    await assertFails(setDoc(doc(b,path,'reports','bob'),{reason:'spam',details:'',createdAt:serverTimestamp()}));
+    await assertFails(vote());
+    await assertFails(updateDoc(doc(b,'config/community'),{writesEnabled:true}));
+    assert.equal((await getDoc(doc(b,path))).data().rating,0);
+  }
+  await assertSucceeds(deleteDoc(doc(b,path,'comments','bob')));
+  await assertSucceeds(updateDoc(doc(a,draftPath),{status:'hidden',updatedAt:serverTimestamp()}));
+  await config({enabled:true,writesEnabled:true});
+  await assertSucceeds(vote());
+  await config({enabled:true,writesEnabled:false});
+  const unvote=writeBatch(b);
+  unvote.delete(doc(b,path,'stars','bob'));
+  unvote.update(doc(b,path),{rating:increment(-1)});
+  await assertFails(unvote.commit());
+  assert.equal((await getDoc(doc(b,path))).data().rating,1);
+  await config({enabled:false,writesEnabled:true});
+  await assertFails(getDoc(doc(b,path)));
+  await assertFails(setDoc(doc(b,'designs/bob_6'),draft('bob','6')));
 });

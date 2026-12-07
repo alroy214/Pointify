@@ -108,3 +108,7 @@ Verify signed Preview APKs after integration on both stock and modified devices,
 ## Admission hardening checkpoint
 
 Preview membership documents must include `active: true` and `expiresAt` as a future Firestore timestamp, set only by an administrator. Require a verified email Auth claim; refresh the ID token after verification. This is provider-neutral for the configured email/password and Google identities, not device attestation. No live memberships yet. Existing owner-only cleanup exceptions remain. New emulator coverage checks unverified/missing email claims, missing/malformed/expired membership, unauthorized renewal, kill-switch absence and cleanup during denied admission. Exact-head verification required before deploying. No rate-limit or quota guarantee.
+
+## 26.11.10 — manual quota containment
+
+Admin config/community uses two booleans, enabled and writesEnabled, both initially false. Missing or malformed writesEnabled denies normal writes; read-only mode blocks writes while preserving admitted reads. Owner cleanup and admitted creator hiding are safety exceptions; reports are paused and a support channel is required. Set both false in Preview before any admission, verify the new rules in the demo emulator before deploying. No live configuration changed. Manual usage review and thresholds are documented in OPERATIONS.md; not a hard quota or rate limiter.

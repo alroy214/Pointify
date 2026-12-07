@@ -10,7 +10,7 @@ Use a separate Firebase **Spark** project, no billing account, no Cloud Storage 
 
 | Path | Purpose |
 | --- | --- |
-| config/community | Admin-only kill switch: enabled (boolean) |
+| config/community | Admin-only switches: enabled and writesEnabled (booleans) |
 | members/{uid} | Admin-only pilot admission: active (boolean), expiresAt (Firestore timestamp) |
 | profiles/{uid} | Explicit public display name and bio, readable by admitted members |
 | profiles/{uid}/blocks/{targetUid} | Private one-way creator ignore; client-side filtering, not access control |
@@ -59,3 +59,7 @@ See [pilot operations and launch gates](OPERATIONS.md) for the proposed moderati
 ### Atomic rating writes
 
 For a published design, add/remove `stars/{uid}` and increment/decrement `designs/{id}.rating` together in one batch (or transaction). Never update either independently. The rules validate both directions and the before/after state. The author cannot vote on their own design. Hidden designs are frozen; account deletion or moderation requires trusted administrative cleanup with matching counter corrections on remaining published designs. Rule reads and both writes consume Spark quota. No live deployment. Verify the rule access-call budget and concurrency in the emulator before launch.
+
+### Quota incident modes
+
+`enabled: true, writesEnabled: true` permits admitted operations. `enabled: true, writesEnabled: false` preserves admitted reads but denies normal client mutations (including rating batches, reports and icon writes). Missing or malformed writesEnabled also denies normal mutations. Owner profile/comment/ignore deletion and admitted creator hiding remain possible as safety exceptions. `enabled: false` denies admitted reads and writes; owner cleanup exceptions remain. This is manual incident containment, not a rate limit or guarantee against quota exhaustion. No device-integrity criteria.

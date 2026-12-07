@@ -3,6 +3,7 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+val optimizedTest = providers.gradleProperty("pointifyOptimizedTest").orNull == "true"
 val prPreview = providers.gradleProperty("pointifyPreview").orNull == "true"
 val pointifyVersion = providers.gradleProperty("pointifyVersion").orElse("0.2.0").get()
 val pointifyVersionCode = providers.gradleProperty("pointifyVersionCode").orElse("2").get().toInt()
@@ -18,13 +19,23 @@ android {
         versionName = pointifyVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
-    if (prPreview) {
-        buildTypes.getByName("debug") {
-            applicationIdSuffix = ".preview"
-            versionNameSuffix = "-preview"
+    val signingPath = System.getenv("POINTIFY_KEYSTORE_PATH")
+    buildTypes {
+        getByName("release") {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // CI-only signature for candidates and local instrumentation; never distributed as-is.
+            if (prPreview || optimizedTest) signingConfig = signingConfigs.getByName("debug")
+        }
+        if (prPreview) {
+            forEach {
+                applicationIdSuffix = ".preview"
+                versionNameSuffix = "-preview"
+            }
         }
     }
-    val signingPath = System.getenv("POINTIFY_KEYSTORE_PATH")
+    if (optimizedTest) testBuildType = "release"
     if (signingPath != null) {
         signingConfigs.create("development") {
             storeFile = file(signingPath)
@@ -32,7 +43,7 @@ android {
             keyAlias = requireNotNull(System.getenv("POINTIFY_KEY_ALIAS"))
             keyPassword = requireNotNull(System.getenv("POINTIFY_KEY_PASSWORD"))
         }
-        buildTypes.getByName("debug").signingConfig = signingConfigs.getByName("development")
+        buildTypes.getByName("release").signingConfig = signingConfigs.getByName("development")
     }
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }

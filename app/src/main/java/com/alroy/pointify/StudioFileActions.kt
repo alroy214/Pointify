@@ -2,6 +2,7 @@ package com.alroy.pointify
 
 import android.content.ClipData
 import android.content.Intent
+import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
@@ -68,21 +69,7 @@ internal fun rememberStudioFileActions(
             }
         }
     }
-    val profileImporter =
-        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null) {
-                executor.execute({
-                    context.getString(
-                        R.string.error_import_design,
-                        it.message ?: context.getString(R.string.error_invalid_file)
-                    )
-                }) {
-                    files.importDesign(uri)
-                    onMessage(context.getString(R.string.status_design_imported))
-                    onDesignImported()
-                }
-            }
-        }
+    val profileImporter = rememberProfileImporter(files, executor, onMessage, onDesignImported)
     val designs = DesignActions(
         ids = profiles.map { it.id }.toSet(),
         enabled = enabled,
@@ -107,6 +94,30 @@ internal fun rememberStudioFileActions(
     )
 }
 
+@Composable
+private fun rememberProfileImporter(
+    files: StudioFileOperations,
+    executor: FileActionExecutor,
+    onMessage: (String) -> Unit,
+    onDesignImported: () -> Unit
+): androidx.activity.compose.ManagedActivityResultLauncher<Array<String>, android.net.Uri?> {
+    val context = LocalContext.current
+    return rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) {
+                executor.execute({
+                    context.getString(
+                        R.string.error_import_design,
+                        it.message ?: context.getString(R.string.error_invalid_file)
+                    )
+                }) {
+                    files.importDesign(uri)
+                    onMessage(context.getString(R.string.status_design_imported))
+                    onDesignImported()
+                }
+            }
+        }
+}
+
 private class FileActionExecutor(
     private val scope: kotlinx.coroutines.CoroutineScope,
     private val canStart: () -> Boolean,
@@ -123,6 +134,7 @@ private class FileActionExecutor(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
+                Log.w("Pointify", "Studio file action failed", error)
                 onMessage(errorMessage(error))
             } finally {
                 onBusy(false)

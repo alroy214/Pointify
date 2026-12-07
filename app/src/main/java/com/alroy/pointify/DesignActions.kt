@@ -101,93 +101,117 @@ internal fun EditorFileActions(
     importImage: () -> Unit,
     importDesign: () -> Unit
 ) {
-    var importMenu by remember { mutableStateOf(false) }
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalArrangement = Arrangement.spacedBy(0.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(
-                onClick = preview,
-                enabled = canPreview,
-                modifier = Modifier.testTag("preview-design")
-            ) {
-                ActionGlyph(StudioGlyph.Preview)
-                Spacer(Modifier.width(StudioDimensions.CompactIconGap))
-                Text(
-                    if (previewSeconds >
-                        0
-                    ) {
-                        stringResource(R.string.ui_preview_1_ds, previewSeconds)
-                    } else {
-                        stringResource(R.string.ui_preview)
-                    }
-                )
-            }
-            if (previewSeconds >
-                0
-            ) {
-                TextButton(
-                    onClick = cancelPreview,
-                    modifier = Modifier.testTag("cancel-preview")
+        EditorPreviewActions(canPreview, preview, previewSeconds, cancelPreview)
+        EditorImportMenu(actions.enabled, importImage, importDesign)
+        SavedDesignActions(profile, actions)
+    }
+}
+
+@Composable
+private fun EditorPreviewActions(
+    canPreview: Boolean,
+    preview: () -> Unit,
+    previewSeconds: Int,
+    cancelPreview: () -> Unit
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        TextButton(
+            onClick = preview,
+            enabled = canPreview,
+            modifier = Modifier.testTag("preview-design")
+        ) {
+            ActionGlyph(StudioGlyph.Preview)
+            Spacer(Modifier.width(StudioDimensions.CompactIconGap))
+            Text(
+                if (previewSeconds >
+                    0
                 ) {
-                    Text(stringResource(R.string.ui_cancel))
+                    stringResource(R.string.ui_preview_1_ds, previewSeconds)
+                } else {
+                    stringResource(R.string.ui_preview)
                 }
-            }
+            )
         }
-        Box {
-            TextButton(onClick = {
-                importMenu = true
-            }, enabled = actions.enabled, modifier = Modifier.testTag("editor-import")) {
-                ActionGlyph(StudioGlyph.Import)
-                Spacer(Modifier.width(StudioDimensions.CompactIconGap))
-                Text(stringResource(R.string.ui_import))
-            }
-            DropdownMenu(expanded = importMenu, onDismissRequest = { importMenu = false }) {
-                DropdownMenuItem(text = {
-                    Text(stringResource(R.string.ui_import_image))
-                }, leadingIcon = { ActionGlyph(StudioGlyph.Image) }, onClick = {
-                    importMenu =
-                        false
-                    importImage()
-                })
-                DropdownMenuItem(text = {
-                    Text(stringResource(R.string.ui_import_design))
-                }, leadingIcon = { ActionGlyph(StudioGlyph.Import) }, onClick = {
-                    importMenu =
-                        false
-                    importDesign()
-                })
-            }
-        }
-        if (actions.enabled && profile != null) {
-            TextButton(onClick = {
-                actions.export(profile)
-            }, modifier = Modifier.testTag("editor-export")) {
-                ActionGlyph(StudioGlyph.Export)
-                Spacer(Modifier.width(StudioDimensions.CompactIconGap))
-                Text(stringResource(R.string.ui_export))
-            }
-            TextButton(onClick = {
-                actions.share(profile)
-            }, modifier = Modifier.testTag("editor-share")) {
-                ActionGlyph(StudioGlyph.Share)
-                Spacer(Modifier.width(StudioDimensions.CompactIconGap))
-                Text(stringResource(R.string.ui_share))
-            }
+        if (previewSeconds >
+            0
+        ) {
             TextButton(
-                onClick = {
-                    actions.remove(profile)
-                },
-                modifier = Modifier.testTag("editor-remove"),
-                colors = ButtonDefaults.textButtonColors(
-                    contentColor = MaterialTheme.colorScheme.error
-                )
+                onClick = cancelPreview,
+                modifier = Modifier.testTag("cancel-preview")
             ) {
-                ActionGlyph(StudioGlyph.Remove)
-                Spacer(Modifier.width(StudioDimensions.CompactIconGap))
-                Text(stringResource(R.string.ui_remove))
+                Text(stringResource(R.string.ui_cancel))
             }
+        }
+    }
+}
+
+@Composable
+private fun EditorImportMenu(
+    enabled: Boolean,
+    importImage: () -> Unit,
+    importDesign: () -> Unit
+) {
+    var importMenu by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = {
+            importMenu = true
+        }, enabled = enabled, modifier = Modifier.testTag("editor-import")) {
+            ActionGlyph(StudioGlyph.Import)
+            Spacer(Modifier.width(StudioDimensions.CompactIconGap))
+            Text(stringResource(R.string.ui_import))
+        }
+        DropdownMenu(expanded = importMenu, onDismissRequest = { importMenu = false }) {
+            DropdownMenuItem(text = {
+                Text(stringResource(R.string.ui_import_image))
+            }, leadingIcon = { ActionGlyph(StudioGlyph.Image) }, onClick = {
+                importMenu =
+                    false
+                importImage()
+            })
+            DropdownMenuItem(text = {
+                Text(stringResource(R.string.ui_import_design))
+            }, leadingIcon = { ActionGlyph(StudioGlyph.Import) }, onClick = {
+                importMenu =
+                    false
+                importDesign()
+            })
+        }
+    }
+}
+
+@Composable
+private fun SavedDesignActions(profile: SavedPointer?, actions: DesignActions) {
+    if (actions.enabled && profile != null) {
+        TextButton(onClick = {
+            actions.export(profile)
+        }, modifier = Modifier.testTag("editor-export")) {
+            ActionGlyph(StudioGlyph.Export)
+            Spacer(Modifier.width(StudioDimensions.CompactIconGap))
+            Text(stringResource(R.string.ui_export))
+        }
+        TextButton(onClick = {
+            actions.share(profile)
+        }, modifier = Modifier.testTag("editor-share")) {
+            ActionGlyph(StudioGlyph.Share)
+            Spacer(Modifier.width(StudioDimensions.CompactIconGap))
+            Text(stringResource(R.string.ui_share))
+        }
+        TextButton(
+            onClick = {
+                actions.remove(profile)
+            },
+            modifier = Modifier.testTag("editor-remove"),
+            colors = ButtonDefaults.textButtonColors(
+                contentColor = MaterialTheme.colorScheme.error
+            )
+        ) {
+            ActionGlyph(StudioGlyph.Remove)
+            Spacer(Modifier.width(StudioDimensions.CompactIconGap))
+            Text(stringResource(R.string.ui_remove))
         }
     }
 }

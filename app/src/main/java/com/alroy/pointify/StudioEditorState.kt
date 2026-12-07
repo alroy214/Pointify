@@ -112,9 +112,8 @@ internal class StudioEditorState(initial: StudioState) {
             persisted: StudioState,
             imageExists: (String) -> Boolean
         ): StudioEditorState? {
-            return run {
             // Unknown/corrupt snapshots fall back to persisted Home.
-            if (values.size !in setOf(BASE_FIELDS, BASE_FIELDS + DESIGN_FIELDS) ||
+            return if (values.size !in setOf(BASE_FIELDS, BASE_FIELDS + DESIGN_FIELDS) ||
                 values.first() != SCHEMA_VERSION
             ) {
                 null
@@ -162,7 +161,6 @@ internal class StudioEditorState(initial: StudioState) {
                         activeProfileId.value = activeId
                     }
                 }.getOrNull()
-            }
             }
         }
     }

@@ -113,6 +113,15 @@ internal fun StudioDialogs(
             TextButton(onClick = dismissRestore) { Text(stringResource(R.string.ui_cancel)) }
         })
     }
+    StudioAboutDialog(about, dismissAbout, versionName)
+}
+
+@Composable
+private fun StudioAboutDialog(
+    about: Boolean,
+    dismissAbout: () -> Unit,
+    versionName: () -> String?
+) {
     if (about) {
         AlertDialog(onDismissRequest = dismissAbout, title = {
             Text(stringResource(R.string.app_name))
@@ -280,6 +289,16 @@ private fun StudioResetDialogs(
             }
         )
     }
+    StudioFactoryResetDialog(confirmFactoryReset, dismissFactoryReset, factoryReset, busy)
+}
+
+@Composable
+private fun StudioFactoryResetDialog(
+    confirmFactoryReset: Boolean,
+    dismissFactoryReset: () -> Unit,
+    factoryReset: () -> Unit,
+    busy: Boolean
+) {
     if (confirmFactoryReset) {
         AlertDialog(
             onDismissRequest = { if (!busy) dismissFactoryReset() },

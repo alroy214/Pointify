@@ -37,4 +37,15 @@ References:
 
 ### Kotlin compatibility
 
-BoM 35.2.0 failed CI (Auth 25.0.0, Kotlin metadata 2.4 versus compiler 2.2). Pin BoM 34.17.0 (Auth 24.2.0, Firestore 26.5.0, App Check Play Integrity 19.4.0) as a compatibility candidate; verify CI before acceptance. No metadata-check bypass or root toolchain upgrade. Revisit the pin before release.
+BoM 35.2.0 failed CI (Auth 25.0.0, Kotlin metadata 2.4 versus compiler 2.2). Pin BoM 34.17.0 (Auth 24.2.0, Firestore 26.5.0, App Check Play Integrity 19.4.0) with successful isolated [CI verification](https://github.com/alroy214/Pointify/actions/runs/47938434762). No metadata-check bypass or root toolchain upgrade. Revisit the pin before release.
+
+## Verified signing certificate registry (2026-12-08)
+
+| Environment | Firebase Android app ID | Certificate SHA-256 |
+| --- | --- | --- |
+| Production | `1:126929205844:android:7da7895735c10e24058bc1` | `89:38:87:1D:E7:0E:E2:BC:DF:DE:73:D6:B8:8B:96:48:E0:4B:82:1C:79:AC:C9:73:0A:E2:8F:5D:CF:2C:5A:E9` |
+| Preview | `1:124314541334:android:84676963672f6145518437` | `5E:D9:EC:95:92:FE:C3:00:42:BA:E9:B5:76:12:0D:70:52:B0:AC:DF:48:7F:5D:33:D4:0B:97:83:0F:E4:40:FA` |
+
+Source APKs: [Production v0.2.5](https://github.com/alroy214/Pointify/releases/tag/v0.2.5) and [permanently signed Preview PR #30](https://github.com/alroy214/Pointify/releases/tag/pointify-pr-30-47935467378-1). [CI run 47938767299](https://github.com/alroy214/Pointify/actions/runs/47938767299) successfully verified both APK signatures and exact package IDs using apksigner and aapt. These are public signing certificate fingerprints, not APK digests or private keys. Do not substitute temporary debug certificates or interchange environments. Reverify when distribution signing changes.
+
+Console registration: pending owner confirmation; no independently verified registration or enforcement yet. Use the matching [Production](https://console.firebase.google.com/project/pointify-community/settings/general) or [Preview](https://console.firebase.google.com/project/pointify-community-preview/settings/general) project settings. No API keys or private signing material belong in this registry.

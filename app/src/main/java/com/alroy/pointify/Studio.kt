@@ -202,7 +202,7 @@ internal val panelShape: RoundedCornerShape
         editor = editor,
         display = display,
         available = engine.available,
-        enabled = !busy && !savingDesign,
+        enabled = { !busy && !savingDesign },
         lifecycle = lifecycle,
         currentScreen = { Screen.valueOf(screen) }
     )
@@ -596,12 +596,12 @@ private class StudioPointerControls(
     private val editor: StudioEditorState,
     private val display: StudioDisplay,
     private val available: Boolean,
-    private val enabled: Boolean,
+    private val enabled: () -> Boolean,
     private val lifecycle: Lifecycle,
     private val currentScreen: () -> Screen
 ) {
     fun apply() {
-        if (!enabled || !available) return
+        if (!enabled() || !available) return
         val home = currentScreen() == Screen.Home
         val design = if (home) editor.homeDraft.value else editor.draft.value
         val profileId = if (home) editor.homeProfileId.value else editor.activeProfileId.value
@@ -613,12 +613,12 @@ private class StudioPointerControls(
     }
 
     fun preview() {
-        if (!enabled || !available || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+        if (!enabled() || !available || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
         actions.preview(PointerRequest(editor.draft.value, display.pointerDensity))
     }
 
     fun restore() {
-        if (enabled) actions.restore()
+        if (enabled()) actions.restore()
     }
 }
 

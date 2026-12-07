@@ -1,0 +1,52 @@
+package com.alroy.pointify
+
+import com.alroy.pointify.core.Appearance
+import com.alroy.pointify.core.PointerDesign
+import com.alroy.pointify.core.StudioStore
+import com.alroy.pointify.core.ThemeMode
+import com.alroy.pointify.core.saveProfile
+
+/**
+ * Persist studio edits without holding a screen, Activity or coroutine scope.
+ * The caller retains responsibility for operation lifetime and UI feedback.
+ */
+internal class StudioPersistence(private val store: StudioStore) {
+    suspend fun adjustHome(design: PointerDesign, profileId: String?) {
+        store.change { current ->
+            current.copy(
+                draft = design,
+                savedDraft = design,
+                activeProfileId = profileId?.takeIf { id -> current.saved.any { it.id == id } }
+            )
+        }
+    }
+
+    suspend fun saveDesign(id: String, name: String?, design: PointerDesign) {
+        store.change { it.saveProfile(id, name, design) }
+    }
+
+    suspend fun resetDisplayProfiles() {
+        store.change { it.copy(externalScale = 1f, tabletScale = 1f, densityDisplay = null) }
+    }
+
+    suspend fun resetSettings() {
+        store.change {
+            it.copy(
+                remouseOnBoot = false,
+                theme = ThemeMode.System,
+                dynamic = false,
+                appearance = Appearance()
+            )
+        }
+    }
+
+    suspend fun removeDesign(id: String) {
+        store.change { current ->
+            current.copy(
+                saved = current.saved.filterNot { it.id == id },
+                favorites = current.favorites - id,
+                activeProfileId = current.activeProfileId.takeUnless { it == id }
+            )
+        }
+    }
+}

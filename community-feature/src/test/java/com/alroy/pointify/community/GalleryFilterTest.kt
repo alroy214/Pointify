@@ -31,4 +31,22 @@ class GalleryFilterTest {
     fun ignoredCreatorIsExcludedFromUnfilteredGallery() {
         assertEquals(listOf(designs[1]), filterGallery(designs, GalleryFilter(ignoredCreators = setOf("alice"))))
     }
+    @Test
+    fun selectionUsesCurrentSnapshotAndIgnoresSearchFilter() {
+        val state = GalleryState(
+            designs = designs,
+            selectedDesignId = "1",
+            filter = GalleryFilter(search = "not found"),
+        )
+        assertEquals(designs[0], selectedDesign(state))
+        val updated = designs[0].copy(rating = 9)
+        assertEquals(updated, selectedDesign(state.copy(designs = listOf(updated))))
+    }
+
+    @Test
+    fun missingOrIgnoredDesignCannotBeSelected() {
+        val state = GalleryState(designs = designs, selectedDesignId = "1")
+        assertEquals(null, selectedDesign(state.copy(designs = emptyList())))
+        assertEquals(null, selectedDesign(state.copy(filter = GalleryFilter(ignoredCreators = setOf("alice")))))
+    }
 }

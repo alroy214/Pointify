@@ -13,4 +13,11 @@
         <item quantity="one">%d star</item>
         <item quantity="other">%d stars</item>
     </plurals>
+    <string name="community_load_failed">Could not load designs</string>
+    <string name="community_retry">Retry</string>
+    <string name="community_back">Back to gallery</string>
+    <string name="community_design_unavailable">This design is no longer available</string>
+    <string name="community_open_preview">Open local preview</string>
+    <string name="community_preview_notice">Previewing does not apply or save a design.</string>
+    <string name="community_report_design">Report design</string>
 </resources>

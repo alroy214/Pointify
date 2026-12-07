@@ -26,7 +26,19 @@ data class GalleryFilter(
 data class GalleryState(
     val filter: GalleryFilter = GalleryFilter(),
     val designs: List<GalleryDesign> = emptyList(),
+    val selectedDesignId: String? = null,
+    val loadState: GalleryLoadState = GalleryLoadState.Ready,
 )
+
+enum class GalleryLoadState { Loading, Ready, Failed }
+
+// Resolve by stable identity from the current snapshot, never a stale UI object.
+// Ignoring a creator also closes any previously opened details.
+fun selectedDesign(state: GalleryState): GalleryDesign? =
+    state.designs.firstOrNull {
+        it.id == state.selectedDesignId && it.creatorId !in state.filter.ignoredCreators
+    }
+
 
 interface CommunityGalleryRepository {
     suspend fun loadGallery(): List<GalleryDesign>

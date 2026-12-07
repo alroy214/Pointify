@@ -3,6 +3,11 @@ package com.alroy.pointify.community
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,6 +33,8 @@ fun CommunityGallery(
     onCategoryChange: (CommunityCategory?) -> Unit,
     onDesignSelected: (GalleryDesign) -> Unit,
     modifier: Modifier = Modifier,
+    onRetry: () -> Unit = {},
+    preview: @Composable (GalleryDesign, Modifier) -> Unit = { _, _ -> },
 ) {
     val visible = filterGallery(state.designs, state.filter)
     Column(
@@ -59,7 +66,12 @@ fun CommunityGallery(
                 )
             }
         }
-        if (visible.isEmpty()) {
+        if (state.loadState == GalleryLoadState.Loading) {
+            CircularProgressIndicator()
+        } else if (state.loadState == GalleryLoadState.Failed) {
+            Text(stringResource(R.string.community_load_failed))
+            TextButton(onClick = onRetry) { Text(stringResource(R.string.community_retry)) }
+        } else if (visible.isEmpty()) {
             Text(stringResource(R.string.community_no_results))
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -72,7 +84,15 @@ fun CommunityGallery(
                             modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Text(design.title, style = MaterialTheme.typography.titleMedium)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Box(Modifier.size(56.dp)) {
+                                    preview(design, Modifier.fillMaxSize())
+                                }
+                                Text(design.title, style = MaterialTheme.typography.titleMedium)
+                            }
                             Text(stringResource(R.string.community_by_creator, design.creatorName))
                             Text(stringResource(design.category.labelResource()))
                             Text(pluralStringResource(R.plurals.community_stars, design.rating, design.rating))
@@ -85,7 +105,7 @@ fun CommunityGallery(
     }
 }
 
-private fun CommunityCategory.labelResource(): Int = when (this) {
+internal fun CommunityCategory.labelResource(): Int = when (this) {
     CommunityCategory.CLASSIC -> R.string.community_category_classic
     CommunityCategory.MINIMAL -> R.string.community_category_minimal
     CommunityCategory.DEX -> R.string.community_category_dex

@@ -259,7 +259,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
         catch(e:Exception) { engineError="Could not restore the pointer. ${e.javaClass.simpleName}" } finally { busy=false } }
     }
     val importer=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> if(uri!=null && !busy) {
-        busy=true; scope.launch { try { val id=withContext(Dispatchers.IO) { images.import(uri) }; edit(draft.copy(imageId=id,hotspotX=.5f,hotspotY=.5f)); screen=Screen.Editor.name; status="Image imported. Adjust the click point before applying." } catch(e:Exception) { status=e.message ?: "Unable to import image" } finally { busy=false } }
+        busy=true; scope.launch { try { val id=withContext(Dispatchers.IO) { images.import(uri) }; activeProfileId=null; edit(draft.copy(imageId=id,hotspotX=.5f,hotspotY=.5f)); screen=Screen.Editor.name; status="Image imported. Adjust the click point before applying." } catch(e:Exception) { status=e.message ?: "Unable to import image" } finally { busy=false } }
     } }
     var exportProfileId by rememberSaveable { mutableStateOf<String?>(null) }
     val exportLauncher=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->

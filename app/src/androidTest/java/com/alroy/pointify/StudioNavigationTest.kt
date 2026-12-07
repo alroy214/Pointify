@@ -136,6 +136,10 @@ class StudioNavigationTest {
         compose.onAllNodesWithText("Save").filterToOne(hasAnyAncestor(isDialog())).performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Save your design").fetchSemanticsNodes().isEmpty() }
         compose.waitForIdle()
+        changeSize()
+        compose.onNodeWithText("Save").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Design updated").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Save your design").assertDoesNotExist()
         compose.onNodeWithTag("studio-back").performClick()
         compose.onNodeWithText("Leave Customize?").assertDoesNotExist()
         mainList()

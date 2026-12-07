@@ -12,7 +12,14 @@ public final class ProbeModule extends XposedModule {
     private static final String TAG = "PointifyVectorLab";
     private final AtomicBoolean observed = new AtomicBoolean();
 
+    @Override public void onModuleLoaded(ModuleLoadedParam param) {
+        Log.i(TAG, "MODULE_LOADED process=" + param.getProcessName()
+                + " systemServer=" + param.isSystemServer());
+    }
+
     @Override public void onSystemServerStarting(SystemServerStartingParam param) {
+        Log.i(TAG, "SYSTEM_SERVER_STARTING sdk=" + Build.VERSION.SDK_INT
+                + " type=" + Build.TYPE + " device=" + Build.DEVICE);
         if (Build.VERSION.SDK_INT != 36 || !"userdebug".equals(Build.TYPE)
                 || !"emu64xa".equals(Build.DEVICE)) {
             Log.i(TAG, "SKIP_UNSUPPORTED_DEVICE");

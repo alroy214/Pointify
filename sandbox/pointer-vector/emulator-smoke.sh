@@ -92,18 +92,37 @@ done
 cli modules enable "$pkg"
 cli scope set "$pkg" android/0
 cli scope ls "$pkg"
+cli modules ls -e
+cli status
+a logcat -G 16M
+a logcat -g
 echo "PHASE=restart-with-module"
 python3 "$tmp/Magisk/build.py" emulator "$tmp/magisk.apk"
 wait_boot
 [[ "$(a shell getenforce | tr -d '\r')" == Enforcing ]]
 pid="$(a shell pidof system_server | tr -d '\r')"
+echo "SYSTEM_SERVER_PID_BEFORE=$pid"
 [[ -n "$pid" ]]
+echo "DEVICE=$(prop ro.product.device) TYPE=$(prop ro.build.type) SDK=$(prop ro.build.version.sdk)"
+cli status
+cli modules ls -e
+cli scope ls "$pkg"
+a logcat -d -s PointifyVectorLab:V | tee "$tmp/early-hook.log"
+a logcat -d | grep -Ei 'vectorlab|ProbeModule|SystemServerStarting|system.server.*(inject|module)|Vector.*(load.*module|system.server)' | tail -120 || true
 a shell am start -a android.settings.SETTINGS
 a shell input mouse motionevent MOVE 100 100 || true
 a shell input mouse motionevent MOVE 150 150 || true
 sleep 20
-[[ "$(a shell pidof system_server | tr -d '\r')" == "$pid" ]]
-a logcat -d -s PointifyVectorLab:I | tee "$tmp/hook.log"
+after="$(a shell pidof system_server | tr -d '\r')"
+echo "SYSTEM_SERVER_PID_AFTER=$after"
+a logcat -d -s PointifyVectorLab:V | tee "$tmp/hook.log"
+cat "$tmp/early-hook.log" >> "$tmp/hook.log"
+if ! grep -q "HOOK_INSTALLED" "$tmp/hook.log"; then
+  echo "HOOK_REGISTRATION_NOT_OBSERVED"
+  cli log cat | grep -Ei 'vectorlab|ProbeModule|system.server|exception' | tail -120 || true
+fi
+[[ "$after" == "$pid" ]]
+echo "MODULE_SYSTEM_SERVER_STABLE_20S=true"
 grep -q "HOOK_INSTALLED" "$tmp/hook.log"
 if grep -q "HOOK_INVOKED" "$tmp/hook.log"; then echo "HOOK_CALLBACK_OBSERVED=true"; else echo "HOOK_CALLBACK_OBSERVED=false"; fi
 echo "HOOK_REGISTRATION_VERIFIED=true"

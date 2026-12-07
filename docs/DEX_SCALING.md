@@ -1,0 +1,68 @@
+# Service-free DeX scaling investigation
+
+Status: investigation, not a completed fix.
+
+## Constraints
+
+Keep native Samsung pointer rendering. No foreground/background service, root,
+Accessibility, input interception, or new privileged permission without explicit
+approval. Preserve ordinary cursor handoff and contextual cursor types.
+
+## Evidence
+
+- Pointify currently invokes Samsung's two-argument
+  `semSetDefaultPointerIcon(int, PointerIcon)` API; there is no display parameter.
+- CustomCursor 1.2.2/1.2.3 achieved physical size matching by detecting the active
+  display from input diagnostics with DUMP permission, and swapping cached native
+  icons. That solution depends on a live process and is not atomic per display.
+  [Prior investigation](https://github.com/alroy214/CustomCursor/blob/HEAD/docs/SAMSUNG_MULTICONTROL.md).
+- AOSP's hidden [InputManager.setPointerIcon](https://android.googlesource.com/platform/frameworks/base/+/HEAD/core/java/android/hardware/input/InputManager.java)
+  accepts display, device, pointer ID, and input token. The
+  [native implementation](https://android.googlesource.com/platform/frameworks/base/+/master/services/core/jni/com_android_server_input_InputManagerService.cpp)
+  rejects the operation unless the pointer is inside the associated window.
+  This is not a global persistent per-display registration mechanism.
+- AOSP has per-display resources for system icons, but that alone does not
+  establish that Samsung's global custom bitmap can be registered separately.
+
+## Next physical verification
+
+1. Install the latest preview from PR #9 after successful checks.
+2. Connect an external display; open Customize > Display scaling > Copy display diagnostics.
+3. Inspect visible Samsung API signatures and display density/ID. Do not call unknown
+   setters blindly. Check firmware implementation and access constraints for promising APIs.
+4. If a supported persistent per-display setter exists, test distinct sizes on
+   the tablet and external screen, in other apps, after process death, after
+   reconnect, and with Multi Control. Verify reset.
+5. If no such setter is accessible, report the limitation. A foreground-only
+   experiment is not equivalent to a system-wide persistent solution. Do not
+   reintroduce DUMP or a Service without approval.
+
+## Acceptance criteria
+
+Different scales on both screens, automatic transitions after Pointify's process
+has exited, native pointer and clicks remain functional, no persistent app
+service. No claim of completion until these tests pass on the actual tablet.
+
+## Additional source audit
+
+An independently decompiled Samsung framework snapshot corroborates the global
+default slot (not a verified copy of the SM-X840 Android 17 firmware):
+
+- [PointerIcon.java](https://github.com/488315/samsung_framework/blob/HEAD/framework/sources/android/view/PointerIcon.java):
+  the OEM setter forwards tool type, icon and forced flag to the input service.
+- [InputManagerService.java](https://github.com/488315/samsung_framework/blob/HEAD/services/sources/com/android/server/input/InputManagerService.java):
+  the default and forced default each have a single PointerIcon field, with a
+  separate tool-type field; neither is indexed by display. Forced mode is not
+  a second display profile. Global pointer scale updates the system-icon cache.
+- [PointerIconCache.java](https://github.com/488315/samsung_framework/blob/HEAD/services/sources/com/android/server/input/PointerIconCache.java):
+  system icon caching differs from storage of a custom default bitmap.
+- AOSP's [InputManagerService](https://android.googlesource.com/platform/frameworks/base/+/master/services/core/java/com/android/server/input/InputManagerService.java)
+  also contains a display-specific accessibility scale path, routed through
+  InputManagerInternal, not a public app API. This does not demonstrate scaling
+  of Samsung's custom default bitmap.
+
+No suitable service-free global per-display custom-icon registration was found.
+Do not invoke the forced setter, modify system settings, or ship privileged
+workarounds on the basis of this audit. Next blocker is exact firmware evidence
+from the read-only diagnostic included in PR #9, or an authorized local
+firmware inspection. Ordinary app permissions remain unchanged.

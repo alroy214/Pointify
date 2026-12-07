@@ -1,21 +1,23 @@
-name: Pointify PR preview
+name: Pointify PR preview candidate
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-  workflow_dispatch:
 permissions:
   contents: read
   actions: read
+  pull-requests: read
 concurrency:
   group: pointify-preview-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
   preview:
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -37,16 +39,16 @@ jobs:
           patch=$((last - 4))
           [[ "$patch" -ge 1 ]]
           echo "POINTIFY_VERSION=0.2.$patch" >> "$GITHUB_ENV"
-          echo "POINTIFY_VERSION_CODE=$((2 + patch))" >> "$GITHUB_ENV"
-      - name: Build separate debug preview
-        run: gradle :app:lintDebug :app:testDebugUnitTest :app:assembleDebug -PpointifyPreview=true -PpointifyVersion="$POINTIFY_VERSION" -PpointifyVersionCode="$POINTIFY_VERSION_CODE"
+          echo "POINTIFY_VERSION_CODE=$((100000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+      - name: Build optimized preview and debug size baseline
+        run: gradle :app:lintDebug :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease -PpointifyPreview=true -PpointifyVersion="$POINTIFY_VERSION" -PpointifyVersionCode="$POINTIFY_VERSION_CODE"
       - name: Verify preview APK
         env:
           PR_NUMBER: ${{ github.event.pull_request.number || 0 }}
         run: |
           set -euo pipefail
           mkdir -p dist
-          APK=app/build/outputs/apk/debug/app-debug.apk
+          APK=app/build/outputs/apk/release/app-release.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
           badging=$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK")
           grep "^package: name='com.alroy.pointify.preview'" <<< "$badging"
@@ -56,10 +58,61 @@ jobs:
           filename="Pointify ${version} Preview ${GITHUB_RUN_NUMBER}.apk"
           cp "$APK" "dist/$filename"
           (cd dist && sha256sum "$filename" > SHA256SUMS.txt)
+      - name: Report APK size breakdown
+        run: |
+          python3 - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import collections
+          import pathlib
+          import zipfile
+          apk = next(pathlib.Path("dist").glob("*.apk"))
+          totals = collections.Counter()
+          with zipfile.ZipFile(apk) as archive:
+              for entry in archive.infolist():
+                  name = entry.filename
+                  if name.startswith("classes") and name.endswith(".dex"):
+                      group = "DEX bytecode"
+                  elif name.startswith("lib/"):
+                      group = "Native libraries: " + name.split("/")[1]
+                  elif name.startswith("res/") or name == "resources.arsc":
+                      group = "Android resources"
+                  elif name.startswith("assets/"):
+                      group = "Assets"
+                  else:
+                      group = "Other ZIP entries"
+                  totals[group] += entry.compress_size
+          baseline = pathlib.Path("app/build/outputs/apk/debug/app-debug.apk").stat().st_size
+          actual = apk.stat().st_size
+          print(f"### Optimized APK: {actual:,} bytes; debug baseline: {baseline:,} bytes; reduction: {100*(1-actual/baseline):.1f}%")
+          assert actual < baseline, "Optimized APK must be smaller than debug"
+          print("| Category | Compressed MB |")
+          print("|---|---:|")
+          for group, count in totals.most_common():
+              print(f"| {group} | {count / 1_000_000:.2f} |")
+          print("APK signing and ZIP overhead are not included in the categories.")
+          PY
+      - name: Require successful checks for this exact PR commit
+        timeout-minutes: 20
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          [[ "$HEAD_SHA" =~ ^[a-f0-9]{40}$ && "$PR" =~ ^[0-9]+$ ]]
+          for attempt in $(seq 1 75); do
+            result=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/checks.yml/runs" -f head_sha="$HEAD_SHA" -f event=pull_request -f per_page=20 --jq ".workflow_runs | map(select(any(.pull_requests[]?; .number == $PR))) | sort_by(.created_at) | last | if . == null then \"pending\" else (if .status == \"completed\" then .conclusion else .status end) end")
+            case "$result" in
+              success) echo "Checks passed for $HEAD_SHA"; exit 0 ;;
+              failure|cancelled|timed_out|action_required|skipped|neutral|stale|startup_failure) echo "::error::Checks did not pass: $result"; exit 1 ;;
+            esac
+            sleep 15
+          done
+          echo "::error::No successful exact-commit checks found."
+          exit 1
       - uses: actions/upload-artifact@v4
         id: upload
         with:
-          name: Pointify-PR-preview
+          name: Pointify-PR-preview-candidate
           path: dist/
           if-no-files-found: error
           retention-days: 14
@@ -67,4 +120,5 @@ jobs:
         env:
           ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
         run: |
-          printf 'Preview APK (ZIP artifact): %s\n' "$ARTIFACT_URL" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Unsigned-for-distribution candidate (ZIP): %s\n' "$ARTIFACT_URL" >> "$GITHUB_STEP_SUMMARY"
+

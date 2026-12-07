@@ -18,13 +18,26 @@ android {
         versionName = pointifyVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
-    if (prPreview) {
-        buildTypes.getByName("debug") {
-            applicationIdSuffix = ".preview"
-            versionNameSuffix = "-preview"
+    val signingPath = System.getenv("POINTIFY_KEYSTORE_PATH")
+    buildTypes {
+        getByName("release") {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // CI-only signature for candidates and local instrumentation; never distributed as-is.
+            if (prPreview) signingConfig = signingConfigs.getByName("debug")
+        }
+        if (prPreview) {
+            getByName("debug") {
+                applicationIdSuffix = ".preview"
+                versionNameSuffix = "-preview"
+            }
+            getByName("release") {
+                applicationIdSuffix = ".preview"
+                versionNameSuffix = "-preview"
+            }
         }
     }
-    val signingPath = System.getenv("POINTIFY_KEYSTORE_PATH")
     if (signingPath != null) {
         signingConfigs.create("development") {
             storeFile = file(signingPath)
@@ -32,7 +45,7 @@ android {
             keyAlias = requireNotNull(System.getenv("POINTIFY_KEY_ALIAS"))
             keyPassword = requireNotNull(System.getenv("POINTIFY_KEY_PASSWORD"))
         }
-        buildTypes.getByName("debug").signingConfig = signingConfigs.getByName("development")
+        buildTypes.getByName("release").signingConfig = signingConfigs.getByName("development")
     }
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
@@ -42,12 +55,14 @@ dependencies {
     implementation(platform("androidx.compose:compose-bom:2025.05.01"))
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.activity:activity-compose:1.10.1")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.0")
     implementation("androidx.datastore:datastore-preferences:1.1.4")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    // Keep the existing Lifecycle version: Compose requires it transitively.
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.0")
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation(platform("androidx.compose:compose-bom:2025.05.01"))
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
 }

@@ -18,9 +18,12 @@ data class StudioState(val draft: PointerDesign = PointerDesign(
     val favorites: Set<String> = emptySet(), val theme: ThemeMode = ThemeMode.System, val dynamic: Boolean = false,
     val densityDisplay: Int? = null,
     val externalScale: Float = 1f,
+    val tabletScale: Float = 1f,
     val appearance: Appearance = Appearance(),
     val remouseOnBoot: Boolean = false,
-    val lastPointerRequest: PointerRequest? = null)
+    val lastPointerRequest: PointerRequest? = null,
+    val customColors: List<Int> = emptyList(),
+    val savedDraft: PointerDesign? = null)
 
 data class PointerRequest(val design: PointerDesign, val density: Float)
 
@@ -68,8 +71,10 @@ class StudioStore(context: Context) {
         o.optDouble("x",d.hotspotX.toDouble()).toFloat(),o.optDouble("y",d.hotspotY.toDouble()).toFloat(),
         if(o.isNull("image")) null else o.optString("image").takeIf { it.matches(Regex("[a-f0-9-]{36}")) }).validated() }
     private fun encode(s: StudioState): String = JSONObject().put("draft",design(s.draft)).put("saved",JSONArray().apply { s.saved.forEach { put(JSONObject().put("id",it.id).put("name",it.name).put("design",design(it.design))) } }).put("favorites",JSONArray(s.favorites.toList())).put("theme",s.theme.name).put("dynamic",s.dynamic)
-        .put("display",s.densityDisplay ?: JSONObject.NULL).put("externalScale",s.externalScale.toDouble())
+        .put("display",s.densityDisplay ?: JSONObject.NULL).put("externalScale",s.externalScale.toDouble()).put("tabletScale",s.tabletScale.toDouble())
         .put("appearance",s.appearance.encode()).put("remouseOnBoot",s.remouseOnBoot)
+        .put("customColors",JSONArray(s.customColors))
+        .put("savedDraft",s.savedDraft?.let { design(it) } ?: JSONObject.NULL)
         .put("lastPointerRequest",s.lastPointerRequest?.let {
             JSONObject().put("design",design(it.design)).put("density",it.density.toDouble())
         } ?: JSONObject.NULL).toString()
@@ -78,8 +83,13 @@ class StudioStore(context: Context) {
         StudioState(parse(o.optJSONObject("draft") ?: JSONObject()),(0 until saved.length()).map { val item=saved.getJSONObject(it); SavedPointer(item.getString("id"),item.getString("name"),parse(item.getJSONObject("design"))) },(0 until fav.length()).map { fav.getString(it) }.toSet(),runCatching { ThemeMode.valueOf(o.optString("theme")) }.getOrDefault(ThemeMode.System),o.optBoolean("dynamic",false),
             densityDisplay = if(o.isNull("display")) null else o.optInt("display"),
             externalScale = o.optDouble("externalScale",1.0).toFloat().takeIf { it.isFinite() }?.coerceIn(.25f,2f) ?: 1f,
+            tabletScale = o.optDouble("tabletScale",1.0).toFloat().takeIf { it.isFinite() }?.coerceIn(.25f,2f) ?: 1f,
             appearance = Appearance.decode(o.optJSONObject("appearance")),
+            customColors = o.optJSONArray("customColors")?.let { colors ->
+                (0 until minOf(colors.length(), 24)).map { colors.getInt(it) or 0xff000000.toInt() }.distinct()
+            } ?: emptyList(),
             remouseOnBoot = o.optBoolean("remouseOnBoot"),
+            savedDraft = o.optJSONObject("savedDraft")?.let { parse(it) },
             lastPointerRequest = o.optJSONObject("lastPointerRequest")?.let { request ->
                 val density = request.optDouble("density").toFloat()
                 val pointer = request.optJSONObject("design")
@@ -113,10 +123,13 @@ object Presets {
             item("classic-hand","Link hand",Shape.LinkHand,0xfffafafa,0xff171717,1.1f),
             item("classic-text","Text beam",Shape.TextBeam,0xff111111,0xffeeeeee,.75f)
         )),
-        Collection("Samsung style", listOf(
-            item("slim-white","DeX light",Shape.SlimArrow,0xffeeeeee,0xff292c32,1f),
-            item("slim-dark","DeX dark",Shape.SlimArrow,0xff171c25,0xffeeeeee,1f),
-            item("slim-blue","DeX blue",Shape.SlimArrow,0xff99c7ff,0xff142d59,1f)
+        Collection("Samsung DeX", listOf(
+            item("dex-modern-white","Modern DeX light",Shape.ModernDex,0xfffafafa,0xff171717,2f),
+            item("dex-modern-black","Modern DeX dark",Shape.ModernDex,0xff171717,0xfffafafa,2f),
+            item("dex-modern-blue","Modern DeX blue",Shape.ModernDex,0xff99c7ff,0xff142d59,2f),
+            item("slim-white","Classic DeX light",Shape.SlimArrow,0xffeeeeee,0xff292c32,1f),
+            item("slim-dark","Classic DeX dark",Shape.SlimArrow,0xff171c25,0xffeeeeee,1f),
+            item("slim-blue","Classic DeX blue",Shape.SlimArrow,0xff99c7ff,0xff142d59,1f)
         )),
         Collection("iOS style", listOf(
             item("soft-circle","Soft circle",Shape.Dot,0xff7d858e,0xffe0e5eb,1.25f,.72f),

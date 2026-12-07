@@ -1,1 +1,3 @@
-Pointify is an experimental native pointer customization project. No third-party cursor artwork is bundled. Signed experimental builds are published on the project's GitHub Releases page. A project-wide license remains pending owner review. Third-party dependencies retain their respective licenses.
+Pointify is a native pointer customization project. Project-wide licensing has not been specified.
+
+Modern DeX cursor geometry adapted from Android Open Source Project (Copyright 2024 The Android Open Source Project), Apache License 2.0. Geometry, configurable stroke and rendering have been adapted for Pointify. See THIRD_PARTY_LICENSES.md and app/src/main/assets/licenses/AOSP-APACHE-2.0.txt.

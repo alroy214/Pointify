@@ -2,6 +2,7 @@ package com.alroy.pointify.core
 
 import android.graphics.*
 import android.view.PointerIcon
+import androidx.compose.ui.graphics.asAndroidPath
 import kotlin.math.roundToInt
 
 object PointerRenderer {
@@ -11,6 +12,9 @@ object PointerRenderer {
     fun effectiveDensity(density: Float, external: Boolean, scale: Float): Float =
         (if (density.isFinite() && density > 0f) density else 1f) *
             (if (external && scale.isFinite()) scale.coerceIn(.25f, 2f) else 1f)
+
+    fun profileDensity(density: Float, external: Boolean, tabletScale: Float, externalScale: Float): Float =
+        effectiveDensity(density, true, if (external) externalScale else tabletScale)
 
     fun pixelSize(design: PointerDesign, density: Float): Int =
         (design.validated().sizeDp * density).roundToInt().coerceIn(8, 384)
@@ -37,6 +41,20 @@ object PointerRenderer {
             Shape.Arrow -> polygon(16f,12f,16f,78f,34f,61f,48f,90f,61f,83f,47f,55f,83f,54f)
             Shape.ClassicArrow -> polygon(18f,10f,18f,78f,33f,64f,46f,91f,57f,86f,44f,59f,66f,57f)
             Shape.SlimArrow -> polygon(20f,11f,25f,81f,40f,66f,54f,90f,63f,84f,49f,60f,72f,55f)
+            Shape.ModernDex -> {
+                // Geometry adapted from AOSP pointer_arrow_vector.xml.
+                // Copyright 2024 The Android Open Source Project.
+                // Licensed under Apache License, Version 2.0:
+                // https://www.apache.org/licenses/LICENSE-2.0
+                // Distributed on an AS IS BASIS, WITHOUT WARRANTIES OR CONDITIONS
+                // OF ANY KIND, either express or implied.
+                val source = androidx.compose.ui.graphics.vector.PathParser()
+                    .parsePathString("M16.34 11.18 6.77 4.02a1.78 1.78 0 0 0-1.88-.17c-.63.31-1 .91-1 1.6l.01 11.96c0 .9.6 1.46 1.15 1.67a1.74 1.74 0 0 0 1.98-.45l2.96-3.19c.3-.32.7-.52 1.13-.56l4.33-.47a1.8 1.8 0 0 0 .89-3.23z")
+                    .toPath()
+                val nativePath = source.asAndroidPath()
+                nativePath.transform(Matrix().apply { setScale(100f/24f,100f/24f) })
+                path.addPath(nativePath)
+            }
             Shape.LinkHand -> path.apply {
                 moveTo(47f,10f)
                 quadTo(54f,10f,54f,18f); lineTo(54f,42f)

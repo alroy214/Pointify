@@ -1,6 +1,6 @@
 # Permanent APK signing
 
-The manual Signed Pointify APK workflow exports a development/debug APK, not an official release. It builds only from main and verifies a permanent signing certificate before uploading the APK and checksum. Existing PR checks remain unchanged.
+The Signed Pointify APK workflow builds an optimized Release APK from main, verifies the permanent signing certificate and publishes the signed APK with SHA-256 checksums to GitHub Releases. It runs on qualifying main pushes or manual dispatch.
 
 ## One-time setup on the owner's trusted computer
 
@@ -20,6 +20,6 @@ On Linux/macOS use `base64 < pointify.p12 | tr -d '\n'`. On Windows PowerShell u
 
 Create environment variable POINTIFY_CERT_SHA256 containing the keytool certificate SHA-256 fingerprint without colons (64 hexadecimal characters). Do not rotate the key or pin without explicitly planning a migration.
 
-After reviewing and merging this PR, and after the environment and secrets are configured, select Actions > Signed Pointify APK > Run workflow > main. Download the Pointify-signed-test-APK artifact from the completed run. A missing signing configuration or mismatched certificate fails the job; there is no disposable debug-key fallback for export.
+For manual publication, select Actions > Signed Pointify APK > Run workflow > main. The workflow publishes a direct APK and checksum on GitHub Releases. Missing signing configuration or a mismatched certificate fails the job; no disposable debug-key fallback is used.
 
-Protect main, require the existing CI checks before merges, and review changes to workflows/build scripts. Do not expose signing credentials to pull-request workflows. The signed APK workflow is intentionally manual and is not a required PR check. The repository owner must configure the environment and dispatch the workflow; end-to-end signing remains unverified until then.
+Protect main and review all workflow changes. Keep signing credentials out of pull-request workflows and preserve the existing certificate for updates.

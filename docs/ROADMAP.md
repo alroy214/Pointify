@@ -1,8 +1,12 @@
-# Implementation scope
-1. Samsung Native only, Android 15+, capability detection, no services for uniform pointer. Verify force-stop persistence and contextual pointers physically.
-2. Optional Smart Transition only for multiple displays needing different sizes. Research Samsung listener/display getter and per-display native bitmap route. No DUMP polling in initial manifest.
-3. Complete UI, image import, favorites, responsive layouts, localization and credits.
-4. Root backend for other devices later; separate distribution, no accessibility capture or compatibility overlay. Generic non-root AOSP remains research.
-5. Permanent signing, certificate verification, Samsung physical tests, API 35–37, release review. Pointer Lab after 1.0.
+# Roadmap
 
-Final application ID and project license require owner review. Existing CustomCursor untouched.
+The Samsung-native design studio, personal library, profile portability, signed distribution and automated Android checks form the core application.
+
+## Future development
+
+- Independent display-aware pointer sizing, where a compatible native interface permits it.
+- Additional OEM implementations and optional root-based support.
+- Localization, accessibility improvements to the app UI and further build-time optimization.
+- Pointer Lab and additional curated designs.
+
+See [open issues](https://github.com/alroy214/Pointify/issues) for current development tasks. New engine features must preserve normal touch, pen and mouse behavior and avoid persistent input interception.

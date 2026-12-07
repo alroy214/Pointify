@@ -26,10 +26,7 @@ class FirestoreCommunityRepository(
     private val sessionUid = requireNotNull(auth.currentUser?.uid) { "Authentication required" }
     @Volatile private var closed = false
     fun closeSession() { closed = true }
-    private val db = FirebaseFirestore.getInstance(app).also {
-        it.firestoreSettings = FirebaseFirestoreSettings.Builder()
-            .setLocalCacheSettings(MemoryCacheSettings.newBuilder().build()).build()
-    }
+    private val db = memoryFirestore(app)
     private val designs get() = db.collection("designs")
     private val profiles get() = db.collection("profiles")
     private fun uid(): String { sameSession(sessionUid); return sessionUid }
@@ -260,6 +257,16 @@ class FirestoreCommunityRepository(
     )
 
     private companion object {
+        private val configured = java.util.WeakHashMap<FirebaseFirestore, Boolean>()
+        @Synchronized fun memoryFirestore(app: FirebaseApp): FirebaseFirestore {
+            val instance = FirebaseFirestore.getInstance(app)
+            if (configured[instance] != true) {
+                instance.firestoreSettings = FirebaseFirestoreSettings.Builder()
+                    .setLocalCacheSettings(MemoryCacheSettings.newBuilder().build()).build()
+                configured[instance] = true
+            }
+            return instance
+        }
         const val PAGE_SIZE = 20L
         const val MAX_IGNORE_SCAN = 200
     }

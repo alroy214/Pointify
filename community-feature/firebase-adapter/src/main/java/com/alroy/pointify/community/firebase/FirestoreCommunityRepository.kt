@@ -15,18 +15,15 @@ import kotlinx.coroutines.tasks.await
 import java.util.Locale
 
 /** Explicitly constructed after opt-in. Server reads only; no durable community cache. */
-class FirestoreCommunityRepository(
-    app: FirebaseApp,
-    environment: FirebaseEnvironment,
+class FirestoreCommunityRepository private constructor(
+    private val auth: FirebaseAuth,
+    private val db: FirebaseFirestore,
 ) : CommunityCatalogRepository, CommunitySocialRepository, CommunityReportsRepository, CommunityTransferRepository {
-    init {
-        require(CommunityAuthPolicy.acceptsAuthProject(environment, app.options.projectId, app.options.applicationId))
-    }
-    private val auth = FirebaseAuth.getInstance(app)
+    constructor(app: FirebaseApp, environment: FirebaseEnvironment) :
+        this(checkedAuth(app, environment), memoryFirestore(app))
     private val sessionUid = requireNotNull(auth.currentUser?.uid) { "Authentication required" }
     @Volatile private var closed = false
     fun closeSession() { closed = true }
-    private val db = memoryFirestore(app)
     private val designs get() = db.collection("designs")
     private val profiles get() = db.collection("profiles")
     private fun uid(): String { sameSession(sessionUid); return sessionUid }
@@ -256,9 +253,20 @@ class FirestoreCommunityRepository(
             requireNotNull(getString("category")).uppercase(Locale.ROOT)), checkedRating(getLong("rating")),
     )
 
-    private companion object {
+    companion object {
+        private fun checkedAuth(app: FirebaseApp, environment: FirebaseEnvironment): FirebaseAuth {
+            require(CommunityAuthPolicy.acceptsAuthProject(environment, app.options.projectId, app.options.applicationId))
+            return FirebaseAuth.getInstance(app)
+        }
+        /** Demo-only instrumentation seam; never accepts a live project or endpoint. */
+        internal fun forDemoEmulator(app: FirebaseApp): FirestoreCommunityRepository {
+            require(app.options.projectId == "demo-pointify-community" && app.name.startsWith("pointify-demo-"))
+            val db = FirebaseFirestore.getInstance(app)
+            require(db.firestoreSettings.host == "10.0.2.2:8080" && !db.firestoreSettings.isSslEnabled)
+            return FirestoreCommunityRepository(FirebaseAuth.getInstance(app), db)
+        }
         private val configured = java.util.WeakHashMap<FirebaseFirestore, Boolean>()
-        @Synchronized fun memoryFirestore(app: FirebaseApp): FirebaseFirestore {
+        @Synchronized private fun memoryFirestore(app: FirebaseApp): FirebaseFirestore {
             val instance = FirebaseFirestore.getInstance(app)
             if (configured[instance] != true) {
                 instance.firestoreSettings = FirebaseFirestoreSettings.Builder()
@@ -267,8 +275,8 @@ class FirestoreCommunityRepository(
             }
             return instance
         }
-        const val PAGE_SIZE = 20L
-        const val MAX_IGNORE_SCAN = 200
+        private const val PAGE_SIZE = 20L
+        private const val MAX_IGNORE_SCAN = 200
     }
 }
 

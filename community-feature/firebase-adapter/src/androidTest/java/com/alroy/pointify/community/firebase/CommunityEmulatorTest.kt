@@ -1,0 +1,82 @@
+package com.alroy.pointify.community.firebase
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.alroy.pointify.community.*
+import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseOptions
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreSettings
+import com.google.firebase.firestore.MemoryCacheSettings
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class CommunityEmulatorTest {
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val apps = mutableListOf<FirebaseApp>()
+
+    private suspend fun account(name: String): FirestoreCommunityRepository {
+        val app = FirebaseApp.initializeApp(context, FirebaseOptions.Builder()
+            .setProjectId("demo-pointify-community").setApplicationId("1:1234567890:android:1234567890abcdef")
+            .setApiKey("fake-demo-key").build(), "pointify-demo-" + name)
+        apps.add(app)
+        val auth = FirebaseAuth.getInstance(app)
+        auth.useEmulator("10.0.2.2", 9099)
+        val db = FirebaseFirestore.getInstance(app)
+        db.firestoreSettings = FirebaseFirestoreSettings.Builder()
+            .setLocalCacheSettings(MemoryCacheSettings.newBuilder().build()).build()
+        db.useEmulator("10.0.2.2", 8080)
+        val user = requireNotNull(auth.signInWithEmailAndPassword(name + "@pointify-demo.invalid",
+            "DemoOnly-Pointify-123!").await().user)
+        assertTrue(user.isEmailVerified)
+        return FirestoreCommunityRepository.forDemoEmulator(app)
+    }
+
+    @Test fun realSdkCatalogTransferSocialAndAdmission() = runBlocking {
+        withTimeout(90000) {
+            try {
+                val alice = account("alice")
+                val bob = account("bob")
+                val stranger = account("stranger")
+                val pointer = CommunityPointer("Arrow",-1,-16777216,28.0,1.5,1.0,0.16,0.12)
+                val request = PublicationRequest("local","Demo arrow","",CommunityCategory.CLASSIC)
+                val id = alice.createDraft(1,request,CommunityDesignPayload(pointer,null))
+                assertTrue(bob.loadGallery().none { it.id == id })
+                alice.publishDraft(id)
+                assertTrue(bob.loadGallery().any { it.id == id })
+                assertEquals(pointer,bob.downloadPublished(id).payload.pointer)
+                assertEquals(1,bob.setStar(id,true).rating)
+                assertEquals(1,bob.setStar(id,true).rating)
+                assertEquals(0,bob.setStar(id,false).rating)
+                assertEquals("Nice",bob.saveComment(id,"Nice").comments.single().text)
+                assertTrue(bob.deleteOwnComment(id).comments.isEmpty())
+                bob.reportDesign(id,ReportReason.OTHER,"Demo")
+                try {
+                    stranger.loadGallery()
+                    fail("Unadmitted account must be denied")
+                } catch (e: FirebaseFirestoreException) {
+                    assertEquals(FirebaseFirestoreException.Code.PERMISSION_DENIED,e.code)
+                }
+                alice.hideOwnDesign(id)
+                assertTrue(bob.loadGallery().none { it.id == id })
+                bob.closeSession()
+                try { bob.loadGallery(); fail("Closed repository must reject reads") }
+                catch (_: IllegalStateException) { }
+            } finally {
+                for (app in apps) {
+                    FirebaseAuth.getInstance(app).signOut()
+                    FirebaseFirestore.getInstance(app).terminate().await()
+                    app.delete()
+                }
+            }
+        }
+        Unit
+    }
+}

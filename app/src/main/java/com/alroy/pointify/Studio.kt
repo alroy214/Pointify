@@ -69,11 +69,10 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
     val settingsScroll=rememberScrollState()
     var pendingDetail by rememberSaveable { mutableStateOf<String?>(null) }
     // The Home design is independent of the temporary editor selection.
-    val editor = remember { StudioEditorState(state) }
+    val editor = rememberSaveable(saver = StudioEditorState.Saver) { StudioEditorState(state) }
     var homeDraft by editor.homeDraft
     var homeProfileId by editor.homeProfileId
     var draft by editor.draft
-    var savedDraft by editor.savedDraft
     var activeProfileId by editor.activeProfileId
     var savingDesign by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -139,7 +138,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
     var engineError by remember { mutableStateOf<String?>(null) }
     var scale by remember { mutableFloatStateOf(state.externalScale) }
     var tabletScale by remember { mutableFloatStateOf(state.tabletScale) }
-    var saveDialog by remember { mutableStateOf(false) }
+    var saveDialog by rememberSaveable { mutableStateOf(false) }
     var removeDesignId by rememberSaveable { mutableStateOf<String?>(null) }
     var about by remember { mutableStateOf(false) }
     var confirmRestore by remember { mutableStateOf(false) }

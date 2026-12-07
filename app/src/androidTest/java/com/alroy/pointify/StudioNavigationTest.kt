@@ -193,6 +193,31 @@ class StudioNavigationTest {
         compose.onNodeWithText("Remove").performScrollTo().assertIsDisplayed()
     }
 
+    @Test fun unsavedEditorAndSaveNameSurviveActivityRecreation() {
+        enterEditor()
+        changeSize()
+        val slider = compose.onNodeWithContentDescription("Size").performScrollTo()
+        val before = slider.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current
+        compose.activityRule.scenario.recreate()
+        compose.waitUntil(15_000) {
+            compose.onAllNodesWithTag("studio-detail-scroll").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(before, slider.performScrollTo().fetchSemanticsNode()
+            .config[SemanticsProperties.ProgressBarRangeInfo].current, 0.1f)
+        compose.onNodeWithTag("save-new-design").performScrollTo().performClick()
+        compose.onNodeWithTag("design-name").performTextInput("Unsaved candidate")
+        compose.activityRule.scenario.recreate()
+        compose.waitUntil(15_000) {
+            compose.onAllNodesWithTag("design-name").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("design-name").assertTextContains("Unsaved candidate")
+        compose.onNodeWithText("Cancel").performClick()
+        compose.onNodeWithTag("studio-back").performClick()
+        compose.onNodeWithText("Leave Customize?").assertIsDisplayed()
+        compose.onNodeWithText("Leave").performClick()
+        mainList().assertExists()
+    }
+
     @Test fun suggestedDesignNamesSkipExistingNames() {
         assertEquals("Mouse Design 1",nextMouseDesignName(emptyList()))
         assertEquals("Mouse Design 3",nextMouseDesignName(listOf("Mouse Design 1","mouse design 2","Other")))

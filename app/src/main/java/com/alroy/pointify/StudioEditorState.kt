@@ -1,15 +1,17 @@
 package com.alroy.pointify
 
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.listSaver
+import com.alroy.pointify.core.Shape
 import com.alroy.pointify.core.PointerDesign
 import com.alroy.pointify.core.StudioState
 
 /**
- * Composition-scoped editor session. The Home selection, editing candidate
+ * Saveable editor session. The Home selection, editing candidate
  * and library identity deliberately have independent lifetimes.
  *
- * Persistence and native side effects stay in Studio until the later
- * lifecycle-aware orchestration refactor; update only after success.
+ * Save only bounded scalar data, never bitmaps, native handles or jobs.
+ * Restoring the editor does not submit or preview a native pointer.
  */
 internal class StudioEditorState(initial: StudioState) {
     val homeDraft = mutableStateOf(initial.draft)
@@ -54,5 +56,58 @@ internal class StudioEditorState(initial: StudioState) {
     fun reset(defaultDesign: PointerDesign) {
         markApplied(defaultDesign, null)
         restoreFromHome()
+    }
+
+    companion object {
+        private const val SCHEMA_VERSION = 1
+        private const val DESIGN_FIELDS = 9
+
+        private fun encode(design: PointerDesign): List<Any> = listOf(
+            design.shape.name, design.fill, design.outline, design.sizeDp,
+            design.strokeDp, design.opacity, design.hotspotX, design.hotspotY,
+            design.imageId.orEmpty()
+        )
+
+        private fun decode(values: List<Any>, offset: Int): PointerDesign =
+            PointerDesign(
+                shape = Shape.valueOf(values[offset] as String),
+                fill = values[offset + 1] as Int,
+                outline = values[offset + 2] as Int,
+                sizeDp = values[offset + 3] as Float,
+                strokeDp = values[offset + 4] as Float,
+                opacity = values[offset + 5] as Float,
+                hotspotX = values[offset + 6] as Float,
+                hotspotY = values[offset + 7] as Float,
+                imageId = (values[offset + 8] as String).ifEmpty { null }
+            ).validated()
+
+        val Saver = listSaver<StudioEditorState, Any>(
+            save = { editor ->
+                listOf(SCHEMA_VERSION) +
+                    encode(editor.homeDraft.value) +
+                    encode(editor.draft.value) +
+                    encode(editor.savedDraft.value) +
+                    listOf(editor.homeProfileId.value.orEmpty(), editor.activeProfileId.value.orEmpty())
+            },
+            restore = { values ->
+                // Unknown/corrupt snapshots fall back to persisted Home.
+                if (values.size != 1 + 3 * DESIGN_FIELDS + 2 || values.first() != SCHEMA_VERSION) {
+                    null
+                } else {
+                    runCatching {
+                        val home = decode(values, 1)
+                        val candidate = decode(values, 1 + DESIGN_FIELDS)
+                        val saved = decode(values, 1 + 2 * DESIGN_FIELDS)
+                        val homeId = (values[1 + 3 * DESIGN_FIELDS] as String).ifEmpty { null }
+                        val activeId = (values[2 + 3 * DESIGN_FIELDS] as String).ifEmpty { null }
+                        StudioEditorState(StudioState(draft = home, activeProfileId = homeId)).apply {
+                            draft.value = candidate
+                            savedDraft.value = saved
+                            activeProfileId.value = activeId
+                        }
+                    }.getOrNull()
+                }
+            }
+        )
     }
 }

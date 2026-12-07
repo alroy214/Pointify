@@ -41,15 +41,43 @@ internal fun StudioLibraryScreen(
     }
     if(filter == LibraryFilter.All || filter == LibraryFilter.MyDesigns) DesignImportActions(actions.enabled,importImage,importDesign)
     val columns=if(wide) 4 else 2
-    val entries=when(filter) {
+    val entries = libraryEntries(state, filter, suggestedFilter)
+    LibraryEmptyState(entries, filter)
+    LibraryResults(state, images, filter, suggestedFilter, actions, choose, favorite, columns, entries)
+}
+
+private fun libraryEntries(
+    state: StudioState,
+    filter: LibraryFilter,
+    suggestedFilter: PresetStyle?
+): List<SavedPointer> {
+    return when(filter) {
         LibraryFilter.MyDesigns -> state.saved
         LibraryFilter.Favorites -> (Presets.all+state.saved).filter{it.id in state.favorites}
         LibraryFilter.Suggested -> Presets.collections.firstOrNull{it.style == suggestedFilter}?.pointers ?: Presets.all
         LibraryFilter.All -> Presets.all + state.saved
     }
-    if(entries.isEmpty()) Column(Modifier.fillMaxWidth().testTag("studio-detail-end")) {
+}
+
+@Composable
+private fun LibraryEmptyState(entries: List<SavedPointer>, filter: LibraryFilter) {
+    if (entries.isEmpty()) Column(Modifier.fillMaxWidth().testTag("studio-detail-end")) {
         FeaturePanel(stringResource(R.string.ui_nothing_here_yet),if(filter == LibraryFilter.Favorites) stringResource(R.string.ui_find_favorite) else stringResource(R.string.ui_make_personal),if(filter == LibraryFilter.Favorites) stringResource(R.string.ui_favorite_hint) else stringResource(R.string.ui_save_design_hint))
     }
+}
+
+@Composable
+private fun LibraryResults(
+    state: StudioState,
+    images: LocalImages,
+    filter: LibraryFilter,
+    suggestedFilter: PresetStyle?,
+    actions: DesignActions,
+    choose: (SavedPointer) -> Unit,
+    favorite: (SavedPointer) -> Unit,
+    columns: Int,
+    entries: List<SavedPointer>
+) {
     if(filter == LibraryFilter.All) {
         if(state.saved.isNotEmpty()) {
             Text(stringResource(R.string.ui_my_designs),style=MaterialTheme.typography.titleLarge)

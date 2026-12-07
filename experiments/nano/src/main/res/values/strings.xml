@@ -1,0 +1,20 @@
+<resources>
+    <string name="app_name">Pointify Nano Sandbox</string>
+    <string name="hint">Describe a cursor</string>
+    <string name="check">Check availability</string>
+    <string name="download">Download model</string>
+    <string name="generate">Generate candidate</string>
+    <string name="cancel">Cancel</string>
+    <string name="checking">Checking Gemini Nano…</string>
+    <string name="available">Ready · %1$s</string>
+    <string name="unavailable">☹ Gemini Nano is unavailable on this device right now.</string>
+    <string name="downloadable">Model download required.</string>
+    <string name="downloading">Model downloading…</string>
+    <string name="download_progress">Downloaded %1$d bytes</string>
+    <string name="generating">Generating locally…</string>
+    <string name="invalid">No valid candidate. Try another prompt.</string>
+    <string name="input_invalid">Enter a description of 1–500 characters.</string>
+    <string name="error">Nano request failed. Check availability and try again.</string>
+    <string name="cancelled">Cancelled. Check availability before retrying.</string>
+    <string name="notice">Experimental test only. No cursor is applied or saved. A model download may need internet.</string>
+</resources>

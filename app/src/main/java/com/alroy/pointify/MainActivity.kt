@@ -412,7 +412,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                 Text("Your studio",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.SemiBold)
                                 Hero(draft,images,wide)
                                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                                    Button(onClick={apply()},enabled=engine.available&&!busy,modifier=Modifier.weight(1f).heightIn(min=52.dp)) { Text(if(busy) "Working…" else "Apply pointer") }
+                                    Button(onClick={apply()},enabled=engine.available&&!busy,modifier=Modifier.weight(1f).heightIn(min=52.dp)) { ActionGlyph("apply"); Spacer(Modifier.width(8.dp)); Text(if(busy) "Working…" else "Apply pointer") }
                                     OutlinedButton(onClick={openDetail(Screen.Editor)},modifier=Modifier.weight(1f).heightIn(min=52.dp)) { Text("Customize") }
                                 }
                             }
@@ -598,7 +598,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                         scope.launch{store.change{it.copy(remouseOnBoot=enabled)}}
                                     }
                                     MiniDivider()
-                                    OutlinedButton(onClick={confirmRestore=true},enabled=engine.available&&!busy,modifier=Modifier.fillMaxWidth()){Text("Restore system pointer")}
+                                    OutlinedButton(onClick={confirmRestore=true},enabled=engine.available&&!busy,modifier=Modifier.fillMaxWidth()){ActionGlyph("reset"); Spacer(Modifier.width(8.dp)); Text("Restore system pointer")}
                                 }
                                 Text("App appearance",modifier=anchor("appearance"),style=MaterialTheme.typography.titleLarge)
                                 AppearanceControls(state) { transform -> scope.launch { store.change(transform) } }
@@ -859,6 +859,50 @@ internal fun nextMouseDesignName(names:List<String>):String {
         when(kind) {
             "reset" -> { drawArc(c,45f,285f,false,Offset(w*.16f,h*.16f),Size(w*.68f,h*.68f),style=stroke);line(.82f,.10f,.82f,.36f);line(.82f,.36f,.56f,.36f) }
             "apply" -> { line(.15f,.51f,.4f,.76f);line(.4f,.76f,.85f,.25f) }
+            "heart" -> {
+                val p=Path().apply {
+                    moveTo(w*.5f,h*.85f)
+                    cubicTo(w*.16f,h*.63f,w*.06f,h*.44f,w*.17f,h*.26f)
+                    cubicTo(w*.27f,h*.10f,w*.43f,h*.16f,w*.5f,h*.31f)
+                    cubicTo(w*.57f,h*.16f,w*.73f,h*.10f,w*.83f,h*.26f)
+                    cubicTo(w*.94f,h*.44f,w*.84f,h*.63f,w*.5f,h*.85f)
+                    close()
+                }
+                drawPath(p,c,style=stroke)
+            }
+            "library" -> {
+                rect(.12f,.12f,.3f,.3f);rect(.58f,.12f,.3f,.3f)
+                rect(.12f,.58f,.3f,.3f);rect(.58f,.58f,.3f,.3f)
+            }
+            "sparkles" -> {
+                val p=Path().apply {
+                    moveTo(w*.46f,h*.13f);lineTo(w*.56f,h*.40f);lineTo(w*.83f,h*.5f)
+                    lineTo(w*.56f,h*.60f);lineTo(w*.46f,h*.87f);lineTo(w*.36f,h*.60f)
+                    lineTo(w*.09f,h*.5f);lineTo(w*.36f,h*.40f);close()
+                }
+                drawPath(p,c,style=stroke)
+                line(.83f,.08f,.83f,.30f);line(.72f,.19f,.94f,.19f)
+            }
+            "palette" -> {
+                val p=Path().apply {
+                    moveTo(w*.78f,h*.67f)
+                    cubicTo(w*.98f,h*.46f,w*.8f,h*.09f,w*.48f,h*.10f)
+                    cubicTo(w*.08f,h*.09f,w*.03f,h*.50f,w*.19f,h*.75f)
+                    cubicTo(w*.33f,h*.98f,w*.63f,h*.94f,w*.62f,h*.78f)
+                    cubicTo(w*.60f,h*.64f,w*.68f,h*.61f,w*.78f,h*.67f)
+                    close()
+                }
+                drawPath(p,c,style=stroke)
+                listOf(.28f to .38f,.46f to .25f,.66f to .31f).forEach { (x,y)->drawCircle(c,w*.055f,Offset(w*x,h*y)) }
+            }
+            "display" -> { rect(.10f,.15f,.80f,.55f);line(.5f,.70f,.5f,.86f);line(.27f,.86f,.73f,.86f) }
+            "target" -> {
+                drawCircle(c,w*.30f,style=stroke)
+                drawCircle(c,w*.09f)
+                line(.5f,.06f,.5f,.20f);line(.5f,.80f,.5f,.94f)
+                line(.06f,.5f,.20f,.5f);line(.80f,.5f,.94f,.5f)
+            }
+            "info" -> { drawCircle(c,w*.39f,style=stroke);drawCircle(c,w*.055f,Offset(w*.5f,h*.31f));line(.5f,.46f,.5f,.73f) }
             "share" -> { line(.26f,.5f,.74f,.24f);line(.26f,.5f,.74f,.76f);listOf(.24f to .5f,.76f to .2f,.76f to .8f).forEach { (x,y)-> drawCircle(c,w*.10f,Offset(w*x,h*y)) } }
             "remove" -> { line(.15f,.26f,.85f,.26f);line(.35f,.14f,.65f,.14f);rect(.25f,.30f,.5f,.58f);line(.43f,.42f,.43f,.76f);line(.57f,.42f,.57f,.76f) }
             "image" -> { rect(.1f,.15f,.8f,.7f);drawCircle(c,w*.08f,Offset(w*.32f,h*.35f));line(.14f,.73f,.43f,.47f);line(.43f,.47f,.64f,.67f);line(.64f,.67f,.86f,.45f) }
@@ -876,7 +920,24 @@ internal fun nextMouseDesignName(names:List<String>):String {
 @Composable private fun MiniDivider() { HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.65f)) }
 @Composable private fun SectionLink(title:String,subtitle:String,onClick:()->Unit,icon:String?=null) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick=onClick).padding(vertical=10.dp,horizontal=4.dp),verticalAlignment=Alignment.CenterVertically) {
-        if(icon=="reset") { ActionGlyph("reset"); Spacer(Modifier.width(12.dp)) }
+        val glyph=icon ?: when(title) {
+            "Favorites" -> "heart"
+            "My designs" -> "library"
+            "Suggested" -> "sparkles"
+            "Shape & colors" -> "palette"
+            "Display scaling" -> "display"
+            "Click point" -> "target"
+            "App appearance" -> "palette"
+            "About" -> "info"
+            "Compatibility & credits" -> "info"
+            "Reset settings" -> "reset"
+            "Factory reset" -> "reset"
+            else -> null
+        }
+        if(glyph!=null) {
+            CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant) { ActionGlyph(glyph) }
+            Spacer(Modifier.width(12.dp))
+        }
         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)){
             Text(title,style=MaterialTheme.typography.titleMedium)
             Text(subtitle,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)

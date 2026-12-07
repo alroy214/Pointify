@@ -31,18 +31,20 @@ Pointify is a mouse pointer design studio that uses Samsung's native pointer int
 | Pointer studio | Customize shape, fill, outline, size, transparency and click point. |
 | Curated collections | Explore Windows-style, Samsung DeX, iOS-inspired and studio designs. |
 | Personal library | Create, edit and favorite saved pointers. Save updates the selected design; Save as new creates a separate design. |
-| Portable designs | Import, export and share individual .pointify files, including custom images. |
+| Portable designs | Import, export and share validated `.pointify` designs, including custom images. |
 | Adaptive interface | Material 3 layouts for phones, tablets and wide windows, with configurable themes, colors and layout. |
 | Display sizing | Separate tablet and external-display size preferences, applied using a selected reference display. |
-| Native control | Apply or restore the system pointer; optionally reapply the last request after reboot. |
+| Native control | Apply, temporarily preview for five seconds, or restore the system pointer; optionally reapply the last request after reboot. |
+| Local controls | Reset app preferences without deleting designs, or factory-reset Pointify with confirmation. |
 
 ## Getting started
 
 1. Browse a collection or start a new design.
 2. Customize the pointer, including its hotspot (the precise click location).
-3. Save it to your library and select Apply to change the system pointer.
-4. Use Restore to return to the system default.
-5. Use Import design in the library, or Export and Share from a saved design’s menu.
+3. On compatible Samsung firmware, choose Preview to try the native pointer for five seconds, or Apply to keep it. Cancel ends the preview early.
+4. Save it to your library with Save or Save as new. Saving and applying are separate actions.
+5. Use Restore to return to the system default.
+6. Import designs from the library or editor; Export, Share and Remove appear for saved designs.
 
 ## Downloads
 
@@ -66,7 +68,7 @@ Main and Preview can coexist and have separate permanent signing certificates. I
 
 Wallpaper-derived colors require Android 12 or newer. Manual themes remain available on earlier Android versions.
 
-The native engine applies one system-wide pointer. Separate size preferences do not create simultaneous independent pointers on different displays.
+The native engine applies one system-wide pointer. Separate size preferences do not create simultaneous independent pointers on different displays. Preview requests rollback to Pointify's last submitted pointer or the system default; it cannot read back arbitrary third-party pointers. Force-stopping or abruptly killing the app may interrupt rollback.
 
 ## Privacy
 

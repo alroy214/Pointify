@@ -1,0 +1,37 @@
+name: Pointify Sandbox APK
+on:
+  push:
+    branches: [research/27-pointer-sandbox]
+    paths:
+      - 'sandbox/pointer-lab/**'
+      - '.github/workflows/pointer-sandbox.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+      - uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+      - name: Build isolated debug APK
+        working-directory: sandbox/pointer-lab
+        run: gradle :app:assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Pointify-Sandbox-debug
+          path: sandbox/pointer-lab/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7

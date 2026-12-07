@@ -47,6 +47,11 @@ public final class MainActivity extends Activity {
         layout.setPadding(p, p, p, p);
         scroll.addView(layout);
         setContentView(scroll);
+        if (Build.VERSION.SDK_INT >= 30) scroll.setOnApplyWindowInsetsListener((view, insets) -> {
+            android.graphics.Insets bars = insets.getInsets(android.view.WindowInsets.Type.systemBars());
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            return insets;
+        });
         TextView title = new TextView(this);
         title.setText("Pointify Sandbox 0.1");
         title.setTextSize(24);
@@ -133,7 +138,9 @@ public final class MainActivity extends Activity {
                 if (!process.waitFor(20, TimeUnit.SECONDS)) {
                     result = "Root check timed out.";
                 } else {
-                    String output = new String(process.getInputStream().readNBytes(256),
+                    byte[] bytes = new byte[256];
+                    int length = process.getInputStream().read(bytes);
+                    String output = new String(bytes, 0, Math.max(0, length),
                         java.nio.charset.StandardCharsets.UTF_8).trim();
                     result = "Root exit=" + process.exitValue() + " output=" + output +
                         (process.exitValue() == 0 && output.equals("0") ? " (UID 0 confirmed)" : " (root not confirmed)");

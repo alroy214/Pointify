@@ -9,7 +9,7 @@ Two owner-created projects and Android registrations are confirmed by the export
 
 ## Client integration
 
-The isolated `community-feature/firebase-adapter` Android library contains the environment allowlist, explicit named FirebaseApp bootstrap, Play Integrity provider and environment tests. Firebase BoM 35.2.0, Auth, Firestore and App Check only. No Analytics, Storage, Functions, debug attestation provider, admin key or real API key. The root app does not depend on the adapter yet.
+The isolated `community-feature/firebase-adapter` Android library contains the environment allowlist, explicit named FirebaseApp bootstrap, Play Integrity provider and environment tests. Firebase BoM 34.17.0, Auth, Firestore and App Check only. No Analytics, Storage, Functions, debug attestation provider, admin key or real API key. The root app does not depend on the adapter yet.
 
 Supply the exact environment's exported client config at future build/integration time via a reviewed configuration path. Do not commit google-services.json to this public repository. Existing preview builds use the pointifyPreview Gradle property, not a separate permanent product flavor. Select the configuration using that property and actual applicationId, not debug/release alone. Do not use a default FirebaseApp or automatically switch projects. No live initialization until explicit opt-in and pilot approval. Before any integration, inspect merged manifests, SDK initialization/network behavior, and local offline regressions. The environment check is not a security boundary; Firestore rules and App Check enforcement remain mandatory.
 
@@ -34,3 +34,7 @@ References:
 - https://firebase.google.com/docs/projects/multiprojects
 - https://firebase.google.com/docs/android/setup
 - https://firebase.google.com/docs/app-check/android/play-integrity-provider
+
+### Kotlin compatibility
+
+BoM 35.2.0 failed CI (Auth 25.0.0, Kotlin metadata 2.4 versus compiler 2.2). Pin BoM 34.17.0 (Auth 24.2.0, Firestore 26.5.0, App Check Play Integrity 19.4.0) as a compatibility candidate; verify CI before acceptance. No metadata-check bypass or root toolchain upgrade. Revisit the pin before release.

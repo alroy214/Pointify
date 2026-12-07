@@ -13,7 +13,8 @@ android {
     }
 }
 dependencies {
-    implementation(platform("com.google.firebase:firebase-bom:35.2.0"))
+    // Auth 25.0.0 ships Kotlin 2.4 metadata; keep the pre-35 BoM until Kotlin is upgraded.
+    implementation(platform("com.google.firebase:firebase-bom:34.17.0"))
     implementation("com.google.firebase:firebase-auth")
     implementation("com.google.firebase:firebase-firestore")
     implementation("com.google.firebase:firebase-appcheck-playintegrity")

@@ -57,7 +57,9 @@ private const val RGB_MAX = 255
 private const val HEX_LENGTH = 6
 private val hexPattern = Regex("[0-9a-fA-F]*")
 private val rgbPattern = Regex("[0-9]{0,3}")
-private val presetColors = listOf(0xffffffff,0xffcbd5e1,0xff64748b,0xff0f172a,0xfff43f5e,0xfffb7185,0xfff97316,0xfffbbf24,0xffa3e635,0xff22c55e,0xff14b8a6,0xff06b6d4,0xff38bdf8,0xff3b82f6,0xff6366f1,0xff8b5cf6,0xffa855f7,0xffd946ef,0xffec4899,0xfff5d0fe).map { it.toInt() }
+private val presetColors = listOf(0xffffffff, 0xffcbd5e1, 0xff64748b, 0xff0f172a, 0xfff43f5e, 0xfffb7185, 0xfff97316, 0xfffbbf24, 0xffa3e635, 0xff22c55e, 0xff14b8a6, 0xff06b6d4, 0xff38bdf8, 0xff3b82f6, 0xff6366f1, 0xff8b5cf6, 0xffa855f7, 0xffd946ef, 0xffec4899, 0xfff5d0fe).map {
+    it.toInt()
+}
 
 private fun colorHex(color: Int): String = String.format(Locale.ROOT, "%06X", color and 0xffffff)
 
@@ -93,8 +95,7 @@ internal class ColorEditorState(value: Int) {
     fun selectPoint(x: Float, y: Float) =
         update(x.coerceIn(0f, 1f) * MAX_HUE, 1f - y.coerceIn(0f, 1f), brightness)
 
-    fun selectBrightness(y: Float) =
-        update(hue, saturation, 1f - y.coerceIn(0f, 1f))
+    fun selectBrightness(y: Float) = update(hue, saturation, 1f - y.coerceIn(0f, 1f))
 
     fun editHex(input: String) {
         val next = input.removePrefix("#").take(HEX_LENGTH)
@@ -156,7 +157,9 @@ internal fun ColorDialog(
                 ColorFields(editor)
                 ColorSwatches(editor)
                 if (reset != null) {
-                    TextButton(onClick = { confirmDefault = true }) { Text(stringResource(R.string.ui_use_default)) }
+                    TextButton(onClick = {
+                        confirmDefault = true
+                    }) { Text(stringResource(R.string.ui_use_default)) }
                 }
             }
         },
@@ -165,35 +168,59 @@ internal fun ColorDialog(
                 Text(stringResource(R.string.ui_apply_color))
             }
         },
-        dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.ui_cancel)) } }
+        dismissButton = {
+            TextButton(onClick = dismiss) { Text(stringResource(R.string.ui_cancel)) }
+        }
     )
-    if (confirmDefault && reset != null) ConfirmDefaultsDialog(title, { confirmDefault = false }, reset)
+    if (confirmDefault &&
+        reset != null
+    ) {
+        ConfirmDefaultsDialog(title, { confirmDefault = false }, reset)
+    }
 }
 
 @Composable
 private fun ColorSpectrum(editor: ColorEditorState, original: Int) {
     val hueDescription = stringResource(R.string.a11y_hue_saturation)
     val brightnessDescription = stringResource(R.string.a11y_brightness)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(StudioDimensions.ContentGap)) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(StudioDimensions.ContentGap)
+    ) {
         Canvas(
             Modifier.weight(1f).height(180.dp).clip(RoundedCornerShape(14.dp))
-                .pointerInput(editor) { detectTapGestures { p -> editor.selectPoint(p.x / size.width, p.y / size.height) } }
+                .pointerInput(editor) {
+                    detectTapGestures { p ->
+                        editor.selectPoint(
+                            p.x / size.width,
+                            p.y / size.height
+                        )
+                    }
+                }
                 .pointerInput(editor) {
                     detectDragGestures { change, _ ->
-                        editor.selectPoint(change.position.x / size.width, change.position.y / size.height)
+                        editor.selectPoint(
+                            change.position.x / size.width,
+                            change.position.y / size.height
+                        )
                         change.consume()
                     }
                 }.semantics { contentDescription = hueDescription }
         ) {
             drawRect(Brush.horizontalGradient((0..6).map { Color.hsv((it * 60f) % 360f, 1f, 1f) }))
             drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.White)))
-            val point = Offset(editor.hue / MAX_HUE * size.width, (1f - editor.saturation) * size.height)
+            val point = Offset(
+                editor.hue / MAX_HUE * size.width,
+                (1f - editor.saturation) * size.height
+            )
             drawCircle(Color.Black, 8.dp.toPx(), point, style = Stroke(4.dp.toPx()))
             drawCircle(Color.White, 8.dp.toPx(), point, style = Stroke(2.dp.toPx()))
         }
         Canvas(
             Modifier.width(36.dp).height(180.dp).clip(RoundedCornerShape(10.dp))
-                .pointerInput(editor) { detectTapGestures { p -> editor.selectBrightness(p.y / size.height) } }
+                .pointerInput(editor) {
+                    detectTapGestures { p -> editor.selectBrightness(p.y / size.height) }
+                }
                 .pointerInput(editor) {
                     detectDragGestures { change, _ ->
                         editor.selectBrightness(change.position.y / size.height)
@@ -201,7 +228,11 @@ private fun ColorSpectrum(editor: ColorEditorState, original: Int) {
                     }
                 }.semantics { contentDescription = brightnessDescription }
         ) {
-            drawRect(Brush.verticalGradient(listOf(Color.hsv(editor.hue, editor.saturation, 1f), Color.Black)))
+            drawRect(
+                Brush.verticalGradient(
+                    listOf(Color.hsv(editor.hue, editor.saturation, 1f), Color.Black)
+                )
+            )
             val y = (1f - editor.brightness) * size.height
             drawLine(Color.Black, Offset(0f, y), Offset(size.width, y), strokeWidth = 5.dp.toPx())
             drawLine(Color.White, Offset(0f, y), Offset(size.width, y), strokeWidth = 2.dp.toPx())
@@ -217,26 +248,38 @@ private fun ColorComparison(editor: ColorEditorState, original: Int) {
     val shape = RoundedCornerShape(10.dp)
     val sample = Modifier.fillMaxWidth().height(83.dp).clip(shape)
         .border(1.dp, MaterialTheme.colorScheme.outline, shape)
-    Column(Modifier.width(StudioDimensions.SwatchSize), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(
+        Modifier.width(StudioDimensions.SwatchSize),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
         Box(sample.background(editor.chosen).semantics { contentDescription = selected })
-        Box(sample.background(Color(original)).clickable { editor.select(original) }
-            .semantics { contentDescription = previous })
+        Box(
+            sample.background(Color(original)).clickable { editor.select(original) }
+                .semantics { contentDescription = previous }
+        )
     }
 }
 
 @Composable
 private fun ColorFields(editor: ColorEditorState) {
     OutlinedTextField(
-        value = editor.hex, onValueChange = editor::editHex,
-        label = { Text(stringResource(R.string.ui_hex)) }, prefix = { Text("#") },
-        singleLine = true, isError = !editor.validHex, modifier = Modifier.fillMaxWidth()
+        value = editor.hex,
+        onValueChange = editor::editHex,
+        label = { Text(stringResource(R.string.ui_hex)) },
+        prefix = { Text("#") },
+        singleLine = true,
+        isError = !editor.validHex,
+        modifier = Modifier.fillMaxWidth()
     )
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         editor.channels.forEachIndexed { index, channel ->
             OutlinedTextField(
-                value = channel, onValueChange = { editor.editRgb(index, it) },
-                label = { Text(listOf("R", "G", "B")[index]) }, singleLine = true,
-                isError = !ColorEditorState.channelValid(channel), modifier = Modifier.weight(1f),
+                value = channel,
+                onValueChange = { editor.editRgb(index, it) },
+                label = { Text(listOf("R", "G", "B")[index]) },
+                singleLine = true,
+                isError = !ColorEditorState.channelValid(channel),
+                modifier = Modifier.weight(1f),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
             )
         }
@@ -248,39 +291,71 @@ private fun ColorFields(editor: ColorEditorState) {
 private fun ColorSwatches(editor: ColorEditorState) {
     val personal = LocalPersonalPalette.current
     Text(stringResource(R.string.ui_preset_colors), style = MaterialTheme.typography.titleSmall)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
         presetColors.forEach { color ->
             val description = stringResource(R.string.a11y_color_hex, colorHex(color))
-            Box(swatch(color, editor.rgb).clickable { editor.select(color) }.semantics { contentDescription = description })
+            Box(
+                swatch(color, editor.rgb).clickable { editor.select(color) }.semantics {
+                    contentDescription =
+                        description
+                }
+            )
         }
     }
     Text(stringResource(R.string.ui_my_colors), style = MaterialTheme.typography.titleSmall)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
         personal.colors.forEach { color ->
             val description = stringResource(R.string.a11y_saved_color_hex, colorHex(color))
-            Box(swatch(color, editor.rgb).combinedClickable(
-                onClick = { editor.select(color) },
-                onLongClick = { personal.remove(color) },
-                onLongClickLabel = stringResource(R.string.a11y_remove_saved_color)
-            ).semantics { contentDescription = description })
+            Box(
+                swatch(color, editor.rgb).combinedClickable(
+                    onClick = { editor.select(color) },
+                    onLongClick = { personal.remove(color) },
+                    onLongClickLabel = stringResource(R.string.a11y_remove_saved_color)
+                ).semantics { contentDescription = description }
+            )
         }
         val description = stringResource(R.string.a11y_save_color)
         OutlinedButton(
-            onClick = { personal.add(editor.rgb) }, enabled = editor.valid && editor.rgb !in personal.colors,
-            contentPadding = PaddingValues(0.dp), modifier = Modifier.size(StudioDimensions.SwatchSize)
+            onClick = { personal.add(editor.rgb) },
+            enabled =
+            editor.valid && editor.rgb !in personal.colors,
+            contentPadding = PaddingValues(0.dp),
+            modifier = Modifier.size(StudioDimensions.SwatchSize)
         ) {
-            Text("+", fontSize = 22.sp, modifier = Modifier.semantics { contentDescription = description })
+            Text(
+                "+",
+                fontSize = 22.sp,
+                modifier = Modifier.semantics {
+                    contentDescription =
+                        description
+                }
+            )
         }
     }
     if (personal.colors.isNotEmpty()) {
-        Text(stringResource(R.string.ui_hold_a_saved_color_to_remove_it), style = MaterialTheme.typography.bodySmall)
+        Text(
+            stringResource(R.string.ui_hold_a_saved_color_to_remove_it),
+            style = MaterialTheme.typography.bodySmall
+        )
     }
 }
 
 @Composable
 private fun swatch(color: Int, selected: Int): Modifier {
     val shape = RoundedCornerShape(10.dp)
-    val border = if (color == selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+    val border = if (color ==
+        selected
+    ) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.outlineVariant
+    }
     return Modifier.size(StudioDimensions.SwatchSize).clip(shape).background(Color(color))
         .border(if (color == selected) 3.dp else 1.dp, border, shape)
 }

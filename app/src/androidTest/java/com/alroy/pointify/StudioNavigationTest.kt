@@ -119,7 +119,7 @@ class StudioNavigationTest {
         mainList()
         select("Library")
         compose.onNodeWithContentDescription("Expand Pointers").performScrollTo().performClick()
-        compose.onNodeWithText("Suggested").performClick()
+        compose.onNode(hasText("Suggested") and hasClickAction()).performClick()
         compose.onAllNodes(hasContentDescription("Choose ",substring=true)).onFirst().performScrollTo().performClick()
         compose.onNodeWithText("Save as new").assertDoesNotExist()
         changeSize()

@@ -12,6 +12,13 @@ import androidx.compose.ui.graphics.asAndroidPath
 import kotlin.math.roundToInt
 
 object PointerRenderer {
+    private const val VECTOR_VIEWPORT = 100f
+    private const val NATIVE_ARROW_VIEWPORT = 24f
+    private const val MAX_ALPHA = 255
+    private const val RGB_MASK = 0xffffff
+    private const val ALPHA_SHIFT = 24
+    private const val MAX_VECTOR_STROKE = 16f
+
     data class Rendered(val bitmap: Bitmap, val x: Float, val y: Float) {
         fun icon(): PointerIcon = PointerIcon.create(bitmap, x, y)
     }
@@ -40,7 +47,7 @@ object PointerRenderer {
         if (d.imageId != null) {
             drawImported(canvas, d, pixels, requireNotNull(imported) { "Imported image missing" })
         } else {
-            canvas.scale(pixels / 100f, pixels / 100f)
+            canvas.scale(pixels / VECTOR_VIEWPORT, pixels / VECTOR_VIEWPORT)
             drawVector(canvas, d, shapePath(d.shape))
         }
         return Rendered(
@@ -56,7 +63,7 @@ object PointerRenderer {
         val h = imported.height * ratio
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
             alpha =
-                (d.opacity * 255).roundToInt()
+                (d.opacity * MAX_ALPHA).roundToInt()
         }
         canvas.drawBitmap(
             imported,
@@ -66,12 +73,21 @@ object PointerRenderer {
         )
     }
 
+    // These literals are vector artwork coordinates, not configuration or model limits.
+    // Keep their exact geometry readable and editable as a single path definition.
+    @Suppress("MagicNumber")
     private fun shapePath(shape: Shape): Path {
         val path = Path()
         when (shape) {
-            Shape.Arrow -> path.polygon(16f, 12f, 16f, 78f, 34f, 61f, 48f, 90f, 61f, 83f, 47f, 55f, 83f, 54f)
-            Shape.ClassicArrow -> path.polygon(18f, 10f, 18f, 78f, 33f, 64f, 46f, 91f, 57f, 86f, 44f, 59f, 66f, 57f)
-            Shape.SlimArrow -> path.polygon(20f, 11f, 25f, 81f, 40f, 66f, 54f, 90f, 63f, 84f, 49f, 60f, 72f, 55f)
+            Shape.Arrow -> path.polygon(
+                16f, 12f, 16f, 78f, 34f, 61f, 48f, 90f, 61f, 83f, 47f, 55f, 83f, 54f
+            )
+            Shape.ClassicArrow -> path.polygon(
+                18f, 10f, 18f, 78f, 33f, 64f, 46f, 91f, 57f, 86f, 44f, 59f, 66f, 57f
+            )
+            Shape.SlimArrow -> path.polygon(
+                20f, 11f, 25f, 81f, 40f, 66f, 54f, 90f, 63f, 84f, 49f, 60f, 72f, 55f
+            )
             Shape.ModernDex -> {
                 // Geometry adapted from AOSP pointer_arrow_vector.xml.
                 // Copyright 2024 The Android Open Source Project.
@@ -81,11 +97,14 @@ object PointerRenderer {
                 // OF ANY KIND, either express or implied.
                 val source = androidx.compose.ui.graphics.vector.PathParser()
                     .parsePathString(
-                        "M16.34 11.18 6.77 4.02a1.78 1.78 0 0 0-1.88-.17c-.63.31-1 .91-1 1.6l.01 11.96c0 .9.6 1.46 1.15 1.67a1.74 1.74 0 0 0 1.98-.45l2.96-3.19c.3-.32.7-.52 1.13-.56l4.33-.47a1.8 1.8 0 0 0 .89-3.23z"
+                        "M16.34 11.18 6.77 4.02a1.78 1.78 0 0 0-1.88-.17" +
+                            "c-.63.31-1 .91-1 1.6l.01 11.96c0 .9.6 1.46 1.15 1.67" +
+                            "a1.74 1.74 0 0 0 1.98-.45l2.96-3.19c.3-.32.7-.52 1.13-.56" +
+                            "l4.33-.47a1.8 1.8 0 0 0 .89-3.23z"
                     )
                     .toPath()
                 val nativePath = source.asAndroidPath()
-                nativePath.transform(Matrix().apply { setScale(100f / 24f, 100f / 24f) })
+                nativePath.transform(Matrix().apply { setScale(VECTOR_VIEWPORT / NATIVE_ARROW_VIEWPORT, VECTOR_VIEWPORT / NATIVE_ARROW_VIEWPORT) })
                 path.addPath(nativePath)
             }
             Shape.LinkHand -> path.apply {
@@ -115,7 +134,10 @@ object PointerRenderer {
             }
             Shape.Diamond -> path.polygon(50f, 12f, 88f, 50f, 50f, 88f, 12f, 50f)
             Shape.Triangle -> path.polygon(50f, 12f, 88f, 85f, 12f, 85f)
-            Shape.Cross -> path.polygon(42f, 12f, 58f, 12f, 58f, 42f, 88f, 42f, 88f, 58f, 58f, 58f, 58f, 88f, 42f, 88f, 42f, 58f, 12f, 58f, 12f, 42f, 42f, 42f)
+            Shape.Cross -> path.polygon(
+                42f, 12f, 58f, 12f, 58f, 42f, 88f, 42f, 88f, 58f, 58f, 58f, 58f, 88f, 42f,
+                88f, 42f, 58f, 12f, 58f, 12f, 42f, 42f, 42f
+            )
         }
         return path
     }
@@ -127,7 +149,7 @@ object PointerRenderer {
                 Paint.Cap.ROUND
         }
         fun colorWithOpacity(c: Int) =
-            (c and 0xffffff) or (((Color.alpha(c) * d.opacity).roundToInt()) shl 24)
+            (c and RGB_MASK) or (((Color.alpha(c) * d.opacity).roundToInt()) shl ALPHA_SHIFT)
         paint.color = colorWithOpacity(d.fill)
         paint.style = Paint.Style.FILL
         canvas.drawPath(path, paint)
@@ -137,7 +159,7 @@ object PointerRenderer {
             paint.color = colorWithOpacity(d.outline)
             paint.style = Paint.Style.STROKE
             paint.strokeWidth =
-                (d.strokeDp / d.sizeDp * 100f).coerceAtMost(16f)
+                (d.strokeDp / d.sizeDp * VECTOR_VIEWPORT).coerceAtMost(MAX_VECTOR_STROKE)
             canvas.drawPath(path, paint)
         }
     }

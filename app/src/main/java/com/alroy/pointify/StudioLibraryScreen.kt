@@ -70,7 +70,9 @@ internal fun StudioLibraryScreen(
     val columns = if (wide) 4 else 2
     val entries = libraryEntries(state, filter, suggestedFilter)
     LibraryEmptyState(entries, filter)
-    LibraryResults(state, images, filter, suggestedFilter, actions, choose, favorite, columns, entries)
+    LibraryResults(
+        state, images, filter, suggestedFilter, actions, choose, favorite, columns, entries
+    )
 }
 
 private fun libraryEntries(

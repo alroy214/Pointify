@@ -58,7 +58,9 @@ internal fun StudioHomeScreen(
     showReset: () -> Unit
 ) {
     HomePointerStage(images, wide, homeDraft, problem, busy, canApply, apply, openDetail)
-    HomeLibraryStage(state, images, wide, actions, openLibrary, choose, favorite, importImage, importDesign)
+    HomeLibraryStage(
+        state, images, wide, actions, openLibrary, choose, favorite, importImage, importDesign
+    )
     HomeEditorStage(draft, tabletScale, scale, edit, openDetail)
     HomeSettingsStage(state, openDetail, setRemouse, showReset)
 }

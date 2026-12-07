@@ -32,16 +32,21 @@ class ActionGlyphTest {
         resources.forEach { id ->
             val pixels = render(id, View.LAYOUT_DIRECTION_LTR)
             assertTrue("Empty icon resource $id", pixels.any { Color.alpha(it) > 0 })
-            assertTrue("Icon has no transparent background $id", pixels.any { Color.alpha(it) == 0 })
+            assertTrue(
+                "Icon has no transparent background $id",
+                pixels.any { Color.alpha(it) == 0 }
+            )
         }
     }
 
     @Test
     fun saveAsNewGlyphDoesNotClipAtRightEdge() {
         val pixels = render(R.drawable.ic_action_save_new, View.LAYOUT_DIRECTION_LTR)
-        assertTrue((0 until ICON_SIZE).all { row ->
-            Color.alpha(pixels[row * ICON_SIZE + ICON_SIZE - 1]) == 0
-        })
+        assertTrue(
+            (0 until ICON_SIZE).all { row ->
+                Color.alpha(pixels[row * ICON_SIZE + ICON_SIZE - 1]) == 0
+            }
+        )
     }
 
     @Test

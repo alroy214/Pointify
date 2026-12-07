@@ -399,7 +399,7 @@ private fun StudioSnackbar(previewSeconds: Int, snackbar: SnackbarHostState) {
         Snackbar(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
             Text(
                 stringResource(
-                    R.string.ui_temporary_pointer_preview_the_previous_pointify_pointer_or_system_default_w
+                    R.string.pointer_preview_explanation
                 )
             )
         }

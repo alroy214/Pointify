@@ -102,7 +102,8 @@ import com.alroy.pointify.core.Shape as PointerShape
             verticalArrangement = Arrangement.spacedBy(StudioDimensions.ContentGap)
         ) {
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = open),
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .clickable(role = Role.Button, onClick = open),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f)) {
@@ -235,7 +236,8 @@ private fun ExpandButton(section: String, open: () -> Unit) {
     }
 }
 
-@Composable internal fun ConfirmDefaultsDialog(section: String, dismiss: () -> Unit, reset: () -> Unit) {
+@Composable
+internal fun ConfirmDefaultsDialog(section: String, dismiss: () -> Unit, reset: () -> Unit) {
     AlertDialog(
         onDismissRequest = dismiss,
         title = { Text(stringResource(R.string.ui_restore_defaults)) },
@@ -345,7 +347,13 @@ internal fun ResetButton(section: String, reset: () -> Unit) {
     }
 }
 
-@Composable internal fun Hero(d: PointerDesign, images: LocalImages, wide: Boolean, labelTag: String? = null) {
+@Composable
+internal fun Hero(
+    d: PointerDesign,
+    images: LocalImages,
+    wide: Boolean,
+    labelTag: String? = null
+) {
     Card(
         shape = panelShape,
         colors = CardDefaults.cardColors(
@@ -532,7 +540,8 @@ internal fun PointerPreview(d: PointerDesign, images: LocalImages, modifier: Mod
                 ).background(MaterialTheme.colorScheme.surfaceContainerLowest)
             ) {
                 Box(
-                    Modifier.matchParentSize().clickable(role = Role.Button, onClick = onChoose).semantics {
+                    Modifier.matchParentSize()
+                        .clickable(role = Role.Button, onClick = onChoose).semantics {
                         contentDescription =
                             chooseDescription
                     },
@@ -726,7 +735,11 @@ internal fun ValueSlider(
     val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
     CompositionLocalProvider(
         androidx.compose.ui.platform.LocalLayoutDirection provides
-            if (physicalCoordinates) androidx.compose.ui.unit.LayoutDirection.Ltr else layoutDirection
+            if (physicalCoordinates) {
+                androidx.compose.ui.unit.LayoutDirection.Ltr
+            } else {
+                layoutDirection
+            }
     ) {
         Slider(
             value = value,

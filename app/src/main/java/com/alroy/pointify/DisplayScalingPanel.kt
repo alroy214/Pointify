@@ -54,7 +54,7 @@ internal fun DisplayScalingPanel(
             )
             Text(
                 stringResource(
-                    R.string.ui_save_a_different_size_for_each_display_type_choose_the_reference_below_befo
+                    R.string.display_profile_explanation
                 ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -126,7 +126,7 @@ internal fun DisplayScalingPanel(
             )
             Text(
                 stringResource(
-                    R.string.ui_separate_profiles_are_stored_but_samsung_applies_one_global_cursor_independ
+                    R.string.display_profile_global_note
                 ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant

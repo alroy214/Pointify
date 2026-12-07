@@ -67,7 +67,7 @@ internal fun StudioSettingsScreen(
         Text(stringResource(R.string.ui_privacy), style = MaterialTheme.typography.titleMedium)
         Text(
             stringResource(
-                R.string.ui_on_device_only_no_internet_access_analytics_mouse_monitoring_or_accessibili
+                R.string.settings_privacy_summary
             ),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant

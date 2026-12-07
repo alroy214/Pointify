@@ -144,7 +144,8 @@ class StudioNavigationTest {
 
     private fun changeSize() {
         val slider = compose.onNodeWithContentDescription("Size").performScrollTo()
-        val previous = slider.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current
+        val previous = slider.fetchSemanticsNode()
+            .config[SemanticsProperties.ProgressBarRangeInfo].current
         slider.performSemanticsAction(SemanticsActions.SetProgress) {
             it(
                 if (previous <
@@ -273,7 +274,8 @@ class StudioNavigationTest {
         enterEditor()
         changeSize()
         val slider = compose.onNodeWithContentDescription("Size").performScrollTo()
-        val before = slider.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current
+        val before = slider.fetchSemanticsNode()
+            .config[SemanticsProperties.ProgressBarRangeInfo].current
         compose.activityRule.scenario.recreate()
         compose.activityRule.scenario.onActivity { activity ->
             assertSame(originalModel, ViewModelProvider(activity)[StudioViewModel::class.java])

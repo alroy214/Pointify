@@ -67,7 +67,7 @@ internal fun StudioDialogs(
             text = {
                 Text(
                     stringResource(
-                        R.string.ui_unsaved_editor_changes_will_be_discarded_save_a_design_to_keep_it_in_your_l
+                        R.string.editor_discard_explanation
                     )
                 )
             },
@@ -129,17 +129,17 @@ internal fun StudioDialogs(
                 )
                 Text(
                     stringResource(
-                        R.string.ui_android_10_app_compatibility_native_pointer_customization_requires_a_compat
+                        R.string.about_android_compatibility
                     )
                 )
                 Text(
                     stringResource(
-                        R.string.ui_independent_implementation_informed_by_the_customcursor_and_openmouse_inves
+                        R.string.about_implementation
                     )
                 )
                 Text(
                     stringResource(
-                        R.string.ui_private_by_design_no_internet_permission_trackers_accessibility_service_or
+                        R.string.about_privacy
                     )
                 )
                 Text(stringResource(R.string.ui_developer_eitan_alroy))
@@ -264,7 +264,7 @@ private fun StudioResetDialogs(
             text = {
                 Text(
                     stringResource(
-                        R.string.ui_restore_pointify_s_preferences_and_appearance_to_their_defaults_your_saved
+                        R.string.reset_settings_explanation
                     )
                 )
             },
@@ -294,7 +294,7 @@ private fun StudioResetDialogs(
             text = {
                 Text(
                     stringResource(
-                        R.string.ui_this_permanently_deletes_pointify_s_saved_designs_imported_images_favorites
+                        R.string.factory_reset_explanation
                     )
                 )
             },

@@ -229,7 +229,11 @@ private fun SuggestedThemeStrip(
                     color = surface,
                     border = BorderStroke(
                         if (selected) 2.dp else 1.dp,
-                        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                        if (selected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.outlineVariant
+                        }
                     ),
                     modifier = Modifier.fillMaxWidth().height(42.dp)
                 ) {
@@ -253,7 +257,11 @@ private fun SuggestedThemeStrip(
                     theme.displayLabel(),
                     style = MaterialTheme.typography.labelSmall,
                     maxLines = 1,
-                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
                 )
             }
         }
@@ -268,11 +276,11 @@ private fun SuggestedThemeStrip(
                     Text(
                         if (state.dynamic) {
                             stringResource(
-                                R.string.ui_apply_this_palette_instead_of_wallpaper_colors_pointer_designs_and_layout_s
+                                R.string.theme_apply_replace_wallpaper
                             )
                         } else {
                             stringResource(
-                                R.string.ui_apply_this_palette_to_pointify_pointer_designs_and_layout_settings_stay_unc
+                                R.string.theme_apply_palette
                             )
                         }
                     )
@@ -343,7 +351,7 @@ internal fun AppearanceControls(
         if (wallpaperActive) {
             Text(
                 stringResource(
-                    R.string.ui_your_custom_colors_are_saved_and_return_when_wallpaper_colors_are_turned_of
+                    R.string.theme_saved_custom_colors
                 ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant

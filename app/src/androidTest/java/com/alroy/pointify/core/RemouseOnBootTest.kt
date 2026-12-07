@@ -73,6 +73,36 @@ class RemouseOnBootTest {
         }
     }
 
+    @Test fun cancelledPreviewWithoutPreviousRequestRestoresSystemDefault() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val store = StudioStore(context)
+        val images = LocalImages(context)
+        val engine = RecordingEngine()
+        val original = store.states.first()
+        val started = CompletableDeferred<Unit>()
+        val rolledBack = CompletableDeferred<EngineResult>()
+        store.change { it.copy(lastPointerRequest = null) }
+        try {
+            val candidate = PointerRequest(PointerDesign().withShape(Shape.Ring), 2f)
+            val job = launch {
+                PointerRequests.preview(candidate, store, images, engine,
+                    onTick = { started.complete(Unit) },
+                    onRollback = { rolledBack.complete(it) })
+            }
+            try {
+                withTimeout(10_000) { started.await() }
+            } finally {
+                job.cancelAndJoin()
+            }
+            assertEquals(EngineResult.Submitted, withTimeout(5_000) { rolledBack.await() })
+            assertEquals(1, engine.applies)
+            assertEquals(1, engine.restores)
+            assertNull(store.states.first().lastPointerRequest)
+        } finally {
+            store.change { original }
+        }
+    }
+
     private class RecordingEngine : PointerEngine {
         override val available = true
         var applies = 0
@@ -80,6 +110,10 @@ class RemouseOnBootTest {
             applies++
             return EngineResult.Submitted
         }
-        override fun restore() = EngineResult.Submitted
+        var restores = 0
+        override fun restore(): EngineResult {
+            restores++
+            return EngineResult.Submitted
+        }
     }
 }

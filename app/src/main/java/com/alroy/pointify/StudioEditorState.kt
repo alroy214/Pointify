@@ -64,8 +64,10 @@ internal class StudioEditorState(initial: StudioState) {
     }
 
     companion object {
-        private const val SCHEMA_VERSION = 1
+        private const val SCHEMA_VERSION = 2
         private const val DESIGN_FIELDS = 9
+        private const val BASE_FIELDS = 1 + 3 * DESIGN_FIELDS + 2
+        private const val MAX_ID_LENGTH = 128
 
         private fun encode(design: PointerDesign): List<Any> = listOf(
             design.shape.name, design.fill, design.outline, design.sizeDp,
@@ -92,11 +94,14 @@ internal class StudioEditorState(initial: StudioState) {
                     encode(editor.homeDraft.value) +
                     encode(editor.draft.value) +
                     encode(editor.savedDraft.value) +
-                    listOf(editor.homeProfileId.value.orEmpty(), editor.activeProfileId.value.orEmpty())
+                    listOf(editor.homeProfileId.value.orEmpty(), editor.activeProfileId.value.orEmpty()) +
+                    // Keep the persisted library revision independent of the editor's clean baseline.
+                    persisted.saved.firstOrNull { it.id == editor.activeProfileId.value }
+                        ?.design?.let(::encode).orEmpty()
             },
             restore = { values ->
                 // Unknown/corrupt snapshots fall back to persisted Home.
-                if (values.size != 1 + 3 * DESIGN_FIELDS + 2 || values.first() != SCHEMA_VERSION) {
+                if (values.size !in setOf(BASE_FIELDS, BASE_FIELDS + DESIGN_FIELDS) || values.first() != SCHEMA_VERSION) {
                     null
                 } else {
                     runCatching {
@@ -108,8 +113,17 @@ internal class StudioEditorState(initial: StudioState) {
                         // Persisted data wins if a save, apply or reset completed
                         // after the saved-state snapshot. Never resurrect deleted images.
                         require(home == persisted.draft && homeId == persisted.activeProfileId)
-                        require(activeId == null || persisted.saved.any { it.id == activeId })
-                        require(listOf(home, candidate, saved).all { it.imageId?.let(imageExists) != false })
+                        require(listOfNotNull(homeId, activeId).all { it.length <= MAX_ID_LENGTH })
+                        val currentProfile = persisted.saved.firstOrNull { it.id == activeId }
+                        if (activeId == null) {
+                            require(values.size == BASE_FIELDS)
+                        } else {
+                            require(currentProfile != null && values.size == BASE_FIELDS + DESIGN_FIELDS)
+                            require(currentProfile.design == decode(values, BASE_FIELDS))
+                        }
+                        require(listOf(home, candidate, saved).all { design ->
+                            design.imageId?.let { it.length <= MAX_ID_LENGTH && imageExists(it) } != false
+                        })
                         StudioEditorState(StudioState(draft = home, activeProfileId = homeId)).apply {
                             draft.value = candidate
                             savedDraft.value = saved

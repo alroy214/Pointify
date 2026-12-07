@@ -7,6 +7,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.lifecycle.ViewModelProvider
 import kotlin.math.abs
 import org.junit.Assert.*
 import org.junit.Rule
@@ -194,11 +195,18 @@ class StudioNavigationTest {
     }
 
     @Test fun unsavedEditorAndSaveNameSurviveActivityRecreation() {
+        lateinit var originalModel: StudioViewModel
+        compose.activityRule.scenario.onActivity { activity ->
+            originalModel = ViewModelProvider(activity)[StudioViewModel::class.java]
+        }
         enterEditor()
         changeSize()
         val slider = compose.onNodeWithContentDescription("Size").performScrollTo()
         val before = slider.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current
         compose.activityRule.scenario.recreate()
+        compose.activityRule.scenario.onActivity { activity ->
+            assertSame(originalModel, ViewModelProvider(activity)[StudioViewModel::class.java])
+        }
         compose.waitUntil(15_000) {
             compose.onAllNodesWithTag("studio-detail-scroll").fetchSemanticsNodes().isNotEmpty()
         }

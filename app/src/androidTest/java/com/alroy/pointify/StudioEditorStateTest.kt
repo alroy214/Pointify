@@ -1,6 +1,8 @@
 package com.alroy.pointify
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.compose.runtime.saveable.SaverScope
+import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.core.StudioState
 import org.junit.Assert.*
 import org.junit.Test
@@ -44,4 +46,44 @@ class StudioEditorStateTest {
         assertEquals(original, editor.draft.value)
         assertFalse(editor.isDirty)
     }
+    @Test fun savedSnapshotRestoresDirtyCandidateAndProfileIdentity() {
+        val home = StudioState().draft
+        val profile = SavedPointer("profile", "Design", home.copy(sizeDp = 48f))
+        val persisted = StudioState(saved = listOf(profile))
+        val editor = StudioEditorState(persisted)
+        editor.select(profile.design, profile.id)
+        editor.draft.value = profile.design.copy(sizeDp = 32f)
+        val saver = StudioEditorState.saver(persisted) { true }
+        val snapshot = with(saver) { SaverScope { true }.save(editor) }
+        assertNotNull(snapshot)
+        val restored = requireNotNull(saver.restore(requireNotNull(snapshot)))
+        assertTrue(restored.isDirty)
+        assertEquals(editor.draft.value, restored.draft.value)
+        assertEquals(profile.id, restored.activeProfileId.value)
+        assertEquals(home, restored.homeDraft.value)
+    }
+
+    @Test fun staleSnapshotDoesNotRestoreChangedOrRemovedProfile() {
+        val profile = SavedPointer("profile", "Design", StudioState().draft.copy(sizeDp = 48f))
+        val persisted = StudioState(saved = listOf(profile))
+        val editor = StudioEditorState(persisted)
+        editor.select(profile.design, profile.id)
+        val saver = StudioEditorState.saver(persisted) { true }
+        val snapshot = requireNotNull(with(saver) { SaverScope { true }.save(editor) })
+        val updated = persisted.copy(saved = listOf(profile.copy(design = profile.design.copy(sizeDp = 32f))))
+        assertNull(StudioEditorState.saver(updated) { true }.restore(snapshot))
+        assertNull(StudioEditorState.saver(persisted.copy(saved = emptyList())) { true }.restore(snapshot))
+    }
+
+    @Test fun snapshotRejectsMissingImageAndChangedHome() {
+        val persisted = StudioState()
+        val editor = StudioEditorState(persisted)
+        editor.importImage("image")
+        val saver = StudioEditorState.saver(persisted) { true }
+        val snapshot = requireNotNull(with(saver) { SaverScope { true }.save(editor) })
+        assertNull(StudioEditorState.saver(persisted) { false }.restore(snapshot))
+        val changed = persisted.copy(draft = persisted.draft.copy(sizeDp = 48f))
+        assertNull(StudioEditorState.saver(changed) { true }.restore(snapshot))
+    }
+
 }

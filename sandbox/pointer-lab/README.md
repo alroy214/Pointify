@@ -8,3 +8,6 @@ This is an initial diagnostics/control application, not proof of global pointer 
 
 ## 0.2 root probe
 Explicit read-only app_process launched with the installed APK as classpath and a fixed entry point. Reports UID, visible pointer/cursor API signatures and input Binder descriptor. Does not call setters or bypass hidden API policy. Root manager approval required. No guaranteed reflection visibility or app_process execution under device SELinux. Debug signing may differ between CI runners: if update fails with signature mismatch, uninstall ONLY com.alroy.pointify.sandbox (loses its local data and may require renewed root approval), then install the new APK. 0.1 installed and UID 0 confirmed on Pixel API 37; 0.2 not yet built or tested.
+
+## 0.3 resource/rollback discovery
+Root native probe now reports runtime vector flags, candidate framework resource IDs/paths, overlay Binder identity and available registration/unregistration/commit APIs. Read-only; no FRRO is registered or enabled. A visible rollback API is not proof of permission or cleanup success. Physical API 37 supports the shell fabricate command and both bitmap/vector resources; shell aflags requires root. Next test is a disposable emulator FRRO transaction with verified removal before physical-device writes.

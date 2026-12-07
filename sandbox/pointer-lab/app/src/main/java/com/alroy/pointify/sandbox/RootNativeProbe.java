@@ -33,7 +33,73 @@ public final class RootNativeProbe {
         } catch (Exception | LinkageError e) {
             System.out.println("input binder query failed: " + e);
         }
-        System.out.println("END: no pointer setter invoked");
+        inspectResources();
+        inspectOverlay();
+        System.out.println("END: read-only; no pointer setter or overlay transaction invoked");
+    }
+
+    private static void inspectResources() {
+        System.out.println("=== Cursor feature flags ===");
+        for (String name : new String[] {"enableVectorCursors", "enableVectorCursorA11ySettings"}) {
+            try {
+                Class<?> flags = Class.forName("android.view.flags.Flags");
+                System.out.println(name + "=" + flags.getMethod(name).invoke(null));
+            } catch (Exception | LinkageError e) {
+                System.out.println(name + ": unavailable (" + e.getClass().getSimpleName() + ")");
+            }
+        }
+        System.out.println("=== Framework cursor resource candidates (system resources) ===");
+        try {
+            android.content.res.Resources resources = android.content.res.Resources.getSystem();
+            for (String name : new String[] {"pointer_arrow", "pointer_arrow_icon",
+                    "pointer_arrow_vector", "pointer_arrow_vector_icon",
+                    "pointer_hand", "pointer_hand_icon", "pointer_hand_vector",
+                    "pointer_hand_vector_icon"}) {
+                int id = resources.getIdentifier(name, "drawable", "android");
+                if (id == 0) {
+                    System.out.println(name + ": absent");
+                    continue;
+                }
+                android.util.TypedValue value = new android.util.TypedValue();
+                resources.getValue(id, value, true);
+                System.out.println(name + ": 0x" + Integer.toHexString(id) + " -> " + value.string);
+            }
+        } catch (Exception | LinkageError e) {
+            System.out.println("Resource lookup failed: " + e);
+        }
+        System.out.println("System resources are not a readback of the rendered cursor.");
+    }
+
+    private static void inspectOverlay() {
+        System.out.println("=== Overlay manager / rollback API discovery ===");
+        try {
+            Class<?> sm = Class.forName("android.os.ServiceManager");
+            IBinder binder = (IBinder) sm.getMethod("getService", String.class).invoke(null, "overlay");
+            System.out.println("overlay binder: " + (binder == null ? "unavailable"
+                : binder.getInterfaceDescriptor() + " | alive=" + binder.isBinderAlive()));
+        } catch (Exception | LinkageError e) {
+            System.out.println("overlay binder query failed: " + e);
+        }
+        for (String className : new String[] {"android.content.om.IOverlayManager",
+                "android.content.om.OverlayManagerTransaction$Builder",
+                "android.content.om.FabricatedOverlay",
+                "android.content.om.FabricatedOverlay$Builder"}) {
+            try {
+                Class<?> cls = Class.forName(className);
+                TreeSet<String> matches = new TreeSet<>();
+                for (Method method : cls.getDeclaredMethods()) {
+                    String name = method.getName().toLowerCase(Locale.ROOT);
+                    if (name.contains("overlay") || name.contains("resource")
+                            || name.equals("commit") || name.equals("setenabled")) {
+                        matches.add(method.toString());
+                    }
+                }
+                System.out.println(className + ": " + matches.size() + " visible methods");
+                for (String match : matches) System.out.println("  " + match);
+            } catch (Exception | LinkageError e) {
+                System.out.println(className + ": " + e);
+            }
+        }
     }
 
     private static void inspect(String name) {

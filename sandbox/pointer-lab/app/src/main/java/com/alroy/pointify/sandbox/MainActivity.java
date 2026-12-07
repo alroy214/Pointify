@@ -54,7 +54,7 @@ public final class MainActivity extends Activity {
             return insets;
         });
         TextView title = new TextView(this);
-        title.setText("Pointify Sandbox 0.2");
+        title.setText("Pointify Sandbox 0.3");
         title.setTextSize(24);
         layout.addView(title);
         TextView description = new TextView(this);
@@ -62,7 +62,7 @@ public final class MainActivity extends Activity {
         layout.addView(description);
         button(layout, "Diagnostics", v -> diagnostics());
         rootButton = button(layout, "Test direct root (su -c id -u)", v -> testRoot());
-        nativeButton = button(layout, "Probe ROOT native APIs (read-only)", v -> probeNative());
+        nativeButton = button(layout, "Probe ROOT native APIs + resources", v -> probeNative());
         button(layout, "Inspect / authorize Shizuku", v -> inspectShizuku(true));
         button(layout, "Test LOCAL cursor", v -> localCursor());
         button(layout, "Restore LOCAL cursor", v -> {

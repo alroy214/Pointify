@@ -25,7 +25,7 @@ jobs:
         github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    environment: pointify-nano-signing
+    environment: pointify-preview-signing
     steps:
       # No checkout, candidate execution, or candidate-controlled scripts.
       - name: Validate source run and exact current branch
@@ -73,18 +73,18 @@ jobs:
         with:
           cmdline-tools-version: '15859902'
           packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
-      - name: Validate and sign both APKs using permanent Nano key
+      - name: Validate and sign both APKs using existing Preview key
         env:
-          KEYSTORE: ${{ secrets.POINTIFY_NANO_KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.POINTIFY_NANO_STORE_PASSWORD }}
-          CERT_PIN: ${{ vars.POINTIFY_NANO_CERT_SHA256 }}
+          KEYSTORE: ${{ secrets.POINTIFY_PREVIEW_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.POINTIFY_PREVIEW_STORE_PASSWORD }}
+          CERT_PIN: ${{ vars.POINTIFY_PREVIEW_CERT_SHA256 }}
           EXPECTED_CODE: ${{ steps.source.outputs.code }}
         run: |
           set -euo pipefail
-          [[ -n "$KEYSTORE" && -n "$STORE_PASSWORD" && "$CERT_PIN" =~ ^[a-fA-F0-9]{64}$ ]] || { echo "::error::Configure the dedicated Nano signing environment."; exit 1; }
+          [[ -n "$KEYSTORE" && -n "$STORE_PASSWORD" && "$CERT_PIN" =~ ^[a-fA-F0-9]{64}$ ]] || { echo "::error::Existing Preview signing environment is missing or invalid."; exit 1; }
           [[ "$EXPECTED_CODE" =~ ^[0-9]+$ ]]
           umask 077
-          key="$RUNNER_TEMP/pointify-nano.p12"
+          key="$RUNNER_TEMP/pointify-preview.p12"
           trap 'rm -f "$key"' EXIT
           printf '%s' "$KEYSTORE" | base64 --decode > "$key"
           tools="$ANDROID_HOME/build-tools/37.0.0"
@@ -101,7 +101,11 @@ jobs:
             if grep -q 'android.permission.INTERNET' <<< "$permissions"; then
               echo "::error::Unexpected INTERNET permission"; exit 1
             fi
-            "$tools/apksigner" sign --ks "$key" --ks-key-alias pointify-nano --ks-pass env:STORE_PASSWORD --key-pass env:STORE_PASSWORD --out "signed/$file" "$apk"
+            manifest=$("$tools/aapt" dump xmltree "$apk" AndroidManifest.xml)
+            if grep -Eq 'android:sharedUserId|android:sharedUserLabel' <<< "$manifest"; then
+              echo "::error::Shared Android UID is forbidden for Nano"; exit 1
+            fi
+            "$tools/apksigner" sign --ks "$key" --ks-key-alias pointify-preview --ks-pass env:STORE_PASSWORD --key-pass env:STORE_PASSWORD --out "signed/$file" "$apk"
             certs=$("$tools/apksigner" verify --verbose --print-certs "signed/$file")
             actual=$(awk -F ': ' '/^Signer #1 certificate SHA-256 digest:/ {print $2}' <<< "$certs")
             count=$(grep -c '^Signer #[0-9]* certificate SHA-256 digest:' <<< "$certs")

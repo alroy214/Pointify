@@ -1,6 +1,6 @@
 # Pointify Community | foundation
 
-Local-only prototype for [#26](https://github.com/alroy214/Pointify/issues/26). This directory is independent of the Android app. No Firebase project, billing account, network permission, SDK integration, or deployment has been created.
+Local-only prototype for [#26](https://github.com/alroy214/Pointify/issues/26). This directory is independent of the Android app. The owner has created separate Production and Preview Firebase projects and registered Android apps. No live database deployment, billing activation, root-app integration or community admission is authorized. See [FIREBASE_SETUP.md](FIREBASE_SETUP.md).
 
 ## Non-negotiable constraints
 

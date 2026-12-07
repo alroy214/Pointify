@@ -6,3 +6,5 @@ local.properties
 *.jks
 *.keystore
 signing.properties
+# Keep environment-specific Firebase client configuration out of public Git.
+**/google-services*.json

@@ -10,3 +10,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "PointifyCommunityFeature"
+include(":firebase-adapter")

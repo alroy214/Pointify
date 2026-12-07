@@ -2,6 +2,7 @@ package com.alroy.pointify
 
 import com.alroy.pointify.core.Appearance
 import com.alroy.pointify.core.PointerDesign
+import com.alroy.pointify.core.StudioState
 import com.alroy.pointify.core.StudioStore
 import com.alroy.pointify.core.ThemeMode
 import com.alroy.pointify.core.saveProfile
@@ -54,6 +55,22 @@ internal class StudioPersistence(private val store: StudioStore) {
         store.change { current ->
             current.copy(favorites = if (id in current.favorites) current.favorites - id else current.favorites + id)
         }
+    }
+
+    suspend fun setRemouse(enabled: Boolean) {
+        store.change { it.copy(remouseOnBoot = enabled) }
+    }
+
+    suspend fun selectDisplay(id: Int?) {
+        store.change { it.copy(densityDisplay = id) }
+    }
+
+    suspend fun setTabletScale(scale: Float) {
+        store.change { it.copy(tabletScale = scale) }
+    }
+
+    suspend fun setExternalScale(scale: Float) {
+        store.change { it.copy(externalScale = scale) }
     }
 
     suspend fun updatePreferences(transform: (StudioState) -> StudioState) {

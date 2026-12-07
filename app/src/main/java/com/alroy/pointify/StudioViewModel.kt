@@ -17,8 +17,8 @@ import kotlinx.coroutines.launch
  *
  * Deliberately does not own a native preview job, Activity reference, launcher
  * or display listener: those must remain bound to the visible composition.
- * Unsaved editing state retains its existing composition lifetime until its
- * configuration-change and process-restoration contract is reviewed.
+ * The editor owns a separate bounded saveable session; this ViewModel owns
+ * persisted data and application-scoped dependencies.
  */
 internal class StudioViewModel(application: Application) : AndroidViewModel(application) {
     val store = StudioStore(application)

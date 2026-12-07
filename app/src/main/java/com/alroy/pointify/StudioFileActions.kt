@@ -1,0 +1,120 @@
+package com.alroy.pointify
+
+import android.content.ClipData
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import com.alroy.pointify.core.ProfileFiles
+import com.alroy.pointify.core.SavedPointer
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+internal data class StudioFileActions(
+    val designs: DesignActions,
+    val importImage: () -> Unit,
+    val importDesign: () -> Unit
+)
+
+/**
+ * Owns Activity result contracts and the chooser, not storage or editor state.
+ * The caller owns the screen's busy state and receives successful results.
+ */
+@Composable
+internal fun rememberStudioFileActions(
+    files: StudioFileOperations,
+    profiles: List<SavedPointer>,
+    enabled: Boolean,
+    onBusy: (Boolean) -> Unit,
+    onMessage: (String) -> Unit,
+    onImageImported: (String) -> Unit,
+    onDesignImported: () -> Unit,
+    onRemove: (SavedPointer) -> Unit
+): StudioFileActions {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var exportProfileId by rememberSaveable { mutableStateOf<String?>(null) }
+
+    fun execute(errorMessage: (Exception) -> String, action: suspend () -> Unit) {
+        if (!enabled) return
+        onBusy(true)
+        scope.launch {
+            try {
+                action()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                onMessage(errorMessage(error))
+            } finally {
+                onBusy(false)
+            }
+        }
+    }
+
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            execute({ it.message ?: context.getString(R.string.status_image_import_failed) }) {
+                onImageImported(files.importImage(uri))
+                onMessage(context.getString(R.string.status_image_imported))
+            }
+        }
+    }
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        val profile = profiles.firstOrNull { it.id == exportProfileId }
+        exportProfileId = null
+        if (uri != null && profile != null) {
+            execute({ context.getString(R.string.status_export_failed) }) {
+                files.export(profile, uri)
+                onMessage(context.getString(R.string.status_design_exported))
+            }
+        }
+    }
+    val profileImporter = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            execute({
+                context.getString(R.string.error_import_design,
+                    it.message ?: context.getString(R.string.error_invalid_file))
+            }) {
+                files.importDesign(uri)
+                onMessage(context.getString(R.string.status_design_imported))
+                onDesignImported()
+            }
+        }
+    }
+    val designs = DesignActions(
+        ids = profiles.map { it.id }.toSet(),
+        enabled = enabled,
+        export = { profile ->
+            if (enabled) {
+                exportProfileId = profile.id
+                exportLauncher.launch(ProfileFiles.filename(profile))
+            }
+        },
+        share = { profile ->
+            execute({ context.getString(R.string.status_share_failed) }) {
+                val uri = files.prepareShare(profile)
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = "application/octet-stream"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    clipData = ClipData.newRawUri(profile.name, uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(Intent.createChooser(intent, context.getString(R.string.share_chooser_title)))
+            }
+        },
+        remove = onRemove
+    )
+    return StudioFileActions(
+        designs = designs,
+        importImage = { if (enabled) importer.launch("image/*") },
+        importDesign = { if (enabled) profileImporter.launch(arrayOf("*/*")) }
+    )
+}

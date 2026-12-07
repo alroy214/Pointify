@@ -2,9 +2,6 @@ package com.alroy.pointify
 
 import androidx.compose.ui.res.stringResource
 
-import android.os.Build
-import android.content.Intent
-import android.content.ClipData
 import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.Looper
@@ -16,8 +13,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -30,13 +25,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -322,92 +313,23 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
         } } catch(e:CancellationException) { throw e }
         catch(e:Exception) { engineError=context.getString(R.string.error_restore_pointer, e.javaClass.simpleName) } finally { busy=false } }
     }
-    val importer = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null && !busy && !savingDesign) {
-            busy = true
-            scope.launch {
-                try {
-                    val id = files.importImage(uri)
-                    openDetail(Screen.Editor)
-                    activeProfileId = null
-                    draft = draft.copy(imageId = id, hotspotX = .5f, hotspotY = .5f).validated()
-                    status = context.getString(R.string.status_image_imported)
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: Exception) {
-                    status = error.message ?: context.getString(R.string.status_image_import_failed)
-                } finally {
-                    busy = false
-                }
-            }
-        }
-    }
-    var exportProfileId by rememberSaveable { mutableStateOf<String?>(null) }
-    val exportLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/octet-stream")
-    ) { uri ->
-        val profile = state.saved.firstOrNull { it.id == exportProfileId }
-        exportProfileId = null
-        if (uri != null && profile != null && !busy && !savingDesign) {
-            busy = true
-            scope.launch {
-                try {
-                    files.export(profile, uri)
-                    status = context.getString(R.string.status_design_exported)
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: Exception) {
-                    status = context.getString(R.string.status_export_failed)
-                } finally {
-                    busy = false
-                }
-            }
-        }
-    }
-    val profileImporter = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null && !busy && !savingDesign) {
-            busy = true
-            scope.launch {
-                try {
-                    files.importDesign(uri)
-                    status = context.getString(R.string.status_design_imported)
-                    filterId = LibraryFilter.MyDesigns.name
-                    openDetail(Screen.Library)
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: Exception) {
-                    status = context.getString(R.string.error_import_design, error.message ?: context.getString(R.string.error_invalid_file))
-                } finally {
-                    busy = false
-                }
-            }
-        }
-    }
-    fun shareProfile(profile: SavedPointer) {
-        if (busy || savingDesign) return
-        busy = true
-        scope.launch {
-            try {
-                val uri = files.prepareShare(profile)
-                val send = Intent(Intent.ACTION_SEND).apply {
-                    type = "application/octet-stream"
-                    putExtra(Intent.EXTRA_STREAM, uri)
-                    clipData = ClipData.newRawUri(profile.name, uri)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }
-                context.startActivity(Intent.createChooser(send, context.getString(R.string.share_chooser_title)))
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                status = context.getString(R.string.status_share_failed)
-            } finally {
-                busy = false
-            }
-        }
-    }
-    val designActions=DesignActions(state.saved.map { it.id }.toSet(),!busy&&!savingDesign,
-        export={ p -> exportProfileId=p.id; exportLauncher.launch(ProfileFiles.filename(p)) },
-        share=::shareProfile, remove={ p -> removeDesignId=p.id })
+    val fileActions = rememberStudioFileActions(
+        files = files,
+        profiles = state.saved,
+        enabled = !busy && !savingDesign,
+        onBusy = { busy = it },
+        onMessage = { status = it },
+        onImageImported = { id ->
+            openDetail(Screen.Editor)
+            editor.importImage(id)
+        },
+        onDesignImported = {
+            filterId = LibraryFilter.MyDesigns.name
+            openDetail(Screen.Library)
+        },
+        onRemove = { profile -> removeDesignId = profile.id }
+    )
+    val designActions = fileActions.designs
     val snack=remember { SnackbarHostState() }
     LaunchedEffect(status) { status?.let { snack.showSnackbar(it); status=null } }
     val nav:@Composable (Boolean)->Unit = { rail ->
@@ -463,9 +385,9 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                 },
                                 choose = ::selectPointer,
                                 favorite = { p -> changePreference { operations.toggleFavorite(p.id) } },
-                                importImage = { importer.launch("image/*") },
-                                importDesign = { profileImporter.launch(arrayOf("*/*")) },
-                                setRemouse = { enabled -> changePreference { operations.updatePreferences { it.copy(remouseOnBoot = enabled) } } },
+                                importImage = { fileActions.importImage() },
+                                importDesign = { fileActions.importDesign() },
+                                setRemouse = { enabled -> changePreference { operations.setRemouse(enabled) } },
                                 showReset = { if(!busy&&!savingDesign) resetOptions=true }
                             )
                     }
@@ -509,8 +431,8 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                 actions = designActions,
                                 choose = ::selectPointer,
                                 favorite = { p -> changePreference { operations.toggleFavorite(p.id) } },
-                                importImage = { importer.launch("image/*") },
-                                importDesign = { profileImporter.launch(arrayOf("*/*")) }
+                                importImage = { fileActions.importImage() },
+                                importDesign = { fileActions.importDesign() }
                             )
                             Screen.Editor -> StudioCustomizeScreen(
                                 draft = draft,
@@ -529,8 +451,8 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                 apply = ::apply,
                                 preview = ::previewPointer,
                                 cancelPreview = {previewJob?.cancel()},
-                                importImage = {importer.launch("image/*")},
-                                importDesign = {profileImporter.launch(arrayOf("*/*"))}
+                                importImage = {fileActions.importImage()},
+                                importDesign = {fileActions.importDesign()}
                             ) {
                                 DisplayScalingPanel(
                                     modifier = anchor("scaling"),
@@ -545,11 +467,11 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                     tabletScale = tabletScale,
                                     scale = scale,
                                     reset = ::resetProfiles,
-                                    selectDisplay = { id -> changePreference { operations.updatePreferences { it.copy(densityDisplay = id) } } },
+                                    selectDisplay = { id -> changePreference { operations.selectDisplay(id) } },
                                     changeTabletScale = { tabletScale=it },
-                                    commitTabletScale = { val selected=tabletScale; changePreference { operations.updatePreferences { it.copy(tabletScale = selected) } } },
+                                    commitTabletScale = { val selected=tabletScale; changePreference { operations.setTabletScale(selected) } },
                                     changeExternalScale = { scale=it },
-                                    commitExternalScale = { val selected=scale; changePreference { operations.updatePreferences { it.copy(externalScale = selected) } } },
+                                    commitExternalScale = { val selected=scale; changePreference { operations.setExternalScale(selected) } },
                                     copyDiagnostics = {
                                         val report=buildString {
                                             appendLine("Pointify display diagnostics")
@@ -571,7 +493,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                             Screen.Settings -> StudioSettingsScreen(
                                 state = state,
                                 anchor = ::anchor,
-                                setRemouse = { enabled -> changePreference { operations.updatePreferences { it.copy(remouseOnBoot = enabled) } } },
+                                setRemouse = { enabled -> changePreference { operations.setRemouse(enabled) } },
                                 canRestore = engine.available && !busy,
                                 restore = { confirmRestore=true },
                                 changeAppearance = { transform -> changePreference { operations.updatePreferences(transform) } },

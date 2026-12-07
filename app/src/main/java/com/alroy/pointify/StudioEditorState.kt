@@ -38,6 +38,11 @@ internal class StudioEditorState(initial: StudioState) {
         savedDraft.value = design
     }
 
+    fun importImage(id: String) {
+        activeProfileId.value = null
+        draft.value = draft.value.copy(imageId = id, hotspotX = .5f, hotspotY = .5f).validated()
+    }
+
     fun markSaved(design: PointerDesign, profileId: String) {
         savedDraft.value = design
         activeProfileId.value = profileId

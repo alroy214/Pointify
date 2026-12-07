@@ -183,32 +183,10 @@ private fun HomeLibraryStage(
                 )
             }
             MiniDivider()
-            SectionLink(
-                stringResource(
-                    R.string.ui_my_designs
-                ),
-                pluralStringResource(
-                    R.plurals.ui_design_count,
-                    state.saved.size,
-                    state.saved.size
-                ),
-                {
-                    openLibrary(LibraryFilter.MyDesigns)
-                },
-                icon = StudioGlyph.Library
+            HomeSavedDesigns(
+                state, columns, images, actions, openLibrary, choose, favorite,
+                importImage, importDesign
             )
-            if (state.saved.isNotEmpty()) {
-                PointerGrid(
-                    state.saved.take(columns),
-                    columns,
-                    images,
-                    state.favorites,
-                    choose,
-                    favorite,
-                    actions = actions
-                )
-            }
-            DesignImportActions(actions.enabled, importImage, importDesign)
             MiniDivider()
             SectionLink(
                 stringResource(
@@ -233,6 +211,46 @@ private fun HomeLibraryStage(
 }
 
 @Composable
+private fun HomeSavedDesigns(
+    state: StudioState,
+    columns: Int,
+    images: LocalImages,
+    actions: DesignActions,
+    openLibrary: (LibraryFilter) -> Unit,
+    choose: (SavedPointer) -> Unit,
+    favorite: (SavedPointer) -> Unit,
+    importImage: () -> Unit,
+    importDesign: () -> Unit
+) {
+    SectionLink(
+        stringResource(
+            R.string.ui_my_designs
+        ),
+        pluralStringResource(
+            R.plurals.ui_design_count,
+            state.saved.size,
+            state.saved.size
+        ),
+        {
+            openLibrary(LibraryFilter.MyDesigns)
+        },
+        icon = StudioGlyph.Library
+    )
+    if (state.saved.isNotEmpty()) {
+        PointerGrid(
+            state.saved.take(columns),
+            columns,
+            images,
+            state.favorites,
+            choose,
+            favorite,
+            actions = actions
+        )
+    }
+    DesignImportActions(actions.enabled, importImage, importDesign)
+}
+
+@Composable
 private fun HomeEditorStage(
     draft: PointerDesign,
     tabletScale: Float,
@@ -253,38 +271,7 @@ private fun HomeEditorStage(
                 openDetail(Screen.Editor, DetailAnchor.Top)
             }
         ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    stringResource(R.string.ui_quick_adjustments),
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f)
-                )
-                ResetButton(stringResource(R.string.ui_quick_adjustments)) {
-                    val defaults = StudioState().draft
-                    edit(draft.copy(sizeDp = defaults.sizeDp, opacity = defaults.opacity))
-                }
-            }
-            ValueSlider(
-                stringResource(R.string.ui_size),
-                draft.sizeDp,
-                PointerLimits.SIZE,
-                SliderValueFormat.SizeDp
-            ) {
-                edit(draft.copy(sizeDp = it))
-            }
-            ValueSlider(
-                stringResource(R.string.ui_transparency),
-                (1f - draft.opacity) * PointerLimits.PERCENT,
-                PointerLimits.TRANSPARENCY_PERCENT,
-                SliderValueFormat.Percent
-            ) {
-                edit(
-                    draft.copy(
-                        opacity =
-                        1f - it / PointerLimits.PERCENT
-                    )
-                )
-            }
+            QuickPointerAdjustments(draft, edit)
             MiniDivider()
             SectionLink(
                 stringResource(R.string.ui_shape_colors),
@@ -326,6 +313,42 @@ private fun HomeEditorStage(
                 icon = StudioGlyph.Target
             )
         }
+    }
+}
+
+@Composable
+private fun QuickPointerAdjustments(draft: PointerDesign, edit: (PointerDesign) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            stringResource(R.string.ui_quick_adjustments),
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.weight(1f)
+        )
+        ResetButton(stringResource(R.string.ui_quick_adjustments)) {
+            val defaults = StudioState().draft
+            edit(draft.copy(sizeDp = defaults.sizeDp, opacity = defaults.opacity))
+        }
+    }
+    ValueSlider(
+        stringResource(R.string.ui_size),
+        draft.sizeDp,
+        PointerLimits.SIZE,
+        SliderValueFormat.SizeDp
+    ) {
+        edit(draft.copy(sizeDp = it))
+    }
+    ValueSlider(
+        stringResource(R.string.ui_transparency),
+        (1f - draft.opacity) * PointerLimits.PERCENT,
+        PointerLimits.TRANSPARENCY_PERCENT,
+        SliderValueFormat.Percent
+    ) {
+        edit(
+            draft.copy(
+                opacity =
+                1f - it / PointerLimits.PERCENT
+            )
+        )
     }
 }
 

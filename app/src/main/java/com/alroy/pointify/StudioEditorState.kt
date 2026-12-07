@@ -103,57 +103,67 @@ internal class StudioEditorState(initial: StudioState) {
                             ?.design?.let(::encode).orEmpty()
                 },
                 restore = { values ->
-                    // Unknown/corrupt snapshots fall back to persisted Home.
-                    if (values.size !in setOf(BASE_FIELDS, BASE_FIELDS + DESIGN_FIELDS) ||
-                        values.first() != SCHEMA_VERSION
-                    ) {
-                        null
-                    } else {
-                        runCatching {
-                            val home = decode(values, 1)
-                            val candidate = decode(values, 1 + DESIGN_FIELDS)
-                            val saved = decode(values, 1 + 2 * DESIGN_FIELDS)
-                            val homeId = (values[1 + 3 * DESIGN_FIELDS] as String).ifEmpty { null }
-                            val activeId = (values[2 + 3 * DESIGN_FIELDS] as String).ifEmpty {
-                                null
-                            }
-                            // Persisted data wins if a save, apply or reset completed
-                            // after the saved-state snapshot. Never resurrect deleted images.
-                            require(home == persisted.draft && homeId == persisted.activeProfileId)
-                            require(
-                                listOfNotNull(homeId, activeId).all {
-                                    it.length <= MAX_ID_LENGTH
-                                }
-                            )
-                            val currentProfile = persisted.saved.firstOrNull { it.id == activeId }
-                            if (activeId == null) {
-                                require(values.size == BASE_FIELDS)
-                            } else {
-                                require(
-                                    currentProfile != null &&
-                                        values.size == BASE_FIELDS + DESIGN_FIELDS
-                                )
-                                require(currentProfile.design == decode(values, BASE_FIELDS))
-                            }
-                            require(
-                                listOf(home, candidate, saved).all { design ->
-                                    design.imageId?.let {
-                                        it.length <= MAX_ID_LENGTH &&
-                                            imageExists(it)
-                                    } !=
-                                        false
-                                }
-                            )
-                            StudioEditorState(
-                                StudioState(draft = home, activeProfileId = homeId)
-                            ).apply {
-                                draft.value = candidate
-                                savedDraft.value = saved
-                                activeProfileId.value = activeId
-                            }
-                        }.getOrNull()
-                    }
+                    restoreSnapshot(values, persisted, imageExists)
                 }
             )
+
+        private fun restoreSnapshot(
+            values: List<Any>,
+            persisted: StudioState,
+            imageExists: (String) -> Boolean
+        ): StudioEditorState? {
+            return run {
+            // Unknown/corrupt snapshots fall back to persisted Home.
+            if (values.size !in setOf(BASE_FIELDS, BASE_FIELDS + DESIGN_FIELDS) ||
+                values.first() != SCHEMA_VERSION
+            ) {
+                null
+            } else {
+                runCatching {
+                    val home = decode(values, 1)
+                    val candidate = decode(values, 1 + DESIGN_FIELDS)
+                    val saved = decode(values, 1 + 2 * DESIGN_FIELDS)
+                    val homeId = (values[1 + 3 * DESIGN_FIELDS] as String).ifEmpty { null }
+                    val activeId = (values[2 + 3 * DESIGN_FIELDS] as String).ifEmpty {
+                        null
+                    }
+                    // Persisted data wins if a save, apply or reset completed
+                    // after the saved-state snapshot. Never resurrect deleted images.
+                    require(home == persisted.draft && homeId == persisted.activeProfileId)
+                    require(
+                        listOfNotNull(homeId, activeId).all {
+                            it.length <= MAX_ID_LENGTH
+                        }
+                    )
+                    val currentProfile = persisted.saved.firstOrNull { it.id == activeId }
+                    if (activeId == null) {
+                        require(values.size == BASE_FIELDS)
+                    } else {
+                        require(
+                            currentProfile != null &&
+                                values.size == BASE_FIELDS + DESIGN_FIELDS
+                        )
+                        require(currentProfile.design == decode(values, BASE_FIELDS))
+                    }
+                    require(
+                        listOf(home, candidate, saved).all { design ->
+                            design.imageId?.let {
+                                it.length <= MAX_ID_LENGTH &&
+                                    imageExists(it)
+                            } !=
+                                false
+                        }
+                    )
+                    StudioEditorState(
+                        StudioState(draft = home, activeProfileId = homeId)
+                    ).apply {
+                        draft.value = candidate
+                        savedDraft.value = saved
+                        activeProfileId.value = activeId
+                    }
+                }.getOrNull()
+            }
+            }
+        }
     }
 }

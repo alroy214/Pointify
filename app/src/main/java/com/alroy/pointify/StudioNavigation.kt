@@ -131,8 +131,6 @@ internal fun StudioBottomBar(
         label = "Navigation progress"
     )
     val indicator = MaterialTheme.colorScheme.secondaryContainer
-    val idle = MaterialTheme.colorScheme.onSurfaceVariant
-    val active = MaterialTheme.colorScheme.onSecondaryContainer
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars)
@@ -163,46 +161,60 @@ internal fun StudioBottomBar(
                         )
                     )
             )
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Screen.entries.forEach { section ->
-                    val selected = section == activeSection
-                    val weight = (1f - abs(animated - section.ordinal)).coerceIn(0f, 1f)
-                    Column(
-                        Modifier.weight(1f).height(80.dp).clip(RoundedCornerShape(16.dp))
-                            .combinedClickable(role = Role.Tab, onClick = {
-                                select(section)
-                            }, onDoubleClick = {
-                                expand(section)
-                            }, onLongClick = {
-                                expand(section)
-                            }, onLongClickLabel = stringResource(R.string.ui_expand))
-                            .testTag("nav-" + section.name).semantics { this.selected = selected },
-                        horizontalAlignment = Alignment.CenterHorizontally
+            BottomNavigationTabs(animated, activeSection, select, expand)
+
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun BottomNavigationTabs(
+    animated: Float,
+    activeSection: Screen,
+    select: (Screen) -> Unit,
+    expand: (Screen) -> Unit
+) {
+    val idle = MaterialTheme.colorScheme.onSurfaceVariant
+    val active = MaterialTheme.colorScheme.onSecondaryContainer
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Screen.entries.forEach { section ->
+            val selected = section == activeSection
+            val weight = (1f - abs(animated - section.ordinal)).coerceIn(0f, 1f)
+            Column(
+                Modifier.weight(1f).height(80.dp).clip(RoundedCornerShape(16.dp))
+                    .combinedClickable(role = Role.Tab, onClick = {
+                        select(section)
+                    }, onDoubleClick = {
+                        expand(section)
+                    }, onLongClick = {
+                        expand(section)
+                    }, onLongClickLabel = stringResource(R.string.ui_expand))
+                    .testTag("nav-" + section.name).semantics { this.selected = selected },
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Spacer(Modifier.height(16.dp))
+                Box(
+                    Modifier.graphicsLayer {
+                        scaleX = 1f + NAVIGATION_SCALE_GAIN * weight
+                        scaleY = scaleX
+                        translationY =
+                            -2.dp.toPx() * weight
+                    }
+                ) {
+                    CompositionLocalProvider(
+                        LocalContentColor provides lerp(idle, active, weight)
                     ) {
-                        Spacer(Modifier.height(16.dp))
-                        Box(
-                            Modifier.graphicsLayer {
-                                scaleX = 1f + NAVIGATION_SCALE_GAIN * weight
-                                scaleY = scaleX
-                                translationY =
-                                    -2.dp.toPx() * weight
-                            }
-                        ) {
-                            CompositionLocalProvider(
-                                LocalContentColor provides lerp(idle, active, weight)
-                            ) {
-                                NavGlyph(section)
-                            }
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            stringResource(section.titleRes),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = lerp(idle, MaterialTheme.colorScheme.onSurface, weight),
-                            maxLines = 1
-                        )
+                        NavGlyph(section)
                     }
                 }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    stringResource(section.titleRes),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = lerp(idle, MaterialTheme.colorScheme.onSurface, weight),
+                    maxLines = 1
+                )
             }
         }
     }
@@ -233,8 +245,6 @@ internal fun StudioRail(
         label = "Navigation progress"
     )
     val active = MaterialTheme.colorScheme.primaryContainer
-    val idle = MaterialTheme.colorScheme.onSurfaceVariant
-    val selected = MaterialTheme.colorScheme.onPrimaryContainer
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.width(
@@ -263,45 +273,59 @@ internal fun StudioRail(
                             )
                         )
                 )
-                Column {
-                    Screen.entries.forEach { s ->
-                        val weight = (1f - kotlin.math.abs(animated - s.ordinal)).coerceIn(0f, 1f)
-                        CompositionLocalProvider(
-                            LocalContentColor provides lerp(idle, selected, weight)
-                        ) {
-                            Column(
-                                Modifier.fillMaxWidth().height(
-                                    72.dp
-                                ).clip(RoundedCornerShape(24.dp))
-                                    .combinedClickable(role = Role.Tab, onClick = {
-                                        select(s)
-                                    }, onDoubleClick = {
-                                        expand(s)
-                                    }, onLongClick = {
-                                        expand(s)
-                                    }, onLongClickLabel = stringResource(R.string.ui_expand))
-                                    .testTag("nav-" + s.name).semantics {
-                                        this.selected = activeSection == s
-                                    },
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
-                            ) {
-                                Box(
-                                    Modifier.graphicsLayer {
-                                        scaleX = 1f + NAVIGATION_SCALE_GAIN * weight
-                                        scaleY = scaleX
-                                        translationY =
-                                            -2.dp.toPx() * weight
-                                    }
-                                ) { NavGlyph(s) }
-                                Text(
-                                    stringResource(s.titleRes),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = LocalContentColor.current
-                                )
-                            }
+                RailNavigationTabs(animated, activeSection, select, expand)
+
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun RailNavigationTabs(
+    animated: Float,
+    activeSection: Screen,
+    select: (Screen) -> Unit,
+    expand: (Screen) -> Unit
+) {
+    val idle = MaterialTheme.colorScheme.onSurfaceVariant
+    val selected = MaterialTheme.colorScheme.onPrimaryContainer
+    Column {
+        Screen.entries.forEach { s ->
+            val weight = (1f - kotlin.math.abs(animated - s.ordinal)).coerceIn(0f, 1f)
+            CompositionLocalProvider(
+                LocalContentColor provides lerp(idle, selected, weight)
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().height(
+                        72.dp
+                    ).clip(RoundedCornerShape(24.dp))
+                        .combinedClickable(role = Role.Tab, onClick = {
+                            select(s)
+                        }, onDoubleClick = {
+                            expand(s)
+                        }, onLongClick = {
+                            expand(s)
+                        }, onLongClickLabel = stringResource(R.string.ui_expand))
+                        .testTag("nav-" + s.name).semantics {
+                            this.selected = activeSection == s
+                        },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Box(
+                        Modifier.graphicsLayer {
+                            scaleX = 1f + NAVIGATION_SCALE_GAIN * weight
+                            scaleY = scaleX
+                            translationY =
+                                -2.dp.toPx() * weight
                         }
-                    }
+                    ) { NavGlyph(s) }
+                    Text(
+                        stringResource(s.titleRes),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = LocalContentColor.current
+                    )
                 }
             }
         }

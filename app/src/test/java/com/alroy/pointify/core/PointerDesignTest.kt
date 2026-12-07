@@ -1,5 +1,5 @@
 package com.alroy.pointify.core
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
 import org.junit.Test
 class PointerDesignTest {
     @Test fun invalidValuesAreClamped() {

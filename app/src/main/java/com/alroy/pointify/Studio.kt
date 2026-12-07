@@ -2,10 +2,6 @@ package com.alroy.pointify
 
 import androidx.compose.ui.res.stringResource
 
-import android.hardware.display.DisplayManager
-import android.os.Handler
-import android.os.Looper
-import android.view.Display
 import androidx.activity.compose.BackHandler
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -27,7 +23,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -38,16 +33,11 @@ import kotlinx.coroutines.launch
 import java.util.UUID
 import kotlin.math.roundToInt
 
-internal data class DisplaySpec(val id:Int,val name:String,val density:Float)
 internal val LocalAppearance = compositionLocalOf { Appearance() }
 internal data class PersonalPalette(val colors:List<Int>,val add:(Int)->Unit,val remove:(Int)->Unit)
 internal val LocalPersonalPalette = compositionLocalOf { PersonalPalette(emptyList(),{}, {}) }
 internal val panelShape: RoundedCornerShape
     @Composable get() = RoundedCornerShape(if (LocalAppearance.current.roundedPanels) 28.dp else 0.dp)
-private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List<DisplaySpec> = dm.displays.mapNotNull { display ->
-    runCatching { DisplaySpec(display.displayId,display.name,context.createDisplayContext(display).resources.displayMetrics.density) }.getOrNull()
-}
-
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable internal fun Studio(state:StudioState, store:StudioStore, images:LocalImages, engine:PointerEngine) {
     val context=LocalContext.current
@@ -154,21 +144,8 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
     val filter = LibraryFilter.entries.firstOrNull { it.name == filterId } ?: LibraryFilter.All
     var suggestedFilterId by rememberSaveable { mutableStateOf<String?>(null) }
     val suggestedFilter = PresetStyle.entries.firstOrNull { it.name == suggestedFilterId }
-    val dm=remember { requireNotNull(context.getSystemService(DisplayManager::class.java)) }
-    var displays by remember { mutableStateOf(displaySpecs(context,dm)) }
-    DisposableEffect(dm) {
-        val listener=object:DisplayManager.DisplayListener {
-            override fun onDisplayAdded(displayId:Int) { displays=displaySpecs(context,dm) }
-            override fun onDisplayRemoved(displayId:Int) { displays=displaySpecs(context,dm) }
-            override fun onDisplayChanged(displayId:Int) { displays=displaySpecs(context,dm) }
-        }
-        dm.registerDisplayListener(listener,Handler(Looper.getMainLooper())); onDispose { dm.unregisterDisplayListener(listener) }
-    }
-    val target = displays.firstOrNull { it.id == state.densityDisplay }
-    val currentDisplay = LocalView.current.display
-    val external = (target?.id ?: currentDisplay?.displayId ?: Display.DEFAULT_DISPLAY) != Display.DEFAULT_DISPLAY
-    val density = target?.density ?: context.resources.displayMetrics.density
-    val pointerDensity = PointerRenderer.profileDensity(density, external, tabletScale, scale)
+    val display = rememberStudioDisplay(state.densityDisplay, tabletScale, scale)
+    val pointerDensity = display.pointerDensity
     fun edit(d:PointerDesign) {
         if(savingDesign || busy) return
         draft=d.validated()
@@ -252,7 +229,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
         val snapshot=if(page==Screen.Home) homeDraft else draft
         val profileId=if(page==Screen.Home) homeProfileId else activeProfileId
         busy=true
-        android.util.Log.i("Pointify", "Apply: display=${target?.id ?: currentDisplay?.displayId} name=${target?.name ?: currentDisplay?.name} external=$external density=$density factor=${if(external) scale else tabletScale} bitmapPx=${PointerRenderer.pixelSize(snapshot,pointerDensity)} mode=${currentDisplay?.mode?.physicalWidth}x${currentDisplay?.mode?.physicalHeight}")
+        display.logApply(snapshot)
         scope.launch {
             try {
                 when(val result=PointerRequests.apply(PointerRequest(snapshot,pointerDensity),store,images,engine,profileId)) {
@@ -456,14 +433,14 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                             ) {
                                 DisplayScalingPanel(
                                     modifier = anchor("scaling"),
-                                    displays = displays,
-                                    target = target,
-                                    currentDisplayId = currentDisplay?.displayId,
-                                    currentDisplayName = currentDisplay?.name,
+                                    displays = display.displays,
+                                    target = display.target,
+                                    currentDisplayId = display.current?.displayId,
+                                    currentDisplayName = display.current?.name,
                                     draft = draft,
-                                    density = density,
+                                    density = display.density,
                                     pointerDensity = pointerDensity,
-                                    external = external,
+                                    external = display.external,
                                     tabletScale = tabletScale,
                                     scale = scale,
                                     reset = ::resetProfiles,
@@ -473,19 +450,10 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                     changeExternalScale = { scale=it },
                                     commitExternalScale = { val selected=scale; changePreference { operations.setExternalScale(selected) } },
                                     copyDiagnostics = {
-                                        val report=buildString {
-                                            appendLine("Pointify display diagnostics")
-                                            appendLine("Device: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}; API ${android.os.Build.VERSION.SDK_INT}")
-                                            displays.forEach { display ->
-                                                appendLine("Display ${display.id}: density=${display.density}; name=${display.name}")
-                                            }
-                                            appendLine("Tablet scale=$tabletScale; external scale=$scale")
-                                            appendLine("Current display=${currentDisplay?.displayId}; selected reference=${target?.id}")
-                                            appendLine("Requested bitmap=${PointerRenderer.pixelSize(draft,pointerDensity)} px")
-                                            if(engine is SamsungEngine) appendLine(engine.describePointerApis())
-                                        }
+                                        val report = display.diagnostics(draft, engine)
                                         context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(
-                                            android.content.ClipData.newPlainText("Pointify diagnostics",report))
+                                            android.content.ClipData.newPlainText("Pointify diagnostics", report)
+                                        )
                                         status=context.getString(R.string.status_diagnostics_copied)
                                     }
                                 )

@@ -57,7 +57,7 @@ import kotlin.math.roundToInt
 
 @Composable internal fun StudioSection(title:String,subtitle:String,open:()->Unit,reset:(()->Unit)?=null,content:@Composable ColumnScope.()->Unit) {
     Card(shape=panelShape,colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceContainerLow),modifier=Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.padding(StudioDimensions.PanelPadding),verticalArrangement=Arrangement.spacedBy(StudioDimensions.ContentGap)) {
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick=open),
                 verticalAlignment=Alignment.CenterVertically
@@ -92,7 +92,7 @@ internal fun SectionLink(
         val glyphColor = if (icon == StudioGlyph.ShieldAlert) MaterialTheme.colorScheme.error
             else MaterialTheme.colorScheme.onSurfaceVariant
         CompositionLocalProvider(LocalContentColor provides glyphColor) { ActionGlyph(icon) }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(StudioDimensions.ContentGap))
         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)){
             Text(title,style=MaterialTheme.typography.titleMedium)
             Text(subtitle,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
@@ -106,12 +106,12 @@ internal fun SectionLink(
     }
 }
 @Composable internal fun PointerGrid(entries:List<SavedPointer>,columns:Int,images:LocalImages,favorites:Set<String>,choose:(SavedPointer)->Unit,favorite:(SavedPointer)->Unit,markEnd:Boolean=false,actions:DesignActions?=null) {
-    Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement=Arrangement.spacedBy(StudioDimensions.ContentGap)) {
         val rows=entries.chunked(columns)
         rows.forEachIndexed { index,row ->
             val isEnd=index==rows.lastIndex && markEnd
             Row(modifier=if(isEnd) Modifier.fillMaxWidth().testTag("studio-detail-end") else Modifier,
-                horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.Top) {
+                horizontalArrangement=Arrangement.spacedBy(StudioDimensions.ContentGap),verticalAlignment=Alignment.Top) {
                 row.forEach { p -> key(p.id) { PointerTile(p,images,p.id in favorites,{choose(p)},{favorite(p)},Modifier.weight(1f),actions?.takeIf { p.id in it.ids }) } }
                 repeat(columns-row.size){Spacer(Modifier.weight(1f))}
             }
@@ -154,7 +154,7 @@ internal fun SectionLink(
 @Composable internal fun SectionTitle(eyebrow:String,title:String,body:String) { Column(verticalArrangement=Arrangement.spacedBy(6.dp)){Text(eyebrow,color=MaterialTheme.colorScheme.primary,fontSize=12.sp,fontWeight=FontWeight.Bold,letterSpacing=2.sp);Text(title,style=MaterialTheme.typography.displaySmall,fontWeight=FontWeight.SemiBold,letterSpacing=(-1).sp);Text(body,style=MaterialTheme.typography.bodyLarge,color=MaterialTheme.colorScheme.onSurfaceVariant)} }
 @Composable internal fun Panel(title:String,reset:(()->Unit)?=null,modifier:Modifier=Modifier,content:@Composable ColumnScope.()->Unit) {
     Card(shape=panelShape,colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceContainerLow),modifier=modifier.fillMaxWidth()){
-        Column(Modifier.padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+        Column(Modifier.padding(20.dp),verticalArrangement=Arrangement.spacedBy(StudioDimensions.ContentGap)){
             if(reset==null) Text(title,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
             else Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                 Text(title,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f))
@@ -165,7 +165,7 @@ internal fun SectionLink(
     }
 }
 @Composable internal fun FeaturePanel(title:String,subtitle:String,body:String) { Panel(title){Text(subtitle,color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.SemiBold);Text(body,color=MaterialTheme.colorScheme.onSurfaceVariant)} }
-@Composable internal fun Hero(d:PointerDesign,images:LocalImages,wide:Boolean,labelTag:String?=null) { Card(shape=panelShape,colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceContainerLow),modifier=Modifier.fillMaxWidth()) { Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) { Row(Modifier.fillMaxWidth().padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically){Text(stringResource(R.string.ui_preview),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Medium,modifier=Modifier.weight(1f))};Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){listOf(Color(0xfff3f4f6),Color(0xff202124)).forEachIndexed { i,bg -> Box(Modifier.weight(1f).height(if(wide) 232.dp else 170.dp).clip(RoundedCornerShape(20.dp)).background(bg),contentAlignment=Alignment.Center){Canvas(Modifier.matchParentSize()){val step=24.dp.toPx();var x=step/2;while(x<size.width){var y=step/2;while(y<size.height){drawCircle(if(i==0)Color(0xffe0e2e5) else Color(0xff333438),radius=.8.dp.toPx(),center=Offset(x,y));y+=step};x+=step}};PointerPreview(d,images,Modifier.size(if(wide)128.dp else 104.dp));Text(if(i==0)stringResource(R.string.ui_light) else stringResource(R.string.ui_dark),Modifier.align(Alignment.BottomStart).padding(12.dp),color=if(i==0)Color(0xff546175) else Color(0xffc0c9da),fontSize=10.sp,letterSpacing=1.sp)}}};Text(if(d.imageId==null) stringResource(R.string.ui_pointer_size_summary, d.shape.displayLabel(), d.sizeDp.roundToInt()) else stringResource(R.string.ui_imported_size_summary, d.sizeDp.roundToInt()),Modifier.padding(horizontal=6.dp).then(if(labelTag!=null) Modifier.testTag(labelTag) else Modifier),style=MaterialTheme.typography.labelLarge)} } }
+@Composable internal fun Hero(d:PointerDesign,images:LocalImages,wide:Boolean,labelTag:String?=null) { Card(shape=panelShape,colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceContainerLow),modifier=Modifier.fillMaxWidth()) { Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(StudioDimensions.ContentGap)) { Row(Modifier.fillMaxWidth().padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically){Text(stringResource(R.string.ui_preview),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Medium,modifier=Modifier.weight(1f))};Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){listOf(Color(0xfff3f4f6),Color(0xff202124)).forEachIndexed { i,bg -> Box(Modifier.weight(1f).height(if(wide) 232.dp else 170.dp).clip(RoundedCornerShape(20.dp)).background(bg),contentAlignment=Alignment.Center){Canvas(Modifier.matchParentSize()){val step=24.dp.toPx();var x=step/2;while(x<size.width){var y=step/2;while(y<size.height){drawCircle(if(i==0)Color(0xffe0e2e5) else Color(0xff333438),radius=.8.dp.toPx(),center=Offset(x,y));y+=step};x+=step}};PointerPreview(d,images,Modifier.size(if(wide)128.dp else 104.dp));Text(if(i==0)stringResource(R.string.ui_light) else stringResource(R.string.ui_dark),Modifier.align(Alignment.BottomStart).padding(12.dp),color=if(i==0)Color(0xff546175) else Color(0xffc0c9da),fontSize=10.sp,letterSpacing=1.sp)}}};Text(if(d.imageId==null) stringResource(R.string.ui_pointer_size_summary, d.shape.displayLabel(), d.sizeDp.roundToInt()) else stringResource(R.string.ui_imported_size_summary, d.sizeDp.roundToInt()),Modifier.padding(horizontal=6.dp).then(if(labelTag!=null) Modifier.testTag(labelTag) else Modifier),style=MaterialTheme.typography.labelLarge)} } }
 @Composable internal fun PointerPreview(d:PointerDesign,images:LocalImages,modifier:Modifier) { val bmp by produceState<ImageBitmap?>(null,d,images){value=withContext(Dispatchers.Default){runCatching{PointerRenderer.render(d,3f,images.get(d.imageId)).bitmap.asImageBitmap()}.getOrNull()}};val preview=bmp;if(preview!=null)Image(preview,stringResource(R.string.a11y_pointer_preview),modifier) else Box(modifier,contentAlignment=Alignment.Center){Text(stringResource(R.string.ui_image_missing),style=MaterialTheme.typography.bodySmall)} }
 @Composable private fun PointerTile(p:SavedPointer,images:LocalImages,fav:Boolean,onChoose:()->Unit,onFavorite:()->Unit,modifier:Modifier,actions:DesignActions?=null) {
     val displayName = p.displayName()
@@ -211,7 +211,7 @@ internal fun SectionLink(
     var open by remember { mutableStateOf(false) }
     OutlinedButton(onClick={open=true},modifier=Modifier.fillMaxWidth()) {
         Box(Modifier.size(28.dp).clip(CircleShape).background(Color(value)).border(1.dp,MaterialTheme.colorScheme.outline,CircleShape))
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(StudioDimensions.ContentGap))
         Text(label,Modifier.weight(1f))
         Text("#"+String.format("%06X",value and 0xffffff))
     }
@@ -258,11 +258,11 @@ internal fun SectionLink(
     val palette=listOf(0xffffffff,0xffcbd5e1,0xff64748b,0xff0f172a,0xfff43f5e,0xfffb7185,0xfff97316,0xfffbbf24,0xffa3e635,0xff22c55e,0xff14b8a6,0xff06b6d4,0xff38bdf8,0xff3b82f6,0xff6366f1,0xff8b5cf6,0xffa855f7,0xffd946ef,0xffec4899,0xfff5d0fe).map{it.toInt()}
     val rgb=chosen.toArgb()
     AlertDialog(onDismissRequest=dismiss,title={Text(stringResource(R.string.dialog_color_title, label))},text={
-        Column(Modifier.heightIn(max=560.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.heightIn(max=560.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(StudioDimensions.ContentGap)) {
             val setPoint: (Float,Float)->Unit={x,y->update((x.coerceIn(0f,1f)*359.99f),1f-y.coerceIn(0f,1f),brightness)}
             val pointHandler by rememberUpdatedState(setPoint)
             val brightnessHandler by rememberUpdatedState<(Float)->Unit>({ y->update(hue,sat,1f-y.coerceIn(0f,1f)) })
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(StudioDimensions.ContentGap)) {
                 Canvas(Modifier.weight(1f).height(180.dp).clip(RoundedCornerShape(14.dp))
                     .pointerInput(Unit) { detectTapGestures { p->pointHandler(p.x/size.width,p.y/size.height) } }
                     .pointerInput(Unit) { detectDragGestures { change,_->pointHandler(change.position.x/size.width,change.position.y/size.height);change.consume() } }
@@ -333,7 +333,7 @@ internal fun ToggleRow(title: String, subtitle: String, checked: Boolean, onChan
             Text(title, fontWeight = FontWeight.Medium)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(StudioDimensions.ContentGap))
         // The parent owns the single toggle action and accessibility state.
         Switch(checked = checked, onCheckedChange = null)
     }

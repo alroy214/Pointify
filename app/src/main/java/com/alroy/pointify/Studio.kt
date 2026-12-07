@@ -418,7 +418,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
         else StudioBottomBar(progress,selected,select={navigate(it)},expand=expand)
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val wide=maxWidth>=720.dp
+        val wide = maxWidth >= StudioDimensions.WideLayoutBreakpoint
         val rail = wide && !state.appearance.bottomNavigation
         val compact = state.appearance.compact
         Row(Modifier.fillMaxSize()) {

@@ -42,20 +42,20 @@ internal fun StudioHomeScreen(
     setRemouse: (Boolean) -> Unit,
     showReset: () -> Unit
 ) {
-    Column(modifier=Modifier.fillMaxWidth().testTag("stage-Home"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+    Column(modifier=Modifier.fillMaxWidth().testTag("stage-Home"),verticalArrangement=Arrangement.spacedBy(StudioDimensions.ContentGap)) {
         if (problem != null) {
     Surface(shape=panelShape,color=MaterialTheme.colorScheme.errorContainer) {
-        Text(problem,Modifier.fillMaxWidth().padding(16.dp),color=MaterialTheme.colorScheme.onErrorContainer)
+        Text(problem,Modifier.fillMaxWidth().padding(StudioDimensions.PanelPadding),color=MaterialTheme.colorScheme.onErrorContainer)
     }
     }
         Text(stringResource(R.string.ui_your_studio),style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.SemiBold)
         Hero(homeDraft,images,wide,labelTag="home-preview-label")
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-            Button(onClick={apply()},enabled=canApply,modifier=Modifier.weight(1f).heightIn(min=52.dp)) { ActionGlyph(StudioGlyph.Apply); Spacer(Modifier.width(8.dp)); Text(if(busy) stringResource(R.string.ui_working) else stringResource(R.string.ui_apply_pointer)) }
-            OutlinedButton(onClick={openDetail(Screen.Editor,"top")},modifier=Modifier.weight(1f).heightIn(min=52.dp)) { Text(stringResource(R.string.ui_customize)) }
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(StudioDimensions.ContentGap)) {
+            Button(onClick={apply()},enabled=canApply,modifier=Modifier.weight(1f).heightIn(min=StudioDimensions.PrimaryActionHeight)) { ActionGlyph(StudioGlyph.Apply); Spacer(Modifier.width(StudioDimensions.IconGap)); Text(if(busy) stringResource(R.string.ui_working) else stringResource(R.string.ui_apply_pointer)) }
+            OutlinedButton(onClick={openDetail(Screen.Editor,"top")},modifier=Modifier.weight(1f).heightIn(min=StudioDimensions.PrimaryActionHeight)) { Text(stringResource(R.string.ui_customize)) }
         }
     }
-    Column(modifier=Modifier.fillMaxWidth().testTag("stage-Library"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+    Column(modifier=Modifier.fillMaxWidth().testTag("stage-Library"),verticalArrangement=Arrangement.spacedBy(StudioDimensions.ContentGap)) {
         val favorites=(Presets.all+state.saved).filter { it.id in state.favorites }
         val columns=if(wide) 4 else 2
         StudioSection(stringResource(R.string.ui_pointers),stringResource(R.string.ui_your_collection), {openLibrary(LibraryFilter.All)}) {
@@ -76,7 +76,7 @@ internal fun StudioHomeScreen(
                 favorite)
         }
     }
-    Column(modifier=Modifier.fillMaxWidth().testTag("stage-Editor"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+    Column(modifier=Modifier.fillMaxWidth().testTag("stage-Editor"),verticalArrangement=Arrangement.spacedBy(StudioDimensions.ContentGap)) {
         StudioSection(stringResource(R.string.ui_customize),stringResource(R.string.ui_make_the_pointer_yours),{openDetail(Screen.Editor,"top")}) {
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                 Text(stringResource(R.string.ui_quick_adjustments),style=MaterialTheme.typography.titleMedium,modifier=Modifier.weight(1f))
@@ -95,7 +95,7 @@ internal fun StudioHomeScreen(
             SectionLink(stringResource(R.string.ui_click_point), stringResource(R.string.ui_adjust_precision), {openDetail(Screen.Editor,"precision")}, icon = StudioGlyph.Target)
         }
     }
-    Column(modifier=Modifier.fillMaxWidth().testTag("studio-main-end"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+    Column(modifier=Modifier.fillMaxWidth().testTag("studio-main-end"),verticalArrangement=Arrangement.spacedBy(StudioDimensions.ContentGap)) {
         StudioSection(stringResource(R.string.ui_settings),stringResource(R.string.ui_pointer_behavior_and_app_preferences),{openDetail(Screen.Settings,"top")}) {
             ToggleRow(stringResource(R.string.ui_remouse_on_boot),stringResource(R.string.ui_reapply_the_last_pointer_after_restart),state.remouseOnBoot){ enabled ->
                 setRemouse(enabled)

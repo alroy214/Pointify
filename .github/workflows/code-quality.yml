@@ -28,6 +28,17 @@ jobs:
           java-version: '21'
       - name: Check Kotlin formatting and static analysis
         run: bash scripts/code-quality.sh
+      - name: Prepare reviewable formatting patch
+        if: failure()
+        run: |
+          # This checkout is disposable; never push a formatter's output.
+          set +e
+          bash scripts/code-quality.sh --format
+          format_status=$?
+          set -e
+          mkdir -p build/quality-reports
+          git diff -- app/src '*.gradle.kts' > build/quality-reports/ktlint-format.patch
+          printf 'Formatter exit status: %s\n' "$format_status"
       - name: Publish quality reports
         if: always()
         uses: actions/upload-artifact@v4

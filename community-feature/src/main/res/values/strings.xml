@@ -35,4 +35,11 @@
     <string name="community_ignore_creator">Hide creator</string>
     <string name="community_unignore_creator">Show creator</string>
     <string name="community_view_creator">View creator</string>
+    <string name="community_load_more">Load more</string>
+    <string name="community_loading_more">Loading…</string>
+    <string name="community_newest">Newest</string>
+    <string name="community_popular">Popular</string>
+    <string name="community_action_failed">Action could not be completed. Refresh before retrying.</string>
+    <string name="community_choose_report_reason">Choose report reason</string>
+    <string name="community_refresh">Refresh</string>
 </resources>

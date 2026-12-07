@@ -35,6 +35,9 @@ fun CommunityGallery(
     modifier: Modifier = Modifier,
     onRetry: () -> Unit = {},
     preview: @Composable (GalleryDesign, Modifier) -> Unit = { _, _ -> },
+    canLoadMore: Boolean = false,
+    loadingMore: Boolean = false,
+    onLoadMore: () -> Unit = {},
 ) {
     val visible = filterGallery(state.designs, state.filter)
     Column(
@@ -71,10 +74,9 @@ fun CommunityGallery(
         } else if (state.loadState == GalleryLoadState.Failed) {
             Text(stringResource(R.string.community_load_failed))
             TextButton(onClick = onRetry) { Text(stringResource(R.string.community_retry)) }
-        } else if (visible.isEmpty()) {
-            Text(stringResource(R.string.community_no_results))
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (visible.isEmpty()) item { Text(stringResource(R.string.community_no_results)) }
                 items(visible, key = { it.id }) { design ->
                     Card(
                         onClick = { onDesignSelected(design) },
@@ -98,6 +100,11 @@ fun CommunityGallery(
                             Text(pluralStringResource(R.plurals.community_stars, design.rating, design.rating))
                             if (design.description.isNotBlank()) Text(design.description)
                         }
+                    }
+                }
+                if (canLoadMore) item {
+                    TextButton(onClick = onLoadMore, enabled = !loadingMore) {
+                        Text(stringResource(if (loadingMore) R.string.community_loading_more else R.string.community_load_more))
                     }
                 }
             }

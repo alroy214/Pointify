@@ -111,8 +111,14 @@ service cloud.firestore {
       allow delete: if owner(uid);
     }
 
+    function ownSlot(id) {
+      let u = request.auth.uid;
+      return id in [u+'_1',u+'_2',u+'_3',u+'_4',u+'_5',u+'_6',u+'_7',u+'_8',u+'_9',u+'_10'];
+    }
     match /designs/{id} {
-      allow get: if admitted() && (resource.data.status == 'published' || owner(resource.data.ownerUid));
+      // Permit an admitted user to check existence of their own slot before a create-only transaction.
+      allow get: if admitted() && ((resource == null && ownSlot(id))
+        || (resource != null && (resource.data.status == 'published' || owner(resource.data.ownerUid))));
       allow list: if admitted() && page(20)
         && (resource.data.status == 'published' || owner(resource.data.ownerUid));
       allow create: if writesAllowed() && owner(request.resource.data.ownerUid)

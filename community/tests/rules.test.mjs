@@ -318,3 +318,24 @@ test('read-only mode denies mutation but preserves reads and safety cleanup', as
   await assertFails(getDoc(doc(b,path)));
   await assertFails(setDoc(doc(b,'designs/bob_6'),draft('bob','6')));
 });
+
+
+test('only the admitted owner can check an empty slot before create', async () => {
+  const a=db('alice'), b=db('bob');
+  await env.withSecurityRulesDisabled(async ctx => {
+    const admin=ctx.firestore();
+    await setDoc(doc(admin,'config/community'),{enabled:true,writesEnabled:true});
+    await setDoc(doc(admin,'members/alice'),activeMember());
+    await setDoc(doc(admin,'members/bob'),activeMember());
+    await deleteDoc(doc(admin,'designs/alice_10'));
+  });
+  const path='designs/alice_10';
+  assert.equal((await assertSucceeds(getDoc(doc(a,path)))).exists(),false);
+  await assertFails(getDoc(doc(b,path)));
+  await assertFails(getDoc(doc(a,'designs/alice_11')));
+  await assertSucceeds(setDoc(doc(a,path),draft('alice','10')));
+  assert.equal((await assertSucceeds(getDoc(doc(a,path)))).exists(),true);
+  await assertFails(getDoc(doc(b,path)));
+  await env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(),'config/community'),{enabled:false,writesEnabled:false}));
+  await assertFails(getDoc(doc(a,path)));
+});

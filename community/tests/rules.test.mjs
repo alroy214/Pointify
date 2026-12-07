@@ -82,3 +82,31 @@ test('closed pilot, ownership, bounded schema, publication and interactions', as
   await assertFails(setDoc(doc(a,'designs/alice_2'),draft('alice','2')));
   assert.ok(true);
 });
+
+test('admission revocation, anonymous access and bounded gallery queries', async () => {
+  const a=db('alice'), b=db('bob');
+  const anonymous=env.unauthenticatedContext().firestore();
+  await env.withSecurityRulesDisabled(async ctx => {
+    const admin=ctx.firestore();
+    await setDoc(doc(admin,'config/community'),{enabled:true});
+    await setDoc(doc(admin,'members/bob'),{active:true});
+  });
+  const path='designs/alice_2';
+  await assertSucceeds(setDoc(doc(a,path),draft('alice','2')));
+  await assertSucceeds(updateDoc(doc(a,path),{status:'published',updatedAt:serverTimestamp()}));
+  await assertFails(getDoc(doc(anonymous,path)));
+  await assertFails(getDocs(query(collection(anonymous,'designs'),where('status','==','published'),limit(20))));
+  await assertFails(getDocs(query(collection(b,'designs'),where('status','==','published'),limit(21))));
+  await assertSucceeds(getDocs(query(collection(b,'designs'),where('status','==','published'),limit(20))));
+  await assertFails(setDoc(doc(b,'profiles/alice'),{displayName:'Impersonation',bio:'',updatedAt:serverTimestamp()}));
+  await assertSucceeds(setDoc(doc(b,'profiles/bob'),{displayName:'Bob',bio:'',updatedAt:serverTimestamp()}));
+  await assertFails(setDoc(doc(b,'profiles/bob'),{displayName:'Bob',bio:'',email:'private@example.invalid',updatedAt:serverTimestamp()}));
+  await assertSucceeds(getDoc(doc(a,'profiles/bob')));
+  await assertFails(getDocs(collection(a,'profiles')));
+  await env.withSecurityRulesDisabled(ctx => updateDoc(doc(ctx.firestore(),'members/bob'),{active:false}));
+  await assertFails(getDoc(doc(b,path)));
+  await assertFails(setDoc(doc(b,'profiles/bob'),{displayName:'Bob',bio:'changed',updatedAt:serverTimestamp()}));
+  // Revocation does not deny the member's explicit right to remove their own profile.
+  await assertSucceeds(deleteDoc(doc(b,'profiles/bob')));
+  await assertFails(getDoc(doc(anonymous,'profiles/alice')));
+});

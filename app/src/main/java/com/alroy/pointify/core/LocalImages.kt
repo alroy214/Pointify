@@ -22,6 +22,12 @@ class LocalImages(private val context: Context) {
         f.readBytes()
     }
     fun remove(id:String) { file(id).delete() }
+    fun clearAll():Boolean {
+        val children=folder.listFiles() ?: return !folder.exists()
+        var success=true
+        children.forEach { if(!it.deleteRecursively()) success=false }
+        return success
+    }
     fun importBytes(bytes:ByteArray):String {
         require(bytes.size<=8*1024*1024) { "Image exceeds 8 MB" }
         val bounds=BitmapFactory.Options().apply { inJustDecodeBounds=true }

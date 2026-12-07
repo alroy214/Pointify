@@ -89,7 +89,7 @@ class StudioNavigationTest {
         compose.onNodeWithTag("studio-detail-scroll").assertExists()
     }
 
-    @Test fun cleanEditorExitsWithoutConfirmationAndRetainsScroll() {
+    @Test fun cleanEditorExitsWithoutConfirmationAndReopensAtTop() {
         mainList()
         select("Editor")
         val expand=compose.onNodeWithContentDescription("Expand Customize")
@@ -98,14 +98,13 @@ class StudioNavigationTest {
         expand.performClick()
         scrollToBottom("studio-detail-scroll")
         assertNaturalBottom("studio-detail-scroll","studio-detail-end")
-        val editorPosition=scrollPosition("studio-detail-scroll")
         compose.onNodeWithTag("studio-back").performClick()
         compose.onNodeWithText("Leave Customize?").assertDoesNotExist()
         mainList()
         assertEquals(mainPosition,scrollPosition("studio-main-scroll"),2f)
         expand.performClick()
         compose.waitForIdle()
-        assertEquals(editorPosition,scrollPosition("studio-detail-scroll"),2f)
+        assertEquals(0f,scrollPosition("studio-detail-scroll"),2f)
     }
 
     private fun changeSize() {
@@ -177,6 +176,36 @@ class StudioNavigationTest {
     @Test fun suggestedDesignNamesSkipExistingNames() {
         assertEquals("Mouse Design 1",nextMouseDesignName(emptyList()))
         assertEquals("Mouse Design 3",nextMouseDesignName(listOf("Mouse Design 1","mouse design 2","Other")))
+    }
+
+    @Test fun overviewQuickAdjustmentsAndDetailLinks() {
+        mainList()
+        compose.onNodeWithTag("save-design").assertDoesNotExist()
+        compose.onNodeWithTag("save-new-design").assertDoesNotExist()
+        select("Editor")
+        val size=compose.onNodeWithContentDescription("Size").performScrollTo()
+        size.performSemanticsAction(SemanticsActions.SetProgress) { it(48f) }
+        compose.onNodeWithContentDescription("Restore defaults: Quick adjustments").performScrollTo().performClick()
+        compose.onNode(hasText("Restore defaults") and hasClickAction()).performClick()
+        assertEquals(com.alroy.pointify.core.StudioState().draft.sizeDp,size.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current,0.1f)
+        compose.onNodeWithText("Display scaling").performScrollTo().performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("detail-scaling").fetchSemanticsNodes().isNotEmpty() &&
+            scrollPosition("studio-detail-scroll")>0f }
+        compose.onNodeWithTag("detail-scaling").assertIsDisplayed()
+        compose.onNodeWithTag("apply-design").assertExists()
+    }
+
+    @Test fun resetOptionsRequireSeparateFactoryConfirmation() {
+        mainList()
+        compose.onNodeWithContentDescription("Restore defaults: Settings").assertDoesNotExist()
+        select("Settings")
+        compose.onNodeWithContentDescription("Expand Settings").performClick()
+        compose.onNodeWithText("Reset").performScrollTo().performClick()
+        compose.onNodeWithText("Reset options").assertIsDisplayed()
+        compose.onNodeWithText("Factory reset").performClick()
+        compose.onNodeWithText("Confirm factory reset?").assertIsDisplayed()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.onNodeWithText("Confirm factory reset?").assertDoesNotExist()
     }
 
     @Test fun allNavigationTargetsAreOrderedAndReachable() {

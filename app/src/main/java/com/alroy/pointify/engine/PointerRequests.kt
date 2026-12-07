@@ -33,6 +33,13 @@ internal object PointerRequests {
         }
     }
 
+    suspend fun factoryReset(store: StudioStore, engine: PointerEngine) = lock.withLock {
+        store.change { com.alroy.pointify.core.StudioState() }
+        withContext(Dispatchers.Main.immediate) {
+            if(engine.available) engine.restore() else EngineResult.Failed("Native pointer API unavailable.")
+        }
+    }
+
     suspend fun onBoot(store: StudioStore, images: LocalImages, engine: PointerEngine) = lock.withLock {
         val state = store.states.first()
         val request = state.lastPointerRequest

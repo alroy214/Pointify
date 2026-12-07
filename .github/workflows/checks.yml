@@ -23,7 +23,7 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
       - run: sdkmanager --list_installed
-      - run: gradle :app:lintDebug :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+      - run: gradle :app:lintDebug :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease
   emulator:
     runs-on: ubuntu-latest
     steps:
@@ -55,7 +55,7 @@ jobs:
           script: |
             adb shell wm size 1080x2400
             adb shell wm density 360
-            gradle :app:connectedDebugAndroidTest
+            gradle :app:connectedReleaseAndroidTest -PpointifyOptimizedTest=true
             mkdir -p test-results/phone
             cp -r app/build/outputs/androidTest-results/connected/. test-results/phone/
             adb shell wm size 1920x1200
@@ -66,7 +66,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Pointify-emulator-test-results
+          name: Pointify-optimized-emulator-test-results
           path: |
             test-results/
             app/build/outputs/androidTest-results/connected/

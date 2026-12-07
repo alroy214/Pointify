@@ -4,6 +4,12 @@ on:
     branches: [feature/community-foundation]
     paths:
       - '.github/workflows/community-verification.yml'
+      - 'community/src/preview-deploy-plan.mjs'
+      - 'community/scripts/deploy-preview.mjs'
+      - 'community/tests/preview-deploy.test.mjs'
+      - 'community/firestore.rules'
+      - 'community/firestore.indexes.json'
+      - 'community/package.json'
 permissions:
   contents: read
 jobs:

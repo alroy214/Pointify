@@ -72,3 +72,27 @@ Sources: https://firebase.google.com/docs/auth/limits ; https://firebase.google.
 ### Refreshed Preview OAuth configuration (2026-12-08)
 
 Validated owner-provided JSON: project `pointify-community-preview`, project number `124314541334`, package `com.alroy.pointify.preview`, Firebase Android app ID `1:124314541334:android:84676963672f6145518437`, Android OAuth client (type 1) with matching package and certificate hash `29595d11bfc67fcfa9790f4dc6c1fa47fa0fa88a`, and web OAuth client (type 3) with matching project-number prefix. Archived privately in Drive as `Pointify - Firebase Preview - google-services - OAuth - 2026-12-08.json`; previous export retained, use new export for future Preview integration. Do not commit raw JSON or API key. Google provider config validated; Credential Manager runtime sign-in, App Check, and closed-pilot admission remain untested. No Production OAuth config changes or live deployment.
+
+## 26.11.5–6 — Preview Firestore setup and guarded deployment (2026-12-08)
+
+Owner reports creating Firestore in Preview following the Standard, `(default)`, `eur3`, Production-mode instructions. Database settings, empty state and Spark/no billing are not independently read back. Production must remain untouched. Before deployment, confirm the Preview plan and exact database/region in the console, and confirm no members exist and `config/community` is absent or explicitly `enabled: false`. Existing rules deny admitted access if either the switch or membership is missing; owner-only cleanup exceptions are documented above. No test users or admission yet.
+
+On an authorized local checkout of `feature/community-foundation`, with Node and Java and the Firebase CLI login available, run from `community/`:
+
+```sh
+npm install --no-audit --no-fund
+npm run test:offline
+npm test
+npm run deploy:preview
+```
+
+The last command only prints the plan. After all tests pass, review current Preview rules and indexes (CLI deployment overwrites rules), confirm console settings, log in using the local Firebase CLI, and explicitly run:
+
+```sh
+node node_modules/firebase-tools/lib/bin/firebase.js login
+npm run deploy:preview -- --confirm pointify-community-preview
+```
+
+The wrapper fixes the project, service scope and config path, rejects arbitrary arguments and never passes `--force`. It does not grant IAM permissions, verify billing/database state or make the underlying CLI impossible to invoke directly. No live deploy is part of CI. After deployment, check Rules and Indexes in the Preview console, set `config/community.enabled` (boolean) to false as an administrator if absent, confirm no admitted users, and verify denied unauthenticated/unadmitted operations. Indexes must finish building before queries are tested. No enabling switch or production deployment.
+
+Firebase CLI deployment: https://firebase.google.com/docs/cli ; https://firebase.google.com/docs/firestore/security/get-started ; https://firebase.google.com/docs/firestore/query-data/indexing .

@@ -1,17 +1,27 @@
 package com.alroy.pointify.core
 
+private const val CLASSIC_TIP_X = .18f
+private const val CLASSIC_TIP_Y = .10f
+private const val SLIM_TIP_X = .20f
+private const val SLIM_TIP_Y = .11f
+private const val HAND_TIP_X = .47f
+private const val HAND_TIP_Y = .10f
+private const val DEX_VIEWPORT = 24f
+private const val DEX_TIP_X = 4.5f / DEX_VIEWPORT
+private const val DEX_TIP_Y = 3.5f / DEX_VIEWPORT
+
 enum class Shape(val label: String, val tipX: Float = .5f, val tipY: Float = .5f) {
     Arrow("Studio arrow", PointerLimits.DEFAULT_HOTSPOT_X, PointerLimits.DEFAULT_HOTSPOT_Y),
-    ClassicArrow("Classic arrow", .18f, .10f),
-    SlimArrow("Slim arrow", .20f, .11f),
-    LinkHand("Link hand", .47f, .10f),
+    ClassicArrow("Classic arrow", CLASSIC_TIP_X, CLASSIC_TIP_Y),
+    SlimArrow("Slim arrow", SLIM_TIP_X, SLIM_TIP_Y),
+    LinkHand("Link hand", HAND_TIP_X, HAND_TIP_Y),
     TextBeam("Text beam"),
     Dot("Dot"),
     Diamond("Diamond"),
     Ring("Ring"),
     Cross("Cross"),
     Triangle("Triangle"),
-    ModernDex("Modern DeX", 4.5f / 24f, 3.5f / 24f)
+    ModernDex("Modern DeX", DEX_TIP_X, DEX_TIP_Y)
 }
 data class PointerDesign(
     val shape: Shape = Shape.Arrow,
@@ -20,8 +30,8 @@ data class PointerDesign(
     val sizeDp: Float = PointerLimits.DEFAULT_SIZE_DP,
     val strokeDp: Float = PointerLimits.DEFAULT_STROKE_DP,
     val opacity: Float = PointerLimits.MAX_OPACITY,
-    val hotspotX: Float = .16f,
-    val hotspotY: Float = .12f,
+    val hotspotX: Float = PointerLimits.DEFAULT_HOTSPOT_X,
+    val hotspotY: Float = PointerLimits.DEFAULT_HOTSPOT_Y,
     val imageId: String? = null
 ) {
     fun validated() = copy(

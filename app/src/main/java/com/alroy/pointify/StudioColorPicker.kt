@@ -72,7 +72,8 @@ private val presetColors = listOf(
     it.toInt()
 }
 
-private fun colorHex(color: Int): String = String.format(Locale.ROOT, "%06X", color and PointerLimits.RGB_MASK)
+private fun colorHex(color: Int): String =
+    String.format(Locale.ROOT, "%06X", color and PointerLimits.RGB_MASK)
 
 internal class ColorEditorState(value: Int) {
     private val initial = FloatArray(3).also { android.graphics.Color.colorToHSV(value, it) }
@@ -218,7 +219,10 @@ private fun ColorSpectrum(editor: ColorEditorState, original: Int) {
                     }
                 }.semantics { contentDescription = hueDescription }
         ) {
-            drawRect(Brush.horizontalGradient((0..HUE_SEGMENTS).map { Color.hsv((it * HUE_SEGMENT_DEGREES) % FULL_HUE, 1f, 1f) }))
+            val hues = (0..HUE_SEGMENTS).map {
+                Color.hsv((it * HUE_SEGMENT_DEGREES) % FULL_HUE, 1f, 1f)
+            }
+            drawRect(Brush.horizontalGradient(hues))
             drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.White)))
             val point = Offset(
                 editor.hue / MAX_HUE * size.width,

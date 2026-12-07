@@ -82,7 +82,10 @@ internal fun DisplayScalingPanel(
                 }
             }
             Text(
-                stringResource(R.string.display_tablet_size, (tabletScale * PointerLimits.PERCENT).roundToInt()),
+                stringResource(
+                    R.string.display_tablet_size,
+                    (tabletScale * PointerLimits.PERCENT).roundToInt()
+                ),
                 style = MaterialTheme.typography.titleMedium
             )
             Slider(
@@ -94,7 +97,10 @@ internal fun DisplayScalingPanel(
                 modifier = Modifier.semantics { contentDescription = tabletFactor }
             )
             Text(
-                stringResource(R.string.display_external_size, (scale * PointerLimits.PERCENT).roundToInt()),
+                stringResource(
+                    R.string.display_external_size,
+                    (scale * PointerLimits.PERCENT).roundToInt()
+                ),
                 style = MaterialTheme.typography.titleMedium
             )
             Slider(

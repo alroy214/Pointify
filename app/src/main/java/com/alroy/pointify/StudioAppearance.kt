@@ -67,6 +67,9 @@ private const val SURFACE_HIGH_BLEND = .10f
 private const val SURFACE_HIGHEST_BLEND = .13f
 private const val OUTLINE_BLEND = .55f
 private const val OUTLINE_VARIANT_BLEND = .30f
+private const val ACCENT_CONTAINER_BLEND = .3f
+private const val CONTRAST_OFFSET = .05f
+private const val MIN_TEXT_CONTRAST = 4.5f
 private const val SAMPLE_PRIMARY_ALPHA = .72f
 private const val SAMPLE_SECONDARY_ALPHA = .48f
 
@@ -97,11 +100,11 @@ internal fun customizedColors(
     }
     settings.accent?.let { argb ->
         val accent = Color(argb)
-        val container = lerp(scheme.surface, accent, .3f)
+        val container = lerp(scheme.surface, accent, ACCENT_CONTAINER_BLEND)
         val surface = scheme.surface.luminance()
         val color = accent.luminance()
-        val contrast = (maxOf(surface, color) + .05f) / (minOf(surface, color) + .05f)
-        val foreground = if (contrast >= 4.5f) accent else readableOn(scheme.surface)
+        val contrast = (maxOf(surface, color) + CONTRAST_OFFSET) / (minOf(surface, color) + CONTRAST_OFFSET)
+        val foreground = if (contrast >= MIN_TEXT_CONTRAST) accent else readableOn(scheme.surface)
         scheme = scheme.copy(
             primary = foreground, onPrimary = readableOn(foreground),
             secondary = foreground, onSecondary = readableOn(foreground),
@@ -259,7 +262,7 @@ private fun SuggestedThemeStrip(
                         Box(
                             Modifier.size(
                                 12.dp
-                            ).clip(CircleShape).background(lerp(surface, accent, OUTLINE_VARIANT_BLEND))
+                            ).clip(CircleShape).background(lerp(surface, accent, ACCENT_CONTAINER_BLEND))
                         )
                         Spacer(Modifier.width(4.dp))
                         Box(Modifier.size(8.dp).clip(CircleShape).background(foreground))
@@ -502,7 +505,9 @@ private fun AppearanceScale(
     change: (Float) -> Unit
 ) {
     var pending by remember(saved) { mutableFloatStateOf(saved) }
-    Text(stringResource(R.string.ui_percent_label, label, (pending * PointerLimits.PERCENT).roundToInt()))
+    Text(
+        stringResource(R.string.ui_percent_label, label, (pending * PointerLimits.PERCENT).roundToInt())
+    )
     Slider(
         value = pending,
         onValueChange = { pending = it },

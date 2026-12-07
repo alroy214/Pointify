@@ -799,86 +799,6 @@ internal fun nextMouseDesignName(names:List<String>):String {
         .first { it.lowercase(java.util.Locale.ROOT) !in used }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable private fun DesignSaveActions(hasSavedDesign:Boolean,enabled:Boolean,save:()->Unit,saveNew:()->Unit,canApply:Boolean,apply:()->Unit) {
-    FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-        FilledTonalButton(onClick=apply,enabled=canApply,modifier=Modifier.testTag("apply-design")) {
-            ActionGlyph("apply"); Spacer(Modifier.width(8.dp)); Text("Apply")
-        }
-        if(hasSavedDesign) Button(onClick=save,enabled=enabled,modifier=Modifier.testTag("save-design")) {
-            DesignSaveIcon(false); Spacer(Modifier.width(8.dp)); Text("Save")
-        }
-        if(hasSavedDesign) OutlinedButton(onClick=saveNew,enabled=enabled,modifier=Modifier.testTag("save-new-design")) {
-            DesignSaveIcon(true); Spacer(Modifier.width(8.dp)); Text("Save as new")
-        } else Button(onClick=saveNew,enabled=enabled,modifier=Modifier.testTag("save-new-design")) {
-            DesignSaveIcon(true); Spacer(Modifier.width(8.dp)); Text("Save as new")
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable private fun EditorFileActions(profile:SavedPointer?,actions:DesignActions,canPreview:Boolean,preview:()->Unit,previewSeconds:Int,cancelPreview:()->Unit,importImage:()->Unit,importDesign:()->Unit) {
-    var importMenu by remember { mutableStateOf(false) }
-    FlowRow(horizontalArrangement=Arrangement.spacedBy(4.dp),verticalArrangement=Arrangement.spacedBy(0.dp)) {
-        Row(verticalAlignment=Alignment.CenterVertically) {
-            TextButton(onClick=preview,enabled=canPreview,modifier=Modifier.testTag("preview-design")) {
-                ActionGlyph("preview"); Spacer(Modifier.width(6.dp)); Text(if(previewSeconds>0) "Preview · ${previewSeconds}s" else "Preview")
-            }
-            if(previewSeconds>0) TextButton(onClick=cancelPreview,modifier=Modifier.testTag("cancel-preview")) {
-                Text("Cancel")
-            }
-        }
-        Box {
-            TextButton(onClick={importMenu=true},enabled=actions.enabled,modifier=Modifier.testTag("editor-import")) {
-                ActionGlyph("import"); Spacer(Modifier.width(6.dp)); Text("Import")
-            }
-            DropdownMenu(expanded=importMenu,onDismissRequest={importMenu=false}) {
-                DropdownMenuItem(text={Text("Import image")},leadingIcon={ActionGlyph("image")},onClick={importMenu=false;importImage()})
-                DropdownMenuItem(text={Text("Import design")},leadingIcon={ActionGlyph("import")},onClick={importMenu=false;importDesign()})
-            }
-        }
-        if (actions.enabled && profile != null) {
-            TextButton(onClick={actions.export(profile)},modifier=Modifier.testTag("editor-export")) {
-                ActionGlyph("export"); Spacer(Modifier.width(6.dp)); Text("Export")
-            }
-            TextButton(onClick={actions.share(profile)},modifier=Modifier.testTag("editor-share")) {
-                ActionGlyph("share"); Spacer(Modifier.width(6.dp)); Text("Share")
-            }
-            TextButton(onClick={actions.remove(profile)},modifier=Modifier.testTag("editor-remove"),
-                colors=ButtonDefaults.textButtonColors(contentColor=MaterialTheme.colorScheme.error)) {
-                ActionGlyph("remove"); Spacer(Modifier.width(6.dp)); Text("Remove")
-            }
-        }
-    }
-}
-
-@Composable private fun DesignSaveIcon(isNew:Boolean) {
-    val color=LocalContentColor.current
-    Canvas(Modifier.size(18.dp)) {
-        val w=size.width; val h=size.height
-        val stroke=Stroke(width=1.6.dp.toPx(),cap=StrokeCap.Round,join=StrokeJoin.Round)
-        val path=Path().apply {
-            moveTo(w*.12f,h*.12f); lineTo(w*.69f,h*.12f); lineTo(w*.88f,h*.31f)
-            if(isNew) { lineTo(w*.88f,h*.49f); moveTo(w*.49f,h*.88f) } else lineTo(w*.88f,h*.88f)
-            lineTo(w*.12f,h*.88f); lineTo(w*.12f,h*.12f)
-        }
-        drawPath(path,color,style=stroke)
-        drawRect(color,Offset(w*.29f,h*.12f),Size(w*.31f,h*.28f),style=stroke)
-        if(isNew) {
-            drawLine(color,Offset(w*.62f,h*.72f),Offset(w*.98f,h*.72f),stroke.width,StrokeCap.Round)
-            drawLine(color,Offset(w*.80f,h*.54f),Offset(w*.80f,h*.90f),stroke.width,StrokeCap.Round)
-        } else drawRect(color,Offset(w*.29f,h*.57f),Size(w*.42f,h*.31f),style=stroke)
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable private fun DesignImportActions(enabled:Boolean,importImage:()->Unit,importDesign:()->Unit) {
-    FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-        OutlinedButton(onClick=importImage,enabled=enabled,modifier=Modifier.testTag("import-image")) { ActionGlyph("image"); Spacer(Modifier.width(8.dp)); Text("Import image") }
-        OutlinedButton(onClick=importDesign,enabled=enabled,modifier=Modifier.testTag("import-design")) { ActionGlyph("import"); Spacer(Modifier.width(8.dp)); Text("Import design") }
-    }
-}
-
 // Match the viewport measured by the scroll modifier itself, not display metrics
 // or the dimensions of an outer Scaffold. Preserve the natural height of the
 // last item and only supply the space necessary for its top to reach the anchor.
@@ -960,95 +880,6 @@ internal fun nextMouseDesignName(names:List<String>):String {
         }
     }
 }
-@Composable private fun ActionGlyph(kind:String) {
-    val c=LocalContentColor.current
-    Canvas(Modifier.size(20.dp)) {
-        val w=size.width; val h=size.height
-        val stroke=Stroke(1.7.dp.toPx(),cap=StrokeCap.Round,join=StrokeJoin.Round)
-        fun line(x1:Float,y1:Float,x2:Float,y2:Float)=drawLine(c,Offset(w*x1,h*y1),Offset(w*x2,h*y2),stroke.width,StrokeCap.Round)
-        fun rect(x:Float,y:Float,ww:Float,hh:Float)=drawRect(c,Offset(w*x,h*y),Size(w*ww,h*hh),style=stroke)
-        when(kind) {
-            "reset" -> { drawArc(c,45f,285f,false,Offset(w*.16f,h*.16f),Size(w*.68f,h*.68f),style=stroke);line(.82f,.10f,.82f,.36f);line(.82f,.36f,.56f,.36f) }
-            "apply" -> { line(.15f,.51f,.4f,.76f);line(.4f,.76f,.85f,.25f) }
-            "preview" -> {
-                val path=Path().apply {
-                    moveTo(w*.07f,h*.50f)
-                    cubicTo(w*.31f,h*.16f,w*.69f,h*.16f,w*.93f,h*.50f)
-                    cubicTo(w*.69f,h*.84f,w*.31f,h*.84f,w*.07f,h*.50f)
-                    close()
-                }
-                drawPath(path,c,style=stroke)
-                drawCircle(c,w*.125f,style=stroke)
-            }
-            "shield-alert" -> {
-                val path=Path().apply {
-                    moveTo(w*.50f,h*.08f);lineTo(w*.86f,h*.23f);lineTo(w*.82f,h*.59f)
-                    cubicTo(w*.766667f,h*.73f,w*.66f,h*.84f,w*.50f,h*.92f)
-                    cubicTo(w*.34f,h*.84f,w*.233333f,h*.73f,w*.18f,h*.59f)
-                    lineTo(w*.14f,h*.23f);close()
-                }
-                drawPath(path,c,style=stroke)
-                line(.5f,.31f,.5f,.56f)
-                drawCircle(c,w*.045f,Offset(w*.5f,h*.69f))
-            }
-            "heart" -> {
-                val p=Path().apply {
-                    moveTo(w*.5f,h*.85f)
-                    cubicTo(w*.16f,h*.63f,w*.06f,h*.44f,w*.17f,h*.26f)
-                    cubicTo(w*.27f,h*.10f,w*.43f,h*.16f,w*.5f,h*.31f)
-                    cubicTo(w*.57f,h*.16f,w*.73f,h*.10f,w*.83f,h*.26f)
-                    cubicTo(w*.94f,h*.44f,w*.84f,h*.63f,w*.5f,h*.85f)
-                    close()
-                }
-                drawPath(p,c,style=stroke)
-            }
-            "library" -> {
-                rect(.12f,.12f,.3f,.3f);rect(.58f,.12f,.3f,.3f)
-                rect(.12f,.58f,.3f,.3f);rect(.58f,.58f,.3f,.3f)
-            }
-            "sparkles" -> {
-                val p=Path().apply {
-                    moveTo(w*.46f,h*.13f);lineTo(w*.56f,h*.40f);lineTo(w*.83f,h*.5f)
-                    lineTo(w*.56f,h*.60f);lineTo(w*.46f,h*.87f);lineTo(w*.36f,h*.60f)
-                    lineTo(w*.09f,h*.5f);lineTo(w*.36f,h*.40f);close()
-                }
-                drawPath(p,c,style=stroke)
-                line(.83f,.08f,.83f,.30f);line(.72f,.19f,.94f,.19f)
-            }
-            "palette" -> {
-                val p=Path().apply {
-                    moveTo(w*.78f,h*.67f)
-                    cubicTo(w*.98f,h*.46f,w*.8f,h*.09f,w*.48f,h*.10f)
-                    cubicTo(w*.08f,h*.09f,w*.03f,h*.50f,w*.19f,h*.75f)
-                    cubicTo(w*.33f,h*.98f,w*.63f,h*.94f,w*.62f,h*.78f)
-                    cubicTo(w*.60f,h*.64f,w*.68f,h*.61f,w*.78f,h*.67f)
-                    close()
-                }
-                drawPath(p,c,style=stroke)
-                listOf(.28f to .38f,.46f to .25f,.66f to .31f).forEach { (x,y)->drawCircle(c,w*.055f,Offset(w*x,h*y)) }
-            }
-            "display" -> { rect(.10f,.15f,.80f,.55f);line(.5f,.70f,.5f,.86f);line(.27f,.86f,.73f,.86f) }
-            "target" -> {
-                drawCircle(c,w*.30f,style=stroke)
-                drawCircle(c,w*.09f)
-                line(.5f,.06f,.5f,.20f);line(.5f,.80f,.5f,.94f)
-                line(.06f,.5f,.20f,.5f);line(.80f,.5f,.94f,.5f)
-            }
-            "info" -> { drawCircle(c,w*.39f,style=stroke);drawCircle(c,w*.055f,Offset(w*.5f,h*.31f));line(.5f,.46f,.5f,.73f) }
-            "share" -> { line(.26f,.5f,.74f,.24f);line(.26f,.5f,.74f,.76f);listOf(.24f to .5f,.76f to .2f,.76f to .8f).forEach { (x,y)-> drawCircle(c,w*.10f,Offset(w*x,h*y)) } }
-            "remove" -> { line(.15f,.26f,.85f,.26f);line(.35f,.14f,.65f,.14f);rect(.25f,.30f,.5f,.58f);line(.43f,.42f,.43f,.76f);line(.57f,.42f,.57f,.76f) }
-            "image" -> { rect(.1f,.15f,.8f,.7f);drawCircle(c,w*.08f,Offset(w*.32f,h*.35f));line(.14f,.73f,.43f,.47f);line(.43f,.47f,.64f,.67f);line(.64f,.67f,.86f,.45f) }
-            else -> {
-                val down=kind=="import"
-                line(.5f,.13f,.5f,.67f)
-                val y=if(down) .67f else .13f
-                val from=if(down) .47f else .33f
-                line(.30f,from,.5f,y);line(.70f,from,.5f,y)
-                line(.15f,.65f,.15f,.88f);line(.15f,.88f,.85f,.88f);line(.85f,.88f,.85f,.65f)
-            }
-        }
-    }
-}
 @Composable private fun MiniDivider() { HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.65f)) }
 @Composable private fun SectionLink(title:String,subtitle:String,onClick:()->Unit,icon:String?=null) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick=onClick).padding(vertical=10.dp,horizontal=4.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -1079,8 +910,6 @@ internal fun nextMouseDesignName(names:List<String>):String {
         Text("›",fontSize=26.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
-private data class DesignActions(val ids:Set<String>,val enabled:Boolean,
-    val export:(SavedPointer)->Unit,val share:(SavedPointer)->Unit,val remove:(SavedPointer)->Unit)
 @Composable private fun PointerGrid(entries:List<SavedPointer>,columns:Int,images:LocalImages,favorites:Set<String>,choose:(SavedPointer)->Unit,favorite:(SavedPointer)->Unit,markEnd:Boolean=false,actions:DesignActions?=null) {
     Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
         val rows=entries.chunked(columns)

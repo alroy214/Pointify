@@ -12,8 +12,10 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -73,6 +75,8 @@ class StudioRtlTest {
         }
         Screen.entries.forEach { screen ->
             val tab = compose.onNodeWithTag("nav-" + screen.name)
+            tab.assertHeightIsAtLeast(StudioDimensions.MinTouchTarget)
+            tab.assertWidthIsAtLeast(StudioDimensions.MinTouchTarget)
             val config = tab.fetchSemanticsNode().config
             assertEquals(Role.Tab, config[SemanticsProperties.Role])
             assertTrue(config.contains(SemanticsActions.OnClick))

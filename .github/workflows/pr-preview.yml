@@ -40,19 +40,6 @@ jobs:
           [[ "$patch" -ge 1 ]]
           echo "POINTIFY_VERSION=0.2.$patch" >> "$GITHUB_ENV"
           echo "POINTIFY_VERSION_CODE=$((100000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
-      - name: Audit resolved runtime dependencies before and after removing declarations
-        run: |
-          set -euo pipefail
-          mkdir -p dependency-audit
-          for module in ui-tooling-preview lifecycle-runtime-compose; do
-            gradle -q :app:dependencyInsight --configuration releaseRuntimeClasspath --dependency "$module" -PpointifyAuditLegacyDependencies=true | tee "dependency-audit/$module-before.txt"
-            gradle -q :app:dependencyInsight --configuration releaseRuntimeClasspath --dependency "$module" | tee "dependency-audit/$module-after.txt"
-          done
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Pointify-dependency-audit
-          path: dependency-audit/
-          if-no-files-found: error
       - name: Build optimized preview and debug size baseline
         run: gradle :app:lintDebug :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease -PpointifyPreview=true -PpointifyVersion="$POINTIFY_VERSION" -PpointifyVersionCode="$POINTIFY_VERSION_CODE"
       - name: Verify preview APK

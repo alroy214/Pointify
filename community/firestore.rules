@@ -1,0 +1,131 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function owner(uid) { return signedIn() && request.auth.uid == uid; }
+    // Closed pilot: only an administrator can enable the service or admit members.
+    function admitted() {
+      return signedIn()
+        && get(/databases/$(database)/documents/config/community).data.enabled == true
+        && get(/databases/$(database)/documents/members/$(request.auth.uid)).data.active == true;
+    }
+    function exact(d, fields) {
+      return d.keys().hasAll(fields) && d.keys().hasOnly(fields);
+    }
+    function bounded(s, min, max) {
+      return s is string && s.size() >= min && s.size() <= max;
+    }
+    function range(n, low, high) {
+      return n is number && n >= low && n <= high;
+    }
+    function page(max) {
+      return request.query.limit != null && request.query.limit <= max
+        && (request.query.offset == null || request.query.offset == 0);
+    }
+    function pointer(d) {
+      return exact(d, ['shape','fill','outline','size','stroke','opacity','x','y'])
+        && d.shape in ['Arrow','ClassicArrow','SlimArrow','LinkHand','TextBeam','Dot','Diamond','Ring','Cross','Triangle','ModernDex']
+        && d.fill is int && d.fill >= -16777216 && d.fill <= -1
+        && d.outline is int && d.outline >= -16777216 && d.outline <= -1
+        && range(d.size,16,64) && range(d.stroke,0,4)
+        && range(d.opacity,0.1,1)
+        && range(d.x,0,0.9900000095367432) && range(d.y,0,0.9900000095367432);
+    }
+    function validDesign(d, id) {
+      return exact(d, ['ownerUid','slot','title','description','category','version','pointer','hasImage','status','createdAt','updatedAt'])
+        && d.ownerUid is string && d.slot in ['1','2','3','4','5','6','7','8','9','10']
+        && id == d.ownerUid + '_' + d.slot
+        && bounded(d.title,1,40) && bounded(d.description,0,280)
+        && d.category in ['classic','minimal','dex','creative','other']
+        && d.version is int && d.version == 1 && pointer(d.pointer)
+        && d.hasImage is bool && d.status in ['draft','published','hidden']
+        && d.createdAt is timestamp && d.updatedAt == request.time;
+    }
+    function design(id) {
+      return get(/databases/$(database)/documents/designs/$(id)).data;
+    }
+    function published(id) { return design(id).status == 'published'; }
+
+    match /profiles/{uid} {
+      allow get: if admitted();
+      allow list: if false;
+      allow create, update: if admitted() && owner(uid)
+        && exact(request.resource.data,['displayName','bio','updatedAt'])
+        && bounded(request.resource.data.displayName,1,40)
+        && bounded(request.resource.data.bio,0,160)
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if owner(uid);
+    }
+
+    match /designs/{id} {
+      allow get: if admitted() && (resource.data.status == 'published' || owner(resource.data.ownerUid));
+      allow list: if admitted() && page(20)
+        && (resource.data.status == 'published' || owner(resource.data.ownerUid));
+      allow create: if admitted() && owner(request.resource.data.ownerUid)
+        && validDesign(request.resource.data,id)
+        && request.resource.data.status == 'draft'
+        && request.resource.data.createdAt == request.time;
+      // Publishing freezes identity, metadata and design data. Hidden slots
+      // are terminal in this pilot; admin cleanup/revision policy is deferred.
+      allow update: if admitted() && owner(resource.data.ownerUid)
+        && validDesign(request.resource.data,id)
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && request.resource.data.createdAt == resource.data.createdAt
+        && (
+          (resource.data.status == 'draft' && request.resource.data.status == 'draft')
+          || (resource.data.status == 'draft' && request.resource.data.status == 'published'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt'])
+            && (!resource.data.hasImage || exists(/databases/$(database)/documents/designs/$(id)/payload/icon)))
+          || (resource.data.status in ['draft','published'] && request.resource.data.status == 'hidden'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt']))
+        );
+      allow delete: if false;
+
+      match /payload/{name} {
+        allow get: if name == 'icon' && admitted()
+          && (published(id) || owner(design(id).ownerUid));
+        allow list: if false;
+        allow create, update: if name == 'icon' && admitted() && owner(design(id).ownerUid)
+          && design(id).status == 'draft' && design(id).hasImage == true
+          && exact(request.resource.data,['png'])
+          && request.resource.data.png is bytes
+          && request.resource.data.png.size() > 0 && request.resource.data.png.size() <= 51200;
+        allow delete: if name == 'icon' && admitted() && owner(design(id).ownerUid)
+          && design(id).status == 'draft';
+      }
+
+      // Document ID is the authenticated UID: one star and one comment per member.
+      // No client-writable totals, view counts, download counts or rank fields.
+      match /stars/{uid} {
+        allow get: if admitted() && owner(uid);
+        allow list: if false;
+        allow create: if admitted() && owner(uid) && published(id)
+          && design(id).ownerUid != uid && exact(request.resource.data,['createdAt'])
+          && request.resource.data.createdAt == request.time;
+        allow update: if false;
+        allow delete: if owner(uid);
+      }
+      match /comments/{uid} {
+        allow get: if admitted() && published(id);
+        allow list: if admitted() && published(id) && page(20);
+        allow create, update: if admitted() && owner(uid) && published(id)
+          && exact(request.resource.data,['text','updatedAt'])
+          && bounded(request.resource.data.text,1,500)
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if owner(uid);
+      }
+      match /reports/{uid} {
+        allow get: if admitted() && owner(uid);
+        allow list: if false;
+        allow create: if admitted() && owner(uid) && published(id)
+          && exact(request.resource.data,['reason','details','createdAt'])
+          && request.resource.data.reason in ['spam','abuse','copyright','unsafe_design','other']
+          && bounded(request.resource.data.details,0,280)
+          && request.resource.data.createdAt == request.time;
+        allow update, delete: if false;
+      }
+    }
+    // Includes config, memberships, rankings and every unknown path.
+    match /{document=**} { allow read, write: if false; }
+  }
+}

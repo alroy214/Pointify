@@ -1,0 +1,47 @@
+# Pointify Community | foundation
+
+Local-only prototype for [#26](https://github.com/alroy214/Pointify/issues/26). This directory is independent of the Android app. No Firebase project, billing account, network permission, SDK integration, or deployment has been created.
+
+## Non-negotiable constraints
+
+Use a separate Firebase **Spark** project, no billing account, no Cloud Storage or Cloud Functions. Keep the local studio fully functional without network or account. No analytics, tracking, private-library sync or device diagnostics. If free quota is exhausted, the community may become unavailable. Never silently upgrade to Blaze.
+
+## Pilot data model
+
+| Path | Purpose |
+| --- | --- |
+| config/community | Admin-only kill switch: enabled (boolean) |
+| members/{uid} | Admin-only pilot admission: active (boolean) |
+| profiles/{uid} | Explicit public display name and bio, readable by admitted members |
+| designs/{uid}_{slot} | Ten slots per member, exact versioned design metadata; draft → published → hidden |
+| designs/{id}/payload/icon | Optional PNG bytes, max 50 KiB, fetched separately |
+| designs/{id}/stars/{uid} | One star per member per design, no self-stars |
+| designs/{id}/comments/{uid} | One editable comment per member per design |
+| designs/{id}/reports/{uid} | One private report per member per design, admin review |
+
+Use Firebase Auth UIDs (no email, phone number, token or device identifier in public documents). Pilot profiles and comments are visible to admitted members; clearly disclose this. No client can administer memberships, kill switch, or global scores. A draft is private to its owner. A published design is immutable except hiding it; hidden slots cannot be reused without trusted administrative cleanup. This avoids reassigning reactions to different designs. Administrators use the console/authorized tools; admin SDKs bypass rules and require separate access control.
+
+## Publishing and browsing
+
+1. Create a draft with exact supported shape/colors/geometry. Use server timestamps for createdAt/updatedAt. No local ID, settings or profile file path.
+2. For images, normalize and verify a static visible PNG locally, cap at 50 KiB and write the binary payload. Rules enforce size/type, not PNG decoding. Treat all downloaded content as untrusted; use the hardened local importer/decoder after reconstruction of the portable design. Do not execute embedded data.
+3. Publish by changing only status and updatedAt. The rules require an image document for image designs. Fetch published designs with where(status == published), orderBy(createdAt, desc), limit(20), and cursors; add category equality for category feeds. Fetch image bytes only on demand; no realtime listeners for gallery.
+4. Hide a design to remove it from public reads. Previously downloaded copies cannot be recalled. Draft and hidden cleanup, account deletion and moderation require trusted admin operations; deleting a parent document does not remove subcollections. Do not enable public registration until these processes are implemented.
+
+## Explicit limitations / public-release blockers
+
+- The emulator rules are a closed pilot, not production-ready. App Check is not enforced by this repository; configure and verify Play Integrity for Galaxy Store/sideload distribution and supported devices before enabling a live community.
+- Firebase Rules cannot decode images, do general per-user rate limiting, detect all spam, or prove one account per person. The ten slots and UID-keyed actions limit unique documents, not repeated writes, reads or collusion. A malicious member can exhaust quota. Disable access if needed; no billing fallback.
+- Stars are private and client totals are prohibited. Trusted counts/leaderboards, download metrics, full-text search, multi-comment threads and automated moderation are deferred. Do not expose unverified client counters. No public ranking is implemented here.
+- No live service, identity setup, deletion workflow or moderation UI exists yet. Before real users: validate all rules against the emulator, test adversarial imports, design deletion and reporting workflows, review privacy/UGC policies, set up Auth/App Check, manually verify Spark and quotas. Use a demo project for emulator tests only.
+
+## Local verification
+
+Install Node.js, Java and the Firebase CLI locally. From this directory, run npm install, then npm test. The test script starts the Firestore emulator with a demo project ID; no deployment or production connection. This suite is intentionally not wired into Android CI.
+
+References:
+- https://firebase.google.com/docs/projects/billing/firebase-pricing-plans
+- https://firebase.google.com/docs/firestore/quotas
+- https://firebase.google.com/docs/firestore/security/rules-conditions
+- https://firebase.google.com/docs/firestore/security/rules-query
+- https://firebase.google.com/docs/app-check/android/play-integrity-provider

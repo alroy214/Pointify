@@ -1,0 +1,72 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
+import { doc, setDoc, updateDoc, getDoc, getDocs, collection, query, where, limit, serverTimestamp, Bytes, deleteDoc } from 'firebase/firestore';
+
+let env;
+const db = uid => env.authenticatedContext(uid).firestore();
+const ptr = {shape:'Arrow',fill:-1,outline:-16777216,size:28,stroke:1.5,opacity:1,x:.16,y:.12};
+const draft = (uid,slot='1',hasImage=false) => ({ownerUid:uid,slot,title:'Pointer',description:'',category:'classic',version:1,pointer:ptr,hasImage,status:'draft',createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
+before(async () => {
+  env = await initializeTestEnvironment({projectId:'demo-pointify-community',firestore:{rules:readFileSync('firestore.rules','utf8')}});
+  await env.clearFirestore();
+  await env.withSecurityRulesDisabled(async ctx => {
+    const admin=ctx.firestore();
+    await setDoc(doc(admin,'config/community'),{enabled:true});
+    for (const uid of ['alice','bob']) await setDoc(doc(admin,'members',uid),{active:true});
+  });
+});
+after(async () => { await env?.cleanup(); });
+
+test('closed pilot, ownership, bounded schema, publication and interactions', async () => {
+  const a=db('alice'), b=db('bob'), stranger=db('mallory');
+  const path='designs/alice_1';
+  await assertFails(setDoc(doc(stranger,'members/mallory'),{active:true}));
+  await assertFails(setDoc(doc(stranger,'designs/mallory_1'),draft('mallory')));
+  await assertFails(setDoc(doc(a,'config/community'),{enabled:false}));
+  await assertFails(setDoc(doc(b,path),draft('alice')));
+  await assertFails(setDoc(doc(a,'designs/alice_11'),draft('alice','11')));
+  await assertFails(setDoc(doc(a,path),{...draft('alice'),stars:99999}));
+  await assertFails(setDoc(doc(a,path),{...draft('alice'),pointer:{...ptr,size:'28'}}));
+  await assertFails(setDoc(doc(a,path),{...draft('alice'),pointer:{...ptr,fill:0}}));
+  await assertFails(setDoc(doc(a,path),{...draft('alice'),pointer:{...ptr,shape:'hidden'}}));
+  await assertSucceeds(setDoc(doc(a,path),draft('alice','1',true)));
+  await assertFails(getDoc(doc(b,path)));
+  await assertFails(updateDoc(doc(a,path),{status:'published',updatedAt:serverTimestamp()}));
+  const image=doc(a,path,'payload','icon');
+  await assertFails(setDoc(image,{png:Bytes.fromUint8Array(new Uint8Array(51201))}));
+  // Rules enforce byte bounds only; decoder validation is a separate client gate.
+  await assertSucceeds(setDoc(image,{png:Bytes.fromUint8Array(new Uint8Array([1,2,3]))}));
+  await assertFails(getDoc(doc(b,path,'payload','icon')));
+  await assertSucceeds(updateDoc(doc(a,path),{status:'published',updatedAt:serverTimestamp()}));
+  await assertSucceeds(getDoc(doc(b,path)));
+  await assertSucceeds(getDoc(doc(b,path,'payload','icon')));
+  await assertFails(getDoc(doc(stranger,path)));
+  await assertFails(getDocs(collection(b,'designs')));
+  await assertSucceeds(getDocs(query(collection(b,'designs'),where('status','==','published'),limit(20))));
+  await assertFails(updateDoc(doc(b,path),{title:'Hijacked',updatedAt:serverTimestamp()}));
+  await assertFails(updateDoc(doc(a,path),{title:'Changed',updatedAt:serverTimestamp()}));
+  await assertFails(setDoc(image,{png:Bytes.fromUint8Array(new Uint8Array([4]))}));
+  const star=doc(b,path,'stars','bob');
+  await assertFails(setDoc(doc(a,path,'stars','alice'),{createdAt:serverTimestamp()}));
+  await assertSucceeds(setDoc(star,{createdAt:serverTimestamp()}));
+  await assertFails(setDoc(star,{createdAt:serverTimestamp()}));
+  await assertFails(getDocs(collection(a,path,'stars')));
+  await assertFails(setDoc(doc(b,path,'comments','alice'),{text:'Forged',updatedAt:serverTimestamp()}));
+  await assertSucceeds(setDoc(doc(b,path,'comments','bob'),{text:'Nice',updatedAt:serverTimestamp()}));
+  await assertFails(setDoc(doc(b,path,'comments','bob'),{text:'x'.repeat(501),updatedAt:serverTimestamp()}));
+  await assertSucceeds(setDoc(doc(b,path,'reports','bob'),{reason:'spam',details:'',createdAt:serverTimestamp()}));
+  await assertFails(getDoc(doc(a,path,'reports','bob')));
+  await assertSucceeds(updateDoc(doc(a,path),{status:'hidden',updatedAt:serverTimestamp()}));
+  await assertFails(getDoc(doc(b,path)));
+  await assertFails(getDoc(doc(b,path,'payload','icon')));
+  await assertFails(getDocs(query(collection(b,path,'comments'),limit(20))));
+  await assertFails(updateDoc(doc(a,path),{status:'published',updatedAt:serverTimestamp()}));
+  await assertSucceeds(deleteDoc(star));
+  await assertFails(deleteDoc(doc(a,path)));
+  await env.withSecurityRulesDisabled(ctx => updateDoc(doc(ctx.firestore(),'config/community'),{enabled:false}));
+  await assertFails(getDoc(doc(a,path)));
+  await assertFails(setDoc(doc(a,'designs/alice_2'),draft('alice','2')));
+  assert.ok(true);
+});

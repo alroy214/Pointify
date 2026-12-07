@@ -21,14 +21,15 @@ jobs:
           gradle-version: '9.3.1'
       - uses: android-actions/setup-android@v3
         with:
-          packages: 'platform-tools platforms;android-37 build-tools;36.0.0'
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
       - run: sdkmanager --list_installed
       - run: gradle :app:lintDebug :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease
   emulator:
     strategy:
       fail-fast: false
       matrix:
-        api: [29, 31, 35, 37]
+        api: ['29', '31', '35', '37.0']
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -44,7 +45,8 @@ jobs:
           gradle-version: '9.3.1'
       - uses: android-actions/setup-android@v3
         with:
-          packages: 'platform-tools platforms;android-37 build-tools;36.0.0'
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
       - run: sdkmanager --list_installed
       - name: Enable KVM
         run: |
@@ -55,7 +57,7 @@ jobs:
         with:
           api-level: ${{ matrix.api }}
           arch: x86_64
-          target: google_apis
+          target: ${{ matrix.api == '37.0' && 'google_apis_ps16k' || 'google_apis' }}
           script: |
             adb shell wm size 1080x2400
             adb shell wm density 360

@@ -7,7 +7,9 @@ val pointifyVersion = providers.gradleProperty("pointifyVersion").orElse("0.2.0"
 val pointifyVersionCode = providers.gradleProperty("pointifyVersionCode").orElse("2").get().toInt()
 android {
     namespace = "com.alroy.pointify"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 0 }
+    }
     defaultConfig {
         applicationId = "com.alroy.pointify"
         manifestPlaceholders["pointifyLabel"] = if (prPreview) "Pointify Preview" else "@string/app_name"

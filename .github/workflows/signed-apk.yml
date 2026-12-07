@@ -25,7 +25,8 @@ jobs:
           gradle-version: '9.3.1'
       - uses: android-actions/setup-android@v3
         with:
-          packages: 'platform-tools platforms;android-37 build-tools;36.0.0'
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
       - name: Set build version
         run: |
           set -euo pipefail
@@ -50,11 +51,11 @@ jobs:
           printf '%s' "$KEYSTORE" | base64 --decode > "$POINTIFY_KEYSTORE_PATH"
           gradle :app:assembleRelease -PpointifyVersion="$POINTIFY_VERSION" -PpointifyVersionCode="$POINTIFY_VERSION_CODE"
           APK=app/build/outputs/apk/release/app-release.apk
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK" > "$RUNNER_TEMP/cert.txt"
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs "$APK" > "$RUNNER_TEMP/cert.txt"
           actual=$(awk -F ': ' '/^Signer #1 certificate SHA-256 digest:/ {print $2}' "$RUNNER_TEMP/cert.txt")
           [[ "${actual,,}" == "${CERT_PIN,,}" ]] || { echo "::error::Signing certificate pin mismatch"; exit 1; }
           mkdir -p dist
-          badging=$("$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK")
+          badging=$("$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "$APK")
           grep "^package: name='com.alroy.pointify'" <<< "$badging"
           version=$(sed -n "s/^package: .*versionName='\([^']*\)'.*/\1/p" <<< "$badging")
           [[ "$version" == "$POINTIFY_VERSION" ]]

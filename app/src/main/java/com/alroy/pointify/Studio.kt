@@ -164,131 +164,120 @@ internal val panelShape: RoundedCornerShape
         onSelect = navigation::select,
         onExpand = navigation::expand
     ) { inset, wide, compact ->
-        if(page==Screen.Home) {
-            BoxWithConstraints(Modifier.fillMaxSize().padding(inset)) {
-            val viewport=constraints.maxHeight
-            val horizontal=if(wide && !compact) 32.dp else 16.dp
-            val vertical=if(compact) 10.dp else 18.dp
-            StudioStageLayout(viewport, navigation.homeScroll, horizontal, vertical, if (compact) 12.dp else 20.dp, navigation::updateGeometry) {
-                    StudioHomeScreen(
-                        state = state,
-                        images = images,
-                        wide = wide,
-                        homeDraft = homeDraft,
+        val problem = if (!engine.available) {
+            stringResource(R.string.error_unsupported_device)
+        } else engineError
+        StudioScreenRouter(
+            modifier = Modifier.fillMaxSize().padding(inset),
+            navigation = navigation,
+            wide = wide,
+            compact = compact,
+            problem = problem,
+            home = {
+                StudioHomeScreen(
+                    state = state,
+                    images = images,
+                    wide = wide,
+                    homeDraft = homeDraft,
+                    draft = draft,
+                    problem = problem,
+                    busy = busy,
+                    canApply = engine.available&&!busy,
+                    actions = designActions,
+                    tabletScale = tabletScale,
+                    scale = scale,
+                    apply = pointerControls::apply,
+                    edit = editorActions::edit,
+                    openDetail = navigation::openDetail,
+                    openLibrary = { selected ->
+                        filterId = selected.name
+                        if (selected == LibraryFilter.Suggested) suggestedFilterId = null
+                        navigation.openDetail(Screen.Library)
+                    },
+                    choose = editorActions::select,
+                    favorite = { p -> changePreference { operations.toggleFavorite(p.id) } },
+                    importImage = { fileActions.importImage() },
+                    importDesign = { fileActions.importDesign() },
+                    setRemouse = { enabled -> changePreference { operations.setRemouse(enabled) } },
+                    showReset = { if(!busy&&!savingDesign) resetOptions=true }
+                )
+            },
+            library = {
+                StudioLibraryScreen(
+                    state = state,
+                    images = images,
+                    wide = wide,
+                    filter = filter,
+                    suggestedFilter = suggestedFilter,
+                    onFilter = { filterId = it.name },
+                    onSuggestedFilter = { suggestedFilterId = it?.name },
+                    actions = designActions,
+                    choose = editorActions::select,
+                    favorite = { p -> changePreference { operations.toggleFavorite(p.id) } },
+                    importImage = { fileActions.importImage() },
+                    importDesign = { fileActions.importDesign() }
+                )
+            },
+            editor = { anchor ->
+                StudioCustomizeScreen(
+                    draft = draft,
+                    images = images,
+                    wide = wide,
+                    anchor = anchor,
+                    profile = state.saved.firstOrNull { it.id==activeProfileId },
+                    hasSavedDesign = activeProfileId!=null,
+                    actions = designActions,
+                    canApply = engine.available&&!busy&&!savingDesign,
+                    previewSeconds = previewSeconds,
+                    reset = ::resetDraft,
+                    edit = editorActions::edit,
+                    save = editorActions::saveCurrent,
+                    saveNew = editorActions::requestSaveNew,
+                    apply = pointerControls::apply,
+                    preview = pointerControls::preview,
+                    cancelPreview = {pointerActions.cancelPreview()},
+                    importImage = {fileActions.importImage()},
+                    importDesign = {fileActions.importDesign()}
+                ) {
+                    DisplayScalingPanel(
+                        modifier = anchor("scaling"),
+                        displays = display.displays,
+                        target = display.target,
+                        currentDisplayId = display.current?.displayId,
+                        currentDisplayName = display.current?.name,
                         draft = draft,
-                        problem = if (!engine.available) context.getString(R.string.error_unsupported_device) else engineError,
-                        busy = busy,
-                        canApply = engine.available&&!busy,
-                        actions = designActions,
+                        density = display.density,
+                        pointerDensity = pointerDensity,
+                        external = display.external,
                         tabletScale = tabletScale,
                         scale = scale,
-                        apply = pointerControls::apply,
-                        edit = editorActions::edit,
-                        openDetail = navigation::openDetail,
-                        openLibrary = { selected ->
-                            filterId = selected.name
-                            if (selected == LibraryFilter.Suggested) suggestedFilterId = null
-                            navigation.openDetail(Screen.Library)
-                        },
-                        choose = editorActions::select,
-                        favorite = { p -> changePreference { operations.toggleFavorite(p.id) } },
-                        importImage = { fileActions.importImage() },
-                        importDesign = { fileActions.importDesign() },
-                        setRemouse = { enabled -> changePreference { operations.setRemouse(enabled) } },
-                        showReset = { if(!busy&&!savingDesign) resetOptions=true }
-                    )
-            }
-            }
-        } else key(page) {
-            val detailScroll = navigation.detailScroll(page)
-            StudioDetailLayout(
-                modifier = Modifier.fillMaxSize().padding(inset),
-                scroll = detailScroll,
-                requestedAnchor = navigation.pendingDetail,
-                onAnchorReached = navigation::completeDetailAnchor,
-                wide = wide,
-                compact = compact
-            ) { anchor ->
-                val problem = if (!engine.available) context.getString(R.string.error_unsupported_device) else engineError
-                if (problem != null && page in listOf(Screen.Home, Screen.Editor, Screen.Settings)) {
-                    Surface(shape=panelShape,color=MaterialTheme.colorScheme.errorContainer) {
-                        Text(problem,Modifier.fillMaxWidth().padding(16.dp),color=MaterialTheme.colorScheme.onErrorContainer)
-                    }
-                }
-                when(page) {
-                    Screen.Home -> Unit
-                    Screen.Library -> StudioLibraryScreen(
-                        state = state,
-                        images = images,
-                        wide = wide,
-                        filter = filter,
-                        suggestedFilter = suggestedFilter,
-                        onFilter = { filterId = it.name },
-                        onSuggestedFilter = { suggestedFilterId = it?.name },
-                        actions = designActions,
-                        choose = editorActions::select,
-                        favorite = { p -> changePreference { operations.toggleFavorite(p.id) } },
-                        importImage = { fileActions.importImage() },
-                        importDesign = { fileActions.importDesign() }
-                    )
-                    Screen.Editor -> StudioCustomizeScreen(
-                        draft = draft,
-                        images = images,
-                        wide = wide,
-                        anchor = anchor,
-                        profile = state.saved.firstOrNull { it.id==activeProfileId },
-                        hasSavedDesign = activeProfileId!=null,
-                        actions = designActions,
-                        canApply = engine.available&&!busy&&!savingDesign,
-                        previewSeconds = previewSeconds,
-                        reset = ::resetDraft,
-                        edit = editorActions::edit,
-                        save = editorActions::saveCurrent,
-                        saveNew = editorActions::requestSaveNew,
-                        apply = pointerControls::apply,
-                        preview = pointerControls::preview,
-                        cancelPreview = {pointerActions.cancelPreview()},
-                        importImage = {fileActions.importImage()},
-                        importDesign = {fileActions.importDesign()}
-                    ) {
-                        DisplayScalingPanel(
-                            modifier = anchor("scaling"),
-                            displays = display.displays,
-                            target = display.target,
-                            currentDisplayId = display.current?.displayId,
-                            currentDisplayName = display.current?.name,
-                            draft = draft,
-                            density = display.density,
-                            pointerDensity = pointerDensity,
-                            external = display.external,
-                            tabletScale = tabletScale,
-                            scale = scale,
-                            reset = ::resetProfiles,
-                            selectDisplay = { id -> changePreference { operations.selectDisplay(id) } },
-                            changeTabletScale = { tabletScale=it },
-                            commitTabletScale = { val selected=tabletScale; changePreference { operations.setTabletScale(selected) } },
-                            changeExternalScale = { scale=it },
-                            commitExternalScale = { val selected=scale; changePreference { operations.setExternalScale(selected) } },
-                            copyDiagnostics = {
-                                copyDisplayDiagnostics(context, display, draft, engine)
-                                status = context.getString(R.string.status_diagnostics_copied)
-                            }
-                        )
-                    }
-                    Screen.Settings -> StudioSettingsScreen(
-                        state = state,
-                        anchor = anchor,
-                        setRemouse = { enabled -> changePreference { operations.setRemouse(enabled) } },
-                        canRestore = engine.available && !busy,
-                        restore = { confirmRestore=true },
-                        changeAppearance = { transform -> changePreference { operations.updatePreferences(transform) } },
-                        showAbout = { about=true },
-                        resetSettings = { if(!busy&&!savingDesign) confirmSettingsReset=true },
-                        factoryReset = { if(!busy&&!savingDesign) confirmFactoryReset=true }
+                        reset = ::resetProfiles,
+                        selectDisplay = { id -> changePreference { operations.selectDisplay(id) } },
+                        changeTabletScale = { tabletScale=it },
+                        commitTabletScale = { val selected=tabletScale; changePreference { operations.setTabletScale(selected) } },
+                        changeExternalScale = { scale=it },
+                        commitExternalScale = { val selected=scale; changePreference { operations.setExternalScale(selected) } },
+                        copyDiagnostics = {
+                            copyDisplayDiagnostics(context, display, draft, engine)
+                            status = context.getString(R.string.status_diagnostics_copied)
+                        }
                     )
                 }
+            },
+            settings = { anchor ->
+                StudioSettingsScreen(
+                    state = state,
+                    anchor = anchor,
+                    setRemouse = { enabled -> changePreference { operations.setRemouse(enabled) } },
+                    canRestore = engine.available && !busy,
+                    restore = { confirmRestore=true },
+                    changeAppearance = { transform -> changePreference { operations.updatePreferences(transform) } },
+                    showAbout = { about=true },
+                    resetSettings = { if(!busy&&!savingDesign) confirmSettingsReset=true },
+                    factoryReset = { if(!busy&&!savingDesign) confirmFactoryReset=true }
+                )
             }
-        }
+        )
     }
     StudioDialogs(
         showExit = navigation.showExit,
@@ -582,7 +571,7 @@ private class StudioNavigationState(
 
     val page: Screen get() = Screen.valueOf(screenName.value)
     val pendingDetail: String? get() = detailAnchor.value
-    val pendingSection: Screen? get() = sectionName.value?.let(Screen::valueOf)
+    val pendingSection: Screen? get() = sectionName.value?.let { Screen.valueOf(it) }
     val showExit: Boolean get() = pendingExit != null
     val scrollProgress: Float get() = geometry.progress(homeScroll.value)
     val visibleSection: Screen get() = Screen.entries[geometry.active(homeScroll.value)]
@@ -773,5 +762,79 @@ private class StudioEditorActions(
             editor.markSaved(snapshot, id)
             showSaveDialog(false)
         }
+    }
+}
+
+/** Routes presentation slots without owning their data or action implementations. */
+@Composable
+private fun StudioScreenRouter(
+    modifier: Modifier,
+    navigation: StudioNavigationState,
+    wide: Boolean,
+    compact: Boolean,
+    problem: String?,
+    home: @Composable () -> Unit,
+    library: @Composable () -> Unit,
+    editor: @Composable ((String) -> Modifier) -> Unit,
+    settings: @Composable ((String) -> Modifier) -> Unit
+) {
+    val page = navigation.page
+    if (page == Screen.Home) {
+        StudioHomeViewport(modifier, navigation, wide, compact, home)
+    } else key(page) {
+        StudioDetailLayout(
+            modifier = modifier,
+            scroll = navigation.detailScroll(page),
+            requestedAnchor = navigation.pendingDetail,
+            onAnchorReached = navigation::completeDetailAnchor,
+            wide = wide,
+            compact = compact
+        ) { anchor ->
+            if (page == Screen.Editor || page == Screen.Settings) {
+                StudioProblemBanner(problem)
+            }
+            when (page) {
+                Screen.Home -> Unit
+                Screen.Library -> library()
+                Screen.Editor -> editor(anchor)
+                Screen.Settings -> settings(anchor)
+            }
+        }
+    }
+}
+
+@Composable
+private fun StudioHomeViewport(
+    modifier: Modifier,
+    navigation: StudioNavigationState,
+    wide: Boolean,
+    compact: Boolean,
+    content: @Composable () -> Unit
+) {
+    BoxWithConstraints(modifier) {
+        val horizontal = if (wide && !compact) 32.dp else 16.dp
+        val vertical = if (compact) 10.dp else 18.dp
+        val spacing = if (compact) 12.dp else 20.dp
+        StudioStageLayout(
+            constraints.maxHeight,
+            navigation.homeScroll,
+            horizontal,
+            vertical,
+            spacing,
+            navigation::updateGeometry,
+            content
+        )
+    }
+}
+
+@Composable
+private fun StudioProblemBanner(problem: String?) {
+    if (problem == null) return
+    Surface(shape = panelShape, color = MaterialTheme.colorScheme.errorContainer) {
+        Text(
+            problem,
+            Modifier.fillMaxWidth().padding(16.dp),
+            color = MaterialTheme.colorScheme.onErrorContainer
+        )
     }
 }

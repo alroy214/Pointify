@@ -20,8 +20,8 @@ android {
         applicationId = "com.alroy.pointify.nanosandbox"
         minSdk = 29
         targetSdk = 37
-        versionCode = 2
-        versionName = "0.2-experimental"
+        versionCode = providers.gradleProperty("nanoVersionCode").map(String::toInt).orElse(2).get()
+        versionName = providers.gradleProperty("nanoVersionName").orElse("0.2-experimental").get()
     }
     buildTypes {
         getByName("release") {

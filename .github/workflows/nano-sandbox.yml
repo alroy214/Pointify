@@ -31,8 +31,17 @@ jobs:
         with:
           cmdline-tools-version: '15859902'
           packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+      - name: Set monotonically increasing candidate version
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_RUN_NUMBER" =~ ^[1-9][0-9]*$ && "$GITHUB_RUN_ATTEMPT" =~ ^[1-9][0-9]*$ ]]
+          (( GITHUB_RUN_ATTEMPT < 100 && GITHUB_RUN_NUMBER <= 20998999 ))
+          code=$((100000 + GITHUB_RUN_NUMBER * 100 + GITHUB_RUN_ATTEMPT))
+          (( code <= 2100000000 ))
+          echo "NANO_VERSION_CODE=$code" >> "$GITHUB_ENV"
+          echo "NANO_VERSION_NAME=0.2-experimental.$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" >> "$GITHUB_ENV"
       - name: Compile, test and lint isolated sandbox
-        run: gradle -p experiments/nano :testDebugUnitTest :testReleaseUnitTest :lintDebug :lintRelease :assembleDebug :assembleRelease --continue
+        run: gradle -p experiments/nano :testDebugUnitTest :testReleaseUnitTest :lintDebug :lintRelease :assembleDebug :assembleRelease -PnanoVersionCode="$NANO_VERSION_CODE" -PnanoVersionName="$NANO_VERSION_NAME" --continue
       - name: Inspect APK manifest
         run: |
           set -euo pipefail
@@ -44,6 +53,7 @@ jobs:
             "$ANDROID_HOME/build-tools/37.0.0/aapt" dump permissions "${apks[0]}" | tee "nano-apk-$variant-permissions.txt"
             grep -q "package: name='com.alroy.pointify.nanosandbox'" "nano-apk-$variant-badging.txt"
             grep -q "sdkVersion:'29'" "nano-apk-$variant-badging.txt"
+            grep -q "versionCode='$NANO_VERSION_CODE'" "nano-apk-$variant-badging.txt"
             if grep -q "android.permission.INTERNET" "nano-apk-$variant-permissions.txt"; then
               echo "::error::Unexpected INTERNET permission in $variant"
               exit 1
@@ -78,25 +88,12 @@ jobs:
           print("Standalone optimized size is not the incremental production APK size.")
           PY
           cat nano-apk-size.txt >> "$GITHUB_STEP_SUMMARY"
-      - name: Upload directly installable APK
-        uses: actions/upload-artifact@v7
+      # Candidates are disposable test-key APKs; only the trusted main publisher distributes updates.
+      - name: Upload verified signing candidates
+        uses: actions/upload-artifact@v4
         with:
-          path: nano-artifact/Pointify-Nano-Sandbox-debug.apk
-          archive: false
-          if-no-files-found: error
-          retention-days: 7
-      - name: Upload optimized APK directly
-        uses: actions/upload-artifact@v7
-        with:
-          path: nano-artifact/Pointify-Nano-Sandbox-optimized.apk
-          archive: false
-          if-no-files-found: error
-          retention-days: 7
-      - name: Upload APK checksum
-        uses: actions/upload-artifact@v7
-        with:
-          path: nano-artifact/SHA256SUMS
-          archive: false
+          name: Nano-signing-candidates-${{ github.run_attempt }}
+          path: nano-artifact/
           if-no-files-found: error
           retention-days: 7
       - uses: actions/upload-artifact@v4

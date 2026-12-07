@@ -162,7 +162,6 @@ internal fun StudioBottomBar(
                     )
             )
             BottomNavigationTabs(animated, activeSection, select, expand)
-
         }
     }
 }
@@ -274,7 +273,6 @@ internal fun StudioRail(
                         )
                 )
                 RailNavigationTabs(animated, activeSection, select, expand)
-
             }
         }
     }

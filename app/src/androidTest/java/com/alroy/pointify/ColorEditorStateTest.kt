@@ -36,11 +36,8 @@ class ColorEditorStateTest {
         brightness.performSemanticsAction(SemanticsActions.SetProgress) { action ->
             assertTrue(action(0.5f))
         }
-        assertEquals(
-            0.5f,
-            brightness.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current,
-            0.01f
-        )
+        val config = brightness.fetchSemanticsNode().config
+        assertEquals(0.5f, config[SemanticsProperties.ProgressBarRangeInfo].current, 0.01f)
     }
 
     @Test

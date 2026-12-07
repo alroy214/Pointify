@@ -150,11 +150,7 @@ private fun EditorPreviewActions(
 }
 
 @Composable
-private fun EditorImportMenu(
-    enabled: Boolean,
-    importImage: () -> Unit,
-    importDesign: () -> Unit
-) {
+private fun EditorImportMenu(enabled: Boolean, importImage: () -> Unit, importDesign: () -> Unit) {
     var importMenu by remember { mutableStateOf(false) }
     Box {
         TextButton(onClick = {

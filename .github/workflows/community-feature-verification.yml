@@ -4,6 +4,7 @@ on:
     branches: [feature/community-foundation]
     paths:
       - '.github/workflows/community-feature-verification.yml'
+      - 'community-feature/**'
 permissions:
   contents: read
 jobs:

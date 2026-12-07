@@ -430,13 +430,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                     }
                 } else SnackbarHost(snack)
             },topBar={ CenterAlignedTopAppBar(title={ Text(if(page==Screen.Home) stringResource(R.string.app_name) else stringResource(page.titleRes),fontWeight=FontWeight.SemiBold) },navigationIcon={if(page!=Screen.Home) IconButton(onClick={backToMain()},modifier=Modifier.testTag("studio-back").semantics{contentDescription=context.getString(R.string.a11y_back)}) {
-                    val color=LocalContentColor.current
-                    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-                    Canvas(Modifier.size(24.dp).graphicsLayer { scaleX = if (rtl) -1f else 1f }) {
-                        val p=Path().apply { moveTo(size.width*.62f,size.height*.2f);lineTo(size.width*.3f,size.height*.5f);lineTo(size.width*.62f,size.height*.8f) }
-                        drawPath(p,color,style=Stroke(width=2.dp.toPx(),cap=StrokeCap.Round,join=StrokeJoin.Round))
-                        drawLine(color,Offset(size.width*.3f,size.height*.5f),Offset(size.width*.83f,size.height*.5f),2.dp.toPx(),StrokeCap.Round)
-                    }
+                    StudioVectorIcon(R.drawable.ic_action_back, StudioDimensions.NavigationIcon)
                 }},
                 ) },bottomBar={if(!rail) nav(false)}) { inset ->
                 if(page==Screen.Home) {

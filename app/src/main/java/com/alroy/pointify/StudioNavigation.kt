@@ -94,10 +94,17 @@ internal enum class Screen(@StringRes val titleRes: Int) {
     }
 }
 
-@Composable private fun NavGlyph(s:Screen) { val c=LocalContentColor.current; Canvas(Modifier.size(24.dp)) { val w=size.width; val h=size.height; val stroke=Stroke(width=w*.085f,cap=StrokeCap.Round,join=StrokeJoin.Round)
-    fun line(x1:Float,y1:Float,x2:Float,y2:Float)=drawLine(c,Offset(w*x1,h*y1),Offset(w*x2,h*y2),stroke.width,StrokeCap.Round)
-    when(s){Screen.Home->{val p=Path().apply{moveTo(w*.12f,h*.46f);lineTo(w*.5f,h*.12f);lineTo(w*.88f,h*.46f);lineTo(w*.77f,h*.46f);lineTo(w*.77f,h*.88f);lineTo(w*.23f,h*.88f);lineTo(w*.23f,h*.46f);close()};drawPath(p,c,style=stroke)};Screen.Library->{for(i in 0..1)for(j in 0..1)drawRoundRect(c,Offset(w*(.12f+i*.46f),h*(.12f+j*.46f)),Size(w*.32f,h*.32f),androidx.compose.ui.geometry.CornerRadius(w*.06f),style=stroke)};Screen.Editor->{line(.15f,.24f,.85f,.24f);line(.15f,.5f,.85f,.5f);line(.15f,.76f,.85f,.76f);drawCircle(c,w*.10f,Offset(w*.34f,h*.24f));drawCircle(c,w*.10f,Offset(w*.68f,h*.5f));drawCircle(c,w*.10f,Offset(w*.45f,h*.76f))};Screen.Settings->{drawCircle(c,w*.33f,style=stroke);drawCircle(c,w*.12f,style=stroke);for(i in 0..7){val a=i*Math.PI/4;val x=kotlin.math.cos(a).toFloat();val y=kotlin.math.sin(a).toFloat();line(.5f+x*.34f,.5f+y*.34f,.5f+x*.45f,.5f+y*.45f)}} }
-} }
+@Composable
+private fun NavGlyph(screen: Screen) {
+    val icon = when (screen) {
+        Screen.Home -> R.drawable.ic_action_nav_home
+        Screen.Library -> R.drawable.ic_action_nav_library
+        Screen.Editor -> R.drawable.ic_action_nav_editor
+        Screen.Settings -> R.drawable.ic_action_nav_settings
+    }
+    StudioVectorIcon(icon, StudioDimensions.NavigationIcon)
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable internal fun StudioRail(progress:Float,activeSection:Screen,select:(Screen)->Unit,expand:(Screen)->Unit) {
     val animated by animateFloatAsState(progress,animationSpec=spring(dampingRatio=.9f,stiffness=380f,visibilityThreshold=.001f),label="Navigation progress")

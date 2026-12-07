@@ -6,7 +6,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 
 internal enum class StudioGlyph(@DrawableRes val drawable: Int) {
     Reset(R.drawable.ic_action_reset),
@@ -29,10 +29,15 @@ internal enum class StudioGlyph(@DrawableRes val drawable: Int) {
 
 @Composable
 internal fun ActionGlyph(glyph: StudioGlyph) {
-    // Decorative: the containing button or row supplies its accessible label.
+    StudioVectorIcon(glyph.drawable, StudioDimensions.ActionIcon)
+}
+
+/** Decorative icon: the enclosing Material control provides its label. */
+@Composable
+internal fun StudioVectorIcon(@DrawableRes drawable: Int, size: Dp) {
     Icon(
-        painter = painterResource(glyph.drawable),
+        painter = painterResource(drawable),
         contentDescription = null,
-        modifier = Modifier.size(StudioDimensions.ActionIcon)
+        modifier = Modifier.size(size)
     )
 }

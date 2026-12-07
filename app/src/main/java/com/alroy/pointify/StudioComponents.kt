@@ -124,17 +124,7 @@ internal fun SectionLink(
     TooltipBox(positionProvider=TooltipDefaults.rememberPlainTooltipPositionProvider(),
         tooltip={PlainTooltip { Text(stringResource(R.string.ui_expand)) }},state=rememberTooltipState()) {
         IconButton(onClick=open,modifier=Modifier.semantics { contentDescription=expandDescription }) {
-            val color=LocalContentColor.current
-            Canvas(Modifier.size(24.dp)) {
-                val w=size.width; val h=size.height
-                val p=Path().apply {
-                    moveTo(w*.58f,h*.16f);lineTo(w*.84f,h*.16f);lineTo(w*.84f,h*.42f)
-                    moveTo(w*.84f,h*.16f);lineTo(w*.56f,h*.44f)
-                    moveTo(w*.42f,h*.84f);lineTo(w*.16f,h*.84f);lineTo(w*.16f,h*.58f)
-                    moveTo(w*.16f,h*.84f);lineTo(w*.44f,h*.56f)
-                }
-                drawPath(p,color,style=Stroke(width=2.dp.toPx(),cap=StrokeCap.Round,join=StrokeJoin.Round))
-            }
+            StudioVectorIcon(R.drawable.ic_action_expand, StudioDimensions.NavigationIcon)
         }
     }
 }
@@ -155,24 +145,7 @@ internal fun SectionLink(
         tooltip={PlainTooltip { Text(stringResource(R.string.ui_restore_defaults_f21743c4)) }},state=rememberTooltipState()) {
         IconButton(onClick={confirm=true},
             modifier=Modifier.semantics { contentDescription=resetDescription }) {
-            val color=LocalContentColor.current
-            Canvas(Modifier.size(20.dp)) {
-                val u=size.width/24f
-                val p=Path().apply {
-                    moveTo(17.65f*u,6.35f*u)
-                    cubicTo(16.2f*u,4.9f*u,14.21f*u,4*u,12*u,4*u)
-                    cubicTo(7.58f*u,4*u,4*u,7.58f*u,4*u,12*u)
-                    cubicTo(4*u,16.42f*u,7.58f*u,20*u,12*u,20*u)
-                    cubicTo(15.73f*u,20*u,18.84f*u,17.45f*u,19.73f*u,14*u)
-                    lineTo(17.65f*u,14*u)
-                    cubicTo(16.83f*u,16.33f*u,14.61f*u,18*u,12*u,18*u)
-                    cubicTo(8.69f*u,18*u,6*u,15.31f*u,6*u,12*u)
-                    cubicTo(6*u,8.69f*u,8.69f*u,6*u,12*u,6*u)
-                    cubicTo(13.66f*u,6*u,15.14f*u,6.69f*u,16.22f*u,7.78f*u)
-                    lineTo(13*u,11*u);lineTo(20*u,11*u);lineTo(20*u,4*u);close()
-                }
-                drawPath(p,color)
-            }
+            StudioVectorIcon(R.drawable.ic_action_reset_filled, StudioDimensions.ActionIcon)
         }
     }
     if(confirm) ConfirmDefaultsDialog(section,{confirm=false},reset)
@@ -211,10 +184,7 @@ internal fun SectionLink(
                             containerColor=MaterialTheme.colorScheme.surfaceContainerHigh,
                             contentColor=MaterialTheme.colorScheme.onSurfaceVariant),
                         modifier=Modifier.semantics{contentDescription=actionsDescription}) {
-                        val color=LocalContentColor.current
-                        Canvas(Modifier.size(24.dp)) {
-                            for(y in listOf(.25f,.5f,.75f)) drawCircle(color,radius=1.8.dp.toPx(),center=Offset(size.width*.5f,size.height*y))
-                        }
+                        StudioVectorIcon(R.drawable.ic_action_overflow, StudioDimensions.NavigationIcon)
                     }
                     DropdownMenu(expanded=menuOpen,onDismissRequest={menuOpen=false}) {
                         DropdownMenuItem(text={Text(stringResource(R.string.ui_export))},leadingIcon={ActionGlyph(StudioGlyph.Export)},onClick={menuOpen=false;actions.export(p)})

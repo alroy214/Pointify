@@ -74,23 +74,12 @@ internal data class DesignActions(val ids:Set<String>,val enabled:Boolean,
     }
 }
 
-@Composable private fun DesignSaveIcon(isNew:Boolean) {
-    val color=LocalContentColor.current
-    Canvas(Modifier.size(18.dp)) {
-        val w=size.width; val h=size.height
-        val stroke=Stroke(width=1.6.dp.toPx(),cap=StrokeCap.Round,join=StrokeJoin.Round)
-        val path=Path().apply {
-            moveTo(w*.12f,h*.12f); lineTo(w*.69f,h*.12f); lineTo(w*.88f,h*.31f)
-            if(isNew) { lineTo(w*.88f,h*.49f); moveTo(w*.49f,h*.88f) } else lineTo(w*.88f,h*.88f)
-            lineTo(w*.12f,h*.88f); lineTo(w*.12f,h*.12f)
-        }
-        drawPath(path,color,style=stroke)
-        drawRect(color,Offset(w*.29f,h*.12f),Size(w*.31f,h*.28f),style=stroke)
-        if(isNew) {
-            drawLine(color,Offset(w*.62f,h*.72f),Offset(w*.98f,h*.72f),stroke.width,StrokeCap.Round)
-            drawLine(color,Offset(w*.80f,h*.54f),Offset(w*.80f,h*.90f),stroke.width,StrokeCap.Round)
-        } else drawRect(color,Offset(w*.29f,h*.57f),Size(w*.42f,h*.31f),style=stroke)
-    }
+@Composable
+private fun DesignSaveIcon(isNew: Boolean) {
+    StudioVectorIcon(
+        if (isNew) R.drawable.ic_action_save_new else R.drawable.ic_action_save,
+        StudioDimensions.SaveIcon
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)

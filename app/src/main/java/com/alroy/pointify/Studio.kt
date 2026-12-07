@@ -593,18 +593,15 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
             }
         }
     }
-    pendingExit?.let { exit ->
-        AlertDialog(onDismissRequest={pendingExit=null},
-            title={Text("Leave ${page.title}?")},
-            text={Text("Unsaved editor changes will be discarded. Save a design to keep it in your library, or Apply to change the Home pointer.")},
-            confirmButton={TextButton(onClick={pendingExit=null;exit()}){Text("Leave")}},
-            dismissButton={TextButton(onClick={pendingExit=null}){Text("Stay here")}})
-    }
-    state.saved.firstOrNull { it.id==removeDesignId }?.let { p ->
-        AlertDialog(onDismissRequest={removeDesignId=null},title={Text("Remove design?")},
-            text={Text("Remove \"${p.name}\" from My designs?")},
-            confirmButton={TextButton(enabled=!busy&&!savingDesign,onClick={
-                removeDesignId=null
+    StudioDialogs(
+        showExit = pendingExit != null,
+        pageTitle = page.title,
+        dismissExit = { pendingExit=null },
+        confirmExit = { val exit=pendingExit; pendingExit=null; exit?.invoke() },
+        removeDesign = state.saved.firstOrNull { it.id==removeDesignId },
+        dismissRemove = { removeDesignId=null },
+        confirmRemove = { p ->
+            removeDesignId=null
                 savingDesign=true
                 scope.launch {
                     try {
@@ -616,52 +613,30 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                     catch(e:Exception) { status="Could not remove design" }
                     finally { savingDesign=false }
                 }
-            }){Text("Remove")}},dismissButton={TextButton(onClick={removeDesignId=null}){Text("Cancel")}})
-    }
-    if(saveDialog) {
-        var name by rememberSaveable {mutableStateOf("")}
-        val suggestedName=nextMouseDesignName(state.saved.map { it.name })
-        AlertDialog(onDismissRequest={if(!savingDesign) saveDialog=false},
-            title={Text("Save your design")},
-            text={Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                Text("Design name",style=MaterialTheme.typography.labelMedium)
-                OutlinedTextField(value=name,onValueChange={name=it.take(40)},enabled=!savingDesign,
-                    modifier=Modifier.fillMaxWidth().testTag("design-name"),placeholder={Text(suggestedName)},
-                    singleLine=true,keyboardOptions=KeyboardOptions(capitalization=KeyboardCapitalization.Words))
-            }},
-            confirmButton={TextButton(enabled=!savingDesign,onClick={
-                persistDesign(UUID.randomUUID().toString(),name.trim().ifBlank { suggestedName })
-            }){Text("Save")}},
-            dismissButton={TextButton(enabled=!savingDesign,onClick={saveDialog=false}){Text("Cancel")}})
-    }
-    if(resetOptions) AlertDialog(
-        onDismissRequest={if(!busy) resetOptions=false},
-        title={Text("Reset options")},
-        text={Column {
-            SectionLink("Reset settings","Restore preferences and appearance. Keep your designs.",{
-                if(!busy&&!savingDesign) { resetOptions=false; confirmSettingsReset=true }
-            })
-            MiniDivider()
-            SectionLink("Factory reset","Delete Pointify data and restore its defaults.",{
-                if(!busy) { resetOptions=false; confirmFactoryReset=true }
-            })
-        }},
-        confirmButton={TextButton(enabled=!busy,onClick={resetOptions=false}){Text("Cancel")}})
-    if(confirmSettingsReset) AlertDialog(
-        onDismissRequest={if(!busy) confirmSettingsReset=false},
-        title={Text("Reset settings?")},
-        text={Text("Restore Pointify's preferences and appearance to their defaults. Your saved designs, favorites and current pointer design will be kept.")},
-        confirmButton={TextButton(enabled=!busy&&!savingDesign,onClick={resetSettings()}){Text("Reset settings")}},
-        dismissButton={TextButton(enabled=!busy,onClick={confirmSettingsReset=false}){Text("Cancel")}})
-    if(confirmFactoryReset) AlertDialog(
-        onDismissRequest={if(!busy) confirmFactoryReset=false},
-        icon={CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.error){ActionGlyph("shield-alert")}},
-        title={Text("Confirm factory reset?")},
-        text={Text("This permanently deletes Pointify's saved designs, imported images, favorites, custom colors and preferences. It does not reset your device. Exported files outside Pointify are not deleted.")},
-        confirmButton={TextButton(enabled=!busy,onClick={factoryReset()},colors=ButtonDefaults.textButtonColors(contentColor=MaterialTheme.colorScheme.error)){Text("Factory reset")}},
-        dismissButton={TextButton(enabled=!busy,onClick={confirmFactoryReset=false}){Text("Cancel")}})
-    if(confirmRestore) AlertDialog(onDismissRequest={confirmRestore=false},title={Text("Restore system pointer?")},text={Text("Your saved designs stay in the library.")},confirmButton={TextButton(onClick={confirmRestore=false;restore()}){Text("Restore")}},dismissButton={TextButton(onClick={confirmRestore=false}){Text("Cancel")}})
-    if(about) AlertDialog(onDismissRequest={about=false},title={Text("Pointify")},text={Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)){Text("Custom Mouse Pointers · "+(context.packageManager.getPackageInfo(context.packageName,0).versionName ?: "Unknown"));Text("Android 10+ app compatibility. Native pointer customization requires a compatible Samsung firmware; API availability is not a guarantee of support. Other devices and root support are planned.");Text("Independent implementation informed by the CustomCursor and OpenMouse investigations. Launcher artwork from CustomCursor.");Text("Private by design: no internet permission, trackers, Accessibility service or background service. Imported images remain in the app's private storage.");Text("Developer: Eitan Alroy")}},confirmButton={TextButton(onClick={about=false}){Text("Done")}})
+        },
+        saveDialog = saveDialog,
+        savedNames = state.saved.map { it.name },
+        dismissSave = { saveDialog=false },
+        save = { name -> persistDesign(UUID.randomUUID().toString(),name) },
+        resetOptions = resetOptions,
+        dismissResetOptions = { resetOptions=false },
+        showSettingsReset = { resetOptions=false; confirmSettingsReset=true },
+        showFactoryReset = { resetOptions=false; confirmFactoryReset=true },
+        confirmSettingsReset = confirmSettingsReset,
+        dismissSettingsReset = { confirmSettingsReset=false },
+        resetSettings = ::resetSettings,
+        confirmFactoryReset = confirmFactoryReset,
+        dismissFactoryReset = { confirmFactoryReset=false },
+        factoryReset = ::factoryReset,
+        confirmRestore = confirmRestore,
+        dismissRestore = { confirmRestore=false },
+        restore = { confirmRestore=false; restore() },
+        about = about,
+        dismissAbout = { about=false },
+        versionName = { context.packageManager.getPackageInfo(context.packageName,0).versionName },
+        busy = busy,
+        savingDesign = savingDesign
+    )
 }
 private fun toggle(set:Set<String>,id:String)=if(id in set)set-id else set+id
 

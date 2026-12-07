@@ -4,6 +4,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: pointify-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 jobs:
   checks:
     runs-on: ubuntu-latest
@@ -24,8 +27,27 @@ jobs:
           cmdline-tools-version: '15859902'
           packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
       - run: sdkmanager --list_installed
-      - run: gradle :app:lintDebug :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease
+      - name: Build and validate production and debug variants
+        run: gradle :app:lintDebug :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease
+      - name: Prepare shared emulator APKs
+        run: |
+          set -euo pipefail
+          mkdir -p ci-apks
+          cp app/build/outputs/apk/debug/app-debug.apk ci-apks/app-debug.apk
+          cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk ci-apks/app-debug-androidTest.apk
+          gradle :app:assembleRelease -PpointifyPreview=true
+          cp app/build/outputs/apk/release/app-release.apk ci-apks/preview-release.apk
+          (cd ci-apks && sha256sum *.apk > SHA256SUMS.txt)
+          python3 scripts/ci-instrumentation.py --self-test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Pointify-shared-test-apks
+          path: ci-apks/
+          if-no-files-found: error
+          retention-days: 3
   emulator:
+    needs: checks
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -40,14 +62,25 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      # API 31 has reproduced Compose lifecycle failures with direct adb
+      # instrumentation. Keep the established Gradle runner on this API.
       - uses: gradle/actions/setup-gradle@v4
+        if: matrix.api == '31'
         with:
           gradle-version: '9.3.1'
       - uses: android-actions/setup-android@v3
         with:
           cmdline-tools-version: '15859902'
-          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
-      - run: sdkmanager --list_installed
+          packages: ${{ matrix.api == '31' && 'platform-tools platforms;android-37.0 build-tools;37.0.0' || 'platform-tools' }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: Pointify-shared-test-apks
+          path: ci-apks
+      - name: Verify shared APK integrity
+        run: |
+          set -euo pipefail
+          cd ci-apks
+          sha256sum -c SHA256SUMS.txt
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -58,27 +91,10 @@ jobs:
           api-level: ${{ matrix.api }}
           arch: x86_64
           target: ${{ matrix.api == '37.0' && 'google_apis_ps16k' || 'google_apis' }}
-          script: |
-            adb shell wm size 1080x2400
-            adb shell wm density 360
-            gradle :app:connectedDebugAndroidTest
-            mkdir -p test-results/phone
-            cp -r app/build/outputs/androidTest-results/connected/. test-results/phone/
-            adb shell wm size 1920x1200
-            adb shell wm density 240
-            gradle :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.alroy.pointify.StudioNavigationTest
-            mkdir -p test-results/tablet
-            cp -r app/build/outputs/androidTest-results/connected/. test-results/tablet/
-            adb shell wm size 1080x2400
-            adb shell wm density 360
-            gradle :app:assembleRelease -PpointifyPreview=true
-            adb install -r app/build/outputs/apk/release/app-release.apk
-            python3 scripts/release-smoke.py
+          script: bash scripts/ci-emulator.sh ${{ matrix.api }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: Pointify-optimized-emulator-test-results-api-${{ matrix.api }}
-          path: |
-            test-results/
-            app/build/outputs/androidTest-results/connected/
+          path: test-results/
           if-no-files-found: ignore

@@ -63,6 +63,10 @@ internal fun StudioDialogs(
             title={Text("Save your design")},
             text={Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
                 Text("Design name",style=MaterialTheme.typography.labelMedium)
+                if (savingDesign) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Text("Saving design…", style=MaterialTheme.typography.bodySmall)
+                }
                 OutlinedTextField(value=name,onValueChange={name=it.take(40)},enabled=!savingDesign,
                     modifier=Modifier.fillMaxWidth().testTag("design-name"),placeholder={Text(suggestedName)},
                     singleLine=true,keyboardOptions=KeyboardOptions(capitalization=KeyboardCapitalization.Words))

@@ -23,7 +23,16 @@ data class StudioState(val draft: PointerDesign = PointerDesign(
     val remouseOnBoot: Boolean = false,
     val lastPointerRequest: PointerRequest? = null,
     val customColors: List<Int> = emptyList(),
-    val savedDraft: PointerDesign? = null)
+    val savedDraft: PointerDesign? = null,
+    val activeProfileId: String? = null)
+
+internal fun StudioState.saveProfile(id: String, name: String?, snapshot: PointerDesign): StudioState {
+    val existing = saved.firstOrNull { it.id == id }
+    val profile = if (existing != null) existing.copy(design=snapshot.validated())
+        else SavedPointer(id, requireNotNull(name).trim().also { require(it.isNotEmpty() && it.length<=40) }, snapshot.validated())
+    return copy(saved=if(existing==null) saved+profile else saved.map { if(it.id==id) profile else it },
+        draft=profile.design,savedDraft=profile.design,activeProfileId=id)
+}
 
 data class PointerRequest(val design: PointerDesign, val density: Float)
 
@@ -74,6 +83,7 @@ class StudioStore(context: Context) {
         .put("display",s.densityDisplay ?: JSONObject.NULL).put("externalScale",s.externalScale.toDouble()).put("tabletScale",s.tabletScale.toDouble())
         .put("appearance",s.appearance.encode()).put("remouseOnBoot",s.remouseOnBoot)
         .put("customColors",JSONArray(s.customColors))
+        .put("activeProfileId",s.activeProfileId ?: JSONObject.NULL)
         .put("savedDraft",s.savedDraft?.let { design(it) } ?: JSONObject.NULL)
         .put("lastPointerRequest",s.lastPointerRequest?.let {
             JSONObject().put("design",design(it.design)).put("density",it.density.toDouble())
@@ -90,6 +100,7 @@ class StudioStore(context: Context) {
             } ?: emptyList(),
             remouseOnBoot = o.optBoolean("remouseOnBoot"),
             savedDraft = o.optJSONObject("savedDraft")?.let { parse(it) },
+            activeProfileId = if(o.isNull("activeProfileId")) null else o.optString("activeProfileId").takeIf { id -> (0 until saved.length()).any { saved.getJSONObject(it).getString("id")==id } },
             lastPointerRequest = o.optJSONObject("lastPointerRequest")?.let { request ->
                 val density = request.optDouble("density").toFloat()
                 val pointer = request.optJSONObject("design")

@@ -117,6 +117,9 @@ class StudioNavigationTest {
 
     @Test fun dirtyEditorPromptsUntilSaved() {
         enterEditor()
+        compose.onNodeWithContentDescription("Design options").performClick()
+        compose.onNodeWithText("New design").performClick()
+        if(compose.onAllNodesWithText("Leave Customize?").fetchSemanticsNodes().isNotEmpty()) compose.onNodeWithText("Leave").performClick()
         changeSize()
         compose.onNodeWithTag("studio-back").performClick()
         compose.onNodeWithText("Leave Customize?").assertIsDisplayed()
@@ -131,6 +134,7 @@ class StudioNavigationTest {
         compose.onNodeWithText("Save").performClick()
         compose.onNode(hasSetTextAction()).performTextInput("Test pointer")
         compose.onAllNodesWithText("Save").filterToOne(hasAnyAncestor(isDialog())).performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Save your design").fetchSemanticsNodes().isEmpty() }
         compose.waitForIdle()
         compose.onNodeWithTag("studio-back").performClick()
         compose.onNodeWithText("Leave Customize?").assertDoesNotExist()

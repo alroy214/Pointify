@@ -122,6 +122,8 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
     val settingsScroll=rememberScrollState()
     var draft by remember { mutableStateOf(state.draft) }
     var savedDraft by remember { mutableStateOf(state.savedDraft ?: state.draft) }
+    var activeProfileId by remember { mutableStateOf(state.activeProfileId) }
+    var savingDesign by remember { mutableStateOf(false) }
     val dirty = draft != savedDraft
     var pendingExit by remember { mutableStateOf<(() -> Unit)?>(null) }
     var pendingSection by rememberSaveable { mutableStateOf<String?>(null) }
@@ -140,6 +142,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
         }
     }
     fun requestExit(action:()->Unit) {
+        if(savingDesign) return
         if(page==Screen.Editor && dirty) pendingExit=action
         else action()
     }
@@ -157,7 +160,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
     var scale by remember { mutableFloatStateOf(state.externalScale) }
     var tabletScale by remember { mutableFloatStateOf(state.tabletScale) }
     var saveDialog by remember { mutableStateOf(false) }
-    var savingDesign by remember { mutableStateOf(false) }
+    var profileMenu by remember { mutableStateOf(false) }
     var about by remember { mutableStateOf(false) }
     var confirmRestore by remember { mutableStateOf(false) }
     var filter by rememberSaveable { mutableStateOf("All") }
@@ -178,16 +181,48 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
     val density = target?.density ?: context.resources.displayMetrics.density
     val pointerDensity = PointerRenderer.profileDensity(density, external, tabletScale, scale)
     fun edit(d:PointerDesign) {
+        if(savingDesign) return
         draft=d.validated()
         val snapshot=draft
         val baseline=savedDraft
-        scope.launch { store.change { it.copy(draft=snapshot,savedDraft=baseline) } }
+        val id=activeProfileId
+        scope.launch { store.change { it.copy(draft=snapshot,savedDraft=baseline,activeProfileId=id) } }
     }
-    fun selectPointer(d:PointerDesign) {
-        val snapshot=d.validated()
-        draft=snapshot; savedDraft=snapshot
-        scope.launch { store.change { it.copy(draft=snapshot,savedDraft=snapshot) } }
+    fun selectPointer(p:SavedPointer) {
+        if(savingDesign) return
+        val snapshot=p.design.validated()
+        val id=p.id.takeIf { candidate -> state.saved.any { it.id==candidate } }
+        draft=snapshot; savedDraft=snapshot; activeProfileId=id
+        scope.launch { store.change { it.copy(draft=snapshot,savedDraft=snapshot,activeProfileId=id) } }
         screen=Screen.Editor.name
+    }
+    fun newDesign() {
+        requestExit {
+            val snapshot=StudioState().draft
+            activeProfileId=null; draft=snapshot; savedDraft=snapshot
+            scope.launch { store.change { it.copy(draft=snapshot,savedDraft=snapshot,activeProfileId=null) } }
+        }
+    }
+    fun persistDesign(id:String,name:String?) {
+        if(savingDesign) return
+        val snapshot=draft
+        savingDesign=true
+        scope.launch {
+            try {
+                store.change { it.saveProfile(id,name,snapshot) }
+                activeProfileId=id
+                savedDraft=snapshot
+                saveDialog=false
+                status=if(name==null) "Design updated" else "Design saved"
+            } catch(e:kotlinx.coroutines.CancellationException) { throw e }
+            catch(e:Exception) { status="Could not save design. Please try again." }
+            finally { savingDesign=false }
+        }
+    }
+    fun saveCurrent() {
+        if(savingDesign || busy) return
+        val id=activeProfileId
+        if(id==null) saveDialog=true else persistDesign(id,null)
     }
     fun resetProfiles() {
         scale=1f; tabletScale=1f
@@ -245,7 +280,16 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                         drawLine(color,Offset(size.width*.3f,size.height*.5f),Offset(size.width*.83f,size.height*.5f),2.dp.toPx(),StrokeCap.Round)
                     }
                 }},
-                actions={if(page==Screen.Editor || (page==Screen.Home && visibleSection==Screen.Editor)) TextButton(onClick={saveDialog=true}) { Text("Save") }}) },bottomBar={if(!rail) nav(false)}) { inset ->
+                actions={if(page==Screen.Editor || (page==Screen.Home && visibleSection==Screen.Editor)) {
+                    TextButton(onClick={saveCurrent()},enabled=!savingDesign&&!busy) { Text("Save") }
+                    Box {
+                        IconButton(onClick={profileMenu=true},enabled=!savingDesign&&!busy,modifier=Modifier.semantics{contentDescription="Design options"}) { Text("⋮",fontSize=24.sp) }
+                        DropdownMenu(expanded=profileMenu,onDismissRequest={profileMenu=false}) {
+                            DropdownMenuItem(text={Text("New design")},onClick={profileMenu=false;newDesign()})
+                            DropdownMenuItem(text={Text("Save as")},onClick={profileMenu=false;saveDialog=true})
+                        }
+                    }
+                }}) },bottomBar={if(!rail) nav(false)}) { inset ->
                 if(page==Screen.Home) {
                     BoxWithConstraints(Modifier.fillMaxSize().padding(inset)) {
                     val viewport=constraints.maxHeight
@@ -272,15 +316,15 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                 StudioSection("Pointers","Your collection", {filter="All";screen=Screen.Library.name}) {
                                     SectionLink("Favorites", "${favorites.size} saved", {filter="Favorites";screen=Screen.Library.name})
                                     if(favorites.isNotEmpty()) PointerGrid(favorites.take(columns),columns,images,state.favorites,
-                                        {selectPointer(it.design)},
+                                        {selectPointer(it)},
                                         {p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}})
                                     SectionLink("My designs", "${state.saved.size} designs", {filter="My designs";screen=Screen.Library.name})
                                     if(state.saved.isNotEmpty()) PointerGrid(state.saved.take(columns),columns,images,state.favorites,
-                                        {selectPointer(it.design)},
+                                        {selectPointer(it)},
                                         {p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}})
                                     SectionLink("Suggested", "Explore collections", {filter="Suggested";suggestedFilter="All styles";screen=Screen.Library.name})
                                     PointerGrid(Presets.featured.take(columns),columns,images,state.favorites,
-                                        {selectPointer(it.design)},
+                                        {selectPointer(it)},
                                         {p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}})
                                     TextButton(onClick={importer.launch("image/*")},enabled=!busy) { Text("Import image") }
                                 }
@@ -345,21 +389,21 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                 if(filter=="All") {
                                     if(state.saved.isNotEmpty()) {
                                         Text("My designs",style=MaterialTheme.typography.titleLarge)
-                                        PointerGrid(state.saved,columns,images,state.favorites,{selectPointer(it.design)},{p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}})
+                                        PointerGrid(state.saved,columns,images,state.favorites,{selectPointer(it)},{p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}})
                                     }
                                     Text("Suggested",style=MaterialTheme.typography.titleLarge)
-                                    PointerGrid(Presets.all,columns,images,state.favorites,{selectPointer(it.design)},{p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}},markEnd=true)
+                                    PointerGrid(Presets.all,columns,images,state.favorites,{selectPointer(it)},{p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}},markEnd=true)
                                 } else if(filter=="Suggested" && suggestedFilter=="All styles") {
                                     Presets.collections.forEach { collection ->
                                         Text(collection.name,style=MaterialTheme.typography.titleLarge)
-                                        PointerGrid(collection.pointers,columns,images,state.favorites,{selectPointer(it.design)},{p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}},markEnd=collection==Presets.collections.last())
+                                        PointerGrid(collection.pointers,columns,images,state.favorites,{selectPointer(it)},{p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}},markEnd=collection==Presets.collections.last())
                                     }
-                                } else PointerGrid(entries,columns,images,state.favorites,{selectPointer(it.design)},{p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}},markEnd=filter!="My designs")
+                                } else PointerGrid(entries,columns,images,state.favorites,{selectPointer(it)},{p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}},markEnd=filter!="My designs")
                                 if(filter=="My designs" && state.saved.isNotEmpty()) {
                                     Column(Modifier.fillMaxWidth().testTag("studio-detail-end")) {
                                     Panel("Manage designs") {
                                         state.saved.forEach { p -> Row(verticalAlignment=Alignment.CenterVertically) {
-                                            Text(p.name,Modifier.weight(1f)); TextButton(onClick={scope.launch{store.change{it.copy(saved=it.saved.filterNot{item->item.id==p.id},favorites=it.favorites-p.id)}}}){Text("Remove")}
+                                            Text(p.name,Modifier.weight(1f)); TextButton(enabled=!savingDesign&&!busy,onClick={if(activeProfileId==p.id) activeProfileId=null;scope.launch{store.change{it.copy(saved=it.saved.filterNot{item->item.id==p.id},favorites=it.favorites-p.id,activeProfileId=it.activeProfileId.takeUnless{ id -> id==p.id })}}}){Text("Remove")}
                                         } }
                                     }
                                     }
@@ -452,18 +496,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
             title={Text("Save your design")},
             text={OutlinedTextField(value=name,onValueChange={name=it.take(40)},enabled=!savingDesign,label={Text("Name")},singleLine=true,keyboardOptions=KeyboardOptions(capitalization=KeyboardCapitalization.Words))},
             confirmButton={TextButton(enabled=name.isNotBlank()&&!savingDesign,onClick={
-                val snapshot=draft
-                val pointer=SavedPointer(UUID.randomUUID().toString(),name.trim(),snapshot)
-                savingDesign=true
-                scope.launch {
-                    try {
-                        store.change { it.copy(saved=it.saved+pointer,draft=snapshot,savedDraft=snapshot) }
-                        savedDraft=snapshot
-                        saveDialog=false
-                    } catch(e:kotlinx.coroutines.CancellationException) { throw e }
-                    catch(e:Exception) { status="Could not save design. Please try again." }
-                    finally { savingDesign=false }
-                }
+                persistDesign(UUID.randomUUID().toString(),name.trim())
             }){Text("Save")}},
             dismissButton={TextButton(enabled=!savingDesign,onClick={saveDialog=false}){Text("Cancel")}})
     }

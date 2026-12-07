@@ -17,3 +17,7 @@ Share only content you created or have permission to distribute. Do not post har
 Publication requires explicit consent and a separate choice to download/preview. The final sharing license, attribution requirements and any permission to redistribute downloaded designs must be approved before public availability. Reports are allegations, not automatic penalties. Authorized moderators may review reports, hide content, remove comments or revoke access, with an appeal route to be specified. Participation is subject to capacity and may be suspended during incidents.
 
 Launch gate: confirm implemented behavior, support and deletion process, publishing license, moderation responsibility, retention, verified Firebase settings and relevant store requirements before accepting public users.
+
+## Proposed implementation-aligned terms (owner approval required)
+
+Community members may grant Pointify permission to store, display and deliver their submitted designs to admitted users for the purpose of operating the gallery. Proposed default: other members may download and use designs locally, but no separate redistribution license is implied. Attribution remains visible in the gallery; local imported metadata/attribution handling must be reviewed before release. Removing a submission stops future authorized downloads, not copies already obtained. No sale or transfer of copyright is implied. Final license, contact address, operator, storage region, deletion timeline, retention exceptions and effective date remain unapproved; do not present this draft as a live policy.

@@ -31,3 +31,7 @@ CommunityAccountController serializes auth actions, reconciles the current ident
 ## Android SDK integration test
 
 Dedicated instrumentation test uses two admitted, verified demo email accounts and one unadmitted account seeded by the local Auth/Firestore emulators. It exercises the actual repository: draft visibility, publication, catalog, download, idempotent stars, comment write/delete, report, denied admission, hide and closed session. Local-only HTTP is enabled in debug/test manifests, never release. The internal demo seam accepts only the demo project and exact emulator Firestore endpoint. The separate CI workflow runs on explicit harness changes only; no main app build, live credentials, real deployment or production test. SDK integration remains unverified until the workflow succeeds. Official guidance: https://firebase.google.com/docs/emulator-suite/connect_auth and https://firebase.google.com/docs/emulator-suite/connect_firestore .
+
+## Pre-integration safety improvements
+
+Bounded session-local display-name cache (100 entries, 60 seconds, monotonic clock). Every gallery/social data query still uses server reads; never cache access grants, private reports or payloads. Cache clears on repository close; names can briefly be stale. PNG structure/CRC, static-only, maximum 512x512 and 50 KiB, Android decode and nonempty-alpha checks now precede upload and follow download. Native studio import/normalization still required before saving or applying. No cache or image checks are a security boundary for arbitrary clients.

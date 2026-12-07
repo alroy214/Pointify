@@ -12,6 +12,8 @@ on:
       - 'community/package.json'
       - 'community/src/admin-rehearsal.mjs'
       - 'community/tests/rules.test.mjs'
+      - 'community/scripts/admin-local*.mjs'
+      - 'community/tests/admin-local.test.mjs'
 permissions:
   contents: read
 jobs:
@@ -38,3 +40,6 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Verify Firestore rules against demo project
         run: npm test
+
+      - name: Verify local admin with demo Auth and Firestore
+        run: npm run test:admin

@@ -23,7 +23,8 @@ class FirestoreCommunityRepository private constructor(
         this(checkedAuth(app, environment), memoryFirestore(app))
     private val sessionUid = requireNotNull(auth.currentUser?.uid) { "Authentication required" }
     @Volatile private var closed = false
-    fun closeSession() { closed = true }
+    private val displayNames = DisplayNameCache()
+    fun closeSession() { closed = true; displayNames.clear() }
     private val designs get() = db.collection("designs")
     private val profiles get() = db.collection("profiles")
     private fun uid(): String { sameSession(sessionUid); return sessionUid }
@@ -53,13 +54,21 @@ class FirestoreCommunityRepository private constructor(
         val page = docs.map { doc ->
             val creator = requireNotNull(doc.getString("ownerUid"))
             sameSession(viewer)
-            val name = names[creator] ?: (loadCreator(creator)?.displayName ?: creator).also { names[creator] = it }
+            val name = names[creator] ?: displayName(creator, viewer).also { names[creator] = it }
             doc.galleryDesign(name)
         }
         sameSession(viewer)
         return CatalogPage(page, docs.lastOrNull()?.takeIf { docs.size.toLong() == PAGE_SIZE }?.let {
             Cursor(this, viewer, query, it)
         })
+    }
+
+    private suspend fun displayName(creatorId: String, viewer: String): String {
+        sameSession(viewer)
+        displayNames.get(creatorId)?.let { return it }
+        val profile = loadCreator(creatorId)
+        sameSession(viewer)
+        return profile?.displayName?.also { displayNames.put(creatorId,it) } ?: "Community member"
     }
 
     override suspend fun loadCreator(creatorId: String): CreatorProfile? {
@@ -113,7 +122,7 @@ class FirestoreCommunityRepository private constructor(
         val names = mutableMapOf<String, String>()
         val mapped = comments.map { comment ->
             sameSession(viewer)
-            val name = names[comment.id] ?: (loadCreator(comment.id)?.displayName ?: comment.id).also { names[comment.id] = it }
+            val name = names[comment.id] ?: displayName(comment.id, viewer).also { names[comment.id] = it }
             CommunityComment(comment.id, name, requireNotNull(comment.getString("text")))
         }
         sameSession(viewer)
@@ -181,6 +190,7 @@ class FirestoreCommunityRepository private constructor(
             request.title, request.description, request.category, true)) == request)
         val id = viewer + "_" + slot
         val ref = designs.document(pathSegment(id))
+        payload.imageCopy()?.let(CommunityPng::validateDecoded)
         val p = payload.pointer
         val data = mapOf(
             "ownerUid" to viewer, "slot" to slot.toString(), "title" to request.title,
@@ -202,9 +212,11 @@ class FirestoreCommunityRepository private constructor(
 
     override suspend fun uploadDraftIcon(id: String, image: ByteArray) {
         val viewer = uid()
-        require(image.size in 1..51200)
+        val safeImage = image.copyOf()
+        CommunityPng.validateDecoded(safeImage)
+        sameSession(viewer)
         designs.document(pathSegment(id)).collection("payload").document("icon")
-            .set(mapOf("png" to Blob.fromBytes(image.copyOf()))).await()
+            .set(mapOf("png" to Blob.fromBytes(safeImage))).await()
         sameSession(viewer)
     }
 
@@ -239,6 +251,7 @@ class FirestoreCommunityRepository private constructor(
             sameSession(viewer)
             requireNotNull(ref.collection("payload").document("icon").get(Source.SERVER).await().getBlob("png")).toBytes()
         } else null
+        image?.let(CommunityPng::validateDecoded)
         // Recheck the current status after obtaining the payload.
         sameSession(viewer)
         require(ref.get(Source.SERVER).await().getString("status") == "published")

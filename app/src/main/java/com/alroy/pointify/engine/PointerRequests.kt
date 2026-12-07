@@ -10,6 +10,10 @@ import com.alroy.pointify.core.PointerRequest
 import com.alroy.pointify.core.StudioStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -45,6 +49,63 @@ internal object PointerRequests {
         val request = state.lastPointerRequest
         if (state.remouseOnBoot && request != null) submit(request, images, engine) else null
     }
+
+    /**
+     * A temporary native request, never persisted. Hold the same lock used by
+     * apply/restore/boot, and restore even when the UI coroutine is cancelled.
+     * The previous request is Pointify's last successful submission, not a
+     * readback of an arbitrary system or third-party pointer.
+     */
+    suspend fun preview(
+        request: PointerRequest,
+        store: StudioStore,
+        images: LocalImages,
+        engine: PointerEngine,
+        onTick: (Int) -> Unit,
+        onRollback: (EngineResult) -> Unit
+    ): EngineResult = lock.withLock {
+        val previous = store.states.first().lastPointerRequest
+        // Render the rollback before changing the native pointer. If this fails,
+        // do not start a preview that cannot reliably be undone.
+        val previousIcon = previous?.let { renderIcon(it, images) }
+        val candidateIcon = renderIcon(request, images)
+        coroutineContext.ensureActive()
+        var attempted = false
+        try {
+            val result = withContext(Dispatchers.Main.immediate) {
+                attempted = true
+                engine.apply(candidateIcon)
+            }
+            if (result == EngineResult.Submitted) {
+                for (seconds in 5 downTo 1) {
+                    onTick(seconds)
+                    delay(1000L)
+                }
+            }
+            result
+        } finally {
+            if (attempted) {
+                withContext(NonCancellable + Dispatchers.Main.immediate) {
+                    val result = try {
+                        if (previousIcon == null) engine.restore() else engine.apply(previousIcon)
+                    } catch (error: Exception) {
+                        EngineResult.Failed(error.message ?: error.javaClass.simpleName)
+                    }
+                    onRollback(result)
+                }
+            }
+        }
+    }
+
+    private suspend fun renderIcon(request: PointerRequest, images: LocalImages) =
+        withContext(Dispatchers.IO) {
+            val image = images.get(request.design.imageId)
+            try {
+                PointerRenderer.render(request.design, request.density, image).icon()
+            } finally {
+                image?.recycle()
+            }
+        }
 
     private suspend fun submit(request: PointerRequest, images: LocalImages, engine: PointerEngine): EngineResult {
         val rendered = withContext(Dispatchers.IO) {

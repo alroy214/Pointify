@@ -14,6 +14,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CoroutineStart
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
@@ -166,6 +171,19 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
         else if(section!=page) requestExit { pendingSection=section.name; screen=Screen.Home.name }
     }
     var busy by remember { mutableStateOf(false) }
+    var previewJob by remember { mutableStateOf<Job?>(null) }
+    var previewSeconds by remember { mutableIntStateOf(0) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) previewJob?.cancel()
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            previewJob?.cancel()
+        }
+    }
     var status by remember { mutableStateOf<String?>(null) }
     var engineError by remember { mutableStateOf<String?>(null) }
     var scale by remember { mutableFloatStateOf(state.externalScale) }
@@ -211,7 +229,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
         openDetail(Screen.Editor)
     }
     fun persistDesign(id:String,name:String?) {
-        if(savingDesign) return
+        if(savingDesign || busy) return
         val snapshot=draft
         savingDesign=true
         scope.launch {
@@ -288,6 +306,42 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                 }
             } catch(e:kotlinx.coroutines.CancellationException) { throw e }
             catch(e:Exception) { engineError="Could not apply the pointer. ${e.message ?: e.javaClass.simpleName}" } finally { busy=false }
+        }
+    }
+    fun previewPointer() {
+        if (busy || savingDesign || !engine.available ||
+            !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+        val request = PointerRequest(draft, pointerDensity)
+        busy = true
+        previewJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            var rollbackFailed = false
+            try {
+                val result = PointerRequests.preview(
+                    request, store, images, engine,
+                    onTick = { previewSeconds = it },
+                    onRollback = { rollback ->
+                        rollbackFailed = rollback is EngineResult.Failed
+                        if (rollback is EngineResult.Failed) {
+                            engineError = "Could not restore the previous pointer. ${rollback.reason}"
+                            status = "Preview ended, but restoring the pointer failed."
+                        }
+                    }
+                )
+                if (!rollbackFailed) {
+                    when (result) {
+                        EngineResult.Submitted -> engineError = null
+                        is EngineResult.Failed -> engineError = "Could not preview the pointer. ${result.reason}"
+                    }
+                }
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (!rollbackFailed) engineError = "Could not preview the pointer. ${error.message ?: error.javaClass.simpleName}"
+            } finally {
+                previewSeconds = 0
+                busy = false
+                previewJob = null
+            }
         }
     }
     fun restore() {
@@ -388,7 +442,21 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
         val compact = state.appearance.compact
         Row(Modifier.fillMaxSize()) {
             if(rail) nav(true)
-            Scaffold(modifier=Modifier.weight(1f),snackbarHost={SnackbarHost(snack)},topBar={ CenterAlignedTopAppBar(title={ Text(if(page==Screen.Home) "Pointify" else page.title,fontWeight=FontWeight.SemiBold) },navigationIcon={if(page!=Screen.Home) IconButton(onClick={backToMain()},modifier=Modifier.testTag("studio-back").semantics{contentDescription="Back"}) {
+            Scaffold(modifier=Modifier.weight(1f),snackbarHost={
+                if (previewSeconds > 0) {
+                    Snackbar(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        action = {
+                            TextButton(
+                                onClick = { previewJob?.cancel() },
+                                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.inversePrimary)
+                            ) { Text("Cancel") }
+                        }
+                    ) {
+                        Text("Pointer preview · ${previewSeconds}s\nReturns to the previous Pointify pointer or system default.")
+                    }
+                } else SnackbarHost(snack)
+            },topBar={ CenterAlignedTopAppBar(title={ Text(if(page==Screen.Home) "Pointify" else page.title,fontWeight=FontWeight.SemiBold) },navigationIcon={if(page!=Screen.Home) IconButton(onClick={backToMain()},modifier=Modifier.testTag("studio-back").semantics{contentDescription="Back"}) {
                     val color=LocalContentColor.current
                     Canvas(Modifier.size(24.dp)) {
                         val p=Path().apply { moveTo(size.width*.62f,size.height*.2f);lineTo(size.width*.3f,size.height*.5f);lineTo(size.width*.62f,size.height*.8f) }
@@ -415,6 +483,9 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                                     Button(onClick={apply()},enabled=engine.available&&!busy,modifier=Modifier.weight(1f).heightIn(min=52.dp)) { ActionGlyph("apply"); Spacer(Modifier.width(8.dp)); Text(if(busy) "Working…" else "Apply pointer") }
                                     OutlinedButton(onClick={openDetail(Screen.Editor)},modifier=Modifier.weight(1f).heightIn(min=52.dp)) { Text("Customize") }
+                                }
+                                TextButton(onClick=::previewPointer,enabled=engine.available&&!busy&&!savingDesign,modifier=Modifier.align(Alignment.CenterHorizontally).testTag("home-preview")) {
+                                    ActionGlyph("preview"); Spacer(Modifier.width(8.dp)); Text("Preview · 5s")
                                 }
                             }
                             Column(modifier=Modifier.fillMaxWidth().testTag("stage-Library"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
@@ -544,7 +615,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                     ResetButton("Design",::resetDraft)
                                 }
                                 Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                                    DesignSaveActions(activeProfileId!=null,!busy&&!savingDesign,::saveCurrent,{saveDialog=true},engine.available&&!busy&&!savingDesign,::apply)
+                                    DesignSaveActions(activeProfileId!=null,!busy&&!savingDesign,::saveCurrent,{saveDialog=true},engine.available&&!busy&&!savingDesign,::apply,::previewPointer)
                                     EditorFileActions(state.saved.firstOrNull { it.id==activeProfileId },designActions,
                                         {importer.launch("image/*")},{profileImporter.launch(arrayOf("*/*"))})
                                 }
@@ -686,7 +757,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
         dismissButton={TextButton(enabled=!busy,onClick={confirmSettingsReset=false}){Text("Cancel")}})
     if(confirmFactoryReset) AlertDialog(
         onDismissRequest={if(!busy) confirmFactoryReset=false},
-        icon={CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.error){ActionGlyph("remove")}},
+        icon={CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.error){ActionGlyph("shield-alert")}},
         title={Text("Confirm factory reset?")},
         text={Text("This permanently deletes Pointify's saved designs, imported images, favorites, custom colors and preferences. It does not reset your device. Exported files outside Pointify are not deleted.")},
         confirmButton={TextButton(enabled=!busy,onClick={factoryReset()},colors=ButtonDefaults.textButtonColors(contentColor=MaterialTheme.colorScheme.error)){Text("Factory reset")}},
@@ -703,10 +774,13 @@ internal fun nextMouseDesignName(names:List<String>):String {
 }
 
 @OptIn(ExperimentalLayoutApi::class)
-@Composable private fun DesignSaveActions(hasSavedDesign:Boolean,enabled:Boolean,save:()->Unit,saveNew:()->Unit,canApply:Boolean,apply:()->Unit) {
+@Composable private fun DesignSaveActions(hasSavedDesign:Boolean,enabled:Boolean,save:()->Unit,saveNew:()->Unit,canApply:Boolean,apply:()->Unit,preview:()->Unit) {
     FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
         FilledTonalButton(onClick=apply,enabled=canApply,modifier=Modifier.testTag("apply-design")) {
             ActionGlyph("apply"); Spacer(Modifier.width(8.dp)); Text("Apply")
+        }
+        OutlinedButton(onClick=preview,enabled=canApply,modifier=Modifier.testTag("preview-design")) {
+            ActionGlyph("preview"); Spacer(Modifier.width(8.dp)); Text("Preview · 5s")
         }
         if(hasSavedDesign) Button(onClick=save,enabled=enabled,modifier=Modifier.testTag("save-design")) {
             DesignSaveIcon(false); Spacer(Modifier.width(8.dp)); Text("Save")
@@ -839,7 +913,10 @@ internal fun nextMouseDesignName(names:List<String>):String {
 @Composable private fun StudioSection(title:String,subtitle:String,open:()->Unit,reset:(()->Unit)?=null,content:@Composable ColumnScope.()->Unit) {
     Card(shape=panelShape,colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceContainerLow),modifier=Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment=Alignment.CenterVertically) {
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick=open),
+                verticalAlignment=Alignment.CenterVertically
+            ) {
                 Column(Modifier.weight(1f)) {
                     Text(title,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
                     Text(subtitle,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
@@ -862,6 +939,27 @@ internal fun nextMouseDesignName(names:List<String>):String {
         when(kind) {
             "reset" -> { drawArc(c,45f,285f,false,Offset(w*.16f,h*.16f),Size(w*.68f,h*.68f),style=stroke);line(.82f,.10f,.82f,.36f);line(.82f,.36f,.56f,.36f) }
             "apply" -> { line(.15f,.51f,.4f,.76f);line(.4f,.76f,.85f,.25f) }
+            "preview" -> {
+                val path=Path().apply {
+                    moveTo(w*.07f,h*.50f)
+                    cubicTo(w*.31f,h*.16f,w*.69f,h*.16f,w*.93f,h*.50f)
+                    cubicTo(w*.69f,h*.84f,w*.31f,h*.84f,w*.07f,h*.50f)
+                    close()
+                }
+                drawPath(path,c,style=stroke)
+                drawCircle(c,w*.125f,style=stroke)
+            }
+            "shield-alert" -> {
+                val path=Path().apply {
+                    moveTo(w*.50f,h*.08f);lineTo(w*.86f,h*.23f);lineTo(w*.82f,h*.59f)
+                    quadTo(w*.74f,h*.80f,w*.50f,h*.92f)
+                    quadTo(w*.26f,h*.80f,w*.18f,h*.59f)
+                    lineTo(w*.14f,h*.23f);close()
+                }
+                drawPath(path,c,style=stroke)
+                line(.5f,.31f,.5f,.56f)
+                drawCircle(c,w*.045f,Offset(w*.5f,h*.69f))
+            }
             "heart" -> {
                 val p=Path().apply {
                     moveTo(w*.5f,h*.85f)
@@ -934,7 +1032,7 @@ internal fun nextMouseDesignName(names:List<String>):String {
             "About" -> "info"
             "Compatibility & credits" -> "info"
             "Reset settings" -> "reset"
-            "Factory reset" -> "remove"
+            "Factory reset" -> "shield-alert"
             else -> null
         }
         if(glyph!=null) {

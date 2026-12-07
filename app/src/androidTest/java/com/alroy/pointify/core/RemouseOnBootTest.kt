@@ -7,6 +7,11 @@ import com.alroy.pointify.engine.EngineResult
 import com.alroy.pointify.engine.PointerEngine
 import com.alroy.pointify.engine.PointerRequests
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -33,6 +38,36 @@ class RemouseOnBootTest {
             assertEquals(EngineResult.Submitted, PointerRequests.restore(store, engine))
             assertNull(PointerRequests.onBoot(StudioStore(context), images, engine))
             assertEquals(2, engine.applies)
+        } finally {
+            store.change { it.copy(remouseOnBoot = false, lastPointerRequest = null) }
+        }
+    }
+
+    @Test fun cancelledPreviewRestoresLastRequestWithoutPersistingCandidate() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val store = StudioStore(context)
+        val images = LocalImages(context)
+        val engine = RecordingEngine()
+        val previous = PointerRequest(PointerDesign().withShape(Shape.Arrow), 2f)
+        val candidate = PointerRequest(PointerDesign().withShape(Shape.Ring), 3f)
+        val started = CompletableDeferred<Unit>()
+        val restored = CompletableDeferred<EngineResult>()
+        try {
+            assertEquals(EngineResult.Submitted, PointerRequests.apply(previous, store, images, engine))
+            val job = launch {
+                PointerRequests.preview(candidate, store, images, engine,
+                    onTick = { started.complete(Unit) },
+                    onRollback = { restored.complete(it) })
+            }
+            try {
+                withTimeout(10_000) { started.await() }
+                assertEquals(previous, store.states.first().lastPointerRequest)
+            } finally {
+                job.cancelAndJoin()
+            }
+            assertEquals(EngineResult.Submitted, withTimeout(5_000) { restored.await() })
+            assertEquals(3, engine.applies)
+            assertEquals(previous, store.states.first().lastPointerRequest)
         } finally {
             store.change { it.copy(remouseOnBoot = false, lastPointerRequest = null) }
         }

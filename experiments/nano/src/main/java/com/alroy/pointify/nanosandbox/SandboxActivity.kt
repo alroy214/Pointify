@@ -2,6 +2,7 @@ package com.alroy.pointify.nanosandbox
 
 import android.app.Activity
 import android.os.Bundle
+import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.Button
@@ -9,7 +10,6 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -20,8 +20,10 @@ import kotlinx.coroutines.launch
 class SandboxActivity : Activity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var job: Job? = null
-    private var designer: NanoDesigner? = null
-    private var availability: Availability? = null
+    private var provider: NanoProvider? = null
+    private var session: NanoSession? = null
+    private var snapshot = NanoSnapshot()
+    private var busy = false
     private lateinit var status: TextView
     private lateinit var output: TextView
     private lateinit var prompt: EditText
@@ -34,10 +36,10 @@ class SandboxActivity : Activity() {
         super.onCreate(savedInstanceState)
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            val inset = (24 * resources.displayMetrics.density).toInt()
+            val inset = (CONTENT_PADDING_DP * resources.displayMetrics.density).toInt()
             setPadding(inset, inset, inset, inset)
         }
-        fun add(view: android.view.View) = content.addView(view, MATCH_PARENT, WRAP_CONTENT)
+        fun add(view: View) = content.addView(view, MATCH_PARENT, WRAP_CONTENT)
         fun button(label: Int, action: () -> Unit) = Button(this).apply {
             setText(label)
             setOnClickListener { action() }
@@ -45,72 +47,76 @@ class SandboxActivity : Activity() {
         }
         add(TextView(this).apply { setText(R.string.notice) })
         status = TextView(this).also(::add)
-        status.accessibilityLiveRegion = android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE
-        prompt = EditText(this).apply { setHint(R.string.hint) }.also(::add)
-        checkButton = button(R.string.check) { runOperation { refresh(it) } }
-        downloadButton = button(R.string.download) {
-            runOperation {
-                status.setText(R.string.downloading)
-                it.download { bytes -> status.text = getString(R.string.download_progress, bytes) }
-                refresh(it)
-            }
-        }
+        status.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        prompt = EditText(this).apply {
+            setHint(R.string.hint)
+            isSaveEnabled = false
+            filters = arrayOf(android.text.InputFilter.LengthFilter(CandidateParser.MAX_PROMPT))
+        }.also(::add)
+        checkButton = button(R.string.check) { runOperation { it.check(::render) } }
+        downloadButton = button(R.string.download) { runOperation { it.download(::render) } }
         generateButton = button(R.string.generate) {
             val description = prompt.text.toString().trim()
-            if (description.isBlank() || description.length > CandidateParser.MAX_PROMPT) {
-                status.setText(R.string.input_invalid)
-            } else {
-                runOperation {
-                    output.text = ""
-                    status.setText(R.string.generating)
-                    val candidate = it.generate(description)
-                    refresh(it)
-                    if (candidate == null) status.setText(R.string.invalid)
-                    else output.text = candidate.toString()
-                }
-            }
+            if (description.isBlank()) status.setText(R.string.input_invalid)
+            else runOperation { it.generate(description, ::render) }
         }
         cancelButton = button(R.string.cancel) { job?.cancel() }
-        output = TextView(this).also(::add)
+        output = TextView(this).apply {
+            isSaveEnabled = false
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }.also(::add)
         setContentView(ScrollView(this).apply { addView(content) })
-        runOperation { refresh(it) }
+        render(snapshot)
+        runOperation { it.check(::render) }
     }
 
-    private fun runOperation(block: suspend (NanoDesigner) -> Unit) {
-        if (job?.isActive == true) return
-        setBusy(true)
+    private fun runOperation(block: suspend (NanoSession) -> Unit) {
+        if (busy) return
+        busy = true
+        updateButtons()
         job = scope.launch {
             try {
-                val client = designer ?: NanoDesigner().also { designer = it }
-                block(client)
-            } catch (e: CancellationException) {
-                availability = null
-                status.setText(R.string.cancelled)
+                val active = session ?: NanoSession(NanoDesigner().also { provider = it })
+                    .also { session = it }
+                block(active)
+            } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                availability = null
-                status.setText(R.string.error)
+                render(snapshot.copy(state = NanoState.Failed))
             } finally {
-                setBusy(false)
+                busy = false
+                if (!isDestroyed) updateButtons()
             }
         }
     }
 
-    private suspend fun refresh(client: NanoDesigner) {
-        status.setText(R.string.checking)
-        availability = client.availability()
-        when (availability) {
-            Availability.READY -> status.text = getString(R.string.available, client.modelName())
-            Availability.DOWNLOADABLE -> status.setText(R.string.downloadable)
-            Availability.DOWNLOADING -> status.setText(R.string.downloading)
-            else -> status.setText(R.string.unavailable)
+    private fun render(value: NanoSnapshot) {
+        if (isDestroyed) return
+        snapshot = value
+        status.text = when (val state = value.state) {
+            NanoState.Checking -> getString(R.string.checking)
+            is NanoState.Ready -> getString(R.string.available, state.modelName)
+            NanoState.Unavailable -> getString(R.string.unavailable)
+            NanoState.DownloadRequired -> getString(R.string.downloadable)
+            is NanoState.Downloading -> state.bytes?.let { getString(R.string.download_progress, it) }
+                ?: getString(R.string.downloading)
+            NanoState.Generating -> getString(R.string.generating)
+            NanoState.InvalidCandidate -> getString(R.string.invalid)
+            NanoState.Cancelled -> getString(R.string.cancelled)
+            NanoState.Failed -> getString(R.string.error)
         }
+        output.text = value.candidate?.let {
+            getString(R.string.candidate_summary, it.shape, it.fillRgb, it.outlineRgb,
+                it.sizeDp, it.strokeDp, it.opacity)
+        }.orEmpty()
+        updateButtons()
     }
 
-    private fun setBusy(busy: Boolean) {
+    private fun updateButtons() {
         checkButton.isEnabled = !busy
-        downloadButton.isEnabled = !busy && availability == Availability.DOWNLOADABLE
-        generateButton.isEnabled = !busy && availability == Availability.READY
+        downloadButton.isEnabled = !busy && snapshot.state == NanoState.DownloadRequired
+        generateButton.isEnabled = !busy &&
+            (snapshot.state is NanoState.Ready || snapshot.state == NanoState.InvalidCandidate)
         cancelButton.isEnabled = busy
         prompt.isEnabled = !busy
     }
@@ -122,7 +128,11 @@ class SandboxActivity : Activity() {
 
     override fun onDestroy() {
         scope.cancel()
-        designer?.close()
+        provider?.close()
         super.onDestroy()
+    }
+
+    private companion object {
+        const val CONTENT_PADDING_DP = 24
     }
 }

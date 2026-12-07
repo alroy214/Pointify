@@ -17,4 +17,5 @@
     <string name="error">Nano request failed. Check availability and try again.</string>
     <string name="cancelled">Cancelled. Check availability before retrying.</string>
     <string name="notice">Experimental test only. No cursor is applied or saved. A model download may need internet.</string>
+    <string name="candidate_summary">Shape: %1$s\nFill: #%2$s\nOutline: #%3$s\nSize: %4$.1f dp\nStroke: %5$.1f dp\nOpacity: %6$.2f</string>
 </resources>

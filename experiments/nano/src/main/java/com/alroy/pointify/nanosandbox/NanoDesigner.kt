@@ -7,21 +7,19 @@ import com.google.mlkit.genai.prompt.TextPart
 import com.google.mlkit.genai.prompt.generateContentRequest
 import kotlinx.coroutines.flow.collect
 
-enum class Availability { READY, DOWNLOADABLE, DOWNLOADING, UNAVAILABLE }
-
-class NanoDesigner : AutoCloseable {
+class NanoDesigner : NanoProvider {
     private val model = Generation.getClient()
 
-    suspend fun availability(): Availability = when (model.checkStatus()) {
+    override suspend fun availability(): Availability = when (model.checkStatus()) {
         FeatureStatus.AVAILABLE -> Availability.READY
         FeatureStatus.DOWNLOADABLE -> Availability.DOWNLOADABLE
         FeatureStatus.DOWNLOADING -> Availability.DOWNLOADING
         else -> Availability.UNAVAILABLE
     }
 
-    suspend fun modelName(): String = model.getBaseModelName()
+    override suspend fun modelName(): String = model.getBaseModelName()
 
-    suspend fun download(onProgress: (Long) -> Unit) {
+    override suspend fun download(onProgress: (Long) -> Unit) {
         check(availability() == Availability.DOWNLOADABLE)
         model.download().collect { status ->
             when (status) {
@@ -33,15 +31,15 @@ class NanoDesigner : AutoCloseable {
         }
     }
 
-    suspend fun generate(description: String): CursorCandidate? {
+    override suspend fun generate(prompt: String): String? {
         check(availability() == Availability.READY)
-        val request = generateContentRequest(TextPart(CandidateParser.prompt(description))) {
+        val request = generateContentRequest(TextPart(prompt)) {
             temperature = 0.2f
             candidateCount = 1
             maxOutputTokens = 256
         }
         val response = model.generateContent(request)
-        return response.candidates.firstOrNull()?.text?.let(CandidateParser::parse)
+        return response.candidates.firstOrNull()?.text
     }
 
     override fun close() = model.close()

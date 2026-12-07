@@ -103,19 +103,19 @@ private fun rememberProfileImporter(
 ): androidx.activity.compose.ManagedActivityResultLauncher<Array<String>, android.net.Uri?> {
     val context = LocalContext.current
     return rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null) {
-                executor.execute({
-                    context.getString(
-                        R.string.error_import_design,
-                        it.message ?: context.getString(R.string.error_invalid_file)
-                    )
-                }) {
-                    files.importDesign(uri)
-                    onMessage(context.getString(R.string.status_design_imported))
-                    onDesignImported()
-                }
+        if (uri != null) {
+            executor.execute({
+                context.getString(
+                    R.string.error_import_design,
+                    it.message ?: context.getString(R.string.error_invalid_file)
+                )
+            }) {
+                files.importDesign(uri)
+                onMessage(context.getString(R.string.status_design_imported))
+                onDesignImported()
             }
         }
+    }
 }
 
 private class FileActionExecutor(

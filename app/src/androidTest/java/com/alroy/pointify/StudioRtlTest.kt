@@ -5,8 +5,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -58,12 +62,14 @@ class StudioRtlTest {
         )
     }
 
-    @OptIn(ExperimentalTestApi::class)
+    @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
     @Test
     fun navigationTabsExposeAccessibleRolesAndKeyboardActivation() {
         val active = mutableStateOf(Screen.Home)
         val expanded = mutableStateOf<Screen?>(null)
+        lateinit var inputModeManager: InputModeManager
         compose.setContent {
+            inputModeManager = LocalInputModeManager.current
             MaterialTheme {
                 StudioBottomBar(
                     active.value.ordinal.toFloat(),
@@ -82,6 +88,15 @@ class StudioRtlTest {
             assertTrue(config.contains(SemanticsActions.OnClick))
             assertTrue(config.contains(SemanticsActions.OnLongClick))
         }
+        // Compose clickables are keyboard-focusable when the host is out of touch mode.
+        compose.runOnIdle {
+            assertTrue(inputModeManager.requestInputMode(InputMode.Keyboard))
+        }
+        val home = compose.onNodeWithTag("nav-Home")
+        home.performSemanticsAction(SemanticsActions.RequestFocus)
+        home.assertIsFocused()
+        home.performKeyInput { pressKey(Key.Tab) }
+        compose.onNodeWithTag("nav-Library").assertIsFocused()
         val settings = compose.onNodeWithTag("nav-Settings")
         settings.performSemanticsAction(SemanticsActions.RequestFocus)
         settings.assertIsFocused()

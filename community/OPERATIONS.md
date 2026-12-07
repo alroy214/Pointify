@@ -18,9 +18,9 @@ No account deletion UI, automated cleanup, identity verification workflow or mod
 
 ## Rankings and quotas
 
-Do not accept client-written counts, download totals or ranks. A member's one-star document is a distinct vote, not evidence of a unique real person. Counts obtained from privileged scans may be expensive in Firestore reads and vulnerable to collusion. For the closed pilot, use chronological/category browsing without leaderboards. Do not introduce a paid function or a recurring aggregation job to work around Spark quotas.
+Published designs have a rating initialized to zero. A member may add or remove their own unique star only in an atomic operation that changes the rating by exactly +1 or -1. Both rules enforce the pairing. No author self-votes, direct counter updates, negative ratings, or ratings on drafts/hidden designs. The client can sort by rating and creation time, including within a category. No paid function or recurring aggregation is required. Rating measures eligible UID votes, not unique people or download counts; collusion and quota exhaustion remain possible.
 
-Possible future option: administrator-curated, explicitly dated snapshots from trusted scans of actual published designs and eligible stars, with a strict read budget and a separate rules-protected ranking path. This is a design option, not a promise of real-time popularity or fraud resistance. Download-based ranking needs a trustworthy metric and privacy review before implementation.
+For trusted deletion, remove each existing star and decrement the corresponding remaining published design's counter in a transaction; never blindly decrement a missing star. Hidden designs may be recursively removed by an administrator. Administrative operations bypass rules, so verify invariants and test cleanup before live use. Download-based rankings remain deferred.
 
 ## Launch checklist
 

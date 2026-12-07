@@ -32,19 +32,45 @@ service cloud.firestore {
         && range(d.x,0,0.9900000095367432) && range(d.y,0,0.9900000095367432);
     }
     function validDesign(d, id) {
-      return exact(d, ['ownerUid','slot','title','description','category','version','pointer','hasImage','status','createdAt','updatedAt'])
+      return exact(d, ['ownerUid','slot','title','description','category','version','pointer','hasImage','status','rating','createdAt','updatedAt'])
         && d.ownerUid is string && d.slot in ['1','2','3','4','5','6','7','8','9','10']
         && id == d.ownerUid + '_' + d.slot
         && bounded(d.title,1,40) && bounded(d.description,0,280)
         && d.category in ['classic','minimal','dex','creative','other']
         && d.version is int && d.version == 1 && pointer(d.pointer)
         && d.hasImage is bool && d.status in ['draft','published','hidden']
+        && d.rating is int && d.rating >= 0
         && d.createdAt is timestamp && d.updatedAt == request.time;
     }
     function design(id) {
       return get(/databases/$(database)/documents/designs/$(id)).data;
     }
     function published(id) { return design(id).status == 'published'; }
+    function myStarPath(id) {
+      return /databases/$(database)/documents/designs/$(id)/stars/$(request.auth.uid);
+    }
+    // Both documents must change in the same atomic operation. No owner
+    // privileges or direct counter writes, even if the caller knows the count.
+    function ratingChange(id) {
+      let before = resource.data;
+      let after = request.resource.data;
+      let star = myStarPath(id);
+      return admitted() && before.status == 'published'
+        && before.ownerUid != request.auth.uid
+        && after.diff(before).affectedKeys().hasOnly(['rating'])
+        && after.rating is int && after.rating >= 0
+        && ((!exists(star) && existsAfter(star) && after.rating == before.rating + 1)
+          || (exists(star) && !existsAfter(star) && after.rating == before.rating - 1));
+    }
+    function pairedRating(id, delta) {
+      let before = design(id);
+      let after = getAfter(/databases/$(database)/documents/designs/$(id)).data;
+      return before.status == 'published' && after.status == 'published'
+        && before.ownerUid != request.auth.uid
+        && after.diff(before).affectedKeys().hasOnly(['rating'])
+        && after.rating is int && after.rating >= 0
+        && after.rating == before.rating + delta;
+    }
     function draftAfter(id) {
       return getAfter(/databases/$(database)/documents/designs/$(id)).data.status == 'draft';
     }
@@ -67,6 +93,7 @@ service cloud.firestore {
       allow create: if admitted() && owner(request.resource.data.ownerUid)
         && validDesign(request.resource.data,id)
         && request.resource.data.status == 'draft'
+        && request.resource.data.rating == 0
         && request.resource.data.createdAt == request.time;
       // Publishing freezes identity, metadata and design data. Hidden slots
       // are terminal in this pilot; admin cleanup/revision policy is deferred.
@@ -74,6 +101,7 @@ service cloud.firestore {
         && validDesign(request.resource.data,id)
         && request.resource.data.ownerUid == resource.data.ownerUid
         && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.rating == resource.data.rating
         && (
           (resource.data.status == 'draft' && request.resource.data.status == 'draft')
           || (resource.data.status == 'draft' && request.resource.data.status == 'published'
@@ -82,6 +110,7 @@ service cloud.firestore {
           || (resource.data.status in ['draft','published'] && request.resource.data.status == 'hidden'
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt']))
         );
+      allow update: if signedIn() && ratingChange(id);
       allow delete: if false;
 
       match /payload/{name} {
@@ -99,15 +128,15 @@ service cloud.firestore {
       }
 
       // Document ID is the authenticated UID: one star and one comment per member.
-      // No client-writable totals, view counts, download counts or rank fields.
+      // The rating changes only with this authenticated member's matching star.
       match /stars/{uid} {
         allow get: if admitted() && owner(uid);
         allow list: if false;
         allow create: if admitted() && owner(uid) && published(id)
-          && design(id).ownerUid != uid && exact(request.resource.data,['createdAt'])
+          && pairedRating(id, 1) && exact(request.resource.data,['createdAt'])
           && request.resource.data.createdAt == request.time;
         allow update: if false;
-        allow delete: if owner(uid);
+        allow delete: if admitted() && owner(uid) && pairedRating(id, -1);
       }
       match /comments/{uid} {
         allow get: if admitted() && published(id);

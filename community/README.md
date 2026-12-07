@@ -19,7 +19,7 @@ Use a separate Firebase **Spark** project, no billing account, no Cloud Storage 
 | designs/{id}/comments/{uid} | One editable comment per member per design |
 | designs/{id}/reports/{uid} | One private report per member per design, admin review |
 
-Use Firebase Auth UIDs (no email, phone number, token or device identifier in public documents). Pilot profiles and comments are visible to admitted members; clearly disclose this. No client can administer memberships, kill switch, or global scores. A draft is private to its owner. A published design is immutable except hiding it; hidden slots cannot be reused without trusted administrative cleanup. This avoids reassigning reactions to different designs. Administrators use the console/authorized tools; admin SDKs bypass rules and require separate access control.
+Use Firebase Auth UIDs (no email, phone number, token or device identifier in public documents). Pilot profiles and comments are visible to admitted members; clearly disclose this. No client can administer memberships or the kill switch. A published design's rating is updated exclusively with the caller's own star in an atomic two-document write. A draft is private to its owner. A published design is immutable except hiding it; hidden slots cannot be reused without trusted administrative cleanup. This avoids reassigning reactions to different designs. Administrators use the console/authorized tools; admin SDKs bypass rules and require separate access control.
 
 ## Publishing and browsing
 
@@ -32,7 +32,7 @@ Use Firebase Auth UIDs (no email, phone number, token or device identifier in pu
 
 - The emulator rules are a closed pilot, not production-ready. App Check is not enforced by this repository; configure and verify Play Integrity for Galaxy Store/sideload distribution and supported devices before enabling a live community.
 - Firebase Rules cannot decode images, do general per-user rate limiting, detect all spam, or prove one account per person. The ten slots and UID-keyed actions limit unique documents, not repeated writes, reads or collusion. A malicious member can exhaust quota. Disable access if needed; no billing fallback.
-- Stars are private and client totals are prohibited. Trusted counts/leaderboards, download metrics, full-text search, multi-comment threads and automated moderation are deferred. Do not expose unverified client counters. No public ranking is implemented here.
+- Stars are private. Rating is a nonnegative integer initialized to zero, including in drafts. Published ratings may change only by +1/-1 together with creation/deletion of the caller's unique star; no self-stars. Popularity feeds query published designs ordered by rating descending then createdAt descending (optionally by category). Download metrics, full-text search and automated moderation remain deferred. The rating rules require emulator verification; they do not prevent collusion or fake accounts.
 - No live service, identity setup, deletion workflow or moderation UI exists yet. Before real users: validate all rules against the emulator, test adversarial imports, design deletion and reporting workflows, review privacy/UGC policies, set up Auth/App Check, manually verify Spark and quotas. Use a demo project for emulator tests only.
 
 ## Local verification
@@ -52,4 +52,8 @@ The dependency-free reference mapper in `src/profile-contract.mjs` converts an a
 
 Run `npm run test:contract` with Node.js; no npm install, emulator or live service is needed for this test. The emulator rules suite is still required separately.
 
-See [pilot operations and launch gates](OPERATIONS.md) for the proposed moderation, account deletion and ranking design. Chronological browsing is the pilot default; no trusted aggregation service exists yet.
+See [pilot operations and launch gates](OPERATIONS.md) for the proposed moderation, account deletion and ranking design. Chronological browsing remains available alongside the proposed star-ranked feed. No aggregation service is required.
+
+### Atomic rating writes
+
+For a published design, add/remove `stars/{uid}` and increment/decrement `designs/{id}.rating` together in one batch (or transaction). Never update either independently. The rules validate both directions and the before/after state. The author cannot vote on their own design. Hidden designs are frozen; account deletion or moderation requires trusted administrative cleanup with matching counter corrections on remaining published designs. Rule reads and both writes consume Spark quota. No live deployment. Verify the rule access-call budget and concurrency in the emulator before launch.

@@ -2,12 +2,12 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
-import { doc, setDoc, updateDoc, getDoc, getDocs, collection, query, where, limit, serverTimestamp, Bytes, deleteDoc, writeBatch } from 'firebase/firestore';
+import { doc, setDoc, updateDoc, getDoc, getDocs, collection, query, where, limit, serverTimestamp, Bytes, deleteDoc, writeBatch, increment, orderBy } from 'firebase/firestore';
 
 let env;
 const db = uid => env.authenticatedContext(uid).firestore();
 const ptr = {shape:'Arrow',fill:-1,outline:-16777216,size:28,stroke:1.5,opacity:1,x:.16,y:.12};
-const draft = (uid,slot='1',hasImage=false) => ({ownerUid:uid,slot,title:'Pointer',description:'',category:'classic',version:1,pointer:ptr,hasImage,status:'draft',createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
+const draft = (uid,slot='1',hasImage=false) => ({ownerUid:uid,slot,title:'Pointer',description:'',category:'classic',version:1,pointer:ptr,hasImage,status:'draft',rating:0,createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
 before(async () => {
   env = await initializeTestEnvironment({projectId:'demo-pointify-community',firestore:{rules:readFileSync('firestore.rules','utf8')}});
   await env.clearFirestore();
@@ -28,6 +28,7 @@ test('closed pilot, ownership, bounded schema, publication and interactions', as
   await assertFails(setDoc(doc(b,path),draft('alice')));
   await assertFails(setDoc(doc(a,'designs/alice_11'),draft('alice','11')));
   await assertFails(setDoc(doc(a,path),{...draft('alice'),stars:99999}));
+  await assertFails(setDoc(doc(a,path),{...draft('alice'),rating:1}));
   await assertFails(setDoc(doc(a,path),{...draft('alice'),pointer:{...ptr,size:'28'}}));
   await assertFails(setDoc(doc(a,path),{...draft('alice'),pointer:{...ptr,fill:0}}));
   await assertFails(setDoc(doc(a,path),{...draft('alice'),pointer:{...ptr,shape:'hidden'}}));
@@ -62,8 +63,28 @@ test('closed pilot, ownership, bounded schema, publication and interactions', as
   await assertFails(setDoc(image,{png:Bytes.fromUint8Array(new Uint8Array([4]))}));
   const star=doc(b,path,'stars','bob');
   await assertFails(setDoc(doc(a,path,'stars','alice'),{createdAt:serverTimestamp()}));
-  await assertSucceeds(setDoc(star,{createdAt:serverTimestamp()}));
+  const vote = async (client, uid, delta) => {
+    const batch=writeBatch(client);
+    const target=doc(client,path,'stars',uid);
+    if(delta===1) batch.set(target,{createdAt:serverTimestamp()});
+    else batch.delete(target);
+    batch.update(doc(client,path),{rating:increment(delta)});
+    return batch.commit();
+  };
   await assertFails(setDoc(star,{createdAt:serverTimestamp()}));
+  await assertFails(updateDoc(doc(b,path),{rating:1}));
+  await assertFails(vote(a,'alice',1));
+  await assertFails(vote(b,'alice',1));
+  await assertSucceeds(vote(b,'bob',1));
+  assert.equal((await getDoc(doc(b,path))).data().rating,1);
+  await assertFails(vote(b,'bob',1));
+  await assertFails(deleteDoc(star));
+  await assertFails(updateDoc(doc(b,path),{rating:0}));
+  await assertSucceeds(vote(b,'bob',-1));
+  assert.equal((await getDoc(doc(b,path))).data().rating,0);
+  await assertFails(vote(b,'bob',-1));
+  await assertSucceeds(vote(b,'bob',1));
+  await assertSucceeds(getDocs(query(collection(b,'designs'),where('status','==','published'),orderBy('rating','desc'),orderBy('createdAt','desc'),limit(20))));
   await assertFails(getDocs(collection(a,path,'stars')));
   await assertFails(setDoc(doc(b,path,'comments','alice'),{text:'Forged',updatedAt:serverTimestamp()}));
   await assertSucceeds(setDoc(doc(b,path,'comments','bob'),{text:'Nice',updatedAt:serverTimestamp()}));
@@ -75,7 +96,7 @@ test('closed pilot, ownership, bounded schema, publication and interactions', as
   await assertFails(getDoc(doc(b,path,'payload','icon')));
   await assertFails(getDocs(query(collection(b,path,'comments'),limit(20))));
   await assertFails(updateDoc(doc(a,path),{status:'published',updatedAt:serverTimestamp()}));
-  await assertSucceeds(deleteDoc(star));
+  await assertFails(deleteDoc(star)); // Hidden design requires trusted cleanup.
   await assertFails(deleteDoc(doc(a,path)));
   await env.withSecurityRulesDisabled(ctx => updateDoc(doc(ctx.firestore(),'config/community'),{enabled:false}));
   await assertFails(getDoc(doc(a,path)));

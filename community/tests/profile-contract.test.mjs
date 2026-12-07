@@ -8,9 +8,11 @@ function runContractTests(){
  function check(name,fn){fn();cases.push(name)}
  function ok(x){if(!x)throw Error("Assertion failed")}
  function rejects(fn){let failed=false;try{fn()}catch{failed=true}ok(failed)}
- const draft=toCommunityDraft(p,opt);const published={...draft.metadata,status:"published"};
+ const draft=toCommunityDraft(p,opt);const published={...draft.metadata,status:"published",rating:42};
+ check("draft initializes rating at zero",()=>ok(draft.metadata.rating===0));
+ check("invalid rating rejected",()=>{for(const rating of [-1,1.5,"42"])rejects(()=>toPortableProfile({...published,rating},null))});
  check("vector round trip at numeric boundaries",()=>ok(JSON.stringify(toPortableProfile(published,null))===JSON.stringify(p)));
- check("private identity and social fields excluded",()=>ok(!("ownerUid" in toPortableProfile(published,null))&&!("description" in toPortableProfile(published,null))));
+ check("private identity and social fields excluded",()=>ok(!("ownerUid" in toPortableProfile(published,null))&&!("description" in toPortableProfile(published,null))&&!("rating" in toPortableProfile(published,null))));
  check("draft cannot be downloaded",()=>rejects(()=>toPortableProfile(draft.metadata,null)));
  check("hidden cannot be downloaded",()=>rejects(()=>toPortableProfile({...published,status:"hidden"},null)));
  check("unknown portable fields rejected",()=>rejects(()=>toCommunityDraft({...p,id:"local-secret"},opt)));

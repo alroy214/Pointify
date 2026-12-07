@@ -100,6 +100,7 @@ internal fun EditorControls(
         EditorSizeVisibility(d, onEdit)
     }
 }
+
 @Composable
 private fun EditorSizeVisibility(d: PointerDesign, onEdit: (PointerDesign) -> Unit) {
     Panel(stringResource(R.string.ui_size_visibility), reset = {

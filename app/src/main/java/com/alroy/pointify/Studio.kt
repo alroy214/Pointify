@@ -616,7 +616,12 @@ internal class StudioNavigationState(
     private val canLeave: () -> Boolean
 ) {
     val scroll = StudioNavigationScroll(
-        detailAnchor, sectionName, homeScroll, editorScroll, libraryScroll, settingsScroll
+        detailAnchor,
+        sectionName,
+        homeScroll,
+        editorScroll,
+        libraryScroll,
+        settingsScroll
     )
     private var pendingExit by mutableStateOf<StudioDestination?>(null)
 

@@ -103,14 +103,6 @@ import com.alroy.pointify.core.SavedPointer
     val displayName = p.displayName()
     val chooseDescription = stringResource(R.string.a11y_choose_design, displayName)
     val actionsDescription = stringResource(R.string.a11y_design_actions, displayName)
-    val favoriteDescription = if (fav) {
-        stringResource(
-            R.string.a11y_remove_favorite,
-            displayName
-        )
-    } else {
-        stringResource(R.string.a11y_add_favorite, displayName)
-    }
     var menuOpen by remember { mutableStateOf(false) }
     OutlinedCard(
         modifier = modifier,
@@ -139,32 +131,51 @@ import com.alroy.pointify.core.SavedPointer
                 }
                 if (actions != null) {
                     PointerTileMenu(
-                        p, actions, actionsDescription, menuOpen, { menuOpen = it },
+                        p,
+                        actions,
+                        actionsDescription,
+                        menuOpen,
+                        { menuOpen = it },
                         Modifier.align(Alignment.TopEnd)
                     )
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    displayName,
-                    Modifier.weight(1f).clickable(role = Role.Button, onClick = onChoose),
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1
-                )
-                IconButton(
-                    onClick = onFavorite,
-                    modifier = Modifier.semantics {
-                        contentDescription =
-                            favoriteDescription
-                    }
-                ) {
-                    Text(
-                        if (fav)"♥" else "♡",
-                        color = MaterialTheme.colorScheme.primary,
-                        fontSize = 24.sp
-                    )
-                }
+            PointerTileFooter(displayName, fav, onChoose, onFavorite)
+        }
+    }
+}
+
+@Composable
+private fun PointerTileFooter(
+    displayName: String,
+    fav: Boolean,
+    onChoose: () -> Unit,
+    onFavorite: () -> Unit
+) {
+    val favoriteDescription = if (fav) {
+        stringResource(R.string.a11y_remove_favorite, displayName)
+    } else {
+        stringResource(R.string.a11y_add_favorite, displayName)
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            displayName,
+            Modifier.weight(1f).clickable(role = Role.Button, onClick = onChoose),
+            style = MaterialTheme.typography.titleSmall,
+            maxLines = 1
+        )
+        IconButton(
+            onClick = onFavorite,
+            modifier = Modifier.semantics {
+                contentDescription =
+                    favoriteDescription
             }
+        ) {
+            Text(
+                if (fav)"♥" else "♡",
+                color = MaterialTheme.colorScheme.primary,
+                fontSize = 24.sp
+            )
         }
     }
 }

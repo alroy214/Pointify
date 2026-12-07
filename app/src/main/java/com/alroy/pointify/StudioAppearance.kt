@@ -245,17 +245,12 @@ private fun SuggestedThemeStrip(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     ThemeSample(theme, Modifier.fillMaxWidth())
-                    Text(
-                        if (state.dynamic) {
-                            stringResource(
-                                R.string.theme_apply_replace_wallpaper
-                            )
-                        } else {
-                            stringResource(
-                                R.string.theme_apply_palette
-                            )
-                        }
-                    )
+                    val message = if (state.dynamic) {
+                        R.string.theme_apply_replace_wallpaper
+                    } else {
+                        R.string.theme_apply_palette
+                    }
+                    Text(stringResource(message))
                 }
             },
             confirmButton = {

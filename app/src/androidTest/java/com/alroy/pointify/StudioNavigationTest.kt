@@ -166,12 +166,7 @@ class StudioNavigationTest {
             "home-preview-label"
         ).fetchSemanticsNode().config[SemanticsProperties.Text]
         compose.onNodeWithTag("home-preview").assertDoesNotExist()
-        select("Library")
-        compose.onNodeWithContentDescription("Expand Pointers").performScrollTo().performClick()
-        compose.onNode(hasText("Suggested") and hasClickAction()).performClick()
-        compose.onAllNodes(
-            hasContentDescription("Choose ", substring = true)
-        ).onFirst().performScrollTo().performClick()
+        chooseSuggestedDesign()
         compose.onNodeWithTag("studio-back").performClick()
         compose.onNodeWithText("Leave Customize?").assertDoesNotExist()
         mainList()
@@ -181,12 +176,7 @@ class StudioNavigationTest {
                 "home-preview-label"
             ).fetchSemanticsNode().config[SemanticsProperties.Text]
         )
-        select("Library")
-        compose.onNodeWithContentDescription("Expand Pointers").performScrollTo().performClick()
-        compose.onNode(hasText("Suggested") and hasClickAction()).performClick()
-        compose.onAllNodes(
-            hasContentDescription("Choose ", substring = true)
-        ).onFirst().performScrollTo().performClick()
+        chooseSuggestedDesign()
         compose.onNodeWithTag("save-design").assertDoesNotExist()
         compose.onNodeWithTag("save-new-design").assertExists()
         compose.onNodeWithTag("editor-import").assertIsEnabled()
@@ -220,6 +210,15 @@ class StudioNavigationTest {
             ).fetchSemanticsNode().config[SemanticsProperties.Text]
         )
         assertSavedDesignActions()
+    }
+
+    private fun chooseSuggestedDesign() {
+        select("Library")
+        compose.onNodeWithContentDescription("Expand Pointers").performScrollTo().performClick()
+        compose.onNode(hasText("Suggested") and hasClickAction()).performClick()
+        compose.onAllNodes(
+            hasContentDescription("Choose ", substring = true)
+        ).onFirst().performScrollTo().performClick()
     }
 
     private fun saveAndUpdateDesigns() {

@@ -267,8 +267,11 @@ private fun StudioResetDialogs(
         )
     }
     StudioSettingsResetDialog(
-        confirmSettingsReset, dismissSettingsReset, resetSettings,
-        busy, savingDesign
+        confirmSettingsReset,
+        dismissSettingsReset,
+        resetSettings,
+        busy,
+        savingDesign
     )
     StudioFactoryResetDialog(confirmFactoryReset, dismissFactoryReset, factoryReset, busy)
 }

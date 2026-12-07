@@ -120,9 +120,10 @@ internal fun SectionLink(
 }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun ExpandButton(section:String,open:()->Unit) {
+    val expandDescription = stringResource(R.string.a11y_expand_section, section)
     TooltipBox(positionProvider=TooltipDefaults.rememberPlainTooltipPositionProvider(),
         tooltip={PlainTooltip { Text(stringResource(R.string.ui_expand)) }},state=rememberTooltipState()) {
-        IconButton(onClick=open,modifier=Modifier.semantics { contentDescription="Expand $section" }) {
+        IconButton(onClick=open,modifier=Modifier.semantics { contentDescription=expandDescription }) {
             val color=LocalContentColor.current
             Canvas(Modifier.size(24.dp)) {
                 val w=size.width; val h=size.height
@@ -141,18 +142,19 @@ internal fun SectionLink(
 @Composable internal fun ConfirmDefaultsDialog(section:String,dismiss:()->Unit,reset:()->Unit) {
     AlertDialog(onDismissRequest=dismiss,
         title={Text(stringResource(R.string.ui_restore_defaults))},
-        text={Text("Your changes to $section will be replaced with the default settings. Saved designs and personal color swatches will not be deleted.")},
+        text={Text(stringResource(R.string.dialog_reset_section_body, section))},
         confirmButton={TextButton(onClick={dismiss();reset()}){Text(stringResource(R.string.ui_restore_defaults_f21743c4))}},
         dismissButton={TextButton(onClick=dismiss){Text(stringResource(R.string.ui_cancel))}})
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun ResetButton(section:String,reset:()->Unit) {
+    val resetDescription = stringResource(R.string.a11y_reset_section, section)
     var confirm by remember { mutableStateOf(false) }
     TooltipBox(positionProvider=TooltipDefaults.rememberPlainTooltipPositionProvider(),
         tooltip={PlainTooltip { Text(stringResource(R.string.ui_restore_defaults_f21743c4)) }},state=rememberTooltipState()) {
         IconButton(onClick={confirm=true},
-            modifier=Modifier.semantics { contentDescription="Restore defaults: $section" }) {
+            modifier=Modifier.semantics { contentDescription=resetDescription }) {
             val color=LocalContentColor.current
             Canvas(Modifier.size(20.dp)) {
                 val u=size.width/24f
@@ -191,13 +193,16 @@ internal fun SectionLink(
 }
 @Composable internal fun FeaturePanel(title:String,subtitle:String,body:String) { Panel(title){Text(subtitle,color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.SemiBold);Text(body,color=MaterialTheme.colorScheme.onSurfaceVariant)} }
 @Composable internal fun Hero(d:PointerDesign,images:LocalImages,wide:Boolean,labelTag:String?=null) { Card(shape=panelShape,colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceContainerLow),modifier=Modifier.fillMaxWidth()) { Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) { Row(Modifier.fillMaxWidth().padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically){Text(stringResource(R.string.ui_preview),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Medium,modifier=Modifier.weight(1f))};Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){listOf(Color(0xfff3f4f6),Color(0xff202124)).forEachIndexed { i,bg -> Box(Modifier.weight(1f).height(if(wide) 232.dp else 170.dp).clip(RoundedCornerShape(20.dp)).background(bg),contentAlignment=Alignment.Center){Canvas(Modifier.matchParentSize()){val step=24.dp.toPx();var x=step/2;while(x<size.width){var y=step/2;while(y<size.height){drawCircle(if(i==0)Color(0xffe0e2e5) else Color(0xff333438),radius=.8.dp.toPx(),center=Offset(x,y));y+=step};x+=step}};PointerPreview(d,images,Modifier.size(if(wide)128.dp else 104.dp));Text(if(i==0)stringResource(R.string.ui_light) else stringResource(R.string.ui_dark),Modifier.align(Alignment.BottomStart).padding(12.dp),color=if(i==0)Color(0xff546175) else Color(0xffc0c9da),fontSize=10.sp,letterSpacing=1.sp)}}};Text(if(d.imageId==null) stringResource(R.string.ui_pointer_size_summary, d.shape.displayLabel(), d.sizeDp.roundToInt()) else stringResource(R.string.ui_imported_size_summary, d.sizeDp.roundToInt()),Modifier.padding(horizontal=6.dp).then(if(labelTag!=null) Modifier.testTag(labelTag) else Modifier),style=MaterialTheme.typography.labelLarge)} } }
-@Composable internal fun PointerPreview(d:PointerDesign,images:LocalImages,modifier:Modifier) { val bmp by produceState<ImageBitmap?>(null,d,images){value=withContext(Dispatchers.Default){runCatching{PointerRenderer.render(d,3f,images.get(d.imageId)).bitmap.asImageBitmap()}.getOrNull()}};val preview=bmp;if(preview!=null)Image(preview,"Pointer preview",modifier) else Box(modifier,contentAlignment=Alignment.Center){Text(stringResource(R.string.ui_image_missing),style=MaterialTheme.typography.bodySmall)} }
+@Composable internal fun PointerPreview(d:PointerDesign,images:LocalImages,modifier:Modifier) { val bmp by produceState<ImageBitmap?>(null,d,images){value=withContext(Dispatchers.Default){runCatching{PointerRenderer.render(d,3f,images.get(d.imageId)).bitmap.asImageBitmap()}.getOrNull()}};val preview=bmp;if(preview!=null)Image(preview,stringResource(R.string.a11y_pointer_preview),modifier) else Box(modifier,contentAlignment=Alignment.Center){Text(stringResource(R.string.ui_image_missing),style=MaterialTheme.typography.bodySmall)} }
 @Composable private fun PointerTile(p:SavedPointer,images:LocalImages,fav:Boolean,onChoose:()->Unit,onFavorite:()->Unit,modifier:Modifier,actions:DesignActions?=null) {
+    val chooseDescription = stringResource(R.string.a11y_choose_design, p.name)
+    val actionsDescription = stringResource(R.string.a11y_design_actions, p.name)
+    val favoriteDescription = if (fav) stringResource(R.string.a11y_remove_favorite, p.name) else stringResource(R.string.a11y_add_favorite, p.name)
     var menuOpen by remember { mutableStateOf(false) }
     OutlinedCard(modifier=modifier,shape=RoundedCornerShape(22.dp),colors=CardDefaults.outlinedCardColors(containerColor=MaterialTheme.colorScheme.surfaceContainerLow)) {
         Column(Modifier.padding(10.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
             Box(Modifier.fillMaxWidth().height(108.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerLowest)) {
-                Box(Modifier.matchParentSize().clickable(onClick=onChoose).semantics{contentDescription="Choose ${p.name}"},contentAlignment=Alignment.Center) {
+                Box(Modifier.matchParentSize().clickable(onClick=onChoose).semantics{contentDescription=chooseDescription},contentAlignment=Alignment.Center) {
                     PointerPreview(p.design,images,Modifier.size(66.dp))
                 }
                 if(actions!=null) Box(Modifier.align(Alignment.TopEnd).padding(2.dp)) {
@@ -205,7 +210,7 @@ internal fun SectionLink(
                         colors=IconButtonDefaults.filledTonalIconButtonColors(
                             containerColor=MaterialTheme.colorScheme.surfaceContainerHigh,
                             contentColor=MaterialTheme.colorScheme.onSurfaceVariant),
-                        modifier=Modifier.semantics{contentDescription="Actions for ${p.name}"}) {
+                        modifier=Modifier.semantics{contentDescription=actionsDescription}) {
                         val color=LocalContentColor.current
                         Canvas(Modifier.size(24.dp)) {
                             for(y in listOf(.25f,.5f,.75f)) drawCircle(color,radius=1.8.dp.toPx(),center=Offset(size.width*.5f,size.height*y))
@@ -221,7 +226,7 @@ internal fun SectionLink(
             }
             Row(verticalAlignment=Alignment.CenterVertically) {
                 Text(p.name,Modifier.weight(1f).clickable(onClick=onChoose),style=MaterialTheme.typography.titleSmall,maxLines=1)
-                IconButton(onClick=onFavorite,modifier=Modifier.semantics{contentDescription=if(fav)"Remove ${p.name} from favorites" else "Favorite ${p.name}"}) {
+                IconButton(onClick=onFavorite,modifier=Modifier.semantics{contentDescription=favoriteDescription}) {
                     Text(if(fav)"♥" else "♡",color=MaterialTheme.colorScheme.primary,fontSize=24.sp)
                 }
             }
@@ -245,6 +250,11 @@ internal fun SectionLink(
 @OptIn(ExperimentalLayoutApi::class,ExperimentalFoundationApi::class)
 @Composable internal fun ColorDialog(label:String,value:Int,dismiss:()->Unit,choose:(Int)->Unit,reset:(()->Unit)?=null) {
     val personal=LocalPersonalPalette.current
+    val hueDescription = stringResource(R.string.a11y_hue_saturation)
+    val brightnessDescription = stringResource(R.string.a11y_brightness)
+    val selectedDescription = stringResource(R.string.a11y_selected_color)
+    val originalDescription = stringResource(R.string.a11y_original_color)
+    val saveColorDescription = stringResource(R.string.a11y_save_color)
     var confirmDefault by remember { mutableStateOf(false) }
     val initial=remember(value) { FloatArray(3).also { android.graphics.Color.colorToHSV(value,it) } }
     var hue by remember { mutableFloatStateOf(initial[0]) }
@@ -276,7 +286,7 @@ internal fun SectionLink(
     val valid=hex.matches(Regex("[0-9a-fA-F]{6}"))&&listOf(red,green,blue).all{(it.toIntOrNull() ?: -1) in 0..255}
     val palette=listOf(0xffffffff,0xffcbd5e1,0xff64748b,0xff0f172a,0xfff43f5e,0xfffb7185,0xfff97316,0xfffbbf24,0xffa3e635,0xff22c55e,0xff14b8a6,0xff06b6d4,0xff38bdf8,0xff3b82f6,0xff6366f1,0xff8b5cf6,0xffa855f7,0xffd946ef,0xffec4899,0xfff5d0fe).map{it.toInt()}
     val rgb=chosen.toArgb()
-    AlertDialog(onDismissRequest=dismiss,title={Text("$label color")},text={
+    AlertDialog(onDismissRequest=dismiss,title={Text(stringResource(R.string.dialog_color_title, label))},text={
         Column(Modifier.heightIn(max=560.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
             val setPoint: (Float,Float)->Unit={x,y->update((x.coerceIn(0f,1f)*359.99f),1f-y.coerceIn(0f,1f),brightness)}
             val pointHandler by rememberUpdatedState(setPoint)
@@ -285,7 +295,7 @@ internal fun SectionLink(
                 Canvas(Modifier.weight(1f).height(180.dp).clip(RoundedCornerShape(14.dp))
                     .pointerInput(Unit) { detectTapGestures { p->pointHandler(p.x/size.width,p.y/size.height) } }
                     .pointerInput(Unit) { detectDragGestures { change,_->pointHandler(change.position.x/size.width,change.position.y/size.height);change.consume() } }
-                    .semantics { contentDescription="Hue and saturation color field" }) {
+                    .semantics { contentDescription=hueDescription }) {
                     drawRect(Brush.horizontalGradient((0..6).map{Color.hsv((it*60f)%360f,1f,1f)}))
                     drawRect(Brush.verticalGradient(listOf(Color.Transparent,Color.White)))
                     val point=Offset(hue/359.99f*size.width,(1f-sat)*size.height)
@@ -295,15 +305,15 @@ internal fun SectionLink(
                 Canvas(Modifier.width(36.dp).height(180.dp).clip(RoundedCornerShape(10.dp))
                     .pointerInput(Unit) { detectTapGestures { p->brightnessHandler(p.y/size.height) } }
                     .pointerInput(Unit) { detectDragGestures { change,_->brightnessHandler(change.position.y/size.height);change.consume() } }
-                    .semantics { contentDescription="Brightness" }) {
+                    .semantics { contentDescription=brightnessDescription }) {
                     drawRect(Brush.verticalGradient(listOf(Color.hsv(hue,sat,1f),Color.Black)))
                     val y=(1f-brightness)*size.height
                     drawLine(Color.Black,Offset(0f,y),Offset(size.width,y),strokeWidth=5.dp.toPx())
                     drawLine(Color.White,Offset(0f,y),Offset(size.width,y),strokeWidth=2.dp.toPx())
                 }
                 Column(Modifier.width(42.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                    Box(Modifier.fillMaxWidth().height(83.dp).clip(RoundedCornerShape(10.dp)).background(chosen).border(1.dp,MaterialTheme.colorScheme.outline,RoundedCornerShape(10.dp)).semantics{contentDescription="Selected color"})
-                    Box(Modifier.fillMaxWidth().height(83.dp).clip(RoundedCornerShape(10.dp)).background(Color(value)).border(1.dp,MaterialTheme.colorScheme.outline,RoundedCornerShape(10.dp)).clickable{setColor(value)}.semantics{contentDescription="Original color; restore"})
+                    Box(Modifier.fillMaxWidth().height(83.dp).clip(RoundedCornerShape(10.dp)).background(chosen).border(1.dp,MaterialTheme.colorScheme.outline,RoundedCornerShape(10.dp)).semantics{contentDescription=selectedDescription})
+                    Box(Modifier.fillMaxWidth().height(83.dp).clip(RoundedCornerShape(10.dp)).background(Color(value)).border(1.dp,MaterialTheme.colorScheme.outline,RoundedCornerShape(10.dp)).clickable{setColor(value)}.semantics{contentDescription=originalDescription})
                 }
             }
             OutlinedTextField(value=hex,onValueChange={ input->
@@ -327,15 +337,15 @@ internal fun SectionLink(
             FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                 personal.colors.forEach { color->Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Color(color))
                     .border(if(color==rgb)3.dp else 1.dp,if(color==rgb)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,RoundedCornerShape(10.dp))
-                    .combinedClickable(onClick={setColor(color)},onLongClick={personal.remove(color)},onLongClickLabel="Remove saved color")
+                    .combinedClickable(onClick={setColor(color)},onLongClick={personal.remove(color)},onLongClickLabel=stringResource(R.string.a11y_remove_saved_color))
                     .semantics{contentDescription="Saved color #"+String.format("%06X",color and 0xffffff)}) }
-                OutlinedButton(onClick={personal.add(rgb)},enabled=valid&&rgb !in personal.colors,contentPadding=PaddingValues(0.dp),modifier=Modifier.size(40.dp)) { Text("+",fontSize=22.sp,modifier=Modifier.semantics{contentDescription="Save selected color"}) }
+                OutlinedButton(onClick={personal.add(rgb)},enabled=valid&&rgb !in personal.colors,contentPadding=PaddingValues(0.dp),modifier=Modifier.size(40.dp)) { Text("+",fontSize=22.sp,modifier=Modifier.semantics{contentDescription=saveColorDescription}) }
             }
             if(personal.colors.isNotEmpty()) Text(stringResource(R.string.ui_hold_a_saved_color_to_remove_it),style=MaterialTheme.typography.bodySmall)
             if(reset!=null)TextButton(onClick={confirmDefault=true}){Text(stringResource(R.string.ui_use_default))}
         }
     },confirmButton={TextButton(enabled=valid,onClick={choose((0xff000000L or hex.toLong(16)).toInt())}){Text(stringResource(R.string.ui_apply_color))}},dismissButton={TextButton(onClick=dismiss){Text(stringResource(R.string.ui_cancel))}})
-    if(confirmDefault && reset!=null) ConfirmDefaultsDialog("$label color",{confirmDefault=false},reset)
+    if(confirmDefault && reset!=null) ConfirmDefaultsDialog(stringResource(R.string.dialog_color_title, label),{confirmDefault=false},reset)
 }
 @Composable internal fun Precision(d:PointerDesign,images:LocalImages,onEdit:(PointerDesign)->Unit,modifier:Modifier=Modifier){Panel(stringResource(R.string.ui_click_point),reset={onEdit(d.resetHotspot())},modifier=modifier){Text(stringResource(R.string.ui_move_the_target_to_the_exact_click_location),color=MaterialTheme.colorScheme.onSurfaceVariant);Box(Modifier.size(150.dp).align(Alignment.CenterHorizontally).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainerLowest),contentAlignment=Alignment.Center){PointerPreview(d,images,Modifier.fillMaxSize());Canvas(Modifier.fillMaxSize()){val p=Offset(size.width*d.hotspotX,size.height*d.hotspotY);drawCircle(Color.White,7.dp.toPx(),p);drawCircle(Color(0xffd23b57),4.dp.toPx(),p)}};CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) { ValueSlider(stringResource(R.string.ui_horizontal),d.hotspotX*100,PointerLimits.HOTSPOT_PERCENT,"%"){onEdit(d.copy(hotspotX=it/100))} };ValueSlider(stringResource(R.string.ui_vertical),d.hotspotY*100,PointerLimits.HOTSPOT_PERCENT,"%"){onEdit(d.copy(hotspotY=it/100))}} }
 @Composable

@@ -65,7 +65,7 @@ internal fun StudioDialogs(
             title={Text(stringResource(R.string.ui_save_your_design))},
             text={Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
                 Text(stringResource(R.string.ui_design_name),style=MaterialTheme.typography.labelMedium)
-                OutlinedTextField(value=name,onValueChange={name=it.take(40)},enabled=!savingDesign,
+                OutlinedTextField(value=name,onValueChange={name=it.take(com.alroy.pointify.core.PointerLimits.MAX_NAME_LENGTH)},enabled=!savingDesign,
                     modifier=Modifier.fillMaxWidth().testTag("design-name"),placeholder={Text(suggestedName)},
                     singleLine=true,keyboardOptions=KeyboardOptions(capitalization=KeyboardCapitalization.Words))
             }},

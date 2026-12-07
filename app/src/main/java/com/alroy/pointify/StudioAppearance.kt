@@ -221,7 +221,7 @@ private fun AppearanceColor(label: String, value: Int?, default: Color, change: 
         Box(Modifier.size(24.dp).clip(CircleShape).background(Color(value ?: default.toArgb())))
         Spacer(Modifier.width(12.dp))
         Text(label, Modifier.weight(1f))
-        Text(if (value == null) "Default" else "Custom", style = MaterialTheme.typography.labelMedium)
+        Text(if (value == null) stringResource(R.string.appearance_default) else stringResource(R.string.appearance_custom), style = MaterialTheme.typography.labelMedium)
     }
     if (open) ColorDialog(label, value ?: default.toArgb(), { open = false },
         { change(it); open = false }, { change(null); open = false })

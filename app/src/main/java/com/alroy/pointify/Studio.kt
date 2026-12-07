@@ -146,7 +146,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                status = "Could not save changes. Please try again."
+                status = context.getString(R.string.status_save_preferences_failed)
             }
         }
     }
@@ -202,9 +202,9 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                 operations.saveDesign(id,name,snapshot)
                 editor.markSaved(snapshot,id)
                 saveDialog=false
-                status=if(name==null) "Design updated" else "Design saved"
+                status=if(name==null) context.getString(R.string.status_design_updated) else context.getString(R.string.status_design_saved)
             } catch(e:CancellationException) { throw e }
-            catch(e:Exception) { status="Could not save design. Please try again." }
+            catch(e:Exception) { status=context.getString(R.string.status_save_design_failed) }
             finally { savingDesign=false }
         }
     }
@@ -224,9 +224,9 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
         scope.launch {
             try {
                 operations.resetSettings()
-                resetOptions=false; confirmSettingsReset=false; status="Settings reset"
+                resetOptions=false; confirmSettingsReset=false; status=context.getString(R.string.status_settings_reset)
             } catch(e:CancellationException) { throw e }
-            catch(e:Exception) { status="Could not reset settings" }
+            catch(e:Exception) { status=context.getString(R.string.status_settings_reset_failed) }
             finally { busy=false }
         }
     }
@@ -241,16 +241,16 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                 scale=defaults.externalScale; tabletScale=defaults.tabletScale
                 filter="All"; suggestedFilter="All styles"; removeDesignId=null; pendingExit=null
                 val cleaned = files.clearAll()
-                engineError=if(result is EngineResult.Failed && engine.available) "Could not restore the system pointer. ${result.reason}" else null
+                engineError=if(result is EngineResult.Failed && engine.available) context.getString(R.string.error_restore_system_pointer, result.reason) else null
                 status=when {
-                    !cleaned -> "Pointify reset, but some local files could not be removed"
-                    result is EngineResult.Failed && engine.available -> "Pointify reset; system pointer restore failed"
-                    else -> "Pointify reset"
+                    !cleaned -> context.getString(R.string.status_reset_files_failed)
+                    result is EngineResult.Failed && engine.available -> context.getString(R.string.status_reset_pointer_failed)
+                    else -> context.getString(R.string.status_factory_reset)
                 }
                 confirmFactoryReset=false; resetOptions=false
                 pendingSection=Screen.Home.name; screen=Screen.Home.name
             } catch(e:CancellationException) { throw e }
-            catch(e:Exception) { status="Could not complete factory reset. Please try again." }
+            catch(e:Exception) { status=context.getString(R.string.status_factory_reset_failed) }
             finally { busy=false; savingDesign=false }
         }
     }
@@ -267,12 +267,12 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                         editor.markApplied(snapshot,profileId)
                         if(Screen.valueOf(screen)!=Screen.Editor) restoreEditorFromHome()
                         engineError=null
-                        status="Pointer request sent"
+                        status=context.getString(R.string.status_pointer_sent)
                     }
-                    is EngineResult.Failed -> engineError="Could not apply the pointer. ${result.reason}"
+                    is EngineResult.Failed -> engineError=context.getString(R.string.error_apply_pointer, result.reason)
                 }
             } catch(e:CancellationException) { throw e }
-            catch(e:Exception) { engineError="Could not apply the pointer. ${e.message ?: e.javaClass.simpleName}" } finally { busy=false }
+            catch(e:Exception) { engineError=context.getString(R.string.error_apply_pointer, e.message ?: e.javaClass.simpleName) } finally { busy=false }
         }
     }
     fun previewPointer() {
@@ -289,21 +289,21 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                     onRollback = { rollback ->
                         rollbackFailed = rollback is EngineResult.Failed
                         if (rollback is EngineResult.Failed) {
-                            engineError = "Could not restore the previous pointer. ${rollback.reason}"
-                            status = "Preview ended, but restoring the pointer failed."
+                            engineError = context.getString(R.string.error_rollback_pointer, rollback.reason)
+                            status = context.getString(R.string.status_preview_rollback_failed)
                         }
                     }
                 )
                 if (!rollbackFailed) {
                     when (result) {
                         EngineResult.Submitted -> engineError = null
-                        is EngineResult.Failed -> engineError = "Could not preview the pointer. ${result.reason}"
+                        is EngineResult.Failed -> engineError = context.getString(R.string.error_preview_pointer, result.reason)
                     }
                 }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                if (!rollbackFailed) engineError = "Could not preview the pointer. ${error.message ?: error.javaClass.simpleName}"
+                if (!rollbackFailed) engineError = context.getString(R.string.error_preview_pointer, error.message ?: error.javaClass.simpleName)
             } finally {
                 previewSeconds = 0
                 busy = false
@@ -315,10 +315,10 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
     fun restore() {
         if(busy) return; busy=true
         scope.launch { try { when(val r=PointerRequests.restore(store,engine)) {
-            EngineResult.Submitted -> { engineError=null; status="System default requested." }
-            is EngineResult.Failed -> engineError="Could not restore the pointer. ${r.reason}"
+            EngineResult.Submitted -> { engineError=null; status=context.getString(R.string.status_system_default) }
+            is EngineResult.Failed -> engineError=context.getString(R.string.error_restore_pointer, r.reason)
         } } catch(e:CancellationException) { throw e }
-        catch(e:Exception) { engineError="Could not restore the pointer. ${e.javaClass.simpleName}" } finally { busy=false } }
+        catch(e:Exception) { engineError=context.getString(R.string.error_restore_pointer, e.javaClass.simpleName) } finally { busy=false } }
     }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null && !busy && !savingDesign) {
@@ -329,11 +329,11 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                     openDetail(Screen.Editor)
                     activeProfileId = null
                     draft = draft.copy(imageId = id, hotspotX = .5f, hotspotY = .5f).validated()
-                    status = "Image imported. Adjust the click point before applying."
+                    status = context.getString(R.string.status_image_imported)
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
-                    status = error.message ?: "Unable to import image"
+                    status = error.message ?: context.getString(R.string.status_image_import_failed)
                 } finally {
                     busy = false
                 }
@@ -351,11 +351,11 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
             scope.launch {
                 try {
                     files.export(profile, uri)
-                    status = "Design exported"
+                    status = context.getString(R.string.status_design_exported)
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
-                    status = "Could not export design"
+                    status = context.getString(R.string.status_export_failed)
                 } finally {
                     busy = false
                 }
@@ -368,13 +368,13 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
             scope.launch {
                 try {
                     files.importDesign(uri)
-                    status = "Design imported"
+                    status = context.getString(R.string.status_design_imported)
                     filter = "My designs"
                     openDetail(Screen.Library)
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
-                    status = "Could not import design: ${error.message ?: "Invalid file"}"
+                    status = context.getString(R.string.error_import_design, error.message ?: context.getString(R.string.error_invalid_file))
                 } finally {
                     busy = false
                 }
@@ -393,11 +393,11 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                     clipData = ClipData.newRawUri(profile.name, uri)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
-                context.startActivity(Intent.createChooser(send, "Share design"))
+                context.startActivity(Intent.createChooser(send, context.getString(R.string.share_chooser_title)))
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                status = "Could not share design"
+                status = context.getString(R.string.status_share_failed)
             } finally {
                 busy = false
             }
@@ -429,7 +429,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                         Text(stringResource(R.string.ui_temporary_pointer_preview_the_previous_pointify_pointer_or_system_default_w))
                     }
                 } else SnackbarHost(snack)
-            },topBar={ CenterAlignedTopAppBar(title={ Text(if(page==Screen.Home) stringResource(R.string.app_name) else stringResource(page.titleRes),fontWeight=FontWeight.SemiBold) },navigationIcon={if(page!=Screen.Home) IconButton(onClick={backToMain()},modifier=Modifier.testTag("studio-back").semantics{contentDescription="Back"}) {
+            },topBar={ CenterAlignedTopAppBar(title={ Text(if(page==Screen.Home) stringResource(R.string.app_name) else stringResource(page.titleRes),fontWeight=FontWeight.SemiBold) },navigationIcon={if(page!=Screen.Home) IconButton(onClick={backToMain()},modifier=Modifier.testTag("studio-back").semantics{contentDescription=context.getString(R.string.a11y_back)}) {
                     val color=LocalContentColor.current
                     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
                     Canvas(Modifier.size(24.dp).graphicsLayer { scaleX = if (rtl) -1f else 1f }) {
@@ -451,7 +451,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                 wide = wide,
                                 homeDraft = homeDraft,
                                 draft = draft,
-                                problem = if (!engine.available) "This device does not expose Samsung pointer customization. You can still preview and save designs." else engineError,
+                                problem = if (!engine.available) context.getString(R.string.error_unsupported_device) else engineError,
                                 busy = busy,
                                 canApply = engine.available&&!busy,
                                 actions = designActions,
@@ -494,7 +494,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                     }
                     Box(Modifier.fillMaxSize().padding(inset).onGloballyPositioned { viewportCoordinates=it }) {
                     Column(Modifier.fillMaxSize().testTag("studio-detail-scroll").verticalScroll(detailScroll).padding(horizontal=if(wide && !compact) 32.dp else 16.dp,vertical=if(compact) 10.dp else 18.dp),verticalArrangement=Arrangement.spacedBy(if(compact) 12.dp else 20.dp)) {
-                        val problem = if (!engine.available) "This device does not expose Samsung pointer customization. You can still preview and save designs." else engineError
+                        val problem = if (!engine.available) context.getString(R.string.error_unsupported_device) else engineError
                         if (problem != null && page in listOf(Screen.Home, Screen.Editor, Screen.Settings)) {
                             Surface(shape=panelShape,color=MaterialTheme.colorScheme.errorContainer) {
                                 Text(problem,Modifier.fillMaxWidth().padding(16.dp),color=MaterialTheme.colorScheme.onErrorContainer)
@@ -568,7 +568,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                         }
                                         context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(
                                             android.content.ClipData.newPlainText("Pointify diagnostics",report))
-                                        status="Display diagnostics copied"
+                                        status=context.getString(R.string.status_diagnostics_copied)
                                     }
                                 )
                             }
@@ -604,9 +604,9 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                     try {
                         operations.removeDesign(p.id)
                         editor.removeProfile(p.id)
-                        status="Design removed"
+                        status=context.getString(R.string.status_design_removed)
                     } catch(e:CancellationException) { throw e }
-                    catch(e:Exception) { status="Could not remove design" }
+                    catch(e:Exception) { status=context.getString(R.string.status_remove_failed) }
                     finally { savingDesign=false }
                 }
         },

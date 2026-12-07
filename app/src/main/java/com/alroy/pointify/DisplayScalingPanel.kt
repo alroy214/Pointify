@@ -38,6 +38,8 @@ internal fun DisplayScalingPanel(
     commitExternalScale: () -> Unit,
     copyDiagnostics: () -> Unit
 ) {
+    val tabletFactor = stringResource(R.string.a11y_tablet_factor)
+    val externalFactor = stringResource(R.string.a11y_external_factor)
     Column(Modifier.fillMaxWidth().testTag("studio-detail-end")) {
     Panel(stringResource(R.string.ui_display_scaling),reset=reset,modifier=modifier) {
         Text(stringResource(R.string.ui_size_profiles),style=MaterialTheme.typography.titleMedium)
@@ -45,19 +47,19 @@ internal fun DisplayScalingPanel(
         FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             FilterChip(selected=target==null,onClick={selectDisplay(null)},label={Text(stringResource(R.string.ui_current_screen))})
             displays.filter { it.id != currentDisplayId || it.id == target?.id }.forEach { display ->
-                FilterChip(selected=target?.id==display.id,onClick={selectDisplay(display.id)},label={Text(if(display.id==Display.DEFAULT_DISPLAY) "Tablet" else display.name)})
+                FilterChip(selected=target?.id==display.id,onClick={selectDisplay(display.id)},label={Text(if(display.id==Display.DEFAULT_DISPLAY) stringResource(R.string.display_tablet) else display.name)})
             }
         }
-        Text("Tablet size  ${(tabletScale * 100).roundToInt()}%",style=MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.display_tablet_size, (tabletScale * 100).roundToInt()),style=MaterialTheme.typography.titleMedium)
         Slider(value=tabletScale,onValueChange=changeTabletScale,valueRange=PointerLimits.DISPLAY_SCALE,steps=PointerLimits.DISPLAY_SCALE_STEPS,
             onValueChangeFinished=commitTabletScale,
-            modifier=Modifier.semantics{contentDescription="Tablet pointer size factor"})
-        Text("External size  ${(scale * 100).roundToInt()}%",style=MaterialTheme.typography.titleMedium)
+            modifier=Modifier.semantics{contentDescription=tabletFactor})
+        Text(stringResource(R.string.display_external_size, (scale * 100).roundToInt()),style=MaterialTheme.typography.titleMedium)
         Slider(value=scale,onValueChange=changeExternalScale,valueRange=PointerLimits.DISPLAY_SCALE,steps=PointerLimits.DISPLAY_SCALE_STEPS,
             onValueChangeFinished=commitExternalScale,
-            modifier=Modifier.semantics{contentDescription="External screen size factor"})
+            modifier=Modifier.semantics{contentDescription=externalFactor})
         val pixels=PointerRenderer.pixelSize(draft,pointerDensity)
-        Text("Next Apply: $pixels px · ${target?.name ?: currentDisplayName ?: "this screen"} · display density ${(density * 100).roundToInt()/100f} · ${if(external) "external" else "tablet"}",
+        Text(stringResource(R.string.display_next_apply, pixels, target?.name ?: currentDisplayName ?: stringResource(R.string.display_this_screen), density, if(external) stringResource(R.string.display_external_type) else stringResource(R.string.display_tablet_type)),
             style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
         Text(stringResource(R.string.ui_separate_profiles_are_stored_but_samsung_applies_one_global_cursor_independ),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
         TextButton(onClick=copyDiagnostics) { Text(stringResource(R.string.ui_copy_display_diagnostics)) }

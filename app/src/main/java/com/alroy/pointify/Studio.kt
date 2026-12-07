@@ -559,18 +559,26 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                 importImage = { importer.launch("image/*") },
                                 importDesign = { profileImporter.launch(arrayOf("*/*")) }
                             )
-                            Screen.Editor -> {
-                                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                                    Box(Modifier.weight(1f)) { SectionTitle("POINTER STUDIO","Make it yours","Fine-tune the shape, color and precision.") }
-                                    ResetButton("Design",::resetDraft)
-                                }
-                                Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                                    DesignSaveActions(activeProfileId!=null,!busy&&!savingDesign,::saveCurrent,{saveDialog=true},engine.available&&!busy&&!savingDesign,::apply)
-                                    EditorFileActions(state.saved.firstOrNull { it.id==activeProfileId },designActions,engine.available&&!busy&&!savingDesign,::previewPointer,previewSeconds,{previewJob?.cancel()},
-                                        {importer.launch("image/*")},{profileImporter.launch(arrayOf("*/*"))})
-                                }
-                                if(wide) Row(horizontalArrangement=Arrangement.spacedBy(24.dp)) { Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(16.dp)) { Hero(draft,images,false); Precision(draft,images,::edit,anchor("precision")) }; Column(Modifier.weight(1f)) { EditorControls(draft,::edit,anchor("shape")) } }
-                                else { Hero(draft,images,false); EditorControls(draft,::edit,anchor("shape")); Precision(draft,images,::edit,anchor("precision")) }
+                            Screen.Editor -> StudioCustomizeScreen(
+                                draft = draft,
+                                images = images,
+                                wide = wide,
+                                anchor = ::anchor,
+                                profile = state.saved.firstOrNull { it.id==activeProfileId },
+                                hasSavedDesign = activeProfileId!=null,
+                                actions = designActions,
+                                canApply = engine.available&&!busy&&!savingDesign,
+                                previewSeconds = previewSeconds,
+                                reset = ::resetDraft,
+                                edit = ::edit,
+                                save = ::saveCurrent,
+                                saveNew = {saveDialog=true},
+                                apply = ::apply,
+                                preview = ::previewPointer,
+                                cancelPreview = {previewJob?.cancel()},
+                                importImage = {importer.launch("image/*")},
+                                importDesign = {profileImporter.launch(arrayOf("*/*"))}
+                            ) {
                                 Column(Modifier.fillMaxWidth().testTag("studio-detail-end")) {
                                 Panel("Display scaling",reset=::resetProfiles,modifier=anchor("scaling")) {
                                     Text("Size profiles",style=MaterialTheme.typography.titleMedium)

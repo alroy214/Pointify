@@ -1,0 +1,59 @@
+package com.alroy.pointify
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.alroy.pointify.core.*
+
+@Composable
+internal fun StudioCustomizeScreen(
+    draft: PointerDesign,
+    images: LocalImages,
+    wide: Boolean,
+    anchor: (String) -> Modifier,
+    profile: SavedPointer?,
+    hasSavedDesign: Boolean,
+    actions: DesignActions,
+    canApply: Boolean,
+    previewSeconds: Int,
+    reset: () -> Unit,
+    edit: (PointerDesign) -> Unit,
+    save: () -> Unit,
+    saveNew: () -> Unit,
+    apply: () -> Unit,
+    preview: () -> Unit,
+    cancelPreview: () -> Unit,
+    importImage: () -> Unit,
+    importDesign: () -> Unit,
+    displayScaling: @Composable () -> Unit
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) {
+            SectionTitle("POINTER STUDIO", "Make it yours", "Fine-tune the shape, color and precision.")
+        }
+        ResetButton("Design", reset)
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        DesignSaveActions(hasSavedDesign, actions.enabled, save, saveNew, canApply, apply)
+        EditorFileActions(profile, actions, canApply, preview, previewSeconds, cancelPreview, importImage, importDesign)
+    }
+    if (wide) {
+        Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Hero(draft, images, false)
+                Precision(draft, images, edit, anchor("precision"))
+            }
+            Column(Modifier.weight(1f)) {
+                EditorControls(draft, edit, anchor("shape"))
+            }
+        }
+    } else {
+        Hero(draft, images, false)
+        EditorControls(draft, edit, anchor("shape"))
+        Precision(draft, images, edit, anchor("precision"))
+    }
+    displayScaling()
+}

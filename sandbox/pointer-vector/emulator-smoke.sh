@@ -9,9 +9,25 @@ prop() { a shell getprop "$1" | tr -d '\r'; }
 [[ "$(prop ro.build.type)" == userdebug ]]
 [[ "$(prop ro.build.version.sdk)" == 36 ]]
 [[ "$(prop ro.product.cpu.abi)" == x86_64 ]]
-a root
-a wait-for-device
-[[ "$(a shell id -u | tr -d '\r')" == 0 ]]
+echo "PHASE=adb-root-readiness"
+root_ready=false
+for attempt in $(seq 1 6); do
+  echo "ROOT_ATTEMPT=$attempt"
+  if timeout 20 adb -s "$serial" wait-for-device && a root; then
+    if timeout 20 adb -s "$serial" wait-for-device && [[ "$(a shell id -u | tr -d '\r')" == 0 ]]; then
+      root_ready=true
+      break
+    fi
+  fi
+  sleep 3
+done
+if [[ "$root_ready" != true ]]; then
+  a shell getprop ro.build.fingerprint || true
+  adb devices -l
+  echo "ROOT_READINESS_FAILED"
+  exit 1
+fi
+echo "ROOT_READY=true"
 [[ "$(a shell getenforce | tr -d '\r')" == Enforcing ]]
 export ANDROID_SERIAL="$serial"
 tmp="$(mktemp -d)"

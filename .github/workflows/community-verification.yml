@@ -10,6 +10,8 @@ on:
       - 'community/firestore.rules'
       - 'community/firestore.indexes.json'
       - 'community/package.json'
+      - 'community/src/admin-rehearsal.mjs'
+      - 'community/tests/rules.test.mjs'
 permissions:
   contents: read
 jobs:

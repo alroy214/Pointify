@@ -1,4 +1,5 @@
 import { test, before, after } from 'node:test';
+import { executeModerationRehearsal, executeAccountDeletionRehearsal, revision } from '../src/admin-rehearsal.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
@@ -338,4 +339,51 @@ test('only the admitted owner can check an empty slot before create', async () =
   await assertFails(getDoc(doc(b,path)));
   await env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(),'config/community'),{enabled:false,writesEnabled:false}));
   await assertFails(getDoc(doc(a,path)));
+});
+
+test('trusted demo moderation applies a reviewed revision atomically and rejects stale decisions', async () => {
+  await env.withSecurityRulesDisabled(async ctx=>{
+    const admin=ctx.firestore(), parent='designs/moderation_fixture';
+    const original=Timestamp.fromMillis(1000), changed=Timestamp.fromMillis(2000);
+    await setDoc(doc(admin,parent),{status:'published',rating:3,updatedAt:original});
+    const report=doc(admin,parent,'reports','tester');
+    await setDoc(report,{createdAt:original,reason:'spam'});
+    const decision={designId:'moderation_fixture',reporterUid:'tester',kind:'design',action:'hideDesign',
+      reportRevision:revision(original),targetRevision:revision(original)};
+    await updateDoc(doc(admin,parent),{updatedAt:changed});
+    await assert.rejects(executeModerationRehearsal(admin,decision),/Target missing or changed/);
+    assert.equal((await getDoc(report)).exists(),true);
+    await executeModerationRehearsal(admin,{...decision,targetRevision:revision(changed)});
+    const hidden=(await getDoc(doc(admin,parent))).data();
+    assert.equal(hidden.status,'hidden');
+    assert.equal(hidden.rating,3);
+    assert.equal((await getDoc(report)).exists(),false);
+  });
+});
+
+test('trusted demo deletion removes known descendants and adjusts remaining ratings only once', async () => {
+  await env.withSecurityRulesDisabled(async ctx=>{
+    const admin=ctx.firestore(), uid='cleanup_fixture', owned='designs/cleanup_fixture_1', other='designs/other_fixture';
+    await setDoc(doc(admin,'profiles',uid),{displayName:'Fixture'});
+    await setDoc(doc(admin,owned),{ownerUid:uid,status:'published',rating:0});
+    await setDoc(doc(admin,owned,'comments','someone'),{text:'Comment'});
+    await setDoc(doc(admin,other),{ownerUid:'other_fixture',status:'published',rating:2});
+    await setDoc(doc(admin,other,'stars',uid),{});
+    await setDoc(doc(admin,other,'stars','unrelated_fixture'),{});
+    await setDoc(doc(admin,other,'comments',uid),{text:'Comment'});
+    await setDoc(doc(admin,other,'commentReports','someone'),{targetUid:uid});
+    await setDoc(doc(admin,'profiles','someone','blocks',uid),{});
+    const result=await executeAccountDeletionRehearsal(admin,uid);
+    assert.deepEqual(result,{firestoreCleaned:true,authRemovalPending:uid});
+    assert.equal((await getDoc(doc(admin,owned))).exists(),false);
+    assert.equal((await getDoc(doc(admin,owned,'comments','someone'))).exists(),false);
+    assert.equal((await getDoc(doc(admin,other,'stars',uid))).exists(),false);
+    assert.equal((await getDoc(doc(admin,other,'stars','unrelated_fixture'))).exists(),true);
+    assert.equal((await getDoc(doc(admin,other))).data().rating,1);
+    assert.equal((await getDoc(doc(admin,other,'commentReports','someone'))).exists(),false);
+    assert.equal((await getDoc(doc(admin,'profiles','someone','blocks',uid))).exists(),false);
+    await executeAccountDeletionRehearsal(admin,uid);
+    assert.equal((await getDoc(doc(admin,other))).data().rating,1);
+    assert.equal((await getDoc(doc(admin,'members',uid))).data().active,false);
+  });
 });

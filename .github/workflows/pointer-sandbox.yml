@@ -41,19 +41,19 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: RRO trial on one disposable API 35 emulator
+      - name: FRRO comparison on one disposable API 36 emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
+          api-level: 36
           target: google_apis
           arch: x86_64
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
-          script: bash sandbox/pointer-rro/emulator-rro-trial.sh
+          script: bash sandbox/pointer-lab/emulator-frro-trial.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Pointify-RRO-trial-log
-          path: rro-trial.log
+          name: Pointify-FRRO-api36-trial-log
+          path: frro-trial.log
           if-no-files-found: ignore
           retention-days: 7

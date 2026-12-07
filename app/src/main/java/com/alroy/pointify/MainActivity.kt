@@ -40,7 +40,6 @@ class MainActivity : ComponentActivity() {
             )
             CompositionLocalProvider(
                 LocalDensity provides Density(density.density * appearance.uiScale, density.fontScale * appearance.textScale),
-                androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr,
                 LocalAppearance provides appearance,
                 LocalPersonalPalette provides palette
             ) {

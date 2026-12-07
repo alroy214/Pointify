@@ -32,6 +32,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -426,7 +429,8 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                 } else SnackbarHost(snack)
             },topBar={ CenterAlignedTopAppBar(title={ Text(if(page==Screen.Home) "Pointify" else page.title,fontWeight=FontWeight.SemiBold) },navigationIcon={if(page!=Screen.Home) IconButton(onClick={backToMain()},modifier=Modifier.testTag("studio-back").semantics{contentDescription="Back"}) {
                     val color=LocalContentColor.current
-                    Canvas(Modifier.size(24.dp)) {
+                    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+                    Canvas(Modifier.size(24.dp).graphicsLayer { scaleX = if (rtl) -1f else 1f }) {
                         val p=Path().apply { moveTo(size.width*.62f,size.height*.2f);lineTo(size.width*.3f,size.height*.5f);lineTo(size.width*.62f,size.height*.8f) }
                         drawPath(p,color,style=Stroke(width=2.dp.toPx(),cap=StrokeCap.Round,join=StrokeJoin.Round))
                         drawLine(color,Offset(size.width*.3f,size.height*.5f),Offset(size.width*.83f,size.height*.5f),2.dp.toPx(),StrokeCap.Round)

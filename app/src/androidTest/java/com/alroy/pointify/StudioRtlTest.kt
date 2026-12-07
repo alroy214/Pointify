@@ -4,15 +4,27 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -42,6 +54,40 @@ class StudioRtlTest {
             "Indicator must mirror with Home",
             kotlin.math.abs(indicator.center.x - home.center.x) < home.width / 2f
         )
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun navigationTabsExposeAccessibleRolesAndKeyboardActivation() {
+        val active = mutableStateOf(Screen.Home)
+        val expanded = mutableStateOf<Screen?>(null)
+        compose.setContent {
+            MaterialTheme {
+                StudioBottomBar(
+                    active.value.ordinal.toFloat(),
+                    active.value,
+                    { active.value = it },
+                    { expanded.value = it }
+                )
+            }
+        }
+        Screen.entries.forEach { screen ->
+            val tab = compose.onNodeWithTag("nav-" + screen.name)
+            val config = tab.fetchSemanticsNode().config
+            assertEquals(Role.Tab, config[SemanticsProperties.Role])
+            assertTrue(config.contains(SemanticsActions.OnClick))
+            assertTrue(config.contains(SemanticsActions.OnLongClick))
+        }
+        val settings = compose.onNodeWithTag("nav-Settings")
+        settings.performSemanticsAction(SemanticsActions.RequestFocus)
+        settings.assertIsFocused()
+        settings.performKeyInput { pressKey(Key.Enter) }
+        settings.assertIsSelected()
+        settings.performSemanticsAction(SemanticsActions.OnLongClick)
+        compose.runOnIdle {
+            assertEquals(Screen.Settings, active.value)
+            assertEquals(Screen.Settings, expanded.value)
+        }
     }
 
     @Test

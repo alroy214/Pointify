@@ -62,10 +62,16 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      # API 31 has reproduced Compose lifecycle failures with direct adb
+      # instrumentation. Keep the established Gradle runner on this API.
+      - uses: gradle/actions/setup-gradle@v4
+        if: matrix.api == '31'
+        with:
+          gradle-version: '9.3.1'
       - uses: android-actions/setup-android@v3
         with:
           cmdline-tools-version: '15859902'
-          packages: 'platform-tools'
+          packages: ${{ matrix.api == '31' && 'platform-tools platforms;android-37.0 build-tools;37.0.0' || 'platform-tools' }}
       - uses: actions/download-artifact@v4
         with:
           name: Pointify-shared-test-apks
@@ -85,22 +91,7 @@ jobs:
           api-level: ${{ matrix.api }}
           arch: x86_64
           target: ${{ matrix.api == '37.0' && 'google_apis_ps16k' || 'google_apis' }}
-          script: |
-            set -e
-            adb shell wm size 1080x2400
-            adb shell wm density 360
-            adb install -r -t ci-apks/app-debug.apk
-            adb install -r -t ci-apks/app-debug-androidTest.apk
-            python3 scripts/ci-instrumentation.py phone
-            adb shell wm size 1920x1200
-            adb shell wm density 240
-            adb shell pm clear com.alroy.pointify
-            adb shell pm clear com.alroy.pointify.test
-            python3 scripts/ci-instrumentation.py tablet
-            adb shell wm size 1080x2400
-            adb shell wm density 360
-            adb install -r ci-apks/preview-release.apk
-            python3 scripts/release-smoke.py
+          script: bash scripts/ci-emulator.sh ${{ matrix.api }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

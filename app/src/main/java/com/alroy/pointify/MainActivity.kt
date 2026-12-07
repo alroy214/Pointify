@@ -166,7 +166,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
     var scale by remember { mutableFloatStateOf(state.externalScale) }
     var tabletScale by remember { mutableFloatStateOf(state.tabletScale) }
     var saveDialog by remember { mutableStateOf(false) }
-    var profileMenu by remember { mutableStateOf(false) }
+    var removeDesignId by rememberSaveable { mutableStateOf<String?>(null) }
     var about by remember { mutableStateOf(false) }
     var confirmRestore by remember { mutableStateOf(false) }
     var filter by rememberSaveable { mutableStateOf("All") }
@@ -201,13 +201,6 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
         draft=snapshot; savedDraft=snapshot; activeProfileId=id
         scope.launch { store.change { it.copy(draft=snapshot,savedDraft=snapshot,activeProfileId=id) } }
         screen=Screen.Editor.name
-    }
-    fun newDesign() {
-        requestExit {
-            val snapshot=StudioState().draft
-            activeProfileId=null; draft=snapshot; savedDraft=snapshot
-            scope.launch { store.change { it.copy(draft=snapshot,savedDraft=snapshot,activeProfileId=null) } }
-        }
     }
     fun persistDesign(id:String,name:String?) {
         if(savingDesign) return
@@ -274,9 +267,9 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                         val bytes=ProfileFiles.encode(profile,images)
                         context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error("File unavailable")
                     }
-                    status="Profile exported"
+                    status="Design exported"
                 } catch(e:kotlinx.coroutines.CancellationException) { throw e }
-                catch(e:Exception) { status="Could not export profile" }
+                catch(e:Exception) { status="Could not export design" }
                 finally { busy=false }
             }
         }
@@ -297,10 +290,10 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                         current.copy(saved=current.saved+profile.copy(name=name))
                     }
                     imported=null
-                    status="Profile imported"
+                    status="Design imported"
                     filter="My designs"; screen=Screen.Library.name
                 } catch(e:kotlinx.coroutines.CancellationException) { throw e }
-                catch(e:Exception) { status="Could not import profile: ${e.message ?: "Invalid file"}" }
+                catch(e:Exception) { status="Could not import design: ${e.message ?: "Invalid file"}" }
                 finally {
                     imported?.design?.imageId?.let { id -> images.remove(id) }
                     busy=false
@@ -326,12 +319,15 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                     clipData=ClipData.newRawUri(profile.name,uri)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
-                context.startActivity(Intent.createChooser(send,"Share profile"))
+                context.startActivity(Intent.createChooser(send,"Share design"))
             } catch(e:kotlinx.coroutines.CancellationException) { throw e }
-            catch(e:Exception) { status="Could not share profile" }
+            catch(e:Exception) { status="Could not share design" }
             finally { busy=false }
         }
     }
+    val designActions=DesignActions(state.saved.map { it.id }.toSet(),!busy&&!savingDesign,
+        export={ p -> exportProfileId=p.id; exportLauncher.launch(ProfileFiles.filename(p)) },
+        share=::shareProfile, remove={ p -> removeDesignId=p.id })
     val snack=remember { SnackbarHostState() }
     LaunchedEffect(status) { status?.let { snack.showSnackbar(it); status=null } }
     val nav:@Composable (Boolean)->Unit = { rail ->
@@ -357,13 +353,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                 }},
                 actions={if(page==Screen.Editor || (page==Screen.Home && visibleSection==Screen.Editor)) {
                     TextButton(onClick={saveCurrent()},enabled=!savingDesign&&!busy) { Text("Save") }
-                    Box {
-                        IconButton(onClick={profileMenu=true},enabled=!savingDesign&&!busy,modifier=Modifier.semantics{contentDescription="Design options"}) { Text("⋮",fontSize=24.sp) }
-                        DropdownMenu(expanded=profileMenu,onDismissRequest={profileMenu=false}) {
-                            DropdownMenuItem(text={Text("New design")},onClick={profileMenu=false;newDesign()})
-                            DropdownMenuItem(text={Text("Save as")},onClick={profileMenu=false;saveDialog=true})
-                        }
-                    }
+
                 }}) },bottomBar={if(!rail) nav(false)}) { inset ->
                 if(page==Screen.Home) {
                     BoxWithConstraints(Modifier.fillMaxSize().padding(inset)) {
@@ -406,6 +396,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                             }
                             Column(modifier=Modifier.fillMaxWidth().testTag("stage-Editor"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                                 StudioSection("Customize","Make the pointer yours",{screen=Screen.Editor.name},reset=::resetDraft) {
+                                    if(activeProfileId!=null) TextButton(onClick={saveDialog=true},enabled=!busy&&!savingDesign) { Text("Save as new") }
                                     SectionLink("Shape & colors", if(draft.imageId==null) draft.shape.label else "Imported image", {screen=Screen.Editor.name})
                                     ValueSlider("Size",draft.sizeDp,16f..64f," dp"){edit(draft.copy(sizeDp=it))}
                                     ValueSlider("Transparency",(1f-draft.opacity)*100,0f..90f,"%"){edit(draft.copy(opacity=1f-it/100))}
@@ -452,7 +443,7 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                 }
                                 if(filter=="All" || filter=="My designs") Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                                     OutlinedButton(onClick={importer.launch("image/*")},enabled=!busy&&!savingDesign,modifier=Modifier.weight(1f)) { Text("Import image") }
-                                    OutlinedButton(onClick={profileImporter.launch(arrayOf("*/*"))},enabled=!busy&&!savingDesign,modifier=Modifier.weight(1f)) { Text("Import profile") }
+                                    OutlinedButton(onClick={profileImporter.launch(arrayOf("*/*"))},enabled=!busy&&!savingDesign,modifier=Modifier.weight(1f)) { Text("Import design") }
                                 }
                                 val columns=if(wide) 4 else 2
                                 val entries=when(filter) {
@@ -462,12 +453,12 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                     else -> Presets.all+state.saved
                                 }
                                 if(entries.isEmpty()) Column(Modifier.fillMaxWidth().testTag("studio-detail-end")) {
-                                    FeaturePanel("Nothing here yet",if(filter=="Favorites") "Find a favorite" else "Make it personal",if(filter=="Favorites") "Tap the heart on any pointer to save it here." else "Save a pointer from Customize or import an image.")
+                                    FeaturePanel("Nothing here yet",if(filter=="Favorites") "Find a favorite" else "Make it personal",if(filter=="Favorites") "Tap the heart on any pointer to save it here." else "Save a pointer from Customize or import a design.")
                                 }
                                 if(filter=="All") {
                                     if(state.saved.isNotEmpty()) {
                                         Text("My designs",style=MaterialTheme.typography.titleLarge)
-                                        PointerGrid(state.saved,columns,images,state.favorites,{selectPointer(it)},{p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}})
+                                        PointerGrid(state.saved,columns,images,state.favorites,{selectPointer(it)},{p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}},actions=designActions)
                                     }
                                     Text("Suggested",style=MaterialTheme.typography.titleLarge)
                                     PointerGrid(Presets.all,columns,images,state.favorites,{selectPointer(it)},{p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}},markEnd=true)
@@ -476,19 +467,11 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
                                         Text(collection.name,style=MaterialTheme.typography.titleLarge)
                                         PointerGrid(collection.pointers,columns,images,state.favorites,{selectPointer(it)},{p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}},markEnd=collection==Presets.collections.last())
                                     }
-                                } else PointerGrid(entries,columns,images,state.favorites,{selectPointer(it)},{p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}},markEnd=filter!="My designs")
-                                if(filter=="My designs" && state.saved.isNotEmpty()) {
-                                    Column(Modifier.fillMaxWidth().testTag("studio-detail-end")) {
-                                    Panel("Manage designs") {
-                                        state.saved.forEach { p -> Column(Modifier.fillMaxWidth()) { Text(p.name,style=MaterialTheme.typography.titleSmall); Row(verticalAlignment=Alignment.CenterVertically) {
-                                            TextButton(enabled=!savingDesign&&!busy,onClick={exportProfileId=p.id;exportLauncher.launch(ProfileFiles.filename(p))}){Text("Export")}; TextButton(enabled=!savingDesign&&!busy,onClick={shareProfile(p)}){Text("Share")}; Spacer(Modifier.weight(1f)); TextButton(enabled=!savingDesign&&!busy,onClick={if(activeProfileId==p.id) activeProfileId=null;scope.launch{store.change{it.copy(saved=it.saved.filterNot{item->item.id==p.id},favorites=it.favorites-p.id,activeProfileId=it.activeProfileId.takeUnless{ id -> id==p.id })}}}){Text("Remove")}
-                                        } } }
-                                    }
-                                    }
-                                }
+                                } else PointerGrid(entries,columns,images,state.favorites,{selectPointer(it)},{p->scope.launch{store.change{it.copy(favorites=toggle(it.favorites,p.id))}}},markEnd=true,actions=designActions)
                             }
                             Screen.Editor -> {
                                 SectionTitle("POINTER STUDIO","Make it yours","Fine-tune the shape, color and precision.")
+                                if(activeProfileId!=null) TextButton(onClick={saveDialog=true},enabled=!busy&&!savingDesign) { Text("Save as new") }
                                 if(wide) Row(horizontalArrangement=Arrangement.spacedBy(24.dp)) { Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(16.dp)) { Hero(draft,images,false); Precision(draft,images,::edit) }; Column(Modifier.weight(1f)) { EditorControls(draft,::edit) } }
                                 else { Hero(draft,images,false); EditorControls(draft,::edit); Precision(draft,images,::edit) }
                                 Panel("Display scaling",reset=::resetProfiles) {
@@ -568,11 +551,29 @@ private fun displaySpecs(context:android.content.Context,dm:DisplayManager):List
             confirmButton={TextButton(onClick={pendingExit=null;exit()}){Text("Leave")}},
             dismissButton={TextButton(onClick={pendingExit=null}){Text("Stay here")}})
     }
+    state.saved.firstOrNull { it.id==removeDesignId }?.let { p ->
+        AlertDialog(onDismissRequest={removeDesignId=null},title={Text("Remove design?")},
+            text={Text("Remove \"${p.name}\" from My designs?")},
+            confirmButton={TextButton(enabled=!busy&&!savingDesign,onClick={
+                removeDesignId=null
+                savingDesign=true
+                scope.launch {
+                    try {
+                        store.change { it.copy(saved=it.saved.filterNot { item->item.id==p.id },
+                            favorites=it.favorites-p.id,activeProfileId=it.activeProfileId.takeUnless { id->id==p.id }) }
+                        if(activeProfileId==p.id) activeProfileId=null
+                        status="Design removed"
+                    } catch(e:kotlinx.coroutines.CancellationException) { throw e }
+                    catch(e:Exception) { status="Could not remove design" }
+                    finally { savingDesign=false }
+                }
+            }){Text("Remove")}},dismissButton={TextButton(onClick={removeDesignId=null}){Text("Cancel")}})
+    }
     if(saveDialog) {
         var name by remember {mutableStateOf("")}
         AlertDialog(onDismissRequest={if(!savingDesign) saveDialog=false},
             title={Text("Save your design")},
-            text={OutlinedTextField(value=name,onValueChange={name=it.take(40)},enabled=!savingDesign,label={Text("Name")},singleLine=true,keyboardOptions=KeyboardOptions(capitalization=KeyboardCapitalization.Words))},
+            text={OutlinedTextField(value=name,onValueChange={name=it.take(40)},enabled=!savingDesign,label={Text("Design name")},singleLine=true,keyboardOptions=KeyboardOptions(capitalization=KeyboardCapitalization.Words))},
             confirmButton={TextButton(enabled=name.isNotBlank()&&!savingDesign,onClick={
                 persistDesign(UUID.randomUUID().toString(),name.trim())
             }){Text("Save")}},
@@ -669,14 +670,16 @@ private fun toggle(set:Set<String>,id:String)=if(id in set)set-id else set+id
         Text("›",fontSize=26.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
-@Composable private fun PointerGrid(entries:List<SavedPointer>,columns:Int,images:LocalImages,favorites:Set<String>,choose:(SavedPointer)->Unit,favorite:(SavedPointer)->Unit,markEnd:Boolean=false) {
+private data class DesignActions(val ids:Set<String>,val enabled:Boolean,
+    val export:(SavedPointer)->Unit,val share:(SavedPointer)->Unit,val remove:(SavedPointer)->Unit)
+@Composable private fun PointerGrid(entries:List<SavedPointer>,columns:Int,images:LocalImages,favorites:Set<String>,choose:(SavedPointer)->Unit,favorite:(SavedPointer)->Unit,markEnd:Boolean=false,actions:DesignActions?=null) {
     Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
         val rows=entries.chunked(columns)
         rows.forEachIndexed { index,row ->
             val isEnd=index==rows.lastIndex && markEnd
             Row(modifier=if(isEnd) Modifier.fillMaxWidth().testTag("studio-detail-end") else Modifier,
                 horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.Top) {
-                row.forEach { p -> PointerTile(p,images,p.id in favorites,{choose(p)},{favorite(p)},Modifier.weight(1f)) }
+                row.forEach { p -> key(p.id) { PointerTile(p,images,p.id in favorites,{choose(p)},{favorite(p)},Modifier.weight(1f),actions?.takeIf { p.id in it.ids }) } }
                 repeat(columns-row.size){Spacer(Modifier.weight(1f))}
             }
         }
@@ -794,7 +797,37 @@ private fun toggle(set:Set<String>,id:String)=if(id in set)set-id else set+id
 @Composable private fun FeaturePanel(title:String,subtitle:String,body:String) { Panel(title){Text(subtitle,color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.SemiBold);Text(body,color=MaterialTheme.colorScheme.onSurfaceVariant)} }
 @Composable private fun Hero(d:PointerDesign,images:LocalImages,wide:Boolean) { Card(shape=panelShape,colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceContainerLow),modifier=Modifier.fillMaxWidth()) { Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) { Row(Modifier.fillMaxWidth().padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically){Text("Preview",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Medium,modifier=Modifier.weight(1f))};Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){listOf(Color(0xfff3f4f6),Color(0xff202124)).forEachIndexed { i,bg -> Box(Modifier.weight(1f).height(if(wide) 232.dp else 170.dp).clip(RoundedCornerShape(20.dp)).background(bg),contentAlignment=Alignment.Center){Canvas(Modifier.matchParentSize()){val step=24.dp.toPx();var x=step/2;while(x<size.width){var y=step/2;while(y<size.height){drawCircle(if(i==0)Color(0xffe0e2e5) else Color(0xff333438),radius=.8.dp.toPx(),center=Offset(x,y));y+=step};x+=step}};PointerPreview(d,images,Modifier.size(if(wide)128.dp else 104.dp));Text(if(i==0)"LIGHT" else "DARK",Modifier.align(Alignment.BottomStart).padding(12.dp),color=if(i==0)Color(0xff546175) else Color(0xffc0c9da),fontSize=10.sp,letterSpacing=1.sp)}}};Text(if(d.imageId==null)"${d.shape.label} · ${d.sizeDp.roundToInt()} dp" else "Imported · ${d.sizeDp.roundToInt()} dp",Modifier.padding(horizontal=6.dp),style=MaterialTheme.typography.labelLarge)} } }
 @Composable private fun PointerPreview(d:PointerDesign,images:LocalImages,modifier:Modifier) { val bmp by produceState<ImageBitmap?>(null,d,images){value=withContext(Dispatchers.Default){runCatching{PointerRenderer.render(d,3f,images.get(d.imageId)).bitmap.asImageBitmap()}.getOrNull()}};val preview=bmp;if(preview!=null)Image(preview,"Pointer preview",modifier) else Box(modifier,contentAlignment=Alignment.Center){Text("Image missing",style=MaterialTheme.typography.bodySmall)} }
-@Composable private fun PointerTile(p:SavedPointer,images:LocalImages,fav:Boolean,onChoose:()->Unit,onFavorite:()->Unit,modifier:Modifier) { OutlinedCard(modifier=modifier,shape=RoundedCornerShape(22.dp),colors=CardDefaults.outlinedCardColors(containerColor=MaterialTheme.colorScheme.surfaceContainerLow)){Column(Modifier.padding(10.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){Box(Modifier.fillMaxWidth().height(108.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerLowest).clickable(onClick=onChoose).semantics{contentDescription="Choose ${p.name}"},contentAlignment=Alignment.Center){PointerPreview(p.design,images,Modifier.size(66.dp))};Row(verticalAlignment=Alignment.CenterVertically){Text(p.name,Modifier.weight(1f).clickable(onClick=onChoose),style=MaterialTheme.typography.titleSmall,maxLines=1);IconButton(onClick=onFavorite,modifier=Modifier.semantics{contentDescription=if(fav)"Remove ${p.name} from favorites" else "Favorite ${p.name}"}){Text(if(fav)"♥" else "♡",color=MaterialTheme.colorScheme.primary,fontSize=24.sp)}}}} }
+@Composable private fun PointerTile(p:SavedPointer,images:LocalImages,fav:Boolean,onChoose:()->Unit,onFavorite:()->Unit,modifier:Modifier,actions:DesignActions?=null) {
+    var menuOpen by remember { mutableStateOf(false) }
+    OutlinedCard(modifier=modifier,shape=RoundedCornerShape(22.dp),colors=CardDefaults.outlinedCardColors(containerColor=MaterialTheme.colorScheme.surfaceContainerLow)) {
+        Column(Modifier.padding(10.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+            Box(Modifier.fillMaxWidth().height(108.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerLowest)) {
+                Box(Modifier.matchParentSize().clickable(onClick=onChoose).semantics{contentDescription="Choose ${p.name}"},contentAlignment=Alignment.Center) {
+                    PointerPreview(p.design,images,Modifier.size(66.dp))
+                }
+                if(actions!=null) Box(Modifier.align(Alignment.TopEnd)) {
+                    IconButton(onClick={menuOpen=true},enabled=actions.enabled,modifier=Modifier.semantics{contentDescription="Actions for ${p.name}"}) {
+                        val color=LocalContentColor.current
+                        Canvas(Modifier.size(24.dp)) {
+                            for(y in listOf(.25f,.5f,.75f)) drawCircle(color,radius=1.8.dp.toPx(),center=Offset(size.width*.5f,size.height*y))
+                        }
+                    }
+                    DropdownMenu(expanded=menuOpen,onDismissRequest={menuOpen=false}) {
+                        DropdownMenuItem(text={Text("Export")},onClick={menuOpen=false;actions.export(p)})
+                        DropdownMenuItem(text={Text("Share")},onClick={menuOpen=false;actions.share(p)})
+                        DropdownMenuItem(text={Text("Remove")},onClick={menuOpen=false;actions.remove(p)})
+                    }
+                }
+            }
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                Text(p.name,Modifier.weight(1f).clickable(onClick=onChoose),style=MaterialTheme.typography.titleSmall,maxLines=1)
+                IconButton(onClick=onFavorite,modifier=Modifier.semantics{contentDescription=if(fav)"Remove ${p.name} from favorites" else "Favorite ${p.name}"}) {
+                    Text(if(fav)"♥" else "♡",color=MaterialTheme.colorScheme.primary,fontSize=24.sp)
+                }
+            }
+        }
+    }
+}
 @OptIn(ExperimentalLayoutApi::class)
 @Composable private fun EditorControls(d:PointerDesign,onEdit:(PointerDesign)->Unit) { Column(verticalArrangement=Arrangement.spacedBy(16.dp)){Panel("Shape",reset={onEdit(d.withShape(StudioState().draft.shape))}) {FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){PointerShape.entries.forEach { s -> FilterChip(selected=d.imageId==null&&d.shape==s,onClick={onEdit(d.withShape(s))},label={Text(s.label)})}}};if(d.imageId==null)Panel("Color & outline",reset={val default=StudioState().draft;onEdit(d.copy(fill=default.fill,outline=default.outline,strokeDp=default.strokeDp))}){ColorPicker("Fill",d.fill){onEdit(d.copy(fill=it))};ColorPicker("Outline",d.outline){onEdit(d.copy(outline=it))};ValueSlider("Outline width",d.strokeDp,0f..4f," dp"){onEdit(d.copy(strokeDp=it))}};Panel("Size & visibility",reset={onEdit(d.copy(sizeDp=28f,opacity=1f))}){ValueSlider("Size",d.sizeDp,16f..64f," dp"){onEdit(d.copy(sizeDp=it))};ValueSlider("Transparency",(1f-d.opacity)*100,0f..90f,"%"){onEdit(d.copy(opacity=1f-it/100))}}} }
 @Composable private fun ValueSlider(label:String,value:Float,range:ClosedFloatingPointRange<Float>,suffix:String,change:(Float)->Unit) { Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text(label,Modifier.weight(1f));Text(if(suffix==" dp"&&range.endInclusive==4f)"${(value*10).roundToInt()/10f}$suffix" else "${value.roundToInt()}$suffix",color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.Medium)};Slider(value=value,onValueChange=change,valueRange=range,modifier=Modifier.semantics{contentDescription=label}) }

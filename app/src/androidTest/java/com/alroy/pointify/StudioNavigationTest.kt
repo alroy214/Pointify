@@ -116,10 +116,12 @@ class StudioNavigationTest {
     }
 
     @Test fun dirtyEditorPromptsUntilSaved() {
-        enterEditor()
-        compose.onNodeWithContentDescription("Design options").performClick()
-        compose.onNodeWithText("New design").performClick()
-        if(compose.onAllNodesWithText("Leave Customize?").fetchSemanticsNodes().isNotEmpty()) compose.onNodeWithText("Leave").performClick()
+        mainList()
+        select("Library")
+        compose.onNodeWithContentDescription("Expand Pointers").performScrollTo().performClick()
+        compose.onNodeWithText("Suggested").performClick()
+        compose.onAllNodes(hasContentDescription("Choose ",substring=true)).onFirst().performScrollTo().performClick()
+        compose.onNodeWithText("Save as new").assertDoesNotExist()
         changeSize()
         compose.onNodeWithTag("studio-back").performClick()
         compose.onNodeWithText("Leave Customize?").assertIsDisplayed()
@@ -140,6 +142,10 @@ class StudioNavigationTest {
         compose.onNodeWithText("Save").performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Design updated").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Save your design").assertDoesNotExist()
+        compose.onNodeWithText("Save as new").performScrollTo().performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("Second design")
+        compose.onAllNodesWithText("Save").filterToOne(hasAnyAncestor(isDialog())).performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Save your design").fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithTag("studio-back").performClick()
         compose.onNodeWithText("Leave Customize?").assertDoesNotExist()
         mainList()

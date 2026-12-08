@@ -274,6 +274,10 @@
     <string name="updates_available">Pointify %1$s is available.</string>
     <string name="updates_failed">Could not check for updates. Try again.</string>
     <string name="updates_open_release">View update</string>
-    <string name="updates_preview">Browse Preview releases</string>
+    <string name="updates_preview">Browse PR Preview builds</string>
+    <string name="updates_stable_channel">Stable</string>
+    <string name="updates_main_preview_channel">Preview</string>
+    <string name="updates_main_preview_hint">Development builds from main. May be less stable.</string>
+    <string name="updates_no_main_preview">No main Preview found in recent releases.</string>
     <string name="updates_browser_failed">No browser is available to open the release.</string>
 </resources>

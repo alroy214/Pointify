@@ -657,7 +657,9 @@ internal class StudioNavigationState(
 
     fun select(section: Screen) {
         if (section == Screen.Community) {
-            if (communityPage != null && page != section) requestExit(StudioDestination.Detail(section))
+            if (communityPage != null && page != section) {
+                requestExit(StudioDestination.Detail(section))
+            }
         } else if (page == Screen.Home) {
             sectionName.value = section.name
         } else if (section != page) {

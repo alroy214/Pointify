@@ -54,6 +54,7 @@ import com.alroy.pointify.community.GalleryLoadState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
+private const val CARD_ENTRANCE_DURATION_MS = 220
 private const val CARD_START_ALPHA = .72f
 private const val CARD_START_SCALE = .97f
 private const val CARD_SCALE_RANGE = .03f
@@ -168,7 +169,7 @@ private fun ShowcaseDesign(
     open: () -> Unit
 ) {
     val entrance = remember(design.id) { Animatable(CARD_START_ALPHA) }
-    LaunchedEffect(design.id) { entrance.animateTo(1f, tween(220)) }
+    LaunchedEffect(design.id) { entrance.animateTo(1f, tween(CARD_ENTRANCE_DURATION_MS)) }
     Card(
         onClick = {
             controller.selectFromHome(design.id)

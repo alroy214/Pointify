@@ -6,7 +6,8 @@
 
 # Narrow ABI for optional Enabler interception; no dependency or management API.
 -keep class com.alroy.pointify.engine.EnablerStatus { public static boolean isActive(); public static boolean isSupported(); }
--keep class com.alroy.pointify.engine.SamsungEngine {
+# Preserve descriptor types as well as the reflected methods (EngineResult return type).
+-keep,includedescriptorclasses class com.alroy.pointify.engine.SamsungEngine {
     public boolean getAvailable();
     public com.alroy.pointify.engine.EngineResult apply(android.view.PointerIcon);
     public com.alroy.pointify.engine.EngineResult restore();

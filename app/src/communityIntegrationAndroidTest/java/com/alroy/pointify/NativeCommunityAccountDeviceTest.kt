@@ -47,7 +47,7 @@ class NativeCommunityAccountDeviceTest {
                 )
             }
         }
-        compose.onNodeWithText("Community access pending").assertIsDisplayed()
+        compose.onNodeWithText("Could not load designs").assertIsDisplayed()
         compose.onNodeWithText("Open community gallery").assertDoesNotExist()
         compose.onNodeWithText("Continue with Google").assertDoesNotExist()
         compose.runOnIdle { assertEquals(1, opens) }
@@ -57,6 +57,10 @@ class NativeCommunityAccountDeviceTest {
             compose.onAllNodesWithText("Continue with Google").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText("Continue with Google").assertIsDisplayed()
+        compose.onNodeWithText("Email").assertDoesNotExist()
+        compose.onNodeWithText("Continue with email").performClick()
+        compose.onNodeWithText("Email").assertIsDisplayed()
+        compose.onNodeWithText("Password").assertIsDisplayed()
         compose.runOnIdle { assertEquals(1, opens) }
     }
 

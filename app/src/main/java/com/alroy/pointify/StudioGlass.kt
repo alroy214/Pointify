@@ -13,10 +13,10 @@ import androidx.compose.ui.unit.dp
 
 private const val GLASS_TOP_TINT = .16f
 private const val GLASS_BOTTOM_TINT = .06f
-private const val GLASS_EDGE_ALPHA = .22f
+private const val GLASS_EDGE_ALPHA = .18f
 private const val INDICATOR_HIGHLIGHT = .10f
 private const val INDICATOR_EDGE_ALPHA = .16f
-private const val GLASS_HIGHLIGHT_ALPHA = .55f
+private const val GLASS_HIGHLIGHT_ALPHA = .45f
 
 /**
  * Decorative glass-like tint and edge. No backdrop capture, blur or layout changes.

@@ -2,11 +2,16 @@ package com.alroy.pointify.community
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -18,6 +23,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -46,7 +53,8 @@ fun CommunityAccountPanel(
     // Never save a password to SavedStateHandle, persistent preferences or rememberSaveable.
     var email by remember(state.status) { mutableStateOf("") }
     var password by remember(state.status) { mutableStateOf("") }
-    Column(modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    var emailOpen by remember(state.status, googleAvailable) { mutableStateOf(!googleAvailable) }
+    Column(modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(if (state.status == CommunityAccountStatus.SIGNED_OUT)
             R.string.community_sign_in else R.string.community_account),
             style = MaterialTheme.typography.titleLarge)
@@ -59,28 +67,42 @@ fun CommunityAccountPanel(
         when (state.status) {
             CommunityAccountStatus.SIGNED_OUT -> {
                 if (googleAvailable) {
-                    Button(modifier = Modifier.fillMaxWidth(), onClick = {
+                    Button(modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(
+                        containerColor = Color.White, contentColor = Color(0xFF1F1F1F)), onClick = {
                         password = ""
                         onGoogleSignIn()
                     }, enabled = !state.busy) {
+                        Icon(painterResource(R.drawable.ic_google_g), contentDescription = null,
+                            modifier = Modifier.size(18.dp), tint = Color.Unspecified)
+                        Spacer(Modifier.width(8.dp))
                         Text(stringResource(R.string.community_sign_in_google))
                     }
                     HorizontalDivider()
+                    OutlinedButton(modifier = Modifier.fillMaxWidth(), enabled = !state.busy, onClick = {
+                        emailOpen = !emailOpen
+                        if (!emailOpen) password = ""
+                    }) {
+                        Text(stringResource(
+                            if (emailOpen) R.string.community_hide_email else R.string.community_continue_email
+                        ))
+                    }
                 }
-                OutlinedTextField(email, { email = it }, label = { Text(stringResource(R.string.community_email)) },
-                    enabled = !state.busy, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(password, { password = it }, label = { Text(stringResource(R.string.community_password)) },
-                    enabled = !state.busy, singleLine = true, visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth())
-                OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = {
-                    val submitted = password
-                    password = ""
-                    onEmailSignIn(email.trim(), submitted)
-                }, enabled = !state.busy && email.isNotBlank() && password.isNotEmpty()) {
-                    Text(stringResource(R.string.community_sign_in))
+                if (emailOpen) {
+                    OutlinedTextField(email, { email = it }, label = { Text(stringResource(R.string.community_email)) },
+                        enabled = !state.busy, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(password, { password = it }, label = { Text(stringResource(R.string.community_password)) },
+                        enabled = !state.busy, singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth())
+                    OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = {
+                        val submitted = password
+                        password = ""
+                        onEmailSignIn(email.trim(), submitted)
+                    }, enabled = !state.busy && email.isNotBlank() && password.isNotEmpty()) {
+                        Text(stringResource(R.string.community_sign_in))
+                    }
+                    TextButton(onClick = { password = ""; onResetPassword(email.trim()) },
+                        enabled = !state.busy && email.isNotBlank()) { Text(stringResource(R.string.community_reset_password)) }
                 }
-                TextButton(onClick = { password = ""; onResetPassword(email.trim()) },
-                    enabled = !state.busy && email.isNotBlank()) { Text(stringResource(R.string.community_reset_password)) }
             }
             CommunityAccountStatus.UNVERIFIED -> {
                 Text(stringResource(R.string.community_verify_email))

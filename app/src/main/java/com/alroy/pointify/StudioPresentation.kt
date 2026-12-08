@@ -1,11 +1,13 @@
 package com.alroy.pointify
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -20,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -102,7 +105,7 @@ private fun StudioTopBar(page: Screen, onBack: () -> Unit) {
             )
         },
         navigationIcon = {
-            if (page != Screen.Home) {
+            if (page != Screen.Home && page != Screen.Community) {
                 IconButton(
                     onClick = onBack,
                     modifier = Modifier.testTag("studio-back").semantics {
@@ -181,6 +184,15 @@ private fun StudioHomeViewport(
             navigation.scroll::updateGeometry,
             content
         )
+        if (navigation.scroll.homeScroll.value > 0) {
+            // Soften the cut edge of the scrolled content, without changing its geometry.
+            val surface = MaterialTheme.colorScheme.surface
+            Box(
+                Modifier.fillMaxWidth().height(10.dp).background(
+                    Brush.verticalGradient(listOf(surface, surface.copy(alpha = 0f)))
+                )
+            )
+        }
     }
 }
 

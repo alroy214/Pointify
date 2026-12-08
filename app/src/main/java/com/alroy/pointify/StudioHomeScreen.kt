@@ -376,12 +376,7 @@ private fun HomeCommunityStage(openDetail: (Screen, DetailAnchor) -> Unit) {
             stringResource(R.string.community_home_subtitle),
             { openDetail(Screen.Community, DetailAnchor.Top) }
         ) {
-            Text(
-                stringResource(R.string.community_home_description),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Button(
+            OutlinedButton(
                 onClick = { openDetail(Screen.Community, DetailAnchor.Top) },
                 modifier = Modifier.fillMaxWidth()
                     .heightIn(min = StudioDimensions.PrimaryActionHeight)

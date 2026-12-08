@@ -65,7 +65,7 @@ fun CommunityHostRoute(
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                 Column(Modifier.widthIn(max = 480.dp).fillMaxWidth()
                     .verticalScroll(rememberScrollState()).padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(stringResource(R.string.community_welcome),
                         style = MaterialTheme.typography.headlineMedium)
                     Text(stringResource(R.string.community_welcome_description),
@@ -97,8 +97,8 @@ fun CommunityHostRoute(
             } else if (openFailed) {
                 Box(Modifier.padding(16.dp)) {
                     CommunityStatusCard(
-                        stringResource(R.string.community_pilot_title),
-                        stringResource(R.string.community_error_access),
+                        stringResource(R.string.community_load_failed),
+                        stringResource(R.string.community_action_failed),
                         onOpenGallery,
                     )
                 }

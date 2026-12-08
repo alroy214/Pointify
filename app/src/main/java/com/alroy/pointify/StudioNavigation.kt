@@ -45,6 +45,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
@@ -59,6 +60,8 @@ private const val NAVIGATION_SCALE_GAIN = .06f
 private const val NAVIGATION_STRETCH = .42f
 private const val NAVIGATION_SPRING_DAMPING = .86f
 private const val NAVIGATION_SPRING_STIFFNESS = 420f
+private const val BOTTOM_SPRING_STIFFNESS = 650f
+private const val BOTTOM_SPRING_DAMPING = 1f
 
 internal enum class Screen(@StringRes val titleRes: Int) {
     Home(R.string.ui_home),
@@ -142,8 +145,8 @@ internal fun StudioBottomBar(
     val animated by animateFloatAsState(
         progress,
         animationSpec = spring(
-            dampingRatio = NAVIGATION_SPRING_DAMPING,
-            stiffness = NAVIGATION_SPRING_STIFFNESS,
+            dampingRatio = BOTTOM_SPRING_DAMPING,
+            stiffness = BOTTOM_SPRING_STIFFNESS,
             visibilityThreshold = .001f
         ),
         label = "Navigation progress"
@@ -153,22 +156,23 @@ internal fun StudioBottomBar(
         color = MaterialTheme.colorScheme.surface,
         modifier = Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars)
     ) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
+        // The glass, indicator and equal-weight tabs share the very same inset track.
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp)) {
             Box(
-                Modifier.matchParentSize().padding(horizontal = 8.dp, vertical = 5.dp)
+                Modifier.matchParentSize()
                     .studioGlassSurface(RoundedCornerShape(PILL_CORNER_PERCENT))
             )
             val segment = maxWidth / navigationScreens.size
             val position = animated.coerceIn(0f, navigationScreens.lastIndex.toFloat())
             val morph = sin((position % 1f) * Math.PI).toFloat()
-            val available = (segment - 16.dp).coerceAtLeast(0.dp)
+            val available = (segment - 12.dp).coerceAtLeast(0.dp)
             val base = minOf(58.dp, available)
             val pill = base + (available - base) * NAVIGATION_STRETCH * morph
-            val height = 36.dp - 4.dp * morph
+            val height = 34.dp - 4.dp * morph
             Box(
                 Modifier.offset(
                     x = segment * position + (segment - pill) / 2,
-                    y = 10.dp + (36.dp - height) / 2
+                    y = 6.dp + (34.dp - height) / 2
                 )
                     .width(
                         pill
@@ -205,7 +209,7 @@ private fun BottomNavigationTabs(
             val selected = section == activeSection
             val weight = (1f - abs(animated - index)).coerceIn(0f, 1f)
             Column(
-                Modifier.weight(1f).height(80.dp).clip(RoundedCornerShape(16.dp))
+                Modifier.weight(1f).height(72.dp).clip(RoundedCornerShape(16.dp))
                     .combinedClickable(role = Role.Tab, onClick = {
                         select(section)
                     }, onDoubleClick = {
@@ -216,7 +220,7 @@ private fun BottomNavigationTabs(
                     .testTag("nav-" + section.name).semantics { this.selected = selected },
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Spacer(Modifier.height(17.dp))
+                Spacer(Modifier.height(12.dp))
                 Box(
                     Modifier.graphicsLayer {
                         scaleX = 1f + NAVIGATION_SCALE_GAIN * weight
@@ -230,13 +234,14 @@ private fun BottomNavigationTabs(
                         NavGlyph(section)
                     }
                 }
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(8.dp))
                 Text(
                     stringResource(section.titleRes),
                     style = MaterialTheme.typography.labelMedium,
                     color = lerp(idle, MaterialTheme.colorScheme.onSurface, weight),
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }

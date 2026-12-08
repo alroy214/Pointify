@@ -44,10 +44,16 @@ class StudioRtlTest {
 
     @Test
     fun navigationOrderMirrorsInRtl() {
+        val selected = mutableStateOf(Screen.Home)
         compose.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 MaterialTheme {
-                    StudioBottomBar(0f, Screen.Home, {}, {})
+                    StudioBottomBar(
+                        navigationScreens.indexOf(selected.value).toFloat(),
+                        selected.value,
+                        {},
+                        {}
+                    )
                 }
             }
         }
@@ -63,6 +69,16 @@ class StudioRtlTest {
         )
         assertTrue("Indicator must have horizontal breathing room", indicator.width < home.width)
         assertTrue("Indicator must leave room for its label", indicator.height < home.height / 2f)
+        navigationScreens.forEach { screen ->
+            compose.runOnIdle { selected.value = screen }
+            compose.waitForIdle()
+            val tab = compose.onNodeWithTag("nav-" + screen.name).fetchSemanticsNode().boundsInRoot
+            val pill = compose.onNodeWithTag("navigation-indicator").fetchSemanticsNode().boundsInRoot
+            assertTrue(
+                "Indicator must center on $screen",
+                kotlin.math.abs(pill.center.x - tab.center.x) < tab.width / 10f
+            )
+        }
     }
 
     @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
@@ -112,6 +128,13 @@ class StudioRtlTest {
         compose.mainClock.advanceTimeBy(doubleTapTimeout)
         compose.mainClock.advanceTimeByFrame()
         settings.assertIsSelected()
+        compose.waitForIdle()
+        val tab = settings.fetchSemanticsNode().boundsInRoot
+        val pill = compose.onNodeWithTag("navigation-indicator").fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "Indicator must center on the final LTR tab",
+            kotlin.math.abs(pill.center.x - tab.center.x) < tab.width / 10f
+        )
         settings.performSemanticsAction(SemanticsActions.OnLongClick)
         compose.runOnIdle {
             assertEquals(Screen.Settings, active.value)

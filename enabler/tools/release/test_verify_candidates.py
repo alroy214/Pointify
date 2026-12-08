@@ -1,18 +1,15 @@
 import unittest
 from verify_candidates import (
-    ENGINE, HOST, REQUIRED, read_members, verify_abi, verify_manifest, verify_signer,
+    HOST, REQUIRED, fingerprint, read_members, verify_abi, verify_manifest,
 )
 
 
 class GateTests(unittest.TestCase):
-    def test_signer_pin_and_multiple_signers(self):
-        pin = "a" * 64
-        one = "Number of signers: 1\nSigner #1 certificate SHA-256 digest: " + pin
-        verify_signer(one, pin)
-        with self.assertRaises(ValueError):
-            verify_signer(one, "b" * 64)
-        with self.assertRaises(ValueError):
-            verify_signer(one.replace("signers: 1", "signers: 2"), pin)
+    def test_public_pin_format(self):
+        self.assertEqual("a" * 64, fingerprint(":".join(["AA"] * 32)))
+        for invalid in ["", "a" * 63, "g" * 64]:
+            with self.assertRaises(ValueError):
+                fingerprint(invalid)
 
     def test_preview_and_debug_are_rejected(self):
         badging = "package: name='" + HOST + "'\nsdkVersion:'29'\ntargetSdkVersion:'37'\n"

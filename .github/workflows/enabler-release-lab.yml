@@ -56,5 +56,19 @@ jobs:
           }
           sign host/app/build/outputs/apk/release/app-release-unsigned.apk host
           sign companion/enabler/app/build/outputs/apk/release/app-release-unsigned.apk companion
-          python3 enabler/tools/release/verify_candidates.py --host "$tmp/host.apk" --companion "$tmp/companion.apk" --cert-sha256 "$pin" --apksigner "$tools/apksigner" --aapt2 "$tools/aapt2" --dexdump "$tools/dexdump"
+          jar="$tools/lib/apksigner.jar"
+          verifier="enabler/tools/release/VerifyCandidate.java"
+          test -f "$jar"
+          # Real positive and negative controls, with a second disposable signer.
+          keytool -genkeypair -keystore "$tmp/other.p12" -storetype PKCS12 -storepass disposable-lab -keypass disposable-lab -alias other -keyalg RSA -keysize 2048 -validity 1 -dname 'CN=Different Disposable Signer'
+          other_pin="$(keytool -exportcert -keystore "$tmp/other.p12" -storepass disposable-lab -alias other | sha256sum | cut -d' ' -f1)"
+          [[ "$other_pin" != "$pin" ]]
+          "$tools/apksigner" sign --ks "$tmp/other.p12" --ks-pass pass:disposable-lab --key-pass pass:disposable-lab --ks-key-alias other --v4-signing-enabled false --out "$tmp/wrong.apk" "$tmp/companion-aligned.apk"
+          java --class-path "$jar" "$verifier" "$tmp/wrong.apk" "$other_pin"
+          if java --class-path "$jar" "$verifier" "$tmp/wrong.apk" "$pin" > "$tmp/rejection.txt" 2>&1; then
+            echo "::error::Verifier accepted an unauthorized signer"
+            exit 1
+          fi
+          grep -F 'APK signing certificate pin mismatch' "$tmp/rejection.txt"
+          python3 enabler/tools/release/verify_candidates.py --host "$tmp/host.apk" --companion "$tmp/companion.apk" --cert-sha256 "$pin" --apksig-jar "$jar" --aapt2 "$tools/aapt" --dexdump "$tools/dexdump"
           echo 'DISPOSABLE_SIGNED_RELEASE_PREFLIGHT_COMPLETE=true'

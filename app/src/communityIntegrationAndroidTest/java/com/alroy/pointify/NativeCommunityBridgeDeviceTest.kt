@@ -24,6 +24,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
+private const val PNG_QUALITY = 100
+
 @RunWith(AndroidJUnit4::class)
 class NativeCommunityBridgeDeviceTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -94,7 +96,7 @@ class NativeCommunityBridgeDeviceTest {
         val before = store.states.first()
         val beforeFiles = imageFiles()
         val pointer = PointerDesign().toCommunityPointer()
-        listOf(byteArrayOf(1, 2, 3), png(Color.TRANSPARENT)).forEach { bytes ->
+        listOf("not a PNG".toByteArray(), png(Color.TRANSPARENT)).forEach { bytes ->
             val design = DownloadedDesign(
                 "remote",
                 "Fixture",
@@ -130,7 +132,7 @@ class NativeCommunityBridgeDeviceTest {
         try {
             bitmap.eraseColor(color)
             return ByteArrayOutputStream().use {
-                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+                check(bitmap.compress(Bitmap.CompressFormat.PNG, PNG_QUALITY, it))
                 it.toByteArray()
             }
         } finally {

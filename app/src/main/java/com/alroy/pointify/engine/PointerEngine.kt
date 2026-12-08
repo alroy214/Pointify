@@ -33,6 +33,7 @@ class SamsungEngine : PointerEngine {
         )
     }.getOrNull()
     override val available: Boolean get() = setter != null
+
     // The optional injected AOSP implementation uses Binder; the OEM path stays on Main.
     override val requiresBackgroundIpc: Boolean get() = setter == null
 

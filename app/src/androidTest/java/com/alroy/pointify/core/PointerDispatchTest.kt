@@ -39,7 +39,10 @@ class PointerDispatchTest {
             withContext(Dispatchers.Main) {
                 assertTrue(engine.readAvailability())
                 val request = PointerRequest(PointerDesign(), 1f)
-                assertEquals(EngineResult.Submitted, PointerRequests.apply(request, store, images, engine))
+                assertEquals(
+                    EngineResult.Submitted,
+                    PointerRequests.apply(request, store, images, engine)
+                )
                 assertEquals(EngineResult.Submitted, PointerRequests.restore(store, engine))
             }
         } finally {
@@ -47,7 +50,8 @@ class PointerDispatchTest {
         }
     }
 
-    private class ThreadCheckingEngine(override val requiresBackgroundIpc: Boolean) : PointerEngine {
+    private class ThreadCheckingEngine(override val requiresBackgroundIpc: Boolean) :
+        PointerEngine {
         override val available: Boolean
             get() {
                 checkThread()

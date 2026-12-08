@@ -130,7 +130,11 @@ internal object PointerRequests {
                                 EngineResult.Failed(error.message ?: error.javaClass.simpleName)
                             }
                         ) {
-                            if (previousIcon == null) engine.restore() else engine.apply(previousIcon)
+                            if (previousIcon == null) {
+                                engine.restore()
+                            } else {
+                                engine.apply(previousIcon)
+                            }
                         }
                     }
                     onRollback(result)

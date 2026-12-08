@@ -178,8 +178,8 @@ private fun rememberStudioBindings(
     val library = rememberStudioLibraryState()
     val display = rememberStudioDisplay(state.densityDisplay, scaling.tablet, scaling.external)
     return StudioBindings(
-        state, images, engine, available, context, operations, files, editor, runtime, pointerActions,
-        navigation, lifecycle, transactions, scaling, dialogs, library, display
+        state, images, engine, available, context, operations, files, editor, runtime,
+        pointerActions, navigation, lifecycle, transactions, scaling, dialogs, library, display
     )
 }
 
@@ -506,7 +506,9 @@ private class StudioTransactions(
                 restored to files.clearAll()
             }
             onReset()
-            val error = (result as? EngineResult.Failed)?.takeIf { engine.readAvailability() }?.let {
+            val error = (result as? EngineResult.Failed)?.takeIf {
+                engine.readAvailability()
+            }?.let {
                 PointerFeedback(R.string.error_restore_system_pointer, it.reason)
             }
             message(

@@ -11,3 +11,6 @@
     public com.alroy.pointify.engine.EngineResult apply(android.view.PointerIcon);
     public com.alroy.pointify.engine.EngineResult restore();
 }
+
+# Enabler returns the existing Submitted singleton from the intercepted engine.
+-keep class com.alroy.pointify.engine.EngineResult$Submitted { public static final com.alroy.pointify.engine.EngineResult$Submitted INSTANCE; }

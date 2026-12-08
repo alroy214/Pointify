@@ -52,3 +52,8 @@ Admin-only `config/community` boolean fields: `enabled` and `writesEnabled`. Sta
 ## Local Preview account administration
 
 `npm run admin:local -- pointify-community-preview inspect UID` performs a read-only known-schema scan; `npm run admin:local -- pointify-community-preview delete-account UID CONFIRM:pointify-community-preview:UID` requires verified request, owner approval, authorized local ADC/IAM and both community switches explicitly false. The command refuses Production and mixed emulator/live mode, disables membership/Auth, adjusts stars transactionally, removes known descendants, rescans, removes Auth last then inactive membership. No automatic reopen. Run only with a single authorized operator and maintenance window; no concurrent admin edits. Scan cap 5000 known documents; unknown schema, quota errors and partial failure require review. Keep admission revoked on failure and retry idempotently. No private credentials in Git or APK. `npm run test:admin` runs disposable Auth/Firestore only. Before live use verify ADC/IAM, support identity workflow, retention/audit policy and actual Preview dry run; this is not public self-service deletion. Moderation still uses verified demo transactional rehearsal and authorized manual console actions pending a separate live review. Reference: https://firebase.google.com/docs/admin/setup .
+
+
+## Activation and rollback
+
+Use [ACTIVATION_RUNBOOK.md](ACTIVATION_RUNBOOK.md) for the staged approval, incident response, rollback and reopening procedure. It is preparation only; both live Preview switches stay false. This runbook supersedes any earlier suggestion to enable both switches immediately: first approve and verify a read-only window, then separately authorize writes.

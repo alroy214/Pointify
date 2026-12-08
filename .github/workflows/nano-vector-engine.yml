@@ -1,0 +1,53 @@
+name: Nano vector engine tests
+on:
+  push:
+    branches: [experiment/nano-vector-engine]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: nano-vector-engine
+  cancel-in-progress: true
+jobs:
+  vector:
+    if: github.ref == 'refs/heads/experiment/nano-vector-engine'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+      - uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+      - name: Parser tests and build
+        run: gradle -p experiments/nano :testDebugUnitTest :testReleaseUnitTest :lintDebug :assembleDebugAndroidTest
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Real Android Canvas pixel assertions
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          script: gradle -p experiments/nano :connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.alroy.pointify.nanosandbox.VectorDesignRendererTest
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vector-test-results
+          path: |
+            experiments/nano/build/reports/
+            experiments/nano/build/test-results/
+            experiments/nano/build/outputs/androidTest-results/
+          if-no-files-found: ignore

@@ -100,10 +100,8 @@ internal fun CommunityProfilePanel(
                     picker = true
                 })
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(draft.name.ifBlank { stringResource(R.string.community_profile_create) },
+                Text(publicHandle(draft.handle).ifBlank { stringResource(R.string.community_profile_create) },
                     style = MaterialTheme.typography.titleMedium)
-                if (draft.handle.isNotBlank()) Text("@" + draft.handle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (state.loaded && !state.editing) TextButton(onClick = controller::beginEdit,
                     enabled = !state.busy) { Text(stringResource(R.string.community_profile_edit)) }
             }
@@ -145,10 +143,6 @@ private fun ProfileFields(state: CommunityProfileUi, controller: CommunityProfil
     val invalidHandle = draft.handle.isNotBlank() && !validHandle(draft.handle)
     Column(Modifier.widthIn(max = 440.dp).fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        OutlinedTextField(draft.name, { controller.edit(draft.copy(name = it.take(40))) },
-            label = { Text(stringResource(R.string.community_display_name)) },
-            singleLine = true, enabled = !state.busy, shape = MaterialTheme.shapes.large,
-            modifier = Modifier.fillMaxWidth())
         OutlinedTextField(draft.handle, { controller.edit(draft.copy(handle = it.take(20))) },
             label = { Text(stringResource(R.string.community_handle)) },
             prefix = { Text("@") }, isError = invalidHandle,
@@ -157,7 +151,7 @@ private fun ProfileFields(state: CommunityProfileUi, controller: CommunityProfil
             modifier = Modifier.fillMaxWidth())
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = controller::save, enabled = !state.busy &&
-                validHandle(draft.handle) && draft.name.isNotBlank()) {
+                validHandle(draft.handle)) {
                 Text(stringResource(R.string.community_save_profile))
             }
             TextButton(onClick = controller::cancelEdit, enabled = !state.busy) {

@@ -201,7 +201,7 @@ private fun CommunityDesignCard(
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(design.title, style = MaterialTheme.typography.titleMedium,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(stringResource(R.string.community_by_creator, design.creatorName),
+            if (design.creatorName.isNotBlank()) Text(design.creatorName,
                 style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (actions != null) actions(design) else Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(design.category.labelResource()), modifier = Modifier.weight(1f),

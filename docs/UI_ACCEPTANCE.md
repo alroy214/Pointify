@@ -62,3 +62,6 @@ Avatar background persistence is intentionally not enabled: the Firestore profil
 
 ## Avatar background completion (2026-12-08)
 Owner published the optional `backgroundIndex` (integer 0..7) profile rule in Preview Console. Client persists the explicit selection, omits the field on reset, preserves the existing automatic doodle tint for legacy profiles, and reuses the renderer in verified creator details. Exact rules mirrored on the community backend branch at 7f3785764b3f19096f83781e908c0c7ac6bc90b0. App CI and emulator/device verification remain pending; no production change.
+
+## Identity correction (owner, 2026-12-08)
+Supersedes earlier display-name requirements: use only `@handle` in community UI, with no real names, email, Google names, or invented member aliases. Keep legacy required `displayName` field equal to handle on new profile saves for compatibility; no server rules or existing records changed by this client commit. Guest attribution is omitted until a separately approved public handle-only access mechanism exists. Existing cached/server names require separate migration review; this is not a database privacy migration.

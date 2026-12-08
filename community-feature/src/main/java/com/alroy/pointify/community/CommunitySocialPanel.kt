@@ -55,8 +55,9 @@ fun CommunityCreatorProfile(
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (preview != null) CommunityAvatarIcon(profile.avatar, preview, Modifier.size(64.dp))
             Column(Modifier.weight(1f)) {
-                Text(profile.displayName, style = MaterialTheme.typography.headlineSmall)
-                profile.handle?.let { Text("@" + it) }
+                publicHandle(profile.handle).takeIf { it.isNotBlank() }?.let {
+                    Text(it, style = MaterialTheme.typography.headlineSmall)
+                }
             }
         }
         if (canIgnore) {

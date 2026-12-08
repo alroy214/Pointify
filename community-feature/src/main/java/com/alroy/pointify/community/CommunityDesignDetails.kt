@@ -54,7 +54,7 @@ fun CommunityDesignDetails(
                 }
             }
             Text(design.title, style = MaterialTheme.typography.headlineSmall)
-            Text(stringResource(R.string.community_by_creator, design.creatorName))
+            if (design.creatorName.isNotBlank()) Text(design.creatorName)
             if (onViewCreator != null) {
                 TextButton(onClick = { onViewCreator(design.creatorId) }) {
                     Text(stringResource(R.string.community_view_creator))

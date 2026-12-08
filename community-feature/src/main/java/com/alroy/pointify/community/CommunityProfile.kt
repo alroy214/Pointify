@@ -16,6 +16,9 @@ val communityAvatarDoodles = listOf(
 private val handlePattern = Regex("[a-z0-9_]{3,20}")
 fun validHandle(value: String): Boolean = handlePattern.matches(value)
 
+/** Never fall back to a real name, email, or UID for public attribution. */
+fun publicHandle(handle: String?): String = handle?.takeIf(::validHandle)?.let { "@$it" }.orEmpty()
+
 const val AVATAR_BACKGROUND_COUNT = 8
 
 data class CommunityAvatar(
@@ -106,9 +109,9 @@ class CommunityProfileController(
 
     fun save() {
         val profile = mutable.value.draft
-        if (!validHandle(profile.handle) || profile.name.isBlank() || profile.name.length > 40) return
+        if (!validHandle(profile.handle)) return
         action {
-            val saved = repository.saveMyProfile(profile)
+            val saved = repository.saveMyProfile(profile.copy(name = profile.handle))
             if (!closed) mutable.value = mutable.value.copy(draft = saved, saved = saved, editing = false)
         }
     }

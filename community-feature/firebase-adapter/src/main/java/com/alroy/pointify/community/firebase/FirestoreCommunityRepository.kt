@@ -81,7 +81,7 @@ class FirestoreCommunityRepository internal constructor(
 
     private suspend fun displayName(creatorId: String, viewer: String?): String {
         sameSession(viewer)
-        if (!sessionVerified) return "Community member"
+        if (!sessionVerified) return ""
         displayNames.get(creatorId)?.let { return it }
         val profile = try {
             loadCreator(creatorId)
@@ -90,7 +90,7 @@ class FirestoreCommunityRepository internal constructor(
             null
         }
         sameSession(viewer)
-        return profile?.displayName?.also { displayNames.put(creatorId,it) } ?: "Community member"
+        return publicHandle(profile?.handle).also { if (it.isNotBlank()) displayNames.put(creatorId,it) }
     }
 
     override suspend fun loadCreator(creatorId: String): CreatorProfile? {
@@ -107,13 +107,13 @@ class FirestoreCommunityRepository internal constructor(
         val viewer = uid()
         val doc = profiles.document(viewer).get(Source.SERVER).await()
         sameSession(viewer)
-        return ProfileDraft(doc.getString("displayName").orEmpty(),
-            doc.getString("handle").orEmpty(), doc.profileAvatar())
+        val handle = doc.getString("handle").orEmpty()
+        return ProfileDraft(handle, handle, doc.profileAvatar())
     }
 
     override suspend fun saveMyProfile(profile: ProfileDraft): ProfileDraft {
         val viewer = uid()
-        require(validHandle(profile.handle) && profile.name.isNotBlank() && profile.name.length <= 40)
+        require(validHandle(profile.handle))
         val ref = profiles.document(viewer)
         val claim = db.collection("handles").document(profile.handle)
         db.runTransaction { tx ->
@@ -127,7 +127,7 @@ class FirestoreCommunityRepository internal constructor(
             }
             if (!target.exists()) tx.set(claim, mapOf("uid" to viewer))
             val fields = mutableMapOf<String, Any?>(
-                "displayName" to profile.name, "handle" to profile.handle,
+                "displayName" to profile.handle, "handle" to profile.handle,
                 "doodle" to profile.avatar.doodle,
                 "avatarPointer" to profile.avatar.pointer?.wireMap(),
                 "updatedAt" to FieldValue.serverTimestamp(),
@@ -137,7 +137,7 @@ class FirestoreCommunityRepository internal constructor(
         }.await()
         sameSession(viewer)
         displayNames.clear()
-        return profile
+        return profile.copy(name = profile.handle)
     }
 
     private fun CommunityPointer.wireMap() = mapOf(

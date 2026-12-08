@@ -250,12 +250,14 @@ private fun ShowcaseDesign(
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.titleSmall
             )
-            Text(
-                design.creatorName,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.labelMedium
-            )
+            if (design.creatorName.isNotBlank()) {
+                Text(
+                    design.creatorName,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.labelMedium
+                )
+            }
             ShowcaseActions(design, host, controller, ui)
         }
     }

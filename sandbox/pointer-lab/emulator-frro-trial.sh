@@ -4,9 +4,27 @@ serial="${ANDROID_SERIAL:-}"
 [[ "$serial" == emulator-* ]] || { echo "Disposable emulator required"; exit 1; }
 adb -s "$serial" shell getprop ro.kernel.qemu | grep -q '^1'
 adb -s "$serial" shell getprop ro.build.type | grep -Eq '^(userdebug|eng)'
-adb -s "$serial" root
-adb -s "$serial" wait-for-device
-adb -s "$serial" shell id -u | tr -d '\r' | grep -qx 0
+# Emulator boot_completed can precede adbd root readiness.
+mkdir -p frro-visual
+exec > >(tee -a frro-visual/bootstrap.log) 2>&1
+echo "PHASE=adb-root-readiness"
+root_ready=false
+for attempt in $(seq 1 6); do
+  echo "ROOT_ATTEMPT=$attempt"
+  if timeout 20 adb -s "$serial" wait-for-device && timeout 20 adb -s "$serial" root; then
+    if timeout 20 adb -s "$serial" wait-for-device && [[ "$(adb -s "$serial" shell id -u | tr -d '\r')" == 0 ]]; then
+      root_ready=true
+      break
+    fi
+  fi
+  sleep 3
+done
+if [[ "$root_ready" != true ]]; then
+  adb devices -l
+  echo "ROOT_READINESS_FAILED"
+  exit 1
+fi
+echo "ROOT_READY=true"
 [[ "$(adb -s "$serial" shell getprop ro.build.version.sdk | tr -d '\r')" == 36 ]]
 [[ "$(adb -s "$serial" shell getenforce | tr -d '\r')" == Enforcing ]]
 initial_pid="$(adb -s "$serial" shell pidof system_server | tr -d '\r')"

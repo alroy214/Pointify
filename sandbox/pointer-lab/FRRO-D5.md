@@ -7,3 +7,5 @@ https://android.googlesource.com/platform/frameworks/base/+/android-16.0.0_r1/se
 
 
 Build retry: run 47977715621 passed all four synthetic visual gate tests, but Maven Central returned HTTP 429 for unused Shizuku libraries before emulator startup. D5 now has no Shizuku dependency, permission, provider or launcher entry point. Its only experiment entry point is the existing emulator-guarded app_process. No change to the D5 pixel criteria or production app.
+
+Second run 47978182132: build and visual self-tests passed; emulator booted but adbd rejected immediate root with `unable to connect for root: closed`. No FRRO or settings changes occurred. Added bounded root readiness retry (six attempts, timeouts, UID verification) and early bootstrap diagnostics. D5 experiment and pixel criteria unchanged.

@@ -27,7 +27,7 @@ jobs:
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
       - name: Validate shell syntax before emulator allocation
         run: bash -n sandbox/pointer-vector/emulator-smoke.sh
-      - name: Build isolated read-only Xposed module
+      - name: Build isolated cursor trial module
         working-directory: sandbox/pointer-vector
         run: gradle :app:assembleDebug --no-daemon
       - name: Enable KVM
@@ -48,6 +48,9 @@ jobs:
         if: always()
         with:
           name: Pointify-Vector-smoke-log
-          path: vector-smoke.log
+          path: |
+            vector-smoke.log
+            vector-input-dump.txt
+            vector-cursor.png
           if-no-files-found: ignore
           retention-days: 7

@@ -1,0 +1,15 @@
+{"id":1,"command":"register","name":"Pointify Lab Relative Mouse","vid":4660,"pid":22136,"bus":"usb","configuration":[{"type":100,"data":[0,1,2]},{"type":101,"data":[272,273,274]},{"type":102,"data":[0,1]}]}
+{"id":1,"command":"delay","duration":3000}
+{"id":1,"command":"inject","events":[2,0,25,2,1,12,0,0,0]}
+{"id":1,"command":"delay","duration":400}
+{"id":1,"command":"inject","events":[2,0,-15,2,1,12,0,0,0]}
+{"id":1,"command":"delay","duration":400}
+{"id":1,"command":"inject","events":[2,0,25,2,1,12,0,0,0]}
+{"id":1,"command":"delay","duration":400}
+{"id":1,"command":"inject","events":[2,0,-15,2,1,12,0,0,0]}
+{"id":1,"command":"delay","duration":400}
+{"id":1,"command":"inject","events":[2,0,25,2,1,12,0,0,0]}
+{"id":1,"command":"delay","duration":400}
+{"id":1,"command":"inject","events":[2,0,-15,2,1,12,0,0,0]}
+{"id":1,"command":"delay","duration":400}
+{"id":1,"command":"delay","duration":18000}

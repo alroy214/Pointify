@@ -112,9 +112,20 @@ awk '$1 == "system" && $2 == "0" { found=1 } END { exit !found }' "$tmp/scope.tx
 a logcat -d -s PointifyVectorLab:V | tee "$tmp/early-hook.log"
 a logcat -d | grep -Ei 'vectorlab|ProbeModule|SystemServerStarting|system.server.*(inject|module)|Vector.*(load.*module|system.server)' | tail -120 || true
 a shell am start -a android.settings.SETTINGS
-a shell input mouse motionevent MOVE 100 100 || true
-a shell input mouse motionevent MOVE 150 150 || true
-sleep 20
+echo "PHASE=virtual-relative-mouse"
+a shell command -v uinput
+a push sandbox/pointer-vector/mouse-events.json /data/local/tmp/pointify-mouse-events.json
+a shell uinput /data/local/tmp/pointify-mouse-events.json > "$tmp/uinput.log" 2>&1 &
+mouse_pid=$!
+sleep 9
+a shell dumpsys input > vector-input-dump.txt
+grep -A 20 -B 4 'Pointify Lab Relative Mouse' vector-input-dump.txt || true
+a exec-out screencap -p > vector-cursor.png
+a logcat -d -s PointifyVectorLab:V
+wait "$mouse_pid" || { cat "$tmp/uinput.log"; exit 1; }
+cat "$tmp/uinput.log"
+a shell rm -f /data/local/tmp/pointify-mouse-events.json
+sleep 2
 after="$(a shell pidof system_server | tr -d '\r')"
 echo "SYSTEM_SERVER_PID_AFTER=$after"
 a logcat -d -s PointifyVectorLab:V | tee "$tmp/hook.log"
@@ -129,4 +140,7 @@ grep -q "HOOK_INSTALLED" "$tmp/hook.log"
 if grep -q "HOOK_INVOKED" "$tmp/hook.log"; then echo "HOOK_CALLBACK_OBSERVED=true"; else echo "HOOK_CALLBACK_OBSERVED=false"; fi
 echo "HOOK_REGISTRATION_VERIFIED=true"
 cli modules disable "$pkg"
+grep -q "HOOK_INVOKED" "$tmp/hook.log"
+grep -q "ARROW_REPLACED" "$tmp/hook.log"
+echo "ARROW_REPLACEMENT_RETURNED=true"
 echo "Module disabled for future loads; disposable emulator will be destroyed."

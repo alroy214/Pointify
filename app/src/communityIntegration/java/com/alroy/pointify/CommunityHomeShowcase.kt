@@ -54,6 +54,9 @@ import com.alroy.pointify.community.GalleryLoadState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
+private const val CARD_START_ALPHA = .72f
+private const val CARD_START_SCALE = .97f
+private const val CARD_SCALE_RANGE = .03f
 private const val SHOWCASE_LIMIT = 8
 private const val SKELETON_COUNT = 3
 private const val SHIMMER_DURATION_MS = 1300
@@ -164,7 +167,7 @@ private fun ShowcaseDesign(
     ui: CommunityUiState?,
     open: () -> Unit
 ) {
-    val entrance = remember(design.id) { Animatable(.72f) }
+    val entrance = remember(design.id) { Animatable(CARD_START_ALPHA) }
     LaunchedEffect(design.id) { entrance.animateTo(1f, tween(220)) }
     Card(
         onClick = {
@@ -173,7 +176,7 @@ private fun ShowcaseDesign(
         },
         modifier = Modifier.width(144.dp).graphicsLayer {
             alpha = entrance.value
-            scaleX = .97f + .03f * entrance.value
+            scaleX = CARD_START_SCALE + CARD_SCALE_RANGE * entrance.value
             scaleY = scaleX
         },
         shape = MaterialTheme.shapes.large

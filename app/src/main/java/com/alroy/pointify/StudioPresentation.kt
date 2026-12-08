@@ -36,6 +36,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.core.Appearance
 
+private const val PAGE_START_ALPHA = .88f
+
 /** Responsive presentation shell; it does not own editor or navigation transitions. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -139,7 +141,7 @@ internal fun StudioScreenRouter(
     community: @Composable () -> Unit
 ) {
     val page = navigation.page
-    val entrance = remember(page) { Animatable(.88f) }
+    val entrance = remember(page) { Animatable(PAGE_START_ALPHA) }
     LaunchedEffect(page) { entrance.animateTo(1f, tween(180)) }
     val animatedModifier = modifier.graphicsLayer { alpha = entrance.value }
     if (page == Screen.Home) {

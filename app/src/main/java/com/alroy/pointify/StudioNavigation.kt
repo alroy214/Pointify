@@ -7,10 +7,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -74,8 +71,6 @@ private const val RAIL_INDICATOR_BLEND = .25f
 private val RailTrackPadding = 6.dp
 private val RailTabHeight = 72.dp
 private const val NAVIGATION_SCALE_GAIN = .06f
-private const val NAVIGATION_HOVER_SCALE = .04f
-private const val NAVIGATION_PRESS_SCALE = .93f
 private const val NAVIGATION_STRETCH = .42f
 private const val BOTTOM_MORPH_FRACTION = .12f
 private const val NAVIGATION_SPRING_DAMPING = .86f
@@ -282,14 +277,15 @@ private fun BottomNavigationTabs(
             val feedback = navigationFeedback(interaction)
             Column(
                 Modifier.weight(1f).height(72.dp).clip(RoundedCornerShape(16.dp))
-                    .combinedClickable(interactionSource = interaction, indication = null,
-                        role = Role.Tab, onClick = {
-                        select(section)
-                    }, onDoubleClick = {
-                        expand(section)
-                    }, onLongClick = {
-                        expand(section)
-                    }, onLongClickLabel = stringResource(R.string.ui_expand))
+                    .combinedClickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        role = Role.Tab,
+                        onClick = { select(section) },
+                        onDoubleClick = { expand(section) },
+                        onLongClick = { expand(section) },
+                        onLongClickLabel = stringResource(R.string.ui_expand)
+                    )
                     .testTag("nav-" + section.name).semantics { this.selected = selected },
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -382,33 +378,6 @@ internal fun StudioRail(
     }
 }
 
-/** Drag on the rail previews the continuous position and commits on release. */
-@Composable
-private fun Modifier.railScrub(
-    onPosition: (Float?) -> Unit,
-    select: (Screen) -> Unit
-): Modifier {
-    val updatePosition by rememberUpdatedState(onPosition)
-    val onSelect by rememberUpdatedState(select)
-    val screens = navigationScreens
-    return pointerInput(screens) {
-        var target = 0f
-        fun update(y: Float) {
-            target = (y / size.height.coerceAtLeast(1) * screens.size -
-                NAVIGATION_SEGMENT_CENTER).coerceIn(0f, screens.lastIndex.toFloat())
-            updatePosition(target)
-        }
-        detectVerticalDragGestures(
-            onDragStart = { update(it.y) },
-            onDragEnd = {
-                onSelect(screens[target.roundToInt()])
-                updatePosition(null)
-            },
-            onDragCancel = { updatePosition(null) }
-        ) { change, _ -> update(change.position.y) }
-    }
-}
-
 @Composable
 private fun RailGlassIndicator(position: Float, active: androidx.compose.ui.graphics.Color) {
     val morph = sin((position % 1f) * Math.PI).toFloat()
@@ -450,14 +419,15 @@ private fun RailNavigationTabs(
             ) {
                 Column(
                     Modifier.fillMaxWidth().height(RailTabHeight).clip(RoundedCornerShape(24.dp))
-                        .combinedClickable(interactionSource = interaction, indication = null,
-                            role = Role.Tab, onClick = {
-                            select(s)
-                        }, onDoubleClick = {
-                            expand(s)
-                        }, onLongClick = {
-                            expand(s)
-                        }, onLongClickLabel = stringResource(R.string.ui_expand))
+                        .combinedClickable(
+                            interactionSource = interaction,
+                            indication = null,
+                            role = Role.Tab,
+                            onClick = { select(s) },
+                            onDoubleClick = { expand(s) },
+                            onLongClick = { expand(s) },
+                            onLongClickLabel = stringResource(R.string.ui_expand)
+                        )
                         .testTag("nav-" + s.name).semantics {
                             this.selected = isSelected
                         },
@@ -482,16 +452,4 @@ private fun RailNavigationTabs(
             }
         }
     }
-}
-
-@Composable
-private fun navigationFeedback(interaction: MutableInteractionSource): Float {
-    val hovered by interaction.collectIsHoveredAsState()
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        if (pressed) NAVIGATION_PRESS_SCALE else if (hovered) 1f + NAVIGATION_HOVER_SCALE else 1f,
-        animationSpec = spring(stiffness = NAVIGATION_SPRING_STIFFNESS),
-        label = "Navigation interaction"
-    )
-    return scale
 }

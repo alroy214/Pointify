@@ -13,7 +13,11 @@ import org.junit.Test
 
 class SaveAcknowledgementTest {
     @Test fun waitsForExactCommittedEntryRatherThanOldOrUnrelatedState() = runBlocking {
-        val committed = SavedPointer("target", "New name", PointerDesign().copy(sizeDp = CHANGED_SIZE_DP))
+        val committed = SavedPointer(
+            "target",
+            "New name",
+            PointerDesign().copy(sizeDp = CHANGED_SIZE_DP)
+        )
         val states = MutableStateFlow(StudioState())
         val acknowledged = async(start = CoroutineStart.UNDISPATCHED) {
             awaitDisplayedDesign(states, committed)

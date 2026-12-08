@@ -318,11 +318,10 @@ private fun HomeEditorStage(
 }
 
 @Composable
-private fun displayScaleSummary(draft: PointerDesign): String =
-    stringResource(
-        R.string.display_external_size,
-        (draft.externalMultiplier * PointerLimits.PERCENT).roundToInt()
-    )
+private fun displayScaleSummary(draft: PointerDesign): String = stringResource(
+    R.string.display_external_size,
+    (draft.externalMultiplier * PointerLimits.PERCENT).roundToInt()
+)
 
 @Composable
 private fun QuickPointerAdjustments(draft: PointerDesign, edit: (PointerDesign) -> Unit) {

@@ -22,11 +22,13 @@ internal fun DisplayScalingPanel(
 ) {
     Column(Modifier.fillMaxWidth().testTag("studio-detail-end")) {
         Panel(stringResource(R.string.ui_display_scaling), reset = reset, modifier = modifier) {
+            val range = draft.externalMultiplierRange
+            val min = range.start * PointerLimits.PERCENT
+            val max = range.endInclusive * PointerLimits.PERCENT
             ValueSlider(
                 stringResource(R.string.display_external_title),
                 draft.externalMultiplier * PointerLimits.PERCENT,
-                (draft.externalMultiplierRange.start * PointerLimits.PERCENT)..
-                    (draft.externalMultiplierRange.endInclusive * PointerLimits.PERCENT),
+                min..max,
                 SliderValueFormat.Percent
             ) {
                 edit(draft.withExternalMultiplier(it / PointerLimits.PERCENT))

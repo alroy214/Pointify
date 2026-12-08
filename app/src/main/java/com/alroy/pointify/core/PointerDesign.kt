@@ -39,11 +39,18 @@ data class PointerDesign(
     val externalScale: Float get() = externalScaleOverride ?: defaultScale
     internal val baseSizeDp: Float get() = sizeDp * defaultScale
     internal val baseSizeRange: ClosedFloatingPointRange<Float>
-        get() = (PointerLimits.SIZE.start * defaultScale)..(PointerLimits.SIZE.endInclusive * defaultScale)
+        get() {
+            val min = PointerLimits.SIZE.start * defaultScale
+            val max = PointerLimits.SIZE.endInclusive * defaultScale
+            return min..max
+        }
     internal val externalMultiplier: Float get() = externalScale / defaultScale
     internal val externalMultiplierRange: ClosedFloatingPointRange<Float>
-        get() = (PointerLimits.DISPLAY_SCALE.start / defaultScale)..
-            (PointerLimits.DISPLAY_SCALE.endInclusive / defaultScale)
+        get() {
+            val min = PointerLimits.DISPLAY_SCALE.start / defaultScale
+            val max = PointerLimits.DISPLAY_SCALE.endInclusive / defaultScale
+            return min..max
+        }
 
     internal fun withBaseSizeDp(size: Float): PointerDesign =
         copy(sizeDp = (size / defaultScale).coerceIn(PointerLimits.SIZE))

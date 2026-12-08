@@ -33,8 +33,9 @@ public final class ProbeModule extends XposedModule {
 
     @Override public void onSystemServerStarting(SystemServerStartingParam param) {
         if (Build.VERSION.SDK_INT != 37 || !"userdebug".equals(Build.TYPE)
-                || !"emu64xa".equals(Build.DEVICE)) {
-            Log.i(TAG, "SKIP_UNSUPPORTED_DEVICE");
+                || !"emu64xa16k".equals(Build.DEVICE)) {
+            Log.i(TAG, "SKIP_UNSUPPORTED_DEVICE sdk=" + Build.VERSION.SDK_INT
+                    + " type=" + Build.TYPE + " device=" + Build.DEVICE);
             return;
         }
         try {

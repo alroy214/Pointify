@@ -9,6 +9,7 @@ prop() { a shell getprop "$1" | tr -d '\r'; }
 [[ "$(prop ro.build.type)" == userdebug ]]
 [[ "$(prop ro.build.version.sdk)" == 37 ]]
 [[ "$(prop ro.product.cpu.abi)" == x86_64 ]]
+[[ "$(prop ro.product.device)" == emu64xa16k ]]
 echo "PHASE=adb-root-readiness"
 root_ready=false
 for attempt in $(seq 1 6); do
@@ -79,7 +80,7 @@ sleep 20
 [[ "$(prop sys.boot_completed)" == 1 ]]
 echo "SYSTEM_SERVER_STABLE_20S=true"
 echo "STATUS_QUERY_RETURNED=true"
-echo "PHASE=install-pointify-read-only-module"
+echo "PHASE=install-pointify-cursor-module"
 pkg=com.alroy.pointify.vectorlab
 cli() { a shell sh /data/adb/modules/zygisk_vector/cli "$@"; }
 a install sandbox/pointer-vector/app/build/outputs/apk/debug/app-debug.apk

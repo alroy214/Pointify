@@ -12,7 +12,8 @@ COMMUNITY_CLASS = "com.alroy.pointify.NativeCommunityBridgeDeviceTest"
 COMMUNITY_NAV_CLASS = "com.alroy.pointify.StudioRtlTest"
 COMMUNITY_ACCOUNT_CLASS = "com.alroy.pointify.NativeCommunityAccountDeviceTest"
 COMMUNITY_NAV_CASES = {"navigationOrderMirrorsInRtl", "navigationTabsExposeAccessibleRolesAndKeyboardActivation",
-                       "physicalHorizontalSliderKeepsLeftToRightCoordinatesInRtl"}
+                       "physicalHorizontalSliderKeepsLeftToRightCoordinatesInRtl",
+                       "railCapsuleContainsEveryLabelAndIconWithClearance"}
 COMMUNITY_CASES = {"reviewedVectorDoesNotChangeStudio", "editedOrDeletedSourceRequiresNewReview",
                    "importedImageRoundTripsWithoutCreatingAnotherFile",
                    "malformedOrInvisibleImageNeverReachesPreview"}

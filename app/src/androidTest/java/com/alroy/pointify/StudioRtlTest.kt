@@ -30,7 +30,9 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -89,6 +91,48 @@ class StudioRtlTest {
         }
         scrubFromRight()
         compose.onNodeWithTag("nav-Settings").assertIsSelected()
+    }
+
+    @Test
+    fun railCapsuleContainsEveryLabelAndIconWithClearance() {
+        val selected = mutableStateOf(Screen.Home)
+        compose.setContent {
+            MaterialTheme {
+                StudioRail(
+                    navigationScreens.indexOf(selected.value).toFloat(),
+                    selected.value,
+                    { selected.value = it },
+                    {}
+                )
+            }
+        }
+        val horizontalMargin = with(compose.density) { 7.dp.toPx() }
+        val verticalMargin = with(compose.density) { 3.dp.toPx() }
+        navigationScreens.forEach { screen ->
+            compose.runOnIdle { selected.value = screen }
+            compose.waitForIdle()
+            val pill = compose.onNodeWithTag("navigation-rail-indicator")
+                .fetchSemanticsNode().boundsInRoot
+            val label = compose.onNodeWithTag("rail-label-" + screen.name, useUnmergedTree = true)
+            val labelBounds = label.fetchSemanticsNode().boundsInRoot
+            val icon = compose.onNodeWithTag("rail-icon-" + screen.name, useUnmergedTree = true)
+                .fetchSemanticsNode().boundsInRoot
+            assertTrue(
+                "Label left clearance: $screen", labelBounds.left - pill.left >= horizontalMargin
+            )
+            assertTrue(
+                "Label right clearance: $screen", pill.right - labelBounds.right >= horizontalMargin
+            )
+            assertTrue(
+                "Label bottom clearance: $screen", pill.bottom - labelBounds.bottom >= verticalMargin
+            )
+            assertTrue("Icon top clearance: $screen", icon.top - pill.top >= verticalMargin)
+            val layouts = mutableListOf<TextLayoutResult>()
+            label.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            assertTrue(
+                "Untruncated label: $screen", layouts.isNotEmpty() && !layouts.first().hasVisualOverflow
+            )
+        }
     }
 
     @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)

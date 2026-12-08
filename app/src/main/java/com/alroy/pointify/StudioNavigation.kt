@@ -69,6 +69,9 @@ private const val PILL_CORNER_PERCENT = 50
 private const val BOTTOM_INDICATOR_BLEND = .22f
 private const val RAIL_INDICATOR_BLEND = .25f
 private val RailTrackPadding = 6.dp
+private val RailOuterWidth = 120.dp
+private val RailTrackWidth = 112.dp
+private val RailLabelPadding = 10.dp
 private val RailTabHeight = 72.dp
 private const val NAVIGATION_SCALE_GAIN = .06f
 private const val NAVIGATION_STRETCH = .42f
@@ -355,14 +358,14 @@ internal fun StudioRail(
     Surface(
         color = MaterialTheme.colorScheme.surface,
         modifier = Modifier.width(
-            88.dp
+            RailOuterWidth
         ).fillMaxHeight().windowInsetsPadding(
             WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical)
         )
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Box(
-                Modifier.width(80.dp)
+                Modifier.width(RailTrackWidth)
                     .testTag("navigation-rail-track")
                     .shadow(3.dp, RoundedCornerShape(PILL_CORNER_PERCENT))
                     .studioGlassSurface(RoundedCornerShape(PILL_CORNER_PERCENT))
@@ -388,7 +391,7 @@ private fun RailGlassIndicator(position: Float, active: androidx.compose.ui.grap
             .height(height)
             .testTag("navigation-rail-indicator")
             .studioGlassIndicator(
-                RoundedCornerShape(PILL_CORNER_PERCENT),
+                RoundedCornerShape(22.dp),
                 lerp(
                     active,
                     MaterialTheme.colorScheme.secondaryContainer,
@@ -435,7 +438,7 @@ private fun RailNavigationTabs(
                     verticalArrangement = Arrangement.Center
                 ) {
                     Box(
-                        Modifier.graphicsLayer {
+                        Modifier.testTag("rail-icon-" + s.name).graphicsLayer {
                             scaleX = (1f + NAVIGATION_SCALE_GAIN * weight) * feedback
                             scaleY = scaleX
                             translationY = -(0.5.dp.toPx() * weight)
@@ -443,10 +446,13 @@ private fun RailNavigationTabs(
                     ) { NavGlyph(s) }
                     Text(
                         stringResource(s.titleRes),
+                        modifier = Modifier.padding(horizontal = RailLabelPadding)
+                            .testTag("rail-label-" + s.name),
                         style = MaterialTheme.typography.labelMedium,
                         color = LocalContentColor.current,
                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

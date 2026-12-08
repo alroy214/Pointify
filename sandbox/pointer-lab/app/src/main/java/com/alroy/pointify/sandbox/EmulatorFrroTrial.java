@@ -10,7 +10,7 @@ import java.lang.reflect.Method;
 /** Emulator-only experiment. Not an application component or user-facing root action. */
 public final class EmulatorFrroTrial {
     private static final String OWNER = "com.android.shell";
-    private static final String NAME = "PointifyLabInstalledAsset";
+    private static final String NAME = "PointifyLabRefreshAsset";
     private static final String CONTROL_NAME = "PointifyLabInstalledControl";
     private static final String TARGET = "android";
     private static final String RESOURCE = "android:drawable/pointer_arrow";
@@ -18,12 +18,14 @@ public final class EmulatorFrroTrial {
 
     public static void main(String[] args) {
         try {
-            if (args.length != 1 || !args[0].matches("/data/app/[a-zA-Z0-9_./=~+-]+/base\\.apk")) {
+            if (args.length != 2 || !args[0].matches("/data/app/[a-zA-Z0-9_./=~+-]+/base\\.apk")) {
                 throw new IllegalArgumentException("Expected installed lab APK path");
             }
-            trial(true, args[0], "control");
-            trial(false, args[0], "ring");
-            trial(false, args[0], "cross");
+            String design = args[1];
+            if (!"control".equals(design) && !"ring".equals(design) && !"cross".equals(design)) {
+                throw new IllegalArgumentException("Unknown design");
+            }
+            trial("control".equals(design), args[0], design);
         } catch (Throwable failure) {
             System.out.println("TRIAL_FAILURE:");
             failure.printStackTrace(System.out);
@@ -116,6 +118,9 @@ public final class EmulatorFrroTrial {
                 System.out.println("LOOKUP_CHANGED=" + !baseline.equals(changed));
                 if (!isEnabled) throw new IllegalStateException("Overlay did not enable; policy or idmap failure");
                 if (baseline.equals(changed)) throw new IllegalStateException("Enabled but resource lookup unchanged");
+                System.out.println("VISUAL_WINDOW_OPEN=" + design);
+                System.out.flush();
+                Thread.sleep(25000);
             }
         } finally {
             try {

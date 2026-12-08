@@ -1,7 +1,7 @@
-name: FRRO installed APK asset D4 (API36)
+name: FRRO D5 native refresh visual gate (API36)
 on:
   push:
-    branches: [research/41-installed-apk-asset]
+    branches: [research/41-d5-native-refresh]
     paths:
       - 'sandbox/pointer-lab/**'
       - 'sandbox/pointer-rro/**'
@@ -29,6 +29,10 @@ jobs:
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
       - name: Validate trial script
         run: bash -n sandbox/pointer-lab/emulator-frro-trial.sh
+      - name: Test visual gate before emulator
+        run: |
+          python3 -m pip install Pillow==11.3.0
+          python3 sandbox/pointer-lab/test-d5-visual.py
       - name: Generate original cursor PNGs
         run: python3 sandbox/pointer-lab/generate-d4-assets.py
       - name: Build isolated debug APK
@@ -57,7 +61,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: FRRO custom APK asset on one disposable API36 emulator
+      - name: FRRO D5 visual apply and restore on one disposable API36 emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
@@ -69,7 +73,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Pointify-FRRO-D4-installed-asset-evidence
-          path: frro-trial.log
+          name: Pointify-FRRO-D5-visual-evidence
+          path: |
+            frro-trial.log
+            frro-visual/
           if-no-files-found: ignore
           retention-days: 7

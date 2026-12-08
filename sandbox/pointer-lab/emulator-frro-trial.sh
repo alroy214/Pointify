@@ -28,16 +28,102 @@ collect_logs() {
   echo "=== Overlay / native diagnostic logs ===" | tee -a frro-trial.log
   adb -s "$serial" logcat -d -t 2000 -s AndroidRuntime:E OverlayManager:V OverlayManagerService:V idmap2:V idmap2d:V libc:F DEBUG:F 2>&1 | tee -a frro-trial.log || true
 }
-trap collect_logs EXIT
-adb -s "$serial" shell ls -lZ "$apk" | tee /tmp/frro-apk-label.txt
-adb -s "$serial" shell "CLASSPATH='$apk' /system/bin/app_process /system/bin com.alroy.pointify.sandbox.EmulatorFrroTrial '$apk'" | tee frro-trial.log
+mkdir -p frro-visual
+key=accessibility_large_pointer_icon
+original_setting="$(adb -s "$serial" shell settings --user 0 get secure "$key" | tr -d '\r')"
+case "$original_setting" in null|0|1) ;; *) echo "Unexpected original setting"; exit 1;; esac
+restore_setting() {
+  if [[ "$original_setting" == null ]]; then
+    adb -s "$serial" shell settings --user 0 delete secure "$key"
+  else
+    adb -s "$serial" shell settings --user 0 put secure "$key" "$original_setting"
+  fi
+  [[ "$(adb -s "$serial" shell settings --user 0 get secure "$key" | tr -d '\r')" == "$original_setting" ]]
+}
+mouse_pid=""
+trial_pid=""
+cleanup() {
+  local rc=$?
+  trap - EXIT
+  set +e
+  if [[ -n "$trial_pid" ]]; then wait "$trial_pid"; fi
+  restore_setting || rc=1
+  if [[ -n "$mouse_pid" ]]; then kill "$mouse_pid" 2>/dev/null; wait "$mouse_pid" 2>/dev/null; fi
+  adb -s "$serial" shell rm -f /data/local/tmp/frro-mouse.json
+  collect_logs
+  exit "$rc"
+}
+trap cleanup EXIT
+refresh() {
+  local alternate=1
+  if [[ "$original_setting" == 1 ]]; then alternate=0; fi
+  adb -s "$serial" shell settings --user 0 put secure "$key" "$alternate"
+  [[ "$(adb -s "$serial" shell settings --user 0 get secure "$key" | tr -d '\r')" == "$alternate" ]]
+  sleep 2
+  restore_setting
+  sleep 3
+  echo "REFRESH_SETTING_RESTORED=true" | tee -a frro-trial.log
+}
+adb -s "$serial" shell am start -W -a android.settings.SETTINGS
+sleep 3
+adb -s "$serial" exec-out screencap -p > frro-visual/00-no-mouse.png
+adb -s "$serial" shell command -v uinput
+python3 - <<'PY'
+import json
+from pathlib import Path
+registration = json.loads(Path('sandbox/pointer-vector/mouse-events.json').read_text().splitlines()[0])
+events = [registration, {"id":1,"command":"delay","duration":3000}]
+for i in range(220):
+    sign = 1 if i % 2 == 0 else -1
+    events.extend([{"id":1,"command":"inject","events":[2,0,12*sign,2,1,8*sign,0,0,0]},
+                   {"id":1,"command":"delay","duration":1000}])
+Path('/tmp/frro-mouse.json').write_text('\n'.join(map(json.dumps, events))+'\n')
+PY
+adb -s "$serial" push /tmp/frro-mouse.json /data/local/tmp/frro-mouse.json
+adb -s "$serial" shell uinput /data/local/tmp/frro-mouse.json > frro-visual/mouse.log 2>&1 &
+mouse_pid=$!
+sleep 6
+kill -0 "$mouse_pid"
+adb -s "$serial" shell dumpsys input > frro-visual/input-before.txt
+grep -Fq 'Pointify Lab Relative Mouse' frro-visual/input-before.txt
+capture() {
+  local phase="$1"
+  for i in 1 2 3; do
+    kill -0 "$mouse_pid"
+    adb -s "$serial" exec-out screencap -p > "frro-visual/$phase-$i.png"
+    [[ -s "frro-visual/$phase-$i.png" ]]
+    sleep 1
+  done
+}
+capture original
+: > frro-trial.log
+adb -s "$serial" shell "CLASSPATH='$apk' /system/bin/app_process /system/bin com.alroy.pointify.sandbox.EmulatorFrroTrial '$apk' control" | tee -a frro-trial.log
+for design in ring cross; do
+  phase_log="frro-visual/$design.log"
+  adb -s "$serial" shell "CLASSPATH='$apk' /system/bin/app_process /system/bin com.alroy.pointify.sandbox.EmulatorFrroTrial '$apk' '$design'" > "$phase_log" 2>&1 &
+  trial_pid=$!
+  opened=false
+  for i in $(seq 1 20); do
+    if grep -qx "VISUAL_WINDOW_OPEN=$design" "$phase_log"; then opened=true; break; fi
+    if ! kill -0 "$trial_pid" 2>/dev/null; then break; fi
+    sleep 1
+  done
+  if [[ "$opened" != true ]]; then cat "$phase_log"; exit 1; fi
+  refresh
+  capture "$design"
+  kill -0 "$trial_pid"
+  wait "$trial_pid" || { cat "$phase_log"; exit 1; }
+  trial_pid=""
+  cat "$phase_log" | tee -a frro-trial.log
+  refresh
+  capture "restored-$design"
+  [[ "$(adb -s "$serial" shell pidof system_server | tr -d '\r')" == "$initial_pid" ]]
+done
 grep -qx 'SCALAR_REGISTERED=true' frro-trial.log
-grep -qx 'INSTALLED_ASSET_READY=ring' frro-trial.log
-grep -qx 'INSTALLED_ASSET_READY=cross' frro-trial.log
 [[ "$(grep -cx 'LOOKUP_CHANGED=true' frro-trial.log)" == 2 ]]
 [[ "$(grep -cx 'REMOVED=true' frro-trial.log)" == 3 ]]
 [[ "$(grep -cx 'BASELINE_RESTORED=true' frro-trial.log)" == 3 ]]
-
-[[ "$(adb -s "$serial" shell pidof system_server | tr -d '\r')" == "$initial_pid" ]]
+[[ "$(grep -cx 'REFRESH_SETTING_RESTORED=true' frro-trial.log)" == 4 ]]
 [[ "$(adb -s "$serial" shell getenforce | tr -d '\r')" == Enforcing ]]
-echo "FRRO_INSTALLED_ASSET_LOOKUP_AND_ROLLBACK_VERIFIED=true" | tee -a frro-trial.log
+python3 sandbox/pointer-lab/verify-d5-visual.py frro-visual | tee frro-visual/visual-result.txt
+echo "D5_VISUAL_APPLY_AND_RESTORE_VERIFIED=true" | tee -a frro-trial.log

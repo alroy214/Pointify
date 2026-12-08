@@ -19,6 +19,7 @@ jobs:
           $ast = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path '.\scripts\nano-device-test.ps1').Path, [ref]$tokens, [ref]$errors)
           if ($errors.Count -gt 0) { $errors | Format-List | Out-String | Write-Host; throw 'PowerShell parser errors' }
           $functions = @($ast.FindAll({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst]}, $true) | ForEach-Object Name)
+          if (@($functions | Group-Object | Where-Object Count -gt 1).Count -ne 0) { throw 'Duplicate function definitions' }
           foreach ($name in @('Read-Ui','Get-VisibilityDiagnostics','Tap-Node','Wait-Ready')) {
               if ($functions -cnotcontains $name) { throw "Missing function: $name" }
           }

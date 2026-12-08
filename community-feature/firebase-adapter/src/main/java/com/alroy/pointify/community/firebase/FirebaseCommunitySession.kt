@@ -4,6 +4,7 @@ import com.alroy.pointify.community.AccountIdentity
 import com.alroy.pointify.community.CommunityViewModel
 import com.alroy.pointify.community.CommunityStudioBridge
 import com.alroy.pointify.community.CommunityTransferController
+import com.alroy.pointify.community.CommunityModerationController
 import com.alroy.pointify.community.OwnPublicationsController
 import com.google.firebase.FirebaseApp
 
@@ -42,6 +43,7 @@ class FirebaseCommunitySession(
             gallery,
             CommunityTransferController(gallery, studio, remote, remote),
             OwnPublicationsController(remote),
+            CommunityModerationController(gallery, remote, remote, remote, checkNotNull(identity).uid),
         ).also { host = it }
     }
 
@@ -49,6 +51,7 @@ class FirebaseCommunitySession(
         repository?.closeSession()
         host?.transfer?.close()
         host?.ownPublications?.close()
+        host?.moderation?.close()
         host = null
         viewModel?.close()
         repository = null
@@ -63,4 +66,5 @@ class FirebaseGalleryControllers internal constructor(
     val gallery: CommunityViewModel,
     val transfer: CommunityTransferController,
     val ownPublications: OwnPublicationsController,
+    val moderation: CommunityModerationController,
 )

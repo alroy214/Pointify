@@ -35,3 +35,7 @@ Added a reusable CommunityTransferRoute around the existing gallery/details/publ
 ## Shared authenticated session controller binding
 
 The explicit Firebase host can now open a gallery/transfer/My Designs controller bundle backed by the same identity-bound repository; session close invalidates the repository and closes all controllers. Publication/download coordinator now checks coroutine cancellation at every stage boundary before subsequent side effects. Two non-cooperative fake-provider tests cover cancelled create and download operations. Already-submitted writes may complete; no automatic retry or claim of server rollback. Existing offline entry remains disconnected from live Firebase; creator/report UI, actual host route and configuration/activation remain separate. Uncompiled preparation only.
+
+## Creator and report action preparation
+
+Added a session-scoped moderation presentation controller with current-design/visible-comment target checks, explicit report confirmation, creator identity validation, ignore refresh and terminal disposal. It shares the existing repository and cannot bypass server rules. Two fake-repository tests cover self/stale/missing targets, duplicate confirmation and disposal. Dialog wiring and compilation remain pending; no live moderation, account admissions or CI trigger.

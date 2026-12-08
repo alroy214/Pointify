@@ -1,0 +1,16 @@
+name: Nano local test script checks
+on:
+  push:
+    branches: [tools/nano-device-test]
+permissions:
+  contents: read
+jobs:
+  selftest:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Windows PowerShell 5.1 fixtures
+        shell: powershell
+        run: .\scripts\nano-device-test.ps1 -SelfTest

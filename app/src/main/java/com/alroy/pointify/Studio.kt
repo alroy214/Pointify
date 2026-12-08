@@ -653,11 +653,8 @@ internal class StudioNavigationState(
     fun back() = requestExit(StudioDestination.Home(null))
 
     fun select(section: Screen) {
-        if (section == Screen.Community) {
-            if (communityPage != null && page != section) {
-                requestExit(StudioDestination.Detail(section))
-            }
-        } else if (page == Screen.Home) {
+        if (section !in navigationScreens) return
+        if (page == Screen.Home) {
             sectionName.value = section.name
         } else if (section != page) {
             requestExit(StudioDestination.Home(section))
@@ -665,7 +662,8 @@ internal class StudioNavigationState(
     }
 
     fun expand(section: Screen) {
-        if (section == Screen.Home || section == Screen.Community) {
+        if (section !in navigationScreens) return
+        if (section == Screen.Home) {
             select(section)
         } else if (section != page) {
             requestExit(StudioDestination.Detail(section))
@@ -730,11 +728,11 @@ internal class StudioNavigationScroll(
         private set
 
     val pendingDetail: DetailAnchor? get() = DetailAnchor.fromKey(detailAnchor.value)
-    val pendingSection: Screen? get() = Screen.entries.firstOrNull {
-        it != Screen.Community && it.name == sectionName.value
+    val pendingSection: Screen? get() = navigationScreens.firstOrNull {
+        it.name == sectionName.value
     }
     val scrollProgress: Float get() = geometry.progress(homeScroll.value)
-    val visibleSection: Screen get() = Screen.entries[geometry.active(homeScroll.value)]
+    val visibleSection: Screen get() = navigationScreens[geometry.active(homeScroll.value)]
 
     fun updateGeometry(value: StageGeometry) {
         if (geometry != value) geometry = value
@@ -791,7 +789,7 @@ private fun BindHomeSectionScroll(navigation: StudioNavigationState) {
         // Wait for the scroll modifier to publish the same natural extent.
         val extentReady = geometry.ready && extent != Int.MAX_VALUE && extent == geometry.maxScroll
         if (page == Screen.Home && target != null && extentReady) {
-            navigation.scroll.homeScroll.animateScrollTo(geometry.targets[target.ordinal])
+            navigation.scroll.homeScroll.animateScrollTo(geometry.targets[navigationScreens.indexOf(target)])
             navigation.scroll.completeHomeSection(target)
         }
     }

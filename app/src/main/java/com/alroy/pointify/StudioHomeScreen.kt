@@ -30,7 +30,7 @@ import com.alroy.pointify.core.StudioState
 import kotlin.math.roundToInt
 
 /**
- * Emit the four natural stage children directly into StudioStageLayout.
+ * Emit the natural stage children directly into StudioStageLayout.
  * Do not wrap them in a Column: the stage geometry measures each separately.
  */
 @Composable
@@ -62,6 +62,7 @@ internal fun StudioHomeScreen(
         state, images, wide, actions, openLibrary, choose, favorite, importImage, importDesign
     )
     HomeEditorStage(draft, tabletScale, scale, edit, openDetail)
+    if (communityPage != null) HomeCommunityStage(openDetail)
     HomeSettingsStage(state, openDetail, setRemouse, showReset)
 }
 
@@ -361,6 +362,35 @@ private fun QuickPointerAdjustments(draft: PointerDesign, edit: (PointerDesign) 
                 1f - it / PointerLimits.PERCENT
             )
         )
+    }
+}
+
+@Composable
+private fun HomeCommunityStage(openDetail: (Screen, DetailAnchor) -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxWidth().testTag("stage-Community"),
+        verticalArrangement = Arrangement.spacedBy(StudioDimensions.ContentGap)
+    ) {
+        StudioSection(
+            stringResource(R.string.community_host_title),
+            stringResource(R.string.community_home_subtitle),
+            { openDetail(Screen.Community, DetailAnchor.Top) }
+        ) {
+            Text(
+                stringResource(R.string.community_home_description),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Button(
+                onClick = { openDetail(Screen.Community, DetailAnchor.Top) },
+                modifier = Modifier.fillMaxWidth()
+                    .heightIn(min = StudioDimensions.PrimaryActionHeight)
+            ) {
+                StudioVectorIcon(R.drawable.ic_action_nav_community, StudioDimensions.ActionIcon)
+                Spacer(Modifier.width(StudioDimensions.IconGap))
+                Text(stringResource(R.string.community_home_open))
+            }
+        }
     }
 }
 

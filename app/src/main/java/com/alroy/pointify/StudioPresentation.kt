@@ -44,7 +44,7 @@ internal fun StudioScaffold(
     content: @Composable (PaddingValues, Boolean, Boolean) -> Unit
 ) {
     val progress = if (page == Screen.Home) {
-        navigationProgress(scrollProgress, communityPage != null)
+        scrollProgress
     } else {
         navigationScreens.indexOf(page).toFloat()
     }

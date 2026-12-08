@@ -77,11 +77,16 @@ if "--community" in sys.argv:
         return (x1 + x2) / 2
     assert nav_center("Customize") < nav_center("Community") < nav_center("Settings"), "Community tab order"
     tap(root, "Community")
+    root = wait_for("Pointify", "Explore community", "Expand Community")
+    tap(root, "Explore community")
     root = wait_for("Email", "Password", "Continue with Google")
     assert not matches(root, "Open community gallery"), "Unauthenticated gallery entry"
     tap(root, "Back")
-    wait_for("Pointify", "Community")
-    print("Optimized Community tab order, account entry and clean Settings passed.")
+    root = wait_for("Pointify", "Explore community")
+    tap(root, "Settings")
+    root = wait_for("Pointify", "App appearance", "Expand Settings")
+    assert not matches(root, "Review local design"), "Obsolete Settings diagnostic is visible"
+    print("Optimized Community Home stage, account entry, order and clean Settings passed.")
 adb("shell", "am", "force-stop", PACKAGE)
 launch()
 assert adb("shell", "pidof", PACKAGE).strip()

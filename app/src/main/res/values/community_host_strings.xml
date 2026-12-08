@@ -8,4 +8,7 @@
     <string name="community_host_account">Community account</string>
     <string name="community_host_preview_label">Preview</string>
     <string name="community_host_pilot">Sign in to the closed Preview. Gallery access requires approval.</string>
+    <string name="community_home_subtitle">Explore and share pointer designs</string>
+    <string name="community_home_description">Discover designs from other creators and share your own favorites with the community.</string>
+    <string name="community_home_open">Explore community</string>
 </resources>

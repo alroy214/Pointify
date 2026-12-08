@@ -64,7 +64,7 @@ internal enum class Screen(@StringRes val titleRes: Int) {
     Community(R.string.community_host_title)
 }
 
-// Community is a dedicated Preview page, not an additional Home scroll stage.
+// Both the Home stage order and navigation tabs use the same variant-specific list.
 internal val navigationScreens: List<Screen>
     get() = navigationOrder(communityPage != null)
 
@@ -72,16 +72,6 @@ internal fun navigationOrder(communityEnabled: Boolean): List<Screen> = if (comm
     listOf(Screen.Home, Screen.Library, Screen.Editor, Screen.Community, Screen.Settings)
 } else {
     listOf(Screen.Home, Screen.Library, Screen.Editor, Screen.Settings)
-}
-
-// The Home geometry still has four stages. Only the visible navigation index changes.
-internal fun navigationProgress(homeProgress: Float, communityEnabled: Boolean): Float {
-    val editor = Screen.Editor.ordinal.toFloat()
-    return if (communityEnabled && homeProgress > editor) {
-        homeProgress + (homeProgress - editor)
-    } else {
-        homeProgress
-    }
 }
 
 /** Stable anchor keys are persisted and used for test tags; never localized. */
@@ -177,7 +167,7 @@ internal fun StudioBottomBar(
                         height
                     ).testTag(
                         "navigation-indicator"
-                    ).studioGlassIndicator(
+                    ).padding(horizontal = 4.dp, vertical = 3.dp).studioGlassIndicator(
                         RoundedCornerShape(PILL_CORNER_PERCENT),
                         lerp(
                             indicator,

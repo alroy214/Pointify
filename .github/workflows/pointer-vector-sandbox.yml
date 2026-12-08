@@ -22,7 +22,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.3.1'
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4.0.4
         with:
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
       - name: Validate shell syntax before emulator allocation
@@ -33,7 +33,8 @@ jobs:
       - name: Verify API37 image availability
         run: |
           sdkmanager --list > sdk-catalog.txt
-          grep -F 'system-images;android-37;google_apis;x86_64' sdk-catalog.txt
+          grep -E 'system-images;android-37([.]0)?;[^;]+;x86_64' sdk-catalog.txt || true
+          grep -F 'system-images;android-37.0;google_apis_ps16k;x86_64' sdk-catalog.txt
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -42,8 +43,10 @@ jobs:
       - name: Disposable API37 Vector runtime smoke
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 37
-          target: google_apis
+          api-level: 36
+          system-image-api-level: '37.0'
+          target: google_apis_ps16k
+          ram-size: 4096M
           arch: x86_64
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
@@ -53,6 +56,7 @@ jobs:
         with:
           name: Pointify-Vector-smoke-log
           path: |
+            sdk-catalog.txt
             vector-smoke.log
             vector-input-dump.txt
             vector-cursor-*.png

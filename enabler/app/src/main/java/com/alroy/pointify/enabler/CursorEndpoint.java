@@ -1,0 +1,78 @@
+package com.alroy.pointify.enabler;
+
+import android.content.Context;
+import android.os.Binder;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Parcel;
+import android.os.RemoteException;
+import android.util.Log;
+import android.view.PointerIcon;
+import java.util.concurrent.atomic.AtomicReference;
+
+/** System-server endpoint. All changes are validated, serialized on the input handler. */
+final class CursorEndpoint extends Binder {
+    private static final String TAG = "PointifyEnabler";
+    static final String DESCRIPTOR = "com.alroy.pointify.enabler.internal.v1";
+    static final int STATUS = IBinder.FIRST_CALL_TRANSACTION;
+    static final int APPLY = STATUS + 1;
+    static final int RESTORE = STATUS + 2;
+    private final Context context;
+    private final Handler handler;
+    private final Runnable reload;
+    private final CursorIconCodec codec;
+    private final AtomicReference<PointerIcon> current;
+    private volatile boolean ready = true;
+
+    CursorEndpoint(Context context, Handler handler, Runnable reload, AtomicReference<PointerIcon> current) {
+        this.context = context;
+        this.handler = handler;
+        this.reload = reload;
+        this.current = current;
+        this.codec = new CursorIconCodec();
+        attachInterface(null, DESCRIPTOR);
+    }
+
+    @Override protected boolean onTransact(int code, Parcel data, Parcel reply, int flags)
+            throws RemoteException {
+        if (code != STATUS && code != APPLY && code != RESTORE) {
+            return super.onTransact(code, data, reply, flags);
+        }
+        if (!BridgeProvider.trustedMain(context, Binder.getCallingUid())) {
+            throw new SecurityException("Unauthorized cursor caller");
+        }
+        data.enforceInterface(DESCRIPTOR);
+        boolean accepted = false;
+        try {
+            if (code == STATUS) {
+                accepted = ready && data.dataAvail() == 0;
+            } else if (ready) {
+                PointerIcon next = null;
+                if (code == APPLY) {
+                    if (data.dataAvail() > CursorPayload.MAX_BYTES + 4) throw new IllegalArgumentException("Oversize");
+                    next = codec.materialize(CursorPayload.decode(data.createByteArray()));
+                }
+                if (data.dataAvail() != 0) throw new IllegalArgumentException("Trailing data");
+                final PointerIcon selected = next;
+                accepted = handler.post(() -> {
+                    if (!ready) return;
+                    current.set(selected);
+                    try {
+                        reload.run();
+                        Log.i(TAG, selected == null ? "CURSOR_RESTORED" : "CURSOR_APPLIED");
+                    } catch (RuntimeException error) {
+                        ready = false;
+                        current.set(null);
+                        Log.e(TAG, "RELOAD_FAILED", error);
+                        try { reload.run(); } catch (RuntimeException ignored) { }
+                    }
+                });
+            }
+        } catch (RuntimeException error) {
+            Log.w(TAG, "REQUEST_REJECTED", error);
+        }
+        reply.writeNoException();
+        reply.writeInt(accepted ? 1 : 0);
+        return true;
+    }
+}

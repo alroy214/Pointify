@@ -6,7 +6,7 @@ Status: **NO-GO for release or general physical activation.** This is a reviewab
 - AOSP native cursor backend smoke: API29–37 (9/9) in disposable x86_64 userdebug emulators; intermediate run 47964473170.
 - Representative integrated debug builds: API29/33 run 47966469224 and API37 run 47963312408, matching debug signer, apply/restore, unauthorized provider request rejected, stable system_server and SELinux Enforcing. Visual integration evidence inspected in #27.
 - SM-G973F Android12 API31 One UI4.1: owner confirmed Pointify 0.2.17 native Samsung route, physical preflight output LEGACY_SIGNATURE_MATCH=true; no physical hook evidence. Isolated S10 cursor lab build run 47971094961 queued at time of review.
-- Source baseline eb376bba. Host ABI tested at 050a6dce. #42 is separate host PR, not a release artifact. #44 and #45 are separate implementation branches, not integrated evidence.
+- Source baseline eb376bba. Host ABI tested at 050a6dce. #42 has since merged at 34c91880 after all seven CI jobs passed (47999896800); it is not a signed release artifact. #44 and #45 are separate implementation branches, not integrated evidence.
 
 ## Signing and package boundaries
 Current provider/endpoint trust is exact host package com.alroy.pointify, a single-package calling UID, PackageManager UID match and same signer as companion. Keep these checks at both rendezvous and command endpoint. No broad UID allowlist, shell exception, arbitrary privileged commands, or direct public cursor endpoint. Debug builds in integration use the same runner-generated debug key; this is not evidence of production interoperability.
@@ -16,7 +16,7 @@ Current provider/endpoint trust is exact host package com.alroy.pointify, a sing
 - [ ] Decide explicit preview compatibility separately. com.alroy.pointify.preview is NOT the current scoped/authorized package. No automatic wildcard or preview trust expansion. Do not reuse production key merely to make a debug build pass.
 
 ## Release host ABI (source-reviewed, not R8 verified)
-The pinned host source at 050a6dce has minSdk29, targetSdk37 and release minification enabled. Its narrow keep rules retain EnablerStatus.isActive/isSupported, SamsungEngine methods and EngineResult.Submitted.INSTANCE. The companion currently compiles/targets 36 and minSdk29. The actual release host from #42/main must be reviewed again.
+The pinned host source at 050a6dce has minSdk29, targetSdk37 and release minification enabled. Its narrow keep rules retain EnablerStatus.isActive/isSupported, SamsungEngine methods and EngineResult.Submitted.INSTANCE. The companion currently compiles/targets 36 and minSdk29. Main source after #42 retains the narrow ABI in app/proguard-rules.pro; actual release DEX is still unverified.
 - [ ] Verify post-R8 class/method/field names and signatures (including SamsungEngine.getAvailable(), apply(PointerIcon), restore(), both status methods and Submitted.INSTANCE), using mapping and APK inspection without publishing secrets.
 - [ ] Test signed minified host + companion end-to-end, not debug host substitution. Verify release still defaults to Samsung native when available; host status defaults false without companion.
 - [ ] Review target SDK changes, package visibility, provider exposure and Xposed metadata (API102, system + exact host scope). Review permission inventory; no network/root permission in the main app for this feature.
@@ -35,3 +35,11 @@ The pinned host source at 050a6dce has minSdk29, targetSdk37 and release minific
 - [ ] Record final GO/NO-GO against each item. Missing physical/signing/lifecycle evidence is a release blocker.
 
 No automatic CI or production changes on this branch.
+
+## Offline candidate preflight
+
+The new enabler/tools/release/verify_candidates.py is a read-only Python 3.11+ preflight for an exact non-debuggable host/companion pair. It checks the approved public certificate SHA-256 against both APKs, rejects Preview package identity, checks API29 minimum and the current targets (37/36), reports file digests and checks actual host DEX definitions for all six required method/field descriptors and access flags using SDK dexdump. Run the fixture suite from enabler/tools/release with python -m unittest -v. Example command (SDK build-tools paths supplied by the operator):
+
+    python verify_candidates.py --host Pointify.apk --companion Enabler.apk --cert-sha256 APPROVED_PUBLIC_SHA256 --apksigner /path/apksigner --aapt2 /path/aapt2 --dexdump /path/dexdump
+
+This is not a publisher and never reads signing keys. For initial real validation, build the exact integrated host and companion with a disposable shared lab signer only, not production keys; keep lab results separate from production approval. The parser fixture tests do not establish real tool-output compatibility; actual SDK outputs, runtime negative signed-caller tests and physical recovery remain required. Do not run a second emulator matrix or publish anything solely for this preparation.

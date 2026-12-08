@@ -19,6 +19,7 @@ export function planAccountDeletion(snapshot, uid) {
         && (parts[1] === uid || parts[3] === uid)) {
       deletes.add(path);
     }
+    if (parts.length === 2 && parts[0] === 'handles' && data.uid === uid) deletes.add(path);
     if (parts[0] !== 'designs') continue;
     const parent = parts.slice(0, 2).join('/');
     if (ownDesigns.has(parent)) {
@@ -31,7 +32,7 @@ export function planAccountDeletion(snapshot, uid) {
       continue;
     }
     if (parts[3] !== uid) continue;
-    if (['comments','reports'].includes(parts[2])) {
+    if (['comments','reports','reactions'].includes(parts[2])) {
       deletes.add(path);
     } else if (parts[2] === 'stars') {
       const design = snapshot[parent];

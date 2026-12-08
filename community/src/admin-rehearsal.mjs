@@ -49,10 +49,10 @@ export async function executeModerationRehearsal(db, decision) {
 
 async function scanDemo(db) {
   const snapshot = {};
-  for (const name of ['profiles','designs']) {
+  for (const name of ['profiles','designs','handles']) {
     for (const item of (await getDocs(collection(db,name))).docs) snapshot[item.ref.path]=item.data();
   }
-  for (const name of ['blocks','payload','stars','comments','reports','commentReports']) {
+  for (const name of ['blocks','payload','stars','comments','reports','commentReports','reactions']) {
     for (const item of (await getDocs(collectionGroup(db,name))).docs) {
       const parts=item.ref.path.split('/');
       if (parts.length!==4 || (name==='blocks' ? parts[0]!=='profiles' : parts[0]!=='designs')) {

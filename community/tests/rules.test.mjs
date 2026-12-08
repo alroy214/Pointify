@@ -89,7 +89,12 @@ test('closed pilot, ownership, bounded schema, publication and interactions', as
   await assertSucceeds(getDocs(query(collection(b,'designs'),where('status','==','published'),orderBy('rating','desc'),orderBy('createdAt','desc'),limit(20))));
   await assertFails(getDocs(collection(a,path,'stars')));
   await assertFails(setDoc(doc(b,path,'comments','alice'),{text:'Forged',updatedAt:serverTimestamp()}));
-  await assertSucceeds(setDoc(doc(b,path,'comments','bob'),{text:'Nice',updatedAt:serverTimestamp()}));
+  await assertFails(setDoc(doc(b,path,'comments','bob'),{text:'Nice',updatedAt:serverTimestamp()}));
+  await assertSucceeds(setDoc(doc(b,path,'reactions','bob'),{emoji:'🐙',updatedAt:serverTimestamp()}));
+  await assertFails(setDoc(doc(b,path,'reactions','bob'),{emoji:'free text',updatedAt:serverTimestamp()}));
+  await assertFails(setDoc(doc(b,path,'reactions','alice'),{emoji:'🔥',updatedAt:serverTimestamp()}));
+  await assertSucceeds(setDoc(doc(b,path,'reactions','bob'),{emoji:'🔥',updatedAt:serverTimestamp()}));
+  await assertSucceeds(deleteDoc(doc(b,path,'reactions','bob')));
   await assertFails(setDoc(doc(b,path,'comments','bob'),{text:'x'.repeat(501),updatedAt:serverTimestamp()}));
   await assertSucceeds(setDoc(doc(b,path,'reports','bob'),{reason:'spam',details:'',createdAt:serverTimestamp()}));
   await assertFails(getDoc(doc(a,path,'reports','bob')));
@@ -122,7 +127,15 @@ test('admission revocation, anonymous access and bounded gallery queries', async
   await assertFails(getDocs(query(collection(b,'designs'),where('status','==','published'),limit(21))));
   await assertSucceeds(getDocs(query(collection(b,'designs'),where('status','==','published'),limit(20))));
   await assertFails(setDoc(doc(b,'profiles/alice'),{displayName:'Impersonation',bio:'',updatedAt:serverTimestamp()}));
-  await assertSucceeds(setDoc(doc(b,'profiles/bob'),{displayName:'Bob',bio:'',updatedAt:serverTimestamp()}));
+  const profile = {displayName:'Bob',handle:'bob',doodle:0,avatarPointer:null,updatedAt:serverTimestamp()};
+  const claim = writeBatch(b);
+  claim.set(doc(b,'profiles/bob'),profile);
+  claim.set(doc(b,'handles/bob'),{uid:'bob'});
+  await assertSucceeds(claim.commit());
+  const duplicate = writeBatch(a);
+  duplicate.set(doc(a,'profiles/alice'),{...profile,displayName:'Alice'});
+  duplicate.set(doc(a,'handles/bob'),{uid:'alice'});
+  await assertFails(duplicate.commit());
   await assertFails(setDoc(doc(b,'profiles/bob'),{displayName:'Bob',bio:'',email:'private@example.invalid',updatedAt:serverTimestamp()}));
   await assertSucceeds(getDoc(doc(a,'profiles/bob')));
   await assertFails(getDocs(collection(a,'profiles')));
@@ -130,7 +143,10 @@ test('admission revocation, anonymous access and bounded gallery queries', async
   await assertFails(getDoc(doc(b,path)));
   await assertFails(setDoc(doc(b,'profiles/bob'),{displayName:'Bob',bio:'changed',updatedAt:serverTimestamp()}));
   // Revocation does not deny the member's explicit right to remove their own profile.
-  await assertSucceeds(deleteDoc(doc(b,'profiles/bob')));
+  const release = writeBatch(b);
+  release.delete(doc(b,'profiles/bob'));
+  release.delete(doc(b,'handles/bob'));
+  await assertSucceeds(release.commit());
   await assertFails(getDoc(doc(anonymous,'profiles/alice')));
 });
 
@@ -214,19 +230,12 @@ test('private creator ignores and comment reports enforce ownership and visibili
   await assertSucceeds(updateDoc(doc(a,path),{status:'published',updatedAt:serverTimestamp()}));
   // Ignore does not change access to published content at the rules layer.
   await assertSucceeds(getDoc(doc(b,path)));
-  await assertSucceeds(setDoc(doc(c,path,'comments','charlie'),{text:'Comment',updatedAt:serverTimestamp()}));
-  const report = doc(b,path,'commentReports','bob');
-  const data = {targetUid:'charlie',reason:'abuse',details:'',createdAt:serverTimestamp()};
-  await assertFails(setDoc(report,{...data,targetUid:'missing'}));
-  await assertFails(setDoc(report,{...data,targetUid:'bob'}));
-  await assertFails(setDoc(doc(b,path,'commentReports','alice'),data));
-  await assertSucceeds(setDoc(report,data));
-  await assertSucceeds(getDoc(report));
-  await assertFails(getDoc(doc(a,path,'commentReports','bob')));
-  await assertFails(getDoc(doc(c,path,'commentReports','bob')));
-  await assertFails(getDocs(query(collection(b,path,'commentReports'),limit(20))));
-  await assertFails(setDoc(report,{...data,details:'changed'}));
-  await assertFails(deleteDoc(report));
+  await assertFails(setDoc(doc(c,path,'comments','charlie'),{text:'Comment',updatedAt:serverTimestamp()}));
+  await assertSucceeds(setDoc(doc(c,path,'reactions','charlie'),{emoji:'🎨',updatedAt:serverTimestamp()}));
+  await assertFails(setDoc(doc(b,path,'commentReports','bob'),{
+    targetUid:'charlie',reason:'abuse',details:'',createdAt:serverTimestamp()
+  }));
+  await assertSucceeds(getDocs(query(collection(b,path,'reactions'),limit(20))));
   await env.withSecurityRulesDisabled(ctx => updateDoc(doc(ctx.firestore(),'members/bob'),{active:false}));
   await assertFails(getDoc(block));
   await assertSucceeds(deleteDoc(block));
@@ -284,7 +293,8 @@ test('read-only mode denies mutation but preserves reads and safety cleanup', as
   await assertSucceeds(setDoc(doc(a,path),draft('alice','6')));
   await assertSucceeds(updateDoc(doc(a,path),{status:'published',updatedAt:serverTimestamp()}));
   await assertSucceeds(setDoc(doc(a,draftPath),draft('alice','7',true)));
-  await assertSucceeds(setDoc(doc(b,path,'comments','bob'),{text:'Before freeze',updatedAt:serverTimestamp()}));
+  await env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(),path,'comments','bob'),{text:'Legacy',updatedAt:serverTimestamp()}));
+  await assertSucceeds(setDoc(doc(b,path,'reactions','bob'),{emoji:'🔥',updatedAt:serverTimestamp()}));
   const vote = () => {
     const batch=writeBatch(b);
     batch.set(doc(b,path,'stars','bob'),{createdAt:serverTimestamp()});
@@ -300,6 +310,7 @@ test('read-only mode denies mutation but preserves reads and safety cleanup', as
     await assertFails(setDoc(doc(a,draftPath,'payload','icon'),{png:Bytes.fromUint8Array(new Uint8Array([1]))}));
     await assertFails(setDoc(doc(b,'profiles/bob'),{displayName:'Bob',bio:'',updatedAt:serverTimestamp()}));
     await assertFails(setDoc(doc(b,path,'comments','bob'),{text:'Frozen edit',updatedAt:serverTimestamp()}));
+    await assertFails(setDoc(doc(b,path,'reactions','bob'),{emoji:'🎨',updatedAt:serverTimestamp()}));
     await assertFails(setDoc(doc(b,path,'reports','bob'),{reason:'spam',details:'',createdAt:serverTimestamp()}));
     await assertFails(vote());
     await assertFails(updateDoc(doc(b,'config/community'),{writesEnabled:true}));
@@ -386,4 +397,25 @@ test('trusted demo deletion removes known descendants and adjusts remaining rati
     assert.equal((await getDoc(doc(admin,other))).data().rating,1);
     assert.equal((await getDoc(doc(admin,'members',uid))).data().active,false);
   });
+});
+
+test('public catalog switch is explicit, read-only for guests, and excludes drafts', async () => {
+  const a=db('alice'), guest=env.unauthenticatedContext().firestore();
+  const config=data=>env.withSecurityRulesDisabled(ctx=>setDoc(doc(ctx.firestore(),'config/community'),data));
+  await env.withSecurityRulesDisabled(ctx=>setDoc(doc(ctx.firestore(),'members/alice'),activeMember()));
+  await config({enabled:true,writesEnabled:true,publicReadEnabled:false});
+  const id='designs/alice_8';
+  await assertSucceeds(setDoc(doc(a,id),draft('alice','8')));
+  await assertSucceeds(updateDoc(doc(a,id),{status:'published',updatedAt:serverTimestamp()}));
+  await assertSucceeds(setDoc(doc(a,'designs/alice_9'),draft('alice','9')));
+  await assertFails(getDoc(doc(guest,id)));
+  await config({enabled:true,writesEnabled:true,publicReadEnabled:true});
+  await assertSucceeds(getDoc(doc(guest,id)));
+  await assertSucceeds(getDocs(query(collection(guest,'designs'),where('status','==','published'),limit(20))));
+  await assertFails(getDoc(doc(guest,'designs/alice_9')));
+  await assertFails(getDocs(query(collection(guest,'designs'),limit(20))));
+  await assertFails(setDoc(doc(guest,id,'reactions','anonymous'),{emoji:'🔥',updatedAt:serverTimestamp()}));
+  await assertFails(getDoc(doc(guest,'members/alice')));
+  await config({enabled:false,writesEnabled:false,publicReadEnabled:true});
+  await assertFails(getDoc(doc(guest,id)));
 });

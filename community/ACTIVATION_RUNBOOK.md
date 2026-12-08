@@ -57,3 +57,7 @@ Reopen only after root cause review, exact fix and tests, owner approval, restor
 Private operator record: environment, approved commit/APK hash, operator, UTC window, exact switch transitions, membership actions, quota observations, test matrix outcomes, incidents and remediation, owner approval reference. Public GitHub checkpoint contains redacted PASS/FAIL/PENDING and relevant CI links, not personal data.
 
 **Gate remains open until real acceptance and explicit approval are recorded.** This document is a prepared procedure, not proof that Production, a live admitted pilot, legal compliance, rollback or physical-device tests have been completed.
+
+## Community profile/reaction migration
+
+Keep `publicReadEnabled` absent or false in Preview until the owner approves guest browsing. Deploy the exact tested rules to Preview only; no production or billing changes. The migration disables free-text comment reads/writes, adds a fixed Unicode reaction allowlist, unique handle claims and vector/doodle avatars, and permits only published catalog reads when `publicReadEnabled=true` and `enabled=true`. Writes still require verified active membership and `writesEnabled=true`. Test guest denial before opening and guest read-only access after opening. The public offline cache is session-memory only and must be discarded after explicit access denial. Rehearse cleanup of handles and reactions before launch. Legacy profile data must be reviewed/removed before public access.

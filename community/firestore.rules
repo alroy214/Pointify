@@ -16,6 +16,16 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/config/community).data.enabled == true
         && activeMembership();
     }
+    // Public read access is a separate explicit operator switch; absent means false.
+    function publicCatalog() {
+      let config = get(/databases/$(database)/documents/config/community).data;
+      return config.enabled == true && config.get('publicReadEnabled', false) == true;
+    }
+    function canBrowse() { return publicCatalog() || admitted(); }
+    match /config/community {
+      allow get: if publicCatalog();
+      allow list, write: if false;
+    }
     // Default-deny writes if the administrator has not enabled them explicitly.
     function writesAllowed() {
       return admitted()
@@ -87,15 +97,43 @@ service cloud.firestore {
       return getAfter(/databases/$(database)/documents/designs/$(id)).data.status == 'draft';
     }
 
+    function validHandle(handle) {
+      return handle is string && handle.matches('^[a-z0-9_]{3,20}$');
+    }
+    function handlePath(handle) {
+      return /databases/$(database)/documents/handles/$(handle);
+    }
+    function profilePath(uid) {
+      return /databases/$(database)/documents/profiles/$(uid);
+    }
+    function validProfile(d, uid) {
+      return exact(d,['displayName','handle','doodle','avatarPointer','updatedAt'])
+        && bounded(d.displayName,1,40) && validHandle(d.handle)
+        && d.doodle is int && d.doodle >= 0 && d.doodle < 24
+        && (d.avatarPointer == null || pointer(d.avatarPointer))
+        && d.updatedAt == request.time
+        && getAfter(handlePath(d.handle)).data.uid == uid;
+    }
     match /profiles/{uid} {
+      allow get: if canBrowse();
+      allow list: if false;
+      allow create: if writesAllowed() && owner(uid) && validProfile(request.resource.data,uid);
+      allow update: if writesAllowed() && owner(uid) && validProfile(request.resource.data,uid)
+        && (resource.data.get('handle','') == '' || resource.data.handle == request.resource.data.handle
+          || !existsAfter(handlePath(resource.data.handle)));
+      allow delete: if owner(uid) && (resource.data.get('handle','') == ''
+        || !existsAfter(handlePath(resource.data.handle)));
+    }
+    match /handles/{handle} {
       allow get: if admitted();
       allow list: if false;
-      allow create, update: if writesAllowed() && owner(uid)
-        && exact(request.resource.data,['displayName','bio','updatedAt'])
-        && bounded(request.resource.data.displayName,1,40)
-        && bounded(request.resource.data.bio,0,160)
-        && request.resource.data.updatedAt == request.time;
-      allow delete: if owner(uid);
+      allow create: if writesAllowed() && validHandle(handle)
+        && exact(request.resource.data,['uid']) && owner(request.resource.data.uid)
+        && getAfter(profilePath(request.auth.uid)).data.handle == handle;
+      allow update: if false;
+      allow delete: if owner(resource.data.uid)
+        && (!existsAfter(profilePath(request.auth.uid))
+          || getAfter(profilePath(request.auth.uid)).data.get('handle','') != handle);
     }
 
     // Private one-way ignore list. This is a presentation preference, not a
@@ -117,10 +155,11 @@ service cloud.firestore {
     }
     match /designs/{id} {
       // Permit an admitted user to check existence of their own slot before a create-only transaction.
-      allow get: if admitted() && ((resource == null && ownSlot(id))
-        || (resource != null && (resource.data.status == 'published' || owner(resource.data.ownerUid))));
-      allow list: if admitted() && page(20)
-        && (resource.data.status == 'published' || owner(resource.data.ownerUid));
+      allow get: if (canBrowse() && resource != null && resource.data.status == 'published')
+        || (admitted() && ((resource == null && ownSlot(id))
+          || (resource != null && owner(resource.data.ownerUid))));
+      allow list: if page(20) && ((canBrowse() && resource.data.status == 'published')
+        || (admitted() && owner(resource.data.ownerUid)));
       allow create: if writesAllowed() && owner(request.resource.data.ownerUid)
         && validDesign(request.resource.data,id)
         && request.resource.data.status == 'draft'
@@ -151,8 +190,8 @@ service cloud.firestore {
       allow delete: if false;
 
       match /payload/{name} {
-        allow get: if name == 'icon' && admitted()
-          && ((published(id) && design(id).hasImage == true) || owner(design(id).ownerUid));
+        allow get: if name == 'icon' && ((canBrowse() && published(id) && design(id).hasImage == true)
+          || (admitted() && owner(design(id).ownerUid)));
         allow list: if false;
         allow create, update: if name == 'icon' && writesAllowed() && owner(design(id).ownerUid)
           && design(id).status == 'draft' && draftAfter(id)
@@ -164,7 +203,7 @@ service cloud.firestore {
           && design(id).status == 'draft' && draftAfter(id);
       }
 
-      // Document ID is the authenticated UID: one star and one comment per member.
+      // Document ID is the authenticated UID: one star and one reaction per member.
       // The rating changes only with this authenticated member's matching star.
       match /stars/{uid} {
         allow get: if admitted() && owner(uid);
@@ -175,29 +214,48 @@ service cloud.firestore {
         allow update: if false;
         allow delete: if writesAllowed() && owner(uid) && pairedRating(id, -1);
       }
-      match /comments/{uid} {
-        allow get: if admitted() && published(id);
-        allow list: if admitted() && published(id) && page(20);
+      // New reactions accept only the same fixed Unicode allowlist as the client.
+      function validReaction(emoji) {
+        return emoji is string && emoji in [
+          '😍','🔥','👏','🤩','🎨','💯','😊','😂','🤣','😁','😃','😄',
+          '😆','😅','🙂','🙃','😉','😌','🥰','😘','😋','😛','😜','🤪',
+          '😎','🤓','🧐','🤔','🤭','🤫','🤗','🫡','😮','😯','😲','🤯',
+          '😳','🥹','🥺','🫠','😴','😇','🤠','🥳','🤡','👻','🤖','👽',
+          '👾','💫','✨','⭐','🌟','⚡','🌈','☀️','🌙','🌞','🌛','🌜',
+          '☁️','⛄','❄️','🌊','💧','🍀','🌻','🌷','🌸','🌺','🌼','🌹',
+          '🌿','🍃','🍁','🌵','🌴','🪴','🌱','🪷','🐱','🐶','🐭','🐹',
+          '🐰','🦊','🐻','🐼','🐨','🐯','🦁','🐮','🐷','🐸','🐵','🐔',
+          '🐧','🐦','🐤','🦉','🦆','🦋','🐝','🐞','🐢','🐙','🦑','🐠',
+          '🐟','🐬','🐳','🦄','🐲','🦖','🦕','🦝','🦦','🦔','🦩','🦜',
+          '🐈','🐕','👍','👎','👌','✌️','🤞','🤟','🤘','🤙','👈','👉',
+          '👆','👇','☝️','✋','🤚','🖐️','🖖','👋','🤝','🙌','👐','🫶',
+          '🙏','💪','💅','👀','🧠','💎','🏆','🥇','🥈','🥉','🏅','🎖️',
+          '🎉','🎊','🎁','🎈','🎀','🎄','🎃','🪩','🎵','🎶','🎸','🎹',
+          '🥁','🎷','🎺','🎻','🎧','🎮','🕹️','🎲','🧩','🎯','🏹','🪄',
+          '🖌️','🖍️','🖼️','🖱️','🖥️','💻','⌨️','🛸','🚀','🛰️','🪐','🧭',
+          '🔭','🔬','🧪','💡','🔋','🧲','🔑','🔒','🧸','🪁','🛼','🛹',
+          '🏄','🏀','⚽','🎾','🏐','🏓','🏸','🥏','⛳','🧘','💃','🕺',
+          '❤️','🧡','💛','💚','💙','💜','🤎','🖤','🤍','🩷','🩵','🩶',
+          '💖','💗','💓','💕','💞','💝','💘','❣️','💟','🍕','🍔','🍟',
+          '🌮','🍿','🍩','🍪','🍰','🧁','🍫','🍬','🍭','🍉','🍓','🍒',
+          '🍍','🥑','🍋','🍎','🍇','🥝','🥨','🥐','☕','🍵','🧋'
+        ];
+      }
+      match /reactions/{uid} {
+        allow get: if canBrowse() && published(id);
+        allow list: if canBrowse() && published(id) && page(20);
         allow create, update: if writesAllowed() && owner(uid) && published(id)
-          && exact(request.resource.data,['text','updatedAt'])
-          && bounded(request.resource.data.text,1,500)
+          && exact(request.resource.data,['emoji','updatedAt'])
+          && validReaction(request.resource.data.emoji)
           && request.resource.data.updatedAt == request.time;
+        allow delete: if writesAllowed() && owner(uid) && published(id);
+      }
+      // No free-text comments or new comment reports. Legacy owner cleanup only.
+      match /comments/{uid} {
+        allow read, create, update: if false;
         allow delete: if owner(uid);
       }
-      // One private comment report per reporter per design during the pilot.
-      match /commentReports/{uid} {
-        allow get: if admitted() && owner(uid);
-        allow list: if false;
-        allow create: if writesAllowed() && owner(uid) && published(id)
-          && exact(request.resource.data,['targetUid','reason','details','createdAt'])
-          && request.resource.data.targetUid is string
-          && request.resource.data.targetUid != uid
-          && exists(/databases/$(database)/documents/designs/$(id)/comments/$(request.resource.data.targetUid))
-          && request.resource.data.reason in ['spam','abuse','copyright','other']
-          && bounded(request.resource.data.details,0,280)
-          && request.resource.data.createdAt == request.time;
-        allow update, delete: if false;
-      }
+      match /commentReports/{uid} { allow read, write: if false; }
       match /reports/{uid} {
         allow get: if admitted() && owner(uid);
         allow list: if false;

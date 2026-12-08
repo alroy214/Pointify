@@ -4,8 +4,8 @@ android {
     compileSdk = 36
     defaultConfig {
         applicationId = "com.alroy.pointify.vectorlab"
-        minSdk = 36
-        targetSdk = 36
+        minSdk = 31
+        targetSdk = 31
         versionCode = 1
         versionName = "0.1.0"
     }

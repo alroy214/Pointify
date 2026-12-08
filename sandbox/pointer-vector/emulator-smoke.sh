@@ -7,9 +7,8 @@ a() { adb -s "$serial" "$@"; }
 prop() { a shell getprop "$1" | tr -d '\r'; }
 [[ "$(prop ro.kernel.qemu)" == 1 ]]
 [[ "$(prop ro.build.type)" == userdebug ]]
-[[ "$(prop ro.build.version.sdk)" == 37 ]]
+[[ "$(prop ro.build.version.sdk)" == 31 ]]
 [[ "$(prop ro.product.cpu.abi)" == x86_64 ]]
-[[ "$(prop ro.product.device)" == emu64xa16k ]]
 echo "PHASE=adb-root-readiness"
 root_ready=false
 for attempt in $(seq 1 6); do

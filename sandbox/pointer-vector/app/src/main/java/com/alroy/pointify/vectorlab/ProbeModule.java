@@ -17,7 +17,7 @@ import java.lang.reflect.Method;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/** Disposable API37 AVD only. Settings.Global is a lab control, not a production interface. */
+/** Disposable API31 AVD only. Settings.Global is a lab control, not a production interface. */
 public final class ProbeModule extends XposedModule {
     private static final String TAG = "PointifyVectorLab";
     private static final String KEY = "pointify_vector_lab_mode";
@@ -32,33 +32,32 @@ public final class ProbeModule extends XposedModule {
     }
 
     @Override public void onSystemServerStarting(SystemServerStartingParam param) {
-        if (Build.VERSION.SDK_INT != 37 || !"userdebug".equals(Build.TYPE)
-                || !"emu64xa16k".equals(Build.DEVICE)) {
+        if (Build.VERSION.SDK_INT != 31 || !"userdebug".equals(Build.TYPE)
+                || !isDisposableEmulator()) {
             Log.i(TAG, "SKIP_UNSUPPORTED_DEVICE sdk=" + Build.VERSION.SDK_INT
                     + " type=" + Build.TYPE + " device=" + Build.DEVICE);
             return;
         }
         try {
-            Class<?> cache = Class.forName("com.android.server.input.PointerIconCache", false,
+            Class<?> cache = Class.forName("com.android.server.input.InputManagerService", false,
                     param.getClassLoader());
-            Method target = cache.getDeclaredMethod("getLoadedPointerIcon", int.class, int.class);
+            Method target = cache.getDeclaredMethod("getPointerIcon", int.class);
             if (target.getReturnType() != PointerIcon.class) {
                 Log.e(TAG, "SKIP_UNEXPECTED_SIGNATURE");
                 return;
             }
             Method running = cache.getDeclaredMethod("systemRunning");
             Field contextField = field(cache, "mContext");
-            Field handlerField = field(cache, "mUiThreadHandler");
-            Field nativeField = field(cache, "mNative");
-            Method reload = nativeField.getType().getDeclaredMethod("reloadPointerIcons");
+            Field handlerField = field(cache, "mHandler");
+            Field nativeField = field(cache, "mPtr");
+            Method reload = cache.getDeclaredMethod("nativeReloadPointerIcons", long.class);
             reload.setAccessible(true);
             PointerIcon magenta = icon(Color.MAGENTA, true);
             PointerIcon cyan = icon(Color.CYAN, false);
             hook(target).intercept(chain -> {
                 Object result = chain.proceed();
                 if (observed.compareAndSet(false, true)) Log.i(TAG, "HOOK_INVOKED");
-                if (!(result instanceof PointerIcon) ||
-                        ((Integer) chain.getArg(1)) != PointerIcon.TYPE_ARROW) return result;
+                if (!(result instanceof PointerIcon)) return result;
                 int selected = mode.get();
                 if (lastReturned.getAndSet(selected) != selected) {
                     Log.i(TAG, "ARROW_MODE_RETURNED=" + selected);
@@ -74,7 +73,7 @@ public final class ProbeModule extends XposedModule {
                         Object instance = chain.getThisObject();
                         Context context = (Context) contextField.get(instance);
                         Handler handler = (Handler) handlerField.get(instance);
-                        Object nativeService = nativeField.get(instance);
+                        long nativePtr = nativeField.getLong(instance);
                         // Do not hold the Java pointer-cache lock while invoking native reload.
                         // The observer is delivered on the existing input UI handler.
                         ContentObserver observer = new ContentObserver(handler) {
@@ -85,7 +84,7 @@ public final class ProbeModule extends XposedModule {
                                     if (selected != 1 && selected != 2) selected = 0;
                                     if (mode.getAndSet(selected) == selected) return;
                                     Log.i(TAG, "MODE_CHANGED=" + selected);
-                                    reload.invoke(nativeService);
+                                    reload.invoke(null, nativePtr);
                                     Log.i(TAG, "NATIVE_RELOAD_REQUESTED=" + selected);
                                 } catch (Throwable error) {
                                     mode.set(0);
@@ -107,6 +106,18 @@ public final class ProbeModule extends XposedModule {
         } catch (Throwable error) {
             mode.set(0);
             Log.e(TAG, "HOOK_INSTALL_FAILED", error);
+        }
+    }
+
+    private static boolean isDisposableEmulator() {
+        try {
+            Class<?> props = Class.forName("android.os.SystemProperties");
+            Method get = props.getMethod("get", String.class);
+            return "1".equals(get.invoke(null, "ro.kernel.qemu"))
+                    && "x86_64".equals(get.invoke(null, "ro.product.cpu.abi"));
+        } catch (Throwable error) {
+            Log.e(TAG, "EMULATOR_GUARD_FAILED", error);
+            return false;
         }
     }
 

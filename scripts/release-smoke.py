@@ -79,6 +79,24 @@ if "--community" in sys.argv:
     tap(root, "Community")
     root = wait_for("Pointify", "Explore community", "Expand Community")
     tap(root, "Explore community")
+    # Guests see Discover first; the account form is below the catalog.
+    root = wait_for("Discover", "Search designs")
+    for _ in range(6):
+        if all(matches(root, label) for label in ("Email", "Password", "Continue with Google")):
+            break
+        candidates = [tuple(map(int, re.findall(r"\d+", node.get("bounds", ""))))
+                      for node in root.iter("node") if node.get("package") == PACKAGE
+                      and node.get("scrollable") == "true"]
+        vertical = [b for b in candidates if len(b) == 4 and b[2] > b[0]
+                    and b[3] - b[1] > b[2] - b[0]]
+        assert vertical, "Community vertical scroll container missing"
+        x1, y1, x2, y2 = max(vertical, key=lambda b: b[3] - b[1])
+        x = (x1 + x2) // 2
+        y = y1 + (y2 - y1) * 3 // 4
+        adb("shell", "input", "swipe", str(x), str(y), str(x),
+            str(y - (y2 - y1) // 5), "350")
+        time.sleep(1)
+        root = ui()
     root = wait_for("Email", "Password", "Continue with Google")
     assert not matches(root, "Open community gallery"), "Redundant gallery gate is visible"
     assert not matches(root, "Leave community"), "Redundant exit action is visible"

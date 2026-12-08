@@ -66,6 +66,8 @@ import kotlin.math.sin
 private const val PILL_CORNER_PERCENT = 50
 private const val BOTTOM_INDICATOR_BLEND = .22f
 private const val RAIL_INDICATOR_BLEND = .25f
+private val RailTrackPadding = 6.dp
+private val RailTabHeight = 72.dp
 private const val NAVIGATION_SCALE_GAIN = .06f
 private const val NAVIGATION_STRETCH = .42f
 private const val NAVIGATION_SPRING_DAMPING = .86f
@@ -345,35 +347,39 @@ internal fun StudioRail(
             WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical)
         )
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Box(Modifier.width(80.dp).height(72.dp * navigationScreens.size)) {
-                Box(
-                    Modifier.matchParentSize().padding(horizontal = 2.dp, vertical = 2.dp)
-                        .studioGlassSurface(RoundedCornerShape(PILL_CORNER_PERCENT))
-                )
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.width(80.dp)
+                    .testTag("navigation-rail-track")
+                    .studioGlassSurface(RoundedCornerShape(PILL_CORNER_PERCENT))
+                    .padding(RailTrackPadding)
+            ) {
                 val position = animated.coerceIn(0f, navigationScreens.lastIndex.toFloat())
-                val morph = sin((position % 1f) * Math.PI).toFloat()
-                val height = 56.dp + 8.dp * morph
-                Box(
-                    Modifier.offset(
-                        y = 72.dp * position + (72.dp - height) / 2
-                    ).align(Alignment.TopCenter)
-                        .width(
-                            64.dp - 4.dp * morph
-                        ).height(height)
-                        .studioGlassIndicator(
-                            RoundedCornerShape(24.dp + 8.dp * morph),
-                            lerp(
-                                active,
-                                MaterialTheme.colorScheme.secondaryContainer,
-                                RAIL_INDICATOR_BLEND * morph
-                            )
-                        )
-                )
+                RailGlassIndicator(position, active)
                 RailNavigationTabs(animated, activeSection, select, expand)
             }
         }
     }
+}
+
+@Composable
+private fun RailGlassIndicator(position: Float, active: androidx.compose.ui.graphics.Color) {
+    val morph = sin((position % 1f) * Math.PI).toFloat()
+    val height = 54.dp + 6.dp * morph
+    Box(
+        Modifier.fillMaxWidth()
+            .offset(y = RailTabHeight * position + (RailTabHeight - height) / 2)
+            .height(height)
+            .testTag("navigation-rail-indicator")
+            .studioGlassIndicator(
+                RoundedCornerShape(PILL_CORNER_PERCENT),
+                lerp(
+                    active,
+                    MaterialTheme.colorScheme.secondaryContainer,
+                    RAIL_INDICATOR_BLEND * morph
+                )
+            )
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -394,9 +400,7 @@ private fun RailNavigationTabs(
                 LocalContentColor provides lerp(idle, selected, weight)
             ) {
                 Column(
-                    Modifier.fillMaxWidth().height(
-                        72.dp
-                    ).clip(RoundedCornerShape(24.dp))
+                    Modifier.fillMaxWidth().height(RailTabHeight).clip(RoundedCornerShape(24.dp))
                         .combinedClickable(role = Role.Tab, onClick = {
                             select(s)
                         }, onDoubleClick = {

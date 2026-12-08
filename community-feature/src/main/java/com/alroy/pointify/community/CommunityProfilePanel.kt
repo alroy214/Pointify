@@ -1,6 +1,12 @@
 package com.alroy.pointify.community
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,14 +55,16 @@ internal fun CommunityAvatarIcon(
     val color = avatarColors[avatar.doodle % avatarColors.size]
     Box(modifier.clip(CircleShape).background(color.copy(alpha = .24f)),
         contentAlignment = Alignment.Center) {
-        if (avatar.pointer != null || avatar.doodle == 0) {
-            val pointer = avatar.pointer ?: CommunityPointer("ClassicArrow", -5061377, -1,
-                40.0, 1.5, 1.0, .16, .12)
+        if (avatar.pointer != null) {
+            val pointer = avatar.pointer
             preview(GalleryDesign("avatar", "avatar", "", "Avatar", "",
                 CommunityCategory.CLASSIC, 0, pointer), Modifier.size(72.dp))
         } else {
-            Text(communityAvatarDoodles[avatar.doodle], color = color,
-                style = MaterialTheme.typography.headlineMedium)
+            Image(
+                painterResource(communityAvatarArt[avatar.doodle]),
+                contentDescription = stringArrayResource(R.array.community_avatar_names)[avatar.doodle],
+                modifier = Modifier.fillMaxSize(.84f),
+            )
         }
     }
 }
@@ -70,26 +78,27 @@ internal fun CommunityProfilePanel(
     val draft = state.draft
     var picker by remember(controller) { mutableStateOf(false) }
     LaunchedEffect(controller) { controller.load() }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { picker = true }, enabled = state.loaded && !state.busy) {
-                CommunityAvatarIcon(draft.avatar, preview, Modifier.size(72.dp))
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(stringResource(R.string.community_my_profile), style = MaterialTheme.typography.titleLarge)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            CommunityAvatarIcon(draft.avatar, preview, Modifier.size(76.dp)
+                .clip(CircleShape).clickable(enabled = state.loaded && !state.busy) {
+                    controller.beginEdit()
+                    picker = true
+                })
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(draft.name.ifBlank { stringResource(R.string.community_profile_create) },
+                    style = MaterialTheme.typography.titleMedium)
+                if (draft.handle.isNotBlank()) Text("@" + draft.handle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (state.loaded && !state.editing) TextButton(onClick = controller::beginEdit,
+                    enabled = !state.busy) { Text(stringResource(R.string.community_profile_edit)) }
             }
-            Text(if (draft.handle.isBlank()) stringResource(R.string.community_avatar_choose)
-                else "@"+draft.handle, style = MaterialTheme.typography.titleMedium)
         }
-        if (state.loaded) {
-            OutlinedTextField(draft.name, { controller.edit(draft.copy(name = it.take(40))) },
-                label = { Text(stringResource(R.string.community_display_name)) },
-                singleLine = true, enabled = !state.busy, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(draft.handle, { controller.edit(draft.copy(handle = it.take(20))) },
-                label = { Text(stringResource(R.string.community_handle)) },
-                singleLine = true, enabled = !state.busy, modifier = Modifier.fillMaxWidth())
-            Button(onClick = controller::save, enabled = !state.busy &&
-                validHandle(draft.handle) && draft.name.isNotBlank()) {
-                Text(stringResource(R.string.community_save_profile))
-            }
-        } else if (state.failed) {
+        if (state.editing) {
+            ProfileFields(state, controller)
+        } else if (!state.loaded && state.failed) {
             TextButton(onClick = controller::load) { Text(stringResource(R.string.community_retry)) }
         }
         if (state.failed) Text(stringResource(R.string.community_profile_failed),
@@ -113,6 +122,34 @@ internal fun CommunityProfilePanel(
             confirmButton = { TextButton(onClick = controller::closePicker) {
                 Text(stringResource(R.string.community_close))
             } })
+    }
+}
+
+@Composable
+private fun ProfileFields(state: CommunityProfileUi, controller: CommunityProfileController) {
+    val draft = state.draft
+    val invalidHandle = draft.handle.isNotBlank() && !validHandle(draft.handle)
+    Column(Modifier.widthIn(max = 440.dp).fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        OutlinedTextField(draft.name, { controller.edit(draft.copy(name = it.take(40))) },
+            label = { Text(stringResource(R.string.community_display_name)) },
+            singleLine = true, enabled = !state.busy, shape = MaterialTheme.shapes.large,
+            modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(draft.handle, { controller.edit(draft.copy(handle = it.take(20))) },
+            label = { Text(stringResource(R.string.community_handle)) },
+            prefix = { Text("@") }, isError = invalidHandle,
+            supportingText = { if (invalidHandle) Text(stringResource(R.string.community_handle_format)) },
+            singleLine = true, enabled = !state.busy, shape = MaterialTheme.shapes.large,
+            modifier = Modifier.fillMaxWidth())
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = controller::save, enabled = !state.busy &&
+                validHandle(draft.handle) && draft.name.isNotBlank()) {
+                Text(stringResource(R.string.community_save_profile))
+            }
+            TextButton(onClick = controller::cancelEdit, enabled = !state.busy) {
+                Text(stringResource(R.string.community_cancel))
+            }
+        }
     }
 }
 

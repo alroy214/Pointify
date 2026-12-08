@@ -1,6 +1,6 @@
 <resources>
     <string name="community_gallery_title">Community</string>
-    <string name="community_search_loaded">Search loaded designs</string>
+    <string name="community_search_loaded">Search designs</string>
     <string name="community_all">All</string>
     <string name="community_category_classic">Classic</string>
     <string name="community_category_minimal">Minimal</string>
@@ -90,7 +90,7 @@
     <string name="community_report_unsafe">Unsafe design</string>
     <string name="community_account">Account</string>
     <string name="community_open_gallery">Open community gallery</string>
-    <string name="community_discover">Discover pointers</string>
+    <string name="community_discover">Discover</string>
     <string name="community_empty_description">There are no designs matching this view yet.</string>
     <string name="community_sort">Sort and refresh</string>
     <string name="community_own_empty_title">Your creativity belongs here</string>
@@ -104,4 +104,9 @@
     <string name="community_handle">Handle</string>
     <string name="community_save_profile">Save profile</string>
     <string name="community_profile_failed">Profile unavailable or handle already taken.</string>
+    <string name="community_catalog_empty">Be the first to share</string>
+    <string name="community_catalog_empty_message">Published designs will appear here. Your own designs are always available below.</string>
+    <string name="community_profile_create">Create your profile</string>
+    <string name="community_profile_edit">Edit profile</string>
+    <string name="community_handle_format">Use 3–20 lowercase letters, numbers or underscores.</string>
 </resources>

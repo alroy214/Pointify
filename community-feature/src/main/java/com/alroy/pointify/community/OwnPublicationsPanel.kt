@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -14,14 +13,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 
@@ -51,7 +48,7 @@ internal fun OwnPublicationsSection(
                 Text(stringResource(R.string.community_my_designs),
                     modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                 onPublish?.let {
-                    TextButton(onClick = it, enabled = !state.busy) {
+                    androidx.compose.material3.FilledTonalButton(onClick = it, enabled = !state.busy) {
                         Text(stringResource(R.string.community_publish_title))
                     }
                 }
@@ -68,9 +65,7 @@ internal fun OwnPublicationsSection(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Icon(painterResource(R.drawable.ic_community_account), contentDescription = null,
-                        modifier = Modifier.size(40.dp), tint = MaterialTheme.colorScheme.primary)
-                    Column {
+                    Column(Modifier.weight(1f)) {
                         Text(stringResource(R.string.community_own_empty_title),
                             style = MaterialTheme.typography.titleMedium)
                         Text(stringResource(R.string.community_own_empty_message),

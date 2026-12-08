@@ -9,9 +9,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 val communityAvatarDoodles = listOf(
-    "↖", "🖱️", "🐱", "👻", "🤖", "🚀", "🎮", "✨",
-    "🐰", "🐟", "😊", "👽", "🐙", "🦊", "🐼", "🦄",
-    "🦋", "🌙", "🌈", "🎨", "💎", "🍀", "🐭", "🐸",
+    "cursor", "mouse", "cat", "ghost", "robot", "rocket", "gamepad", "star",
+    "rabbit", "fish", "smile", "alien", "octopus", "fox", "panda", "unicorn",
+    "butterfly", "moon", "rainbow", "palette", "diamond", "clover", "mouse_friend", "frog",
 )
 private val handlePattern = Regex("[a-z0-9_]{3,20}")
 fun validHandle(value: String): Boolean = handlePattern.matches(value)
@@ -37,6 +37,8 @@ data class CommunityProfileUi(
     val busy: Boolean = false,
     val failed: Boolean = false,
     val sources: List<LocalPublicationSource>? = null,
+    val saved: ProfileDraft? = null,
+    val editing: Boolean = false,
 )
 
 class CommunityProfileController(
@@ -66,7 +68,21 @@ class CommunityProfileController(
         if (mutable.value.loaded) return
         action {
             val profile = repository.loadMyProfile()
-            if (!closed) mutable.value = mutable.value.copy(draft = profile, loaded = true)
+            if (!closed) mutable.value = mutable.value.copy(draft = profile, loaded = true, saved = profile)
+        }
+    }
+
+    fun beginEdit() {
+        if (!closed && mutable.value.loaded && !mutable.value.busy) {
+            mutable.value = mutable.value.copy(editing = true, failed = false)
+        }
+    }
+
+    fun cancelEdit() {
+        val current = mutable.value
+        if (!closed && !current.busy) {
+            mutable.value = current.copy(draft = current.saved ?: ProfileDraft(),
+                editing = false, failed = false, sources = null)
         }
     }
 
@@ -81,7 +97,7 @@ class CommunityProfileController(
         if (!validHandle(profile.handle) || profile.name.isBlank() || profile.name.length > 40) return
         action {
             val saved = repository.saveMyProfile(profile)
-            if (!closed) mutable.value = mutable.value.copy(draft = saved)
+            if (!closed) mutable.value = mutable.value.copy(draft = saved, saved = saved, editing = false)
         }
     }
 

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -47,17 +48,20 @@ fun CommunityScreenHost(
 ) {
     val state by controller.state.collectAsState()
     LaunchedEffect(controller) { controller.ensureLoaded() }
-    Column(modifier.fillMaxSize()) {
+    Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    Column(Modifier.widthIn(max = 960.dp).fillMaxSize()) {
         if (state.actionFailed) Text(stringResource(R.string.community_action_failed))
         when (state.screen) {
             CommunityScreen.GALLERY -> {
-                if (state.gallery.loadState == GalleryLoadState.Ready) {
-                    GalleryActions(state.order, controller::order, controller::refresh,
-                        controller::openPublish, onMyDesigns, galleryFooter != null || !allowPublish)
-                }
                 CommunityGallery(state.gallery, controller::search, controller::category,
                     { controller.select(it.id) }, Modifier.weight(1f), controller::refresh, preview,
-                    state.canLoadMore, state.loadingMore, controller::loadMore, galleryFooter)
+                    state.canLoadMore, state.loadingMore, controller::loadMore, galleryFooter,
+                    header = {
+                        if (state.gallery.loadState == GalleryLoadState.Ready) {
+                            GalleryActions(state.order, controller::order, controller::refresh,
+                                controller::openPublish, onMyDesigns, galleryFooter != null || !allowPublish)
+                        }
+                    })
             }
             CommunityScreen.DETAILS -> CommunityDesignDetails(
                 state.gallery, controller::back, onOpenLocalPreview, onReportDesign, preview,
@@ -78,6 +82,7 @@ fun CommunityScreenHost(
             }
         }
     }
+    }
 }
 
 @Composable
@@ -90,7 +95,7 @@ private fun GalleryActions(
     embedded: Boolean,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         if (embedded) {

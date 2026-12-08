@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -52,10 +53,12 @@ fun CommunityAccountPanel(
     // Never save a password to SavedStateHandle, persistent preferences or rememberSaveable.
     var email by remember(state.status) { mutableStateOf("") }
     var password by remember(state.status) { mutableStateOf("") }
-    Column(modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(stringResource(if (state.status == CommunityAccountStatus.SIGNED_OUT)
-            R.string.community_sign_in else R.string.community_my_profile),
-            style = MaterialTheme.typography.titleLarge)
+    Column(modifier.widthIn(max = 440.dp).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (state.status != CommunityAccountStatus.VERIFIED) {
+            Text(stringResource(if (state.status == CommunityAccountStatus.SIGNED_OUT)
+                R.string.community_sign_in else R.string.community_my_profile),
+                style = MaterialTheme.typography.titleLarge)
+        }
         if (state.status == CommunityAccountStatus.SIGNED_OUT) {
             Text(stringResource(R.string.community_account_notice), style = MaterialTheme.typography.bodySmall)
         }

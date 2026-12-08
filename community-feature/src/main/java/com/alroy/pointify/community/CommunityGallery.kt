@@ -45,13 +45,80 @@ fun CommunityGallery(
     loadingMore: Boolean = false,
     onLoadMore: () -> Unit = {},
     footer: (@Composable () -> Unit)? = null,
+    header: (@Composable () -> Unit)? = null,
 ) {
     val visible = filterGallery(state.designs, state.filter)
     Column(
         modifier = modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (state.loadState == GalleryLoadState.Ready) {
+        LazyVerticalGrid(
+            modifier = Modifier.weight(1f),
+            columns = GridCells.Adaptive(148.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (header != null) item(span = { GridItemSpan(maxLineSpan) }, key = "discover-header") { header() }
+            if (state.loadState == GalleryLoadState.Ready) item(span = { GridItemSpan(maxLineSpan) }, key = "discover-filters") {
+                GalleryFilters(state, onSearchChange, onCategoryChange)
+            }
+            when (state.loadState) {
+                GalleryLoadState.Loading -> items(4) {
+                    Surface(Modifier.fillMaxWidth().height(164.dp),
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh) {}
+                }
+                GalleryLoadState.Failed -> item(span = { GridItemSpan(maxLineSpan) }) {
+                    CommunityStatusCard(
+                        title = stringResource(R.string.community_load_failed),
+                        message = stringResource(state.failure.messageResource()),
+                        onRetry = onRetry,
+                    )
+                }
+                GalleryLoadState.Ready -> {
+                    if (visible.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = MaterialTheme.shapes.extraLarge,
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                        ) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                val emptyCatalog = state.designs.isEmpty() && state.filter.category == null &&
+                                    state.filter.search.isBlank()
+                                Text(stringResource(if (emptyCatalog) R.string.community_catalog_empty
+                                    else R.string.community_no_results), style = MaterialTheme.typography.titleMedium)
+                                Text(stringResource(if (emptyCatalog) R.string.community_catalog_empty_message
+                                    else R.string.community_empty_description), style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    items(visible, key = { it.id }) { design ->
+                        CommunityDesignCard(design, { onDesignSelected(design) }, preview,
+                            Modifier.animateItem(), enabled = !state.refreshing)
+                    }
+                    if (canLoadMore) item(span = { GridItemSpan(maxLineSpan) }) {
+                        FilledTonalButton(onClick = onLoadMore, enabled = !loadingMore,
+                            modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.community_load_more))
+                        }
+                    }
+                }
+            }
+            if (footer != null) item(span = { GridItemSpan(maxLineSpan) }, key = "community-footer") {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { footer() }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GalleryFilters(
+    state: GalleryState,
+    onSearchChange: (String) -> Unit,
+    onCategoryChange: (CommunityCategory?) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 value = state.filter.search,
                 onValueChange = onSearchChange,
@@ -80,62 +147,8 @@ fun CommunityGallery(
                     )
                 }
             }
-        }
-        // Reserve the progress strip even when idle to keep filters and cards stationary.
         Box(Modifier.fillMaxWidth().height(4.dp)) {
             if (state.refreshing) LinearProgressIndicator(Modifier.fillMaxWidth())
-        }
-        LazyVerticalGrid(
-            modifier = Modifier.weight(1f),
-            columns = GridCells.Adaptive(148.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            when (state.loadState) {
-                GalleryLoadState.Loading -> items(4) {
-                    Surface(Modifier.fillMaxWidth().height(164.dp),
-                        shape = MaterialTheme.shapes.large,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh) {}
-                }
-                GalleryLoadState.Failed -> item(span = { GridItemSpan(maxLineSpan) }) {
-                    CommunityStatusCard(
-                        title = stringResource(R.string.community_load_failed),
-                        message = stringResource(state.failure.messageResource()),
-                        onRetry = onRetry,
-                    )
-                }
-                GalleryLoadState.Ready -> {
-                    if (visible.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
-                        if (state.refreshing) {
-                            Surface(Modifier.fillMaxWidth().height(100.dp),
-                                shape = MaterialTheme.shapes.large,
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh) {}
-                        } else {
-                            Column(Modifier.fillMaxWidth().padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(stringResource(R.string.community_no_results),
-                                    style = MaterialTheme.typography.titleMedium)
-                                Text(stringResource(R.string.community_empty_description),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    }
-                    items(visible, key = { it.id }) { design ->
-                        CommunityDesignCard(design, { onDesignSelected(design) }, preview,
-                            Modifier.animateItem(), enabled = !state.refreshing)
-                    }
-                    if (canLoadMore) item(span = { GridItemSpan(maxLineSpan) }) {
-                        FilledTonalButton(onClick = onLoadMore, enabled = !loadingMore,
-                            modifier = Modifier.fillMaxWidth()) {
-                            Text(stringResource(R.string.community_load_more))
-                        }
-                    }
-                }
-            }
-            if (footer != null) item(span = { GridItemSpan(maxLineSpan) }, key = "community-footer") {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { footer() }
-            }
         }
     }
 }

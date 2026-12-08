@@ -1,0 +1,37 @@
+name: S10 read-only physical preflight
+on:
+  push:
+    branches: [research/27-s10-physical]
+    paths: ['sandbox/s10-preflight/**', '.github/workflows/s10-preflight.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4.0.4
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+      - name: Compile probe, no emulator
+        run: |
+          mkdir -p classes dex
+          javac --release 8 -cp "$ANDROID_HOME/platforms/android-36/android.jar" -d classes sandbox/s10-preflight/S10Probe.java
+          "$ANDROID_HOME/build-tools/36.0.0/d8" --min-api 31 --lib "$ANDROID_HOME/platforms/android-36/android.jar" --output dex classes/com/alroy/pointify/physical/S10Probe.class
+          (cd dex && zip -q Pointify-S10-Preflight-0.1.jar classes.dex)
+          sha256sum dex/Pointify-S10-Preflight-0.1.jar > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Pointify-S10-Preflight-0.1
+          path: |
+            dex/Pointify-S10-Preflight-0.1.jar
+            SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7

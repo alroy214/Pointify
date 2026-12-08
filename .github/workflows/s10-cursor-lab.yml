@@ -1,0 +1,40 @@
+name: S10 isolated cursor lab build
+on:
+  push:
+    branches: [research/27-s10-physical]
+    paths: ['sandbox/s10-cursor-lab/**', '.github/workflows/s10-cursor-lab.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+      - uses: android-actions/setup-android@v4.0.4
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+      - name: Build separate physical lab module
+        working-directory: sandbox/s10-cursor-lab
+        run: gradle :app:assembleDebug --no-daemon
+      - name: Prepare named artifact
+        run: |
+          cp sandbox/s10-cursor-lab/app/build/outputs/apk/debug/app-debug.apk Pointify-S10-CursorLab-0.1.apk
+          sha256sum Pointify-S10-CursorLab-0.1.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Pointify-S10-CursorLab-0.1
+          path: |
+            Pointify-S10-CursorLab-0.1.apk
+            SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7

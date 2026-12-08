@@ -25,3 +25,9 @@ The shared emulator artifact is retained for three days. If it has expired befor
 ## Development procedure
 
 See [DEVELOPMENT_WORKFLOW.md](DEVELOPMENT_WORKFLOW.md). The static quality gate runs before the expensive build and emulator matrix; the trusted publisher requires the successful quality job as well as the full functional matrix. No duplicate standalone static-quality PR run is needed. Manual static-quality runs remain available.
+
+## Attempt isolation and dependency maintenance (#24, #36)
+
+Each shared input, candidate and report artifact is named with the source run attempt. The publisher verifies the latest successful source attempt and all seven jobs, then selects exactly one non-expired candidate and shared APK artifact by exact attempt-specific name and downloads by ID. Missing, expired, duplicate and earlier-attempt artifacts fail closed. A full rerun creates new names without overwriting evidence; a partial rerun without all seven successful jobs and same-attempt artifacts cannot publish. Use a full rerun or fresh PR commit when required. The trusted inline jq selection self-tests matching, missing, expired and duplicate fixtures before selecting live artifacts. The previous publisher cannot find the new artifact names during migration; do not approve or rerun it for these candidates. Validate a fresh PR after migration, without changing keys or environment protection.
+
+All six Main workflows use reviewed Node.js 24-compatible action majors: checkout v6, setup-java v5, upload-artifact v7, download-artifact v8, Gradle setup v5, Android SDK setup v4, emulator runner v2 (current v2 runtime is Node.js 24). Java, Gradle, SDK and emulator matrix versions stay unchanged. Existing Nano unarchived artifacts remain unarchived; other uploads keep default ZIP archives for internal transport only. User-facing Preview APK releases remain direct downloads.

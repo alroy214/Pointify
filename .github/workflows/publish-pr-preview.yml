@@ -22,6 +22,7 @@ jobs:
     steps:
       # No checkout or execution of PR code in this privileged job.
       - name: Verify exact candidate, current PR head and checks
+        id: source
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.workflow_run.pull_requests[0].number }}
@@ -40,6 +41,8 @@ jobs:
           # Verify the successful attempt and all required jobs, not another run
           # that merely happens to share the same commit.
           [[ "$RUN_ID" =~ ^[0-9]+$ && "$ATTEMPT" =~ ^[0-9]+$ ]]
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" --jq '.run_attempt')
+          [[ "$latest" == "$ATTEMPT" ]]
           run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$ATTEMPT")
           jq -e --arg sha "$SHA" --argjson workflow "$SOURCE_WORKFLOW" '
             .head_sha == $sha and .workflow_id == $workflow and
@@ -53,15 +56,33 @@ jobs:
             all(.[]; . as $name | [$jobs[] | select(.name == $name)] |
               length == 1 and .[0].conclusion == "success")
           ' "$RUNNER_TEMP/source-jobs.json" >/dev/null
-      - uses: actions/download-artifact@v4
+          # Accept exactly one live artifact of each kind from this run attempt.
+          artifact_policy='[.[].artifacts[] | select(.name == $name)] | if length == 1 and .[0].expired == false and (.[0].id | type == "number") then .[0].id else error("missing, expired or ambiguous attempt artifact") end'
+          artifact_id() { jq -er --arg name "$1" "$artifact_policy" "$2"; }
+          fixture="$RUNNER_TEMP/artifact-policy-test.json"
+          printf '%s\n' '[{"artifacts":[{"name":"candidate-2","id":42,"expired":false},{"name":"candidate-1","id":41,"expired":false}]}]' > "$fixture"
+          [[ "$(artifact_id candidate-2 "$fixture")" == 42 ]]
+          if artifact_id candidate-3 "$fixture" >/dev/null 2>&1; then exit 1; fi
+          jq '.[0].artifacts[0].expired = true' "$fixture" > "$fixture.expired"
+          if artifact_id candidate-2 "$fixture.expired" >/dev/null 2>&1; then exit 1; fi
+          jq '.[0].artifacts += [.[0].artifacts[0]]' "$fixture" > "$fixture.duplicate"
+          if artifact_id candidate-2 "$fixture.duplicate" >/dev/null 2>&1; then exit 1; fi
+          echo "Attempt artifact policy self-test passed (current, missing, expired, duplicate)"
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts?per_page=100" > "$RUNNER_TEMP/source-artifacts.json"
+          candidate=$(artifact_id "Pointify-PR-preview-candidate-$ATTEMPT" "$RUNNER_TEMP/source-artifacts.json")
+          tested=$(artifact_id "Pointify-shared-test-apks-$ATTEMPT" "$RUNNER_TEMP/source-artifacts.json")
+          [[ "$candidate" =~ ^[1-9][0-9]*$ && "$tested" =~ ^[1-9][0-9]*$ && "$candidate" != "$tested" ]]
+          echo "candidate=$candidate" >> "$GITHUB_OUTPUT"
+          echo "tested=$tested" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v8
         with:
-          name: Pointify-PR-preview-candidate
+          artifact-ids: ${{ steps.source.outputs.candidate }}
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
           path: preview
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
-          name: Pointify-shared-test-apks
+          artifact-ids: ${{ steps.source.outputs.tested }}
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
           path: tested-apks
@@ -72,7 +93,7 @@ jobs:
           apks=(preview/*.apk)
           [[ ${#apks[@]} -eq 1 && -f tested-apks/preview-release.apk ]]
           cmp -- "${apks[0]}" tested-apks/preview-release.apk
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
       - name: Sign APK with permanent preview certificate
@@ -140,6 +161,8 @@ jobs:
           filename="$new_filename"
           current=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq 'if .state == "open" then .head.sha else "" end')
           [[ "$current" == "$SHA" ]]
+          latest=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID" --jq 'if .status == "completed" and .conclusion == "success" then .run_attempt else 0 end')
+          [[ "$latest" == "$ATTEMPT" ]]
           (cd preview && sha256sum "$filename" > SHA256SUMS.txt)
           gh release create "$TAG" "preview/$filename#$filename" preview/SHA256SUMS.txt --target "$SHA" --title "Pointify $version Preview $preview_number" --notes "Permanently signed preview for PR #$PR. Separate application ID; does not replace the main app. Old debug-signed installations may require one-time migration. Not a stable release." --prerelease --latest=false
           url=$(gh api "repos/$GH_REPO/releases/tags/$TAG" --jq '.assets[] | select(.name | endswith(".apk")) | .browser_download_url')

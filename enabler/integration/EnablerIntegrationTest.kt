@@ -1,0 +1,54 @@
+package com.alroy.pointify
+
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.view.PointerIcon
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.alroy.pointify.engine.EnablerStatus
+import com.alroy.pointify.engine.EngineResult
+import com.alroy.pointify.engine.SamsungEngine
+import java.io.File
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Copied into the main app's test sources only in the disposable integration workflow. */
+@RunWith(AndroidJUnit4::class)
+class EnablerIntegrationTest {
+    @Test fun existingEngineWorksWithActiveEnabler() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val engine = SamsungEngine()
+        assertTrue(EnablerStatus.read(context).installed)
+        assertTrue(EnablerStatus.read(context).supported)
+        assertTrue(EnablerStatus.read(context).active)
+        assertTrue(engine.available)
+
+        fun capture(name: String) {
+            Thread.sleep(1500)
+            val screenshot = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
+            File(context.cacheDir, "enabler-$name.png").outputStream().use {
+                assertTrue(screenshot.compress(Bitmap.CompressFormat.PNG, 100, it))
+            }
+            screenshot.recycle()
+        }
+        fun applyColor(color: Int) {
+            val bitmap = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
+            bitmap.eraseColor(color)
+            assertEquals(EngineResult.Submitted, engine.apply(PointerIcon.create(bitmap, 24f, 24f)))
+        }
+
+        assertEquals(EngineResult.Submitted, engine.restore())
+        capture("original")
+        try {
+            applyColor(Color.MAGENTA)
+            capture("magenta")
+            applyColor(Color.CYAN)
+            capture("cyan")
+        } finally {
+            assertEquals(EngineResult.Submitted, engine.restore())
+        }
+        capture("restored")
+    }
+}

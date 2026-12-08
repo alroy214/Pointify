@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+set -euo pipefail
+serial="${ANDROID_SERIAL:-}"
+[[ "$serial" == emulator-* ]]
+[[ "$(adb devices | awk 'NR>1 && $2=="device"{print $1}')" == "$serial" ]]
+a() { adb -s "$serial" "$@"; }
+prop() { a shell getprop "$1" | tr -d '\r'; }
+[[ "$(prop ro.kernel.qemu)" == 1 ]]
+[[ "$(prop ro.build.type)" == userdebug ]]
+[[ "$(prop ro.build.version.sdk)" == 37 ]]
+[[ "$(prop ro.product.cpu.abi)" == x86_64 ]]
+[[ "$(prop ro.product.device)" == emu64xa16k ]]
+echo "PHASE=adb-root-readiness"
+root_ready=false
+for attempt in $(seq 1 6); do
+  echo "ROOT_ATTEMPT=$attempt"
+  if timeout 20 adb -s "$serial" wait-for-device && a root; then
+    if timeout 20 adb -s "$serial" wait-for-device && [[ "$(a shell id -u | tr -d '\r')" == 0 ]]; then
+      root_ready=true
+      break
+    fi
+  fi
+  sleep 3
+done
+if [[ "$root_ready" != true ]]; then
+  a shell getprop ro.build.fingerprint || true
+  adb devices -l
+  echo "ROOT_READINESS_FAILED"
+  exit 1
+fi
+echo "ROOT_READY=true"
+[[ "$(a shell getenforce | tr -d '\r')" == Enforcing ]]
+export ANDROID_SERIAL="$serial"
+tmp="$(mktemp -d)"
+collect() {
+  echo "=== diagnostics ==="
+  a shell getenforce || true
+  a shell ps -A | grep -Ei 'zygote|system_server|magisk|vector' || true
+  a logcat -b crash -d -t 200 || true
+  a logcat -d -t 4000 | grep -Ei 'Vector|LSPosed|Magisk|Zygisk|system_server.*died' | tail -200 || true
+  rm -rf "$tmp"
+}
+trap collect EXIT
+wait_boot() {
+  for i in $(seq 1 90); do
+    if [[ "$(prop sys.boot_completed 2>/dev/null || true)" == 1 ]] && a shell cmd package list packages android >/dev/null 2>&1; then return 0; fi
+    sleep 2
+  done
+  echo "BOOT_TIMEOUT"
+  return 1
+}
+download() {
+  curl --fail --location --retry 2 --max-time 120 --output "$2" "$1"
+  printf '%s  %s\n' "$3" "$2" | sha256sum -c -
+}
+echo "PHASE=fetch-pinned-official-releases"
+download https://github.com/topjohnwu/Magisk/releases/download/v31.1/Magisk-v31.1.apk "$tmp/magisk.apk" 89cefac0a318afa39fb3880c45c87b036c05bc1ebf02a7a715b7f8d7c26ac6e7
+download https://github.com/JingMatrix/Vector/releases/download/v2.2/Vector-v2.2-3080-Debug.zip "$tmp/vector.zip" d0c1bf2ca0f1b32e80eb1979e86316656137ac74dff9fe7d25ab624c83715ad7
+git clone --depth 1 --branch v31.1 https://github.com/topjohnwu/Magisk.git "$tmp/Magisk"
+echo "PHASE=official-temporary-magisk"
+python3 "$tmp/Magisk/build.py" emulator "$tmp/magisk.apk"
+wait_boot
+a shell /data/adb/magisk/magisk -v
+echo "PHASE=install-vector"
+a push "$tmp/vector.zip" /data/local/tmp/pointify-vector.zip
+a shell /data/adb/magisk/magisk --install-module /data/local/tmp/pointify-vector.zip
+a shell "/data/adb/magisk/magisk --sqlite \"INSERT OR REPLACE INTO settings (key,value) VALUES ('zygisk',1);\""
+a shell "/data/adb/magisk/magisk --sqlite \"SELECT value FROM settings WHERE key='zygisk';\"" | tr -d '\r' | tee "$tmp/zygisk-setting.txt"
+grep -Eq '(^|[| ])value=1($|[| ])' "$tmp/zygisk-setting.txt"
+echo "PHASE=restart-temporary-runtime"
+python3 "$tmp/Magisk/build.py" emulator "$tmp/magisk.apk"
+wait_boot
+[[ "$(a shell getenforce | tr -d '\r')" == Enforcing ]]
+echo "PHASE=vector-status"
+a shell sh /data/adb/modules/zygisk_vector/cli status | tee "$tmp/vector-status.txt"
+first="$(a shell pidof system_server | tr -d '\r')"
+[[ -n "$first" ]]
+sleep 20
+[[ "$(a shell pidof system_server | tr -d '\r')" == "$first" ]]
+[[ "$(prop sys.boot_completed)" == 1 ]]
+echo "SYSTEM_SERVER_STABLE_20S=true"
+echo "STATUS_QUERY_RETURNED=true"
+echo "PHASE=install-integration-apks"
+pkg=com.alroy.pointify.enabler
+cli() { a shell sh /data/adb/modules/zygisk_vector/cli "$@"; }
+a install pointify-main/app/build/outputs/apk/debug/app-debug.apk
+a install pointify-main/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+a install enabler/app/build/outputs/apk/debug/app-debug.apk
+found=false
+for i in $(seq 1 20); do
+  if cli modules ls | grep -F "$pkg"; then found=true; break; fi
+  sleep 2
+done
+[[ "$found" == true ]]
+cli modules enable "$pkg"
+cli scope set "$pkg" system/0 com.alroy.pointify/0
+cli scope ls "$pkg" | tee "$tmp/scope.txt"
+awk '$1 == "system" && $2 == "0" { system=1 } $1 == "com.alroy.pointify" && $2 == "0" { app=1 } END { exit !(system && app) }' "$tmp/scope.txt"
+a logcat -G 16M
+echo "PHASE=restart-with-enabler"
+python3 "$tmp/Magisk/build.py" emulator "$tmp/magisk.apk"
+wait_boot
+pid="$(a shell pidof system_server | tr -d '\r')"
+[[ -n "$pid" ]]
+[[ "$(a shell getenforce | tr -d '\r')" == Enforcing ]]
+for i in $(seq 1 25); do
+  a logcat -d -s PointifyEnabler:V > "$tmp/bridge.log"
+  if grep -q BRIDGE_PUBLISHED "$tmp/bridge.log"; then break; fi
+  sleep 1
+done
+cat "$tmp/bridge.log"
+grep -q BACKEND_HOOK_INSTALLED "$tmp/bridge.log"
+grep -q BRIDGE_PUBLISHED "$tmp/bridge.log"
+# A caller other than the signed main application must be refused.
+a shell content call --uri content://com.alroy.pointify.enabler.bridge --method connect > "$tmp/unauthorized.txt" 2>&1 || true
+cat "$tmp/unauthorized.txt"
+grep -Eq 'SecurityException|Unauthorized bridge access|Permission Denial' "$tmp/unauthorized.txt"
+echo "PHASE=pointify-instrumentation"
+a shell am start -a android.settings.SETTINGS
+a push enabler/integration/mouse-events.json /data/local/tmp/pointify-mouse-events.json
+a shell uinput /data/local/tmp/pointify-mouse-events.json > "$tmp/uinput.log" 2>&1 &
+mouse_pid=$!
+sleep 4
+a shell am instrument -w -r -e class com.alroy.pointify.EnablerIntegrationTest com.alroy.pointify.test/androidx.test.runner.AndroidJUnitRunner | tee integration-test.txt
+grep -q 'OK (1 test)' integration-test.txt
+a logcat -d -s PointifyEnabler:V | tee integration-hook.txt
+grep -q POINTIFY_HOOKS_INSTALLED integration-hook.txt
+[[ "$(grep -c CURSOR_APPLIED integration-hook.txt)" -ge 2 ]]
+grep -q CURSOR_RESTORED integration-hook.txt
+if grep -Eq 'RELOAD_FAILED|BRIDGE_INIT_FAILED|POINTIFY_HOOKS_UNAVAILABLE' integration-hook.txt; then exit 1; fi
+for name in original magenta cyan restored; do
+  a pull "/data/user/0/com.alroy.pointify/cache/enabler-$name.png" "enabler-$name.png"
+done
+[[ "$(a shell pidof system_server | tr -d '\r')" == "$pid" ]]
+[[ "$(prop sys.boot_completed)" == 1 ]]
+[[ "$(a shell getenforce | tr -d '\r')" == Enforcing ]]
+echo "INTEGRATION_SUBMISSION_VERIFIED=true"
+cli modules disable "$pkg"
+kill "$mouse_pid" 2>/dev/null || true

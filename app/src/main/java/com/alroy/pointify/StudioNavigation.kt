@@ -69,12 +69,11 @@ internal enum class Screen(@StringRes val titleRes: Int) {
 internal val navigationScreens: List<Screen>
     get() = navigationOrder(communityPage != null)
 
-internal fun navigationOrder(communityEnabled: Boolean): List<Screen> =
-    if (communityEnabled) {
-        listOf(Screen.Home, Screen.Library, Screen.Editor, Screen.Community, Screen.Settings)
-    } else {
-        listOf(Screen.Home, Screen.Library, Screen.Editor, Screen.Settings)
-    }
+internal fun navigationOrder(communityEnabled: Boolean): List<Screen> = if (communityEnabled) {
+    listOf(Screen.Home, Screen.Library, Screen.Editor, Screen.Community, Screen.Settings)
+} else {
+    listOf(Screen.Home, Screen.Library, Screen.Editor, Screen.Settings)
+}
 
 // The Home geometry still has four stages. Only the visible navigation index changes.
 internal fun navigationProgress(homeProgress: Float, communityEnabled: Boolean): Float {

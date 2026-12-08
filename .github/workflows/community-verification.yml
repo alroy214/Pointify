@@ -1,7 +1,7 @@
 name: Pointify Community verification
 on:
   push:
-    branches: [feature/community-foundation]
+    branches: [feature/community-foundation, feature/community-social-final]
     paths:
       - '.github/workflows/community-verification.yml'
       - 'community/src/preview-deploy-plan.mjs'
@@ -12,6 +12,8 @@ on:
       - 'community/package.json'
       - 'community/src/admin-rehearsal.mjs'
       - 'community/tests/rules.test.mjs'
+      - 'community/src/profile-contract.mjs'
+      - 'community/tests/profile-contract.test.mjs'
       - 'community/scripts/admin-local*.mjs'
       - 'community/tests/admin-local.test.mjs'
 permissions:

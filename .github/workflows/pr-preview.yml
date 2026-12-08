@@ -10,54 +10,44 @@ concurrency:
   group: pointify-preview-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
-  preview:
+  quality:
+    uses: ./.github/workflows/code-quality.yml
+  validate:
+    needs: quality
+    uses: ./.github/workflows/checks.yml
+  validated-candidate:
+    needs: validate
     if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
         with:
-          persist-credentials: false
-          ref: ${{ github.event.pull_request.head.sha }}
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '9.3.1'
+          name: Pointify-shared-test-apks
+          path: ci-apks
+      - name: Verify tested APK checksums
+        run: |
+          set -euo pipefail
+          cd ci-apks
+          sha256sum -c SHA256SUMS.txt
       - uses: android-actions/setup-android@v3
         with:
           cmdline-tools-version: '15859902'
           packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
-      - name: Set next preview version
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          last=$(gh api "repos/$GH_REPO/actions/workflows/signed-apk.yml/runs?per_page=1" --jq '.workflow_runs[0].run_number // 5')
-          [[ "$last" =~ ^[0-9]+$ ]]
-          patch=$((last - 4))
-          [[ "$patch" -ge 1 ]]
-          echo "POINTIFY_VERSION=0.2.$patch" >> "$GITHUB_ENV"
-          echo "POINTIFY_VERSION_CODE=$((100000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
-      # Main Debug lint/unit tests are required by the exact-commit checks below.
-      # Retain the Preview-specific Release lint/build and debug size comparison.
-      - name: Build optimized preview and debug size baseline
-        run: gradle :app:assembleDebug :app:assembleRelease -PpointifyPreview=true -PpointifyVersion="$POINTIFY_VERSION" -PpointifyVersionCode="$POINTIFY_VERSION_CODE"
       - name: Verify preview APK
         env:
           PR_NUMBER: ${{ github.event.pull_request.number || 0 }}
         run: |
           set -euo pipefail
           mkdir -p dist
-          APK=app/build/outputs/apk/release/app-release.apk
+          APK=ci-apks/preview-release.apk
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose "$APK"
           badging=$("$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "$APK")
           grep "^package: name='com.alroy.pointify.preview'" <<< "$badging"
           version=$(sed -n "s/^package: .*versionName='\([^']*\)'.*/\1/p" <<< "$badging")
           version=${version%-preview}
-          [[ "$version" == "$POINTIFY_VERSION" && "$PR_NUMBER" =~ ^[0-9]+$ ]]
+          [[ "$version" =~ ^0\.2\.[0-9]+$ && "$PR_NUMBER" =~ ^[0-9]+$ ]]
+          code=$(sed -n "s/^package: .*versionCode='\([0-9]*\)'.*/\1/p" <<< "$badging")
+          [[ "$code" =~ ^[0-9]+$ && "$code" -eq $((100000 + GITHUB_RUN_NUMBER)) ]]
           filename="Pointify ${version} Preview ${GITHUB_RUN_NUMBER}.apk"
           cp "$APK" "dist/$filename"
           (cd dist && sha256sum "$filename" > SHA256SUMS.txt)
@@ -83,7 +73,7 @@ jobs:
                   else:
                       group = "Other ZIP entries"
                   totals[group] += entry.compress_size
-          baseline = pathlib.Path("app/build/outputs/apk/debug/app-debug.apk").stat().st_size
+          baseline = pathlib.Path("ci-apks/app-debug.apk").stat().st_size
           actual = apk.stat().st_size
           print(f"### Optimized APK: {actual:,} bytes; debug baseline: {baseline:,} bytes; reduction: {100*(1-actual/baseline):.1f}%")
           assert actual < baseline, "Optimized APK must be smaller than debug"
@@ -93,25 +83,6 @@ jobs:
               print(f"| {group} | {count / 1_000_000:.2f} |")
           print("APK signing and ZIP overhead are not included in the categories.")
           PY
-      - name: Require successful checks for this exact PR commit
-        timeout-minutes: 20
-        env:
-          GH_TOKEN: ${{ github.token }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PR: ${{ github.event.pull_request.number }}
-        run: |
-          set -euo pipefail
-          [[ "$HEAD_SHA" =~ ^[a-f0-9]{40}$ && "$PR" =~ ^[0-9]+$ ]]
-          for attempt in $(seq 1 75); do
-            result=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/checks.yml/runs" -f head_sha="$HEAD_SHA" -f event=pull_request -f per_page=20 --jq ".workflow_runs | map(select(any(.pull_requests[]?; .number == $PR))) | sort_by(.created_at) | last | if . == null then \"pending\" else (if .status == \"completed\" then .conclusion else .status end) end")
-            case "$result" in
-              success) echo "Checks passed for $HEAD_SHA"; exit 0 ;;
-              failure|cancelled|timed_out|action_required|skipped|neutral|stale|startup_failure) echo "::error::Checks did not pass: $result"; exit 1 ;;
-            esac
-            sleep 15
-          done
-          echo "::error::No successful exact-commit checks found."
-          exit 1
       - uses: actions/upload-artifact@v4
         id: upload
         with:

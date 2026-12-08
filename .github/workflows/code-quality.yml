@@ -1,13 +1,6 @@
 name: Pointify code quality
 on:
-  pull_request:
-    paths:
-      - 'app/src/**'
-      - '**/*.gradle.kts'
-      - '.editorconfig'
-      - 'config/detekt.yml'
-      - 'scripts/code-quality.sh'
-      - '.github/workflows/code-quality.yml'
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: read

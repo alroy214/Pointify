@@ -137,30 +137,38 @@ class StudioRtlTest {
                 pill.bottom - labelBounds.bottom >= verticalMargin
             )
             assertTrue("Icon top clearance: $screen", icon.top - pill.top >= verticalMargin)
-            val layouts = mutableListOf<TextLayoutResult>()
-            label.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-            assertTrue("Text layout missing: $screen", layouts.isNotEmpty())
-            val layout = layouts.first()
-            // Simple Text semantics reconstructs a MultiParagraph using the parent constraints.
-            // Check the actual line extent, not the reconstructed paragraph container width.
-            assertEquals("Single line: $screen", 1, layout.lineCount)
-            assertTrue("Ellipsized label: $screen", !layout.isLineEllipsized(0))
-            assertEquals(
-                "Complete label: $screen",
-                layout.layoutInput.text.length,
-                layout.getLineEnd(0, visibleEnd = true)
-            )
-            val lineWidth = layout.getLineRight(0) - layout.getLineLeft(0)
-            assertTrue(
-                "Label $screen: line width $lineWidth, node width ${labelBounds.width}",
-                lineWidth <= labelBounds.width + 1f
-            )
-            val lineBottom = layout.getLineBottom(0)
-            assertTrue(
-                "Label $screen: line bottom $lineBottom, height ${labelBounds.height}",
-                lineBottom <= labelBounds.height + 1f
-            )
+            assertUntruncatedRailLabel(screen, label, labelBounds)
         }
+    }
+
+    private fun assertUntruncatedRailLabel(
+        screen: Screen,
+        label: androidx.compose.ui.test.SemanticsNodeInteraction,
+        labelBounds: androidx.compose.ui.geometry.Rect
+    ) {
+        val layouts = mutableListOf<TextLayoutResult>()
+        label.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertTrue("Text layout missing: $screen", layouts.isNotEmpty())
+        val layout = layouts.first()
+        // Simple Text semantics reconstructs a MultiParagraph using the parent constraints.
+        // Check the actual line extent, not the reconstructed paragraph container width.
+        assertEquals("Single line: $screen", 1, layout.lineCount)
+        assertTrue("Ellipsized label: $screen", !layout.isLineEllipsized(0))
+        assertEquals(
+            "Complete label: $screen",
+            layout.layoutInput.text.length,
+            layout.getLineEnd(0, visibleEnd = true)
+        )
+        val lineWidth = layout.getLineRight(0) - layout.getLineLeft(0)
+        assertTrue(
+            "Label $screen: line width $lineWidth, node width ${labelBounds.width}",
+            lineWidth <= labelBounds.width + 1f
+        )
+        val lineBottom = layout.getLineBottom(0)
+        assertTrue(
+            "Label $screen: line bottom $lineBottom, height ${labelBounds.height}",
+            lineBottom <= labelBounds.height + 1f
+        )
     }
 
     @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)

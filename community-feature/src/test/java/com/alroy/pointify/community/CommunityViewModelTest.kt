@@ -126,6 +126,19 @@ class CommunityViewModelTest {
         vm.close()
     }
 
+    @Test fun homeSharesFirstPageAndClearsOnReset() = runTest(dispatcher) {
+        val vm = CommunityViewModel(InMemoryGalleryRepository(listOf(design)), social)
+        vm.refresh(); runCurrent()
+        assertEquals(listOf(design), vm.state.value.homeCatalog)
+        vm.category(CommunityCategory.MINIMAL); runCurrent()
+        assertTrue(vm.state.value.gallery.designs.isEmpty())
+        assertEquals(listOf(design), vm.state.value.homeCatalog)
+        vm.selectFromHome(design.id); runCurrent()
+        assertEquals(CommunityScreen.DETAILS, vm.state.value.screen)
+        vm.close()
+        assertNull(vm.state.value.homeCatalog)
+    }
+
     @Test fun selectionStarAndBack() = runTest(dispatcher) {
         val vm = CommunityViewModel(InMemoryGalleryRepository(listOf(design)),social)
         vm.refresh(); runCurrent()

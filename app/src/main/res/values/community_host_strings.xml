@@ -11,5 +11,10 @@
     <string name="community_home_subtitle">Explore and share pointer designs</string>
     <string name="community_home_description">Discover designs from other creators and share your own favorites with the community.</string>
     <string name="community_home_open">Explore community</string>
+    <string name="community_home_empty">Every community starts somewhere.</string>
+    <string name="community_home_offline">Community is unavailable offline.</string>
+    <string name="community_home_pending">Community Preview access is required.</string>
+    <string name="community_home_guest">Discover designs from other creators.</string>
+    <string name="community_home_rating">★ %1$d</string>
     <string name="community_host_unavailable">Community could not start. Go back and try again.</string>
 </resources>

@@ -76,30 +76,32 @@ internal fun Studio(
     val navigation = bindings.navigation
     val snack = remember { SnackbarHostState() }
     StudioStatusEffect(bindings.runtime, snack)
-    StudioScaffold(
-        page = navigation.page,
-        appearance = state.appearance,
-        scrollProgress = navigation.scroll.scrollProgress,
-        visibleSection = navigation.scroll.visibleSection,
-        previewSeconds = bindings.pointerActions.previewSeconds,
-        snackbar = snack,
-        onBack = navigation::back,
-        onSelect = navigation::select,
-        onExpand = navigation::expand
-    ) { inset, wide, compact ->
-        val problem = bindings.runtime.engineProblem(engine.available)
-        StudioScreenRouter(
-            modifier = Modifier.fillMaxSize().padding(inset),
-            navigation = navigation,
-            wide = wide,
-            compact = compact,
-            problem = problem,
-            home = { content.Home(wide, problem) },
-            library = { content.Library(wide) },
-            editor = { anchor -> content.Editor(wide, anchor) },
-            settings = { anchor -> content.Settings(anchor) },
-            community = { communityPage?.invoke(store, images, navigation::back) }
-        )
+    CommunityStudioScope(navigation.page == Screen.Community, store, images) {
+        StudioScaffold(
+            page = navigation.page,
+            appearance = state.appearance,
+            scrollProgress = navigation.scroll.scrollProgress,
+            visibleSection = navigation.scroll.visibleSection,
+            previewSeconds = bindings.pointerActions.previewSeconds,
+            snackbar = snack,
+            onBack = navigation::back,
+            onSelect = navigation::select,
+            onExpand = navigation::expand
+        ) { inset, wide, compact ->
+            val problem = bindings.runtime.engineProblem(engine.available)
+            StudioScreenRouter(
+                modifier = Modifier.fillMaxSize().padding(inset),
+                navigation = navigation,
+                wide = wide,
+                compact = compact,
+                problem = problem,
+                home = { content.Home(wide, problem) },
+                library = { content.Library(wide) },
+                editor = { anchor -> content.Editor(wide, anchor) },
+                settings = { anchor -> content.Settings(anchor) },
+                community = { communityPage?.invoke(store, images, navigation::back) }
+            )
+        }
     }
     content.Dialogs()
 }

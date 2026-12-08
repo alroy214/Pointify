@@ -19,12 +19,17 @@ data class CommunityUiState(
     val actionFailed: Boolean = false,
     val social: DesignSocialState? = null,
     val publication: PublicationDraft = PublicationDraft(),
+    val homeCatalog: List<GalleryDesign>? = null,
+    val homeLoading: Boolean = false,
+    val homeFailure: CommunityFailure? = null,
 )
 
 fun mergeCatalog(current: List<GalleryDesign>, page: List<GalleryDesign>): List<GalleryDesign> =
     (current + page).associateBy { it.id }.values.toList()
 
 /** One ViewModel per authenticated session. Dispose/reset on logout or account change. */
+private const val HOME_CACHE_NANOS = 60_000_000_000L
+
 class CommunityViewModel(
     private val catalog: CommunityCatalogRepository,
     private val socialRepository: CommunitySocialRepository,
@@ -35,17 +40,23 @@ class CommunityViewModel(
     // At most one first page per category/order, scoped to this authenticated host.
     private val recentPages = mutableMapOf<CatalogQuery, List<GalleryDesign>>()
     private var galleryJob: Job? = null
+    private var homeJob: Job? = null
+    private var homeRevision = 0L
+    private var homeLoadedAt: Long? = null
+    private var galleryInitialized = false
     private var socialJob: Job? = null
     private var revision = 0L
     private var socialRevision = 0L
     private var closed = false
 
     fun ensureLoaded() {
-        if (recentPages.isEmpty() && galleryJob?.isActive != true) refresh()
+        if (!galleryInitialized && galleryJob?.isActive != true) refresh()
     }
 
     fun refresh() {
         if (closed) return
+        homeJob?.cancel()
+        homeRevision++
         galleryJob?.cancel()
         socialJob?.cancel()
         socialJob = null
@@ -60,27 +71,67 @@ class CommunityViewModel(
             selectedDesignId = null,
             loadState = if (hadReady) GalleryLoadState.Ready else GalleryLoadState.Loading,
             refreshing = hadReady, failure = null),
-            canLoadMore = false, loadingMore = false, social = null, actionFailed = false, publication = PublicationDraft())
+            canLoadMore = false, loadingMore = false, social = null, actionFailed = false,
+            publication = PublicationDraft(), homeLoading = false)
         galleryJob = viewModelScope.launch {
             try {
                 val ignored = catalog.loadIgnoredCreators()
                 val page = catalog.loadPage(query)
                 if (generation == revision) {
                     cursor = page.next
+                    galleryInitialized = true
                     recentPages[query] = page.designs
+                    if (query == CatalogQuery()) homeLoadedAt = System.nanoTime()
                     val now = mutable.value
                     mutable.value = now.copy(gallery = now.gallery.copy(
                         filter = now.gallery.filter.copy(ignoredCreators = ignored),
                         designs = mergeCatalog(emptyList(), page.designs), loadState = GalleryLoadState.Ready,
                         refreshing = false),
-                        canLoadMore = cursor != null)
+                        canLoadMore = cursor != null,
+                        homeCatalog = if (query == CatalogQuery()) page.designs else now.homeCatalog,
+                        homeFailure = null)
                 }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 if (generation == revision) mutable.value = mutable.value.let {
                     recentPages.clear()
-                    it.copy(gallery = it.gallery.copy(designs = emptyList(), refreshing = false,
+                    homeLoadedAt = null
+                    it.copy(homeCatalog = null, homeFailure = communityFailure(e),
+                        gallery = it.gallery.copy(designs = emptyList(), refreshing = false,
                         loadState = GalleryLoadState.Failed, failure = communityFailure(e)))
+                }
+            }
+        }
+    }
+
+    /** A bounded, shared first page; never start duplicate reads while the gallery is loading. */
+    fun ensureHomeLoaded() {
+        val old = mutable.value
+        if (closed || homeJob?.isActive == true || galleryJob?.isActive == true ||
+            old.gallery.refreshing ||
+            old.gallery.loadState != GalleryLoadState.Ready) return
+        if (homeLoadedAt?.let { System.nanoTime() - it < HOME_CACHE_NANOS } == true) return
+        val generation = ++homeRevision
+        mutable.value = old.copy(homeLoading = true, homeFailure = null)
+        homeJob = viewModelScope.launch {
+            try {
+                val ignored = catalog.loadIgnoredCreators()
+                val page = catalog.loadPage(CatalogQuery())
+                if (generation == homeRevision) {
+                    homeLoadedAt = System.nanoTime()
+                    recentPages[CatalogQuery()] = page.designs
+                    val current = mutable.value
+                    mutable.value = current.copy(homeCatalog = page.designs, homeLoading = false,
+                        gallery = current.gallery.copy(filter = current.gallery.filter.copy(
+                            ignoredCreators = ignored)))
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                if (generation == homeRevision) {
+                    val failure = communityFailure(e)
+                    resetSession()
+                    mutable.value = mutable.value.copy(homeFailure = failure, gallery = GalleryState(
+                        loadState = GalleryLoadState.Failed, failure = failure))
                 }
             }
         }
@@ -127,6 +178,22 @@ class CommunityViewModel(
         if (closed || mutable.value.order == value) return
         mutable.value = mutable.value.copy(order = value)
         refresh()
+    }
+
+    fun selectFromHome(id: String) {
+        if (closed || mutable.value.gallery.refreshing) return
+        val old = mutable.value
+        val home = old.homeCatalog ?: return
+        if (home.none { it.id == id }) return
+        if (old.gallery.designs.none { it.id == id }) {
+            galleryJob?.cancel()
+            revision++
+            cursor = null
+            mutable.value = old.copy(order = CatalogOrder.NEWEST, canLoadMore = false,
+                loadingMore = false, gallery = old.gallery.copy(designs = home,
+                    filter = old.gallery.filter.copy(category = null, search = "")))
+        }
+        select(id)
     }
 
     fun select(id: String) {
@@ -205,7 +272,12 @@ class CommunityViewModel(
 
     fun resetSession() {
         galleryJob?.cancel()
+        homeJob?.cancel()
         socialJob?.cancel()
+        homeJob = null
+        homeLoadedAt = null
+        galleryInitialized = false
+        homeRevision++
         galleryJob = null
         socialJob = null
         revision++

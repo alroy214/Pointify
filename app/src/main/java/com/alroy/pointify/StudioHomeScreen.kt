@@ -62,7 +62,7 @@ internal fun StudioHomeScreen(
         state, images, wide, actions, openLibrary, choose, favorite, importImage, importDesign
     )
     HomeEditorStage(draft, tabletScale, scale, edit, openDetail)
-    if (communityPage != null) HomeCommunityStage(openDetail)
+    communityHomePage?.invoke { openDetail(Screen.Community, DetailAnchor.Top) }
     HomeSettingsStage(state, openDetail, setRemouse, showReset)
 }
 
@@ -362,30 +362,6 @@ private fun QuickPointerAdjustments(draft: PointerDesign, edit: (PointerDesign) 
                 1f - it / PointerLimits.PERCENT
             )
         )
-    }
-}
-
-@Composable
-private fun HomeCommunityStage(openDetail: (Screen, DetailAnchor) -> Unit) {
-    Column(
-        modifier = Modifier.fillMaxWidth().testTag("stage-Community"),
-        verticalArrangement = Arrangement.spacedBy(StudioDimensions.ContentGap)
-    ) {
-        StudioSection(
-            stringResource(R.string.community_host_title),
-            stringResource(R.string.community_home_subtitle),
-            { openDetail(Screen.Community, DetailAnchor.Top) }
-        ) {
-            OutlinedButton(
-                onClick = { openDetail(Screen.Community, DetailAnchor.Top) },
-                modifier = Modifier.fillMaxWidth()
-                    .heightIn(min = StudioDimensions.PrimaryActionHeight)
-            ) {
-                StudioVectorIcon(R.drawable.ic_action_nav_community, StudioDimensions.ActionIcon)
-                Spacer(Modifier.width(StudioDimensions.IconGap))
-                Text(stringResource(R.string.community_home_open))
-            }
-        }
     }
 }
 

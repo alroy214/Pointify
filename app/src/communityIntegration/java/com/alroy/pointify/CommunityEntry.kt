@@ -1,7 +1,6 @@
 package com.alroy.pointify
 
 import android.graphics.BitmapFactory
-import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,7 +12,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -24,15 +22,17 @@ import com.alroy.pointify.core.StudioStore
 
 /** Only compiled into the explicit Community integration Preview. */
 internal val communityPage: (@Composable (StudioStore, LocalImages, () -> Unit) -> Unit)? =
-    { store, images, exit -> CommunityPage(store, images, exit) }
+    { _, _, exit -> CommunityPage(exit) }
+
+internal val communityHomePage: (@Composable (() -> Unit) -> Unit)? = { open ->
+    CommunityHomeShowcase(open)
+}
 
 @Composable
-private fun CommunityPage(store: StudioStore, images: LocalImages, exit: () -> Unit) {
-    val context = LocalContext.current
-    val activity = LocalActivity.current
-    val config = remember(context) { loadPreviewCommunityConfig(context) }
-    if (config != null && activity != null) {
-        NativeCommunityHost(activity, config, store, images, exit)
+private fun CommunityPage(exit: () -> Unit) {
+    val host = LocalNativeCommunityHost.current
+    if (host != null) {
+        NativeCommunityHost(host, exit)
     } else {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(stringResource(R.string.community_host_closed))

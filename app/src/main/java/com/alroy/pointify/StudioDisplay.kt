@@ -20,10 +20,26 @@ import com.alroy.pointify.core.PointerRenderer
 import com.alroy.pointify.engine.PointerEngine
 import com.alroy.pointify.engine.SamsungEngine
 
-internal data class DisplaySpec(val id: Int, val name: String, val density: Float)
+internal data class DisplaySpec(
+    val id: Int,
+    val name: String,
+    val density: Float,
+    val flags: Int,
+    val state: Int
+)
+
+/** Public Android flags identify candidates, not proof of a physical display. */
+internal fun isDisplayReference(display: DisplaySpec, currentId: Int?): Boolean =
+    display.id == Display.DEFAULT_DISPLAY || display.id == currentId ||
+        (
+            display.flags and Display.FLAG_PRIVATE == 0 &&
+                display.flags and Display.FLAG_PRESENTATION != 0 &&
+                display.state == Display.STATE_ON
+            )
 
 internal data class StudioDisplay(
     val displays: List<DisplaySpec>,
+    val observedDisplays: List<DisplaySpec>,
     val target: DisplaySpec?,
     val current: Display?,
     val external: Boolean,
@@ -31,6 +47,9 @@ internal data class StudioDisplay(
     val tabletScale: Float,
     val externalScale: Float
 ) {
+    val hasExternalDisplay: Boolean
+        get() = external || displays.any { it.id != Display.DEFAULT_DISPLAY }
+
     val pointerDensity: Float
         get() = PointerRenderer.profileDensity(density, external, tabletScale, externalScale)
 
@@ -49,8 +68,13 @@ internal data class StudioDisplay(
     fun diagnostics(design: PointerDesign, engine: PointerEngine): String = buildString {
         appendLine("Pointify display diagnostics")
         appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}; API ${Build.VERSION.SDK_INT}")
-        displays.forEach { display ->
-            appendLine("Display ${display.id}: density=${display.density}; name=${display.name}")
+        appendLine("Firmware: ${Build.DISPLAY}; security patch=${Build.VERSION.SECURITY_PATCH}")
+        observedDisplays.forEach { display ->
+            appendLine(
+                "Display ${display.id}: density=${display.density}; name=${display.name}; " +
+                    "flags=0x${display.flags.toString(16)}; state=${display.state}; " +
+                    "selectable=${displays.any { it.id == display.id }}"
+            )
         }
         appendLine("Tablet scale=$tabletScale; external scale=$externalScale")
         appendLine("Current display=${current?.displayId}; selected reference=${target?.id}")
@@ -65,7 +89,9 @@ private fun readDisplays(context: Context, manager: DisplayManager): List<Displa
             DisplaySpec(
                 display.displayId,
                 display.name,
-                context.createDisplayContext(display).resources.displayMetrics.density
+                context.createDisplayContext(display).resources.displayMetrics.density,
+                display.flags,
+                display.state
             )
         }.getOrNull()
     }
@@ -98,11 +124,13 @@ internal fun rememberStudioDisplay(
         manager.registerDisplayListener(listener, Handler(Looper.getMainLooper()))
         onDispose { manager.unregisterDisplayListener(listener) }
     }
-    val target = displays.firstOrNull { it.id == referenceId }
     val current = LocalView.current.display
+    val references = displays.filter { isDisplayReference(it, current?.displayId) }
+    val target = references.firstOrNull { it.id == referenceId }
     val external =
         (target?.id ?: current?.displayId ?: Display.DEFAULT_DISPLAY) != Display.DEFAULT_DISPLAY
     return StudioDisplay(
+        references,
         displays,
         target,
         current,

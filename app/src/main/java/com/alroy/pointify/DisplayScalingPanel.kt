@@ -59,6 +59,7 @@ internal fun DisplayScalingPanel(
             )
             DisplayChoices(displays, target, currentDisplayId, selectDisplay)
             DisplayScaleSliders(
+                external || displays.any { it.id != Display.DEFAULT_DISPLAY },
                 tabletScale,
                 scale,
                 changeTabletScale,
@@ -107,6 +108,7 @@ private fun DisplayChoices(
     currentDisplayId: Int?,
     selectDisplay: (Int?) -> Unit
 ) {
+    if (displays.none { it.id != currentDisplayId } && target == null) return
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(selected = target == null, onClick = {
             selectDisplay(null)
@@ -133,6 +135,7 @@ private fun DisplayChoices(
 
 @Composable
 private fun DisplayScaleSliders(
+    showExternal: Boolean,
     tabletScale: Float,
     scale: Float,
     changeTabletScale: (Float) -> Unit,
@@ -157,6 +160,7 @@ private fun DisplayScaleSliders(
         onValueChangeFinished = commitTabletScale,
         modifier = Modifier.semantics { contentDescription = tabletFactor }
     )
+    if (!showExternal) return
     Text(
         stringResource(
             R.string.display_external_size,

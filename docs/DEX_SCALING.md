@@ -66,3 +66,22 @@ Do not invoke the forced setter, modify system settings, or ship privileged
 workarounds on the basis of this audit. Next blocker is exact firmware evidence
 from the read-only diagnostic included in PR #9, or an authorized local
 firmware inspection. Ordinary app permissions remain unchanged.
+
+## Display reference filtering (Issue #13)
+
+Use public Display flags and state to restrict alternate sizing references to the
+primary screen and active, public presentation displays; the actual current
+screen remains a fallback. Public presentation displays can also be virtual,
+so this is a conservative candidate filter, not a guarantee of physical input
+routing. Do not infer an independent native cursor registration from it.
+Hidden external controls retain their stored size for reconnect. Diagnostics
+include firmware, density, flags, state, and eligibility of all visible displays.
+
+For device verification, capture `adb shell dumpsys display` and
+`adb shell dumpsys input` before connecting DeX, after connecting, during Multi
+Control handoff, and after disconnect. Compare stock pointer settings read-only
+before and after changing them through Samsung Settings; restore the original
+setting through the same UI. No system configuration changes are automated.
+Record whether native Apply and Restore work on each screen, whether irrelevant
+controls disappear, and whether moving the pointer changes its size. Physical
+verification remains pending.

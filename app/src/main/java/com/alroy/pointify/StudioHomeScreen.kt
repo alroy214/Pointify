@@ -46,6 +46,7 @@ internal fun StudioHomeScreen(
     actions: DesignActions,
     tabletScale: Float,
     scale: Float,
+    hasExternalDisplay: Boolean,
     apply: () -> Unit,
     edit: (PointerDesign) -> Unit,
     openDetail: (Screen, DetailAnchor) -> Unit,
@@ -61,7 +62,7 @@ internal fun StudioHomeScreen(
     HomeLibraryStage(
         state, images, wide, actions, openLibrary, choose, favorite, importImage, importDesign
     )
-    HomeEditorStage(draft, tabletScale, scale, edit, openDetail)
+    HomeEditorStage(draft, tabletScale, scale, hasExternalDisplay, edit, openDetail)
     HomeSettingsStage(state, openDetail, setRemouse, showReset)
 }
 
@@ -267,6 +268,7 @@ private fun HomeEditorStage(
     draft: PointerDesign,
     tabletScale: Float,
     scale: Float,
+    hasExternalDisplay: Boolean,
     edit: (PointerDesign) -> Unit,
     openDetail: (Screen, DetailAnchor) -> Unit
 ) {
@@ -300,14 +302,18 @@ private fun HomeEditorStage(
             MiniDivider()
             SectionLink(
                 stringResource(R.string.ui_display_scaling),
-                stringResource(
-                    R.string.ui_display_scale_summary,
-                    (
-                        tabletScale *
-                            PointerLimits.PERCENT
-                        ).roundToInt(),
-                    (scale * PointerLimits.PERCENT).roundToInt()
-                ),
+                if (hasExternalDisplay) {
+                    stringResource(
+                        R.string.ui_display_scale_summary,
+                        (tabletScale * PointerLimits.PERCENT).roundToInt(),
+                        (scale * PointerLimits.PERCENT).roundToInt()
+                    )
+                } else {
+                    stringResource(
+                        R.string.display_tablet_size,
+                        (tabletScale * PointerLimits.PERCENT).roundToInt()
+                    )
+                },
                 {
                     openDetail(Screen.Editor, DetailAnchor.Scaling)
                 },

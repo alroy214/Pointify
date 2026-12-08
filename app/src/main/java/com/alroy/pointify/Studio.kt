@@ -278,6 +278,7 @@ private class StudioContent(
             actions = designActions,
             tabletScale = scaling.tablet,
             scale = scaling.external,
+            hasExternalDisplay = display.hasExternalDisplay,
             apply = pointerControls::apply,
             edit = editorActions::edit,
             openDetail = navigation::openDetail,

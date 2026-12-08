@@ -8,6 +8,9 @@ adb -s "$serial" root
 adb -s "$serial" wait-for-device
 adb -s "$serial" shell id -u | tr -d '\r' | grep -qx 0
 [[ "$(adb -s "$serial" shell getprop ro.build.version.sdk | tr -d '\r')" == 36 ]]
+[[ "$(adb -s "$serial" shell getenforce | tr -d '\r')" == Enforcing ]]
+initial_pid="$(adb -s "$serial" shell pidof system_server | tr -d '\r')"
+[[ -n "$initial_pid" ]]
 adb -s "$serial" shell getprop ro.build.fingerprint
 adb -s "$serial" shell wm density | tr -d '\r' | tee /tmp/pointify-lab-density
 grep -qx "Physical density: 160" /tmp/pointify-lab-density
@@ -28,6 +31,11 @@ collect_logs() {
 trap collect_logs EXIT
 adb -s "$serial" shell "CLASSPATH='$apk' /system/bin/app_process /system/bin com.alroy.pointify.sandbox.EmulatorFrroTrial" | tee frro-trial.log
 grep -qx 'SCALAR_REGISTERED=true' frro-trial.log
+grep -qx 'MEMFD_READY=true' frro-trial.log
 grep -qx 'LOOKUP_CHANGED=true' frro-trial.log
 [[ "$(grep -cx 'REMOVED=true' frro-trial.log)" == 2 ]]
 [[ "$(grep -cx 'BASELINE_RESTORED=true' frro-trial.log)" == 2 ]]
+
+[[ "$(adb -s "$serial" shell pidof system_server | tr -d '\r')" == "$initial_pid" ]]
+[[ "$(adb -s "$serial" shell getenforce | tr -d '\r')" == Enforcing ]]
+echo "FRRO_MEMFD_LOOKUP_AND_ROLLBACK_VERIFIED=true" | tee -a frro-trial.log

@@ -2,8 +2,10 @@ package com.alroy.pointify.sandbox;
 
 import android.os.IBinder;
 import android.os.ParcelFileDescriptor;
-import java.io.File;
-import java.io.FileOutputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.FileDescriptor;
+import android.system.Os;
+import android.system.OsConstants;
 import java.lang.reflect.Method;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -12,8 +14,8 @@ import android.graphics.Paint;
 /** Emulator-only experiment. Not an application component or user-facing root action. */
 public final class EmulatorFrroTrial {
     private static final String OWNER = "com.android.shell";
-    private static final String NAME = "PointifyLabCursorTrial";
-    private static final String CONTROL_NAME = "PointifyLabScalarControl";
+    private static final String NAME = "PointifyLabMemoryCursor";
+    private static final String CONTROL_NAME = "PointifyLabMemoryControl";
     private static final String TARGET = "android";
     private static final String RESOURCE = "android:drawable/pointer_arrow";
     private EmulatorFrroTrial() {}
@@ -30,7 +32,7 @@ public final class EmulatorFrroTrial {
     }
 
     private static void trial(boolean scalar) throws Exception {
-        if (android.os.Process.myUid() != 0 || !"1".equals(prop("ro.kernel.qemu"))
+        if (android.os.Build.VERSION.SDK_INT != 36 || android.os.Process.myUid() != 0 || !"1".equals(prop("ro.kernel.qemu"))
                 || !("userdebug".equals(prop("ro.build.type")) || "eng".equals(prop("ro.build.type")))) {
             throw new SecurityException("Disposable rooted emulator only");
         }
@@ -40,7 +42,7 @@ public final class EmulatorFrroTrial {
 
         String name = scalar ? CONTROL_NAME : NAME;
         String resource = scalar ? "android:color/black" : RESOURCE;
-        System.out.println("CASE=" + (scalar ? "scalar-registration-only" : "binary-cursor"));
+        System.out.println("CASE=" + (scalar ? "scalar-registration-only" : "binary-cursor-memfd"));
         System.out.println("idmap2d before: " + prop("init.svc.idmap2d"));
         Class<?> service = Class.forName("android.content.om.IOverlayManager");
         Class<?> identifier = Class.forName("android.content.om.OverlayIdentifier");
@@ -65,28 +67,11 @@ public final class EmulatorFrroTrial {
         }
         String baseline = lookup(resource);
         System.out.println("BASELINE: " + baseline);
-        File png = scalar ? null : File.createTempFile("pointify-lab-", ".png", new File("/data/local/tmp"));
-        if (!scalar) System.out.println("PHASE: temporary file created");
         boolean attempted = false;
         boolean removed = false;
         try {
-            if (!scalar) {
-            System.out.println("PHASE: generating test PNG");
-            Bitmap bitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888);
-            Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-            paint.setColor(0xffff00b4);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(10);
-            new Canvas(bitmap).drawCircle(48, 48, 36, paint);
-            try (FileOutputStream out = new FileOutputStream(png)) {
-                if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
-                    throw new IllegalStateException("PNG encoding failed");
-                }
-            } finally {
-                bitmap.recycle();
-            }
-            }
-            try (ParcelFileDescriptor fd = scalar ? null : ParcelFileDescriptor.open(png, ParcelFileDescriptor.MODE_READ_ONLY)) {
+            byte[] png = scalar ? null : createPng();
+            try (ParcelFileDescriptor fd = scalar ? null : memoryDescriptor(png)) {
                 System.out.println("PHASE: constructing fabricated overlay");
                 Object ob = builder.getConstructor(String.class, String.class, String.class)
                     .newInstance(OWNER, name, TARGET);
@@ -94,8 +79,8 @@ public final class EmulatorFrroTrial {
                     builder.getMethod("setResourceValue", String.class, int.class, int.class)
                         .invoke(ob, resource, android.util.TypedValue.TYPE_INT_COLOR_ARGB8, 0xff010101);
                 } else {
-                    System.out.println("FD_SIZE=" + fd.getStatSize() + " PNG_SIZE=" + png.length());
-                    if (fd.getStatSize() <= 0 || fd.getStatSize() != png.length()) {
+                    System.out.println("FD_SIZE=" + fd.getStatSize() + " PNG_SIZE=" + png.length);
+                    if (fd.getStatSize() <= 0 || fd.getStatSize() != png.length) {
                         throw new IllegalStateException("Invalid binary descriptor size");
                     }
                     builder.getMethod("setResourceValue", String.class, ParcelFileDescriptor.class, String.class)
@@ -142,7 +127,7 @@ public final class EmulatorFrroTrial {
                     removed = info.invoke(manager, id, 0) == null;
                 }
             } finally {
-                if (png != null && !png.delete()) System.out.println("Temporary PNG cleanup uncertain; discard emulator.");
+                
                 String after = lookup(resource);
                 System.out.println("LOOKUP AFTER: " + after);
                 System.out.println("REMOVED=" + removed);
@@ -152,6 +137,47 @@ public final class EmulatorFrroTrial {
                     throw new IllegalStateException("Rollback unverified; discard emulator");
                 }
             }
+        }
+    }
+
+    private static byte[] createPng() throws Exception {
+        Bitmap bitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888);
+        try {
+            Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            paint.setColor(0xffff00b4);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(10);
+            new Canvas(bitmap).drawCircle(48, 48, 36, paint);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
+                throw new IllegalStateException("PNG encoding failed");
+            }
+            return out.toByteArray();
+        } finally {
+            bitmap.recycle();
+        }
+    }
+
+    private static ParcelFileDescriptor memoryDescriptor(byte[] png) throws Exception {
+        // Reflection accommodates SDK stubs that omit the syscall wrapper.
+        Method create = Os.class.getMethod("memfd_create", String.class, int.class);
+        int cloexec = OsConstants.class.getField("MFD_CLOEXEC").getInt(null);
+        FileDescriptor raw = (FileDescriptor) create.invoke(null, "pointify-frro-lab", cloexec);
+        try {
+            int offset = 0;
+            while (offset < png.length) {
+                int count = Os.write(raw, png, offset, png.length - offset);
+                if (count <= 0) throw new IllegalStateException("Short memfd write");
+                offset += count;
+            }
+            if (Os.fstat(raw).st_size != png.length ||
+                    Os.lseek(raw, 0, OsConstants.SEEK_SET) != 0) {
+                throw new IllegalStateException("Unexpected memfd length or position");
+            }
+            System.out.println("MEMFD_READY=true");
+            return ParcelFileDescriptor.dup(raw);
+        } finally {
+            Os.close(raw);
         }
     }
 

@@ -1,7 +1,7 @@
-name: Pointify Sandbox APK
+name: FRRO anonymous memory D1 (API36)
 on:
   push:
-    branches: [research/27-pointer-sandbox]
+    branches: [research/27-frro-no-xposed]
     paths:
       - 'sandbox/pointer-lab/**'
       - 'sandbox/pointer-rro/**'
@@ -23,10 +23,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.3.1'
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4.0.4
         with:
           cmdline-tools-version: '15859902'
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+      - name: Validate trial script
+        run: bash -n sandbox/pointer-lab/emulator-frro-trial.sh
       - name: Build isolated debug APK
         working-directory: sandbox/pointer-lab
         run: gradle :app:assembleDebug --no-daemon
@@ -41,7 +43,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: FRRO comparison on one disposable API 36 emulator
+      - name: FRRO memfd on one disposable API36 emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
@@ -53,7 +55,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Pointify-FRRO-api36-trial-log
+          name: Pointify-FRRO-memfd-api36-evidence
           path: frro-trial.log
           if-no-files-found: ignore
           retention-days: 7

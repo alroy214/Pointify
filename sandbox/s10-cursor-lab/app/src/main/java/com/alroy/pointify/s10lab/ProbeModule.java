@@ -26,23 +26,43 @@ public final class ProbeModule extends XposedModule {
     private final AtomicBoolean initialized = new AtomicBoolean();
     private final AtomicBoolean observed = new AtomicBoolean();
 
+    // Report to Vector's retained module logs as well as Logcat. Never fail the system
+    // callback merely because diagnostic logging itself fails.
+    private void report(String message) {
+        Log.i(TAG, message);
+        try { log(Log.INFO, TAG, message); } catch (Throwable ignored) { }
+    }
+
+    private void reportError(String message) {
+        Log.e(TAG, message);
+        try { log(Log.ERROR, TAG, message); } catch (Throwable ignored) { }
+    }
+
+    private void reportError(String message, Throwable error) {
+        Log.e(TAG, message, error);
+        try { log(Log.ERROR, TAG, message, error); } catch (Throwable ignored) { }
+    }
+
     @Override public void onModuleLoaded(ModuleLoadedParam param) {
-        Log.i(TAG, "MODULE_LOADED process=" + param.getProcessName()
+        report("LAB_0_2 MODULE_LOADED process=" + param.getProcessName()
                 + " systemServer=" + param.isSystemServer());
     }
 
     @Override public void onSystemServerStarting(SystemServerStartingParam param) {
+        report("LAB_0_2 SYSTEM_SERVER_STARTING");
         if (!isExactS10()) {
-            Log.i(TAG, "SKIP_UNSUPPORTED_DEVICE sdk=" + Build.VERSION.SDK_INT
-                    + " type=" + Build.TYPE + " device=" + Build.DEVICE);
+            report("SKIP_UNSUPPORTED_DEVICE sdk=" + Build.VERSION.SDK_INT
+                    + " type=" + Build.TYPE + " device=" + Build.DEVICE
+                    + " model=" + Build.MODEL + " fingerprint=" + Build.FINGERPRINT);
             return;
         }
         try {
+            report("RESOLVING_INPUT_MANAGER");
             Class<?> cache = Class.forName("com.android.server.input.InputManagerService", false,
                     param.getClassLoader());
             Method target = cache.getDeclaredMethod("getPointerIcon", int.class);
             if (target.getReturnType() != PointerIcon.class) {
-                Log.e(TAG, "SKIP_UNEXPECTED_SIGNATURE");
+                reportError("SKIP_UNEXPECTED_SIGNATURE");
                 return;
             }
             Method running = cache.getDeclaredMethod("systemRunning");
@@ -51,15 +71,16 @@ public final class ProbeModule extends XposedModule {
             Field nativeField = field(cache, "mPtr");
             Method reload = cache.getDeclaredMethod("nativeReloadPointerIcons", long.class);
             reload.setAccessible(true);
+            report("INPUT_MANAGER_ABI_RESOLVED");
             PointerIcon magenta = icon(Color.MAGENTA, true);
             PointerIcon cyan = icon(Color.CYAN, false);
             hook(target).intercept(chain -> {
                 Object result = chain.proceed();
-                if (observed.compareAndSet(false, true)) Log.i(TAG, "HOOK_INVOKED");
+                if (observed.compareAndSet(false, true)) report("HOOK_INVOKED");
                 if (!(result instanceof PointerIcon)) return result;
                 int selected = mode.get();
                 if (lastReturned.getAndSet(selected) != selected) {
-                    Log.i(TAG, "ARROW_MODE_RETURNED=" + selected);
+                    report("ARROW_MODE_RETURNED=" + selected);
                 }
                 if (selected == 1) return magenta;
                 if (selected == 2) return cyan;
@@ -79,9 +100,9 @@ public final class ProbeModule extends XposedModule {
                             if (mode.getAndSet(0) == 0) return;
                             try {
                                 reload.invoke(null, nativePtr);
-                                Log.i(TAG, "AUTO_RESTORED");
+                                report("AUTO_RESTORED");
                             } catch (Throwable error) {
-                                Log.e(TAG, "AUTO_RESTORE_FAILED", error);
+                                reportError("AUTO_RESTORE_FAILED", error);
                             }
                         };
                         ContentObserver observer = new ContentObserver(handler) {
@@ -93,29 +114,29 @@ public final class ProbeModule extends XposedModule {
                                     handler.removeCallbacks(autoRestore);
                                     if (selected != 0) handler.postDelayed(autoRestore, 30000);
                                     if (mode.getAndSet(selected) == selected) return;
-                                    Log.i(TAG, "MODE_CHANGED=" + selected);
+                                    report("MODE_CHANGED=" + selected);
                                     reload.invoke(null, nativePtr);
-                                    Log.i(TAG, "NATIVE_RELOAD_REQUESTED=" + selected);
+                                    report("NATIVE_RELOAD_REQUESTED=" + selected);
                                 } catch (Throwable error) {
                                     mode.set(0);
-                                    Log.e(TAG, "MODE_CHANGE_FAILED", error);
+                                    reportError("MODE_CHANGE_FAILED", error);
                                 }
                             }
                         };
                         context.getContentResolver().registerContentObserver(
                                 Settings.Global.getUriFor(KEY), false, observer);
-                        Log.i(TAG, "CONTROL_READY");
+                        report("CONTROL_READY");
                     } catch (Throwable error) {
                         mode.set(0);
-                        Log.e(TAG, "CONTROL_INIT_FAILED", error);
+                        reportError("CONTROL_INIT_FAILED", error);
                     }
                 }
                 return result;
             });
-            Log.i(TAG, "HOOK_INSTALLED " + target);
+            report("HOOK_INSTALLED " + target);
         } catch (Throwable error) {
             mode.set(0);
-            Log.e(TAG, "HOOK_INSTALL_FAILED", error);
+            reportError("HOOK_INSTALL_FAILED", error);
         }
     }
 

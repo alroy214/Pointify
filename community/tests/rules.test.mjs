@@ -414,8 +414,71 @@ test('public catalog switch is explicit, read-only for guests, and excludes draf
   await assertSucceeds(getDocs(query(collection(guest,'designs'),where('status','==','published'),limit(20))));
   await assertFails(getDoc(doc(guest,'designs/alice_9')));
   await assertFails(getDocs(query(collection(guest,'designs'),limit(20))));
+  await assertFails(getDoc(doc(guest,'profiles/alice')));
+  await assertFails(getDocs(query(collection(guest,id,'reactions'),limit(20))));
   await assertFails(setDoc(doc(guest,id,'reactions','anonymous'),{emoji:'🔥',updatedAt:serverTimestamp()}));
   await assertFails(getDoc(doc(guest,'members/alice')));
   await config({enabled:false,writesEnabled:false,publicReadEnabled:true});
   await assertFails(getDoc(doc(guest,id)));
+});
+
+test('every approved emoji can replace the same reaction on a published design', async () => {
+  const alice = db('emoji_alice'), bob = db('emoji_bob');
+  await env.withSecurityRulesDisabled(async ctx => {
+    const admin = ctx.firestore();
+    await setDoc(doc(admin,'config/community'),{enabled:true,writesEnabled:true});
+    for (const uid of ['emoji_alice','emoji_bob']) await setDoc(doc(admin,'members',uid),activeMember());
+  });
+  const design = 'designs/emoji_alice_1';
+  await assertSucceeds(setDoc(doc(alice,design),draft('emoji_alice')));
+  await assertSucceeds(updateDoc(doc(alice,design),{status:'published',updatedAt:serverTimestamp()}));
+  const rules = readFileSync('firestore.rules','utf8');
+  const list = rules.match(/function validReaction\(emoji\) \{[^[]*\[([^\]]+)\]/u)[1];
+  const approved = [...list.matchAll(/'([^']+)'/gu)].map(match => match[1]);
+  assert.equal(approved.length,263);
+  assert.equal(new Set(approved).size,263);
+  const reaction = doc(bob,design,'reactions','emoji_bob');
+  for (const emoji of approved) {
+    await assertSucceeds(setDoc(reaction,{emoji,updatedAt:serverTimestamp()}));
+  }
+  const stored = await getDocs(query(collection(bob,design,'reactions'),limit(20)));
+  assert.deepEqual(stored.docs.map(item => [item.id,item.data().emoji]),[['emoji_bob',approved.at(-1)]]);
+});
+
+test('handle contention, atomic renames and valid avatar boundaries', async () => {
+  const users = ['handle_alice','handle_bob'];
+  await env.withSecurityRulesDisabled(async ctx => {
+    const admin = ctx.firestore();
+    await setDoc(doc(admin,'config/community'),{enabled:true,writesEnabled:true});
+    for (const uid of users) await setDoc(doc(admin,'members',uid),activeMember());
+  });
+  const profile = handle => ({displayName:'Creator',handle,doodle:0,avatarPointer:null,updatedAt:serverTimestamp()});
+  const results = await Promise.allSettled(users.map(uid => {
+    const client = db(uid), batch = writeBatch(client);
+    batch.set(doc(client,'handles','contested'),{uid});
+    batch.set(doc(client,'profiles',uid),profile('contested'));
+    return batch.commit();
+  }));
+  assert.equal(results.filter(result => result.status === 'fulfilled').length,1);
+  assert.equal(results.find(result => result.status === 'rejected').reason.code,'permission-denied');
+  const uid = users[results.findIndex(result => result.status === 'fulfilled')];
+  const client = db(uid), ref = doc(client,'profiles',uid), oldClaim = doc(client,'handles','contested');
+  const updated = doc(client,'handles','renamed');
+  const incomplete = writeBatch(client);
+  incomplete.set(updated,{uid});
+  incomplete.set(ref,profile('renamed'));
+  await assertFails(incomplete.commit());
+  const rename = writeBatch(client);
+  rename.delete(oldClaim);
+  rename.set(updated,{uid});
+  rename.set(ref,profile('renamed'));
+  await assertSucceeds(rename.commit());
+  assert.equal((await getDoc(oldClaim)).exists(),false);
+  assert.equal((await getDoc(updated)).data().uid,uid);
+  for (let doodle = 0; doodle < 24; doodle++) {
+    await assertSucceeds(setDoc(ref,{...profile('renamed'),doodle}));
+  }
+  await assertSucceeds(setDoc(ref,{...profile('renamed'),avatarPointer:ptr}));
+  await assertFails(setDoc(ref,{...profile('renamed'),doodle:24}));
+  await assertFails(setDoc(ref,{...profile('renamed'),avatarPointer:{...ptr,stroke:5}}));
 });

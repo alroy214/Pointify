@@ -24,8 +24,8 @@ export function parseAdminArgs(args, env=process.env) {
 }
 async function snapshot(db) {
   const result={};
-  for(const query of ['profiles','designs'].map(x=>db.collection(x)).concat(
-    ['blocks','payload','stars','comments','reports','commentReports'].map(x=>db.collectionGroup(x)))) {
+  for(const query of ['profiles','designs','handles'].map(x=>db.collection(x)).concat(
+    ['blocks','payload','stars','comments','reports','commentReports','reactions'].map(x=>db.collectionGroup(x)))) {
     const page=await query.limit(5001).get();
     for(const item of page.docs) {
       const parts=item.ref.path.split('/');

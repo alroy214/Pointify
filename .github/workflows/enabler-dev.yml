@@ -1,7 +1,7 @@
 name: Enabler development compile
 on:
   push:
-    branches: [feature/27-pointify-enabler]
+    branches: [feature/27-pointify-enabler, feature/45-enabler-setup]
     paths: ['enabler/**', '.github/workflows/enabler-dev.yml']
 permissions:
   contents: read

@@ -38,7 +38,7 @@ public final class BridgeProvider extends ContentProvider {
         // Companion-only diagnostics. Never returns the endpoint or accepts cursor commands.
         if ("health".equals(method) && uid == Process.myUid()) {
             IBinder current = endpoint;
-            result.putBoolean("bridgePresent", current != null && current.pingBinder());
+            result.putBoolean("bridgePresent", current != null && current.isBinderAlive());
             return result;
         }
         if ("publish".equals(method) && uid == Process.SYSTEM_UID) {

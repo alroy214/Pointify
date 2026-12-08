@@ -5,6 +5,7 @@ import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.PointerIcon;
+import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -26,23 +27,30 @@ public final class SetupActivity extends Activity {
         int padding = (int) (24 * getResources().getDisplayMetrics().density);
         content.setPadding(padding, padding, padding, padding);
         scroll.addView(content);
-        addText(content, getString(R.string.setup_title), 24);
+        addHeading(content, R.string.setup_title, 24);
         addText(content, getString(R.string.setup_version, Build.VERSION.SDK_INT), 14);
         status = addText(content, getString(R.string.setup_checking), 18);
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         refresh = new Button(this);
         refresh.setText(R.string.setup_refresh);
         refresh.setOnClickListener(v -> update());
         content.addView(refresh);
-        addText(content, getString(R.string.setup_instructions_title), 20);
+        addHeading(content, R.string.setup_instructions_title, 20);
         addText(content, getString(R.string.setup_instructions), 16);
-        addText(content, getString(R.string.setup_restore_title), 20);
+        addHeading(content, R.string.setup_restore_title, 20);
         addText(content, getString(R.string.setup_restore), 16);
+        addHeading(content, R.string.setup_scope_title, 20);
+        addText(content, getString(R.string.setup_scope_limit), 16);
         setContentView(scroll);
     }
 
     @Override protected void onStart() {
         super.onStart();
         update();
+    }
+
+    private void addHeading(LinearLayout content, int text, int sp) {
+        addText(content, getString(text), sp).setAccessibilityHeading(true);
     }
 
     private TextView addText(LinearLayout content, String text, int sp) {
@@ -86,6 +94,7 @@ public final class SetupActivity extends Activity {
             samsungApi = true;
         } catch (Exception ignored) { }
         boolean lab = "userdebug".equals(Build.TYPE)
+                && Build.SUPPORTED_ABIS.length > 0
                 && "x86_64".equals(Build.SUPPORTED_ABIS[0])
                 && (Build.HARDWARE.contains("ranchu") || Build.HARDWARE.contains("goldfish"));
         if (lab && installed && signed) {

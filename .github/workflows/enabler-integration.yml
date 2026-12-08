@@ -19,7 +19,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 'a087f5a3a603885550a9ea455716c3af9560b413'
+          ref: '42440c7af5d468e7097757c76af24cda8c5cf921'
           path: pointify-main
           persist-credentials: false
       - uses: actions/setup-java@v4
@@ -32,7 +32,7 @@ jobs:
       - uses: android-actions/setup-android@v4.0.4
         with:
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0 platforms;android-37.0 build-tools;37.0.0'
-      - name: Validate and build both debug apps on same runner
+      - name: Build debug, release and instrumentation candidates
         run: |
           bash -n enabler/integration/emulator.sh
           cp enabler/integration/EnablerIntegrationTest.kt enabler/integration/EnablerReleaseProbe.kt pointify-main/app/src/androidTest/java/com/alroy/pointify/
@@ -44,23 +44,36 @@ jobs:
           set -euo pipefail
           tools="$ANDROID_HOME/build-tools/37.0.0"
           mkdir -p lab-runtime
-          key="$HOME/.android/debug.keystore"
-          test -f "$key"
-          pin="$(keytool -exportcert -keystore "$key" -alias androiddebugkey -storepass android | sha256sum | cut -d' ' -f1)"
+          keydir="$(mktemp -d)"
+          trap 'rm -rf "$keydir"' EXIT
+          key="$keydir/shared.p12"
+          keytool -genkeypair -keystore "$key" -storetype PKCS12 -storepass lab-only -keypass lab-only -alias shared -keyalg RSA -keysize 2048 -validity 1 -dname 'CN=Disposable Runtime Shared Signer'
+          pin="$(keytool -exportcert -keystore "$key" -alias shared -storepass lab-only | sha256sum | cut -d' ' -f1)"
           sign() {
-            "$tools/zipalign" -P 16 -f 4 "$1" "lab-runtime/$2-aligned.apk"
-            "$tools/apksigner" sign --ks "$key" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --v4-signing-enabled false --out "lab-runtime/$2.apk" "lab-runtime/$2-aligned.apk"
+            local source="$1" output="$2" signer="$3" alias="$4"
+            "$tools/zipalign" -P 16 -f 4 "$source" "$keydir/$output-aligned.apk"
+            "$tools/apksigner" sign --ks "$signer" --ks-key-alias "$alias" --ks-pass pass:lab-only --key-pass pass:lab-only --v4-signing-enabled false --out "lab-runtime/$output.apk" "$keydir/$output-aligned.apk"
           }
-          sign pointify-main/app/build/outputs/apk/release/app-release-unsigned.apk host
-          sign enabler/app/build/outputs/apk/release/app-release-unsigned.apk companion
+          # Do not assume AGP's default debug key location or signing configuration.
+          sign pointify-main/app/build/outputs/apk/debug/app-debug.apk debug-host "$key" shared
+          sign enabler/app/build/outputs/apk/debug/app-debug.apk debug-companion "$key" shared
+          sign pointify-main/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk debug-test "$key" shared
+          sign pointify-main/app/build/outputs/apk/release/app-release-unsigned.apk host "$key" shared
+          sign enabler/app/build/outputs/apk/release/app-release-unsigned.apk companion "$key" shared
           python3 enabler/tools/release/verify_candidates.py --host lab-runtime/host.apk --companion lab-runtime/companion.apk --cert-sha256 "$pin" --apksig-jar "$tools/lib/apksigner.jar" --aapt2 "$tools/aapt" --dexdump "$tools/dexdump"
-          # Exact host ID with a different temporary signer, and matching test APK.
-          keytool -genkeypair -keystore lab-runtime/wrong.p12 -storetype PKCS12 -storepass lab-only -keypass lab-only -alias wrong -keyalg RSA -keysize 2048 -validity 1 -dname 'CN=Wrong Disposable Runtime Signer'
-          for pair in "lab-runtime/host-aligned.apk wrong-host" "pointify-main/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk wrong-test"; do
-            read -r source output <<< "$pair"
-            "$tools/apksigner" sign --ks lab-runtime/wrong.p12 --ks-key-alias wrong --ks-pass pass:lab-only --key-pass pass:lab-only --v4-signing-enabled false --out "lab-runtime/$output.apk" "$source"
+          for artifact in debug-host debug-companion debug-test; do
+            java --class-path "$tools/lib/apksigner.jar" enabler/tools/release/VerifyCandidate.java "lab-runtime/$artifact.apk" "$pin"
           done
-          rm -f lab-runtime/wrong.p12
+          wrong="$keydir/wrong.p12"
+          keytool -genkeypair -keystore "$wrong" -storetype PKCS12 -storepass lab-only -keypass lab-only -alias wrong -keyalg RSA -keysize 2048 -validity 1 -dname 'CN=Wrong Disposable Runtime Signer'
+          wrong_pin="$(keytool -exportcert -keystore "$wrong" -alias wrong -storepass lab-only | sha256sum | cut -d' ' -f1)"
+          test "$wrong_pin" != "$pin"
+          sign pointify-main/app/build/outputs/apk/release/app-release-unsigned.apk wrong-host "$wrong" wrong
+          sign pointify-main/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk wrong-test "$wrong" wrong
+          for artifact in wrong-host wrong-test; do
+            java --class-path "$tools/lib/apksigner.jar" enabler/tools/release/VerifyCandidate.java "lab-runtime/$artifact.apk" "$wrong_pin"
+          done
+          echo "DISPOSABLE_RUNTIME_SIGNING_VERIFIED=true"
       - name: Build API29 relative mouse helper
         if: matrix.api == 29
         run: |

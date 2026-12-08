@@ -85,9 +85,9 @@ echo "STATUS_QUERY_RETURNED=true"
 echo "PHASE=install-integration-apks"
 pkg=com.alroy.pointify.enabler
 cli() { a shell sh /data/adb/modules/zygisk_vector/cli "$@"; }
-a install pointify-main/app/build/outputs/apk/debug/app-debug.apk
-a install pointify-main/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-a install enabler/app/build/outputs/apk/debug/app-debug.apk
+a install lab-runtime/debug-host.apk
+a install lab-runtime/debug-test.apk
+a install lab-runtime/debug-companion.apk
 setup_ui() {
   local label="$1" expected="$2" refresh_text="${3:-Refresh diagnostics}"
   a shell am start -W -n "$pkg/.SetupActivity"

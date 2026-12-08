@@ -80,8 +80,14 @@ class FirestoreCommunityRepository internal constructor(
 
     private suspend fun displayName(creatorId: String, viewer: String?): String {
         sameSession(viewer)
+        if (viewer == null) return "Community member"
         displayNames.get(creatorId)?.let { return it }
-        val profile = loadCreator(creatorId)
+        val profile = try {
+            loadCreator(creatorId)
+        } catch (e: com.google.firebase.firestore.FirebaseFirestoreException) {
+            if (e.code != com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED) throw e
+            null
+        }
         sameSession(viewer)
         return profile?.displayName?.also { displayNames.put(creatorId,it) } ?: "Community member"
     }

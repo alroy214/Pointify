@@ -106,8 +106,9 @@ private fun ShowcaseBody(
     val designs = ui?.homeCatalog?.filterNot { it.creatorId in ignored }
         ?.take(SHOWCASE_LIMIT)
     val failure = ui?.homeFailure ?: ui?.gallery?.failure
+    val hasPublicCache = !designs.isNullOrEmpty() && ui?.publicCatalog == true
     when {
-        failure != null && (designs.isNullOrEmpty() || ui?.publicCatalog != true) -> ShowcaseNotice(
+        failure != null && !hasPublicCache -> ShowcaseNotice(
             if (failure == CommunityFailure.CONNECTION) {
                 R.string.community_home_offline
             } else {
@@ -115,7 +116,9 @@ private fun ShowcaseBody(
             }
         )
         !designs.isNullOrEmpty() && controller != null && host != null -> Column {
-            if (failure == CommunityFailure.CONNECTION) ShowcaseNotice(R.string.community_home_cached)
+            if (failure == CommunityFailure.CONNECTION) {
+                ShowcaseNotice(R.string.community_home_cached)
+            }
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(designs, key = { it.id }) { design ->
                     ShowcaseDesign(design, host, controller, ui, open)
@@ -238,21 +241,7 @@ private fun ShowcaseActions(
     var failed by remember(design.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     Row(verticalAlignment = Alignment.CenterVertically) {
-        TextButton(
-            onClick = { controller.toggleHomeStar(design.id) },
-            enabled = controller.canInteract && ui?.homeFailure == null &&
-                design.id !in ui?.homeStarBusy.orEmpty(),
-            modifier = Modifier.weight(1f)
-        ) {
-            Text(
-                stringResource(R.string.community_home_rating, design.rating),
-                color = if (ui?.homeStars?.get(design.id) == true) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                }
-            )
-        }
+        ShowcaseStar(design, controller, ui, Modifier.weight(1f))
         IconButton(
             enabled = local != null && !busy &&
                 (ui?.homeFailure == null || local?.saved?.any { it.id == localId } == true),
@@ -296,6 +285,30 @@ private fun ShowcaseActions(
             stringResource(R.string.community_home_save_failed),
             color = MaterialTheme.colorScheme.error,
             style = MaterialTheme.typography.labelSmall
+        )
+    }
+}
+
+@Composable
+private fun ShowcaseStar(
+    design: GalleryDesign,
+    controller: CommunityViewModel,
+    ui: CommunityUiState?,
+    modifier: Modifier
+) {
+    TextButton(
+        onClick = { controller.toggleHomeStar(design.id) },
+        enabled = controller.canInteract && ui?.homeFailure == null &&
+            design.id !in ui?.homeStarBusy.orEmpty(),
+        modifier = modifier
+    ) {
+        Text(
+            stringResource(R.string.community_home_rating, design.rating),
+            color = if (ui?.homeStars?.get(design.id) == true) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            }
         )
     }
 }

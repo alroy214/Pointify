@@ -73,12 +73,18 @@ internal fun CommunityStudioScope(
     val account = owner?.account?.state?.collectAsState()?.value
     val lifecycleState by lifecycle.currentStateFlow.collectAsState()
     LaunchedEffect(
-        owner, account?.status, account?.busy, state.controllers, lifecycleState, communityVisible
+        owner,
+        account?.status,
+        account?.busy,
+        state.controllers,
+        lifecycleState,
+        communityVisible
     ) {
-        if (owner != null && account != null && !account.busy && state.controllers == null &&
-            !state.failed && lifecycleState.isAtLeast(Lifecycle.State.STARTED) &&
+        val accountReady = account != null && !account.busy &&
             account.status != com.alroy.pointify.community.CommunityAccountStatus.UNVERIFIED
-        ) {
+        val hostReady = state.controllers == null && !state.failed &&
+            lifecycleState.isAtLeast(Lifecycle.State.STARTED)
+        if (owner != null && accountReady && hostReady) {
             state.controllers = runCatching { owner.openGallery(state.bridge) }.getOrNull()
             state.failed = state.controllers == null
         }

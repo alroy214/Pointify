@@ -47,22 +47,26 @@ collect_logs() {
   adb -s "$serial" logcat -d -t 2000 -s AndroidRuntime:E OverlayManager:V OverlayManagerService:V idmap2:V idmap2d:V libc:F DEBUG:F 2>&1 | tee -a frro-trial.log || true
 }
 mkdir -p frro-visual
-key=accessibility_large_pointer_icon
-original_setting="$(adb -s "$serial" shell settings --user 0 get secure "$key" | tr -d '\r')"
-case "$original_setting" in null|0|1) ;; *) echo "Unexpected original setting"; exit 1;; esac
-# D5b targets the normal vector drawable only if the live runtime confirms that path.
-if [[ "$original_setting" == 1 ]]; then echo "D5B_NOT_APPLICABLE=large_pointer_baseline"; exit 1; fi
+large="$(adb -s "$serial" shell settings --user 0 get secure accessibility_large_pointer_icon | tr -d '\r')"
+case "$large" in null|0) ;; *) echo "D6_NOT_APPLICABLE=large_pointer_baseline"; exit 1;; esac
+key=pointer_scale
+original_setting="$(adb -s "$serial" shell settings --user 0 get system "$key" | tr -d '\r')"
+case "$original_setting" in null|1|1.0|1.00) ;; *) echo "D6_NOT_APPLICABLE=unexpected_initial_scale"; exit 1;; esac
 adb -s "$serial" shell "CLASSPATH='$apk' /system/bin/app_process /system/bin com.alroy.pointify.sandbox.EmulatorFrroTrial '$apk' probe" | tee frro-visual/vector-probe.log
 grep -qx 'VECTOR_CURSORS=true' frro-visual/vector-probe.log
+grep -qx 'VECTOR_A11Y=true' frro-visual/vector-probe.log
+adb -s "$serial" shell cmd activity help > frro-visual/activity-help.txt
+grep -Fq 'update-appinfo' frro-visual/activity-help.txt
+adb -s "$serial" shell cmd resources help > frro-visual/resources-help.txt 2>&1 || true
 adb -s "$serial" shell cmd overlay lookup --user 0 android android:drawable/pointer_arrow_vector | tee -a frro-visual/vector-probe.log
-
+: > frro-trial.log
 restore_setting() {
   if [[ "$original_setting" == null ]]; then
-    adb -s "$serial" shell settings --user 0 delete secure "$key"
+    adb -s "$serial" shell settings --user 0 delete system "$key"
   else
-    adb -s "$serial" shell settings --user 0 put secure "$key" "$original_setting"
+    adb -s "$serial" shell settings --user 0 put system "$key" "$original_setting"
   fi
-  [[ "$(adb -s "$serial" shell settings --user 0 get secure "$key" | tr -d '\r')" == "$original_setting" ]]
+  [[ "$(adb -s "$serial" shell settings --user 0 get system "$key" | tr -d '\r')" == "$original_setting" ]]
 }
 mouse_pid=""
 trial_pid=""
@@ -70,7 +74,7 @@ cleanup() {
   local rc=$?
   trap - EXIT
   set +e
-  if [[ -n "$trial_pid" ]]; then wait "$trial_pid"; fi
+  if [[ -n "$trial_pid" ]]; then wait "$trial_pid" || rc=1; fi
   restore_setting || rc=1
   if [[ -n "$mouse_pid" ]]; then kill "$mouse_pid" 2>/dev/null; wait "$mouse_pid" 2>/dev/null; fi
   adb -s "$serial" shell rm -f /data/local/tmp/frro-mouse.json
@@ -78,15 +82,35 @@ cleanup() {
   exit "$rc"
 }
 trap cleanup EXIT
+set_scale() {
+  adb -s "$serial" shell settings --user 0 put system "$key" 2.0
+  local actual
+  actual="$(adb -s "$serial" shell settings --user 0 get system "$key" | tr -d '\r')"
+  [[ "$actual" == 2.0 || "$actual" == 2 ]]
+  sleep 3
+}
 refresh() {
-  local alternate=1
-  if [[ "$original_setting" == 1 ]]; then alternate=0; fi
-  adb -s "$serial" shell settings --user 0 put secure "$key" "$alternate"
-  [[ "$(adb -s "$serial" shell settings --user 0 get secure "$key" | tr -d '\r')" == "$alternate" ]]
-  sleep 2
+  set_scale
   restore_setting
   sleep 3
   echo "REFRESH_SETTING_RESTORED=true" | tee -a frro-trial.log
+}
+diagnose() {
+  local phase="$1"
+  local out="frro-visual/resources-$phase.txt"
+  if timeout 8 adb -s "$serial" shell cmd resources dump "$initial_pid" > "$out" 2>&1 && [[ -s "$out" ]] && ! grep -Eqi 'unknown process|dump failed|exception' "$out"; then
+    echo "RESOURCE_DUMP_CAPTURED=$phase"
+  else
+    echo "RESOURCE_DUMP_UNAVAILABLE=$phase" | tee -a "$out"
+  fi
+  adb -s "$serial" logcat -d -t 3000 -s ActivityThread:I > "frro-visual/activitythread-$phase.txt" 2>&1 || true
+}
+framework_refresh() {
+  local phase="$1"
+  echo "APPINFO_REFRESH=$phase" | tee -a frro-trial.log
+  timeout 15 adb -s "$serial" shell cmd activity update-appinfo 0 android | tee -a frro-trial.log
+  sleep 4
+  diagnose "$phase"
 }
 adb -s "$serial" shell am start -W -a android.settings.SETTINGS
 sleep 3
@@ -97,7 +121,7 @@ import json
 from pathlib import Path
 registration = json.loads(Path('sandbox/pointer-vector/mouse-events.json').read_text().splitlines()[0])
 events = [registration, {"id":1,"command":"delay","duration":3000}]
-for i in range(220):
+for i in range(420):
     sign = 1 if i % 2 == 0 else -1
     events.extend([{"id":1,"command":"inject","events":[2,0,12*sign,2,1,8*sign,0,0,0]},
                    {"id":1,"command":"delay","duration":1000}])
@@ -120,7 +144,17 @@ capture() {
   done
 }
 capture original
-: > frro-trial.log
+diagnose baseline
+set_scale
+capture control-scaled
+restore_setting
+sleep 3
+capture control-restored
+if ! python3 sandbox/pointer-lab/verify-d6-control.py frro-visual | tee frro-visual/control-result.txt; then
+  echo "D6_INCONCLUSIVE=stock_scale_positive_control_failed" | tee -a frro-trial.log
+  exit 1
+fi
+echo "D6_STOCK_SCALE_CONTROL_VERIFIED=true" | tee -a frro-trial.log
 adb -s "$serial" shell "CLASSPATH='$apk' /system/bin/app_process /system/bin com.alroy.pointify.sandbox.EmulatorFrroTrial '$apk' control" | tee -a frro-trial.log
 for design in ring cross; do
   phase_log="frro-visual/$design.log"
@@ -133,12 +167,15 @@ for design in ring cross; do
     sleep 1
   done
   if [[ "$opened" != true ]]; then cat "$phase_log"; exit 1; fi
+  diagnose "enabled-$design"
+  framework_refresh "active-$design"
   refresh
   capture "$design"
   kill -0 "$trial_pid"
   wait "$trial_pid" || { cat "$phase_log"; exit 1; }
   trial_pid=""
   cat "$phase_log" | tee -a frro-trial.log
+  framework_refresh "removed-$design"
   refresh
   capture "restored-$design"
   [[ "$(adb -s "$serial" shell pidof system_server | tr -d '\r')" == "$initial_pid" ]]
@@ -150,4 +187,4 @@ grep -qx 'SCALAR_REGISTERED=true' frro-trial.log
 [[ "$(grep -cx 'REFRESH_SETTING_RESTORED=true' frro-trial.log)" == 4 ]]
 [[ "$(adb -s "$serial" shell getenforce | tr -d '\r')" == Enforcing ]]
 python3 sandbox/pointer-lab/verify-d5-visual.py frro-visual | tee frro-visual/visual-result.txt
-echo "D5B_VECTOR_VISUAL_APPLY_AND_RESTORE_VERIFIED=true" | tee -a frro-trial.log
+echo "D6_VISUAL_APPLY_AND_RESTORE_VERIFIED=true" | tee -a frro-trial.log

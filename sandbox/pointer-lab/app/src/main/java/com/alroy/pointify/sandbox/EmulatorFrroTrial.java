@@ -10,7 +10,7 @@ import java.lang.reflect.Method;
 /** Emulator-only experiment. Not an application component or user-facing root action. */
 public final class EmulatorFrroTrial {
     private static final String OWNER = "com.android.shell";
-    private static final String NAME = "PointifyLabRefreshAsset";
+    private static final String NAME = "PointifyLabD6Asset";
     private static final String CONTROL_NAME = "PointifyLabInstalledControl";
     private static final String TARGET = "android";
     private static final String RESOURCE = "android:drawable/pointer_arrow_vector";
@@ -121,7 +121,7 @@ public final class EmulatorFrroTrial {
                 if (baseline.equals(changed)) throw new IllegalStateException("Enabled but resource lookup unchanged");
                 System.out.println("VISUAL_WINDOW_OPEN=" + design);
                 System.out.flush();
-                Thread.sleep(25000);
+                Thread.sleep(65000);
             }
         } finally {
             try {
@@ -156,6 +156,12 @@ public final class EmulatorFrroTrial {
         boolean vector = (Boolean) flags.getMethod("enableVectorCursors").invoke(null);
         System.out.println("VECTOR_CURSORS=" + vector);
         System.out.println("VECTOR_A11Y=" + flags.getMethod("enableVectorCursorA11ySettings").invoke(null));
+        try {
+            Class<?> resourceFlags = Class.forName("android.content.res.Flags");
+            System.out.println("SYSTEM_CONTEXT_APPINFO_FLAG=" + resourceFlags.getMethod("systemContextHandleAppInfoChanged").invoke(null));
+        } catch (ReflectiveOperationException | LinkageError unavailable) {
+            System.out.println("SYSTEM_CONTEXT_APPINFO_FLAG=unavailable");
+        }
         Resources res = Resources.getSystem();
         for (String name : new String[]{"pointer_arrow","pointer_arrow_icon","pointer_arrow_vector","pointer_arrow_vector_icon","pointer_arrow_large"}) {
             int id = res.getIdentifier(name,"drawable",TARGET);

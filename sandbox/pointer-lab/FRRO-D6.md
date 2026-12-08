@@ -1,4 +1,4 @@
-# D6 — framework resource refresh diagnosis (prepared, not executed)
+# D6 — framework resource refresh diagnosis (implemented, runtime pending)
 ## Evidence so far
 D4 transport: 47976526609 passed resource registration, lookup, rollback for both custom PNGs.
 D5a: 47978836268 failed actual visual ring gate (0 expected pixels), although lookup and setting rollback succeeded.
@@ -30,3 +30,5 @@ https://android.googlesource.com/platform/frameworks/base/+/android-16.0.0_r1/co
 https://android.googlesource.com/platform/frameworks/base/+/android-16.0.0_r1/core/java/android/app/ResourcesManager.java
 https://android.googlesource.com/platform/frameworks/base/+/android-16.0.0_r1/core/java/android/content/res/flags.aconfig
 https://android.googlesource.com/platform/frameworks/base/+/android-16.0.0_r1/services/core/java/com/android/server/resources/ResourcesManagerShellCommand.java
+
+Implementation: D6 uses vector pointer_scale 1/default -> 2 -> exact prior value, verifies 3 scaled and 3 restored frames against 3 original frames before any FRRO. Explicit update-appinfo for each activation and removal, bounded resource dump/ActivityThread observations; fixed 65-second overlay active window, extended relative mouse stream. Three positive-control self-tests plus previous four visual self-tests. Diagnostic dump availability does not determine visual success. Workflow restricted to D6 branch, one AVD.

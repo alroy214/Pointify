@@ -1,7 +1,7 @@
-name: FRRO D5b vector target visual gate (API36)
+name: FRRO D6 framework refresh and visual control (API36)
 on:
   push:
-    branches: [research/41-d5-native-refresh]
+    branches: [research/41-d6-resource-refresh]
     paths:
       - 'sandbox/pointer-lab/**'
       - 'sandbox/pointer-rro/**'
@@ -33,6 +33,7 @@ jobs:
         run: |
           python3 -m pip install Pillow==11.3.0
           python3 sandbox/pointer-lab/test-d5-visual.py
+          python3 sandbox/pointer-lab/test-d6-control.py
       - name: Generate original cursor PNGs
         run: python3 sandbox/pointer-lab/generate-d4-assets.py
       - name: Build isolated debug APK
@@ -61,7 +62,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: FRRO D5 visual apply and restore on one disposable API36 emulator
+      - name: FRRO D6 framework refresh on one disposable API36 emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
@@ -73,7 +74,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Pointify-FRRO-D5-visual-evidence
+          name: Pointify-FRRO-D6-visual-evidence
           path: |
             frro-trial.log
             frro-visual/

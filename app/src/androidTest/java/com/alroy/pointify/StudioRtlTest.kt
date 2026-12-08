@@ -69,7 +69,12 @@ class StudioRtlTest {
             kotlin.math.abs(indicator.center.x - home.center.x) < home.width / 10f
         )
         assertTrue("Indicator must have horizontal breathing room", indicator.width < home.width)
-        assertTrue("Indicator must leave room for its label", indicator.height < home.height / 2f)
+        assertTrue("Indicator must wrap icon and label", indicator.height > home.height * .75f)
+        assertTrue("Indicator must leave vertical breathing room", indicator.height < home.height)
+        assertTrue(
+            "Indicator must be vertically centered",
+            kotlin.math.abs(indicator.center.y - home.center.y) < home.height / 10f
+        )
         navigationScreens.forEach { screen ->
             compose.runOnIdle { selected.value = screen }
             compose.waitForIdle()

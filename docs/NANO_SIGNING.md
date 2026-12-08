@@ -19,3 +19,7 @@ After merging this publisher into main, dispatch it on main with the latest succ
 ## Certificate verification
 
 The publisher uses the SDK apksig verifier API to verify each APK and compare the single non-rotated signer's DER certificate SHA-256 with the existing Preview pin. No dependency on the human-readable apksigner output. A throwaway test certificate checks both acceptance of the expected pin and rejection of the permanent pin before publication; the test APK is never delivered. Java 17 is pinned. The source candidate, freshness, manifest and permission checks remain unchanged. First publisher run 47949314047 failed after signing; the old output parser is the leading hypothesis, not independently proven by the log. No changes to the existing Preview or production certificates.
+
+## Versioned downloads
+
+The trusted publisher reads and validates the APK versionName, requires matching debug and optimized version names (apart from the optimized suffix), then publishes `Pointify-Nano-Sandbox-<version>-debug.apk` and `Pointify-Nano-Sandbox-<version>-optimized.apk` with fresh checksums. Internal candidate filenames stay fixed. Neither application ID nor signing identity changes.

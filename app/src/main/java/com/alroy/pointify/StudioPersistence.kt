@@ -74,10 +74,6 @@ internal class StudioPersistence(private val store: StudioStore) {
         store.change { it.copy(remouseOnBoot = enabled) }
     }
 
-    suspend fun selectDisplay(id: Int?) {
-        store.change { it.copy(densityDisplay = id) }
-    }
-
     suspend fun updatePreferences(transform: (StudioState) -> StudioState) {
         store.change(transform)
     }

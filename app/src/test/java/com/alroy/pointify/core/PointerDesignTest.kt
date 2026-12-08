@@ -51,6 +51,18 @@ class PointerDesignTest {
         assertEquals(1.5f, inherited.externalScale, 0f)
     }
 
+    @Test fun effectiveSizeControlsPreserveLegacyProfiles() {
+        val legacy = PointerDesign(sizeDp = 30f, defaultScale = .7f, externalScaleOverride = .6f)
+        assertEquals(21f, legacy.baseSizeDp, .001f)
+        assertEquals(.6f / .7f, legacy.externalMultiplier, .001f)
+        val changed = legacy.withBaseSizeDp(28f)
+        assertEquals(28f, changed.baseSizeDp, .001f)
+        assertEquals(legacy.externalMultiplier, changed.externalMultiplier, .001f)
+        val inherited = legacy.withExternalMultiplier(1f)
+        assertEquals(legacy.defaultScale, inherited.externalScale, 0f)
+        assertEquals(null, inherited.externalScaleOverride)
+    }
+
     @Test fun displayProfilesUseTheirOwnScale() {
         assertEquals(2f, PointerRenderer.profileDensity(2f, false, 1f, .5f), 0f)
         assertEquals(.75f, PointerRenderer.profileDensity(1.5f, true, 1f, .5f), 0f)

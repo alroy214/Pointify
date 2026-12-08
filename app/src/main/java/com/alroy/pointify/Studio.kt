@@ -173,7 +173,7 @@ private fun rememberStudioBindings(
     }
     val dialogs = rememberStudioDialogState()
     val library = rememberStudioLibraryState()
-    val display = rememberStudioDisplay(state.densityDisplay)
+    val display = rememberStudioDisplay()
     return StudioBindings(
         state, images, engine, available, context, operations, files, editor, runtime,
         pointerActions, navigation, lifecycle, transactions, dialogs, library, display
@@ -338,16 +338,8 @@ private class StudioContent(
     private fun Scaling(anchor: (DetailAnchor) -> Modifier) {
         DisplayScalingPanel(
             modifier = anchor(DetailAnchor.Scaling),
-            displays = display.displays,
-            target = display.target,
-            currentDisplayId = display.current?.displayId,
-            currentDisplayName = display.current?.name,
             draft = draft,
-            density = display.density,
-            pointerDensity = display.pointerDensity(draft),
-            external = display.external,
             reset = resetActions::resetProfiles,
-            selectDisplay = { id -> changePreference { operations.selectDisplay(id) } },
             edit = editorActions::edit,
             copyDiagnostics = {
                 copyDisplayDiagnostics(context, display, draft, engine)
@@ -943,7 +935,7 @@ private class StudioResetActions(
     private val context: android.content.Context
 ) {
     fun resetProfiles() {
-        editorActions.edit(editor.draft.value.copy(defaultScale = 1f, externalScaleOverride = null))
+        editorActions.edit(editor.draft.value.withExternalMultiplier(1f))
     }
 
     fun resetDraft() {

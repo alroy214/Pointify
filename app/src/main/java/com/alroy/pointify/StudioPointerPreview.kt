@@ -84,12 +84,12 @@ internal fun Hero(d: PointerDesign, images: LocalImages, wide: Boolean, labelTag
                     stringResource(
                         R.string.ui_pointer_size_summary,
                         d.shape.displayLabel(),
-                        d.sizeDp.roundToInt()
+                        d.baseSizeDp.roundToInt()
                     )
                 } else {
                     stringResource(
                         R.string.ui_imported_size_summary,
-                        d.sizeDp.roundToInt()
+                        d.baseSizeDp.roundToInt()
                     )
                 },
                 Modifier.padding(horizontal = 6.dp).then(

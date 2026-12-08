@@ -319,18 +319,10 @@ private fun HomeEditorStage(
 
 @Composable
 private fun displayScaleSummary(draft: PointerDesign): String =
-    if (draft.externalScaleOverride != null) {
-        stringResource(
-            R.string.ui_display_scale_summary,
-            (draft.defaultScale * PointerLimits.PERCENT).roundToInt(),
-            (draft.externalScale * PointerLimits.PERCENT).roundToInt()
-        )
-    } else {
-        stringResource(
-            R.string.display_tablet_size,
-            (draft.defaultScale * PointerLimits.PERCENT).roundToInt()
-        )
-    }
+    stringResource(
+        R.string.display_external_size,
+        (draft.externalMultiplier * PointerLimits.PERCENT).roundToInt()
+    )
 
 @Composable
 private fun QuickPointerAdjustments(draft: PointerDesign, edit: (PointerDesign) -> Unit) {
@@ -342,16 +334,16 @@ private fun QuickPointerAdjustments(draft: PointerDesign, edit: (PointerDesign) 
         )
         ResetButton(stringResource(R.string.ui_quick_adjustments)) {
             val defaults = StudioState().draft
-            edit(draft.copy(sizeDp = defaults.sizeDp, opacity = defaults.opacity))
+            edit(draft.withBaseSizeDp(defaults.sizeDp).copy(opacity = defaults.opacity))
         }
     }
     ValueSlider(
         stringResource(R.string.ui_size),
-        draft.sizeDp,
-        PointerLimits.SIZE,
+        draft.baseSizeDp,
+        draft.baseSizeRange,
         SliderValueFormat.SizeDp
     ) {
-        edit(draft.copy(sizeDp = it))
+        edit(draft.withBaseSizeDp(it))
     }
     ValueSlider(
         stringResource(R.string.ui_transparency),

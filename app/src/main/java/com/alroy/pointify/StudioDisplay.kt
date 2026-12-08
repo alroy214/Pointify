@@ -40,7 +40,6 @@ internal fun isDisplayReference(display: DisplaySpec, currentId: Int?): Boolean 
 internal data class StudioDisplay(
     val displays: List<DisplaySpec>,
     val observedDisplays: List<DisplaySpec>,
-    val target: DisplaySpec?,
     val current: Display?,
     val external: Boolean,
     val density: Float
@@ -55,8 +54,8 @@ internal data class StudioDisplay(
         val factor = if (external) design.externalScale else design.defaultScale
         Log.i(
             "Pointify",
-            "Apply: display=${target?.id ?: current?.displayId} " +
-                "name=${target?.name ?: current?.name} external=$external density=$density " +
+            "Apply: display=${current?.displayId} " +
+                "name=${current?.name} external=$external density=$density " +
                 "factor=$factor bitmapPx=${bitmapPixels(design)} " +
                 "mode=${current?.mode?.physicalWidth}x${current?.mode?.physicalHeight}"
         )
@@ -78,7 +77,7 @@ internal data class StudioDisplay(
             "Default scale=${design.defaultScale}; " +
                 "external override=${design.externalScaleOverride}"
         )
-        appendLine("Current display=${current?.displayId}; selected reference=${target?.id}")
+        appendLine("Current display=${current?.displayId}; automatic Apply reference")
         appendLine("Requested bitmap=${bitmapPixels(design)} px")
         if (engine is SamsungEngine) appendLine(engine.describePointerApis())
     }
@@ -99,7 +98,7 @@ private fun readDisplays(context: Context, manager: DisplayManager): List<Displa
 
 /** Own the display listener for exactly the lifetime of the visible composition. */
 @Composable
-internal fun rememberStudioDisplay(referenceId: Int?): StudioDisplay {
+internal fun rememberStudioDisplay(): StudioDisplay {
     val context = LocalContext.current
     val manager =
         remember(context) { requireNotNull(context.getSystemService(DisplayManager::class.java)) }
@@ -123,15 +122,13 @@ internal fun rememberStudioDisplay(referenceId: Int?): StudioDisplay {
     }
     val current = LocalView.current.display
     val references = displays.filter { isDisplayReference(it, current?.displayId) }
-    val target = references.firstOrNull { it.id == referenceId }
-    val external =
-        (target?.id ?: current?.displayId ?: Display.DEFAULT_DISPLAY) != Display.DEFAULT_DISPLAY
+    val currentSpec = displays.firstOrNull { it.id == current?.displayId }
+    val external = (current?.displayId ?: Display.DEFAULT_DISPLAY) != Display.DEFAULT_DISPLAY
     return StudioDisplay(
         references,
         displays,
-        target,
         current,
         external,
-        target?.density ?: context.resources.displayMetrics.density
+        currentSpec?.density ?: context.resources.displayMetrics.density
     )
 }

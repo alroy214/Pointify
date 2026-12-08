@@ -98,7 +98,7 @@
     <string name="display_profile_explanation">Set the size for this design. Optionally customize the external display scale, even when disconnected.</string>
     <string name="ui_save_as_new">Save as new</string>
     <string name="ui_save_your_design">Save your design</string>
-    <string name="display_profile_global_note">The selected display is a sizing reference. Samsung applies one global cursor, not independent live sizes.</string>
+    <string name="display_profile_global_note">Apply uses the screen Pointify is open on. The native cursor is shared across screens; the external size is used when applying from an external screen. Automatic resizing during a mouse transition is not supported.</string>
     <string name="ui_settings">Settings</string>
     <string name="ui_settings_and_factory_reset">Settings and factory reset</string>
     <string name="ui_shape">Shape</string>
@@ -214,11 +214,11 @@
     <string name="a11y_remove_saved_color">Remove saved color</string>
     <string name="display_tablet">Primary screen</string>
     <string name="display_tablet_size">Default scale  %1$d%%</string>
-    <string name="display_external_size">External scale  %1$d%%</string>
+    <string name="display_external_size">External size %1$d%%</string>
     <string name="a11y_tablet_factor">Default pointer size factor</string>
     <string name="a11y_external_factor">External screen size factor</string>
     <string name="display_default_explanation">Used on all displays unless customized.</string>
-    <string name="display_external_title">External display</string>
+    <string name="display_external_title">External size</string>
     <string name="display_uses_default">Uses default scale</string>
     <string name="display_customize_scale">Customize</string>
     <string name="display_use_default">Use default scale</string>

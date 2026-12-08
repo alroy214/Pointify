@@ -85,3 +85,16 @@ setting through the same UI. No system configuration changes are automated.
 Record whether native Apply and Restore work on each screen, whether irrelevant
 controls disappear, and whether moving the pointer changes its size. Physical
 verification remains pending.
+
+## Simplified editor and actual hardware evidence
+
+The owner measured display 0 density 2.0 and HDMI display 9 density 1.0 on
+SM-X840 API 37. Requested bitmaps were 42 px and 18 px for two explicit
+references. The owner also confirmed the stock Samsung size control enlarges
+the custom cursor on both screens. This does not prove an independent scale.
+The UI now has two size controls: effective base size and external multiplier.
+Legacy default-scale values are retained internally to preserve saved designs.
+Apply automatically uses the display containing Pointify, ignoring old manual
+reference preferences. It remains a global native submission, not a mouse
+transition listener. Independent automatic native resizing without a service
+is still unverified; do not close #13 on the basis of this UI change.

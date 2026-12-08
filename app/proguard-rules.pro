@@ -15,3 +15,6 @@
 
 # Enabler returns the existing Submitted singleton from the intercepted engine.
 -keep class com.alroy.pointify.engine.EngineResult$Submitted { public static final com.alroy.pointify.engine.EngineResult$Submitted INSTANCE; }
+
+# Explicit rejected/uncertain mutation outcome from the optional Enabler hook.
+-keep class com.alroy.pointify.engine.EngineResult$Failed { public <init>(java.lang.String); }

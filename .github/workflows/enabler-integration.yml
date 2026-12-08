@@ -35,9 +35,10 @@ jobs:
       - name: Build debug, release and instrumentation candidates
         run: |
           bash -n enabler/integration/emulator.sh
-          cp enabler/integration/EnablerIntegrationTest.kt enabler/integration/EnablerReleaseProbe.kt pointify-main/app/src/androidTest/java/com/alroy/pointify/
+          cp enabler/integration/EnablerIntegrationTest.kt pointify-main/app/src/androidTest/java/com/alroy/pointify/
           (cd enabler && gradle :app:assembleDebug :app:assembleRelease --no-daemon)
           (cd pointify-main && gradle :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease --no-daemon)
+          bash enabler/integration/build-release-probe.sh
       - name: Sign disposable release runtime candidates
         shell: bash
         run: |
@@ -60,8 +61,9 @@ jobs:
           sign pointify-main/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk debug-test "$key" shared
           sign pointify-main/app/build/outputs/apk/release/app-release-unsigned.apk host "$key" shared
           sign enabler/app/build/outputs/apk/release/app-release-unsigned.apk companion "$key" shared
+          sign lab-runtime/release-probe-unsigned.apk release-probe "$key" shared
           python3 enabler/tools/release/verify_candidates.py --host lab-runtime/host.apk --companion lab-runtime/companion.apk --cert-sha256 "$pin" --apksig-jar "$tools/lib/apksigner.jar" --aapt2 "$tools/aapt" --dexdump "$tools/dexdump"
-          for artifact in debug-host debug-companion debug-test; do
+          for artifact in debug-host debug-companion debug-test release-probe; do
             java --class-path "$tools/lib/apksigner.jar" enabler/tools/release/VerifyCandidate.java "lab-runtime/$artifact.apk" "$pin"
           done
           wrong="$keydir/wrong.p12"
@@ -69,7 +71,7 @@ jobs:
           wrong_pin="$(keytool -exportcert -keystore "$wrong" -alias wrong -storepass lab-only | sha256sum | cut -d' ' -f1)"
           test "$wrong_pin" != "$pin"
           sign pointify-main/app/build/outputs/apk/release/app-release-unsigned.apk wrong-host "$wrong" wrong
-          sign pointify-main/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk wrong-test "$wrong" wrong
+          sign lab-runtime/release-probe-unsigned.apk wrong-test "$wrong" wrong
           for artifact in wrong-host wrong-test; do
             java --class-path "$tools/lib/apksigner.jar" enabler/tools/release/VerifyCandidate.java "lab-runtime/$artifact.apk" "$wrong_pin"
           done

@@ -207,9 +207,11 @@ instrument_case studioRequestsFromMainDispatchToRealBridge
 echo "SETUP_UI_AND_REAL_HOST_DISPATCH_VERIFIED=true"
 kill "$mouse_pid" 2>/dev/null || true
 echo "PHASE=release-signed-runtime"
+a uninstall com.alroy.pointify.test
 # Upgrade both packages to the actual non-debuggable candidates with the same disposable signer.
 a install -r lab-runtime/host.apk
 a install -r lab-runtime/companion.apk
+a install lab-runtime/release-probe.apk
 a logcat -c
 python3 "$tmp/Magisk/build.py" emulator "$tmp/magisk.apk"
 wait_boot
@@ -222,8 +224,9 @@ for attempt in $(seq 1 50); do
 done
 grep -q BRIDGE_PUBLISHED "$tmp/release-bridge.log"
 release_case() {
-  a shell am instrument -w -r -e class "com.alroy.pointify.EnablerReleaseProbe#$1" com.alroy.pointify.test/androidx.test.runner.AndroidJUnitRunner | tee "integration-release-$1.txt"
-  grep -q 'OK (1 test)' "integration-release-$1.txt"
+  a shell am instrument -w -r -e probe "$1" com.alroy.pointify.releaseprobe/.ReleaseProbe | tee "integration-release-$1.txt"
+  grep -Fq "INSTRUMENTATION_RESULT: release_probe=PASS:$1" "integration-release-$1.txt"
+  grep -Fq "INSTRUMENTATION_CODE: -1" "integration-release-$1.txt"
 }
 release_case signedReleaseHostAndProtocol
 a logcat -d -s PointifyEnabler:V | tee integration-release-hook.txt
@@ -234,7 +237,7 @@ grep -q CURSOR_RESTORED integration-release-hook.txt
 [[ "$(a shell getenforce | tr -d '\r')" == Enforcing ]]
 echo "SIGNED_RELEASE_POSITIVE_AND_PROTOCOL_VERIFIED=true"
 # A differently signed exact-package host must be refused. This is a disposable emulator only.
-a uninstall com.alroy.pointify.test
+a uninstall com.alroy.pointify.releaseprobe
 a uninstall com.alroy.pointify
 a install lab-runtime/wrong-host.apk
 a install lab-runtime/wrong-test.apk

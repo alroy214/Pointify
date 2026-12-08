@@ -17,7 +17,7 @@ import java.lang.reflect.Method;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/** Disposable API29 AVD only. Settings.Global is a lab control, not a production interface. */
+/** Disposable intermediate API AVDs only. Settings.Global is a lab control, not a production interface. */
 public final class ProbeModule extends XposedModule {
     private static final String TAG = "PointifyVectorLab";
     private static final String KEY = "pointify_vector_lab_mode";
@@ -32,32 +32,37 @@ public final class ProbeModule extends XposedModule {
     }
 
     @Override public void onSystemServerStarting(SystemServerStartingParam param) {
-        if (Build.VERSION.SDK_INT != 29 || !"userdebug".equals(Build.TYPE)
+        int sdk = Build.VERSION.SDK_INT;
+        if (!(sdk == 30 || sdk == 32 || sdk == 33 || sdk == 34 || sdk == 35) || !"userdebug".equals(Build.TYPE)
                 || !isDisposableEmulator()) {
             Log.i(TAG, "SKIP_UNSUPPORTED_DEVICE sdk=" + Build.VERSION.SDK_INT
                     + " type=" + Build.TYPE + " device=" + Build.DEVICE);
             return;
         }
         try {
-            Class<?> cache = Class.forName("com.android.server.input.InputManagerService", false,
-                    param.getClassLoader());
-            Method target = cache.getDeclaredMethod("getPointerIcon", int.class);
+            boolean modern = sdk == 35;
+            boolean nativePtrBackend = sdk <= 32;
+            Class<?> cache = Class.forName(modern ? "com.android.server.input.PointerIconCache"
+                    : "com.android.server.input.InputManagerService", false, param.getClassLoader());
+            Method target = modern ? cache.getDeclaredMethod("getLoadedPointerIcon", int.class, int.class)
+                    : cache.getDeclaredMethod("getPointerIcon", int.class);
             if (target.getReturnType() != PointerIcon.class) {
                 Log.e(TAG, "SKIP_UNEXPECTED_SIGNATURE");
                 return;
             }
             Method running = cache.getDeclaredMethod("systemRunning");
             Field contextField = field(cache, "mContext");
-            Field handlerField = field(cache, "mHandler");
-            Field nativeField = field(cache, "mPtr");
-            Method reload = cache.getDeclaredMethod("nativeReloadPointerIcons", long.class);
+            Field handlerField = field(cache, modern ? "mUiThreadHandler" : "mHandler");
+            Field nativeField = field(cache, nativePtrBackend ? "mPtr" : "mNative");
+            Method reload = nativePtrBackend ? cache.getDeclaredMethod("nativeReloadPointerIcons", long.class)
+                    : nativeField.getType().getDeclaredMethod("reloadPointerIcons");
             reload.setAccessible(true);
             PointerIcon magenta = icon(Color.MAGENTA, true);
             PointerIcon cyan = icon(Color.CYAN, false);
             hook(target).intercept(chain -> {
                 Object result = chain.proceed();
                 if (observed.compareAndSet(false, true)) Log.i(TAG, "HOOK_INVOKED");
-                if (!(result instanceof PointerIcon)) return result;
+                if (!(result instanceof PointerIcon) || (modern && ((Integer) chain.getArg(1)) != PointerIcon.TYPE_ARROW)) return result;
                 int selected = mode.get();
                 if (lastReturned.getAndSet(selected) != selected) {
                     Log.i(TAG, "ARROW_MODE_RETURNED=" + selected);
@@ -73,7 +78,7 @@ public final class ProbeModule extends XposedModule {
                         Object instance = chain.getThisObject();
                         Context context = (Context) contextField.get(instance);
                         Handler handler = (Handler) handlerField.get(instance);
-                        long nativePtr = nativeField.getLong(instance);
+                        Object nativeTarget = nativeField.get(instance);
                         // Do not hold the Java pointer-cache lock while invoking native reload.
                         // The observer is delivered on the existing input UI handler.
                         ContentObserver observer = new ContentObserver(handler) {
@@ -84,7 +89,8 @@ public final class ProbeModule extends XposedModule {
                                     if (selected != 1 && selected != 2) selected = 0;
                                     if (mode.getAndSet(selected) == selected) return;
                                     Log.i(TAG, "MODE_CHANGED=" + selected);
-                                    reload.invoke(null, nativePtr);
+                                    if (nativePtrBackend) reload.invoke(null, nativeTarget);
+                                    else reload.invoke(nativeTarget);
                                     Log.i(TAG, "NATIVE_RELOAD_REQUESTED=" + selected);
                                 } catch (Throwable error) {
                                     mode.set(0);

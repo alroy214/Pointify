@@ -1,7 +1,7 @@
-name: Pointify Vector emulator smoke
+name: Pointify intermediate API smoke (one-time)
 on:
   push:
-    branches: [research/27-pointer-sandbox]
+    branches: [research/27-intermediate-apis]
     paths:
       - 'sandbox/pointer-vector/**'
       - '.github/workflows/pointer-vector-sandbox.yml'
@@ -11,6 +11,10 @@ jobs:
   runtime:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 32, 33, 34, 35]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -30,10 +34,10 @@ jobs:
       - name: Build isolated cursor trial module
         working-directory: sandbox/pointer-vector
         run: gradle :app:assembleDebug --no-daemon
-      - name: Verify API29 image availability
+      - name: Verify requested image availability
         run: |
           sdkmanager --list > sdk-catalog.txt
-          grep -F 'system-images;android-29;google_apis;x86_64' sdk-catalog.txt
+          grep -F 'system-images;android-${{ matrix.api }};google_apis;x86_64' sdk-catalog.txt
       - name: Build legacy relative mouse helper
         run: |
           sdkmanager --install 'ndk;27.2.12479018'
@@ -43,20 +47,20 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Disposable API29 Vector runtime smoke
+      - name: Disposable intermediate API Vector runtime smoke
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 29
+          api-level: ${{ matrix.api }}
           target: google_apis
           ram-size: 4096M
           arch: x86_64
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
-          script: bash -o pipefail -c 'bash sandbox/pointer-vector/emulator-smoke.sh 2>&1 | tee vector-smoke.log'
+          script: bash -o pipefail -c 'bash sandbox/pointer-vector/emulator-smoke.sh ${{ matrix.api }} 2>&1 | tee vector-smoke.log'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Pointify-Vector-smoke-log
+          name: Pointify-Vector-smoke-API${{ matrix.api }}
           path: |
             sdk-catalog.txt
             vector-smoke.log

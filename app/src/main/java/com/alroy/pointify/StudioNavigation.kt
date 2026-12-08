@@ -1,10 +1,12 @@
 package com.alroy.pointify
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -33,12 +35,18 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -47,10 +55,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private const val PILL_CORNER_PERCENT = 50
@@ -142,13 +152,18 @@ internal fun StudioBottomBar(
     select: (Screen) -> Unit,
     expand: (Screen) -> Unit
 ) {
+    var scrubPosition by remember { mutableStateOf<Float?>(null) }
     val animated by animateFloatAsState(
-        progress,
-        animationSpec = spring(
-            dampingRatio = BOTTOM_SPRING_DAMPING,
-            stiffness = BOTTOM_SPRING_STIFFNESS,
-            visibilityThreshold = .001f
-        ),
+        scrubPosition ?: progress,
+        animationSpec = if (scrubPosition != null) {
+            snap()
+        } else {
+            spring(
+                dampingRatio = BOTTOM_SPRING_DAMPING,
+                stiffness = BOTTOM_SPRING_STIFFNESS,
+                visibilityThreshold = .001f
+            )
+        },
         label = "Navigation progress"
     )
     val indicator = MaterialTheme.colorScheme.secondaryContainer
@@ -157,13 +172,20 @@ internal fun StudioBottomBar(
         modifier = Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars)
     ) {
         // The glass, indicator and equal-weight tabs share the very same inset track.
-        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp)) {
+        BoxWithConstraints(
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp)
+                .testTag("navigation-track")
+                .navigationScrub({ scrubPosition = it }, select)
+        ) {
             Box(
                 Modifier.matchParentSize()
                     .studioGlassSurface(RoundedCornerShape(PILL_CORNER_PERCENT))
             )
             val segment = maxWidth / navigationScreens.size
-            val position = animated.coerceIn(0f, navigationScreens.lastIndex.toFloat())
+            val position = (scrubPosition ?: animated).coerceIn(
+                0f,
+                navigationScreens.lastIndex.toFloat()
+            )
             val morph = sin((position % 1f) * Math.PI).toFloat()
             val available = (segment - 12.dp).coerceAtLeast(0.dp)
             val base = minOf(58.dp, available)
@@ -189,8 +211,37 @@ internal fun StudioBottomBar(
                         )
                     )
             )
-            BottomNavigationTabs(animated, activeSection, select, expand)
+            BottomNavigationTabs(position, activeSection, select, expand)
         }
+    }
+}
+
+/** Scrub the indicator continuously; commit one existing navigation action on release. */
+@Composable
+private fun Modifier.navigationScrub(
+    onPosition: (Float?) -> Unit,
+    select: (Screen) -> Unit
+): Modifier {
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val updatePosition by rememberUpdatedState(onPosition)
+    val onSelect by rememberUpdatedState(select)
+    val screens = navigationScreens
+    return pointerInput(rtl, screens) {
+        var target = 0f
+        fun update(x: Float) {
+            val fraction = x / size.width.coerceAtLeast(1)
+            val logical = if (rtl) 1f - fraction else fraction
+            target = (logical * screens.size - .5f).coerceIn(0f, screens.lastIndex.toFloat())
+            updatePosition(target)
+        }
+        detectHorizontalDragGestures(
+            onDragStart = { update(it.x) },
+            onDragEnd = {
+                onSelect(screens[target.roundToInt()])
+                updatePosition(null)
+            },
+            onDragCancel = { updatePosition(null) }
+        ) { change, _ -> update(change.position.x) }
     }
 }
 

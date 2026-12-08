@@ -29,6 +29,7 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
@@ -51,7 +52,7 @@ class StudioRtlTest {
                     StudioBottomBar(
                         navigationScreens.indexOf(selected.value).toFloat(),
                         selected.value,
-                        {},
+                        { selected.value = it },
                         {}
                     )
                 }
@@ -81,6 +82,8 @@ class StudioRtlTest {
                 kotlin.math.abs(pill.center.x - tab.center.x) < tab.width / 10f
             )
         }
+        scrubFromRight()
+        compose.onNodeWithTag("nav-Settings").assertIsSelected()
     }
 
     @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
@@ -142,6 +145,16 @@ class StudioRtlTest {
             assertEquals(Screen.Settings, active.value)
             assertEquals(Screen.Settings, expanded.value)
         }
+        scrubFromRight()
+        home.assertIsSelected()
+    }
+
+    private fun scrubFromRight() {
+        compose.onNodeWithTag("navigation-track").performTouchInput {
+            val inset = width / (2f * navigationScreens.size)
+            swipe(Offset(width - inset, center.y), Offset(inset, center.y))
+        }
+        compose.waitForIdle()
     }
 
     private fun assertNavigationAccessibility(communityEnabled: Boolean) {

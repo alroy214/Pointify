@@ -44,8 +44,6 @@
     <string name="community_refresh">Refresh</string>
     <string name="community_sign_in">Sign in</string>
     <string name="community_sign_in_google">Continue with Google</string>
-    <string name="community_continue_email">Continue with email</string>
-    <string name="community_hide_email">Hide email sign-in</string>
     <string name="community_email">Email</string>
     <string name="community_password">Password</string>
     <string name="community_reset_password">Reset password</string>

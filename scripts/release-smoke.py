@@ -79,16 +79,15 @@ if "--community" in sys.argv:
     tap(root, "Community")
     root = wait_for("Pointify", "Explore community", "Expand Community")
     tap(root, "Explore community")
-    root = wait_for("Continue with email", "Continue with Google")
-    assert not matches(root, "Password"), "Email form should be collapsed"
+    root = wait_for("Email", "Password", "Continue with Google")
     assert not matches(root, "Open community gallery"), "Redundant gallery gate is visible"
     assert not matches(root, "Leave community"), "Redundant exit action is visible"
     assert not matches(root, "Back"), "Community top-level header should not have a back button"
-    tap(root, "Continue with email")
-    root = wait_for("Email", "Password", "Continue with Google")
-    tap(root, "Hide email sign-in")
-    root = wait_for("Continue with email", "Continue with Google")
-    assert not matches(root, "Password"), "Email form should collapse again"
+    def top(label):
+        bounds = [tuple(map(int, re.findall(r"\d+", node.get("bounds", ""))))
+                  for node in matches(root, label)]
+        return min(b[1] for b in bounds if len(b) == 4 and b[3] > b[1])
+    assert top("Email") < top("Password") < top("Continue with Google"), "Email must precede Google"
     adb("shell", "input", "keyevent", "4")
     root = wait_for("Pointify", "Explore community")
     tap(root, "Settings")

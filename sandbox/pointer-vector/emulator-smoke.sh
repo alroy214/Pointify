@@ -7,7 +7,7 @@ a() { adb -s "$serial" "$@"; }
 prop() { a shell getprop "$1" | tr -d '\r'; }
 [[ "$(prop ro.kernel.qemu)" == 1 ]]
 [[ "$(prop ro.build.type)" == userdebug ]]
-[[ "$(prop ro.build.version.sdk)" == 31 ]]
+[[ "$(prop ro.build.version.sdk)" == 29 ]]
 [[ "$(prop ro.product.cpu.abi)" == x86_64 ]]
 echo "PHASE=adb-root-readiness"
 root_ready=false

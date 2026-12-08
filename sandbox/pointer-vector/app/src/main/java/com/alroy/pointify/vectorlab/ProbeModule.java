@@ -17,7 +17,7 @@ import java.lang.reflect.Method;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/** Disposable API31 AVD only. Settings.Global is a lab control, not a production interface. */
+/** Disposable API29 AVD only. Settings.Global is a lab control, not a production interface. */
 public final class ProbeModule extends XposedModule {
     private static final String TAG = "PointifyVectorLab";
     private static final String KEY = "pointify_vector_lab_mode";
@@ -32,7 +32,7 @@ public final class ProbeModule extends XposedModule {
     }
 
     @Override public void onSystemServerStarting(SystemServerStartingParam param) {
-        if (Build.VERSION.SDK_INT != 31 || !"userdebug".equals(Build.TYPE)
+        if (Build.VERSION.SDK_INT != 29 || !"userdebug".equals(Build.TYPE)
                 || !isDisposableEmulator()) {
             Log.i(TAG, "SKIP_UNSUPPORTED_DEVICE sdk=" + Build.VERSION.SDK_INT
                     + " type=" + Build.TYPE + " device=" + Build.DEVICE);

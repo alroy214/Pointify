@@ -267,6 +267,7 @@
     <string name="enabler_status_installed">Pointify Enabler: installed, not verified active</string>
     <string name="enabler_status_missing">Pointify Enabler: not installed (optional)</string>
     <string name="enabler_status_checking">Pointify Enabler: checking status…</string>
+    <string name="designer_action">AI</string>
     <string name="designer_title">AI Designer</string>
     <string name="designer_tagline">Imagine it. Make it yours.</string>
     <string name="designer_private">Create unique cursors with private, on-device AI.</string>

@@ -56,10 +56,10 @@ internal fun StudioCustomizeScreen(
             previewSeconds,
             cancelPreview,
             importImage,
-            importDesign
+            importDesign,
+            aiDesigner = { AiDesignerEntry(images, actions.enabled, edit) }
         )
     }
-    AiDesignerEntry(images, actions.enabled, edit)
     if (wide) {
         Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {

@@ -5,11 +5,12 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -29,7 +30,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.alroy.pointify.ActionGlyph
 import com.alroy.pointify.R
+import com.alroy.pointify.StudioDimensions
+import com.alroy.pointify.StudioGlyph
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerDesign
 import kotlinx.coroutines.awaitCancellation
@@ -78,8 +82,10 @@ private fun DesignerLauncher(
     var description by rememberSaveable { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     if (state.phase == DesignerPhase.UNAVAILABLE) return
-    FilledTonalButton(onClick = { open = true }, enabled = enabled) {
-        Text(stringResource(R.string.designer_title))
+    TextButton(onClick = { open = true }, enabled = enabled) {
+        ActionGlyph(StudioGlyph.Sparkles)
+        Spacer(Modifier.width(StudioDimensions.CompactIconGap))
+        Text(stringResource(R.string.designer_action))
     }
     if (open) {
         ModalBottomSheet(onDismissRequest = { open = false }) {

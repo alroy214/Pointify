@@ -99,13 +99,15 @@ internal fun EditorFileActions(
     previewSeconds: Int,
     cancelPreview: () -> Unit,
     importImage: () -> Unit,
-    importDesign: () -> Unit
+    importDesign: () -> Unit,
+    aiDesigner: @Composable () -> Unit = {}
 ) {
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalArrangement = Arrangement.spacedBy(0.dp)
     ) {
         EditorPreviewActions(canPreview, preview, previewSeconds, cancelPreview)
+        aiDesigner()
         EditorImportMenu(actions.enabled, importImage, importDesign)
         SavedDesignActions(profile, actions)
     }

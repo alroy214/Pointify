@@ -1,21 +1,17 @@
 package com.alroy.pointify.sandbox;
 
 import android.os.IBinder;
-import android.os.ParcelFileDescriptor;
-import java.io.ByteArrayOutputStream;
-import java.io.FileDescriptor;
-import android.system.Os;
-import android.system.OsConstants;
+import android.content.res.AssetFileDescriptor;
+import android.content.res.Resources;
+import android.util.TypedValue;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
-import android.graphics.Bitmap;
-import android.graphics.Canvas;
-import android.graphics.Paint;
 
 /** Emulator-only experiment. Not an application component or user-facing root action. */
 public final class EmulatorFrroTrial {
     private static final String OWNER = "com.android.shell";
-    private static final String NAME = "PointifyLabMemoryCursor";
-    private static final String CONTROL_NAME = "PointifyLabMemoryControl";
+    private static final String NAME = "PointifyLabHandAsset";
+    private static final String CONTROL_NAME = "PointifyLabAssetControl";
     private static final String TARGET = "android";
     private static final String RESOURCE = "android:drawable/pointer_arrow";
     private EmulatorFrroTrial() {}
@@ -42,7 +38,7 @@ public final class EmulatorFrroTrial {
 
         String name = scalar ? CONTROL_NAME : NAME;
         String resource = scalar ? "android:color/black" : RESOURCE;
-        System.out.println("CASE=" + (scalar ? "scalar-registration-only" : "binary-cursor-memfd"));
+        System.out.println("CASE=" + (scalar ? "scalar-registration-only" : "framework-hand-asset"));
         System.out.println("idmap2d before: " + prop("init.svc.idmap2d"));
         Class<?> service = Class.forName("android.content.om.IOverlayManager");
         Class<?> identifier = Class.forName("android.content.om.OverlayIdentifier");
@@ -70,8 +66,7 @@ public final class EmulatorFrroTrial {
         boolean attempted = false;
         boolean removed = false;
         try {
-            byte[] png = scalar ? null : createPng();
-            try (ParcelFileDescriptor fd = scalar ? null : memoryDescriptor(png)) {
+            try (AssetFileDescriptor fd = scalar ? null : frameworkHandAsset()) {
                 System.out.println("PHASE: constructing fabricated overlay");
                 Object ob = builder.getConstructor(String.class, String.class, String.class)
                     .newInstance(OWNER, name, TARGET);
@@ -79,12 +74,26 @@ public final class EmulatorFrroTrial {
                     builder.getMethod("setResourceValue", String.class, int.class, int.class)
                         .invoke(ob, resource, android.util.TypedValue.TYPE_INT_COLOR_ARGB8, 0xff010101);
                 } else {
-                    System.out.println("FD_SIZE=" + fd.getStatSize() + " PNG_SIZE=" + png.length);
-                    if (fd.getStatSize() <= 0 || fd.getStatSize() != png.length) {
-                        throw new IllegalStateException("Invalid binary descriptor size");
+                    int handId = Resources.getSystem().getIdentifier("pointer_hand", "drawable", TARGET);
+                    // D2a: supported Builder call, no transaction or mutation if rejected.
+                    Object referenceBuilder = builder.getConstructor(String.class, String.class, String.class)
+                        .newInstance(OWNER, "PointifyLabReferenceProbe", TARGET);
+                    try {
+                        builder.getMethod("setResourceValue", String.class, int.class, int.class)
+                            .invoke(referenceBuilder, RESOURCE, TypedValue.TYPE_REFERENCE, handId);
+                        System.out.println("REFERENCE_BUILDER_ACCEPTED=true");
+                        // This is only a construction probe. Do not register a second overlay.
+                    } catch (InvocationTargetException error) {
+                        if (!(error.getCause() instanceof IllegalArgumentException)) throw error;
+                        System.out.println("REFERENCE_BUILDER_REJECTED=" + error.getCause());
                     }
-                    builder.getMethod("setResourceValue", String.class, ParcelFileDescriptor.class, String.class)
-                        .invoke(ob, resource, fd, "mdpi");
+                    // D2b: documented asset descriptor API; existing framework APK, read-only.
+                    System.out.println("ASSET_OFFSET=" + fd.getStartOffset() + " ASSET_LENGTH=" + fd.getLength());
+                    if (fd.getLength() <= 0 || fd.getStartOffset() < 0) {
+                        throw new IllegalStateException("Invalid asset extent");
+                    }
+                    builder.getMethod("setResourceValue", String.class, AssetFileDescriptor.class, String.class)
+                        .invoke(ob, RESOURCE, fd, "mdpi");
                 }
                 Object fabricated = builder.getMethod("build").invoke(ob);
                 Object registration = txBuilder.getConstructor().newInstance();
@@ -140,45 +149,20 @@ public final class EmulatorFrroTrial {
         }
     }
 
-    private static byte[] createPng() throws Exception {
-        Bitmap bitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888);
-        try {
-            Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-            paint.setColor(0xffff00b4);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(10);
-            new Canvas(bitmap).drawCircle(48, 48, 36, paint);
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
-                throw new IllegalStateException("PNG encoding failed");
-            }
-            return out.toByteArray();
-        } finally {
-            bitmap.recycle();
+    private static AssetFileDescriptor frameworkHandAsset() throws Exception {
+        Resources resources = Resources.getSystem();
+        int id = resources.getIdentifier("pointer_hand", "drawable", TARGET);
+        if (id == 0) throw new IllegalStateException("Framework hand bitmap unavailable");
+        TypedValue value = new TypedValue();
+        resources.getValue(id, value, true);
+        System.out.println("HAND_ASSET=" + value.string);
+        if (value.string == null || !value.string.toString().endsWith(".png")) {
+            throw new IllegalStateException("Expected an existing PNG hand resource");
         }
-    }
-
-    private static ParcelFileDescriptor memoryDescriptor(byte[] png) throws Exception {
-        // Reflection accommodates SDK stubs that omit the syscall wrapper.
-        Method create = Os.class.getMethod("memfd_create", String.class, int.class);
-        int cloexec = OsConstants.class.getField("MFD_CLOEXEC").getInt(null);
-        FileDescriptor raw = (FileDescriptor) create.invoke(null, "pointify-frro-lab", cloexec);
-        try {
-            int offset = 0;
-            while (offset < png.length) {
-                int count = Os.write(raw, png, offset, png.length - offset);
-                if (count <= 0) throw new IllegalStateException("Short memfd write");
-                offset += count;
-            }
-            if (Os.fstat(raw).st_size != png.length ||
-                    Os.lseek(raw, 0, OsConstants.SEEK_SET) != 0) {
-                throw new IllegalStateException("Unexpected memfd length or position");
-            }
-            System.out.println("MEMFD_READY=true");
-            return ParcelFileDescriptor.dup(raw);
-        } finally {
-            Os.close(raw);
-        }
+        AssetFileDescriptor descriptor = resources.openRawResourceFd(id);
+        if (descriptor == null) throw new IllegalStateException("Framework hand asset compressed or inaccessible");
+        System.out.println("FRAMEWORK_ASSET_FD_READY=true");
+        return descriptor;
     }
 
     private static String prop(String name) throws Exception {

@@ -16,4 +16,9 @@
     <string name="setup_restore">Restore the original pointer in Pointify. Disable only Pointify Enabler in Vector, then restart using your established root-preserving reboot method if necessary. This screen does not request root or change modules.</string>
     <string name="setup_scope_title">Framework and scope verification</string>
     <string name="setup_scope_limit">This app cannot read Vector’s private configuration without additional privileges. Confirm both scopes and module activation in Vector; then check Pointify’s read-only status. An installed manager, an API match or a published endpoint is not proof of active host support.</string>
+    <string name="setup_show_icon">Show app icon</string>
+    <string name="setup_icon_failed">Could not change launcher icon visibility.</string>
+    <string name="setup_check_failed">Diagnostic error: %1$s</string>
+    <string name="setup_host_confirmed">System bridge connected. Pointify last verified the endpoint %1$d seconds ago. This is the last successful check, not continuous monitoring.</string>
+    <string name="setup_host_not_seen">System bridge connected, but no successful Pointify check has been recorded. In Vector, confirm Pointify (com.alroy.pointify, user 0) is selected as well as System Framework. Reopen Pointify and check About, then refresh here.</string>
 </resources>

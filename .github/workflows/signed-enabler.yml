@@ -1,12 +1,15 @@
 name: Signed Pointify Enable
 on:
-  # Official releases are intentional, never triggered by ordinary commits.
+  # Official releases are intentional: dispatch or an explicit release-version marker change only.
   workflow_dispatch:
     inputs:
       release_reason:
         description: 'Dedicated Enable update approved for official release'
         required: true
         type: string
+  push:
+    branches: [main]
+    paths: ['enabler/release-version.txt']
 permissions:
   contents: read
 concurrency:
@@ -14,7 +17,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   signed-enabler:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: pointify-signing
     steps:
@@ -35,13 +38,10 @@ jobs:
       - name: Set independent Enable version
         run: |
           set -euo pipefail
-          patch=$((GITHUB_RUN_NUMBER - 1))
-          [[ "$patch" -ge 0 ]]
-          version=1
-          if [[ "$patch" -gt 0 ]]; then version="1.$patch"; fi
+          read -r version code < enabler/release-version.txt
+          [[ "$version" =~ ^[1-9][0-9]*(\.[0-9]+)*$ && "$code" =~ ^[0-9]+$ && "$code" -gt 28 ]]
           echo "ENABLE_VERSION=$version" >> "$GITHUB_ENV"
-          # Previous signed companion had versionCode 27; preserve upgrade compatibility.
-          echo "ENABLE_VERSION_CODE=$((27 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+          echo "ENABLE_VERSION_CODE=$code" >> "$GITHUB_ENV"
       - name: Fetch known compatible signed Main 0.2.25
         env:
           GH_TOKEN: ${{ github.token }}
@@ -88,7 +88,7 @@ jobs:
           if-no-files-found: error
   publish-enabler:
     needs: signed-enabler
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -107,11 +107,11 @@ jobs:
           apks=(dist/*.apk)
           [[ ${#apks[@]} -eq 1 ]]
           filename=${apks[0]##*/}
-          [[ "$filename" =~ ^Pointify-Enable-v(1(\.[0-9]+)?)\.apk$ ]]
+          [[ "$filename" =~ ^Pointify-Enable-v([1-9][0-9]*(\.[0-9]+)*)\.apk$ ]]
           version=${BASH_REMATCH[1]}
           tag="enabler-v$version"
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "::notice::Enable version already exists; refusing to overwrite"
             exit 0
           fi
-          gh release create "$tag" "${apks[0]}" dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Pointify Enable v$version" --notes "Independent Enable release. Verified host: signed Pointify 0.2.25. Main remains in development on 0.2.x. Requires compatible Google Pixel ARM64 and Vector API 102; physical Pixel compatibility is not certified. See enabler/README.md for setup and recovery. Commit: $GITHUB_SHA." --latest=false
+          gh release create "$tag" "${apks[0]}" dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Pointify Enable v$version" --notes "Independent Enable release. Verified host: signed Pointify 0.2.25. Main remains in development on 0.2.x. Requires compatible Google Pixel ARM64 and Vector API 102; v1 confirmed on Pixel 9 Pro XL API 37; this version is not yet physically certified. See enabler/README.md for setup and recovery. Commit: $GITHUB_SHA." --latest=false

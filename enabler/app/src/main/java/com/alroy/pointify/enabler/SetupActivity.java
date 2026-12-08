@@ -1,12 +1,16 @@
 package com.alroy.pointify.enabler;
 
 import android.app.Activity;
+import android.content.ComponentName;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.view.PointerIcon;
 import android.view.View;
 import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.Toast;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -18,6 +22,8 @@ public final class SetupActivity extends Activity {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private TextView status;
     private Button refresh;
+    private CheckBox launcherIcon;
+    private boolean updatingIcon;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -35,18 +41,39 @@ public final class SetupActivity extends Activity {
         refresh.setText(R.string.setup_refresh);
         refresh.setOnClickListener(v -> update());
         content.addView(refresh);
-        addHeading(content, R.string.setup_instructions_title, 20);
-        addText(content, getString(R.string.setup_instructions), 16);
-        addHeading(content, R.string.setup_restore_title, 20);
-        addText(content, getString(R.string.setup_restore), 16);
-        addHeading(content, R.string.setup_scope_title, 20);
-        addText(content, getString(R.string.setup_scope_limit), 16);
+        launcherIcon = new CheckBox(this);
+        launcherIcon.setText(R.string.setup_show_icon);
+        launcherIcon.setOnCheckedChangeListener((button, checked) -> {
+            if (updatingIcon) return;
+            try {
+                getPackageManager().setComponentEnabledSetting(launcherComponent(),
+                        checked ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                                : PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                        PackageManager.DONT_KILL_APP);
+            } catch (RuntimeException error) {
+                Toast.makeText(this, R.string.setup_icon_failed, Toast.LENGTH_LONG).show();
+                syncIcon();
+            }
+        });
+        content.addView(launcherIcon);
         setContentView(scroll);
     }
 
     @Override protected void onStart() {
         super.onStart();
+        syncIcon();
         update();
+    }
+
+    private ComponentName launcherComponent() {
+        return new ComponentName(this, getPackageName() + ".Launcher");
+    }
+
+    private void syncIcon() {
+        updatingIcon = true;
+        launcherIcon.setChecked(getPackageManager().getComponentEnabledSetting(launcherComponent())
+                == PackageManager.COMPONENT_ENABLED_STATE_ENABLED);
+        updatingIcon = false;
     }
 
     private void addHeading(LinearLayout content, int text, int sp) {
@@ -68,31 +95,38 @@ public final class SetupActivity extends Activity {
         refresh.setEnabled(false);
         status.setText(R.string.setup_checking);
         worker.execute(() -> {
-            final SetupState result = inspect();
+            String result;
+            try { result = inspect(); }
+            catch (RuntimeException error) {
+                result = getString(R.string.setup_check_failed, error.getClass().getSimpleName());
+            }
+            final String diagnostic = result;
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
-                status.setText(message(result));
+                status.setText(diagnostic);
                 refresh.setEnabled(true);
             });
         });
     }
 
-    private SetupState inspect() {
+    private String inspect() {
         boolean installed = false;
         boolean signed = false;
         boolean samsungApi = false;
         boolean bridge = false;
+        long hostReadyAt = -1L;
+        String bridgeError = null;
         PackageManager pm = getPackageManager();
         try {
             pm.getPackageInfo(BridgeProvider.MAIN, 0);
             installed = true;
             signed = pm.checkSignatures(BridgeProvider.MAIN, getPackageName())
                     == PackageManager.SIGNATURE_MATCH;
-        } catch (Exception ignored) { }
+        } catch (PackageManager.NameNotFoundException absent) { /* Host missing. */ }
         try {
             PointerIcon.class.getMethod("semSetDefaultPointerIcon", int.class, PointerIcon.class);
             samsungApi = true;
-        } catch (Exception ignored) { }
+        } catch (NoSuchMethodException absent) { /* No OEM API. */ }
         boolean eligible = RuntimeEligibility.pixel(Build.VERSION.SDK_INT, Build.TYPE, Build.MANUFACTURER,
                 Build.BRAND, Build.MODEL, Build.SUPPORTED_ABIS) || "userdebug".equals(Build.TYPE)
                 && Build.SUPPORTED_ABIS.length > 0
@@ -102,10 +136,23 @@ public final class SetupActivity extends Activity {
             try {
                 Bundle result = getContentResolver().call(BridgeProvider.URI, "health", null, null);
                 bridge = result != null && result.getBoolean("bridgePresent");
-            } catch (Exception ignored) { }
+                if (result == null) bridgeError = "Empty response";
+                else hostReadyAt = result.getLong("hostReadyAt", -1L);
+            } catch (Exception error) { bridgeError = error.getClass().getSimpleName(); }
         }
-        return SetupState.resolve(BackendSpec.forSdk(Build.VERSION.SDK_INT) != null,
+        SetupState state = SetupState.resolve(BackendSpec.forSdk(Build.VERSION.SDK_INT) != null,
                 samsungApi, installed, signed, eligible, bridge);
+        String diagnostic = getString(message(state));
+        if (bridgeError != null) diagnostic += "\n\n" + getString(R.string.setup_check_failed, bridgeError);
+        if (state == SetupState.BRIDGE_PRESENT) {
+            if (hostReadyAt >= 0 && hostReadyAt <= SystemClock.elapsedRealtime()) {
+                long seconds = (SystemClock.elapsedRealtime() - hostReadyAt) / 1000;
+                diagnostic = getString(R.string.setup_host_confirmed, seconds);
+            } else {
+                diagnostic = getString(R.string.setup_host_not_seen);
+            }
+        }
+        return diagnostic;
     }
 
     private static int message(SetupState state) {

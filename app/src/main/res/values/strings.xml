@@ -166,6 +166,7 @@
     <string name="ui_save_design_hint">Save a pointer from Customize or import a design.</string>
     <string name="status_save_preferences_failed">Could not save changes. Please try again.</string>
     <string name="status_design_updated">Design updated</string>
+    <string name="status_saving_design">Saving design…</string>
     <string name="status_design_saved">Design saved</string>
     <string name="status_save_design_failed">Could not save design. Please try again.</string>
     <string name="status_settings_reset">Settings reset</string>

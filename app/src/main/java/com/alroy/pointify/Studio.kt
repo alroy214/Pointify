@@ -23,6 +23,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -131,6 +132,7 @@ private fun rememberStudioBindings(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val operations = remember(store) { StudioPersistence(store) }
+    val displayedState = rememberUpdatedState(state)
     val files =
         remember(store, images) { StudioFileOperations(context.applicationContext, store, images) }
     // The Home design is independent of the temporary editor selection.
@@ -157,7 +159,9 @@ private fun rememberStudioBindings(
     )
     val lifecycle = BindPointerPreviewLifecycle(pointerActions)
     val transactions = remember(scope, context, operations, files, store, engine) {
-        StudioTransactions(scope, operations, files, store, engine) { feedback ->
+        StudioTransactions(
+            scope, operations, files, store, engine, { displayedState.value }
+        ) { feedback ->
             runtime.status = feedback.resolve(context)
         }
     }
@@ -435,6 +439,7 @@ private class StudioTransactions(
     private val files: StudioFileOperations,
     private val store: StudioStore,
     private val engine: PointerEngine,
+    private val displayedState: () -> StudioState,
     private val onMessage: (PointerFeedback) -> Unit
 ) {
     fun preference(action: suspend () -> Unit) {
@@ -446,11 +451,13 @@ private class StudioTransactions(
         name: String?,
         design: PointerDesign,
         onRunning: (Boolean) -> Unit,
-        onSaved: () -> Unit
+        onSaved: (SavedPointer) -> Unit
     ) {
         launch(R.string.status_save_design_failed, onRunning) {
-            operations.saveDesign(id, name, design)
-            onSaved()
+            val committed = operations.saveDesign(id, name, design)
+            // Persistence and the displayed library state are acknowledged separately.
+            awaitDisplayedDesign(snapshotFlow { displayedState() }, committed)
+            onSaved(committed)
             message(
                 if (name ==
                     null
@@ -834,8 +841,8 @@ private class StudioEditorActions(
 
     private fun persist(id: String, name: String?) {
         val snapshot = editor.draft.value
-        transactions.saveDesign(id, name, snapshot, onSaving) {
-            editor.markSaved(snapshot, id)
+        transactions.saveDesign(id, name, snapshot, onSaving) { committed ->
+            editor.markSaved(committed.design, committed.id)
             showSaveDialog(false)
         }
     }

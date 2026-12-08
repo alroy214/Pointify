@@ -89,24 +89,26 @@ a install pointify-main/app/build/outputs/apk/debug/app-debug.apk
 a install pointify-main/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 a install enabler/app/build/outputs/apk/debug/app-debug.apk
 setup_ui() {
-  local label="$1" expected="$2"
+  local label="$1" expected="$2" refresh_text="${3:-Refresh diagnostics}"
   a shell am start -W -n "$pkg/.SetupActivity"
   local ok=false
   for attempt in $(seq 1 12); do
     a shell uiautomator dump /data/local/tmp/pointify-setup.xml >/dev/null
     a pull /data/local/tmp/pointify-setup.xml "integration-setup-$label.xml" >/dev/null
-    if python3 - "integration-setup-$label.xml" "$expected" <<'PY'
+    if python3 - "integration-setup-$label.xml" "$expected" "$refresh_text" <<'PY'
 import sys
 import xml.etree.ElementTree as ET
 nodes = list(ET.parse(sys.argv[1]).iter("node"))
-assert any(n.get("text", "").startswith(sys.argv[2]) for n in nodes)
-assert any(n.get("text") == "Refresh diagnostics" and n.get("enabled") == "true" for n in nodes)
+assert any(n.get("text", "").startswith(sys.argv[2]) for n in nodes), [n.get("text") for n in nodes]
+assert any(n.get("text", "").casefold() == sys.argv[3].casefold()
+           and n.get("class") == "android.widget.Button"
+           and n.get("enabled") == "true" for n in nodes), [(n.get("text"), n.get("enabled")) for n in nodes]
 PY
     then ok=true; break; fi
     sleep 1
   done
-  [[ "$ok" == true ]]
   a exec-out screencap -p > "enabler-setup-$label.png"
+  [[ "$ok" == true ]]
   a shell input keyevent KEYCODE_HOME
 }
 setup_ui inactive "System bridge not detected."
@@ -195,9 +197,49 @@ instrument_case providerRecoveryRestoresHost
 [[ "$(a shell getenforce | tr -d '\r')" == Enforcing ]]
 echo "PROVIDER_RESTART_RECOVERY_VERIFIED=true"
 setup_ui recovered "System endpoint published."
+# Android 13 per-app locale, limited to the disposable companion.
+a shell cmd locale set-app-locales "$pkg" --user 0 --locales he
+setup_ui hebrew "זוהתה נקודת חיבור" "רענון אבחון"
+a shell cmd locale set-app-locales "$pkg" --user 0 --locales en
 instrument_case studioRequestsFromMainDispatchToRealBridge
 [[ "$(a shell pidof system_server | tr -d '\r')" == "$pid" ]]
 [[ "$(a shell getenforce | tr -d '\r')" == Enforcing ]]
 echo "SETUP_UI_AND_REAL_HOST_DISPATCH_VERIFIED=true"
-cli modules disable "$pkg"
 kill "$mouse_pid" 2>/dev/null || true
+echo "PHASE=release-signed-runtime"
+# Upgrade both packages to the actual non-debuggable candidates with the same disposable signer.
+a install -r lab-runtime/host.apk
+a install -r lab-runtime/companion.apk
+a logcat -c
+python3 "$tmp/Magisk/build.py" emulator "$tmp/magisk.apk"
+wait_boot
+release_pid="$(a shell pidof system_server | tr -d '\r')"
+[[ -n "$release_pid" ]]
+for attempt in $(seq 1 50); do
+  a logcat -d -s PointifyEnabler:V > "$tmp/release-bridge.log"
+  if grep -q BRIDGE_PUBLISHED "$tmp/release-bridge.log"; then break; fi
+  sleep 1
+done
+grep -q BRIDGE_PUBLISHED "$tmp/release-bridge.log"
+release_case() {
+  a shell am instrument -w -r -e class "com.alroy.pointify.EnablerReleaseProbe#$1" com.alroy.pointify.test/androidx.test.runner.AndroidJUnitRunner | tee "integration-release-$1.txt"
+  grep -q 'OK (1 test)' "integration-release-$1.txt"
+}
+release_case signedReleaseHostAndProtocol
+a logcat -d -s PointifyEnabler:V | tee integration-release-hook.txt
+grep -q POINTIFY_HOOKS_INSTALLED integration-release-hook.txt
+grep -q CURSOR_APPLIED integration-release-hook.txt
+grep -q CURSOR_RESTORED integration-release-hook.txt
+[[ "$(a shell pidof system_server | tr -d '\r')" == "$release_pid" ]]
+[[ "$(a shell getenforce | tr -d '\r')" == Enforcing ]]
+echo "SIGNED_RELEASE_POSITIVE_AND_PROTOCOL_VERIFIED=true"
+# A differently signed exact-package host must be refused. This is a disposable emulator only.
+a uninstall com.alroy.pointify.test
+a uninstall com.alroy.pointify
+a install lab-runtime/wrong-host.apk
+a install lab-runtime/wrong-test.apk
+release_case wrongSignerCannotConnect
+[[ "$(a shell pidof system_server | tr -d '\r')" == "$release_pid" ]]
+[[ "$(a shell getenforce | tr -d '\r')" == Enforcing ]]
+echo "SIGNED_RELEASE_WRONG_SIGNER_REJECTED=true"
+cli modules disable "$pkg"

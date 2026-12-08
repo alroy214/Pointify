@@ -8,7 +8,7 @@ permissions:
 jobs:
   integration:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
@@ -19,7 +19,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 'cb540e0f1e44b1c834e72168bc03261f7f500e70'
+          ref: 'a087f5a3a603885550a9ea455716c3af9560b413'
           path: pointify-main
           persist-credentials: false
       - uses: actions/setup-java@v4
@@ -35,9 +35,32 @@ jobs:
       - name: Validate and build both debug apps on same runner
         run: |
           bash -n enabler/integration/emulator.sh
-          cp enabler/integration/EnablerIntegrationTest.kt pointify-main/app/src/androidTest/java/com/alroy/pointify/
-          (cd enabler && gradle :app:assembleDebug --no-daemon)
-          (cd pointify-main && gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon)
+          cp enabler/integration/EnablerIntegrationTest.kt enabler/integration/EnablerReleaseProbe.kt pointify-main/app/src/androidTest/java/com/alroy/pointify/
+          (cd enabler && gradle :app:assembleDebug :app:assembleRelease --no-daemon)
+          (cd pointify-main && gradle :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease --no-daemon)
+      - name: Sign disposable release runtime candidates
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          mkdir -p lab-runtime
+          key="$HOME/.android/debug.keystore"
+          test -f "$key"
+          pin="$(keytool -exportcert -keystore "$key" -alias androiddebugkey -storepass android | sha256sum | cut -d' ' -f1)"
+          sign() {
+            "$tools/zipalign" -P 16 -f 4 "$1" "lab-runtime/$2-aligned.apk"
+            "$tools/apksigner" sign --ks "$key" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --v4-signing-enabled false --out "lab-runtime/$2.apk" "lab-runtime/$2-aligned.apk"
+          }
+          sign pointify-main/app/build/outputs/apk/release/app-release-unsigned.apk host
+          sign enabler/app/build/outputs/apk/release/app-release-unsigned.apk companion
+          python3 enabler/tools/release/verify_candidates.py --host lab-runtime/host.apk --companion lab-runtime/companion.apk --cert-sha256 "$pin" --apksig-jar "$tools/lib/apksigner.jar" --aapt2 "$tools/aapt" --dexdump "$tools/dexdump"
+          # Exact host ID with a different temporary signer, and matching test APK.
+          keytool -genkeypair -keystore lab-runtime/wrong.p12 -storetype PKCS12 -storepass lab-only -keypass lab-only -alias wrong -keyalg RSA -keysize 2048 -validity 1 -dname 'CN=Wrong Disposable Runtime Signer'
+          for pair in "lab-runtime/host-aligned.apk wrong-host" "pointify-main/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk wrong-test"; do
+            read -r source output <<< "$pair"
+            "$tools/apksigner" sign --ks lab-runtime/wrong.p12 --ks-key-alias wrong --ks-pass pass:lab-only --key-pass pass:lab-only --v4-signing-enabled false --out "lab-runtime/$output.apk" "$source"
+          done
+          rm -f lab-runtime/wrong.p12
       - name: Build API29 relative mouse helper
         if: matrix.api == 29
         run: |

@@ -4,7 +4,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -153,10 +152,14 @@ internal fun StudioBottomBar(
     )
     val indicator = MaterialTheme.colorScheme.secondaryContainer
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = MaterialTheme.colorScheme.surface,
         modifier = Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars)
     ) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
+            Box(
+                Modifier.matchParentSize().padding(horizontal = 4.dp, vertical = 3.dp)
+                    .studioGlassSurface(RoundedCornerShape(PILL_CORNER_PERCENT))
+            )
             val segment = maxWidth / navigationScreens.size
             val position = animated.coerceIn(0f, navigationScreens.lastIndex.toFloat())
             val morph = sin((position % 1f) * Math.PI).toFloat()
@@ -174,7 +177,8 @@ internal fun StudioBottomBar(
                         height
                     ).testTag(
                         "navigation-indicator"
-                    ).clip(RoundedCornerShape(PILL_CORNER_PERCENT)).background(
+                    ).studioGlassIndicator(
+                        RoundedCornerShape(PILL_CORNER_PERCENT),
                         lerp(
                             indicator,
                             MaterialTheme.colorScheme.primaryContainer,
@@ -267,7 +271,7 @@ internal fun StudioRail(
     )
     val active = MaterialTheme.colorScheme.primaryContainer
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = MaterialTheme.colorScheme.surface,
         modifier = Modifier.width(
             88.dp
         ).fillMaxHeight().windowInsetsPadding(
@@ -276,6 +280,10 @@ internal fun StudioRail(
     ) {
         Box(contentAlignment = Alignment.Center) {
             Box(Modifier.width(80.dp).height(72.dp * navigationScreens.size)) {
+                Box(
+                    Modifier.matchParentSize().padding(horizontal = 2.dp, vertical = 2.dp)
+                        .studioGlassSurface(RoundedCornerShape(PILL_CORNER_PERCENT))
+                )
                 val position = animated.coerceIn(0f, navigationScreens.lastIndex.toFloat())
                 val morph = sin((position % 1f) * Math.PI).toFloat()
                 val height = 60.dp + 12.dp * morph
@@ -285,8 +293,8 @@ internal fun StudioRail(
                     ).align(Alignment.TopCenter)
                         .width(
                             72.dp - 8.dp * morph
-                        ).height(height).clip(RoundedCornerShape(24.dp + 8.dp * morph))
-                        .background(
+                        ).height(height).studioGlassIndicator(
+                            RoundedCornerShape(24.dp + 8.dp * morph),
                             lerp(
                                 active,
                                 MaterialTheme.colorScheme.secondaryContainer,

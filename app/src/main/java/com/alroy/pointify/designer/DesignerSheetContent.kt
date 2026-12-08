@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.ActionGlyph
@@ -55,8 +56,6 @@ internal fun DesignerHeader(dismiss: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            ActionGlyph(StudioGlyph.Sparkles)
-            Spacer(Modifier.width(8.dp))
             Text(
                 stringResource(R.string.designer_title),
                 modifier = Modifier.weight(1f),
@@ -124,7 +123,17 @@ internal fun DesignerPrompt(
         DesignerCandidate(candidate, images, description.isNotBlank(), use, dismiss) {
             generate(description, expert)
         }
+    } else {
+        DesignerGenerateButton(description, expert, generate)
     }
+}
+
+@Composable
+private fun DesignerGenerateButton(
+    description: String,
+    expert: Boolean,
+    generate: (String, Boolean) -> Unit
+) {
     Button(
         onClick = { generate(description, expert) },
         enabled = description.isNotBlank(),
@@ -254,7 +263,16 @@ internal fun DesignerProgress(state: DesignerState, dismiss: () -> Unit, check: 
             }
         )
     )
-    TextButton(onClick = dismiss) { Text(stringResource(R.string.designer_continue)) }
+    state.downloadedBytes?.let { bytes ->
+        val downloaded = android.text.format.Formatter.formatFileSize(LocalContext.current, bytes)
+        Text(stringResource(R.string.designer_downloaded, downloaded))
+    }
+    if (state.phase == DesignerPhase.GENERATING) {
+        TextButton(onClick = dismiss) { Text(stringResource(R.string.designer_cancel_generation)) }
+    } else {
+        Text(stringResource(R.string.designer_continue_hint))
+        TextButton(onClick = dismiss) { Text(stringResource(R.string.designer_continue)) }
+    }
     if (state.phase == DesignerPhase.DOWNLOADING && state.downloadedBytes == null) {
         TextButton(onClick = check) { Text(stringResource(R.string.designer_retry)) }
     }

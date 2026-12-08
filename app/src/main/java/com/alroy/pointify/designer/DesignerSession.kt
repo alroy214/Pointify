@@ -83,12 +83,13 @@ internal class DesignerSession(private val provider: DesignerProvider) : AutoClo
 
     private suspend fun operation(block: suspend () -> Unit) {
         if (closed || !mutex.tryLock()) return
+        val previous = mutable.value
         try {
             block()
         } catch (_: TimeoutCancellationException) {
             update(DesignerState(DesignerPhase.FAILED))
         } catch (e: CancellationException) {
-            update(DesignerState(DesignerPhase.CHECKING))
+            update(previous)
             throw e
         } catch (_: Exception) {
             update(DesignerState(DesignerPhase.FAILED))

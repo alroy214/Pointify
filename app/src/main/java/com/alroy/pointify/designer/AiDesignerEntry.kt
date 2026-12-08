@@ -39,6 +39,7 @@ import com.alroy.pointify.StudioDimensions
 import com.alroy.pointify.StudioGlyph
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerDesign
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 
@@ -53,8 +54,8 @@ internal fun AiDesignerEntry(images: LocalImages, enabled: Boolean, edit: (Point
         val provider = createProvider() ?: return@LaunchedEffect
         val next = DesignerSession(provider)
         try {
-            next.check()
             session = next
+            next.check()
             awaitCancellation()
         } finally {
             session = null
@@ -85,6 +86,11 @@ private fun DesignerLauncher(
     var description by rememberSaveable { mutableStateOf("") }
     var expert by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    var generation by remember { mutableStateOf<Job?>(null) }
+    val dismiss = {
+        generation?.cancel()
+        open = false
+    }
     if (state.phase == DesignerPhase.UNAVAILABLE) return
     FilledTonalButton(onClick = { open = true }, enabled = enabled) {
         ActionGlyph(StudioGlyph.Sparkles)
@@ -92,7 +98,7 @@ private fun DesignerLauncher(
         Text(stringResource(R.string.designer_action))
     }
     if (open) {
-        ModalBottomSheet(onDismissRequest = { open = false }) {
+        ModalBottomSheet(onDismissRequest = dismiss) {
             DesignerSheet(
                 session = session,
                 state = state,
@@ -102,7 +108,12 @@ private fun DesignerLauncher(
                 expert = expert,
                 changeExpert = { expert = it },
                 launchAction = { action -> scope.launch { action() } },
-                dismiss = { open = false },
+                generate = { text, creative ->
+                    if (generation?.isActive != true) {
+                        generation = scope.launch { session.generate(text, creative) }
+                    }
+                },
+                dismiss = dismiss,
                 use = {
                     if (enabled) {
                         edit(it)
@@ -124,6 +135,7 @@ private fun DesignerSheet(
     expert: Boolean,
     changeExpert: (Boolean) -> Unit,
     launchAction: (suspend () -> Unit) -> Unit,
+    generate: (String, Boolean) -> Unit,
     dismiss: () -> Unit,
     use: (PointerDesign) -> Unit
 ) {
@@ -153,10 +165,9 @@ private fun DesignerSheet(
                     expert,
                     changeExpert,
                     use,
-                    dismiss
-                ) { text, creative ->
-                    launchAction { session.generate(text, creative) }
-                }
+                    dismiss,
+                    generate
+                )
             }
             DesignerPhase.FAILED -> {
                 Text(stringResource(R.string.designer_failed))

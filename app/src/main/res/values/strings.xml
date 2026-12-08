@@ -302,4 +302,7 @@
     <string name="designer_unavailable">On-device designer is unavailable.</string>
     <string name="designer_later">Maybe later</string>
     <string name="designer_continue">Continue editing</string>
+    <string name="designer_continue_hint">Feel free to keep customizing in the meantime.</string>
+    <string name="designer_downloaded">%1$s downloaded</string>
+    <string name="designer_cancel_generation">Cancel generation</string>
 </resources>

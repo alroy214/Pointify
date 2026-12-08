@@ -33,3 +33,7 @@ Start with strict candidate conversion to the current shared model (no persisten
 
 ## Integration slice: SDK and editor entry
 Port the verified Prompt beta5 provider, Kotlin metadata compatibility and scoped R8 rules. Add an editor-scoped session and an opt-in Material sheet. Candidate is temporary until explicit Use design; normal Save and Apply remain independent. Wi-Fi is checked before requesting the SDK download. This is an integration candidate, not physical visual/offline acceptance; the original approved illustration, exact sheet design, shared generation naming/avatars, and full device gates are still required.
+
+## UX and lifecycle follow-up
+
+Keep the header logo-free, remove duplicate Generate/Regenerate actions, show actual downloaded bytes when provided, and let users leave provisioning while it runs. Closing the sheet cancels in-flight generation and restores its preceding session state; no late result is applied. Fake-provider cancellation and unavailable-device regression tests are included. Expert mode currently requests creative combinations of existing shapes; it is not bitmap generation. The isolated bounded custom-vector renderer still needs real model output/device validation before integration. No cloud fallback. Physical offline, memory, integrated APK delta and screenshot acceptance remain open.

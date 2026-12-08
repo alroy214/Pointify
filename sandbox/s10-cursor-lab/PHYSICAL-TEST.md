@@ -1,0 +1,8 @@
+# Physical S10 test protocol (#27)
+
+Build 47971094961 passed; artifact Pointify-S10-CursorLab-0.1 (16128496903).
+Read-only OEM signature preflight passed on the target firmware; native Pointify 0.2.17 works according to owner. The alternate hook has not run on physical hardware.
+
+Use PowerShell 5.1 with adb and authenticated gh. Pass the local device serial as -Serial (not committed). Run s10-lab.ps1 with -Stage Prepare, then Enable only after confirming a working recovery route, manually reboot, Check, Test (Magenta then Cyan), Disable, manually reboot and Check. Uninstall the separate lab only after successful disable/reboot. Test in Settings with physical mouse. Capture baseline and modified/restored screenshots; check current boot logs and stable PID. If failure, stop and use recovery, do not enable other modules or alter SELinux. ADB-based recovery is only available while device and root respond. Timed restore is best effort, not bootloop protection. Existing Pointify and other Vector modules stay untouched. The script is authored but not yet tested in PowerShell on the actual device; do not claim successful physical validation until operator evidence. It performs no automatic reboot. Scope/CLI output checks may need adjustment to actual Vector output. Do not publish device serial or private logs.
+
+The separate production Enabler is still guarded to emulators. S10 lab confirms physical OEM backend only, not the complete non-Samsung path.

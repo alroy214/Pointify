@@ -11,11 +11,12 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
 
-private const val GLASS_TOP_TINT = .12f
+private const val GLASS_TOP_TINT = .16f
 private const val GLASS_BOTTOM_TINT = .06f
-private const val GLASS_EDGE_ALPHA = .28f
-private const val INDICATOR_HIGHLIGHT = .12f
-private const val INDICATOR_EDGE_ALPHA = .20f
+private const val GLASS_EDGE_ALPHA = .22f
+private const val INDICATOR_HIGHLIGHT = .10f
+private const val INDICATOR_EDGE_ALPHA = .16f
+private const val GLASS_HIGHLIGHT_ALPHA = .55f
 
 /**
  * Decorative glass-like tint and edge. No backdrop capture, blur or layout changes.
@@ -33,7 +34,16 @@ internal fun Modifier.studioGlassSurface(shape: Shape): Modifier {
             )
         ),
         shape = shape
-    ).border(1.dp, colors.onSurface.copy(alpha = GLASS_EDGE_ALPHA), shape)
+    ).border(
+        1.dp,
+        Brush.verticalGradient(
+            listOf(
+                colors.onSurface.copy(alpha = GLASS_EDGE_ALPHA),
+                colors.onSurface.copy(alpha = GLASS_EDGE_ALPHA * GLASS_HIGHLIGHT_ALPHA)
+            )
+        ),
+        shape
+    )
 }
 
 @Composable
@@ -41,7 +51,7 @@ internal fun Modifier.studioGlassIndicator(shape: Shape, color: Color): Modifier
     val colors = MaterialTheme.colorScheme
     return background(
         brush = Brush.verticalGradient(
-            listOf(lerp(color, colors.onSurface, INDICATOR_HIGHLIGHT), color)
+            listOf(lerp(color, colors.surfaceContainerHighest, INDICATOR_HIGHLIGHT), color)
         ),
         shape = shape
     ).border(0.5.dp, colors.onSurface.copy(alpha = INDICATOR_EDGE_ALPHA), shape)

@@ -44,6 +44,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
@@ -54,7 +55,10 @@ import kotlin.math.sin
 private const val PILL_CORNER_PERCENT = 50
 private const val BOTTOM_INDICATOR_BLEND = .22f
 private const val RAIL_INDICATOR_BLEND = .25f
-private const val NAVIGATION_SCALE_GAIN = .09f
+private const val NAVIGATION_SCALE_GAIN = .06f
+private const val NAVIGATION_STRETCH = .42f
+private const val NAVIGATION_SPRING_DAMPING = .86f
+private const val NAVIGATION_SPRING_STIFFNESS = 420f
 
 internal enum class Screen(@StringRes val titleRes: Int) {
     Home(R.string.ui_home),
@@ -137,7 +141,11 @@ internal fun StudioBottomBar(
 ) {
     val animated by animateFloatAsState(
         progress,
-        animationSpec = spring(dampingRatio = .9f, stiffness = 380f, visibilityThreshold = .001f),
+        animationSpec = spring(
+            dampingRatio = NAVIGATION_SPRING_DAMPING,
+            stiffness = NAVIGATION_SPRING_STIFFNESS,
+            visibilityThreshold = .001f
+        ),
         label = "Navigation progress"
     )
     val indicator = MaterialTheme.colorScheme.secondaryContainer
@@ -147,19 +155,20 @@ internal fun StudioBottomBar(
     ) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             Box(
-                Modifier.matchParentSize().padding(horizontal = 4.dp, vertical = 3.dp)
+                Modifier.matchParentSize().padding(horizontal = 8.dp, vertical = 5.dp)
                     .studioGlassSurface(RoundedCornerShape(PILL_CORNER_PERCENT))
             )
             val segment = maxWidth / navigationScreens.size
             val position = animated.coerceIn(0f, navigationScreens.lastIndex.toFloat())
             val morph = sin((position % 1f) * Math.PI).toFloat()
-            val base = minOf(64.dp, (segment - 8.dp).coerceAtLeast(0.dp))
-            val pill = base + (segment - base) * .65f * morph
-            val height = 32.dp - 5.dp * morph
+            val available = (segment - 16.dp).coerceAtLeast(0.dp)
+            val base = minOf(58.dp, available)
+            val pill = base + (available - base) * NAVIGATION_STRETCH * morph
+            val height = 36.dp - 4.dp * morph
             Box(
                 Modifier.offset(
                     x = segment * position + (segment - pill) / 2,
-                    y = 12.dp + (32.dp - height) / 2
+                    y = 10.dp + (36.dp - height) / 2
                 )
                     .width(
                         pill
@@ -167,7 +176,7 @@ internal fun StudioBottomBar(
                         height
                     ).testTag(
                         "navigation-indicator"
-                    ).padding(horizontal = 4.dp, vertical = 3.dp).studioGlassIndicator(
+                    ).studioGlassIndicator(
                         RoundedCornerShape(PILL_CORNER_PERCENT),
                         lerp(
                             indicator,
@@ -207,13 +216,12 @@ private fun BottomNavigationTabs(
                     .testTag("nav-" + section.name).semantics { this.selected = selected },
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(17.dp))
                 Box(
                     Modifier.graphicsLayer {
                         scaleX = 1f + NAVIGATION_SCALE_GAIN * weight
                         scaleY = scaleX
-                        translationY =
-                            -2.dp.toPx() * weight
+                        translationY = -(0.5.dp.toPx() * weight)
                     }
                 ) {
                     CompositionLocalProvider(
@@ -222,11 +230,12 @@ private fun BottomNavigationTabs(
                         NavGlyph(section)
                     }
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
                 Text(
                     stringResource(section.titleRes),
                     style = MaterialTheme.typography.labelMedium,
                     color = lerp(idle, MaterialTheme.colorScheme.onSurface, weight),
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                     maxLines = 1
                 )
             }
@@ -243,7 +252,7 @@ private fun NavGlyph(screen: Screen) {
         Screen.Settings -> R.drawable.ic_action_nav_settings
         Screen.Community -> R.drawable.ic_action_nav_community
     }
-    StudioVectorIcon(icon, StudioDimensions.NavigationIcon)
+    StudioVectorIcon(icon, 22.dp)
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -256,7 +265,11 @@ internal fun StudioRail(
 ) {
     val animated by animateFloatAsState(
         progress,
-        animationSpec = spring(dampingRatio = .9f, stiffness = 380f, visibilityThreshold = .001f),
+        animationSpec = spring(
+            dampingRatio = NAVIGATION_SPRING_DAMPING,
+            stiffness = NAVIGATION_SPRING_STIFFNESS,
+            visibilityThreshold = .001f
+        ),
         label = "Navigation progress"
     )
     val active = MaterialTheme.colorScheme.primaryContainer
@@ -276,14 +289,14 @@ internal fun StudioRail(
                 )
                 val position = animated.coerceIn(0f, navigationScreens.lastIndex.toFloat())
                 val morph = sin((position % 1f) * Math.PI).toFloat()
-                val height = 60.dp + 12.dp * morph
+                val height = 56.dp + 8.dp * morph
                 Box(
                     Modifier.offset(
                         y = 72.dp * position + (72.dp - height) / 2
                     ).align(Alignment.TopCenter)
                         .width(
-                            72.dp - 8.dp * morph
-                        ).height(height).padding(horizontal = 4.dp, vertical = 3.dp)
+                            64.dp - 4.dp * morph
+                        ).height(height)
                         .studioGlassIndicator(
                             RoundedCornerShape(24.dp + 8.dp * morph),
                             lerp(
@@ -336,14 +349,15 @@ private fun RailNavigationTabs(
                         Modifier.graphicsLayer {
                             scaleX = 1f + NAVIGATION_SCALE_GAIN * weight
                             scaleY = scaleX
-                            translationY =
-                                -2.dp.toPx() * weight
+                            translationY = -(0.5.dp.toPx() * weight)
                         }
                     ) { NavGlyph(s) }
                     Text(
                         stringResource(s.titleRes),
                         style = MaterialTheme.typography.labelMedium,
-                        color = LocalContentColor.current
+                        color = LocalContentColor.current,
+                        fontWeight = if (activeSection == s) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1
                     )
                 }
             }

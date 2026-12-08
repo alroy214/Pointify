@@ -94,29 +94,29 @@ fun CommunityGallery(
                 )
                 GalleryLoadState.Ready -> {
                     LazyVerticalGrid(
-                            columns = GridCells.Adaptive(148.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            if (visible.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
-                                CommunityStatusCard(
-                                    title = stringResource(R.string.community_no_results),
-                                    message = stringResource(R.string.community_empty_description),
-                                    onRetry = onRetry,
-                                )
-                            }
-                            items(visible, key = { it.id }) { design ->
-                                CommunityDesignCard(design, { onDesignSelected(design) }, preview,
-                                    Modifier.animateItem())
-                            }
-                            if (canLoadMore) item(span = { GridItemSpan(maxLineSpan) }) {
-                                FilledTonalButton(onClick = onLoadMore, enabled = !loadingMore,
-                                    modifier = Modifier.fillMaxWidth()) {
-                                    Text(stringResource(if (loadingMore) R.string.community_loading_more
-                                        else R.string.community_load_more))
-                                }
+                        columns = GridCells.Adaptive(148.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        if (visible.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+                            CommunityStatusCard(
+                                title = stringResource(R.string.community_no_results),
+                                message = stringResource(R.string.community_empty_description),
+                                onRetry = onRetry,
+                            )
+                        }
+                        items(visible, key = { it.id }) { design ->
+                            CommunityDesignCard(design, { onDesignSelected(design) }, preview,
+                                Modifier.animateItem())
+                        }
+                        if (canLoadMore) item(span = { GridItemSpan(maxLineSpan) }) {
+                            FilledTonalButton(onClick = onLoadMore, enabled = !loadingMore,
+                                modifier = Modifier.fillMaxWidth()) {
+                                Text(stringResource(if (loadingMore) R.string.community_loading_more
+                                    else R.string.community_load_more))
                             }
                         }
+                    }
                 }
             }
         }

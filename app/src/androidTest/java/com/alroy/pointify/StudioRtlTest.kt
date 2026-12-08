@@ -59,8 +59,10 @@ class StudioRtlTest {
         ).fetchSemanticsNode().boundsInRoot
         assertTrue(
             "Indicator must mirror with Home",
-            kotlin.math.abs(indicator.center.x - home.center.x) < home.width / 2f
+            kotlin.math.abs(indicator.center.x - home.center.x) < home.width / 10f
         )
+        assertTrue("Indicator must have horizontal breathing room", indicator.width < home.width)
+        assertTrue("Indicator must leave room for its label", indicator.height < home.height / 2f)
     }
 
     @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)

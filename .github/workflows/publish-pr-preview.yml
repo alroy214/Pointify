@@ -17,7 +17,7 @@ jobs:
     environment: pointify-preview-signing
     permissions:
       actions: read
-      pull-requests: read
+      pull-requests: write
       contents: write
     steps:
       # No checkout or execution of PR code in this privileged job.
@@ -123,6 +123,7 @@ jobs:
           [[ "${actual,,}" == "${PREVIEW_CERT,,}" ]]
           mv "$RUNNER_TEMP/preview-signed.apk" "$apk"
       - name: Publish preview APK as non-latest prerelease
+        id: release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -167,3 +168,47 @@ jobs:
           gh release create "$TAG" "preview/$filename#$filename" preview/SHA256SUMS.txt --target "$SHA" --title "Pointify $version Preview $preview_number" --notes "Permanently signed preview for PR #$PR. Separate application ID; does not replace the main app. Old debug-signed installations may require one-time migration. Not a stable release." --prerelease --latest=false
           url=$(gh api "repos/$GH_REPO/releases/tags/$TAG" --jq '.assets[] | select(.name | endswith(".apk")) | .browser_download_url')
           printf '[Direct APK](%s)\n' "$url" >> "$GITHUB_STEP_SUMMARY"
+          [[ "$url" == https://github.com/"$GH_REPO"/releases/download/"$TAG/"*.apk ]]
+          printf 'url=%s\nversion=%s\npreview_number=%s\n' "$url" "$version" "$preview_number" >> "$GITHUB_OUTPUT"
+      - name: Show signed direct APK in pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.workflow_run.pull_requests[0].number }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          APK_URL: ${{ steps.release.outputs.url }}
+          VERSION: ${{ steps.release.outputs.version }}
+          PREVIEW: ${{ steps.release.outputs.preview_number }}
+        run: |
+          set -euo pipefail
+          [[ "$PR" =~ ^[0-9]+$ && "$SHA" =~ ^[a-f0-9]{40}$ && "$RUN_ID" =~ ^[0-9]+$ && "$ATTEMPT" =~ ^[0-9]+$ ]]
+          [[ "$VERSION" =~ ^0\.2\.[0-9]+$ && "$PREVIEW" =~ ^[0-9]+$ ]]
+          [[ "$APK_URL" == https://github.com/"$GH_REPO"/releases/download/pointify-pr-"$PR"-"$RUN_ID"-"$ATTEMPT/"*.apk ]]
+          current=$(gh api "repos/$GH_REPO/pulls/$PR" --jq 'if .state == "open" then .head.sha else "" end')
+          if [[ "$current" != "$SHA" ]]; then
+            echo "::notice::PR head changed; skipping outdated download announcement."
+            exit 0
+          fi
+          latest=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID" --jq 'if .status == "completed" and .conclusion == "success" then .run_attempt else 0 end')
+          [[ "$latest" == "$ATTEMPT" ]]
+          marker='<!-- pointify-signed-preview-download -->'
+          body="$RUNNER_TEMP/pointify-preview-comment.md"
+          {
+            printf '%s\n' "$marker"
+            printf '### Pointify %s Preview %s\n\n' "$VERSION" "$PREVIEW"
+            printf '**[Download signed APK](%s)** (direct, no ZIP)\n\n' "$APK_URL"
+            printf 'All required CI jobs passed. Permanently signed preview; separate application ID.\n\n'
+            printf 'Validated commit: `%s` · [CI run](https://github.com/%s/actions/runs/%s)\n' "$SHA" "$GH_REPO" "$RUN_ID"
+          } > "$body"
+          comments=$(gh api --paginate --slurp "repos/$GH_REPO/issues/$PR/comments?per_page=100")
+          existing=$(jq -r --arg marker "$marker" '[.[][] | select(.user.login == "github-actions[bot]" and (.body | startswith($marker)))][0].id // empty' <<< "$comments")
+          current=$(gh api "repos/$GH_REPO/pulls/$PR" --jq 'if .state == "open" then .head.sha else "" end')
+          [[ "$current" == "$SHA" ]] || exit 0
+          if [[ -n "$existing" ]]; then
+            [[ "$existing" =~ ^[0-9]+$ ]]
+            gh api --method PATCH "repos/$GH_REPO/issues/comments/$existing" -F body=@"$body" --silent
+          else
+            gh api --method POST "repos/$GH_REPO/issues/$PR/comments" -F body=@"$body" --silent
+          fi

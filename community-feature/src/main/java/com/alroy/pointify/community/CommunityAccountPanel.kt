@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -46,7 +47,9 @@ fun CommunityAccountPanel(
     var email by remember(state.status) { mutableStateOf("") }
     var password by remember(state.status) { mutableStateOf("") }
     Column(modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(stringResource(R.string.community_account), style = MaterialTheme.typography.titleLarge)
+        Text(stringResource(if (state.status == CommunityAccountStatus.SIGNED_OUT)
+            R.string.community_sign_in else R.string.community_account),
+            style = MaterialTheme.typography.titleLarge)
         if (state.status != CommunityAccountStatus.VERIFIED) {
             Text(stringResource(R.string.community_account_notice), style = MaterialTheme.typography.bodySmall)
         }
@@ -55,20 +58,26 @@ fun CommunityAccountPanel(
         if (state.requestSent) Text(stringResource(R.string.community_account_request_sent))
         when (state.status) {
             CommunityAccountStatus.SIGNED_OUT -> {
+                if (googleAvailable) {
+                    Button(modifier = Modifier.fillMaxWidth(), onClick = {
+                        password = ""
+                        onGoogleSignIn()
+                    }, enabled = !state.busy) {
+                        Text(stringResource(R.string.community_sign_in_google))
+                    }
+                    HorizontalDivider()
+                }
                 OutlinedTextField(email, { email = it }, label = { Text(stringResource(R.string.community_email)) },
                     enabled = !state.busy, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(password, { password = it }, label = { Text(stringResource(R.string.community_password)) },
                     enabled = !state.busy, singleLine = true, visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth())
-                Button(modifier = Modifier.fillMaxWidth(), onClick = {
+                OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = {
                     val submitted = password
                     password = ""
                     onEmailSignIn(email.trim(), submitted)
                 }, enabled = !state.busy && email.isNotBlank() && password.isNotEmpty()) {
                     Text(stringResource(R.string.community_sign_in))
-                }
-                if (googleAvailable) OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = { password = ""; onGoogleSignIn() }, enabled = !state.busy) {
-                    Text(stringResource(R.string.community_sign_in_google))
                 }
                 TextButton(onClick = { password = ""; onResetPassword(email.trim()) },
                     enabled = !state.busy && email.isNotBlank()) { Text(stringResource(R.string.community_reset_password)) }

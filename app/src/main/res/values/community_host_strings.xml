@@ -11,4 +11,5 @@
     <string name="community_home_subtitle">Explore and share pointer designs</string>
     <string name="community_home_description">Discover designs from other creators and share your own favorites with the community.</string>
     <string name="community_home_open">Explore community</string>
+    <string name="community_host_unavailable">Community could not start. Go back and try again.</string>
 </resources>

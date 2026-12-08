@@ -4,6 +4,7 @@ import android.app.Activity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -31,6 +32,7 @@ private class NativeHostState {
     fun clearGallery() {
         controllers = null
         candidate = null
+        failed = false
     }
 }
 
@@ -88,8 +90,12 @@ private fun NativeCommunityHostContent(
         val owner = state.owner
         if (owner == null) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                TextButton(onClick = onExit) {
-                    Text(stringResource(R.string.community_host_review_failed))
+                if (state.failed) {
+                    TextButton(onClick = onExit) {
+                        Text(stringResource(R.string.community_host_unavailable))
+                    }
+                } else {
+                    CircularProgressIndicator()
                 }
             }
         } else {

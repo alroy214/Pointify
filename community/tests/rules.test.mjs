@@ -8,7 +8,7 @@ import { doc, setDoc, updateDoc, getDoc, getDocs, collection, query, where, limi
 let env;
 const db = (uid, claims = {email_verified:true}) => env.authenticatedContext(uid, claims).firestore();
 const ptr = {shape:'Arrow',fill:-1,outline:-16777216,size:28,stroke:1.5,opacity:1,x:.16,y:.12};
-const draft = (uid,slot='1',hasImage=false) => ({ownerUid:uid,slot,title:'Pointer',description:'',category:'classic',version:1,pointer:ptr,hasImage,status:'draft',rating:0,createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
+const draft = (uid,slot='1',hasImage=false) => ({ownerUid:uid,slot,title:'Pointer '+slot,description:'',category:'classic',version:1,pointer:ptr,hasImage,status:'draft',rating:0,createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
 before(async () => {
   env = await initializeTestEnvironment({projectId:'demo-pointify-community',firestore:{rules:readFileSync('firestore.rules','utf8')}});
   await env.clearFirestore();
@@ -27,12 +27,17 @@ test('ownership, bounded schema, publication and interactions', async () => {
   await assertFails(setDoc(doc(a,'config/community'),{enabled:false}));
   await assertFails(setDoc(doc(b,path),draft('alice')));
   await assertFails(setDoc(doc(a,'designs/alice_11'),draft('alice','11')));
+  await assertFails(setDoc(doc(a,path),{...draft('alice'),title:'my private local name'}));
+  await assertFails(setDoc(doc(a,path),{...draft('alice'),description:'free text'}));
+  await assertFails(setDoc(doc(a,path),{...draft('alice'),title:'Pointer 2'}));
   await assertFails(setDoc(doc(a,path),{...draft('alice'),stars:99999}));
   await assertFails(setDoc(doc(a,path),{...draft('alice'),rating:1}));
   await assertFails(setDoc(doc(a,path),{...draft('alice'),pointer:{...ptr,size:'28'}}));
   await assertFails(setDoc(doc(a,path),{...draft('alice'),pointer:{...ptr,fill:0}}));
   await assertFails(setDoc(doc(a,path),{...draft('alice'),pointer:{...ptr,shape:'hidden'}}));
   await assertSucceeds(setDoc(doc(a,path),draft('alice','1',true)));
+  await assertFails(updateDoc(doc(a,path),{title:'free text',updatedAt:serverTimestamp()}));
+  await assertFails(updateDoc(doc(a,path),{description:'free text',updatedAt:serverTimestamp()}));
   await assertFails(getDoc(doc(b,path)));
   await assertFails(updateDoc(doc(a,path),{status:'published',updatedAt:serverTimestamp()}));
   const image=doc(a,path,'payload','icon');
@@ -94,6 +99,7 @@ test('ownership, bounded schema, publication and interactions', async () => {
   await assertSucceeds(setDoc(doc(b,path,'reactions','bob'),{emoji:'🔥',updatedAt:serverTimestamp()}));
   await assertSucceeds(deleteDoc(doc(b,path,'reactions','bob')));
   await assertFails(setDoc(doc(b,path,'comments','bob'),{text:'x'.repeat(501),updatedAt:serverTimestamp()}));
+  await assertFails(setDoc(doc(b,path,'reports','bob'),{reason:'spam',details:'free text',createdAt:serverTimestamp()}));
   await assertSucceeds(setDoc(doc(b,path,'reports','bob'),{reason:'spam',details:'',createdAt:serverTimestamp()}));
   await assertFails(getDoc(doc(a,path,'reports','bob')));
   await assertSucceeds(updateDoc(doc(a,path),{status:'hidden',updatedAt:serverTimestamp()}));
@@ -124,14 +130,14 @@ test('atomic handle cleanup, anonymous access and bounded gallery queries', asyn
   await assertFails(getDocs(query(collection(b,'designs'),where('status','==','published'),limit(21))));
   await assertSucceeds(getDocs(query(collection(b,'designs'),where('status','==','published'),limit(20))));
   await assertFails(setDoc(doc(b,'profiles/alice'),{displayName:'Impersonation',bio:'',updatedAt:serverTimestamp()}));
-  const profile = {displayName:'Bob',handle:'bob',doodle:0,avatarPointer:null,updatedAt:serverTimestamp()};
+  const profile = {displayName:'cosmic_otter_0042',handle:'cosmic_otter_0042',doodle:0,avatarPointer:null,updatedAt:serverTimestamp()};
   const claim = writeBatch(b);
   claim.set(doc(b,'profiles/bob'),profile);
-  claim.set(doc(b,'handles/bob'),{uid:'bob'});
+  claim.set(doc(b,'handles/cosmic_otter_0042'),{uid:'bob'});
   await assertSucceeds(claim.commit());
   const duplicate = writeBatch(a);
   duplicate.set(doc(a,'profiles/alice'),{...profile,displayName:'Alice'});
-  duplicate.set(doc(a,'handles/bob'),{uid:'alice'});
+  duplicate.set(doc(a,'handles/cosmic_otter_0042'),{uid:'alice'});
   await assertFails(duplicate.commit());
   await assertFails(setDoc(doc(b,'profiles/bob'),{displayName:'Bob',bio:'',email:'private@example.invalid',updatedAt:serverTimestamp()}));
   await assertSucceeds(getDoc(doc(a,'profiles/bob')));
@@ -141,7 +147,7 @@ test('atomic handle cleanup, anonymous access and bounded gallery queries', asyn
   // Releasing a claimed handle and removing its profile must be atomic.
   const release = writeBatch(b);
   release.delete(doc(b,'profiles/bob'));
-  release.delete(doc(b,'handles/bob'));
+  release.delete(doc(b,'handles/cosmic_otter_0042'));
   await assertSucceeds(release.commit());
   await assertFails(getDoc(doc(anonymous,'profiles/alice')));
 });
@@ -433,43 +439,49 @@ test('handle contention, atomic renames and valid avatar boundaries', async () =
     const admin = ctx.firestore();
     await setDoc(doc(admin,'config/community'),{enabled:true,writesEnabled:true});
   });
-  const profile = handle => ({displayName:'Creator',handle,doodle:0,avatarPointer:null,updatedAt:serverTimestamp()});
+  const profile = handle => ({displayName:handle,handle,doodle:0,avatarPointer:null,updatedAt:serverTimestamp()});
   const results = await Promise.allSettled(users.map(uid => {
     const client = db(uid), batch = writeBatch(client);
-    batch.set(doc(client,'handles','contested'),{uid});
-    batch.set(doc(client,'profiles',uid),profile('contested'));
+    batch.set(doc(client,'handles','lunar_owl_0001'),{uid});
+    batch.set(doc(client,'profiles',uid),profile('lunar_owl_0001'));
     return batch.commit();
   }));
   assert.equal(results.filter(result => result.status === 'fulfilled').length,1);
   assert.equal(results.find(result => result.status === 'rejected').reason.code,'permission-denied');
   const uid = users[results.findIndex(result => result.status === 'fulfilled')];
-  const client = db(uid), ref = doc(client,'profiles',uid), oldClaim = doc(client,'handles','contested');
-  const updated = doc(client,'handles','renamed');
+  const client = db(uid), ref = doc(client,'profiles',uid), oldClaim = doc(client,'handles','lunar_owl_0001');
+  const updated = doc(client,'handles','mint_fox_0002');
   const incomplete = writeBatch(client);
   incomplete.set(updated,{uid});
-  incomplete.set(ref,profile('renamed'));
+  incomplete.set(ref,profile('mint_fox_0002'));
   await assertFails(incomplete.commit());
   const rename = writeBatch(client);
   rename.delete(oldClaim);
   rename.set(updated,{uid});
-  rename.set(ref,profile('renamed'));
+  rename.set(ref,profile('mint_fox_0002'));
   await assertSucceeds(rename.commit());
   assert.equal((await getDoc(oldClaim)).exists(),false);
   assert.equal((await getDoc(updated)).data().uid,uid);
   for (let doodle = 0; doodle < 24; doodle++) {
-    await assertSucceeds(setDoc(ref,{...profile('renamed'),doodle}));
+    await assertSucceeds(setDoc(ref,{...profile('mint_fox_0002'),doodle}));
   }
-  await assertSucceeds(setDoc(ref,{...profile('renamed'),avatarPointer:ptr}));
+  await assertSucceeds(setDoc(ref,{...profile('mint_fox_0002'),avatarPointer:ptr}));
   for (let backgroundIndex = 0; backgroundIndex < 8; backgroundIndex++) {
-    await assertSucceeds(setDoc(ref,{...profile('renamed'),backgroundIndex}));
+    await assertSucceeds(setDoc(ref,{...profile('mint_fox_0002'),backgroundIndex}));
     assert.equal((await getDoc(ref)).data().backgroundIndex,backgroundIndex);
   }
   for (const backgroundIndex of [-1,8,1.5,'3',null]) {
-    await assertFails(setDoc(ref,{...profile('renamed'),backgroundIndex}));
+    await assertFails(setDoc(ref,{...profile('mint_fox_0002'),backgroundIndex}));
   }
-  await assertFails(setDoc(ref,{...profile('renamed'),backgroundIndex:3,unexpected:true}));
-  await assertSucceeds(setDoc(ref,profile('renamed')));
+  await assertFails(setDoc(ref,{...profile('mint_fox_0002'),backgroundIndex:3,unexpected:true}));
+  await assertFails(setDoc(ref,{...profile('mint_fox_0002'),displayName:'Real name'}));
+  const arbitrary = writeBatch(client);
+  arbitrary.delete(updated);
+  arbitrary.set(doc(client,'handles','custom_free_text'),{uid});
+  arbitrary.set(ref,profile('custom_free_text'));
+  await assertFails(arbitrary.commit());
+  await assertSucceeds(setDoc(ref,profile('mint_fox_0002')));
   assert.equal((await getDoc(ref)).data().backgroundIndex,undefined);
-  await assertFails(setDoc(ref,{...profile('renamed'),doodle:24}));
-  await assertFails(setDoc(ref,{...profile('renamed'),avatarPointer:{...ptr,stroke:5}}));
+  await assertFails(setDoc(ref,{...profile('mint_fox_0002'),doodle:24}));
+  await assertFails(setDoc(ref,{...profile('mint_fox_0002'),avatarPointer:{...ptr,stroke:5}}));
 });

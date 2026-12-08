@@ -21,4 +21,5 @@
     <string name="community_home_unfavorite">Remove from favorites</string>
     <string name="community_home_save_failed">Could not save</string>
     <string name="community_home_cached">Offline · Previously viewed</string>
+    <string name="community_home_guest_browse">Browse public designs. Sign in to publish or star.</string>
 </resources>

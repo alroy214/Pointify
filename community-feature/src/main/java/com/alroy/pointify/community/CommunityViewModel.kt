@@ -45,6 +45,8 @@ class CommunityViewModel(
     private val recentPages = mutableMapOf<CatalogQuery, List<GalleryDesign>>()
     private var galleryJob: Job? = null
     private val homeStarJobs = mutableMapOf<String, Job>()
+    private val homeStarRollback = mutableMapOf<String, Pair<Boolean, Int>>()
+    private val cardStarVersions = mutableMapOf<String, Long>()
     private var homeJob: Job? = null
     private var homeRevision = 0L
     private var homeLoadedAt: Long? = null
@@ -62,6 +64,11 @@ class CommunityViewModel(
         if (closed) return
         homeJob?.cancel()
         homeRevision++
+        homeStarJobs.values.forEach { it.cancel() }
+        homeStarJobs.clear()
+        homeStarRollback.keys.toList().forEach(::rollbackCardStar)
+        homeStarRollback.clear()
+        cardStarVersions.clear()
         galleryJob?.cancel()
         socialJob?.cancel()
         socialJob = null
@@ -77,7 +84,7 @@ class CommunityViewModel(
             loadState = if (hadReady) GalleryLoadState.Ready else GalleryLoadState.Loading,
             refreshing = hadReady, failure = null),
             canLoadMore = false, loadingMore = false, social = null, actionFailed = false,
-            publication = PublicationDraft(), homeLoading = false)
+            publication = PublicationDraft(), homeLoading = false, homeStars = emptyMap(), homeStarBusy = emptySet())
         galleryJob = viewModelScope.launch {
             try {
                 val ignored = catalog.loadIgnoredCreators()
@@ -117,7 +124,7 @@ class CommunityViewModel(
     fun ensureHomeLoaded() {
         val old = mutable.value
         if (closed || homeJob?.isActive == true || galleryJob?.isActive == true ||
-            old.gallery.refreshing) return
+            old.gallery.refreshing || old.homeStarBusy.isNotEmpty()) return
         if (!galleryInitialized && old.gallery.loadState == GalleryLoadState.Loading) {
             ensureLoaded()
             return
@@ -199,37 +206,79 @@ class CommunityViewModel(
         refresh()
     }
 
+    /** Share authoritative star state between both feeds and the selected detail. */
+    private fun CommunityUiState.withCardStar(id: String, starred: Boolean, rating: Int): CommunityUiState = copy(
+        homeStars = homeStars + (id to starred),
+        homeCatalog = homeCatalog?.map { if (it.id == id) it.copy(rating = rating) else it },
+        gallery = gallery.copy(designs = gallery.designs.map { if (it.id == id) it.copy(rating = rating) else it }),
+        social = social?.let { if (it.designId == id) it.copy(starred = starred, rating = rating) else it },
+    )
+
+    private fun hasCard(id: String) =
+        (mutable.value.homeCatalog.orEmpty() + mutable.value.gallery.designs).any { it.id == id }
+
+    /** Hydrate only visible cards; deduplicate requests within this authenticated session. */
+    fun ensureCardStar(id: String) {
+        val old = mutable.value
+        if (closed || !canInteract || old.homeFailure != null || old.gallery.refreshing ||
+            id in old.homeStars || id in old.homeStarBusy || homeStarJobs[id]?.isActive == true ||
+            !hasCard(id)) return
+        val generation = homeRevision
+        val version = cardStarVersions[id] ?: 0L
+        homeStarJobs[id] = viewModelScope.launch {
+            try {
+                val result = socialRepository.loadSocial(id)
+                if (!closed && generation == homeRevision && result.designId == id &&
+                    version == (cardStarVersions[id] ?: 0L) && id !in mutable.value.homeStars) {
+                    mutable.value = mutable.value.withCardStar(id, result.starred, result.rating)
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { /* A deliberate tap can retry. */ }
+        }
+    }
+
     fun toggleHomeStar(id: String) {
         val old = mutable.value
-        if (closed || !canInteract || old.homeFailure != null || old.gallery.refreshing || (old.homeCatalog.orEmpty() + old.gallery.designs).none { it.id == id } ||
-            id in old.homeStarBusy) return
-        mutable.value = old.copy(homeStarBusy = old.homeStarBusy + id)
+        if (closed || !canInteract || old.homeFailure != null || old.gallery.refreshing ||
+            !hasCard(id) || id in old.homeStarBusy ||
+            (old.screen == CommunityScreen.DETAILS && old.gallery.selectedDesignId == id)) return
+        homeStarJobs[id]?.cancel()
         val generation = homeRevision
+        cardStarVersions[id] = (cardStarVersions[id] ?: 0L) + 1
+        mutable.value = old.copy(homeStarBusy = old.homeStarBusy + id, actionFailed = false)
         homeStarJobs[id] = viewModelScope.launch {
             try {
                 val initial = socialRepository.loadSocial(id)
-                if (closed || generation != homeRevision || !initial.canStar) return@launch
-                val result = socialRepository.setStar(id, !initial.starred)
+                if (closed || generation != homeRevision || initial.designId != id || !initial.canStar) return@launch
+                homeStarRollback[id] = initial.starred to initial.rating
+                val desired = !initial.starred
+                val optimisticRating = (initial.rating + (if (desired) 1 else -1)).coerceAtLeast(0)
+                mutable.value = mutable.value.withCardStar(id, desired, optimisticRating)
+                val result = socialRepository.setStar(id, desired)
+                require(result.designId == id) { "Mismatched star response" }
                 if (!closed && generation == homeRevision) {
-                    val current = mutable.value
-                    mutable.value = current.copy(
-                        homeStars = current.homeStars + (id to result.starred),
-                        homeCatalog = current.homeCatalog?.map {
-                            if (it.id == id) it.copy(rating = result.rating) else it
-                        },
-                        gallery = current.gallery.copy(designs = current.gallery.designs.map {
-                            if (it.id == id) it.copy(rating = result.rating) else it
-                        }),
-                    )
+                    mutable.value = mutable.value.withCardStar(id, result.starred, result.rating)
                 }
-            } catch (e: CancellationException) { throw e }
-            catch (_: Exception) {
-                if (!closed) mutable.value = mutable.value.copy(actionFailed = true)
+            } catch (e: CancellationException) {
+                if (!closed && generation == homeRevision) rollbackCardStar(id)
+                throw e
+            } catch (_: Exception) {
+                if (!closed && generation == homeRevision) {
+                    rollbackCardStar(id)
+                    mutable.value = mutable.value.copy(actionFailed = true)
+                }
             } finally {
-                if (!closed) mutable.value = mutable.value.let {
-                    it.copy(homeStarBusy = it.homeStarBusy - id)
+                if (!closed && generation == homeRevision) {
+                    homeStarRollback.remove(id)
+                    mutable.value = mutable.value.let { it.copy(homeStarBusy = it.homeStarBusy - id) }
                 }
             }
+        }
+    }
+
+    private fun rollbackCardStar(id: String) {
+        homeStarRollback[id]?.let { (starred, rating) ->
+            mutable.value = mutable.value.withCardStar(id, starred, rating)
         }
     }
 
@@ -253,7 +302,8 @@ class CommunityViewModel(
         if (closed) return
         val old = mutable.value
         val gallery = old.gallery.copy(selectedDesignId = id)
-        if (selectedDesign(gallery) == null || gallery.loadState != GalleryLoadState.Ready || gallery.refreshing) return
+        if (selectedDesign(gallery) == null || gallery.loadState != GalleryLoadState.Ready || gallery.refreshing ||
+            id in old.homeStarBusy) return
         socialJob?.cancel()
         socialJob = null
         socialRevision++
@@ -280,6 +330,7 @@ class CommunityViewModel(
         val id = selectedDesign(old.gallery)?.id ?: return
         if (old.screen != CommunityScreen.DETAILS || socialJob?.isActive == true) return
         val generation = ++socialRevision
+        cardStarVersions[id] = (cardStarVersions[id] ?: 0L) + 1
         mutable.value = old.copy(social = old.social?.copy(submitting = true), actionFailed = false)
         socialJob = viewModelScope.launch {
             try {
@@ -287,8 +338,8 @@ class CommunityViewModel(
                 require(result.designId == id) { "Mismatched social response" }
                 if (generation == socialRevision) {
                     val now = mutable.value
-                    mutable.value = now.copy(social = result.copy(submitting = false), gallery = now.gallery.copy(
-                        designs = now.gallery.designs.map { if (it.id == id) it.copy(rating = result.rating) else it }))
+                    mutable.value = now.withCardStar(id, result.starred, result.rating)
+                        .copy(social = result.copy(submitting = false))
                 }
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) {
@@ -336,6 +387,8 @@ class CommunityViewModel(
         homeJob?.cancel()
         homeStarJobs.values.forEach { it.cancel() }
         homeStarJobs.clear()
+        homeStarRollback.clear()
+        cardStarVersions.clear()
         socialJob?.cancel()
         homeJob = null
         homeLoadedAt = null

@@ -23,6 +23,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -124,6 +125,8 @@ private fun ShowcaseBody(
         !designs.isNullOrEmpty() && controller != null && host != null ->
             ShowcaseCatalog(designs, host, controller, ui, failure, open)
         designs != null -> ShowcaseNotice(R.string.community_home_empty)
+        host?.failed == true -> ShowcaseNotice(R.string.community_home_unavailable)
+        ui == null && host != null -> ShowcaseSkeleton()
         ui != null && (ui.homeLoading || ui.gallery.loadState == GalleryLoadState.Loading) ->
             ShowcaseSkeleton()
         else -> ShowcaseNotice(R.string.community_home_guest)
@@ -139,9 +142,11 @@ private fun ShowcaseCatalog(
     failure: CommunityFailure?,
     open: () -> Unit
 ) {
-    Column {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (failure == CommunityFailure.CONNECTION) {
             ShowcaseNotice(R.string.community_home_cached)
+        } else if (!controller.canInteract) {
+            ShowcaseNotice(R.string.community_home_guest_browse)
         }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(designs, key = { it.id }) { design ->
@@ -153,11 +158,28 @@ private fun ShowcaseCatalog(
 
 @Composable
 private fun ShowcaseNotice(message: Int) {
-    Text(
-        stringResource(message),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        style = MaterialTheme.typography.bodyMedium
-    )
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh
+    ) {
+        Row(
+            Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_action_nav_community),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                stringResource(message),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
+    }
 }
 
 @Composable
@@ -321,6 +343,9 @@ private fun ShowcaseStar(
     ui: CommunityUiState?,
     modifier: Modifier
 ) {
+    LaunchedEffect(controller, design.id, ui?.homeStars?.containsKey(design.id), ui?.homeFailure) {
+        controller.ensureCardStar(design.id)
+    }
     TextButton(
         onClick = { controller.toggleHomeStar(design.id) },
         enabled = controller.canInteract && ui?.homeFailure == null &&

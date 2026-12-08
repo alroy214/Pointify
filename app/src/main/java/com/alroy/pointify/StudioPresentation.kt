@@ -7,10 +7,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
@@ -38,6 +41,8 @@ import com.alroy.pointify.core.Appearance
 
 private const val PAGE_ENTRANCE_DURATION_MS = 180
 private const val PAGE_START_ALPHA = .88f
+private val NavigationRailTabHeight = 72.dp
+private val NavigationRailTrackInset = 12.dp
 
 /** Responsive presentation shell; it does not own editor or navigation transitions. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -62,7 +67,10 @@ internal fun StudioScaffold(
     val selected = if (page == Screen.Home) visibleSection else page
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= StudioDimensions.WideLayoutBreakpoint
-        val rail = wide && !appearance.bottomNavigation
+        val safeInsets = WindowInsets.safeDrawing.asPaddingValues()
+        val railHeight = NavigationRailTabHeight * navigationScreens.size + NavigationRailTrackInset +
+            safeInsets.calculateTopPadding() + safeInsets.calculateBottomPadding()
+        val rail = wide && !appearance.bottomNavigation && maxHeight >= railHeight
         Row(Modifier.fillMaxSize()) {
             if (rail) StudioRail(progress, selected, select = onSelect, expand = onExpand)
             Scaffold(

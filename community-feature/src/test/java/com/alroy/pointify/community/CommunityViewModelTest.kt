@@ -147,10 +147,50 @@ class CommunityViewModelTest {
         vm.star(true); runCurrent()
         assertEquals(2,vm.state.value.gallery.designs.single().rating)
         assertTrue(requireNotNull(vm.state.value.social).starred)
+        assertEquals(true, vm.state.value.homeStars[design.id])
+        assertEquals(2, vm.state.value.homeCatalog?.single()?.rating)
         vm.back()
         assertNull(vm.state.value.social)
         assertNull(vm.state.value.gallery.selectedDesignId)
         vm.resetSession()
+    }
+
+    @Test fun cardStarOptimismRollsBackAndSynchronizesBothFeeds() = runTest(dispatcher) {
+        val pending = CompletableDeferred<DesignSocialState>()
+        val failing = object : CommunitySocialRepository by social {
+            override suspend fun setStar(designId: String, starred: Boolean) = pending.await()
+        }
+        val vm = CommunityViewModel(InMemoryGalleryRepository(listOf(design)), failing)
+        vm.ensureLoaded(); runCurrent()
+        vm.ensureCardStar(design.id); runCurrent()
+        assertEquals(false, vm.state.value.homeStars[design.id])
+        vm.toggleHomeStar(design.id); runCurrent()
+        assertEquals(true, vm.state.value.homeStars[design.id])
+        assertEquals(2, vm.state.value.gallery.designs.single().rating)
+        assertEquals(2, vm.state.value.homeCatalog?.single()?.rating)
+        pending.completeExceptionally(IllegalStateException("offline")); runCurrent()
+        assertEquals(false, vm.state.value.homeStars[design.id])
+        assertEquals(1, vm.state.value.gallery.designs.single().rating)
+        assertEquals(1, vm.state.value.homeCatalog?.single()?.rating)
+        assertTrue(vm.state.value.homeStarBusy.isEmpty())
+        assertTrue(vm.state.value.actionFailed)
+        vm.close()
+    }
+
+    @Test fun guestNeverHydratesOrWritesStars() = runTest(dispatcher) {
+        var calls = 0
+        val tracked = object : CommunitySocialRepository by social {
+            override suspend fun loadSocial(designId: String): DesignSocialState {
+                calls++
+                return social.loadSocial(designId)
+            }
+        }
+        val vm = CommunityViewModel(InMemoryGalleryRepository(listOf(design)), tracked, canInteract = false)
+        vm.ensureLoaded(); runCurrent()
+        vm.ensureCardStar(design.id); vm.toggleHomeStar(design.id); runCurrent()
+        assertEquals(0, calls)
+        assertTrue(vm.state.value.homeStars.isEmpty())
+        vm.close()
     }
 
     @Test fun publicationRequiresFreshConsentAfterChange() = runTest(dispatcher) {

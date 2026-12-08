@@ -1,13 +1,26 @@
 package com.alroy.pointify
-
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.material3.Tab
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.alroy.pointify.core.*
+import com.alroy.pointify.core.LocalImages
+import com.alroy.pointify.core.PresetStyle
+import com.alroy.pointify.core.Presets
+import com.alroy.pointify.core.SavedPointer
+import com.alroy.pointify.core.StudioState
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -15,50 +28,146 @@ internal fun StudioLibraryScreen(
     state: StudioState,
     images: LocalImages,
     wide: Boolean,
-    filter: String,
-    suggestedFilter: String,
-    onFilter: (String) -> Unit,
-    onSuggestedFilter: (String) -> Unit,
+    filter: LibraryFilter,
+    suggestedFilter: PresetStyle?,
+    onFilter: (LibraryFilter) -> Unit,
+    onSuggestedFilter: (PresetStyle?) -> Unit,
     actions: DesignActions,
     choose: (SavedPointer) -> Unit,
     favorite: (SavedPointer) -> Unit,
     importImage: () -> Unit,
     importDesign: () -> Unit
 ) {
-    Text("Pointers",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.SemiBold)
-    val tabs=listOf("All","Favorites","My designs","Suggested")
-    ScrollableTabRow(selectedTabIndex=tabs.indexOf(filter).coerceAtLeast(0),edgePadding=0.dp) {
-        tabs.forEach { tab -> Tab(selected=filter==tab,onClick={onFilter(tab)},text={Text(tab,maxLines=1)}) }
+    Text(
+        stringResource(R.string.ui_pointers),
+        style = MaterialTheme.typography.headlineMedium,
+        fontWeight = FontWeight.SemiBold
+    )
+    val tabs = LibraryFilter.entries
+    ScrollableTabRow(selectedTabIndex = tabs.indexOf(filter).coerceAtLeast(0), edgePadding = 0.dp) {
+        tabs.forEach { tab ->
+            Tab(selected = filter == tab, onClick = {
+                onFilter(tab)
+            }, text = { Text(tab.displayLabel(), maxLines = 1) })
+        }
     }
-    if(filter=="Suggested") {
-        FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            (listOf("All styles")+Presets.collections.map{it.name}).forEach{ style ->
-                FilterChip(selected=suggestedFilter==style,onClick={onSuggestedFilter(style)},label={Text(style)})
+    if (filter == LibraryFilter.Suggested) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            (listOf<PresetStyle?>(null) + PresetStyle.entries).forEach { style ->
+                FilterChip(selected = suggestedFilter == style, onClick = {
+                    onSuggestedFilter(style)
+                }, label = {
+                    Text(style?.displayLabel() ?: stringResource(R.string.ui_all_styles))
+                })
             }
         }
     }
-    if(filter=="All" || filter=="My designs") DesignImportActions(actions.enabled,importImage,importDesign)
-    val columns=if(wide) 4 else 2
-    val entries=when(filter) {
-        "My designs" -> state.saved
-        "Favorites" -> (Presets.all+state.saved).filter{it.id in state.favorites}
-        "Suggested" -> Presets.collections.firstOrNull{it.name==suggestedFilter}?.pointers ?: Presets.all
-        else -> Presets.all+state.saved
+    if (filter == LibraryFilter.All ||
+        filter == LibraryFilter.MyDesigns
+    ) {
+        DesignImportActions(actions.enabled, importImage, importDesign)
     }
-    if(entries.isEmpty()) Column(Modifier.fillMaxWidth().testTag("studio-detail-end")) {
-        FeaturePanel("Nothing here yet",if(filter=="Favorites") "Find a favorite" else "Make it personal",if(filter=="Favorites") "Tap the heart on any pointer to save it here." else "Save a pointer from Customize or import a design.")
-    }
-    if(filter=="All") {
-        if(state.saved.isNotEmpty()) {
-            Text("My designs",style=MaterialTheme.typography.titleLarge)
-            PointerGrid(state.saved,columns,images,state.favorites,choose,favorite,actions=actions)
+    val columns = if (wide) 4 else 2
+    val entries = libraryEntries(state, filter, suggestedFilter)
+    LibraryEmptyState(entries, filter)
+    LibraryResults(
+        state, images, filter, suggestedFilter, actions, choose, favorite, columns, entries
+    )
+}
+
+private fun libraryEntries(
+    state: StudioState,
+    filter: LibraryFilter,
+    suggestedFilter: PresetStyle?
+): List<SavedPointer> = when (filter) {
+    LibraryFilter.MyDesigns -> state.saved
+    LibraryFilter.Favorites -> (Presets.all + state.saved).filter { it.id in state.favorites }
+    LibraryFilter.Suggested -> Presets.collections.firstOrNull {
+        it.style == suggestedFilter
+    }?.pointers
+        ?: Presets.all
+    LibraryFilter.All -> Presets.all + state.saved
+}
+
+@Composable
+private fun LibraryEmptyState(entries: List<SavedPointer>, filter: LibraryFilter) {
+    if (entries.isEmpty()) {
+        Column(Modifier.fillMaxWidth().testTag("studio-detail-end")) {
+            FeaturePanel(
+                stringResource(R.string.ui_nothing_here_yet),
+                if (filter ==
+                    LibraryFilter.Favorites
+                ) {
+                    stringResource(R.string.ui_find_favorite)
+                } else {
+                    stringResource(R.string.ui_make_personal)
+                },
+                if (filter ==
+                    LibraryFilter.Favorites
+                ) {
+                    stringResource(R.string.ui_favorite_hint)
+                } else {
+                    stringResource(R.string.ui_save_design_hint)
+                }
+            )
         }
-        Text("Suggested",style=MaterialTheme.typography.titleLarge)
-        PointerGrid(Presets.all,columns,images,state.favorites,choose,favorite,markEnd=true)
-    } else if(filter=="Suggested" && suggestedFilter=="All styles") {
+    }
+}
+
+@Composable
+private fun LibraryResults(
+    state: StudioState,
+    images: LocalImages,
+    filter: LibraryFilter,
+    suggestedFilter: PresetStyle?,
+    actions: DesignActions,
+    choose: (SavedPointer) -> Unit,
+    favorite: (SavedPointer) -> Unit,
+    columns: Int,
+    entries: List<SavedPointer>
+) {
+    if (filter == LibraryFilter.All) {
+        if (state.saved.isNotEmpty()) {
+            Text(
+                stringResource(R.string.ui_my_designs),
+                style = MaterialTheme.typography.titleLarge
+            )
+            PointerGrid(
+                state.saved,
+                columns,
+                images,
+                state.favorites,
+                choose,
+                favorite,
+                actions = actions
+            )
+        }
+        Text(stringResource(R.string.ui_suggested), style = MaterialTheme.typography.titleLarge)
+        PointerGrid(Presets.all, columns, images, state.favorites, choose, favorite, markEnd = true)
+    } else if (filter == LibraryFilter.Suggested && suggestedFilter == null) {
         Presets.collections.forEach { collection ->
-            Text(collection.name,style=MaterialTheme.typography.titleLarge)
-            PointerGrid(collection.pointers,columns,images,state.favorites,choose,favorite,markEnd=collection==Presets.collections.last())
+            Text(collection.style.displayLabel(), style = MaterialTheme.typography.titleLarge)
+            PointerGrid(
+                collection.pointers,
+                columns,
+                images,
+                state.favorites,
+                choose,
+                favorite,
+                markEnd =
+                collection == Presets.collections.last()
+            )
         }
-    } else PointerGrid(entries,columns,images,state.favorites,choose,favorite,markEnd=true,actions=actions)
+    } else {
+        PointerGrid(
+            entries,
+            columns,
+            images,
+            state.favorites,
+            choose,
+            favorite,
+            markEnd = true,
+            actions = actions
+        )
+    }
 }

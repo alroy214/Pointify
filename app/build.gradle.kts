@@ -12,7 +12,8 @@ android {
     }
     defaultConfig {
         applicationId = "com.alroy.pointify"
-        manifestPlaceholders["pointifyLabel"] = if (prPreview) "Pointify Preview" else "@string/app_name"
+        manifestPlaceholders["pointifyLabel"] =
+            if (prPreview) "Pointify Preview" else "@string/app_name"
         minSdk = 29
         targetSdk = 37
         versionCode = pointifyVersionCode
@@ -24,7 +25,10 @@ android {
         getByName("release") {
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
             // CI-only signature for candidates and local instrumentation; never distributed as-is.
             if (prPreview) signingConfig = signingConfigs.getByName("debug")
         }
@@ -49,7 +53,11 @@ android {
         buildTypes.getByName("release").signingConfig = signingConfigs.getByName("development")
     }
     buildFeatures { compose = true }
-    compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility =
+            JavaVersion.VERSION_17
+    }
 }
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2025.05.01"))
@@ -66,6 +74,7 @@ dependencies {
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation(platform("androidx.compose:compose-bom:2025.05.01"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
     // Compose pulls an older Espresso transitively. 3.7.0 fixes InputManager reflection on API 37.
     // https://github.com/android/android-test/issues/2507
     androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")

@@ -1,0 +1,160 @@
+package com.alroy.pointify
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class StudioRtlTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    @Test
+    fun navigationOrderMirrorsInRtl() {
+        compose.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                MaterialTheme {
+                    StudioBottomBar(0f, Screen.Home, {}, {})
+                }
+            }
+        }
+        val home = compose.onNodeWithTag("nav-Home").fetchSemanticsNode().boundsInRoot
+        val settings = compose.onNodeWithTag("nav-Settings").fetchSemanticsNode().boundsInRoot
+        assertTrue("Home must appear on the right in RTL", home.center.x > settings.center.x)
+        val indicator = compose.onNodeWithTag(
+            "navigation-indicator"
+        ).fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "Indicator must mirror with Home",
+            kotlin.math.abs(indicator.center.x - home.center.x) < home.width / 2f
+        )
+    }
+
+    @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
+    @Test
+    fun navigationTabsExposeAccessibleRolesAndKeyboardActivation() {
+        val active = mutableStateOf(Screen.Home)
+        val expanded = mutableStateOf<Screen?>(null)
+        lateinit var inputModeManager: InputModeManager
+        var doubleTapTimeout = 0L
+        compose.setContent {
+            inputModeManager = LocalInputModeManager.current
+            doubleTapTimeout = LocalViewConfiguration.current.doubleTapTimeoutMillis
+            MaterialTheme {
+                StudioBottomBar(
+                    active.value.ordinal.toFloat(),
+                    active.value,
+                    { active.value = it },
+                    { expanded.value = it }
+                )
+            }
+        }
+        Screen.entries.forEach { screen ->
+            val tab = compose.onNodeWithTag("nav-" + screen.name)
+            tab.assertHeightIsAtLeast(StudioDimensions.MinTouchTarget)
+            tab.assertWidthIsAtLeast(StudioDimensions.MinTouchTarget)
+            val config = tab.fetchSemanticsNode().config
+            assertEquals(Role.Tab, config[SemanticsProperties.Role])
+            assertTrue(config.contains(SemanticsActions.OnClick))
+            assertTrue(config.contains(SemanticsActions.OnLongClick))
+        }
+        // Compose clickables are keyboard-focusable when the host is out of touch mode.
+        compose.runOnIdle {
+            assertTrue(inputModeManager.requestInputMode(InputMode.Keyboard))
+        }
+        val home = compose.onNodeWithTag("nav-Home")
+        home.performSemanticsAction(SemanticsActions.RequestFocus)
+        home.assertIsFocused()
+        home.performKeyInput { pressKey(Key.Tab) }
+        compose.onNodeWithTag("nav-Library").assertIsFocused()
+        val settings = compose.onNodeWithTag("nav-Settings")
+        settings.performSemanticsAction(SemanticsActions.RequestFocus)
+        settings.assertIsFocused()
+        settings.performKeyInput { pressKey(Key.Enter) }
+        // CombinedClickable waits for a possible second key press before committing a click.
+        compose.mainClock.advanceTimeBy(doubleTapTimeout)
+        compose.mainClock.advanceTimeByFrame()
+        settings.assertIsSelected()
+        settings.performSemanticsAction(SemanticsActions.OnLongClick)
+        compose.runOnIdle {
+            assertEquals(Screen.Settings, active.value)
+            assertEquals(Screen.Settings, expanded.value)
+        }
+    }
+
+    @Test
+    fun physicalHorizontalSliderKeepsLeftToRightCoordinatesInRtl() {
+        val physical = mutableFloatStateOf(50f)
+        val logical = mutableFloatStateOf(50f)
+        compose.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                MaterialTheme {
+                    Column {
+                        ValueSlider(
+                            "Physical axis",
+                            physical.floatValue,
+                            0f..100f,
+                            SliderValueFormat.Percent,
+                            physicalCoordinates = true
+                        ) {
+                            physical.floatValue =
+                                it
+                        }
+                        ValueSlider(
+                            "Logical axis",
+                            logical.floatValue,
+                            0f..100f,
+                            SliderValueFormat.Percent
+                        ) { logical.floatValue = it }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithContentDescription("Physical axis").performTouchInput {
+            click(Offset(width * 0.2f, height / 2f))
+        }
+        compose.onNodeWithContentDescription("Logical axis").performTouchInput {
+            click(Offset(width * 0.2f, height / 2f))
+        }
+        compose.runOnIdle {
+            assertTrue("Physical X must increase from left to right", physical.floatValue < 35f)
+            assertTrue(
+                "Ordinary RTL sliders must increase from right to left",
+                logical.floatValue > 65f
+            )
+        }
+    }
+}

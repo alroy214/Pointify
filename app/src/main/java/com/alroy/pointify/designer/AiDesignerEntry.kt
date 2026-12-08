@@ -9,8 +9,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -80,9 +83,10 @@ private fun DesignerLauncher(
     val state by session.state.collectAsState()
     var open by remember { mutableStateOf(false) }
     var description by rememberSaveable { mutableStateOf("") }
+    var expert by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     if (state.phase == DesignerPhase.UNAVAILABLE) return
-    TextButton(onClick = { open = true }, enabled = enabled) {
+    FilledTonalButton(onClick = { open = true }, enabled = enabled) {
         ActionGlyph(StudioGlyph.Sparkles)
         Spacer(Modifier.width(StudioDimensions.CompactIconGap))
         Text(stringResource(R.string.designer_action))
@@ -95,6 +99,8 @@ private fun DesignerLauncher(
                 images = images,
                 description = description,
                 changeDescription = { description = it },
+                expert = expert,
+                changeExpert = { expert = it },
                 launchAction = { action -> scope.launch { action() } },
                 dismiss = { open = false },
                 use = {
@@ -115,6 +121,8 @@ private fun DesignerSheet(
     images: LocalImages,
     description: String,
     changeDescription: (String) -> Unit,
+    expert: Boolean,
+    changeExpert: (Boolean) -> Unit,
     launchAction: (suspend () -> Unit) -> Unit,
     dismiss: () -> Unit,
     use: (PointerDesign) -> Unit
@@ -122,10 +130,10 @@ private fun DesignerSheet(
     val context = LocalContext.current
     var wifiRequired by remember { mutableStateOf(false) }
     Column(
-        Modifier.fillMaxWidth().padding(24.dp),
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(stringResource(R.string.designer_title), style = MaterialTheme.typography.titleLarge)
+        DesignerHeader(dismiss)
         when (state.phase) {
             DesignerPhase.DOWNLOAD_REQUIRED -> {
                 DesignerProvisioning(wifiRequired, dismiss) {
@@ -142,9 +150,12 @@ private fun DesignerSheet(
                     images,
                     description,
                     changeDescription,
-                    use
-                ) { text ->
-                    launchAction { session.generate(text) }
+                    expert,
+                    changeExpert,
+                    use,
+                    dismiss
+                ) { text, creative ->
+                    launchAction { session.generate(text, creative) }
                 }
             }
             DesignerPhase.FAILED -> {

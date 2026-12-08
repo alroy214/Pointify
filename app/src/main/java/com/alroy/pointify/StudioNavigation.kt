@@ -324,6 +324,7 @@ private fun RailNavigationTabs(
     val selected = MaterialTheme.colorScheme.onPrimaryContainer
     Column {
         navigationScreens.forEachIndexed { index, s ->
+            val isSelected = activeSection == s
             val weight = (1f - kotlin.math.abs(animated - index)).coerceIn(0f, 1f)
             CompositionLocalProvider(
                 LocalContentColor provides lerp(idle, selected, weight)
@@ -340,7 +341,7 @@ private fun RailNavigationTabs(
                             expand(s)
                         }, onLongClickLabel = stringResource(R.string.ui_expand))
                         .testTag("nav-" + s.name).semantics {
-                            this.selected = activeSection == s
+                            this.selected = isSelected
                         },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
@@ -356,7 +357,7 @@ private fun RailNavigationTabs(
                         stringResource(s.titleRes),
                         style = MaterialTheme.typography.labelMedium,
                         color = LocalContentColor.current,
-                        fontWeight = if (activeSection == s) FontWeight.SemiBold else FontWeight.Medium,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                         maxLines = 1
                     )
                 }

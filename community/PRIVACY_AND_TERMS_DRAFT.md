@@ -1,6 +1,6 @@
 # Pointify Community — privacy and participation notices
 
-**Proposed wording for owner approval; not effective or published as a live service policy.** The local-only release policy in root PRIVACY.md is unchanged. Bracketed decisions below must be resolved and the integrated implementation verified before activation.
+**Owner-approved policy direction; draft pending implementation and legal review. Not effective as a live service policy.** The local-only release policy in root PRIVACY.md is unchanged. The remaining launch gates below must be resolved before activation.
 
 ## Privacy notice
 
@@ -32,10 +32,10 @@ Provider information: https://firebase.google.com/support/privacy and https://po
 
 ### Retention and deletion
 
-Retention policy (30-day response target approved by the operator; detailed retention schedule and operational verification remain pending):
-- Keep active account and community records while needed to provide the service. Hidden and draft designs remain stored until cleanup or account deletion; hiding is not deletion.
+Retention policy (owner-approved direction; operational verification required before activation):
+- Keep active account and community records only while needed to provide the service. Remove content from community visibility promptly on a valid removal request; target deletion of unnecessary associated data as soon as practical, normally within 30 days. Drafts are retained while needed by the creator. Hiding alone is not physical deletion; an authorized cleanup workflow must be verified before this target becomes effective.
 - On a verified account-deletion request, revoke admission, remove associated community records and delete the authentication account through the authorized operator workflow. Send account-deletion requests to alroy214@gmail.com. We aim to respond within 30 days of receiving the request, or sooner where required by law, and explain any lawful extension or exception. This is a response target, not a guarantee that all provider-side deletion and backup removal will be completed within 30 days. Provider-side retention and backup removal follow provider terms; Google describes Firebase Authentication IP log retention of a few weeks and removal of other authentication information from live/backup systems within 180 days after customer-initiated deletion.
-- Retain only information actually necessary for a legal obligation, dispute or security incident, for a documented period; no blanket indefinite retention. Define and review an actual schedule for these exceptional records before launch.
+- Delete resolved report data and other unnecessary operational records as soon as practical, normally within 30 days after resolution. Retain only information actually necessary for an unresolved report, legal obligation, dispute or security incident, document the reason, review continued necessity, and remove it promptly when no longer needed. Provider-side retention and legally required exceptions may exceed the target. Do not retain records indefinitely by default.
 - Uninstalling the app or clearing local app storage is not a request to delete the cloud account. Previously downloaded designs may remain on other devices. Community account deletion does not erase the user's local design library.
 
 ### Rights and controls
@@ -53,23 +53,24 @@ We will display the applicable privacy notice in the app and provide a stable pu
 ## Community participation
 Share only content you created or have permission to distribute. Do not post harassment, threats, unlawful or infringing material, personal information about others without permission, spam or deceptive content. Do not manipulate stars, impersonate people, evade account restrictions or deliberately overload the service. Modified clients and devices are not prohibited merely for being modified; the same behavior and authorization rules apply to all users.
 
-Publication requires explicit consent and a separate choice to download/preview. The final sharing license, attribution requirements and any permission to redistribute downloaded designs must be approved before public availability. Reports are allegations, not automatic penalties. Authorized moderators may review reports, hide content, remove comments or revoke access, with appeals directed to alroy214@gmail.com. Participation is subject to capacity and may be suspended during incidents.
+Publication requires explicit informed agreement to the sharing license described below and a separate choice to download/preview. The license applies only to the explicitly published design, not to private local designs, unpublished drafts, account information or unrelated content. Reports are allegations, not automatic penalties. Authorized moderators may review reports, hide content, remove comments or revoke access, with appeals directed to alroy214@gmail.com. Participation is subject to capacity and may be suspended during incidents.
 
 Launch gate: confirm implemented behavior, support and deletion process, publishing license, moderation responsibility, retention, verified Firebase settings and relevant store requirements before accepting public users.
 
-## Proposed implementation-aligned terms (owner approval required)
+## Sharing license: Creative Commons Attribution 4.0 International (CC BY 4.0)
 
-Community members may grant Pointify permission to store, display and deliver their submitted designs to admitted users for the purpose of operating the gallery. Proposed default: other members may download and use designs locally, but no separate redistribution license is implied. Attribution remains visible in the gallery; local imported metadata/attribution handling must be reviewed before release. Removing a submission stops future authorized downloads, not copies already obtained. No sale or transfer of copyright is implied. The operator identity, public email, adult-only pilot and 30-day deletion-request response target are approved. The final sharing license, any additional legally required contact details, storage region, detailed retention and deletion schedule, and effective date remain pending; do not present this draft as a live policy.
+Explicitly published original designs are to be licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). This permits copying, use, editing/remixing and redistribution, including commercial use, subject to the license's attribution, license-link and change-notice requirements. Creators retain their copyright. Only publish material for which you have the necessary rights; third-party rights may still apply. Pointify may store, display and deliver published designs to operate the gallery. CC BY 4.0 cannot be revoked for recipients complying with its terms; removing a gallery submission stops future authorized downloads from Pointify but does not recall existing copies or cancel their license. A creator's chosen attribution, source and license information must accompany downloads and exports where required. Before activation, explicitly disclose these terms at publication, preserve attribution through local import/export and remix, and verify the implementation. The owner approved this license direction, including commercial reuse and irrevocability, on 2026-12-08.
 
 
 ## Owner approval and implementation gates (internal; remove from public wording)
 
 1. Owner-approved on 2026-12-08: Eitan Alroy (independent developer), public support/privacy email alroy214@gmail.com, Community pilot age 18+, and a 30-day deletion-request response target. Confirm mailbox operation and any additional legally required operator/contact disclosures before activation. No residential address has been approved for publication.
-2. Remaining owner decisions: detailed retention/exception schedule and sharing license; implement and verify age eligibility and deletion-request handling before activation.
+2. Owner-approved on 2026-12-08: CC BY 4.0 for explicitly published designs, including commercial use and redistribution; prompt deletion of unnecessary information, normally within 30 days, with justified exceptions. Verify age eligibility, account/content cleanup, report retention, publication consent and attribution-preserving import/export before activation. Do not collect additional personal information solely for attribution.
 3. Verify Firestore location, authentication provider behavior, merged manifest, SDK data processing and opt-in network behavior; confirm applicable laws, legal bases and transfer safeguards. Review actual deletion and reporting routes, consent/notice versions and Galaxy Store requirements before publishing.
 4. Keep local-only root PRIVACY.md unchanged until integration. No claim that this draft establishes legal compliance.
 
 Official review sources (checked 2026-12-08):
+- Creative Commons Attribution 4.0: https://creativecommons.org/licenses/by/4.0/
 - Firebase privacy and security: https://firebase.google.com/support/privacy
 - Galaxy Store distribution guide, sections 2.6 and 3.1: https://developer.samsung.com/galaxy-store/distribution-guide.html
 - Israel Privacy Protection Authority duty to notify: https://www.gov.il/he/pages/duty_to_notify

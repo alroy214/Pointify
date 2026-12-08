@@ -52,6 +52,17 @@ android {
         }
         buildTypes.getByName("release").signingConfig = signingConfigs.getByName("development")
     }
+    if (providers.gradleProperty("pointifyCommunityIntegration").orNull == "true") {
+        // Preview download-size experiment. Keep production packaging unchanged.
+        packaging.dex.useLegacyPackaging = true
+        sourceSets.getByName("main").kotlin.directories += "src/communityIntegration/java"
+        sourceSets.getByName("main").assets.srcDir("src/communityIntegration/assets")
+        sourceSets.getByName("test").kotlin.directories += "src/communityIntegrationTest/java"
+        sourceSets.getByName("androidTest").kotlin.directories +=
+            "src/communityIntegrationAndroidTest/java"
+    } else {
+        sourceSets.getByName("main").kotlin.directories += "src/communityDisabled/java"
+    }
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -60,12 +71,17 @@ android {
     }
 }
 dependencies {
+    if (providers.gradleProperty("pointifyCommunityIntegration").orNull == "true") {
+        implementation(project(":community-feature"))
+        implementation(project(":community-feature:firebase-adapter"))
+    }
     implementation(platform("androidx.compose:compose-bom:2025.05.01"))
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.datastore:datastore-preferences:1.1.4")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    implementation("com.google.mlkit:genai-prompt:1.0.0-beta5")
     // Keep the existing Lifecycle version: Compose requires it transitively.
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.9.0")

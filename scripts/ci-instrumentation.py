@@ -8,6 +8,15 @@ import xml.etree.ElementTree as ET
 
 RUNNER = "com.alroy.pointify.test/androidx.test.runner.AndroidJUnitRunner"
 TABLET_CLASS = "com.alroy.pointify.StudioNavigationTest"
+COMMUNITY_CLASS = "com.alroy.pointify.NativeCommunityBridgeDeviceTest"
+COMMUNITY_NAV_CLASS = "com.alroy.pointify.StudioRtlTest"
+COMMUNITY_ACCOUNT_CLASS = "com.alroy.pointify.NativeCommunityAccountDeviceTest"
+COMMUNITY_NAV_CASES = {"navigationOrderMirrorsInRtl", "navigationTabsExposeAccessibleRolesAndKeyboardActivation",
+                       "physicalHorizontalSliderKeepsLeftToRightCoordinatesInRtl",
+                       "railCapsuleContainsEveryLabelAndIconWithClearance"}
+COMMUNITY_CASES = {"reviewedVectorDoesNotChangeStudio", "editedOrDeletedSourceRequiresNewReview",
+                   "importedImageRoundTripsWithoutCreatingAnotherFile",
+                   "malformedOrInvisibleImageNeverReachesPreview"}
 
 
 def parse_report(output):
@@ -67,6 +76,14 @@ def parse_report(output):
     return cases, errors
 
 
+def community_cases_complete(cases):
+    expected = {(COMMUNITY_CLASS, name): 0 for name in COMMUNITY_CASES}
+    expected.update({(COMMUNITY_NAV_CLASS, name): 0 for name in COMMUNITY_NAV_CASES})
+    expected[(COMMUNITY_ACCOUNT_CLASS, "verifiedAccountOpensOnceAndCanSignOut")] = 0
+    expected[(COMMUNITY_ACCOUNT_CLASS, "signedInUnverifiedAccountOpensCatalogAndGetsVerificationActionsOnly")] = 0
+    return cases == expected
+
+
 def write_report(folder, output, cases, errors):
     root = ET.Element("testsuite", name=folder.name)
     for (cls, name), code in sorted(cases.items()):
@@ -91,7 +108,10 @@ def run(mode):
     command = ["adb", "shell", "am", "instrument", "-w", "-r"]
     if mode == "tablet":
         command += ["-e", "class", TABLET_CLASS]
-    command.append(RUNNER)
+    if mode == "community":
+        command += ["-e", "class", ",".join([COMMUNITY_CLASS, COMMUNITY_NAV_CLASS, COMMUNITY_ACCOUNT_CLASS])]
+    command.append("com.alroy.pointify.preview.test/androidx.test.runner.AndroidJUnitRunner"
+                   if mode == "community" else RUNNER)
     output = ""
     extra = []
     try:
@@ -110,6 +130,8 @@ def run(mode):
     cases, errors = parse_report(output)
     if mode == "tablet" and any(cls != TABLET_CLASS for cls, _ in cases):
         errors.append("Tablet suite ran unexpected classes")
+    if mode == "community" and not community_cases_complete(cases):
+        errors.append("Community device suite did not pass every expected case")
     errors += extra
     write_report(folder, output, cases, errors)
     if errors:
@@ -149,6 +171,22 @@ class ParserTests(unittest.TestCase):
     def test_duplicate_result(self):
         self.assertTrue(parse_report(self.success + status(0))[1])
 
+    def test_community_exact_cases(self):
+        complete = {(COMMUNITY_CLASS, name): 0 for name in COMMUNITY_CASES}
+        complete.update({(COMMUNITY_NAV_CLASS, name): 0 for name in COMMUNITY_NAV_CASES})
+        complete[(COMMUNITY_ACCOUNT_CLASS, "verifiedAccountOpensOnceAndCanSignOut")] = 0
+        complete[(COMMUNITY_ACCOUNT_CLASS, "signedInUnverifiedAccountOpensCatalogAndGetsVerificationActionsOnly")] = 0
+        self.assertTrue(community_cases_complete(complete))
+        missing = dict(complete)
+        missing.pop(next(iter(missing)))
+        self.assertFalse(community_cases_complete(missing))
+        skipped = dict(complete)
+        skipped[next(iter(skipped))] = -3
+        self.assertFalse(community_cases_complete(skipped))
+        extra = dict(complete)
+        extra[("UnexpectedClass", "unexpected")] = 0
+        self.assertFalse(community_cases_complete(extra))
+
     def test_skipped_test(self):
         result = status(1, total=2) + status(0, total=2) + status(-3, test="ignored", total=2)
         result += "\nOK (1 test)\nINSTRUMENTATION_CODE: -1\n"
@@ -158,7 +196,7 @@ class ParserTests(unittest.TestCase):
 if __name__ == "__main__":
     if sys.argv[1:] == ["--self-test"]:
         unittest.main(argv=[sys.argv[0]])
-    elif sys.argv[1:] in (["phone"], ["tablet"]):
+    elif sys.argv[1:] in (["phone"], ["tablet"], ["community"]):
         run(sys.argv[1])
     else:
-        raise SystemExit("Usage: ci-instrumentation.py phone|tablet|--self-test")
+        raise SystemExit("Usage: ci-instrumentation.py phone|tablet|community|--self-test")

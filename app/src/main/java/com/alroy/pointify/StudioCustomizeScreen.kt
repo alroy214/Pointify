@@ -1,17 +1,15 @@
 package com.alroy.pointify
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerDesign
 import com.alroy.pointify.core.SavedPointer
+import com.alroy.pointify.designer.AiDesignerEntry
 
 @Composable
 internal fun StudioCustomizeScreen(
@@ -35,17 +33,12 @@ internal fun StudioCustomizeScreen(
     importDesign: () -> Unit,
     displayScaling: @Composable () -> Unit
 ) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f)) {
-            SectionTitle(
-                stringResource(R.string.ui_pointer_studio),
-                stringResource(R.string.ui_make_it_yours),
-                stringResource(R.string.ui_fine_tune_the_shape_color_and_precision)
-            )
-        }
-        ResetButton(stringResource(R.string.ui_design), reset)
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    SectionTitle(
+        stringResource(R.string.ui_pointer_studio),
+        stringResource(R.string.ui_make_it_yours),
+        stringResource(R.string.ui_fine_tune_the_shape_color_and_precision)
+    )
+    Panel(stringResource(R.string.ui_design), reset = reset) {
         DesignSaveActions(hasSavedDesign, actions.enabled, save, saveNew, canApply, apply)
         EditorFileActions(
             profile,
@@ -55,7 +48,8 @@ internal fun StudioCustomizeScreen(
             previewSeconds,
             cancelPreview,
             importImage,
-            importDesign
+            importDesign,
+            aiDesigner = { AiDesignerEntry(images, actions.enabled, edit) }
         )
     }
     if (wide) {

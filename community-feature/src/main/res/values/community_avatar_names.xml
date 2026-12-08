@@ -1,0 +1,28 @@
+<resources>
+    <string-array name="community_avatar_names">
+        <item>Blue cursor</item>
+        <item>Mouse</item>
+        <item>Cat</item>
+        <item>Ghost</item>
+        <item>Robot</item>
+        <item>Rocket</item>
+        <item>Gamepad</item>
+        <item>Star</item>
+        <item>Rabbit</item>
+        <item>Fish</item>
+        <item>Happy face</item>
+        <item>Alien</item>
+        <item>Octopus</item>
+        <item>Fox</item>
+        <item>Panda</item>
+        <item>Unicorn</item>
+        <item>Butterfly</item>
+        <item>Moon</item>
+        <item>Rainbow</item>
+        <item>Palette</item>
+        <item>Gem</item>
+        <item>Clover</item>
+        <item>Little mouse</item>
+        <item>Frog</item>
+    </string-array>
+</resources>

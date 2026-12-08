@@ -77,29 +77,32 @@ internal fun Studio(
     val navigation = bindings.navigation
     val snack = remember { SnackbarHostState() }
     StudioStatusEffect(bindings.runtime, snack)
-    StudioScaffold(
-        page = navigation.page,
-        appearance = state.appearance,
-        scrollProgress = navigation.scroll.scrollProgress,
-        visibleSection = navigation.scroll.visibleSection,
-        previewSeconds = bindings.pointerActions.previewSeconds,
-        snackbar = snack,
-        onBack = navigation::back,
-        onSelect = navigation::select,
-        onExpand = navigation::expand
-    ) { inset, wide, compact ->
-        val problem = bindings.runtime.engineProblem(bindings.available)
-        StudioScreenRouter(
-            modifier = Modifier.fillMaxSize().padding(inset),
-            navigation = navigation,
-            wide = wide,
-            compact = compact,
-            problem = problem,
-            home = { content.Home(wide, problem) },
-            library = { content.Library(wide) },
-            editor = { anchor -> content.Editor(wide, anchor) },
-            settings = { anchor -> content.Settings(anchor) }
-        )
+    CommunityStudioScope(navigation.page == Screen.Community, store, images) {
+        StudioScaffold(
+            page = navigation.page,
+            appearance = state.appearance,
+            scrollProgress = navigation.scroll.scrollProgress,
+            visibleSection = navigation.scroll.visibleSection,
+            previewSeconds = bindings.pointerActions.previewSeconds,
+            snackbar = snack,
+            onBack = navigation::back,
+            onSelect = navigation::select,
+            onExpand = navigation::expand
+        ) { inset, wide, compact ->
+            val problem = bindings.runtime.engineProblem(bindings.available)
+            StudioScreenRouter(
+                modifier = Modifier.fillMaxSize().padding(inset),
+                navigation = navigation,
+                wide = wide,
+                compact = compact,
+                problem = problem,
+                home = { content.Home(wide, problem) },
+                library = { content.Library(wide) },
+                editor = { anchor -> content.Editor(wide, anchor) },
+                settings = { anchor -> content.Settings(anchor) },
+                community = { communityPage?.invoke(store, images, navigation::back) }
+            )
+        }
     }
     content.Dialogs()
 }
@@ -133,6 +136,7 @@ private fun rememberStudioBindings(
 ): StudioBindings {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val available = rememberEngineAvailable(engine)
     val operations = remember(store) { StudioPersistence(store) }
     val displayedState = rememberUpdatedState(state)
     val files =
@@ -143,7 +147,6 @@ private fun rememberStudioBindings(
             StudioEditorState(state)
         }
     val runtime = remember { StudioRuntimeState() }
-    val available = rememberEngineAvailable(engine)
     val pointerActions = remember(scope, store, images, engine, context) {
         StudioPointerActions(
             scope,
@@ -643,7 +646,7 @@ internal class StudioNavigationState(
     )
     private var pendingExit by mutableStateOf<StudioDestination?>(null)
 
-    val page: Screen get() = Screen.entries.firstOrNull { it.name == screenName.value }
+    val page: Screen get() = navigationScreens.firstOrNull { it.name == screenName.value }
         ?: Screen.Home
     val showExit: Boolean get() = pendingExit != null
 
@@ -658,6 +661,7 @@ internal class StudioNavigationState(
     fun back() = requestExit(StudioDestination.Home(null))
 
     fun select(section: Screen) {
+        if (section !in navigationScreens) return
         if (page == Screen.Home) {
             sectionName.value = section.name
         } else if (section != page) {
@@ -666,6 +670,7 @@ internal class StudioNavigationState(
     }
 
     fun expand(section: Screen) {
+        if (section !in navigationScreens) return
         if (section == Screen.Home) {
             select(section)
         } else if (section != page) {
@@ -731,9 +736,11 @@ internal class StudioNavigationScroll(
         private set
 
     val pendingDetail: DetailAnchor? get() = DetailAnchor.fromKey(detailAnchor.value)
-    val pendingSection: Screen? get() = Screen.entries.firstOrNull { it.name == sectionName.value }
+    val pendingSection: Screen? get() = navigationScreens.firstOrNull {
+        it.name == sectionName.value
+    }
     val scrollProgress: Float get() = geometry.progress(homeScroll.value)
-    val visibleSection: Screen get() = Screen.entries[geometry.active(homeScroll.value)]
+    val visibleSection: Screen get() = navigationScreens[geometry.active(homeScroll.value)]
 
     fun updateGeometry(value: StageGeometry) {
         if (geometry != value) geometry = value
@@ -790,7 +797,8 @@ private fun BindHomeSectionScroll(navigation: StudioNavigationState) {
         // Wait for the scroll modifier to publish the same natural extent.
         val extentReady = geometry.ready && extent != Int.MAX_VALUE && extent == geometry.maxScroll
         if (page == Screen.Home && target != null && extentReady) {
-            navigation.scroll.homeScroll.animateScrollTo(geometry.targets[target.ordinal])
+            val index = navigationScreens.indexOf(target)
+            navigation.scroll.homeScroll.animateScrollTo(geometry.targets[index])
             navigation.scroll.completeHomeSection(target)
         }
     }

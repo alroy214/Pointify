@@ -1,11 +1,13 @@
 package com.alroy.pointify
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -34,34 +36,70 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private const val PILL_CORNER_PERCENT = 50
 private const val BOTTOM_INDICATOR_BLEND = .22f
 private const val RAIL_INDICATOR_BLEND = .25f
-private const val NAVIGATION_SCALE_GAIN = .09f
+private val RailTrackPadding = 6.dp
+private val RailIndicatorCornerRadius = 30.dp
+private val RailTrackCornerRadius = RailIndicatorCornerRadius + RailTrackPadding
+private val RailOuterWidth = 120.dp
+private val RailTrackWidth = 112.dp
+private val RailLabelPadding = 10.dp
+private val RailTabHeight = 72.dp
+private const val NAVIGATION_SCALE_GAIN = .06f
+private const val NAVIGATION_STRETCH = .42f
+private const val BOTTOM_MORPH_FRACTION = .12f
+private const val NAVIGATION_SPRING_DAMPING = .86f
+private const val NAVIGATION_SPRING_STIFFNESS = 420f
+private const val BOTTOM_SPRING_STIFFNESS = 650f
+private const val BOTTOM_SPRING_DAMPING = 1f
+private const val NAVIGATION_SEGMENT_CENTER = .5f
 
 internal enum class Screen(@StringRes val titleRes: Int) {
     Home(R.string.ui_home),
     Library(R.string.ui_pointers),
     Editor(R.string.ui_customize),
-    Settings(R.string.ui_settings)
+    Settings(R.string.ui_settings),
+    Community(R.string.community_host_title)
+}
+
+// Both the Home stage order and navigation tabs use the same variant-specific list.
+internal val navigationScreens: List<Screen>
+    get() = navigationOrder(communityPage != null)
+
+internal fun navigationOrder(communityEnabled: Boolean): List<Screen> = if (communityEnabled) {
+    listOf(Screen.Home, Screen.Library, Screen.Editor, Screen.Community, Screen.Settings)
+} else {
+    listOf(Screen.Home, Screen.Library, Screen.Editor, Screen.Settings)
 }
 
 /** Stable anchor keys are persisted and used for test tags; never localized. */
@@ -125,44 +163,104 @@ internal fun StudioBottomBar(
     select: (Screen) -> Unit,
     expand: (Screen) -> Unit
 ) {
+    var scrubPosition by remember { mutableStateOf<Float?>(null) }
     val animated by animateFloatAsState(
-        progress,
-        animationSpec = spring(dampingRatio = .9f, stiffness = 380f, visibilityThreshold = .001f),
+        scrubPosition ?: progress,
+        animationSpec = if (scrubPosition != null) {
+            snap()
+        } else {
+            spring(
+                dampingRatio = BOTTOM_SPRING_DAMPING,
+                stiffness = BOTTOM_SPRING_STIFFNESS,
+                visibilityThreshold = .001f
+            )
+        },
         label = "Navigation progress"
     )
-    val indicator = MaterialTheme.colorScheme.secondaryContainer
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = MaterialTheme.colorScheme.surface,
         modifier = Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars)
     ) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val segment = maxWidth / 4
-            val position = animated.coerceIn(0f, 3f)
-            val morph = sin((position % 1f) * Math.PI).toFloat()
-            val base = minOf(64.dp, (segment - 8.dp).coerceAtLeast(0.dp))
-            val pill = base + (segment - base) * .65f * morph
-            val height = 32.dp - 5.dp * morph
+        // The glass, indicator and equal-weight tabs share the very same inset track.
+        BoxWithConstraints(
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp)
+                .testTag("navigation-track")
+                .navigationScrub({ scrubPosition = it }, select)
+        ) {
             Box(
-                Modifier.offset(
-                    x = segment * position + (segment - pill) / 2,
-                    y = 12.dp + (32.dp - height) / 2
-                )
-                    .width(
-                        pill
-                    ).height(
-                        height
-                    ).testTag(
-                        "navigation-indicator"
-                    ).clip(RoundedCornerShape(PILL_CORNER_PERCENT)).background(
-                        lerp(
-                            indicator,
-                            MaterialTheme.colorScheme.primaryContainer,
-                            BOTTOM_INDICATOR_BLEND * morph
-                        )
-                    )
+                Modifier.matchParentSize()
+                    .shadow(3.dp, RoundedCornerShape(PILL_CORNER_PERCENT))
+                    .studioGlassSurface(RoundedCornerShape(PILL_CORNER_PERCENT))
             )
-            BottomNavigationTabs(animated, activeSection, select, expand)
+            val position = (scrubPosition ?: animated).coerceIn(
+                0f,
+                navigationScreens.lastIndex.toFloat()
+            )
+            BottomGlassIndicator(position, maxWidth / navigationScreens.size)
+            BottomNavigationTabs(position, activeSection, select, expand)
         }
+    }
+}
+
+@Composable
+private fun BottomGlassIndicator(position: Float, segment: androidx.compose.ui.unit.Dp) {
+    val indicator = MaterialTheme.colorScheme.secondaryContainer
+    val morph = sin((position % 1f) * Math.PI).toFloat()
+    val available = (segment - 12.dp).coerceAtLeast(0.dp)
+    val base = available
+    val pill = base * (1f - NAVIGATION_STRETCH * BOTTOM_MORPH_FRACTION * morph)
+    val height = 60.dp + 2.dp * morph
+    Box(
+        Modifier.offset(
+            x = segment * position + (segment - pill) / 2,
+            y = (72.dp - height) / 2
+        )
+            .width(
+                pill
+            ).height(
+                height
+            ).testTag(
+                "navigation-indicator"
+            ).studioGlassIndicator(
+                RoundedCornerShape(PILL_CORNER_PERCENT),
+                lerp(
+                    indicator,
+                    MaterialTheme.colorScheme.primaryContainer,
+                    BOTTOM_INDICATOR_BLEND * morph
+                )
+            )
+    )
+}
+
+/** Scrub the indicator continuously; commit one existing navigation action on release. */
+@Composable
+private fun Modifier.navigationScrub(
+    onPosition: (Float?) -> Unit,
+    select: (Screen) -> Unit
+): Modifier {
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val updatePosition by rememberUpdatedState(onPosition)
+    val onSelect by rememberUpdatedState(select)
+    val screens = navigationScreens
+    return pointerInput(rtl, screens) {
+        var target = 0f
+        fun update(x: Float) {
+            val fraction = x / size.width.coerceAtLeast(1)
+            val logical = if (rtl) 1f - fraction else fraction
+            target = (logical * screens.size - NAVIGATION_SEGMENT_CENTER).coerceIn(
+                0f,
+                screens.lastIndex.toFloat()
+            )
+            updatePosition(target)
+        }
+        detectHorizontalDragGestures(
+            onDragStart = { update(it.x) },
+            onDragEnd = {
+                onSelect(screens[target.roundToInt()])
+                updatePosition(null)
+            },
+            onDragCancel = { updatePosition(null) }
+        ) { change, _ -> update(change.position.x) }
     }
 }
 
@@ -177,28 +275,31 @@ private fun BottomNavigationTabs(
     val idle = MaterialTheme.colorScheme.onSurfaceVariant
     val active = MaterialTheme.colorScheme.onSecondaryContainer
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Screen.entries.forEach { section ->
+        navigationScreens.forEachIndexed { index, section ->
             val selected = section == activeSection
-            val weight = (1f - abs(animated - section.ordinal)).coerceIn(0f, 1f)
+            val weight = (1f - abs(animated - index)).coerceIn(0f, 1f)
+            val interaction = remember { MutableInteractionSource() }
+            val feedback = navigationFeedback(interaction)
             Column(
-                Modifier.weight(1f).height(80.dp).clip(RoundedCornerShape(16.dp))
-                    .combinedClickable(role = Role.Tab, onClick = {
-                        select(section)
-                    }, onDoubleClick = {
-                        expand(section)
-                    }, onLongClick = {
-                        expand(section)
-                    }, onLongClickLabel = stringResource(R.string.ui_expand))
+                Modifier.weight(1f).height(72.dp).clip(RoundedCornerShape(16.dp))
+                    .combinedClickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        role = Role.Tab,
+                        onClick = { select(section) },
+                        onDoubleClick = { expand(section) },
+                        onLongClick = { expand(section) },
+                        onLongClickLabel = stringResource(R.string.ui_expand)
+                    )
                     .testTag("nav-" + section.name).semantics { this.selected = selected },
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(12.dp))
                 Box(
                     Modifier.graphicsLayer {
-                        scaleX = 1f + NAVIGATION_SCALE_GAIN * weight
+                        scaleX = (1f + NAVIGATION_SCALE_GAIN * weight) * feedback
                         scaleY = scaleX
-                        translationY =
-                            -2.dp.toPx() * weight
+                        translationY = -(0.5.dp.toPx() * weight)
                     }
                 ) {
                     CompositionLocalProvider(
@@ -212,7 +313,9 @@ private fun BottomNavigationTabs(
                     stringResource(section.titleRes),
                     style = MaterialTheme.typography.labelMedium,
                     color = lerp(idle, MaterialTheme.colorScheme.onSurface, weight),
-                    maxLines = 1
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -226,8 +329,9 @@ private fun NavGlyph(screen: Screen) {
         Screen.Library -> R.drawable.ic_action_nav_library
         Screen.Editor -> R.drawable.ic_action_nav_editor
         Screen.Settings -> R.drawable.ic_action_nav_settings
+        Screen.Community -> R.drawable.ic_action_nav_community
     }
-    StudioVectorIcon(icon, StudioDimensions.NavigationIcon)
+    StudioVectorIcon(icon, 22.dp)
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -238,44 +342,65 @@ internal fun StudioRail(
     select: (Screen) -> Unit,
     expand: (Screen) -> Unit
 ) {
+    var scrubPosition by remember { mutableStateOf<Float?>(null) }
     val animated by animateFloatAsState(
-        progress,
-        animationSpec = spring(dampingRatio = .9f, stiffness = 380f, visibilityThreshold = .001f),
+        scrubPosition ?: progress,
+        animationSpec = if (scrubPosition != null) {
+            snap()
+        } else {
+            spring(
+                dampingRatio = NAVIGATION_SPRING_DAMPING,
+                stiffness = NAVIGATION_SPRING_STIFFNESS,
+                visibilityThreshold = .001f
+            )
+        },
         label = "Navigation progress"
     )
     val active = MaterialTheme.colorScheme.primaryContainer
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = MaterialTheme.colorScheme.surface,
         modifier = Modifier.width(
-            88.dp
+            RailOuterWidth
         ).fillMaxHeight().windowInsetsPadding(
             WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical)
         )
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Box(Modifier.width(80.dp).height(288.dp)) {
-                val position = animated.coerceIn(0f, 3f)
-                val morph = sin((position % 1f) * Math.PI).toFloat()
-                val height = 60.dp + 12.dp * morph
-                Box(
-                    Modifier.offset(
-                        y = 72.dp * position + (72.dp - height) / 2
-                    ).align(Alignment.TopCenter)
-                        .width(
-                            72.dp - 8.dp * morph
-                        ).height(height).clip(RoundedCornerShape(24.dp + 8.dp * morph))
-                        .background(
-                            lerp(
-                                active,
-                                MaterialTheme.colorScheme.secondaryContainer,
-                                RAIL_INDICATOR_BLEND * morph
-                            )
-                        )
-                )
-                RailNavigationTabs(animated, activeSection, select, expand)
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.width(RailTrackWidth)
+                    .testTag("navigation-rail-track")
+                    .shadow(3.dp, RoundedCornerShape(RailTrackCornerRadius))
+                    .studioGlassSurface(RoundedCornerShape(RailTrackCornerRadius))
+                    .padding(RailTrackPadding)
+                    .railScrub({ scrubPosition = it }, select)
+            ) {
+                val position = (scrubPosition ?: animated)
+                    .coerceIn(0f, navigationScreens.lastIndex.toFloat())
+                RailGlassIndicator(position, active)
+                RailNavigationTabs(position, activeSection, select, expand)
             }
         }
     }
+}
+
+@Composable
+private fun RailGlassIndicator(position: Float, active: androidx.compose.ui.graphics.Color) {
+    val morph = sin((position % 1f) * Math.PI).toFloat()
+    val height = 60.dp + 4.dp * morph
+    Box(
+        Modifier.fillMaxWidth()
+            .offset(y = RailTabHeight * position + (RailTabHeight - height) / 2)
+            .height(height)
+            .testTag("navigation-rail-indicator")
+            .studioGlassIndicator(
+                RoundedCornerShape(RailIndicatorCornerRadius),
+                lerp(
+                    active,
+                    MaterialTheme.colorScheme.secondaryContainer,
+                    RAIL_INDICATOR_BLEND * morph
+                )
+            )
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -289,40 +414,47 @@ private fun RailNavigationTabs(
     val idle = MaterialTheme.colorScheme.onSurfaceVariant
     val selected = MaterialTheme.colorScheme.onPrimaryContainer
     Column {
-        Screen.entries.forEach { s ->
-            val weight = (1f - kotlin.math.abs(animated - s.ordinal)).coerceIn(0f, 1f)
+        navigationScreens.forEachIndexed { index, s ->
+            val isSelected = activeSection == s
+            val weight = (1f - kotlin.math.abs(animated - index)).coerceIn(0f, 1f)
+            val interaction = remember { MutableInteractionSource() }
+            val feedback = navigationFeedback(interaction)
             CompositionLocalProvider(
                 LocalContentColor provides lerp(idle, selected, weight)
             ) {
                 Column(
-                    Modifier.fillMaxWidth().height(
-                        72.dp
-                    ).clip(RoundedCornerShape(24.dp))
-                        .combinedClickable(role = Role.Tab, onClick = {
-                            select(s)
-                        }, onDoubleClick = {
-                            expand(s)
-                        }, onLongClick = {
-                            expand(s)
-                        }, onLongClickLabel = stringResource(R.string.ui_expand))
+                    Modifier.fillMaxWidth().height(RailTabHeight).clip(RoundedCornerShape(24.dp))
+                        .combinedClickable(
+                            interactionSource = interaction,
+                            indication = null,
+                            role = Role.Tab,
+                            onClick = { select(s) },
+                            onDoubleClick = { expand(s) },
+                            onLongClick = { expand(s) },
+                            onLongClickLabel = stringResource(R.string.ui_expand)
+                        )
                         .testTag("nav-" + s.name).semantics {
-                            this.selected = activeSection == s
+                            this.selected = isSelected
                         },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
                     Box(
-                        Modifier.graphicsLayer {
-                            scaleX = 1f + NAVIGATION_SCALE_GAIN * weight
+                        Modifier.testTag("rail-icon-" + s.name).graphicsLayer {
+                            scaleX = (1f + NAVIGATION_SCALE_GAIN * weight) * feedback
                             scaleY = scaleX
-                            translationY =
-                                -2.dp.toPx() * weight
+                            translationY = -(0.5.dp.toPx() * weight)
                         }
                     ) { NavGlyph(s) }
                     Text(
                         stringResource(s.titleRes),
+                        modifier = Modifier.padding(horizontal = RailLabelPadding)
+                            .testTag("rail-label-" + s.name),
                         style = MaterialTheme.typography.labelMedium,
-                        color = LocalContentColor.current
+                        color = LocalContentColor.current,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

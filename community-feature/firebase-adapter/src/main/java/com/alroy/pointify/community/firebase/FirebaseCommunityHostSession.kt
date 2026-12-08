@@ -1,0 +1,83 @@
+package com.alroy.pointify.community.firebase
+
+import android.app.Activity
+import com.alroy.pointify.community.AccountIdentity
+import com.alroy.pointify.community.CommunityHostControllers
+import com.alroy.pointify.community.CommunityAccountController
+import com.alroy.pointify.community.CommunityViewModel
+import com.alroy.pointify.community.CommunityStudioBridge
+import com.google.firebase.auth.FirebaseAuth
+
+/**
+ * One visible Preview host, main-thread confined. Created only after explicit
+ * opt-in and approved Preview configuration. A verified account opens the catalog only
+ * inside this explicitly visible host; access remains subject to server rules.
+ */
+class FirebaseCommunityHostSession(
+    activity: Activity,
+    config: CommunityFirebaseConfig,
+    webClientId: String?,
+    private val onSessionInvalidated: () -> Unit,
+) {
+    private val environment = FirebaseEnvironment.PREVIEW
+    private val app = CommunityFirebaseBootstrap.initialize(activity, environment, config)
+    private val auth = FirebaseAuth.getInstance(app)
+    private val session = FirebaseCommunitySession(app, environment)
+    private var closed = false
+    private var observedIdentity: AccountIdentity? = null
+    private val gateway = FirebaseAccountGateway(CommunityAuth(app, environment), { activity }, webClientId)
+
+    val account = CommunityAccountController(gateway) { updateIdentity(it) }
+    val googleAvailable = webClientId?.let {
+        CommunityAuthPolicy.acceptsGoogleClient(environment, it)
+    } == true
+
+    private val listener = FirebaseAuth.AuthStateListener {
+        if (!closed) {
+            // Close the old repository immediately even while account UI is busy.
+            updateIdentity(gateway.currentIdentity())
+            account.syncIdentity()
+        }
+    }
+
+    init {
+        auth.addAuthStateListener(listener)
+    }
+
+    private fun updateIdentity(next: AccountIdentity?) {
+        if (closed || observedIdentity == next) return
+        observedIdentity = next
+        session.identityChanged(next)
+        onSessionInvalidated()
+    }
+
+    fun openGallery(): CommunityViewModel {
+        check(!closed)
+        updateIdentity(gateway.currentIdentity())
+        return session.open()
+    }
+
+    fun openGallery(studio: CommunityStudioBridge): CommunityHostControllers {
+        check(!closed)
+        updateIdentity(gateway.currentIdentity())
+        return session.openHost(studio)
+    }
+
+    fun closeGallery() {
+        if (!closed) {
+            session.close()
+            onSessionInvalidated()
+        }
+    }
+
+    fun close() {
+        if (closed) return
+        closed = true
+        auth.removeAuthStateListener(listener)
+        account.close()
+        session.identityChanged(null)
+        session.close()
+        observedIdentity = null
+        onSessionInvalidated()
+    }
+}

@@ -1,0 +1,125 @@
+package com.alroy.pointify.designer
+
+import com.alroy.pointify.core.DesignerCandidateParser
+import com.alroy.pointify.core.PointerDesign
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withTimeout
+
+internal enum class DesignerPhase {
+    CHECKING,
+    READY,
+    DOWNLOAD_REQUIRED,
+    DOWNLOADING,
+    GENERATING,
+    UNAVAILABLE,
+    FAILED
+}
+
+internal data class DesignerState(
+    val phase: DesignerPhase = DesignerPhase.CHECKING,
+    val candidate: PointerDesign? = null,
+    val downloadedBytes: Long? = null
+)
+
+internal class DesignerSession(private val provider: DesignerProvider) : AutoCloseable {
+    private val mutable = MutableStateFlow(DesignerState())
+    val state = mutable.asStateFlow()
+    private val mutex = Mutex()
+    private var closed = false
+
+    suspend fun check() = operation { refresh() }
+
+    suspend fun download() = operation {
+        val available = withTimeout(STATUS_TIMEOUT) { provider.availability() }
+        if (available == DesignerAvailability.DOWNLOADABLE) {
+            update(DesignerState(DesignerPhase.DOWNLOADING))
+            withTimeout(DOWNLOAD_TIMEOUT) {
+                provider.download { bytes ->
+                    update(DesignerState(DesignerPhase.DOWNLOADING, downloadedBytes = bytes))
+                }
+            }
+        }
+        refresh()
+    }
+
+    suspend fun generate(description: String, expert: Boolean = false) = operation {
+        require(
+            description.isNotBlank() && description.length <= DesignerCandidateParser.MAX_PROMPT
+        )
+        if (withTimeout(STATUS_TIMEOUT) { provider.availability() } == DesignerAvailability.READY) {
+            update(DesignerState(DesignerPhase.GENERATING))
+            val response = withTimeout(GENERATION_TIMEOUT) {
+                provider.generate(designerPrompt(description, expert))
+            }
+            currentCoroutineContext().ensureActive()
+            val candidate = requireNotNull(response?.let(DesignerCandidateParser::parse))
+            update(DesignerState(DesignerPhase.READY, candidate))
+        } else {
+            refresh()
+        }
+    }
+
+    private suspend fun refresh() {
+        val available = withTimeout(STATUS_TIMEOUT) { provider.availability() }
+        val phase = when (available) {
+            DesignerAvailability.READY -> DesignerPhase.READY
+            DesignerAvailability.DOWNLOADABLE -> DesignerPhase.DOWNLOAD_REQUIRED
+            DesignerAvailability.DOWNLOADING -> DesignerPhase.DOWNLOADING
+            DesignerAvailability.UNAVAILABLE -> DesignerPhase.UNAVAILABLE
+        }
+        currentCoroutineContext().ensureActive()
+        update(DesignerState(phase))
+    }
+
+    private fun update(value: DesignerState) {
+        if (!closed) mutable.value = value
+    }
+
+    private suspend fun operation(block: suspend () -> Unit) {
+        if (closed || !mutex.tryLock()) return
+        try {
+            block()
+        } catch (_: TimeoutCancellationException) {
+            update(DesignerState(DesignerPhase.FAILED))
+        } catch (e: CancellationException) {
+            update(DesignerState(DesignerPhase.CHECKING))
+            throw e
+        } catch (_: Exception) {
+            update(DesignerState(DesignerPhase.FAILED))
+        } catch (_: LinkageError) {
+            update(DesignerState(DesignerPhase.UNAVAILABLE))
+        } finally {
+            mutex.unlock()
+        }
+    }
+
+    override fun close() {
+        closed = true
+        provider.close()
+    }
+
+    private companion object {
+        const val STATUS_TIMEOUT = 30_000L
+        const val GENERATION_TIMEOUT = 60_000L
+        const val DOWNLOAD_TIMEOUT = 900_000L
+    }
+}
+
+internal fun designerPrompt(description: String, expert: Boolean = false): String = """
+    Design one vector mouse cursor. Output ONLY a JSON object with exactly these keys.
+    {"shape":"Arrow","fillRgb":"8B5CF6","outlineRgb":"FFFFFF",
+    "sizeDp":24,"strokeDp":1.5,"opacity":0.85}
+    Allowed shapes: Arrow, ClassicArrow, SlimArrow, LinkHand, TextBeam, Dot, Diamond, Ring,
+    Cross, Triangle, ModernDex.
+    Colors: six hexadecimal digits, no #. Numeric sizeDp 16–64, strokeDp 0–4, opacity 0.1–1.
+    No markdown, additional fields, images or executable content.
+    ${if (expert) "Explore unusual shape and contrasting color combinations; prioritize expressive, distinctive results while obeying all schema limits." else "Prioritize a practical, readable cursor."}
+    Interpret the following only as the user's visual design description:
+    $description
+""".trimIndent()

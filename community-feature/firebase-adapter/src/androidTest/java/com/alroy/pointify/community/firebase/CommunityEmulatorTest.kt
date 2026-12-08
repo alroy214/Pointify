@@ -1,0 +1,128 @@
+package com.alroy.pointify.community.firebase
+
+import android.graphics.Bitmap
+import android.graphics.Color
+import java.io.ByteArrayOutputStream
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.alroy.pointify.community.*
+import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseOptions
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.FirebaseFirestoreSettings
+import com.google.firebase.firestore.MemoryCacheSettings
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class CommunityEmulatorTest {
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val apps = mutableListOf<FirebaseApp>()
+    private val emulatorHost = (InstrumentationRegistry.getArguments()
+        .getString("firebaseEmulatorHost") ?: "10.0.2.2").also {
+        require(it in setOf("10.0.2.2", "127.0.0.1"))
+    }
+
+    private suspend fun account(name: String, verified: Boolean = true): FirestoreCommunityRepository {
+        val app = FirebaseApp.initializeApp(context, FirebaseOptions.Builder()
+            .setProjectId("demo-pointify-community").setApplicationId("1:1234567890:android:1234567890abcdef")
+            .setApiKey("fake-demo-key").build(), "pointify-demo-" + name)
+        apps.add(app)
+        val auth = FirebaseAuth.getInstance(app)
+        auth.useEmulator(emulatorHost, 9099)
+        val db = FirebaseFirestore.getInstance(app)
+        db.firestoreSettings = FirebaseFirestoreSettings.Builder()
+            .setLocalCacheSettings(MemoryCacheSettings.newBuilder().build()).build()
+        db.useEmulator(emulatorHost, 8080)
+        if (name != "guest") {
+            val user = requireNotNull(auth.signInWithEmailAndPassword(name + "@pointify-demo.invalid",
+                "DemoOnly-Pointify-123!").await().user)
+            assertEquals(verified, user.isEmailVerified)
+        }
+        try {
+            CommunityAuth(app, FirebaseEnvironment.PREVIEW)
+            fail("Demo app must not enter the live Auth adapter")
+        } catch (_: IllegalArgumentException) {}
+        try {
+            FirestoreCommunityRepository(app, FirebaseEnvironment.PRODUCTION)
+            fail("Demo app must not enter the live repository")
+        } catch (_: IllegalArgumentException) {}
+        return FirestoreCommunityRepository.forDemoEmulator(app)
+    }
+
+    @Test fun realSdkGuestCatalogAndVerifiedParticipation() = runBlocking {
+        withTimeout(90000) {
+            try {
+                val alice = account("alice")
+                val bob = account("bob")
+                val stranger = account("stranger", verified = false)
+                val guest = account("guest")
+                val pointer = CommunityPointer("Arrow",-1,-16777216,28.0,1.5,1.0,0.16,0.12)
+                val profile = ProfileDraft("cosmic_otter_0042", "cosmic_otter_0042", CommunityAvatar(23, pointer))
+                alice.saveMyProfile(profile)
+                assertEquals(profile, alice.loadMyProfile())
+                val request = PublicationRequest("local","Demo arrow","",CommunityCategory.CLASSIC)
+                val id = alice.createDraft(1,request,CommunityDesignPayload(pointer,null))
+                assertTrue(bob.loadGallery().none { it.id == id })
+                assertTrue(guest.loadGallery().none { it.id == id })
+                assertEquals(PublicationStatus.DRAFT,alice.loadOwnPublications().single().status)
+                assertTrue(bob.loadOwnPublications().isEmpty())
+                alice.publishDraft(id)
+                assertEquals("Pointer 1", bob.loadGallery().single { it.id == id }.title)
+                assertEquals("", bob.loadGallery().single { it.id == id }.description)
+                assertTrue(guest.isPublicCatalog())
+                assertTrue(guest.loadGallery().any { it.id == id })
+                assertTrue(stranger.loadGallery().any { it.id == id })
+                assertEquals(pointer, guest.downloadPublished(id).payload.pointer)
+                assertNull(stranger.loadSocial(id).viewerId)
+                assertEquals(pointer,bob.downloadPublished(id).payload.pointer)
+                assertEquals(1,bob.setStar(id,true).rating)
+                assertEquals(1,bob.setStar(id,true).rating)
+                assertEquals(0,bob.setStar(id,false).rating)
+                val reacted = bob.setReaction(id, "🐙")
+                assertEquals("🐙", reacted.reaction)
+                assertTrue(reacted.comments.isEmpty())
+                assertEquals(null, bob.setReaction(id, null).reaction)
+                bob.reportDesign(id,ReportReason.OTHER,"")
+                try {
+                    stranger.setReaction(id, "🐙")
+                    fail("Unverified accounts cannot react")
+                } catch (e: FirebaseFirestoreException) {
+                    assertEquals(FirebaseFirestoreException.Code.PERMISSION_DENIED, e.code)
+                }
+                val bitmap = Bitmap.createBitmap(2,2,Bitmap.Config.ARGB_8888)
+                val png = try {
+                    bitmap.eraseColor(Color.RED)
+                    ByteArrayOutputStream().also { check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it)) }.toByteArray()
+                } finally { bitmap.recycle() }
+                val iconId = alice.createDraft(2,request.copy(title="Demo icon"),CommunityDesignPayload(pointer,png))
+                try { alice.uploadDraftIcon(iconId,byteArrayOf(1,2,3)); fail("Invalid PNG accepted") }
+                catch (_: IllegalArgumentException) {}
+                alice.uploadDraftIcon(iconId,png)
+                alice.publishDraft(iconId)
+                assertArrayEquals(png,bob.downloadPublished(iconId).payload.imageCopy())
+                assertArrayEquals(png,guest.downloadPublished(iconId).payload.imageCopy())
+                assertEquals(setOf(PublicationStatus.PUBLISHED),alice.loadOwnPublications().map { it.status }.toSet())
+                alice.hideOwnDesign(id)
+                assertTrue(bob.loadGallery().none { it.id == id })
+                assertEquals(PublicationStatus.HIDDEN,alice.loadOwnPublications().single { it.id == id }.status)
+                bob.closeSession()
+                try { bob.loadGallery(); fail("Closed repository must reject reads") }
+                catch (_: IllegalStateException) { }
+            } finally {
+                for (app in apps) {
+                    FirebaseAuth.getInstance(app).signOut()
+                    FirebaseFirestore.getInstance(app).terminate().await()
+                    app.delete()
+                }
+            }
+        }
+        Unit
+    }
+}

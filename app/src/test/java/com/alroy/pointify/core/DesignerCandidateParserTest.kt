@@ -5,7 +5,10 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class DesignerCandidateParserTest {
-    private val valid = """{"shape":"Arrow","fillRgb":"FF0000","outlineRgb":"FFFFFF","sizeDp":32,"strokeDp":2,"opacity":0.9}"""
+    private val valid = """
+        {"shape":"Arrow","fillRgb":"FF0000","outlineRgb":"FFFFFF",
+        "sizeDp":32,"strokeDp":2,"opacity":0.9}
+    """.trimIndent()
 
     @Test
     fun mapsValidResponseToIndependentDesign() {

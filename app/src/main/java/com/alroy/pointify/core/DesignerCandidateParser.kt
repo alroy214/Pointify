@@ -10,43 +10,75 @@ internal object DesignerCandidateParser {
     private val rgb = Regex("[0-9A-Fa-f]{6}")
     private val number = Regex("""-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?""")
 
-    fun parse(raw: String): PointerDesign? {
-        if (raw.length > MAX_OUTPUT) return null
-        val json = raw.trim(' ', '\t', '\r', '\n')
-        if (!json.startsWith('{') || !json.endsWith('}')) return null
-        val fields = mutableMapOf<String, String>()
-        for (part in json.substring(1, json.length - 1).split(',')) {
-            val match = field.matchEntire(part) ?: return null
-            val (key, value) = match.destructured
-            if (key !in keys || fields.put(key, value) != null) return null
-        }
-        if (fields.keys != keys) return null
-        return toDesign(fields)
+    fun parse(raw: String): PointerDesign? = try {
+        toDesign(readFields(raw))
+    } catch (_: IllegalArgumentException) {
+        null
     }
 
-    private fun toDesign(fields: Map<String, String>): PointerDesign? {
-        fun word(key: String) = quotedWord.matchEntire(fields.getValue(key))?.groupValues?.get(1)
-        fun color(key: String): Int? = word(key)?.takeIf(rgb::matches)
-            ?.toLongOrNull(PointerLimits.HEX_RADIX)
-            ?.let { (PointerLimits.OPAQUE_ARGB or it).toInt() }
-        fun bounded(key: String, min: Double, max: Double): Float? {
-            val token = fields.getValue(key)
-            if (!number.matches(token)) return null
-            return token.toDoubleOrNull()?.takeIf { it.isFinite() && it in min..max }?.toFloat()
+    private fun readFields(raw: String): Map<String, String> {
+        require(raw.length <= MAX_OUTPUT)
+        val json = raw.trim(' ', '\t', '\r', '\n')
+        require(json.startsWith('{') && json.endsWith('}'))
+        val fields = mutableMapOf<String, String>()
+        for (part in json.substring(1, json.length - 1).split(',')) {
+            val match = requireNotNull(field.matchEntire(part))
+            val (key, value) = match.destructured
+            require(key in keys && key !in fields)
+            fields[key] = value
         }
-        val shape = Shape.entries.firstOrNull { it.name == word("shape") } ?: return null
+        require(fields.keys == keys)
+        return fields
+    }
+
+    private fun toDesign(fields: Map<String, String>): PointerDesign {
+        val shape = requireNotNull(Shape.entries.firstOrNull { it.name == word(fields, "shape") })
         return PointerDesign(
             shape = shape,
-            fill = color("fillRgb") ?: return null,
-            outline = color("outlineRgb") ?: return null,
-            sizeDp = bounded("sizeDp", PointerLimits.SIZE.start.toDouble(), PointerLimits.SIZE.endInclusive.toDouble())
-                ?: return null,
-            strokeDp = bounded("strokeDp", PointerLimits.STROKE.start.toDouble(), PointerLimits.STROKE.endInclusive.toDouble())
-                ?: return null,
-            opacity = bounded("opacity", PointerLimits.MIN_OPACITY_WIRE, PointerLimits.MAX_OPACITY.toDouble())
-                ?: return null,
+            fill = color(fields, "fillRgb"),
+            outline = color(fields, "outlineRgb"),
+            sizeDp = bounded(
+                fields,
+                "sizeDp",
+                PointerLimits.SIZE.start.toDouble(),
+                PointerLimits.SIZE.endInclusive.toDouble()
+            ),
+            strokeDp = bounded(
+                fields,
+                "strokeDp",
+                PointerLimits.STROKE.start.toDouble(),
+                PointerLimits.STROKE.endInclusive.toDouble()
+            ),
+            opacity = bounded(
+                fields,
+                "opacity",
+                PointerLimits.MIN_OPACITY_WIRE,
+                PointerLimits.MAX_OPACITY.toDouble()
+            ),
             hotspotX = shape.tipX,
             hotspotY = shape.tipY
         )
+    }
+
+    private fun word(fields: Map<String, String>, key: String): String =
+        requireNotNull(quotedWord.matchEntire(fields.getValue(key))).groupValues[1]
+
+    private fun color(fields: Map<String, String>, key: String): Int {
+        val token = word(fields, key)
+        require(rgb.matches(token))
+        return (PointerLimits.OPAQUE_ARGB or token.toLong(PointerLimits.HEX_RADIX)).toInt()
+    }
+
+    private fun bounded(
+        fields: Map<String, String>,
+        key: String,
+        min: Double,
+        max: Double
+    ): Float {
+        val token = fields.getValue(key)
+        require(number.matches(token))
+        val value = requireNotNull(token.toDoubleOrNull())
+        require(value.isFinite() && value in min..max)
+        return value.toFloat()
     }
 }

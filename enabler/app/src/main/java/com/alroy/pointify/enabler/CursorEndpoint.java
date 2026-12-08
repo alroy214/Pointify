@@ -23,6 +23,22 @@ final class CursorEndpoint extends Binder {
     private final CursorIconCodec codec;
     private final AtomicReference<PointerIcon> current;
     private volatile boolean ready = true;
+    private volatile boolean published;
+
+    boolean isReady() { return ready && published; }
+
+    void publicationSucceeded() { published = true; }
+
+    void publicationLost() {
+        if (!published) return;
+        published = false;
+        // Reject queued commands while disconnected and restore on the input handler.
+        handler.post(() -> {
+            if (current.getAndSet(null) == null) return;
+            try { reload.run(); Log.i(TAG, "CURSOR_RESTORED_BRIDGE_LOST"); }
+            catch (RuntimeException error) { ready = false; Log.e(TAG, "RELOAD_FAILED", error); }
+        });
+    }
 
     CursorEndpoint(Context context, Handler handler, Runnable reload, AtomicReference<PointerIcon> current) {
         this.context = context;
@@ -45,8 +61,8 @@ final class CursorEndpoint extends Binder {
         boolean accepted = false;
         try {
             if (code == STATUS) {
-                accepted = ready && data.dataAvail() == 0;
-            } else if (ready) {
+                accepted = isReady() && data.dataAvail() == 0;
+            } else if (isReady()) {
                 PointerIcon next = null;
                 if (code == APPLY) {
                     if (data.dataAvail() > CursorPayload.MAX_BYTES + 4) throw new IllegalArgumentException("Oversize");
@@ -55,7 +71,7 @@ final class CursorEndpoint extends Binder {
                 if (data.dataAvail() != 0) throw new IllegalArgumentException("Trailing data");
                 final PointerIcon selected = next;
                 accepted = handler.post(() -> {
-                    if (!ready) return;
+                    if (!isReady()) return;
                     current.set(selected);
                     try {
                         reload.run();

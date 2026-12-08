@@ -132,9 +132,25 @@ class StudioRtlTest {
             assertTrue("Icon top clearance: $screen", icon.top - pill.top >= verticalMargin)
             val layouts = mutableListOf<TextLayoutResult>()
             label.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            assertTrue("Text layout missing: $screen", layouts.isNotEmpty())
+            val layout = layouts.first()
+            // Simple Text semantics reconstructs a MultiParagraph using the parent constraints.
+            // Check the actual line extent, not the reconstructed paragraph container width.
+            assertEquals("Single line: $screen", 1, layout.lineCount)
+            assertTrue("Ellipsized label: $screen", !layout.isLineEllipsized(0))
+            assertEquals(
+                "Complete label: $screen",
+                layout.layoutInput.text.length,
+                layout.getLineEnd(0, visibleEnd = true)
+            )
+            val lineWidth = layout.getLineRight(0) - layout.getLineLeft(0)
             assertTrue(
-                "Untruncated label: $screen",
-                layouts.isNotEmpty() && !layouts.first().hasVisualOverflow
+                "Label $screen: line width $lineWidth, node width ${labelBounds.width}",
+                lineWidth <= labelBounds.width + 1f
+            )
+            assertTrue(
+                "Label $screen: line bottom ${layout.getLineBottom(0)}, height ${labelBounds.height}",
+                layout.getLineBottom(0) <= labelBounds.height + 1f
             )
         }
     }

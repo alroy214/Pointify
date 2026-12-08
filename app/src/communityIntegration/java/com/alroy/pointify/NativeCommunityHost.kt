@@ -30,7 +30,8 @@ import com.alroy.pointify.community.firebase.FirebaseCommunityHostSession
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.StudioStore
 
-internal class NativeHostState(store: StudioStore, images: LocalImages) {
+internal class NativeHostState(val store: StudioStore, images: LocalImages) {
+    val favorites = NativeCommunityFavorites(store, images)
     val bridge = NativeCommunityStudioBridge(store, images) { candidate = it }
     var owner by mutableStateOf<FirebaseCommunityHostSession?>(null)
     var controllers by mutableStateOf<CommunityHostControllers?>(null)

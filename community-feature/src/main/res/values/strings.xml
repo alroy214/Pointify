@@ -96,4 +96,7 @@
     <string name="community_welcome">Make it yours. Share it.</string>
     <string name="community_welcome_description">Discover new pointers, meet their creators, and share your favorite designs.</string>
     <string name="community_sort">Sort and refresh</string>
+    <string name="community_own_empty_title">Your creativity belongs here</string>
+    <string name="community_own_empty_message">Share your first pointer with the community.</string>
+    <string name="community_my_profile">My profile</string>
 </resources>

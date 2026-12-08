@@ -35,6 +35,12 @@ class NativeCommunityStudioBridgeTest {
     }
 
     @Test
+    fun communityFavoriteIdIsStableAndDesignSpecific() {
+        assertEquals(communityLocalId("a_1"), communityLocalId("a_1"))
+        assertNotEquals(communityLocalId("a_1"), communityLocalId("a_2"))
+    }
+
+    @Test
     fun revisionBindsIdentityAndContent() {
         val bytes = "reviewed".toByteArray()
         val first = reviewedSourceId("one", bytes)

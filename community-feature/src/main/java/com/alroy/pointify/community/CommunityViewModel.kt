@@ -22,6 +22,8 @@ data class CommunityUiState(
     val homeCatalog: List<GalleryDesign>? = null,
     val homeLoading: Boolean = false,
     val homeFailure: CommunityFailure? = null,
+    val homeStars: Map<String, Boolean> = emptyMap(),
+    val homeStarBusy: Set<String> = emptySet(),
 )
 
 fun mergeCatalog(current: List<GalleryDesign>, page: List<GalleryDesign>): List<GalleryDesign> =
@@ -40,6 +42,7 @@ class CommunityViewModel(
     // At most one first page per category/order, scoped to this authenticated host.
     private val recentPages = mutableMapOf<CatalogQuery, List<GalleryDesign>>()
     private var galleryJob: Job? = null
+    private val homeStarJobs = mutableMapOf<String, Job>()
     private var homeJob: Job? = null
     private var homeRevision = 0L
     private var homeLoadedAt: Long? = null
@@ -180,6 +183,39 @@ class CommunityViewModel(
         refresh()
     }
 
+    fun toggleHomeStar(id: String) {
+        val old = mutable.value
+        if (closed || old.gallery.refreshing || old.homeCatalog?.none { it.id == id } != false ||
+            id in old.homeStarBusy) return
+        mutable.value = old.copy(homeStarBusy = old.homeStarBusy + id)
+        homeStarJobs[id] = viewModelScope.launch {
+            try {
+                val initial = socialRepository.loadSocial(id)
+                if (closed || !initial.canStar) return@launch
+                val result = socialRepository.setStar(id, !initial.starred)
+                if (!closed) {
+                    val current = mutable.value
+                    mutable.value = current.copy(
+                        homeStars = current.homeStars + (id to result.starred),
+                        homeCatalog = current.homeCatalog?.map {
+                            if (it.id == id) it.copy(rating = result.rating) else it
+                        },
+                        gallery = current.gallery.copy(designs = current.gallery.designs.map {
+                            if (it.id == id) it.copy(rating = result.rating) else it
+                        }),
+                    )
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                if (!closed) mutable.value = mutable.value.copy(actionFailed = true)
+            } finally {
+                if (!closed) mutable.value = mutable.value.let {
+                    it.copy(homeStarBusy = it.homeStarBusy - id)
+                }
+            }
+        }
+    }
+
     fun selectFromHome(id: String) {
         if (closed || mutable.value.gallery.refreshing) return
         val old = mutable.value
@@ -273,6 +309,8 @@ class CommunityViewModel(
     fun resetSession() {
         galleryJob?.cancel()
         homeJob?.cancel()
+        homeStarJobs.values.forEach { it.cancel() }
+        homeStarJobs.clear()
         socialJob?.cancel()
         homeJob = null
         homeLoadedAt = null

@@ -83,3 +83,12 @@ fun CommunityCreatorProfile(
         }
     }
 }
+
+@Composable
+internal fun CommunityStarPanel(state: DesignSocialState, onSetStar: (Boolean) -> Unit) {
+    Row {
+        TextButton(onClick = { onSetStar(!state.starred) }, enabled = state.canStar) {
+            Text("★ " + state.rating.toString())
+        }
+    }
+}

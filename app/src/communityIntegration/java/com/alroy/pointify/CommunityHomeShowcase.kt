@@ -20,12 +20,18 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,6 +39,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.painterResource
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,7 +60,8 @@ private const val SHIMMER_SPAN = 400f
 /** Real catalog content only. No background Firebase initialization or fake designs. */
 @Composable
 internal fun CommunityHomeShowcase(open: () -> Unit) {
-    val controller = LocalNativeCommunityHost.current?.controllers?.gallery
+    val host = LocalNativeCommunityHost.current
+    val controller = host?.controllers?.gallery
     val ui = if (controller != null) controller.state.collectAsState().value else null
     LaunchedEffect(controller, ui?.gallery?.loadState, ui?.gallery?.refreshing, ui?.loadingMore) {
         controller?.ensureHomeLoaded()
@@ -68,7 +78,7 @@ internal fun CommunityHomeShowcase(open: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             ShowcaseHeader(open)
-            ShowcaseBody(controller, ui, open)
+            ShowcaseBody(host, controller, ui, open)
         }
     }
 }
@@ -87,6 +97,7 @@ private fun ShowcaseHeader(open: () -> Unit) {
 
 @Composable
 private fun ShowcaseBody(
+    host: NativeHostState?,
     controller: CommunityViewModel?,
     ui: CommunityUiState?,
     open: () -> Unit
@@ -100,14 +111,11 @@ private fun ShowcaseBody(
             if (failure == CommunityFailure.CONNECTION) R.string.community_home_offline
             else R.string.community_home_pending
         )
-        !designs.isNullOrEmpty() && controller != null -> LazyRow(
+        !designs.isNullOrEmpty() && controller != null && host != null -> LazyRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             items(designs, key = { it.id }) { design ->
-                ShowcaseDesign(design) {
-                    controller.selectFromHome(design.id)
-                    open()
-                }
+                ShowcaseDesign(design, host, controller, ui, open)
             }
         }
         designs != null -> ShowcaseNotice(R.string.community_home_empty)
@@ -127,9 +135,15 @@ private fun ShowcaseNotice(message: Int) {
 }
 
 @Composable
-private fun ShowcaseDesign(design: GalleryDesign, open: () -> Unit) {
+private fun ShowcaseDesign(
+    design: GalleryDesign,
+    host: NativeHostState,
+    controller: CommunityViewModel,
+    ui: CommunityUiState?,
+    open: () -> Unit
+) {
     Card(
-        onClick = open,
+        onClick = { controller.selectFromHome(design.id); open() },
         modifier = Modifier.width(144.dp),
         shape = MaterialTheme.shapes.large
     ) {
@@ -149,8 +163,7 @@ private fun ShowcaseDesign(design: GalleryDesign, open: () -> Unit) {
                 style = MaterialTheme.typography.titleSmall)
             Text(design.creatorName, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.labelMedium)
-            Text(stringResource(R.string.community_home_rating, design.rating),
-                style = MaterialTheme.typography.labelMedium)
+            ShowcaseActions(design, host, controller, ui)
         }
     }
 }
@@ -192,4 +205,62 @@ private fun ShowcaseSkeleton() {
 @Composable
 private fun SkeletonBar(modifier: Modifier, brush: Brush) {
     Box(modifier.clip(MaterialTheme.shapes.medium).background(brush))
+}
+
+@Composable
+private fun ShowcaseActions(
+    design: GalleryDesign,
+    host: NativeHostState,
+    controller: CommunityViewModel,
+    ui: CommunityUiState?
+) {
+    val localId = remember(design.id) { communityLocalId(design.id) }
+    val local by host.store.states.collectAsState(initial = null)
+    val favorite = localId in local?.favorites.orEmpty()
+    var busy by remember(design.id) { mutableStateOf(false) }
+    var failed by remember(design.id) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        TextButton(
+            onClick = { controller.toggleHomeStar(design.id) },
+            enabled = design.id !in ui?.homeStarBusy.orEmpty(),
+            modifier = Modifier.weight(1f)
+        ) {
+            Text(
+                stringResource(R.string.community_home_rating, design.rating),
+                color = if (ui?.homeStars?.get(design.id) == true) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        IconButton(
+            enabled = local != null && !busy,
+            onClick = {
+                scope.launch {
+                    busy = true
+                    failed = false
+                    try {
+                        host.favorites.toggle(design.id) {
+                            requireNotNull(host.controllers).transfer.downloadForFavorite(design.id)
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        failed = true
+                    } finally {
+                        busy = false
+                    }
+                }
+            }
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_action_heart),
+                contentDescription = stringResource(if (favorite)
+                    R.string.community_home_unfavorite else R.string.community_home_favorite),
+                tint = if (favorite) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+    if (failed) Text(stringResource(R.string.community_home_save_failed),
+        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
 }

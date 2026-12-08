@@ -36,27 +36,27 @@ fun CommunityScreenHost(
     onPublish: (PublicationRequest) -> Unit,
     onOpenLocalPreview: (String) -> Unit,
     onReportDesign: (String) -> Unit,
-    onReportComment: (String, String) -> Unit,
+    @Suppress("UNUSED_PARAMETER") onReportComment: (String, String) -> Unit = { _, _ -> },
     preview: @Composable (GalleryDesign, Modifier) -> Unit,
     modifier: Modifier = Modifier,
     publishing: Boolean = false,
     onViewCreator: ((String) -> Unit)? = null,
     onMyDesigns: (() -> Unit)? = null,
+    galleryFooter: (@Composable () -> Unit)? = null,
 ) {
     val state by controller.state.collectAsState()
     LaunchedEffect(controller) { controller.ensureLoaded() }
-    var comment by remember(controller, state.gallery.selectedDesignId) { mutableStateOf("") }
     Column(modifier.fillMaxSize()) {
         if (state.actionFailed) Text(stringResource(R.string.community_action_failed))
         when (state.screen) {
             CommunityScreen.GALLERY -> {
                 if (state.gallery.loadState == GalleryLoadState.Ready) {
                     GalleryActions(state.order, controller::order, controller::refresh,
-                        controller::openPublish, onMyDesigns)
+                        controller::openPublish, onMyDesigns, galleryFooter != null)
                 }
                 CommunityGallery(state.gallery, controller::search, controller::category,
                     { controller.select(it.id) }, Modifier.weight(1f), controller::refresh, preview,
-                    state.canLoadMore, state.loadingMore, controller::loadMore)
+                    state.canLoadMore, state.loadingMore, controller::loadMore, galleryFooter)
             }
             CommunityScreen.DETAILS -> CommunityDesignDetails(
                 state.gallery, controller::back, onOpenLocalPreview, onReportDesign, preview,
@@ -66,9 +66,7 @@ fun CommunityScreenHost(
                         TextButton(onClick = controller::retrySocial) { Text(stringResource(R.string.community_retry)) }
                     }
                     state.social?.takeIf { it.designId == design.id }?.let { social ->
-                        CommunitySocialPanel(social, state.gallery.filter.ignoredCreators, comment, { comment = it },
-                            { controller.star(it) }, { controller.comment(it) }, { controller.deleteComment() },
-                            { onReportComment(design.id, it) })
+                        CommunityStarPanel(social, controller::star)
                     }
                 })
             CommunityScreen.PUBLISH -> {
@@ -87,13 +85,19 @@ private fun GalleryActions(
     onRefresh: () -> Unit,
     onPublish: () -> Unit,
     onMyDesigns: (() -> Unit)?,
+    embedded: Boolean,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Button(onClick = onPublish, modifier = Modifier.weight(1f)) {
-            Text(stringResource(R.string.community_publish_title))
+        if (embedded) {
+            Text(stringResource(R.string.community_discover), Modifier.weight(1f),
+                style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
+        } else {
+            Button(onClick = onPublish, modifier = Modifier.weight(1f)) {
+                Text(stringResource(R.string.community_publish_title))
+            }
         }
         if (onMyDesigns != null) FilledTonalButton(onClick = onMyDesigns) {
             Text(stringResource(R.string.community_my_designs))

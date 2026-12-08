@@ -25,11 +25,12 @@ fun CommunityTransferRoute(
     transfer: CommunityTransferController,
     onExit: () -> Unit,
     onReportDesign: (String) -> Unit,
-    onReportComment: (String, String) -> Unit,
+    @Suppress("UNUSED_PARAMETER") onReportComment: (String, String) -> Unit = { _, _ -> },
     preview: @Composable (GalleryDesign, Modifier) -> Unit,
     modifier: Modifier = Modifier,
     onViewCreator: ((String) -> Unit)? = null,
     onMyDesigns: (() -> Unit)? = null,
+    galleryFooter: (@Composable () -> Unit)? = null,
 ) {
     val state by transfer.state.collectAsState()
     CommunityScreenHost(
@@ -38,12 +39,12 @@ fun CommunityTransferRoute(
         onPublish = transfer::preparePublication,
         onOpenLocalPreview = transfer::preview,
         onReportDesign = onReportDesign,
-        onReportComment = onReportComment,
         preview = preview,
         modifier = modifier,
         publishing = state.busy || state.reviewRequired != null,
         onViewCreator = onViewCreator,
         onMyDesigns = onMyDesigns,
+        galleryFooter = galleryFooter,
     )
     when {
         state.busy -> AlertDialog(

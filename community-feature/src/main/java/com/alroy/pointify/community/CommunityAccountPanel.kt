@@ -54,7 +54,7 @@ fun CommunityAccountPanel(
     var password by remember(state.status) { mutableStateOf("") }
     Column(modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(if (state.status == CommunityAccountStatus.SIGNED_OUT)
-            R.string.community_sign_in else R.string.community_account),
+            R.string.community_sign_in else R.string.community_my_profile),
             style = MaterialTheme.typography.titleLarge)
         if (state.status != CommunityAccountStatus.VERIFIED) {
             Text(stringResource(R.string.community_account_notice), style = MaterialTheme.typography.bodySmall)

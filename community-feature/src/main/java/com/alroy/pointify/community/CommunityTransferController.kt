@@ -23,7 +23,7 @@ data class CommunityTransferUi(
 class CommunityTransferController(
     private val gallery: CommunityViewModel,
     private val studio: CommunityStudioBridge,
-    remote: CommunityTransferRepository,
+    private val remote: CommunityTransferRepository,
     private val own: OwnPublicationsRepository,
 ) : ViewModel() {
     private val coordinator = PublicationCoordinator(studio, remote)
@@ -123,6 +123,13 @@ class CommunityTransferController(
         val ui = mutable.value
         if (closed || ui.busy || ui.reviewRequired == null || ui.publications == null) return
         mutable.value = ui.copy(reviewRequired = null, reviewedRequest = null, freeSlots = emptyList())
+    }
+
+    suspend fun downloadForFavorite(id: String): DownloadedDesign {
+        check(!closed)
+        val design = remote.downloadPublished(id)
+        check(!closed && design.id == id)
+        return design
     }
 
     fun preview(id: String) {

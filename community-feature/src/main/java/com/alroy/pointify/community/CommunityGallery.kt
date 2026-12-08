@@ -1,6 +1,5 @@
 package com.alroy.pointify.community
 
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -18,7 +17,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -46,6 +44,7 @@ fun CommunityGallery(
     canLoadMore: Boolean = false,
     loadingMore: Boolean = false,
     onLoadMore: () -> Unit = {},
+    footer: (@Composable () -> Unit)? = null,
 ) {
     val visible = filterGallery(state.designs, state.filter)
     Column(
@@ -86,46 +85,57 @@ fun CommunityGallery(
         Box(Modifier.fillMaxWidth().height(4.dp)) {
             if (state.refreshing) LinearProgressIndicator(Modifier.fillMaxWidth())
         }
-        Crossfade(state.loadState, modifier = Modifier.weight(1f), label = "Gallery availability") { load ->
-            when (load) {
-                GalleryLoadState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
+        LazyVerticalGrid(
+            modifier = Modifier.weight(1f),
+            columns = GridCells.Adaptive(148.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            when (state.loadState) {
+                GalleryLoadState.Loading -> items(4) {
+                    Surface(Modifier.fillMaxWidth().height(164.dp),
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh) {}
                 }
-                GalleryLoadState.Failed -> CommunityStatusCard(
-                    title = stringResource(if (state.failure == CommunityFailure.ACCESS)
-                        R.string.community_pilot_title else R.string.community_load_failed),
-                    message = stringResource(state.failure.messageResource()),
-                    onRetry = onRetry,
-                )
+                GalleryLoadState.Failed -> item(span = { GridItemSpan(maxLineSpan) }) {
+                    CommunityStatusCard(
+                        title = stringResource(if (state.failure == CommunityFailure.ACCESS)
+                            R.string.community_pilot_title else R.string.community_load_failed),
+                        message = stringResource(state.failure.messageResource()),
+                        onRetry = onRetry,
+                    )
+                }
                 GalleryLoadState.Ready -> {
-                    LazyVerticalGrid(
-                        columns = GridCells.Adaptive(148.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        if (visible.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
-                            CommunityStatusCard(
-                                title = stringResource(if (state.refreshing)
-                                    R.string.community_checking_designs else R.string.community_no_results),
-                                message = stringResource(if (state.refreshing)
-                                    R.string.community_refreshing_description else R.string.community_empty_description),
-                                onRetry = onRetry,
-                                retryEnabled = !state.refreshing,
-                            )
-                        }
-                        items(visible, key = { it.id }) { design ->
-                            CommunityDesignCard(design, { onDesignSelected(design) }, preview,
-                                Modifier.animateItem(), enabled = !state.refreshing)
-                        }
-                        if (canLoadMore) item(span = { GridItemSpan(maxLineSpan) }) {
-                            FilledTonalButton(onClick = onLoadMore, enabled = !loadingMore,
-                                modifier = Modifier.fillMaxWidth()) {
-                                Text(stringResource(if (loadingMore) R.string.community_loading_more
-                                    else R.string.community_load_more))
+                    if (visible.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+                        if (state.refreshing) {
+                            Surface(Modifier.fillMaxWidth().height(100.dp),
+                                shape = MaterialTheme.shapes.large,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh) {}
+                        } else {
+                            Column(Modifier.fillMaxWidth().padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(stringResource(R.string.community_no_results),
+                                    style = MaterialTheme.typography.titleMedium)
+                                Text(stringResource(R.string.community_empty_description),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
+                    items(visible, key = { it.id }) { design ->
+                        CommunityDesignCard(design, { onDesignSelected(design) }, preview,
+                            Modifier.animateItem(), enabled = !state.refreshing)
+                    }
+                    if (canLoadMore) item(span = { GridItemSpan(maxLineSpan) }) {
+                        FilledTonalButton(onClick = onLoadMore, enabled = !loadingMore,
+                            modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.community_load_more))
+                        }
+                    }
                 }
+            }
+            if (footer != null) item(span = { GridItemSpan(maxLineSpan) }, key = "community-footer") {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { footer() }
             }
         }
     }

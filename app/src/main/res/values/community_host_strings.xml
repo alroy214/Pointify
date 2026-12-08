@@ -17,4 +17,7 @@
     <string name="community_home_guest">Discover designs from other creators.</string>
     <string name="community_home_rating">★ %1$d</string>
     <string name="community_host_unavailable">Community could not start. Go back and try again.</string>
+    <string name="community_home_favorite">Save to favorites</string>
+    <string name="community_home_unfavorite">Remove from favorites</string>
+    <string name="community_home_save_failed">Could not save</string>
 </resources>

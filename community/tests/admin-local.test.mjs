@@ -46,3 +46,54 @@ test('local admin deletes verified demo data and Auth identity, never live proje
     assert.equal((await db.doc('designs/other_1').get()).data().rating,0);
   } finally { await db.terminate(); await deleteApp(app); }
 });
+
+import {parseModerationArgs,runModeration} from '../scripts/admin-local-moderation.mjs';
+test('local moderation rejects production, malformed targets and forged decisions',async()=>{
+  const a=[PREVIEW,'inspect-report','design','demo_1','reporter'];
+  assert.equal(parseModerationArgs(a,{}).command,'inspect-report');
+  for(const x of [['pointify-community',...a.slice(1)],[...a.slice(0,3),'a/b','r'],[PREVIEW,'moderate','design','d','r','hideDesign','1:2','3:4','wrong']])
+    assert.throws(()=>parseModerationArgs(x,{}));
+  await assert.rejects(runModeration({project:PREVIEW,command:'moderate'}),/Unvalidated/);
+});
+test('local moderation requires closure, exact revisions and preserves ratings',async()=>{
+  const project='demo-pointify-community',id='moderation_fixture_1',reporter='reporter';
+  const app=initializeApp({projectId:project},'moderation-fixture'),db=getFirestore(app);
+  const parent=db.doc('designs/'+id),report=parent.collection('reports').doc(reporter),
+    comment=parent.collection('comments').doc('author'),cr=parent.collection('commentReports').doc(reporter);
+  const inspect=kind=>runModeration(parseModerationArgs([project,'inspect-report',kind,id,reporter]));
+  const decide=(kind,action,review)=>{
+    const target=action==='dismiss'?'-':review.targetRevision;
+    return parseModerationArgs([project,'moderate',kind,id,reporter,action,review.reportRevision,target,
+      ['CONFIRM',project,kind,id,reporter,action,review.reportRevision,target].join(':')]);
+  };
+  try {
+    await parent.set({ownerUid:'author',title:'Fixture',status:'published',rating:3});
+    await report.set({reason:'spam',details:'fixture'});
+    await db.doc('config/community').set({enabled:true,writesEnabled:true});
+    const first=await inspect('design');
+    await assert.rejects(runModeration(decide('design','hideDesign',first)),/Close both/);
+    await db.doc('config/community').set({enabled:false,writesEnabled:false});
+    await parent.update({title:'Changed without app timestamp'});
+    await assert.rejects(runModeration(decide('design','hideDesign',first)),/Target missing or changed/);
+    assert.equal((await report.get()).exists,true);
+    const second=await inspect('design');
+    await report.update({details:'changed'});
+    await assert.rejects(runModeration(decide('design','hideDesign',second)),/Report missing or changed/);
+    await comment.set({text:'test'});
+    await cr.set({targetUid:'author',reason:'abuse'});
+    const c=await inspect('comment');
+    await comment.update({text:'new'});
+    await assert.rejects(runModeration(decide('comment','removeComment',c)),/Target missing or changed/);
+    await runModeration(decide('comment','removeComment',await inspect('comment')));
+    assert.equal((await comment.get()).exists,false);
+    assert.equal((await cr.get()).exists,false);
+    await runModeration(decide('design','hideDesign',await inspect('design')));
+    assert.equal((await parent.get()).data().status,'hidden');
+    assert.equal((await parent.get()).data().rating,3);
+    assert.equal((await report.get()).exists,false);
+    await report.set({reason:'other'});
+    await runModeration(decide('design','dismiss',await inspect('design')));
+    assert.equal((await report.get()).exists,false);
+    assert.equal((await parent.get()).data().rating,3);
+  } finally { await db.terminate(); await deleteApp(app); }
+});

@@ -57,3 +57,18 @@ Admin-only `config/community` boolean fields: `enabled` and `writesEnabled`. Sta
 ## Activation and rollback
 
 Use [ACTIVATION_RUNBOOK.md](ACTIVATION_RUNBOOK.md) for the staged approval, incident response, rollback and reopening procedure. It is preparation only; both live Preview switches stay false. This runbook supersedes any earlier suggestion to enable both switches immediately: first approve and verify a read-only window, then separately authorize writes.
+
+
+## Local Preview report moderation (26.2)
+
+Authorized local operator only, exact Preview or disposable demo, using ADC/IAM (no key in repository or APK). Find an exact report path in the private console. From community/, inspect with:
+```sh
+npm run admin:local -- pointify-community-preview inspect-report design DESIGN_ID REPORTER_UID
+```
+Use kind comment for comment reports. Output is private local review material: report details, exact Firestore updateTime revisions, and target metadata/text. Review the actual icon/content and context in the authorized console; the inspection output does not include image bytes. Do not paste report content or UIDs into public GitHub. The conservative CLI ID format supports generated Firebase UIDs and design IDs consisting of letters, digits, underscore or hyphen; other identifiers require manual review.
+
+After a human review and explicit owner authorization, close both community switches in the maintenance window. To hide a reported design, pass the exact revisions printed by inspection and exact confirmation:
+```sh
+npm run admin:local -- pointify-community-preview moderate design DESIGN_ID REPORTER_UID hideDesign REPORT_REV TARGET_REV CONFIRM:pointify-community-preview:design:DESIGN_ID:REPORTER_UID:hideDesign:REPORT_REV:TARGET_REV
+```
+For comment removal use kind comment and action removeComment; for dismissal use action dismiss and replace TARGET_REV with "-" in both places. No automatic penalty. Transaction rechecks both switches, report and target revisions (nanosecond document updateTime, not application field), then applies only the planned hide/delete and removes that report atomically. Design rating and other reports remain unchanged. If stale, missing, permissions fail or any unknown condition occurs, stop and inspect again. Do not reopen automatically. The tool refuses Production and mixed live/emulator mode. Local CLI review and demo tests are not live authorization, a moderation queue, legal/retention compliance or an actual Preview moderation action. Human operator must review and record necessary private evidence and disposal dates per policy before execution.

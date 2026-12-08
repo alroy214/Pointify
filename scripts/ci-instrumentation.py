@@ -79,6 +79,7 @@ def community_cases_complete(cases):
     expected = {(COMMUNITY_CLASS, name): 0 for name in COMMUNITY_CASES}
     expected.update({(COMMUNITY_NAV_CLASS, name): 0 for name in COMMUNITY_NAV_CASES})
     expected[(COMMUNITY_ACCOUNT_CLASS, "verifiedAccountOpensOnceAndCanSignOut")] = 0
+    expected[(COMMUNITY_ACCOUNT_CLASS, "signedInUnverifiedAccountOpensCatalogAndGetsVerificationActionsOnly")] = 0
     return cases == expected
 
 
@@ -173,6 +174,7 @@ class ParserTests(unittest.TestCase):
         complete = {(COMMUNITY_CLASS, name): 0 for name in COMMUNITY_CASES}
         complete.update({(COMMUNITY_NAV_CLASS, name): 0 for name in COMMUNITY_NAV_CASES})
         complete[(COMMUNITY_ACCOUNT_CLASS, "verifiedAccountOpensOnceAndCanSignOut")] = 0
+        complete[(COMMUNITY_ACCOUNT_CLASS, "signedInUnverifiedAccountOpensCatalogAndGetsVerificationActionsOnly")] = 0
         self.assertTrue(community_cases_complete(complete))
         missing = dict(complete)
         missing.pop(next(iter(missing)))

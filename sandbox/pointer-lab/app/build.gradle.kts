@@ -9,6 +9,7 @@ android {
         versionCode = 3
         versionName = "0.3.0"
     }
+    androidResources { noCompress += "png" }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

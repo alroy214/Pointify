@@ -29,13 +29,15 @@ collect_logs() {
   adb -s "$serial" logcat -d -t 2000 -s AndroidRuntime:E OverlayManager:V OverlayManagerService:V idmap2:V idmap2d:V libc:F DEBUG:F 2>&1 | tee -a frro-trial.log || true
 }
 trap collect_logs EXIT
-adb -s "$serial" shell "CLASSPATH='$apk' /system/bin/app_process /system/bin com.alroy.pointify.sandbox.EmulatorFrroTrial" | tee frro-trial.log
+adb -s "$serial" shell ls -lZ "$apk" | tee /tmp/frro-apk-label.txt
+adb -s "$serial" shell "CLASSPATH='$apk' /system/bin/app_process /system/bin com.alroy.pointify.sandbox.EmulatorFrroTrial '$apk'" | tee frro-trial.log
 grep -qx 'SCALAR_REGISTERED=true' frro-trial.log
-grep -qx 'FRAMEWORK_ASSET_FD_READY=true' frro-trial.log
-grep -qx 'LOOKUP_CHANGED=true' frro-trial.log
-[[ "$(grep -cx 'REMOVED=true' frro-trial.log)" == 2 ]]
-[[ "$(grep -cx 'BASELINE_RESTORED=true' frro-trial.log)" == 2 ]]
+grep -qx 'INSTALLED_ASSET_READY=ring' frro-trial.log
+grep -qx 'INSTALLED_ASSET_READY=cross' frro-trial.log
+[[ "$(grep -cx 'LOOKUP_CHANGED=true' frro-trial.log)" == 2 ]]
+[[ "$(grep -cx 'REMOVED=true' frro-trial.log)" == 3 ]]
+[[ "$(grep -cx 'BASELINE_RESTORED=true' frro-trial.log)" == 3 ]]
 
 [[ "$(adb -s "$serial" shell pidof system_server | tr -d '\r')" == "$initial_pid" ]]
 [[ "$(adb -s "$serial" shell getenforce | tr -d '\r')" == Enforcing ]]
-echo "FRRO_FRAMEWORK_ASSET_LOOKUP_AND_ROLLBACK_VERIFIED=true" | tee -a frro-trial.log
+echo "FRRO_INSTALLED_ASSET_LOOKUP_AND_ROLLBACK_VERIFIED=true" | tee -a frro-trial.log

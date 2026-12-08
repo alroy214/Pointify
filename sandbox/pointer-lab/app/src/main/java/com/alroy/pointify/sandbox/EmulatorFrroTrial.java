@@ -3,23 +3,27 @@ package com.alroy.pointify.sandbox;
 import android.os.IBinder;
 import android.content.res.AssetFileDescriptor;
 import android.content.res.Resources;
+import android.content.res.AssetManager;
 import android.util.TypedValue;
-import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 
 /** Emulator-only experiment. Not an application component or user-facing root action. */
 public final class EmulatorFrroTrial {
     private static final String OWNER = "com.android.shell";
-    private static final String NAME = "PointifyLabHandAsset";
-    private static final String CONTROL_NAME = "PointifyLabAssetControl";
+    private static final String NAME = "PointifyLabInstalledAsset";
+    private static final String CONTROL_NAME = "PointifyLabInstalledControl";
     private static final String TARGET = "android";
     private static final String RESOURCE = "android:drawable/pointer_arrow";
     private EmulatorFrroTrial() {}
 
     public static void main(String[] args) {
         try {
-            trial(true);
-            trial(false);
+            if (args.length != 1 || !args[0].matches("/data/app/[a-zA-Z0-9_./=~+-]+/base\\.apk")) {
+                throw new IllegalArgumentException("Expected installed lab APK path");
+            }
+            trial(true, args[0], "control");
+            trial(false, args[0], "ring");
+            trial(false, args[0], "cross");
         } catch (Throwable failure) {
             System.out.println("TRIAL_FAILURE:");
             failure.printStackTrace(System.out);
@@ -27,7 +31,7 @@ public final class EmulatorFrroTrial {
         }
     }
 
-    private static void trial(boolean scalar) throws Exception {
+    private static void trial(boolean scalar, String apk, String design) throws Exception {
         if (android.os.Build.VERSION.SDK_INT != 36 || android.os.Process.myUid() != 0 || !"1".equals(prop("ro.kernel.qemu"))
                 || !("userdebug".equals(prop("ro.build.type")) || "eng".equals(prop("ro.build.type")))) {
             throw new SecurityException("Disposable rooted emulator only");
@@ -36,9 +40,9 @@ public final class EmulatorFrroTrial {
             throw new IllegalStateException("Only user 0 supported");
         }
 
-        String name = scalar ? CONTROL_NAME : NAME;
+        String name = scalar ? CONTROL_NAME : NAME + design;
         String resource = scalar ? "android:color/black" : RESOURCE;
-        System.out.println("CASE=" + (scalar ? "scalar-registration-only" : "framework-hand-asset"));
+        System.out.println("CASE=" + (scalar ? "scalar-registration-only" : "installed-apk-" + design));
         System.out.println("idmap2d before: " + prop("init.svc.idmap2d"));
         Class<?> service = Class.forName("android.content.om.IOverlayManager");
         Class<?> identifier = Class.forName("android.content.om.OverlayIdentifier");
@@ -66,7 +70,8 @@ public final class EmulatorFrroTrial {
         boolean attempted = false;
         boolean removed = false;
         try {
-            try (AssetFileDescriptor fd = scalar ? null : frameworkHandAsset()) {
+            try (AssetManager assets = scalar ? null : installedAssets(apk);
+                 AssetFileDescriptor fd = scalar ? null : assets.openFd("frro/" + design + ".png")) {
                 System.out.println("PHASE: constructing fabricated overlay");
                 Object ob = builder.getConstructor(String.class, String.class, String.class)
                     .newInstance(OWNER, name, TARGET);
@@ -74,26 +79,13 @@ public final class EmulatorFrroTrial {
                     builder.getMethod("setResourceValue", String.class, int.class, int.class)
                         .invoke(ob, resource, android.util.TypedValue.TYPE_INT_COLOR_ARGB8, 0xff010101);
                 } else {
-                    int handId = Resources.getSystem().getIdentifier("pointer_hand", "drawable", TARGET);
-                    // D2a: supported Builder call, no transaction or mutation if rejected.
-                    Object referenceBuilder = builder.getConstructor(String.class, String.class, String.class)
-                        .newInstance(OWNER, "PointifyLabReferenceProbe", TARGET);
-                    try {
-                        builder.getMethod("setResourceValue", String.class, int.class, int.class)
-                            .invoke(referenceBuilder, RESOURCE, TypedValue.TYPE_REFERENCE, handId);
-                        System.out.println("REFERENCE_BUILDER_ACCEPTED=true");
-                        // This is only a construction probe. Do not register a second overlay.
-                    } catch (InvocationTargetException error) {
-                        if (!(error.getCause() instanceof IllegalArgumentException)) throw error;
-                        System.out.println("REFERENCE_BUILDER_REJECTED=" + error.getCause());
-                    }
-                    // D2b: documented asset descriptor API; existing framework APK, read-only.
+                    System.out.println("INSTALLED_ASSET_READY=" + design);
                     System.out.println("ASSET_OFFSET=" + fd.getStartOffset() + " ASSET_LENGTH=" + fd.getLength());
                     if (fd.getLength() <= 0 || fd.getStartOffset() < 0) {
                         throw new IllegalStateException("Invalid asset extent");
                     }
                     builder.getMethod("setResourceValue", String.class, AssetFileDescriptor.class, String.class)
-                        .invoke(ob, RESOURCE, fd, "mdpi");
+                        .invoke(ob, resource, fd, "mdpi");
                 }
                 Object fabricated = builder.getMethod("build").invoke(ob);
                 Object registration = txBuilder.getConstructor().newInstance();
@@ -149,20 +141,17 @@ public final class EmulatorFrroTrial {
         }
     }
 
-    private static AssetFileDescriptor frameworkHandAsset() throws Exception {
-        Resources resources = Resources.getSystem();
-        int id = resources.getIdentifier("pointer_hand", "drawable", TARGET);
-        if (id == 0) throw new IllegalStateException("Framework hand bitmap unavailable");
-        TypedValue value = new TypedValue();
-        resources.getValue(id, value, true);
-        System.out.println("HAND_ASSET=" + value.string);
-        if (value.string == null || !value.string.toString().endsWith(".png")) {
-            throw new IllegalStateException("Expected an existing PNG hand resource");
+    private static AssetManager installedAssets(String apk) throws Exception {
+        AssetManager manager = AssetManager.class.getDeclaredConstructor().newInstance();
+        try {
+            Method add = AssetManager.class.getMethod("addAssetPath", String.class);
+            int cookie = (Integer) add.invoke(manager, apk);
+            if (cookie == 0) throw new IllegalStateException("Could not open installed APK");
+            return manager;
+        } catch (Exception failure) {
+            manager.close();
+            throw failure;
         }
-        AssetFileDescriptor descriptor = resources.openRawResourceFd(id);
-        if (descriptor == null) throw new IllegalStateException("Framework hand asset compressed or inaccessible");
-        System.out.println("FRAMEWORK_ASSET_FD_READY=true");
-        return descriptor;
     }
 
     private static String prop(String name) throws Exception {

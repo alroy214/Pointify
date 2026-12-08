@@ -19,6 +19,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
+private const val SIGN_OUT_TIMEOUT_MS = 10_000L
+
 @RunWith(AndroidJUnit4::class)
 class NativeCommunityAccountDeviceTest {
     @get:Rule
@@ -51,7 +53,7 @@ class NativeCommunityAccountDeviceTest {
         compose.runOnIdle { assertEquals(1, opens) }
         compose.onNodeWithContentDescription("Account").performClick()
         compose.onNodeWithText("Sign out").performClick()
-        compose.waitUntil(10_000) {
+        compose.waitUntil(SIGN_OUT_TIMEOUT_MS) {
             compose.onAllNodesWithText("Continue with Google").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText("Continue with Google").assertIsDisplayed()

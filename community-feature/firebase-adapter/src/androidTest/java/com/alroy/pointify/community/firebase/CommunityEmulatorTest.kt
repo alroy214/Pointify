@@ -10,6 +10,7 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreSettings
 import com.google.firebase.firestore.MemoryCacheSettings
 import kotlinx.coroutines.runBlocking
@@ -28,7 +29,7 @@ class CommunityEmulatorTest {
         require(it in setOf("10.0.2.2", "127.0.0.1"))
     }
 
-    private suspend fun account(name: String): FirestoreCommunityRepository {
+    private suspend fun account(name: String, verified: Boolean = true): FirestoreCommunityRepository {
         val app = FirebaseApp.initializeApp(context, FirebaseOptions.Builder()
             .setProjectId("demo-pointify-community").setApplicationId("1:1234567890:android:1234567890abcdef")
             .setApiKey("fake-demo-key").build(), "pointify-demo-" + name)
@@ -39,9 +40,11 @@ class CommunityEmulatorTest {
         db.firestoreSettings = FirebaseFirestoreSettings.Builder()
             .setLocalCacheSettings(MemoryCacheSettings.newBuilder().build()).build()
         db.useEmulator(emulatorHost, 8080)
-        val user = requireNotNull(auth.signInWithEmailAndPassword(name + "@pointify-demo.invalid",
-            "DemoOnly-Pointify-123!").await().user)
-        assertTrue(user.isEmailVerified)
+        if (name != "guest") {
+            val user = requireNotNull(auth.signInWithEmailAndPassword(name + "@pointify-demo.invalid",
+                "DemoOnly-Pointify-123!").await().user)
+            assertEquals(verified, user.isEmailVerified)
+        }
         try {
             CommunityAuth(app, FirebaseEnvironment.PREVIEW)
             fail("Demo app must not enter the live Auth adapter")
@@ -53,12 +56,13 @@ class CommunityEmulatorTest {
         return FirestoreCommunityRepository.forDemoEmulator(app)
     }
 
-    @Test fun realSdkCatalogTransferSocialAndAdmission() = runBlocking {
+    @Test fun realSdkGuestCatalogAndVerifiedParticipation() = runBlocking {
         withTimeout(90000) {
             try {
                 val alice = account("alice")
                 val bob = account("bob")
-                val stranger = account("stranger")
+                val stranger = account("stranger", verified = false)
+                val guest = account("guest")
                 val pointer = CommunityPointer("Arrow",-1,-16777216,28.0,1.5,1.0,0.16,0.12)
                 val profile = ProfileDraft("Alice", "alice_demo", CommunityAvatar(23, pointer))
                 alice.saveMyProfile(profile)
@@ -66,10 +70,16 @@ class CommunityEmulatorTest {
                 val request = PublicationRequest("local","Demo arrow","",CommunityCategory.CLASSIC)
                 val id = alice.createDraft(1,request,CommunityDesignPayload(pointer,null))
                 assertTrue(bob.loadGallery().none { it.id == id })
+                assertTrue(guest.loadGallery().none { it.id == id })
                 assertEquals(PublicationStatus.DRAFT,alice.loadOwnPublications().single().status)
                 assertTrue(bob.loadOwnPublications().isEmpty())
                 alice.publishDraft(id)
                 assertTrue(bob.loadGallery().any { it.id == id })
+                assertTrue(guest.isPublicCatalog())
+                assertTrue(guest.loadGallery().any { it.id == id })
+                assertTrue(stranger.loadGallery().any { it.id == id })
+                assertEquals(pointer, guest.downloadPublished(id).payload.pointer)
+                assertNull(stranger.loadSocial(id).viewerId)
                 assertEquals(pointer,bob.downloadPublished(id).payload.pointer)
                 assertEquals(1,bob.setStar(id,true).rating)
                 assertEquals(1,bob.setStar(id,true).rating)
@@ -80,10 +90,10 @@ class CommunityEmulatorTest {
                 assertEquals(null, bob.setReaction(id, null).reaction)
                 bob.reportDesign(id,ReportReason.OTHER,"Demo")
                 try {
-                    stranger.loadGallery()
-                    fail("Unadmitted account must be denied")
-                } catch (e: CommunityOperationException) {
-                    assertEquals(CommunityFailure.ACCESS, e.failure)
+                    stranger.setReaction(id, "🐙")
+                    fail("Unverified accounts cannot react")
+                } catch (e: FirebaseFirestoreException) {
+                    assertEquals(FirebaseFirestoreException.Code.PERMISSION_DENIED, e.code)
                 }
                 val bitmap = Bitmap.createBitmap(2,2,Bitmap.Config.ARGB_8888)
                 val png = try {
@@ -96,6 +106,7 @@ class CommunityEmulatorTest {
                 alice.uploadDraftIcon(iconId,png)
                 alice.publishDraft(iconId)
                 assertArrayEquals(png,bob.downloadPublished(iconId).payload.imageCopy())
+                assertArrayEquals(png,guest.downloadPublished(iconId).payload.imageCopy())
                 assertEquals(setOf(PublicationStatus.PUBLISHED),alice.loadOwnPublications().map { it.status }.toSet())
                 alice.hideOwnDesign(id)
                 assertTrue(bob.loadGallery().none { it.id == id })

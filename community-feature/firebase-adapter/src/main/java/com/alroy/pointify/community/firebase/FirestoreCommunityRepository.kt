@@ -33,6 +33,7 @@ class FirestoreCommunityRepository internal constructor(
     }
     private val auth = FirebaseAuth.getInstance(app)
     private val sessionUid = auth.currentUser?.uid
+    private val sessionVerified = auth.currentUser?.isEmailVerified == true
     @Volatile private var closed = false
     private val displayNames = DisplayNameCache()
     fun closeSession() { closed = true; displayNames.clear() }
@@ -80,7 +81,7 @@ class FirestoreCommunityRepository internal constructor(
 
     private suspend fun displayName(creatorId: String, viewer: String?): String {
         sameSession(viewer)
-        if (viewer == null) return "Community member"
+        if (!sessionVerified) return "Community member"
         displayNames.get(creatorId)?.let { return it }
         val profile = try {
             loadCreator(creatorId)
@@ -147,7 +148,8 @@ class FirestoreCommunityRepository internal constructor(
     }
 
     override suspend fun loadIgnoredCreators(): Set<String> = catalogCall {
-        if (viewer() == null) emptySet() else loadIgnoredInternal()
+        sameSession(sessionUid)
+        if (sessionVerified) loadIgnoredInternal() else emptySet()
     }
 
     override suspend fun isPublicCatalog(): Boolean = try {
@@ -194,16 +196,18 @@ class FirestoreCommunityRepository internal constructor(
         val ref = designs.document(pathSegment(designId))
         val design = ref.get(Source.SERVER).await()
         require(design.getString("status") == "published")
-        val starred = viewer != null && ref.collection("stars").document(viewer).get(Source.SERVER).await().exists()
-        val base = DesignSocialState(designId, requireNotNull(design.getString("ownerUid")), viewer,
+        val participant = viewer.takeIf { sessionVerified }
+        val starred = participant != null &&
+            ref.collection("stars").document(participant).get(Source.SERVER).await().exists()
+        val base = DesignSocialState(designId, requireNotNull(design.getString("ownerUid")), participant,
             checkedRating(design.getLong("rating")), starred)
         sameSession(viewer)
-        return readReactions(ref, viewer, base)
+        return if (participant == null) base else readReactions(ref, participant, base)
     }
 
     private suspend fun readReactions(
         ref: com.google.firebase.firestore.DocumentReference,
-        viewer: String?,
+        viewer: String,
         base: DesignSocialState,
     ): DesignSocialState {
         // Older deployed pilot rules deny this new collection; retain star functionality.
@@ -214,7 +218,7 @@ class FirestoreCommunityRepository internal constructor(
             throw e
         }
         sameSession(viewer)
-        val own = viewer?.let { ref.collection("reactions").document(it).get(Source.SERVER).await().getString("emoji") }
+        val own = ref.collection("reactions").document(viewer).get(Source.SERVER).await().getString("emoji")
         sameSession(viewer)
         val counts = reactions.mapNotNull { it.getString("emoji")?.takeIf(::validCommunityReaction) }
             .groupingBy { it }.eachCount()

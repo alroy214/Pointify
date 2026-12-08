@@ -22,7 +22,7 @@ interface CommunityAccountGateway {
     suspend fun signOut(): Boolean
 }
 
-/** Account UI state is not admission. The server rules decide whether gallery access is allowed. */
+/** Tracks Firebase sign-in and email verification for the account panel. */
 class CommunityAccountController(
     private val gateway: CommunityAccountGateway,
     private val onIdentityChanged: (AccountIdentity?) -> Unit,

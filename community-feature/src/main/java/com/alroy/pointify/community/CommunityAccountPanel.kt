@@ -56,7 +56,7 @@ fun CommunityAccountPanel(
         Text(stringResource(if (state.status == CommunityAccountStatus.SIGNED_OUT)
             R.string.community_sign_in else R.string.community_my_profile),
             style = MaterialTheme.typography.titleLarge)
-        if (state.status != CommunityAccountStatus.VERIFIED) {
+        if (state.status == CommunityAccountStatus.SIGNED_OUT) {
             Text(stringResource(R.string.community_account_notice), style = MaterialTheme.typography.bodySmall)
         }
         if (state.busy) CircularProgressIndicator()

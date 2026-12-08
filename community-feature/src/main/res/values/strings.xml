@@ -49,11 +49,11 @@
     <string name="community_email">Email</string>
     <string name="community_password">Password</string>
     <string name="community_reset_password">Reset password</string>
-    <string name="community_verify_email">Verify your email before joining the community.</string>
+    <string name="community_verify_email">Verify your email to share designs, star and react, or edit your profile.</string>
     <string name="community_send_verification">Send verification email</string>
     <string name="community_refresh_account">Check verification</string>
     <string name="community_sign_out">Sign out</string>
-    <string name="community_account_notice">Sign in to your community account.</string>
+    <string name="community_account_notice">Sign in to share designs, star and react, or edit your profile.</string>
     <string name="community_account_failed">Account action could not be completed. Check your connection and try again.</string>
     <string name="community_account_ready">Signed in</string>
     <string name="community_account_request_sent">If eligible, check your email for the requested message.</string>
@@ -66,7 +66,7 @@
     <string name="community_hide_confirmation">Hide this design? It cannot be published again in the current pilot. Previous downloads may remain available.</string>
     <string name="community_cancel">Cancel</string>
     <string name="community_error_connection">Community is unavailable. Check your internet connection and refresh.</string>
-    <string name="community_error_access">You\'re signed in. Community access is not enabled for this account yet. Your local designs are still available.</string>
+    <string name="community_error_access">This community action is currently unavailable. Your local designs are still available.</string>
     <string name="community_error_capacity">Community capacity is temporarily exhausted. Try again later.</string>
     <string name="community_transfer_working">Working…</string>
     <string name="community_no_local_sources">Save a local design first.</string>
@@ -91,10 +91,7 @@
     <string name="community_account">Account</string>
     <string name="community_open_gallery">Open community gallery</string>
     <string name="community_discover">Discover pointers</string>
-    <string name="community_pilot_title">Community access pending</string>
     <string name="community_empty_description">There are no designs matching this view yet.</string>
-    <string name="community_welcome">Make it yours. Share it.</string>
-    <string name="community_welcome_description">Discover new pointers, meet their creators, and share your favorite designs.</string>
     <string name="community_sort">Sort and refresh</string>
     <string name="community_own_empty_title">Your creativity belongs here</string>
     <string name="community_own_empty_message">Share your first pointer with the community.</string>

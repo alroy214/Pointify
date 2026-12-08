@@ -99,8 +99,7 @@ fun CommunityGallery(
                 }
                 GalleryLoadState.Failed -> item(span = { GridItemSpan(maxLineSpan) }) {
                     CommunityStatusCard(
-                        title = stringResource(if (state.failure == CommunityFailure.ACCESS)
-                            R.string.community_pilot_title else R.string.community_load_failed),
+                        title = stringResource(R.string.community_load_failed),
                         message = stringResource(state.failure.messageResource()),
                         onRetry = onRetry,
                     )

@@ -26,12 +26,11 @@ class FirebaseCommunitySession(
         identity = next
     }
 
-    /** Explicit entry only. A verified email does not imply server-side membership. */
+    /** Open the catalog for the current account or a signed-out viewer. */
     fun open(): CommunityViewModel {
         val current = com.google.firebase.auth.FirebaseAuth.getInstance(app).currentUser
-        require(current == null && identity == null ||
-            identity?.verified == true && current?.uid == identity?.uid && current?.isEmailVerified == true) {
-            "Verified identity or signed-out guest required"
+        require(current?.uid == identity?.uid && current?.isEmailVerified == identity?.verified) {
+            "Community account changed"
         }
         viewModel?.let { return it }
         val next = FirestoreCommunityRepository(app, environment)
@@ -50,7 +49,6 @@ class FirebaseCommunitySession(
             OwnPublicationsController(remote),
             CommunityModerationController(gallery, remote, remote, remote, identity?.uid.orEmpty()),
             if (identity?.verified == true) CommunityProfileController(remote, studio) else null,
-            guest = identity == null,
         ).also { host = it }
     }
 

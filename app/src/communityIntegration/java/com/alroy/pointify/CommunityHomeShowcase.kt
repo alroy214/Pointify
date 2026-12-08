@@ -112,7 +112,7 @@ private fun ShowcaseBody(
             if (failure == CommunityFailure.CONNECTION) {
                 R.string.community_home_offline
             } else {
-                R.string.community_home_pending
+                R.string.community_home_unavailable
             }
         )
         !designs.isNullOrEmpty() && controller != null && host != null ->

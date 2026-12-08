@@ -80,8 +80,7 @@ internal fun CommunityStudioScope(
         lifecycleState,
         communityVisible
     ) {
-        val accountReady = account != null && !account.busy &&
-            account.status != com.alroy.pointify.community.CommunityAccountStatus.UNVERIFIED
+        val accountReady = account != null && !account.busy
         val hostReady = state.controllers == null && !state.failed &&
             lifecycleState.isAtLeast(Lifecycle.State.STARTED)
         if (owner != null && accountReady && hostReady) {

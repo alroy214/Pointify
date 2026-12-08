@@ -61,8 +61,35 @@ class NativeCommunityAccountDeviceTest {
         compose.runOnIdle { assertEquals(1, opens) }
     }
 
-    private class FakeGateway : CommunityAccountGateway {
-        private var identity: AccountIdentity? = AccountIdentity("fixture", true)
+    @Test
+    fun signedInUnverifiedAccountOpensCatalogAndGetsVerificationActionsOnly() {
+        val failed = mutableStateOf(false)
+        var opens = 0
+        compose.setContent {
+            val account = remember { CommunityAccountController(FakeGateway(verified = false)) {} }
+            MaterialTheme {
+                CommunityHostRoute(
+                    account = account,
+                    googleAvailable = true,
+                    session = null,
+                    onOpenGallery = {
+                        opens++
+                        failed.value = true
+                    },
+                    onExit = {},
+                    preview = { _, _ -> },
+                    openFailed = failed.value
+                )
+            }
+        }
+        compose.onNodeWithText("Send verification email").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Continue with Google").assertDoesNotExist()
+        compose.onNodeWithText("Sign in", substring = true).assertDoesNotExist()
+        compose.runOnIdle { assertEquals(1, opens) }
+    }
+
+    private class FakeGateway(verified: Boolean = true) : CommunityAccountGateway {
+        private var identity: AccountIdentity? = AccountIdentity("fixture", verified)
 
         override fun currentIdentity() = identity
 

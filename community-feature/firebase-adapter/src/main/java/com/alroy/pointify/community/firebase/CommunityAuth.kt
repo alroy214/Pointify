@@ -16,7 +16,7 @@ import kotlinx.coroutines.tasks.await
 
 /**
  * Explicit, opt-in authentication for the closed pilot.
- * Authentication is not admission. Firestore rules make all authorization decisions.
+ * Firestore rules authorize community operations using the verified email claim and service switches.
  * UI must serialize operations, cancel its scope on exit, and never log credentials/errors verbatim.
  */
 class CommunityAuth(app: FirebaseApp, private val environment: FirebaseEnvironment) {

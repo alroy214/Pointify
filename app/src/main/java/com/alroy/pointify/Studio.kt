@@ -16,7 +16,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -118,7 +117,6 @@ private class StudioBindings(
     val navigation: StudioNavigationState,
     val lifecycle: Lifecycle,
     val transactions: StudioTransactions,
-    val scaling: StudioScalingState,
     val dialogs: StudioDialogState,
     val library: StudioLibraryState,
     val display: StudioDisplay
@@ -173,13 +171,12 @@ private fun rememberStudioBindings(
             runtime.status = feedback.resolve(context)
         }
     }
-    val scaling = remember { StudioScalingState(state) }
     val dialogs = rememberStudioDialogState()
     val library = rememberStudioLibraryState()
-    val display = rememberStudioDisplay(state.densityDisplay, scaling.tablet, scaling.external)
+    val display = rememberStudioDisplay(state.densityDisplay)
     return StudioBindings(
         state, images, engine, available, context, operations, files, editor, runtime,
-        pointerActions, navigation, lifecycle, transactions, scaling, dialogs, library, display
+        pointerActions, navigation, lifecycle, transactions, dialogs, library, display
     )
 }
 
@@ -203,8 +200,8 @@ private fun rememberStudioActions(bindings: StudioBindings): StudioActions = wit
         showSaveDialog = { dialogs.save = it }
     )
     val resetActions = StudioResetActions(
-        runtime, scaling, editor, editorActions, dialogs, library, navigation,
-        operations, transactions, context
+        runtime, editor, editorActions, dialogs, library, navigation,
+        transactions, context
     )
     val pointerControls = StudioPointerControls(
         actions = pointerActions,
@@ -246,7 +243,6 @@ private class StudioContent(
     private val runtime get() = bindings.runtime
     private val pointerActions get() = bindings.pointerActions
     private val navigation get() = bindings.navigation
-    private val scaling get() = bindings.scaling
     private val dialogs get() = bindings.dialogs
     private val library get() = bindings.library
     private val display get() = bindings.display
@@ -258,7 +254,6 @@ private class StudioContent(
     private val draft get() = bindings.editor.draft.value
     private val activeProfileId get() = bindings.editor.activeProfileId.value
     private val previewSeconds get() = pointerActions.previewSeconds
-    private val pointerDensity get() = display.pointerDensity
     private val designActions get() = fileActions.designs
 
     private fun changePreference(action: suspend () -> Unit) =
@@ -276,9 +271,6 @@ private class StudioContent(
             busy = runtime.busy,
             canApply = available && !runtime.busy,
             actions = designActions,
-            tabletScale = scaling.tablet,
-            scale = scaling.external,
-            hasExternalDisplay = display.hasExternalDisplay,
             apply = pointerControls::apply,
             edit = editorActions::edit,
             openDetail = navigation::openDetail,
@@ -346,22 +338,11 @@ private class StudioContent(
             currentDisplayName = display.current?.name,
             draft = draft,
             density = display.density,
-            pointerDensity = pointerDensity,
+            pointerDensity = display.pointerDensity(draft),
             external = display.external,
-            tabletScale = scaling.tablet,
-            scale = scaling.external,
             reset = resetActions::resetProfiles,
             selectDisplay = { id -> changePreference { operations.selectDisplay(id) } },
-            changeTabletScale = { scaling.tablet = it },
-            commitTabletScale = {
-                val selected = scaling.tablet
-                changePreference { operations.setTabletScale(selected) }
-            },
-            changeExternalScale = { scaling.external = it },
-            commitExternalScale = {
-                val selected = scaling.external
-                changePreference { operations.setExternalScale(selected) }
-            },
+            edit = editorActions::edit,
             copyDiagnostics = {
                 copyDisplayDiagnostics(context, display, draft, engine)
                 runtime.status = context.getString(R.string.status_diagnostics_copied)
@@ -582,7 +563,7 @@ private class StudioPointerControls(
         val design = if (home) editor.homeDraft.value else editor.draft.value
         val profileId = if (home) editor.homeProfileId.value else editor.activeProfileId.value
         display.logApply(design)
-        actions.apply(PointerRequest(design, display.pointerDensity), profileId) {
+        actions.apply(PointerRequest(design, display.pointerDensity(design)), profileId) {
             editor.markApplied(design, profileId)
             if (currentScreen() != Screen.Editor) editor.restoreFromHome()
         }
@@ -594,7 +575,8 @@ private class StudioPointerControls(
         ) {
             return
         }
-        actions.preview(PointerRequest(editor.draft.value, display.pointerDensity))
+        val design = editor.draft.value
+        actions.preview(PointerRequest(design, display.pointerDensity(design)))
     }
 
     fun restore() {
@@ -943,37 +925,23 @@ private fun StudioStatusEffect(runtime: StudioRuntimeState, snackbar: SnackbarHo
     }
 }
 
-private class StudioScalingState(initial: StudioState) {
-    var external by mutableFloatStateOf(initial.externalScale)
-    var tablet by mutableFloatStateOf(initial.tabletScale)
-
-    fun reset(defaults: StudioState = StudioState()) {
-        external = defaults.externalScale
-        tablet = defaults.tabletScale
-    }
-}
-
 /** Owns reset orchestration across the independent editor, display and UI states. */
 private class StudioResetActions(
     private val runtime: StudioRuntimeState,
-    private val scaling: StudioScalingState,
     private val editor: StudioEditorState,
     private val editorActions: StudioEditorActions,
     private val dialogs: StudioDialogState,
     private val library: StudioLibraryState,
     private val navigation: StudioNavigationState,
-    private val operations: StudioPersistence,
     private val transactions: StudioTransactions,
     private val context: android.content.Context
 ) {
     fun resetProfiles() {
-        scaling.reset()
-        transactions.preference { operations.resetDisplayProfiles() }
+        editorActions.edit(editor.draft.value.copy(defaultScale = 1f, externalScaleOverride = null))
     }
 
     fun resetDraft() {
         editorActions.edit(StudioState().draft)
-        resetProfiles()
     }
 
     fun resetSettings() {
@@ -994,7 +962,6 @@ private class StudioResetActions(
             onReset = {
                 val defaults = StudioState()
                 editor.reset(defaults.draft)
-                scaling.reset(defaults)
                 library.filter = LibraryFilter.All
                 library.suggestedFilter = null
                 dialogs.removeId = null

@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -34,14 +36,9 @@ internal fun DisplayScalingPanel(
     density: Float,
     pointerDensity: Float,
     external: Boolean,
-    tabletScale: Float,
-    scale: Float,
     reset: () -> Unit,
     selectDisplay: (Int?) -> Unit,
-    changeTabletScale: (Float) -> Unit,
-    commitTabletScale: () -> Unit,
-    changeExternalScale: (Float) -> Unit,
-    commitExternalScale: () -> Unit,
+    edit: (PointerDesign) -> Unit,
     copyDiagnostics: () -> Unit
 ) {
     Column(Modifier.fillMaxWidth().testTag("studio-detail-end")) {
@@ -57,16 +54,13 @@ internal fun DisplayScalingPanel(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            DisplayChoices(displays, target, currentDisplayId, selectDisplay)
-            DisplayScaleSliders(
-                external || displays.any { it.id != Display.DEFAULT_DISPLAY },
-                tabletScale,
-                scale,
-                changeTabletScale,
-                commitTabletScale,
-                changeExternalScale,
-                commitExternalScale
+            DisplayScaleSliders(draft, edit)
+            MiniDivider()
+            Text(
+                stringResource(R.string.display_apply_reference),
+                style = MaterialTheme.typography.titleMedium
             )
+            DisplayChoices(displays, target, currentDisplayId, selectDisplay)
             val pixels = PointerRenderer.pixelSize(draft, pointerDensity)
             Text(
                 stringResource(
@@ -134,46 +128,56 @@ private fun DisplayChoices(
 }
 
 @Composable
-private fun DisplayScaleSliders(
-    showExternal: Boolean,
-    tabletScale: Float,
-    scale: Float,
-    changeTabletScale: (Float) -> Unit,
-    commitTabletScale: () -> Unit,
-    changeExternalScale: (Float) -> Unit,
-    commitExternalScale: () -> Unit
-) {
-    val tabletFactor = stringResource(R.string.a11y_tablet_factor)
-    val externalFactor = stringResource(R.string.a11y_external_factor)
+private fun DisplayScaleSliders(draft: PointerDesign, edit: (PointerDesign) -> Unit) {
+    DisplayScaleSlider(
+        stringResource(R.string.display_tablet_size, (draft.defaultScale * PointerLimits.PERCENT).roundToInt()),
+        stringResource(R.string.a11y_tablet_factor),
+        draft.defaultScale
+    ) { edit(draft.copy(defaultScale = it)) }
     Text(
-        stringResource(
-            R.string.display_tablet_size,
-            (tabletScale * PointerLimits.PERCENT).roundToInt()
-        ),
-        style = MaterialTheme.typography.titleMedium
+        stringResource(R.string.display_default_explanation),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
     )
+    MiniDivider()
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(R.string.display_external_title), style = MaterialTheme.typography.titleMedium)
+            if (draft.externalScaleOverride == null) {
+                Text(
+                    stringResource(R.string.display_uses_default),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        if (draft.externalScaleOverride == null) {
+            TextButton(onClick = { edit(draft.copy(externalScaleOverride = draft.defaultScale)) }) {
+                Text(stringResource(R.string.display_customize_scale))
+            }
+        } else {
+            TextButton(onClick = { edit(draft.copy(externalScaleOverride = null)) }) {
+                Text(stringResource(R.string.display_use_default))
+            }
+        }
+    }
+    if (draft.externalScaleOverride != null) {
+        DisplayScaleSlider(
+            stringResource(R.string.display_external_size, (draft.externalScale * PointerLimits.PERCENT).roundToInt()),
+            stringResource(R.string.a11y_external_factor),
+            draft.externalScale
+        ) { edit(draft.copy(externalScaleOverride = it)) }
+    }
+}
+
+@Composable
+private fun DisplayScaleSlider(label: String, description: String, value: Float, change: (Float) -> Unit) {
+    Text(label, style = MaterialTheme.typography.titleMedium)
     Slider(
-        value = tabletScale,
-        onValueChange = changeTabletScale,
+        value = value,
+        onValueChange = change,
         valueRange = PointerLimits.DISPLAY_SCALE,
         steps = PointerLimits.DISPLAY_SCALE_STEPS,
-        onValueChangeFinished = commitTabletScale,
-        modifier = Modifier.semantics { contentDescription = tabletFactor }
-    )
-    if (!showExternal) return
-    Text(
-        stringResource(
-            R.string.display_external_size,
-            (scale * PointerLimits.PERCENT).roundToInt()
-        ),
-        style = MaterialTheme.typography.titleMedium
-    )
-    Slider(
-        value = scale,
-        onValueChange = changeExternalScale,
-        valueRange = PointerLimits.DISPLAY_SCALE,
-        steps = PointerLimits.DISPLAY_SCALE_STEPS,
-        onValueChangeFinished = commitExternalScale,
-        modifier = Modifier.semantics { contentDescription = externalFactor }
+        modifier = Modifier.semantics { contentDescription = description }
     )
 }

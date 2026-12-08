@@ -16,10 +16,12 @@ import org.json.JSONObject
 internal object ProfileFiles {
     private const val LIMIT = 12 * 1024 * 1024
     private const val IMAGE_BASE64_LIMIT = ((MAX_POINTER_IMAGE_BYTES + 2) / 3) * 4
-    private val fields = setOf(
+    private val versionOneFields = setOf(
         "format", "version", "name", "shape", "fill", "outline", "size",
         "stroke", "opacity", "x", "y", "image"
     )
+
+    private val versionTwoFields = versionOneFields + setOf("defaultScale", "externalScaleOverride")
 
     fun filename(profile: SavedPointer): String =
         profile.name.replace(Regex("[^\\p{L}\\p{N} _.-]"), "_").trim(' ', '.')
@@ -27,7 +29,8 @@ internal object ProfileFiles {
 
     fun encode(profile: SavedPointer, images: LocalImages): ByteArray {
         val d = profile.design.validated()
-        return JSONObject().put("format", "pointify-profile").put("version", 1)
+        val customScaling = d.defaultScale != PointerLimits.DEFAULT_DISPLAY_SCALE || d.externalScaleOverride != null
+        return JSONObject().put("format", "pointify-profile").put("version", if (customScaling) 2 else 1)
             .put("name", validateProfileName(profile.name))
             .put("shape", d.shape.name).put("fill", opaqueColor(d.fill))
             .put("outline", opaqueColor(d.outline))
@@ -40,7 +43,12 @@ internal object ProfileFiles {
                     Base64.encodeToString(images.exportBytes(it), Base64.NO_WRAP)
                 } ?: JSONObject.NULL
             )
-            .toString().toByteArray(Charsets.UTF_8).also { require(it.size <= LIMIT) }
+            .apply {
+                if (customScaling) {
+                    put("defaultScale", d.defaultScale.toDouble())
+                    put("externalScaleOverride", d.externalScaleOverride?.toDouble() ?: JSONObject.NULL)
+                }
+            }.toString().toByteArray(Charsets.UTF_8).also { require(it.size <= LIMIT) }
     }
 
     fun read(context: Context, uri: Uri, images: LocalImages): SavedPointer {
@@ -87,7 +95,7 @@ internal object ProfileFiles {
             reader.beginObject()
             while (reader.hasNext()) {
                 val key = reader.nextName()
-                require(key in fields) { "Unsupported profile field" }
+                require(key in versionTwoFields) { "Unsupported profile field" }
                 require(!values.containsKey(key)) { "Duplicate profile field" }
                 val token = reader.peek()
                 values[key] = when (key) {
@@ -104,10 +112,15 @@ internal object ProfileFiles {
                         else -> error("Invalid image type")
                     }
                     else -> {
-                        require(token == JsonToken.NUMBER) { "Invalid $key type" }
-                        reader.nextString().also {
-                            require(it.length <= PointerLimits.MAX_NUMBER_TEXT_LENGTH) {
-                                "Invalid $key number"
+                        if (key == "externalScaleOverride" && token == JsonToken.NULL) {
+                            reader.nextNull()
+                            null
+                        } else {
+                            require(token == JsonToken.NUMBER) { "Invalid $key type" }
+                            reader.nextString().also {
+                                require(it.length <= PointerLimits.MAX_NUMBER_TEXT_LENGTH) {
+                                    "Invalid $key number"
+                                }
                             }
                         }
                     }
@@ -116,7 +129,12 @@ internal object ProfileFiles {
             reader.endObject()
             require(reader.peek() == JsonToken.END_DOCUMENT) { "Unexpected data after profile" }
         }
-        require(values.keys == fields) { "Incomplete profile" }
+        val expected = when (values["version"]) {
+            "1" -> versionOneFields
+            "2" -> versionTwoFields
+            else -> error("Unsupported profile version")
+        }
+        require(values.keys == expected) { "Incomplete profile or unexpected fields" }
         return values
     }
 
@@ -129,7 +147,7 @@ internal object ProfileFiles {
             require(value != null && value.isFinite() && value in min..max) { "Invalid $key" }
             return value.toFloat()
         }
-        require(string("format") == "pointify-profile" && integer("version") == 1) {
+        require(string("format") == "pointify-profile" && integer("version") in 1..2) {
             "Unsupported profile format"
         }
         val name = validateProfileName(string("name"))
@@ -156,7 +174,13 @@ internal object ProfileFiles {
             ),
             // Float 0.99 exported as Double is slightly above decimal 0.99.
             hotspotX = number("x", 0.0, PointerLimits.HOTSPOT.endInclusive.toDouble()),
-            hotspotY = number("y", 0.0, PointerLimits.HOTSPOT.endInclusive.toDouble())
+            hotspotY = number("y", 0.0, PointerLimits.HOTSPOT.endInclusive.toDouble()),
+            defaultScale = if (integer("version") == 2) {
+                number("defaultScale", PointerLimits.DISPLAY_SCALE.start.toDouble(), PointerLimits.DISPLAY_SCALE.endInclusive.toDouble())
+            } else PointerLimits.DEFAULT_DISPLAY_SCALE,
+            externalScaleOverride = values["externalScaleOverride"]?.let {
+                number("externalScaleOverride", PointerLimits.DISPLAY_SCALE.start.toDouble(), PointerLimits.DISPLAY_SCALE.endInclusive.toDouble())
+            }
         )
         return name to design
     }

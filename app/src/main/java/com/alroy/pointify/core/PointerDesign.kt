@@ -32,9 +32,17 @@ data class PointerDesign(
     val opacity: Float = PointerLimits.MAX_OPACITY,
     val hotspotX: Float = PointerLimits.DEFAULT_HOTSPOT_X,
     val hotspotY: Float = PointerLimits.DEFAULT_HOTSPOT_Y,
-    val imageId: String? = null
+    val imageId: String? = null,
+    val defaultScale: Float = PointerLimits.DEFAULT_DISPLAY_SCALE,
+    val externalScaleOverride: Float? = null
 ) {
+    val externalScale: Float get() = externalScaleOverride ?: defaultScale
+
     fun validated() = copy(
+        defaultScale = defaultScale.finiteOr(PointerLimits.DEFAULT_DISPLAY_SCALE)
+            .coerceIn(PointerLimits.DISPLAY_SCALE),
+        externalScaleOverride = externalScaleOverride?.takeIf { it.isFinite() }
+            ?.coerceIn(PointerLimits.DISPLAY_SCALE),
         sizeDp = sizeDp.finiteOr(PointerLimits.DEFAULT_SIZE_DP).coerceIn(PointerLimits.SIZE),
         strokeDp = strokeDp.finiteOr(
             PointerLimits.DEFAULT_STROKE_DP

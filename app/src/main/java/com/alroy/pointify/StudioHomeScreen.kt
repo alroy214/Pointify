@@ -44,9 +44,6 @@ internal fun StudioHomeScreen(
     busy: Boolean,
     canApply: Boolean,
     actions: DesignActions,
-    tabletScale: Float,
-    scale: Float,
-    hasExternalDisplay: Boolean,
     apply: () -> Unit,
     edit: (PointerDesign) -> Unit,
     openDetail: (Screen, DetailAnchor) -> Unit,
@@ -62,7 +59,7 @@ internal fun StudioHomeScreen(
     HomeLibraryStage(
         state, images, wide, actions, openLibrary, choose, favorite, importImage, importDesign
     )
-    HomeEditorStage(draft, tabletScale, scale, hasExternalDisplay, edit, openDetail)
+    HomeEditorStage(draft, edit, openDetail)
     HomeSettingsStage(state, openDetail, setRemouse, showReset)
 }
 
@@ -266,9 +263,6 @@ private fun HomeSavedDesigns(
 @Composable
 private fun HomeEditorStage(
     draft: PointerDesign,
-    tabletScale: Float,
-    scale: Float,
-    hasExternalDisplay: Boolean,
     edit: (PointerDesign) -> Unit,
     openDetail: (Screen, DetailAnchor) -> Unit
 ) {
@@ -302,16 +296,16 @@ private fun HomeEditorStage(
             MiniDivider()
             SectionLink(
                 stringResource(R.string.ui_display_scaling),
-                if (hasExternalDisplay) {
+                if (draft.externalScaleOverride != null) {
                     stringResource(
                         R.string.ui_display_scale_summary,
-                        (tabletScale * PointerLimits.PERCENT).roundToInt(),
-                        (scale * PointerLimits.PERCENT).roundToInt()
+                        (draft.defaultScale * PointerLimits.PERCENT).roundToInt(),
+                        (draft.externalScale * PointerLimits.PERCENT).roundToInt()
                     )
                 } else {
                     stringResource(
                         R.string.display_tablet_size,
-                        (tabletScale * PointerLimits.PERCENT).roundToInt()
+                        (draft.defaultScale * PointerLimits.PERCENT).roundToInt()
                     )
                 },
                 {

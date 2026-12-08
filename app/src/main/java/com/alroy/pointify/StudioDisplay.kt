@@ -43,23 +43,18 @@ internal data class StudioDisplay(
     val target: DisplaySpec?,
     val current: Display?,
     val external: Boolean,
-    val density: Float,
-    val tabletScale: Float,
-    val externalScale: Float
+    val density: Float
 ) {
-    val hasExternalDisplay: Boolean
-        get() = external || displays.any { it.id != Display.DEFAULT_DISPLAY }
-
-    val pointerDensity: Float
-        get() = PointerRenderer.profileDensity(density, external, tabletScale, externalScale)
+    fun pointerDensity(design: PointerDesign): Float =
+        PointerRenderer.profileDensity(density, external, design.defaultScale, design.externalScale)
 
     fun logApply(design: PointerDesign) {
-        val factor = if (external) externalScale else tabletScale
+        val factor = if (external) design.externalScale else design.defaultScale
         Log.i(
             "Pointify",
             "Apply: display=${target?.id ?: current?.displayId} " +
                 "name=${target?.name ?: current?.name} external=$external density=$density " +
-                "factor=$factor bitmapPx=${PointerRenderer.pixelSize(design, pointerDensity)} " +
+                "factor=$factor bitmapPx=${PointerRenderer.pixelSize(design, pointerDensity(design))} " +
                 "mode=${current?.mode?.physicalWidth}x${current?.mode?.physicalHeight}"
         )
     }
@@ -76,9 +71,9 @@ internal data class StudioDisplay(
                     "selectable=${displays.any { it.id == display.id }}"
             )
         }
-        appendLine("Tablet scale=$tabletScale; external scale=$externalScale")
+        appendLine("Default scale=${design.defaultScale}; external override=${design.externalScaleOverride}")
         appendLine("Current display=${current?.displayId}; selected reference=${target?.id}")
-        appendLine("Requested bitmap=${PointerRenderer.pixelSize(design, pointerDensity)} px")
+        appendLine("Requested bitmap=${PointerRenderer.pixelSize(design, pointerDensity(design))} px")
         if (engine is SamsungEngine) appendLine(engine.describePointerApis())
     }
 }
@@ -98,11 +93,7 @@ private fun readDisplays(context: Context, manager: DisplayManager): List<Displa
 
 /** Own the display listener for exactly the lifetime of the visible composition. */
 @Composable
-internal fun rememberStudioDisplay(
-    referenceId: Int?,
-    tabletScale: Float,
-    externalScale: Float
-): StudioDisplay {
+internal fun rememberStudioDisplay(referenceId: Int?): StudioDisplay {
     val context = LocalContext.current
     val manager =
         remember(context) { requireNotNull(context.getSystemService(DisplayManager::class.java)) }
@@ -135,8 +126,6 @@ internal fun rememberStudioDisplay(
         target,
         current,
         external,
-        target?.density ?: context.resources.displayMetrics.density,
-        tabletScale,
-        externalScale
+        target?.density ?: context.resources.displayMetrics.density
     )
 }

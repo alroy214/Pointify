@@ -30,10 +30,11 @@ jobs:
       - name: Set build version
         run: |
           set -euo pipefail
-          patch=$((GITHUB_RUN_NUMBER - 5))
-          [[ "$patch" -ge 1 ]]
-          echo "POINTIFY_VERSION=0.2.$patch" >> "$GITHUB_ENV"
-          echo "POINTIFY_VERSION_CODE=$((2 + patch))" >> "$GITHUB_ENV"
+          # Run 31 inaugurates official v1; preserve the existing increasing versionCode sequence.
+          patch=$((GITHUB_RUN_NUMBER - 31))
+          [[ "$patch" -ge 0 ]]
+          echo "POINTIFY_VERSION=1.0.$patch" >> "$GITHUB_ENV"
+          echo "POINTIFY_VERSION_CODE=$((GITHUB_RUN_NUMBER - 3))" >> "$GITHUB_ENV"
       - run: gradle :app:lintDebug :app:testDebugUnitTest -PpointifyVersion="$POINTIFY_VERSION" -PpointifyVersionCode="$POINTIFY_VERSION_CODE"
       - name: Check and build unsigned companion
         run: gradle -p enabler :app:testDebugUnitTest :app:lintDebug :app:assembleRelease -PpointifyVersion="$POINTIFY_VERSION" -PpointifyVersionCode="$POINTIFY_VERSION_CODE"
@@ -109,9 +110,9 @@ jobs:
           grep "^package: name='com.alroy.pointify'" <<< "$badging"
           version=$(sed -n "s/^package: .*versionName='\([^']*\)'.*/\1/p" <<< "$badging")
           [[ "$version" == "$POINTIFY_VERSION" ]]
-          filename="Pointify ${version}.apk"
+          filename="Pointify.${version}.apk"
           cp "$APK" "dist/$filename"
-          companion="Pointify-Enabler-$version-$POINTIFY_VERSION_CODE.apk"
+          companion="Pointify.Enabler.$version.apk"
           unsigned=enabler/app/build/outputs/apk/release/app-release-unsigned.apk
           aligned="$RUNNER_TEMP/pointify-enabler-aligned.apk"
           "$tools/zipalign" -P 16 -f 4 "$unsigned" "$aligned"
@@ -149,16 +150,16 @@ jobs:
           set -euo pipefail
           (cd dist && sha256sum -c SHA256SUMS.txt)
           shopt -s nullglob
-          hosts=(dist/Pointify\ *.apk)
-          companions=(dist/Pointify-Enabler-*.apk)
+          hosts=(dist/Pointify.[0-9]*.apk)
+          companions=(dist/Pointify.Enabler.*.apk)
           [[ ${#hosts[@]} -eq 1 && ${#companions[@]} -eq 1 ]]
           filename=${hosts[0]##*/}
-          [[ "$filename" =~ ^Pointify\ (0\.2\.[0-9]+)\.apk$ ]]
+          [[ "$filename" =~ ^Pointify\.(1\.0\.[0-9]+)\.apk$ ]]
           version=${BASH_REMATCH[1]}
-          [[ "${companions[0]##*/}" == Pointify-Enabler-"$version"-*.apk ]]
+          [[ "${companions[0]##*/}" == "Pointify.Enabler.$version.apk" ]]
           TAG="v$version"
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "::notice::Version $version already published; leaving original release intact."
             exit 0
           fi
-          gh release create "$TAG" "${hosts[0]}#Pointify $version.apk" "${companions[0]}" dist/SHA256SUMS.txt --target "$GITHUB_SHA" --title "Pointify $version" --notes "Signed Pointify and optional matching Pointify Enabler. Enabler targets compatible Google Pixel ARM64 with Vector API 102; physical Pixel validation is not established. Samsung native support remains independent. See enabler/README.md for setup and recovery. Commit: $GITHUB_SHA." --latest
+          gh release create "$TAG" "${hosts[0]}" "${companions[0]}" dist/SHA256SUMS.txt --target "$GITHUB_SHA" --title "Pointify $version" --notes "Signed Pointify and optional matching Pointify Enabler. Enabler targets compatible Google Pixel ARM64 with Vector API 102; physical Pixel validation is not established. Samsung native support remains independent. See enabler/README.md for setup and recovery. Commit: $GITHUB_SHA." --latest

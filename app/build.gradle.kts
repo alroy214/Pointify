@@ -53,10 +53,10 @@ android {
         buildTypes.getByName("release").signingConfig = signingConfigs.getByName("development")
     }
     if (providers.gradleProperty("pointifyCommunityIntegration").orNull == "true") {
-        sourceSets.getByName("main").java.srcDir("src/communityIntegration/java")
-        sourceSets.getByName("test").java.srcDir("src/communityIntegrationTest/java")
+        sourceSets.getByName("main").kotlin.directories += "src/communityIntegration/java"
+        sourceSets.getByName("test").kotlin.directories += "src/communityIntegrationTest/java"
     } else {
-        sourceSets.getByName("main").java.srcDir("src/communityDisabled/java")
+        sourceSets.getByName("main").kotlin.directories += "src/communityDisabled/java"
     }
     buildFeatures { compose = true }
     compileOptions {

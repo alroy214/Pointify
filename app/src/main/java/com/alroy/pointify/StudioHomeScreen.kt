@@ -296,18 +296,7 @@ private fun HomeEditorStage(
             MiniDivider()
             SectionLink(
                 stringResource(R.string.ui_display_scaling),
-                if (draft.externalScaleOverride != null) {
-                    stringResource(
-                        R.string.ui_display_scale_summary,
-                        (draft.defaultScale * PointerLimits.PERCENT).roundToInt(),
-                        (draft.externalScale * PointerLimits.PERCENT).roundToInt()
-                    )
-                } else {
-                    stringResource(
-                        R.string.display_tablet_size,
-                        (draft.defaultScale * PointerLimits.PERCENT).roundToInt()
-                    )
-                },
+                displayScaleSummary(draft),
                 {
                     openDetail(Screen.Editor, DetailAnchor.Scaling)
                 },
@@ -327,6 +316,21 @@ private fun HomeEditorStage(
         }
     }
 }
+
+@Composable
+private fun displayScaleSummary(draft: PointerDesign): String =
+    if (draft.externalScaleOverride != null) {
+        stringResource(
+            R.string.ui_display_scale_summary,
+            (draft.defaultScale * PointerLimits.PERCENT).roundToInt(),
+            (draft.externalScale * PointerLimits.PERCENT).roundToInt()
+        )
+    } else {
+        stringResource(
+            R.string.display_tablet_size,
+            (draft.defaultScale * PointerLimits.PERCENT).roundToInt()
+        )
+    }
 
 @Composable
 private fun QuickPointerAdjustments(draft: PointerDesign, edit: (PointerDesign) -> Unit) {

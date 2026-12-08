@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -13,6 +12,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -130,7 +130,10 @@ private fun DisplayChoices(
 @Composable
 private fun DisplayScaleSliders(draft: PointerDesign, edit: (PointerDesign) -> Unit) {
     DisplayScaleSlider(
-        stringResource(R.string.display_tablet_size, (draft.defaultScale * PointerLimits.PERCENT).roundToInt()),
+        stringResource(
+            R.string.display_tablet_size,
+            (draft.defaultScale * PointerLimits.PERCENT).roundToInt()
+        ),
         stringResource(R.string.a11y_tablet_factor),
         draft.defaultScale
     ) { edit(draft.copy(defaultScale = it)) }
@@ -142,7 +145,10 @@ private fun DisplayScaleSliders(draft: PointerDesign, edit: (PointerDesign) -> U
     MiniDivider()
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(stringResource(R.string.display_external_title), style = MaterialTheme.typography.titleMedium)
+            Text(
+                stringResource(R.string.display_external_title),
+                style = MaterialTheme.typography.titleMedium
+            )
             if (draft.externalScaleOverride == null) {
                 Text(
                     stringResource(R.string.display_uses_default),
@@ -163,7 +169,10 @@ private fun DisplayScaleSliders(draft: PointerDesign, edit: (PointerDesign) -> U
     }
     if (draft.externalScaleOverride != null) {
         DisplayScaleSlider(
-            stringResource(R.string.display_external_size, (draft.externalScale * PointerLimits.PERCENT).roundToInt()),
+            stringResource(
+                R.string.display_external_size,
+                (draft.externalScale * PointerLimits.PERCENT).roundToInt()
+            ),
             stringResource(R.string.a11y_external_factor),
             draft.externalScale
         ) { edit(draft.copy(externalScaleOverride = it)) }
@@ -171,7 +180,12 @@ private fun DisplayScaleSliders(draft: PointerDesign, edit: (PointerDesign) -> U
 }
 
 @Composable
-private fun DisplayScaleSlider(label: String, description: String, value: Float, change: (Float) -> Unit) {
+private fun DisplayScaleSlider(
+    label: String,
+    description: String,
+    value: Float,
+    change: (Float) -> Unit
+) {
     Text(label, style = MaterialTheme.typography.titleMedium)
     Slider(
         value = value,

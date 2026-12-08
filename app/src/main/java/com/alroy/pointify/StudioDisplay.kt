@@ -48,13 +48,16 @@ internal data class StudioDisplay(
     fun pointerDensity(design: PointerDesign): Float =
         PointerRenderer.profileDensity(density, external, design.defaultScale, design.externalScale)
 
+    private fun bitmapPixels(design: PointerDesign): Int =
+        PointerRenderer.pixelSize(design, pointerDensity(design))
+
     fun logApply(design: PointerDesign) {
         val factor = if (external) design.externalScale else design.defaultScale
         Log.i(
             "Pointify",
             "Apply: display=${target?.id ?: current?.displayId} " +
                 "name=${target?.name ?: current?.name} external=$external density=$density " +
-                "factor=$factor bitmapPx=${PointerRenderer.pixelSize(design, pointerDensity(design))} " +
+                "factor=$factor bitmapPx=${bitmapPixels(design)} " +
                 "mode=${current?.mode?.physicalWidth}x${current?.mode?.physicalHeight}"
         )
     }
@@ -67,13 +70,15 @@ internal data class StudioDisplay(
         observedDisplays.forEach { display ->
             appendLine(
                 "Display ${display.id}: density=${display.density}; name=${display.name}; " +
-                    "flags=0x${display.flags.toString(16)}; state=${display.state}; " +
+                    "flags=0x${Integer.toHexString(display.flags)}; state=${display.state}; " +
                     "selectable=${displays.any { it.id == display.id }}"
             )
         }
-        appendLine("Default scale=${design.defaultScale}; external override=${design.externalScaleOverride}")
+        appendLine(
+            "Default scale=${design.defaultScale}; external override=${design.externalScaleOverride}"
+        )
         appendLine("Current display=${current?.displayId}; selected reference=${target?.id}")
-        appendLine("Requested bitmap=${PointerRenderer.pixelSize(design, pointerDensity(design))} px")
+        appendLine("Requested bitmap=${bitmapPixels(design)} px")
         if (engine is SamsungEngine) appendLine(engine.describePointerApis())
     }
 }

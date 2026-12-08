@@ -200,8 +200,14 @@ private fun rememberStudioActions(bindings: StudioBindings): StudioActions = wit
         showSaveDialog = { dialogs.save = it }
     )
     val resetActions = StudioResetActions(
-        runtime, editor, editorActions, dialogs, library, navigation,
-        transactions, context
+        runtime,
+        editor,
+        editorActions,
+        dialogs,
+        library,
+        navigation,
+        transactions,
+        context
     )
     val pointerControls = StudioPointerControls(
         actions = pointerActions,

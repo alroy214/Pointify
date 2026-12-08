@@ -31,13 +31,16 @@ class ProfileFilesTest {
 
     @Test fun customScalingRoundTripsInVersionTwo() {
         val original = SavedPointer(
-            "id", "Scaled", PointerDesign(defaultScale = 1.25f, externalScaleOverride = .75f)
+            "id",
+            "Scaled",
+            PointerDesign(defaultScale = 1.25f, externalScaleOverride = .75f)
         )
         val bytes = ProfileFiles.encode(original, images)
         assertEquals(2, JSONObject(bytes.toString(Charsets.UTF_8)).getInt("version"))
         assertEquals(original.design, ProfileFiles.decode(bytes, images).design)
         val inherited = original.copy(design = original.design.copy(externalScaleOverride = null))
-        assertEquals(inherited.design, ProfileFiles.decode(ProfileFiles.encode(inherited, images), images).design)
+        val inheritedBytes = ProfileFiles.encode(inherited, images)
+        assertEquals(inherited.design, ProfileFiles.decode(inheritedBytes, images).design)
     }
 
     @Test fun imageRoundTripEmbedsImageNotLocalId() {

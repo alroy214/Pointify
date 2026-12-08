@@ -47,7 +47,8 @@ class PointerDesignTest {
         assertEquals(1.25f, design.externalScale, 0f)
         val custom = design.copy(externalScaleOverride = .75f)
         assertEquals(.75f, custom.copy(defaultScale = 1.5f).externalScale, 0f)
-        assertEquals(1.5f, custom.copy(defaultScale = 1.5f, externalScaleOverride = null).externalScale, 0f)
+        val inherited = custom.copy(defaultScale = 1.5f, externalScaleOverride = null)
+        assertEquals(1.5f, inherited.externalScale, 0f)
     }
 
     @Test fun displayProfilesUseTheirOwnScale() {

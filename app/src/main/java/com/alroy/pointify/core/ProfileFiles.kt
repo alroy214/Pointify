@@ -29,8 +29,10 @@ internal object ProfileFiles {
 
     fun encode(profile: SavedPointer, images: LocalImages): ByteArray {
         val d = profile.design.validated()
-        val customScaling = d.defaultScale != PointerLimits.DEFAULT_DISPLAY_SCALE || d.externalScaleOverride != null
-        return JSONObject().put("format", "pointify-profile").put("version", if (customScaling) 2 else 1)
+        val customScaling = d.defaultScale != PointerLimits.DEFAULT_DISPLAY_SCALE ||
+            d.externalScaleOverride != null
+        return JSONObject().put("format", "pointify-profile")
+            .put("version", if (customScaling) 2 else 1)
             .put("name", validateProfileName(profile.name))
             .put("shape", d.shape.name).put("fill", opaqueColor(d.fill))
             .put("outline", opaqueColor(d.outline))
@@ -46,7 +48,10 @@ internal object ProfileFiles {
             .apply {
                 if (customScaling) {
                     put("defaultScale", d.defaultScale.toDouble())
-                    put("externalScaleOverride", d.externalScaleOverride?.toDouble() ?: JSONObject.NULL)
+                    put(
+                        "externalScaleOverride",
+                        d.externalScaleOverride?.toDouble() ?: JSONObject.NULL
+                    )
                 }
             }.toString().toByteArray(Charsets.UTF_8).also { require(it.size <= LIMIT) }
     }
@@ -97,34 +102,7 @@ internal object ProfileFiles {
                 val key = reader.nextName()
                 require(key in versionTwoFields) { "Unsupported profile field" }
                 require(!values.containsKey(key)) { "Duplicate profile field" }
-                val token = reader.peek()
-                values[key] = when (key) {
-                    "format", "name", "shape" -> {
-                        require(token == JsonToken.STRING) { "Invalid $key type" }
-                        reader.nextString()
-                    }
-                    "image" -> when (token) {
-                        JsonToken.NULL -> {
-                            reader.nextNull()
-                            null
-                        }
-                        JsonToken.STRING -> reader.nextString()
-                        else -> error("Invalid image type")
-                    }
-                    else -> {
-                        if (key == "externalScaleOverride" && token == JsonToken.NULL) {
-                            reader.nextNull()
-                            null
-                        } else {
-                            require(token == JsonToken.NUMBER) { "Invalid $key type" }
-                            reader.nextString().also {
-                                require(it.length <= PointerLimits.MAX_NUMBER_TEXT_LENGTH) {
-                                    "Invalid $key number"
-                                }
-                            }
-                        }
-                    }
-                }
+                values[key] = readProfileField(reader, key)
             }
             reader.endObject()
             require(reader.peek() == JsonToken.END_DOCUMENT) { "Unexpected data after profile" }
@@ -136,6 +114,37 @@ internal object ProfileFiles {
         }
         require(values.keys == expected) { "Incomplete profile or unexpected fields" }
         return values
+    }
+
+    private fun readProfileField(reader: JsonReader, key: String): String? {
+        val token = reader.peek()
+        return when (key) {
+            "format", "name", "shape" -> {
+                require(token == JsonToken.STRING) { "Invalid $key type" }
+                reader.nextString()
+            }
+            "image" -> when (token) {
+                JsonToken.NULL -> {
+                    reader.nextNull()
+                    null
+                }
+                JsonToken.STRING -> reader.nextString()
+                else -> error("Invalid image type")
+            }
+            else -> {
+                if (key == "externalScaleOverride" && token == JsonToken.NULL) {
+                    reader.nextNull()
+                    null
+                } else {
+                    require(token == JsonToken.NUMBER) { "Invalid $key type" }
+                    reader.nextString().also {
+                        require(it.length <= PointerLimits.MAX_NUMBER_TEXT_LENGTH) {
+                            "Invalid $key number"
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private fun decodeScalarDesign(values: Map<String, String?>): Pair<String, PointerDesign> {
@@ -176,10 +185,20 @@ internal object ProfileFiles {
             hotspotX = number("x", 0.0, PointerLimits.HOTSPOT.endInclusive.toDouble()),
             hotspotY = number("y", 0.0, PointerLimits.HOTSPOT.endInclusive.toDouble()),
             defaultScale = if (integer("version") == 2) {
-                number("defaultScale", PointerLimits.DISPLAY_SCALE.start.toDouble(), PointerLimits.DISPLAY_SCALE.endInclusive.toDouble())
-            } else PointerLimits.DEFAULT_DISPLAY_SCALE,
+                number(
+                    "defaultScale",
+                    PointerLimits.DISPLAY_SCALE.start.toDouble(),
+                    PointerLimits.DISPLAY_SCALE.endInclusive.toDouble()
+                )
+            } else {
+                PointerLimits.DEFAULT_DISPLAY_SCALE
+            },
             externalScaleOverride = values["externalScaleOverride"]?.let {
-                number("externalScaleOverride", PointerLimits.DISPLAY_SCALE.start.toDouble(), PointerLimits.DISPLAY_SCALE.endInclusive.toDouble())
+                number(
+                    "externalScaleOverride",
+                    PointerLimits.DISPLAY_SCALE.start.toDouble(),
+                    PointerLimits.DISPLAY_SCALE.endInclusive.toDouble()
+                )
             }
         )
         return name to design

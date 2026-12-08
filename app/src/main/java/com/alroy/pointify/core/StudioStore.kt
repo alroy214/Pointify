@@ -165,8 +165,11 @@ class StudioStore(context: Context) {
             },
             defaultScale = o.optDouble("defaultScale", legacyDefault.toDouble()).toFloat(),
             externalScaleOverride = if (o.has("externalScaleOverride")) {
-                if (o.isNull("externalScaleOverride")) null
-                else o.optDouble("externalScaleOverride").toFloat()
+                if (o.isNull("externalScaleOverride")) {
+                    null
+                } else {
+                    o.optDouble("externalScaleOverride").toFloat()
+                }
             } else {
                 legacyExternal
             }
@@ -244,7 +247,9 @@ class StudioStore(context: Context) {
                 }.distinct()
             } ?: emptyList(),
             remouseOnBoot = o.optBoolean("remouseOnBoot"),
-            savedDraft = o.optJSONObject("savedDraft")?.let { parse(it, legacyDefault, legacyExternal) },
+            savedDraft = o.optJSONObject("savedDraft")?.let {
+                parse(it, legacyDefault, legacyExternal)
+            },
             activeProfileId = if (o.isNull("activeProfileId")) {
                 null
             } else {

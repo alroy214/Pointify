@@ -21,11 +21,18 @@ class OwnPublicationsController(private val repository: OwnPublicationsRepositor
     private var job: Job? = null
     private var revision = 0L
     private var closed = false
+    private var refreshPending = false
 
     fun ensureLoaded() {
         if (!mutable.value.loaded) refresh()
     }
     fun refresh() = launchAction { repository.loadOwnPublications() }
+
+    /** Do not lose a confirmed publication update while another own-list operation is running. */
+    fun publicationsChanged() {
+        if (closed) return
+        if (mutable.value.busy) refreshPending = true else refresh()
+    }
     fun hide(id: String) {
         if (mutable.value.items.none { it.id == id && it.status != PublicationStatus.HIDDEN }) return
         launchAction {
@@ -46,12 +53,18 @@ class OwnPublicationsController(private val repository: OwnPublicationsRepositor
                 throw e
             } catch (e: Exception) {
                 if (generation == revision) mutable.value = OwnPublicationsState(failure = communityFailure(e))
+            } finally {
+                if (!closed && generation == revision && refreshPending) {
+                    refreshPending = false
+                    refresh()
+                }
             }
         }
     }
     fun close() {
         closed = true
         revision++
+        refreshPending = false
         job?.cancel()
         mutable.value = OwnPublicationsState()
     }

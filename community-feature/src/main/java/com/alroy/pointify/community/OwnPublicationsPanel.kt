@@ -65,7 +65,7 @@ internal fun OwnPublicationsSection(
                     stringResource(R.string.community_action_failed),
                     controller::refresh,
                 )
-                !state.loaded -> Box(Modifier.fillMaxWidth().height(64.dp)
+                !state.loaded || (state.busy && state.items.isEmpty()) -> Box(Modifier.fillMaxWidth().height(64.dp)
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.shapes.large))
                 state.items.isEmpty() -> Column(
                     Modifier.fillMaxWidth().padding(vertical = 12.dp),

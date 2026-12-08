@@ -43,10 +43,11 @@ class FirebaseCommunitySession(
         val gallery = open()
         host?.let { return it }
         val remote = checkNotNull(repository)
+        val own = OwnPublicationsController(remote)
         return CommunityHostControllers(
             gallery,
-            CommunityTransferController(gallery, studio, remote, remote),
-            OwnPublicationsController(remote),
+            CommunityTransferController(gallery, studio, remote, remote, own::publicationsChanged),
+            own,
             CommunityModerationController(gallery, remote, remote, remote, identity?.uid.orEmpty()),
             if (identity?.verified == true) CommunityProfileController(remote, studio) else null,
         ).also { host = it }

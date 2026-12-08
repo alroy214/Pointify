@@ -1,5 +1,6 @@
 package com.alroy.pointify.community
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -21,6 +22,8 @@ class CommunityTransferControllerTest {
     private var resolves = 0
     private var failCreate = false
     private var failRead = false
+    private var items = listOf(OwnPublication("uid_1",1,"Existing",PublicationStatus.HIDDEN))
+    private var nextReadGate: CompletableDeferred<Unit>? = null
     private val studio = object : CommunityStudioBridge {
         override suspend fun listSources() = listOf(source)
         override suspend fun resolveReviewedSource(sourceId: String): CommunityDesignPayload {
@@ -32,7 +35,11 @@ class CommunityTransferControllerTest {
     private val remote = object : CommunityTransferRepository, OwnPublicationsRepository {
         override suspend fun loadOwnPublications(): List<OwnPublication> {
             if (failRead) error("offline")
-            return listOf(OwnPublication("uid_1",1,"Existing",PublicationStatus.HIDDEN))
+            val snapshot = items
+            val gate = nextReadGate
+            nextReadGate = null
+            gate?.await()
+            return snapshot
         }
         override suspend fun createDraft(slot: Int,request: PublicationRequest,payload: CommunityDesignPayload): String {
             creates++
@@ -40,7 +47,9 @@ class CommunityTransferControllerTest {
             return "uid_" + slot
         }
         override suspend fun uploadDraftIcon(id: String,image: ByteArray) = Unit
-        override suspend fun publishDraft(id: String) = Unit
+        override suspend fun publishDraft(id: String) {
+            items = items + OwnPublication(id,id.substringAfterLast('_').toInt(),"Arrow",PublicationStatus.PUBLISHED)
+        }
         override suspend fun hideOwnDesign(id: String) = Unit
         override suspend fun downloadPublished(id: String) =
             DownloadedDesign(id,"Arrow","uid",CommunityDesignPayload(pointer,null))
@@ -62,6 +71,41 @@ class CommunityTransferControllerTest {
             it.publication(PublicationDraft(source,"Arrow"))
             it.publication(it.state.value.publication.copy(confirmedPublic=true))
         }
+
+    @Test fun firstPublicationRefreshesPreviouslyEmptyOwnList() = runTest(dispatcher) {
+        items = emptyList()
+        val gallery = gallery()
+        val own = OwnPublicationsController(remote)
+        val controller = CommunityTransferController(gallery,studio,remote,remote,own::publicationsChanged)
+        own.ensureLoaded(); runCurrent()
+        assertTrue(own.state.value.loaded)
+        assertTrue(own.state.value.items.isEmpty())
+        controller.preparePublication(requireNotNull(publicationRequest(gallery.state.value.publication)))
+        runCurrent()
+        controller.confirmPublication(1); runCurrent()
+        assertEquals(listOf(OwnPublication("uid_1",1,"Arrow",PublicationStatus.PUBLISHED)),own.state.value.items)
+        assertEquals(CommunityScreen.GALLERY,gallery.state.value.screen)
+        controller.close(); own.close(); gallery.close()
+    }
+
+    @Test fun publicationDuringOwnReadQueuesFreshRead() = runTest(dispatcher) {
+        items = emptyList()
+        val gallery = gallery()
+        val own = OwnPublicationsController(remote)
+        val controller = CommunityTransferController(gallery,studio,remote,remote,own::publicationsChanged)
+        val gate = CompletableDeferred<Unit>()
+        nextReadGate = gate
+        own.ensureLoaded(); runCurrent()
+        assertTrue(own.state.value.busy)
+        controller.preparePublication(requireNotNull(publicationRequest(gallery.state.value.publication)))
+        runCurrent()
+        controller.confirmPublication(1); runCurrent()
+        gate.complete(Unit); runCurrent()
+        assertEquals("uid_1",own.state.value.items.single().id)
+        assertEquals(PublicationStatus.PUBLISHED,own.state.value.items.single().status)
+        assertFalse(own.state.value.busy)
+        controller.close(); own.close(); gallery.close()
+    }
 
     @Test fun occupiedSlotAndChangedDraftCannotPublish() = runTest(dispatcher) {
         val gallery = gallery()

@@ -25,6 +25,7 @@ class CommunityTransferController(
     private val studio: CommunityStudioBridge,
     private val remote: CommunityTransferRepository,
     private val own: OwnPublicationsRepository,
+    private val onPublicationsChanged: () -> Unit = {},
 ) : ViewModel() {
     private val coordinator = PublicationCoordinator(studio, remote)
     private val mutable = MutableStateFlow(CommunityTransferUi())
@@ -100,6 +101,7 @@ class CommunityTransferController(
             if (!closed) {
                 when (outcome) {
                     is PublicationOutcome.Published -> {
+                        onPublicationsChanged()
                         gallery.refresh()
                         mutable.value = mutable.value.copy(publications = null)
                     }
@@ -123,6 +125,7 @@ class CommunityTransferController(
         val ui = mutable.value
         if (closed || ui.busy || ui.reviewRequired == null || ui.publications == null) return
         mutable.value = ui.copy(reviewRequired = null, reviewedRequest = null, freeSlots = emptyList())
+        onPublicationsChanged()
     }
 
     suspend fun downloadForFavorite(id: String): DownloadedDesign {

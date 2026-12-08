@@ -283,7 +283,8 @@ internal fun StudioRail(
                     ).align(Alignment.TopCenter)
                         .width(
                             72.dp - 8.dp * morph
-                        ).height(height).studioGlassIndicator(
+                        ).height(height).padding(horizontal = 4.dp, vertical = 3.dp)
+                        .studioGlassIndicator(
                             RoundedCornerShape(24.dp + 8.dp * morph),
                             lerp(
                                 active,

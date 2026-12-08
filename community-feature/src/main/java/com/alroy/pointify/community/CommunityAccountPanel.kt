@@ -47,7 +47,9 @@ fun CommunityAccountPanel(
     var password by remember(state.status) { mutableStateOf("") }
     Column(modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(stringResource(R.string.community_account), style = MaterialTheme.typography.titleLarge)
-        Text(stringResource(R.string.community_account_notice), style = MaterialTheme.typography.bodySmall)
+        if (state.status != CommunityAccountStatus.VERIFIED) {
+            Text(stringResource(R.string.community_account_notice), style = MaterialTheme.typography.bodySmall)
+        }
         if (state.busy) CircularProgressIndicator()
         if (state.failed) Text(stringResource(R.string.community_account_failed))
         if (state.requestSent) Text(stringResource(R.string.community_account_request_sent))

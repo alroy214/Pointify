@@ -102,7 +102,6 @@ private fun NativeCommunityHostContent(
                     state.controllers = runCatching { owner.openGallery(bridge) }.getOrNull()
                     state.failed = state.controllers == null
                 },
-                onCloseGallery = owner::closeGallery,
                 onExit = onExit,
                 preview = { design, modifier -> CommunityCatalogPreview(design, modifier) },
                 openFailed = state.failed

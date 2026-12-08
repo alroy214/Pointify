@@ -51,33 +51,34 @@ fun CommunityGallery(
         modifier = modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(stringResource(R.string.community_discover), style = MaterialTheme.typography.headlineMedium)
-        OutlinedTextField(
-            value = state.filter.search,
-            onValueChange = onSearchChange,
-            label = { Text(stringResource(R.string.community_search_loaded)) },
-            singleLine = true,
-            shape = MaterialTheme.shapes.extraLarge,
-            modifier = Modifier.fillMaxWidth(),
-            enabled = state.loadState == GalleryLoadState.Ready,
-        )
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            FilterChip(
-                selected = state.filter.category == null,
-                onClick = { onCategoryChange(null) },
-                label = { Text(stringResource(R.string.community_all)) },
+        if (state.loadState == GalleryLoadState.Ready) {
+            OutlinedTextField(
+                value = state.filter.search,
+                onValueChange = onSearchChange,
+                label = { Text(stringResource(R.string.community_search_loaded)) },
+                singleLine = true,
+                shape = MaterialTheme.shapes.extraLarge,
+                modifier = Modifier.fillMaxWidth(),
                 enabled = state.loadState == GalleryLoadState.Ready,
             )
-            CommunityCategory.entries.forEach { category ->
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 FilterChip(
-                    selected = state.filter.category == category,
-                    onClick = { onCategoryChange(category) },
-                    label = { Text(stringResource(category.labelResource())) },
+                    selected = state.filter.category == null,
+                    onClick = { onCategoryChange(null) },
+                    label = { Text(stringResource(R.string.community_all)) },
                     enabled = state.loadState == GalleryLoadState.Ready,
                 )
+                CommunityCategory.entries.forEach { category ->
+                    FilterChip(
+                        selected = state.filter.category == category,
+                        onClick = { onCategoryChange(category) },
+                        label = { Text(stringResource(category.labelResource())) },
+                        enabled = state.loadState == GalleryLoadState.Ready,
+                    )
+                }
             }
         }
         Crossfade(state.loadState, modifier = Modifier.weight(1f), label = "Gallery availability") { load ->
@@ -92,18 +93,18 @@ fun CommunityGallery(
                     onRetry = onRetry,
                 )
                 GalleryLoadState.Ready -> {
-                    if (visible.isEmpty()) {
-                        CommunityStatusCard(
-                            title = stringResource(R.string.community_no_results),
-                            message = stringResource(R.string.community_empty_description),
-                            onRetry = onRetry,
-                        )
-                    } else {
-                        LazyVerticalGrid(
+                    LazyVerticalGrid(
                             columns = GridCells.Adaptive(148.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
+                            if (visible.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+                                CommunityStatusCard(
+                                    title = stringResource(R.string.community_no_results),
+                                    message = stringResource(R.string.community_empty_description),
+                                    onRetry = onRetry,
+                                )
+                            }
                             items(visible, key = { it.id }) { design ->
                                 CommunityDesignCard(design, { onDesignSelected(design) }, preview,
                                     Modifier.animateItem())
@@ -116,7 +117,6 @@ fun CommunityGallery(
                                 }
                             }
                         }
-                    }
                 }
             }
         }

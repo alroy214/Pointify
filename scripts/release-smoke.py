@@ -80,7 +80,8 @@ if "--community" in sys.argv:
     root = wait_for("Pointify", "Explore community", "Expand Community")
     tap(root, "Explore community")
     root = wait_for("Email", "Password", "Continue with Google")
-    assert not matches(root, "Open community gallery"), "Unauthenticated gallery entry"
+    assert not matches(root, "Open community gallery"), "Redundant gallery gate is visible"
+    assert not matches(root, "Leave community"), "Redundant exit action is visible"
     tap(root, "Back")
     root = wait_for("Pointify", "Explore community")
     tap(root, "Settings")

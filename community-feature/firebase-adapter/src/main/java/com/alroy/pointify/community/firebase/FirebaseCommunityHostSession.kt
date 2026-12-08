@@ -10,7 +10,8 @@ import com.google.firebase.auth.FirebaseAuth
 
 /**
  * One visible Preview host, main-thread confined. Created only after explicit
- * opt-in and approved Preview configuration. No automatic gallery entry.
+ * opt-in and approved Preview configuration. A verified account opens the catalog only
+ * inside this explicitly visible host; access remains subject to server rules.
  */
 class FirebaseCommunityHostSession(
     activity: Activity,

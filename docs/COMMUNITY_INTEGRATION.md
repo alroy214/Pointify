@@ -7,3 +7,7 @@ Remaining within #26.4: align resolved dependencies and review merged manifest a
 ## Native studio bridge checkpoint
 
 The opt-in host source set contains a session-owned adapter that lists saved designs using a SHA-256 revision over the existing portable profile, rejects deleted/changed selections, maps native and transport pointer fields, and independently normalizes received images in memory. Downloads emit a preview candidate callback only; neither store mutations nor engine calls are available to this bridge. The host must wire explicit selection/review and eventual save/apply actions separately, and clear candidates on session exit. Oversized local PNGs are rejected by the existing 50 KiB transport limit, not silently resized. Four opt-in JVM tests cover shape and limit round-trips, invalid scalar rejection and revision identity. Actual image/runtime/session/UI acceptance is still pending. No live configuration or activation.
+
+## Host entry checkpoint
+
+The explicit Community integration Preview now has a Settings entry with a closed-community notice and an offline local-design review dialog. It exercises the native bridge against actual saved designs and renders the validated in-memory candidate; no Firebase initialization or account collection, no remote operation, no save/apply. Normal builds use a null entry and exclude the Community modules. This is a development surface, not the final community navigation or account UI. Live account/session wiring and gallery remain pending; no pilot access is implied.

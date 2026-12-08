@@ -97,7 +97,10 @@ internal fun Studio(
             home = { content.Home(wide, problem) },
             library = { content.Library(wide) },
             editor = { anchor -> content.Editor(wide, anchor) },
-            settings = { anchor -> content.Settings(anchor) }
+            settings = { anchor ->
+                content.Settings(anchor)
+                communityEntry?.invoke(store, images)
+            }
         )
     }
     content.Dialogs()

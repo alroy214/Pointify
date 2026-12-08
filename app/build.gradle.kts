@@ -55,6 +55,8 @@ android {
     if (providers.gradleProperty("pointifyCommunityIntegration").orNull == "true") {
         sourceSets.getByName("main").java.srcDir("src/communityIntegration/java")
         sourceSets.getByName("test").java.srcDir("src/communityIntegrationTest/java")
+    } else {
+        sourceSets.getByName("main").java.srcDir("src/communityDisabled/java")
     }
     buildFeatures { compose = true }
     compileOptions {

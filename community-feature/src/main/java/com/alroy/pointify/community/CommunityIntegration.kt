@@ -1,5 +1,8 @@
 package com.alroy.pointify.community
 
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+
 enum class PublicationStatus { DRAFT, PUBLISHED, HIDDEN }
 data class OwnPublication(val id: String, val slot: Int, val title: String, val status: PublicationStatus) {
     init { require(id.isNotBlank() && slot in 1..10 && title.isNotBlank()) }
@@ -37,15 +40,19 @@ class PublicationCoordinator(
         var id: String? = null
         return try {
             val payload = studio.resolveReviewedSource(request.sourceId)
+            currentCoroutineContext().ensureActive()
             stage = TransferStage.CREATE_DRAFT
             val created = remote.createDraft(slot,request,payload)
             id = created
+            currentCoroutineContext().ensureActive()
             payload.imageCopy()?.let {
                 stage = TransferStage.UPLOAD_ICON
                 remote.uploadDraftIcon(created,it)
             }
+            currentCoroutineContext().ensureActive()
             stage = TransferStage.PUBLISH
             remote.publishDraft(created)
+            currentCoroutineContext().ensureActive()
             PublicationOutcome.Published(created)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -55,6 +62,7 @@ class PublicationCoordinator(
     }
     suspend fun preview(id: String) {
         val design = remote.downloadPublished(id)
+        currentCoroutineContext().ensureActive()
         require(design.id == id)
         studio.openValidatedPreview(design)
     }

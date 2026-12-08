@@ -31,3 +31,7 @@ Session-scoped transfer controller prepared for the existing host callbacks: cur
 ## Transfer UI wiring checkpoint
 
 Added a reusable CommunityTransferRoute around the existing gallery/details/publish host. It binds source and free-slot dialogs, blocks interaction during transfers, exposes typed failure messages and requires a fresh publication listing before acknowledgement of an ambiguous result. The owning session must supply preview rendering, creator/report actions, exit cleanup and My designs. No live entry connected; no additional CI run. Default English strings fall back for other locales until translation review. Compilation, layout and behavior unverified.
+
+## Shared authenticated session controller binding
+
+The explicit Firebase host can now open a gallery/transfer/My Designs controller bundle backed by the same identity-bound repository; session close invalidates the repository and closes all controllers. Publication/download coordinator now checks coroutine cancellation at every stage boundary before subsequent side effects. Two non-cooperative fake-provider tests cover cancelled create and download operations. Already-submitted writes may complete; no automatic retry or claim of server rollback. Existing offline entry remains disconnected from live Firebase; creator/report UI, actual host route and configuration/activation remain separate. Uncompiled preparation only.

@@ -2,6 +2,9 @@ package com.alroy.pointify.community.firebase
 
 import com.alroy.pointify.community.AccountIdentity
 import com.alroy.pointify.community.CommunityViewModel
+import com.alroy.pointify.community.CommunityStudioBridge
+import com.alroy.pointify.community.CommunityTransferController
+import com.alroy.pointify.community.OwnPublicationsController
 import com.google.firebase.FirebaseApp
 
 /** Main-thread owned session holder; close on exit and rebuild on account changes. */
@@ -12,6 +15,7 @@ class FirebaseCommunitySession(
     private var identity: AccountIdentity? = null
     private var repository: FirestoreCommunityRepository? = null
     private var viewModel: CommunityViewModel? = null
+    private var host: FirebaseGalleryControllers? = null
 
     fun identityChanged(next: AccountIdentity?) {
         if (next == identity) return
@@ -29,8 +33,23 @@ class FirebaseCommunitySession(
         return CommunityViewModel(next, next).also { viewModel = it }
     }
 
+    /** Explicit host entry; all controllers share the same authenticated repository. */
+    fun openHost(studio: CommunityStudioBridge): FirebaseGalleryControllers {
+        val gallery = open()
+        host?.let { return it }
+        val remote = checkNotNull(repository)
+        return FirebaseGalleryControllers(
+            gallery,
+            CommunityTransferController(gallery, studio, remote, remote),
+            OwnPublicationsController(remote),
+        ).also { host = it }
+    }
+
     fun close() {
         repository?.closeSession()
+        host?.transfer?.close()
+        host?.ownPublications?.close()
+        host = null
         viewModel?.close()
         repository = null
         viewModel = null
@@ -38,3 +57,10 @@ class FirebaseCommunitySession(
         // open() verifies that it still matches Firebase Auth. identityChanged(null) clears it on logout.
     }
 }
+
+/** UI controllers only. Their owner is responsible for terminal disposal. */
+class FirebaseGalleryControllers internal constructor(
+    val gallery: CommunityViewModel,
+    val transfer: CommunityTransferController,
+    val ownPublications: OwnPublicationsController,
+)

@@ -1,9 +1,16 @@
 package com.alroy.pointify.community
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class PublicationCoordinatorTest {
     private val pointer = CommunityPointer("Arrow",-1,-16777216,28.0,1.5,1.0,0.16,0.12)
     private val draft = PublicationDraft(LocalPublicationSource("local","Arrow"),"Arrow",confirmedPublic=true)
@@ -49,6 +56,39 @@ class PublicationCoordinatorTest {
         catch (_: IllegalArgumentException) {}
         assertTrue(calls.isEmpty())
     }
+    @Test fun cancelledDraftCreationCannotContinueToUploadOrPublish() = runTest {
+        val pending = CompletableDeferred<String>()
+        val delayedRemote = object : CommunityTransferRepository by remote {
+            override suspend fun createDraft(slot: Int, request: PublicationRequest,
+                payload: CommunityDesignPayload): String {
+                step("create")
+                return withContext(NonCancellable) { pending.await() }
+            }
+        }
+        val job = launch { PublicationCoordinator(studio, delayedRemote).publish(1, draft) }
+        runCurrent()
+        job.cancel()
+        pending.complete("uid_1")
+        runCurrent()
+        assertEquals(listOf("resolve", "create"), calls)
+    }
+
+    @Test fun cancelledDownloadCannotOpenLocalPreview() = runTest {
+        val pending = CompletableDeferred<DownloadedDesign>()
+        val delayedRemote = object : CommunityTransferRepository by remote {
+            override suspend fun downloadPublished(id: String): DownloadedDesign {
+                step("download")
+                return withContext(NonCancellable) { pending.await() }
+            }
+        }
+        val job = launch { PublicationCoordinator(studio, delayedRemote).preview("uid_1") }
+        runCurrent()
+        job.cancel()
+        pending.complete(DownloadedDesign("uid_1","Arrow","uid",CommunityDesignPayload(pointer,null)))
+        runCurrent()
+        assertEquals(listOf("download"), calls)
+    }
+
     @Test fun downloadedDesignOnlyOpensPreview() = runTest {
         coordinator.preview("uid_1")
         assertEquals(listOf("download","preview"),calls)

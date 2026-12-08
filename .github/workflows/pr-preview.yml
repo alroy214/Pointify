@@ -20,16 +20,16 @@ jobs:
     if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
-          name: Pointify-shared-test-apks
+          name: Pointify-shared-test-apks-${{ github.run_attempt }}
           path: ci-apks
       - name: Verify tested APK checksums
         run: |
           set -euo pipefail
           cd ci-apks
           sha256sum -c SHA256SUMS.txt
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
         with:
           cmdline-tools-version: '15859902'
           packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
@@ -83,10 +83,10 @@ jobs:
               print(f"| {group} | {count / 1_000_000:.2f} |")
           print("APK signing and ZIP overhead are not included in the categories.")
           PY
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         id: upload
         with:
-          name: Pointify-PR-preview-candidate
+          name: Pointify-PR-preview-candidate-${{ github.run_attempt }}
           path: dist/
           if-no-files-found: error
           retention-days: 14

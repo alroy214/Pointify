@@ -19,7 +19,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: '42440c7af5d468e7097757c76af24cda8c5cf921'
+          ref: ${{ github.sha }}
           path: pointify-main
           persist-credentials: false
       - uses: actions/setup-java@v4

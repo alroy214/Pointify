@@ -262,4 +262,9 @@
     <string name="value_size_dp">%1$d dp</string>
     <string name="value_outline_dp">%1$.1f dp</string>
     <string name="value_percent">%1$d%%</string>
+    <string name="enabler_status_active">Pointify Enabler: active</string>
+    <string name="enabler_status_supported">Pointify Enabler: supported, not active</string>
+    <string name="enabler_status_installed">Pointify Enabler: installed, not verified active</string>
+    <string name="enabler_status_missing">Pointify Enabler: not installed (optional)</string>
+    <string name="enabler_status_checking">Pointify Enabler: checking status…</string>
 </resources>

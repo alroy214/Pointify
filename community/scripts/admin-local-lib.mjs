@@ -7,6 +7,7 @@ import {planAccountDeletion} from '../src/account-cleanup-plan.mjs';
 export const PREVIEW='pointify-community-preview';
 const DEMO='demo-pointify-community';
 const segment = x => typeof x==='string' && x.length>0 && x.length<=128 && !x.includes('/') && x!=='.' && x!=='..';
+const validatedPlans = new WeakSet();
 export function parseAdminArgs(args, env=process.env) {
   const [project,command,uid,confirmation,...rest]=args;
   if(rest.length || ![PREVIEW,DEMO].includes(project) || !['inspect','delete-account'].includes(command) || !segment(uid))
@@ -17,7 +18,9 @@ export function parseAdminArgs(args, env=process.env) {
   if(!emulator && (env.FIRESTORE_EMULATOR_HOST || env.FIREBASE_AUTH_EMULATOR_HOST)) throw Error('Refusing mixed live/emulator mode');
   if(command==='inspect' && confirmation!==undefined) throw Error('Unexpected confirmation');
   if(command==='delete-account' && confirmation!=='CONFIRM:'+project+':'+uid) throw Error('Explicit target confirmation required');
-  return {project,command,uid,emulator};
+  const plan=Object.freeze({project,command,uid,emulator});
+  validatedPlans.add(plan);
+  return plan;
 }
 async function snapshot(db) {
   const result={};
@@ -34,6 +37,9 @@ async function snapshot(db) {
   return result;
 }
 export async function runAdmin(plan) {
+  if (!validatedPlans.has(plan)) throw Error('Unvalidated admin plan');
+  // Recheck current environment at execution, not just when the plan was parsed.
+  parseAdminArgs([plan.project,plan.command,plan.uid,...(plan.command==='delete-account'?['CONFIRM:'+plan.project+':'+plan.uid]:[])]);
   const app=initializeApp(plan.emulator?{projectId:plan.project}:{projectId:plan.project,credential:applicationDefault()},'pointify-admin');
   const db=getFirestore(app),auth=getAuth(app);
   try {

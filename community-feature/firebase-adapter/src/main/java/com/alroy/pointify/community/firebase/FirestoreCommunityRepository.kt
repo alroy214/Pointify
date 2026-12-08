@@ -11,6 +11,8 @@ import com.google.firebase.firestore.FirebaseFirestoreSettings
 import com.google.firebase.firestore.MemoryCacheSettings
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.Source
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.tasks.await
 import java.util.Locale
 
@@ -190,7 +192,8 @@ class FirestoreCommunityRepository private constructor(
             request.title, request.description, request.category, true)) == request)
         val id = viewer + "_" + slot
         val ref = designs.document(pathSegment(id))
-        payload.imageCopy()?.let(CommunityPng::validateDecoded)
+        payload.imageCopy()?.let { withContext(Dispatchers.Default) { CommunityPng.validateDecoded(it) } }
+        sameSession(viewer)
         val p = payload.pointer
         val data = mapOf(
             "ownerUid" to viewer, "slot" to slot.toString(), "title" to request.title,
@@ -213,7 +216,7 @@ class FirestoreCommunityRepository private constructor(
     override suspend fun uploadDraftIcon(id: String, image: ByteArray) {
         val viewer = uid()
         val safeImage = image.copyOf()
-        CommunityPng.validateDecoded(safeImage)
+        withContext(Dispatchers.Default) { CommunityPng.validateDecoded(safeImage) }
         sameSession(viewer)
         designs.document(pathSegment(id)).collection("payload").document("icon")
             .set(mapOf("png" to Blob.fromBytes(safeImage))).await()
@@ -276,7 +279,7 @@ class FirestoreCommunityRepository private constructor(
             sameSession(viewer)
             requireNotNull(ref.collection("payload").document("icon").get(Source.SERVER).await().getBlob("png")).toBytes()
         } else null
-        image?.let(CommunityPng::validateDecoded)
+        image?.let { withContext(Dispatchers.Default) { CommunityPng.validateDecoded(it) } }
         // Recheck the current status after obtaining the payload.
         sameSession(viewer)
         require(ref.get(Source.SERVER).await().getString("status") == "published")

@@ -1,5 +1,8 @@
 package com.alroy.pointify.community.firebase
 
+import android.graphics.Bitmap
+import android.graphics.Color
+import java.io.ByteArrayOutputStream
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.alroy.pointify.community.*
@@ -49,6 +52,8 @@ class CommunityEmulatorTest {
                 val request = PublicationRequest("local","Demo arrow","",CommunityCategory.CLASSIC)
                 val id = alice.createDraft(1,request,CommunityDesignPayload(pointer,null))
                 assertTrue(bob.loadGallery().none { it.id == id })
+                assertEquals(PublicationStatus.DRAFT,alice.loadOwnPublications().single().status)
+                assertTrue(bob.loadOwnPublications().isEmpty())
                 alice.publishDraft(id)
                 assertTrue(bob.loadGallery().any { it.id == id })
                 assertEquals(pointer,bob.downloadPublished(id).payload.pointer)
@@ -64,8 +69,21 @@ class CommunityEmulatorTest {
                 } catch (e: FirebaseFirestoreException) {
                     assertEquals(FirebaseFirestoreException.Code.PERMISSION_DENIED,e.code)
                 }
+                val bitmap = Bitmap.createBitmap(2,2,Bitmap.Config.ARGB_8888)
+                val png = try {
+                    bitmap.eraseColor(Color.RED)
+                    ByteArrayOutputStream().also { check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it)) }.toByteArray()
+                } finally { bitmap.recycle() }
+                val iconId = alice.createDraft(2,request.copy(title="Demo icon"),CommunityDesignPayload(pointer,png))
+                try { alice.uploadDraftIcon(iconId,byteArrayOf(1,2,3)); fail("Invalid PNG accepted") }
+                catch (_: IllegalArgumentException) {}
+                alice.uploadDraftIcon(iconId,png)
+                alice.publishDraft(iconId)
+                assertArrayEquals(png,bob.downloadPublished(iconId).payload.imageCopy())
+                assertEquals(setOf(PublicationStatus.PUBLISHED),alice.loadOwnPublications().map { it.status }.toSet())
                 alice.hideOwnDesign(id)
                 assertTrue(bob.loadGallery().none { it.id == id })
+                assertEquals(PublicationStatus.HIDDEN,alice.loadOwnPublications().single { it.id == id }.status)
                 bob.closeSession()
                 try { bob.loadGallery(); fail("Closed repository must reject reads") }
                 catch (_: IllegalStateException) { }

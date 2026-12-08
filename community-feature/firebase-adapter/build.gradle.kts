@@ -30,3 +30,20 @@ dependencies {
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test:runner:1.6.2")
 }
+
+// Inventory compressed resolved dependencies, not an APK-size prediction.
+// Main app R8/resource shrinking and overlap must be measured after integration.
+tasks.register("communityDependencyInventory") {
+    doLast {
+        val runtime = configurations.getByName("releaseRuntimeClasspath")
+        val artifacts = runtime.resolvedConfiguration.resolvedArtifacts
+            .sortedBy { it.moduleVersion.id.toString() }
+        var total = 0L
+        artifacts.forEach { artifact ->
+            val size = artifact.file.length()
+            total += size
+            println("COMMUNITY_DEP ${artifact.moduleVersion.id} ${artifact.file.name} ${size}")
+        }
+        println("COMMUNITY_DEP_ARCHIVE_BYTES $total")
+    }
+}

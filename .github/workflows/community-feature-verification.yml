@@ -28,4 +28,4 @@ jobs:
           packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
       # Verify gallery, publication, social and creator contracts.
       - name: Verify reusable library only
-        run: gradle -p community-feature testDebugUnitTest lintDebug assembleDebug :firebase-adapter:testDebugUnitTest :firebase-adapter:lintDebug :firebase-adapter:assembleDebug
+        run: gradle -p community-feature testDebugUnitTest lintDebug assembleDebug :firebase-adapter:testDebugUnitTest :firebase-adapter:lintDebug :firebase-adapter:assembleDebug :firebase-adapter:communityDependencyInventory

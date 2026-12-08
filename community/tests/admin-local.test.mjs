@@ -13,6 +13,13 @@ test('admin target and deletion confirmation fail closed',()=>{
   assert.throws(()=>parseAdminArgs([PREVIEW,'inspect','demo'],env));
   assert.throws(()=>parseAdminArgs(['demo-pointify-community','inspect','demo'],{}));
 });
+test('executor rejects forged or mutated administrative plans before SDK initialization',async()=>{
+  await assert.rejects(runAdmin({project:'pointify-community',command:'delete-account',uid:'demo',emulator:false}),/Unvalidated admin plan/);
+  const plan=parseAdminArgs(['demo-pointify-community','inspect','demo']);
+  assert.equal(Object.isFrozen(plan),true);
+  assert.throws(()=>{plan.project='pointify-community'});
+  await assert.rejects(runAdmin({...plan,command:'delete-account'}),/Unvalidated admin plan/);
+});
 test('local admin deletes verified demo data and Auth identity, never live project',async()=>{
   const project='demo-pointify-community',uid='admin-delete-fixture';
   const plan=parseAdminArgs([project,'delete-account',uid,'CONFIRM:'+project+':'+uid]);

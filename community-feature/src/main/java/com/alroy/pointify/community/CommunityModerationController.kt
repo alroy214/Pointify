@@ -14,6 +14,7 @@ data class CommunityModerationUi(
     val busy: Boolean = false,
     val creator: CreatorProfile? = null,
     val ignored: Boolean = false,
+    val canIgnore: Boolean = false,
     val report: ReportTarget? = null,
     val failure: CommunityFailure? = null,
     val reportSent: Boolean = false,
@@ -59,7 +60,7 @@ class CommunityModerationController(
             require(profile.id == id && validCreatorProfile(profile))
             val ignored = catalog.loadIgnoredCreators()
             if (!closed && selected()?.creatorId == id) {
-                mutable.value = mutable.value.copy(creator = profile, ignored = id in ignored)
+                mutable.value = mutable.value.copy(creator = profile, ignored = id in ignored, canIgnore = id != viewerId)
             }
         }
     }

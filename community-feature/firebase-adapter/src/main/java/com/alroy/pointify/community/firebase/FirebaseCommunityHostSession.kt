@@ -2,6 +2,7 @@ package com.alroy.pointify.community.firebase
 
 import android.app.Activity
 import com.alroy.pointify.community.AccountIdentity
+import com.alroy.pointify.community.CommunityHostControllers
 import com.alroy.pointify.community.CommunityAccountController
 import com.alroy.pointify.community.CommunityViewModel
 import com.alroy.pointify.community.CommunityStudioBridge
@@ -55,7 +56,7 @@ class FirebaseCommunityHostSession(
         return session.open()
     }
 
-    fun openGallery(studio: CommunityStudioBridge): FirebaseGalleryControllers {
+    fun openGallery(studio: CommunityStudioBridge): CommunityHostControllers {
         check(!closed)
         updateIdentity(gateway.currentIdentity())
         return session.openHost(studio)

@@ -1,6 +1,7 @@
 package com.alroy.pointify.community.firebase
 
 import com.alroy.pointify.community.AccountIdentity
+import com.alroy.pointify.community.CommunityHostControllers
 import com.alroy.pointify.community.CommunityViewModel
 import com.alroy.pointify.community.CommunityStudioBridge
 import com.alroy.pointify.community.CommunityTransferController
@@ -16,7 +17,7 @@ class FirebaseCommunitySession(
     private var identity: AccountIdentity? = null
     private var repository: FirestoreCommunityRepository? = null
     private var viewModel: CommunityViewModel? = null
-    private var host: FirebaseGalleryControllers? = null
+    private var host: CommunityHostControllers? = null
 
     fun identityChanged(next: AccountIdentity?) {
         if (next == identity) return
@@ -35,11 +36,11 @@ class FirebaseCommunitySession(
     }
 
     /** Explicit host entry; all controllers share the same authenticated repository. */
-    fun openHost(studio: CommunityStudioBridge): FirebaseGalleryControllers {
+    fun openHost(studio: CommunityStudioBridge): CommunityHostControllers {
         val gallery = open()
         host?.let { return it }
         val remote = checkNotNull(repository)
-        return FirebaseGalleryControllers(
+        return CommunityHostControllers(
             gallery,
             CommunityTransferController(gallery, studio, remote, remote),
             OwnPublicationsController(remote),
@@ -61,10 +62,3 @@ class FirebaseCommunitySession(
     }
 }
 
-/** UI controllers only. Their owner is responsible for terminal disposal. */
-class FirebaseGalleryControllers internal constructor(
-    val gallery: CommunityViewModel,
-    val transfer: CommunityTransferController,
-    val ownPublications: OwnPublicationsController,
-    val moderation: CommunityModerationController,
-)

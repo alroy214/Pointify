@@ -39,3 +39,7 @@ The explicit Firebase host can now open a gallery/transfer/My Designs controller
 ## Creator and report action preparation
 
 Added a session-scoped moderation presentation controller with current-design/visible-comment target checks, explicit report confirmation, creator identity validation, ignore refresh and terminal disposal. It shares the existing repository and cannot bypass server rules. Two fake-repository tests cover self/stale/missing targets, duplicate confirmation and disposal. Dialog wiring and compilation remain pending; no live moderation, account admissions or CI trigger.
+
+## Combined presentation preparation
+
+The reusable host now connects account, explicit gallery entry, transfer, creator/report confirmation and My Designs navigation. The Firebase session supplies the shared controller bundle; native entry still stays offline without approved configuration. The host owns identity invalidation and terminal disposal. No live activation. English fallback strings added; localization, actual native preview renderer integration, layout and compile/runtime verification remain pending.

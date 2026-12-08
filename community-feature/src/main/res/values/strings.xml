@@ -77,4 +77,15 @@
     <string name="community_review_item">%1$d: %2$s (%3$s)</string>
     <string name="community_review_acknowledge">Reviewed</string>
     <string name="community_leave">Leave community</string>
+    <string name="community_report_sent">Report submitted.</string>
+    <string name="community_close">Close</string>
+    <string name="community_report_details">Optional details (up to 280 characters)</string>
+    <string name="community_report_notice">Send this report to the moderation team. It is not a public comment.</string>
+    <string name="community_send_report">Send report</string>
+    <string name="community_report_spam">Spam</string>
+    <string name="community_report_abuse">Abuse</string>
+    <string name="community_report_copyright">Copyright</string>
+    <string name="community_report_unsafe">Unsafe design</string>
+    <string name="community_account">Account</string>
+    <string name="community_open_gallery">Open community gallery</string>
 </resources>

@@ -24,21 +24,22 @@ public final class EnablerModule extends XposedModule {
         if (spec == null) return;
         try {
             Class<?> owner = Class.forName(spec.owner, false, param.getClassLoader());
-            boolean legacy = spec == BackendSpec.LEGACY;
-            Method callback = legacy ? owner.getDeclaredMethod(spec.callback, int.class)
+            boolean singleArgument = spec.arguments == 1;
+            boolean nativePtrBackend = spec == BackendSpec.LEGACY;
+            Method callback = singleArgument ? owner.getDeclaredMethod(spec.callback, int.class)
                     : owner.getDeclaredMethod(spec.callback, int.class, int.class);
             if (callback.getReturnType() != PointerIcon.class) return;
             Field contextField = field(owner, "mContext");
-            Field handlerField = field(owner, legacy ? "mHandler" : "mUiThreadHandler");
-            Field nativeField = field(owner, legacy ? "mPtr" : "mNative");
-            Method reload = legacy ? owner.getDeclaredMethod("nativeReloadPointerIcons", long.class)
+            Field handlerField = field(owner, singleArgument ? "mHandler" : "mUiThreadHandler");
+            Field nativeField = field(owner, nativePtrBackend ? "mPtr" : "mNative");
+            Method reload = nativePtrBackend ? owner.getDeclaredMethod("nativeReloadPointerIcons", long.class)
                     : nativeField.getType().getDeclaredMethod("reloadPointerIcons");
             reload.setAccessible(true);
             hook(callback).intercept(chain -> {
                 Object original = chain.proceed();
                 PointerIcon selected = cursor.get();
                 return selected != null && original instanceof PointerIcon &&
-                        (legacy || ((Integer) chain.getArg(1)) == PointerIcon.TYPE_ARROW)
+                        (singleArgument || ((Integer) chain.getArg(1)) == PointerIcon.TYPE_ARROW)
                         ? selected : original;
             });
             hook(owner.getDeclaredMethod("systemRunning")).intercept(chain -> {
@@ -51,7 +52,7 @@ public final class EnablerModule extends XposedModule {
                         Object nativeTarget = nativeField.get(instance);
                         Runnable refresh = () -> {
                             try {
-                                if (legacy) reload.invoke(null, nativeTarget);
+                                if (nativePtrBackend) reload.invoke(null, nativeTarget);
                                 else reload.invoke(nativeTarget);
                             } catch (ReflectiveOperationException error) {
                                 throw new IllegalStateException(error);

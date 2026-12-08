@@ -1,4 +1,4 @@
-name: Enabler integrated API37 trial
+name: Enabler legacy and transitional integration
 on:
   push:
     branches: [feature/27-pointify-enabler]
@@ -9,6 +9,10 @@ jobs:
   integration:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [29, 33]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -34,6 +38,11 @@ jobs:
           cp enabler/integration/EnablerIntegrationTest.kt pointify-main/app/src/androidTest/java/com/alroy/pointify/
           (cd enabler && gradle :app:assembleDebug --no-daemon)
           (cd pointify-main && gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon)
+      - name: Build API29 relative mouse helper
+        if: matrix.api == 29
+        run: |
+          sdkmanager --install 'ndk;27.2.12479018'
+          "$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android29-clang" -Wall -Wextra -Werror -O2 enabler/integration/legacy-mouse.c -o enabler/integration/legacy-mouse
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -41,18 +50,17 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 36
-          system-image-api-level: '37.0'
-          target: google_apis_ps16k
+          api-level: ${{ matrix.api }}
+          target: google_apis
           arch: x86_64
           ram-size: 4096M
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
-          script: bash -o pipefail -c 'bash enabler/integration/emulator.sh 2>&1 | tee integration.log'
+          script: bash -o pipefail -c 'bash enabler/integration/emulator.sh ${{ matrix.api }} 2>&1 | tee integration.log'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Enabler-integration-evidence
+          name: Enabler-integration-evidence-api${{ matrix.api }}
           path: |
             integration*.txt
             integration.log

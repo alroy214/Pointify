@@ -7,9 +7,11 @@ a() { adb -s "$serial" "$@"; }
 prop() { a shell getprop "$1" | tr -d '\r'; }
 [[ "$(prop ro.kernel.qemu)" == 1 ]]
 [[ "$(prop ro.build.type)" == userdebug ]]
-[[ "$(prop ro.build.version.sdk)" == 37 ]]
+expected_api="${1:?API required}"
+case "$expected_api" in 29|33|37) ;; *) exit 1 ;; esac
+[[ "$(prop ro.build.version.sdk)" == "$expected_api" ]]
 [[ "$(prop ro.product.cpu.abi)" == x86_64 ]]
-[[ "$(prop ro.product.device)" == emu64xa16k ]]
+if [[ "$expected_api" == 37 ]]; then [[ "$(prop ro.product.device)" == emu64xa16k ]]; fi
 echo "PHASE=adb-root-readiness"
 root_ready=false
 for attempt in $(seq 1 6); do
@@ -117,8 +119,14 @@ cat "$tmp/unauthorized.txt"
 grep -Eq 'SecurityException|Unauthorized bridge access|Permission Denial' "$tmp/unauthorized.txt"
 echo "PHASE=pointify-instrumentation"
 a shell am start -a android.settings.SETTINGS
-a push enabler/integration/mouse-events.json /data/local/tmp/pointify-mouse-events.json
-a shell uinput /data/local/tmp/pointify-mouse-events.json > "$tmp/uinput.log" 2>&1 &
+if a shell command -v uinput; then
+  a push enabler/integration/mouse-events.json /data/local/tmp/pointify-mouse-events.json
+  a shell uinput /data/local/tmp/pointify-mouse-events.json > "$tmp/uinput.log" 2>&1 &
+else
+  a push enabler/integration/legacy-mouse /data/local/tmp/pointify-legacy-mouse
+  a shell chmod 700 /data/local/tmp/pointify-legacy-mouse
+  a shell /data/local/tmp/pointify-legacy-mouse > "$tmp/uinput.log" 2>&1 &
+fi
 mouse_pid=$!
 sleep 4
 a shell am instrument -w -r -e class com.alroy.pointify.EnablerIntegrationTest com.alroy.pointify.test/androidx.test.runner.AndroidJUnitRunner | tee integration-test.txt

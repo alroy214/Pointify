@@ -1,8 +1,9 @@
 package com.alroy.pointify.enabler;
 
-/** Deliberate test allowlist, not a claim about intermediate Android versions. */
+/** Three AOSP backend families validated by isolated API29–37 smoke tests. */
 enum BackendSpec {
     LEGACY("com.android.server.input.InputManagerService", "getPointerIcon", 1),
+    TRANSITIONAL("com.android.server.input.InputManagerService", "getPointerIcon", 1),
     MODERN("com.android.server.input.PointerIconCache", "getLoadedPointerIcon", 2);
 
     final String owner;
@@ -17,8 +18,9 @@ enum BackendSpec {
 
     static BackendSpec forSdk(int sdk) {
         switch (sdk) {
-            case 29: case 31: return LEGACY;
-            case 36: case 37: return MODERN;
+            case 29: case 30: case 31: case 32: return LEGACY;
+            case 33: case 34: return TRANSITIONAL;
+            case 35: case 36: case 37: return MODERN;
             default: return null;
         }
     }

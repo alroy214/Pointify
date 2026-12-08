@@ -160,7 +160,12 @@ private fun rememberStudioBindings(
     val lifecycle = BindPointerPreviewLifecycle(pointerActions)
     val transactions = remember(scope, context, operations, files, store, engine) {
         StudioTransactions(
-            scope, operations, files, store, engine, { displayedState.value }
+            scope,
+            operations,
+            files,
+            store,
+            engine,
+            { displayedState.value }
         ) { feedback ->
             runtime.status = feedback.resolve(context)
         }

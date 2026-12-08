@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -41,11 +43,14 @@ fun CommunityDesignDetails(
         if (design == null || state.loadState != GalleryLoadState.Ready) {
             Text(stringResource(R.string.community_design_unavailable))
         } else {
-            Box(
-                modifier = Modifier.fillMaxWidth().height(160.dp),
-                contentAlignment = Alignment.Center,
+            Card(
+                modifier = Modifier.fillMaxWidth().height(200.dp),
+                shape = MaterialTheme.shapes.extraLarge,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
             ) {
-                preview(design, Modifier.fillMaxSize())
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    preview(design, Modifier.fillMaxSize())
+                }
             }
             Text(design.title, style = MaterialTheme.typography.headlineSmall)
             Text(stringResource(R.string.community_by_creator, design.creatorName))
@@ -57,7 +62,7 @@ fun CommunityDesignDetails(
             Text(stringResource(design.category.labelResource()))
             Text(pluralStringResource(R.plurals.community_stars, design.rating, design.rating))
             if (design.description.isNotBlank()) Text(design.description)
-            Button(onClick = { onOpenLocalPreview(design.id) }) {
+            Button(onClick = { onOpenLocalPreview(design.id) }, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.community_open_preview))
             }
             Text(stringResource(R.string.community_preview_notice))

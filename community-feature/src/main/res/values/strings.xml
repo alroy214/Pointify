@@ -88,4 +88,9 @@
     <string name="community_report_unsafe">Unsafe design</string>
     <string name="community_account">Account</string>
     <string name="community_open_gallery">Open community gallery</string>
+    <string name="community_discover">Discover pointers</string>
+    <string name="community_pilot_title">Community preview</string>
+    <string name="community_empty_description">There are no designs matching this view yet.</string>
+    <string name="community_welcome">Make it yours. Share it.</string>
+    <string name="community_welcome_description">Discover new pointers, meet their creators, and share your favorite designs.</string>
 </resources>

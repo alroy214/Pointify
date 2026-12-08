@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -44,7 +46,8 @@ fun CommunityAccountPanel(
     var email by remember(state.status) { mutableStateOf("") }
     var password by remember(state.status) { mutableStateOf("") }
     Column(modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(stringResource(R.string.community_account_notice))
+        Text(stringResource(R.string.community_account), style = MaterialTheme.typography.titleLarge)
+        Text(stringResource(R.string.community_account_notice), style = MaterialTheme.typography.bodySmall)
         if (state.busy) CircularProgressIndicator()
         if (state.failed) Text(stringResource(R.string.community_account_failed))
         if (state.requestSent) Text(stringResource(R.string.community_account_request_sent))
@@ -55,14 +58,14 @@ fun CommunityAccountPanel(
                 OutlinedTextField(password, { password = it }, label = { Text(stringResource(R.string.community_password)) },
                     enabled = !state.busy, singleLine = true, visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth())
-                Button(onClick = {
+                Button(modifier = Modifier.fillMaxWidth(), onClick = {
                     val submitted = password
                     password = ""
                     onEmailSignIn(email.trim(), submitted)
                 }, enabled = !state.busy && email.isNotBlank() && password.isNotEmpty()) {
                     Text(stringResource(R.string.community_sign_in))
                 }
-                if (googleAvailable) TextButton(onClick = { password = ""; onGoogleSignIn() }, enabled = !state.busy) {
+                if (googleAvailable) OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = { password = ""; onGoogleSignIn() }, enabled = !state.busy) {
                     Text(stringResource(R.string.community_sign_in_google))
                 }
                 TextButton(onClick = { password = ""; onResetPassword(email.trim()) },

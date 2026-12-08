@@ -1,8 +1,16 @@
 package com.alroy.pointify.community
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -14,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 
 /** Isolated navigation host; the studio supplies preview and explicit publish/report actions. */
 @Composable
@@ -37,16 +46,29 @@ fun CommunityScreenHost(
         if (state.actionFailed) Text(stringResource(R.string.community_action_failed))
         when (state.screen) {
             CommunityScreen.GALLERY -> {
-                Row {
-                    TextButton(onClick = { controller.order(CatalogOrder.NEWEST) }, enabled = state.order != CatalogOrder.NEWEST) {
-                        Text(stringResource(R.string.community_newest))
+                val ready = state.gallery.loadState == GalleryLoadState.Ready
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = controller::openPublish, enabled = ready, modifier = Modifier.weight(1f)) {
+                        Text(stringResource(R.string.community_publish_title))
                     }
-                    TextButton(onClick = { controller.order(CatalogOrder.POPULAR) }, enabled = state.order != CatalogOrder.POPULAR) {
-                        Text(stringResource(R.string.community_popular))
+                    if (onMyDesigns != null) FilledTonalButton(onClick = onMyDesigns, enabled = ready,
+                        modifier = Modifier.weight(1f)) {
+                        Text(stringResource(R.string.community_my_designs))
                     }
-                    TextButton(onClick = controller::openPublish) { Text(stringResource(R.string.community_publish_title)) }
-                    if (onMyDesigns != null) TextButton(onClick = onMyDesigns) { Text(stringResource(R.string.community_my_designs)) }
-                    TextButton(onClick = controller::refresh) { Text(stringResource(R.string.community_refresh)) }
+                }
+                Row(Modifier.padding(horizontal = 16.dp).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = state.order == CatalogOrder.NEWEST,
+                        onClick = { controller.order(CatalogOrder.NEWEST) }, enabled = ready,
+                        label = { Text(stringResource(R.string.community_newest)) })
+                    FilterChip(selected = state.order == CatalogOrder.POPULAR,
+                        onClick = { controller.order(CatalogOrder.POPULAR) }, enabled = ready,
+                        label = { Text(stringResource(R.string.community_popular)) })
+                    TextButton(onClick = controller::refresh,
+                        enabled = state.gallery.loadState != GalleryLoadState.Loading) {
+                        Text(stringResource(R.string.community_refresh))
+                    }
                 }
                 CommunityGallery(state.gallery, controller::search, controller::category,
                     { controller.select(it.id) }, Modifier.weight(1f), controller::refresh, preview,

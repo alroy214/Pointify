@@ -3,9 +3,15 @@ package com.alroy.pointify.community
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -18,12 +24,12 @@ fun OwnPublicationsPanel(controller: OwnPublicationsController, onBack: () -> Un
     val state by controller.state.collectAsState()
     var pending by remember(controller) { mutableStateOf<OwnPublication?>(null) }
     LaunchedEffect(controller) { controller.refresh() }
-    Column(modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row {
             TextButton(onClick = onBack, enabled = !state.busy) { Text(stringResource(R.string.community_back)) }
             TextButton(onClick = controller::refresh, enabled = !state.busy) { Text(stringResource(R.string.community_refresh)) }
         }
-        Text(stringResource(R.string.community_my_designs))
+        Text(stringResource(R.string.community_my_designs), style = MaterialTheme.typography.headlineMedium)
         if (state.busy) CircularProgressIndicator()
         state.failure?.let {
             Text(stringResource(when(it) {
@@ -35,17 +41,20 @@ fun OwnPublicationsPanel(controller: OwnPublicationsController, onBack: () -> Un
         }
         if (!state.busy && state.failure == null && state.items.isEmpty()) Text(stringResource(R.string.community_no_publications))
         state.items.forEach { item ->
-            Row {
-                Column(Modifier.weight(1f)) {
-                    Text(item.title)
-                    Text(stringResource(when(item.status) {
-                        PublicationStatus.DRAFT -> R.string.community_status_draft
-                        PublicationStatus.PUBLISHED -> R.string.community_status_published
-                        PublicationStatus.HIDDEN -> R.string.community_status_hidden
-                    }))
-                }
-                if (item.status != PublicationStatus.HIDDEN) TextButton(onClick = { pending = item }) {
-                    Text(stringResource(R.string.community_hide_design))
+            Card(modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                Row(Modifier.padding(16.dp)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(item.title, style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(when(item.status) {
+                            PublicationStatus.DRAFT -> R.string.community_status_draft
+                            PublicationStatus.PUBLISHED -> R.string.community_status_published
+                            PublicationStatus.HIDDEN -> R.string.community_status_hidden
+                        }), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+                    }
+                    if (item.status != PublicationStatus.HIDDEN) TextButton(onClick = { pending = item }) {
+                        Text(stringResource(R.string.community_hide_design))
+                    }
                 }
             }
         }

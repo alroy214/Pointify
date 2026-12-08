@@ -1,29 +1,36 @@
 package com.alroy.pointify.community
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.TextButton
-import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -41,16 +48,18 @@ fun CommunityGallery(
 ) {
     val visible = filterGallery(state.designs, state.filter)
     Column(
-        modifier = modifier.fillMaxSize().padding(16.dp),
+        modifier = modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(stringResource(R.string.community_gallery_title), style = MaterialTheme.typography.headlineSmall)
+        Text(stringResource(R.string.community_discover), style = MaterialTheme.typography.headlineMedium)
         OutlinedTextField(
             value = state.filter.search,
             onValueChange = onSearchChange,
             label = { Text(stringResource(R.string.community_search_loaded)) },
             singleLine = true,
+            shape = MaterialTheme.shapes.extraLarge,
             modifier = Modifier.fillMaxWidth(),
+            enabled = state.loadState == GalleryLoadState.Ready,
         )
         Row(
             modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -60,56 +69,118 @@ fun CommunityGallery(
                 selected = state.filter.category == null,
                 onClick = { onCategoryChange(null) },
                 label = { Text(stringResource(R.string.community_all)) },
+                enabled = state.loadState == GalleryLoadState.Ready,
             )
             CommunityCategory.entries.forEach { category ->
                 FilterChip(
                     selected = state.filter.category == category,
                     onClick = { onCategoryChange(category) },
                     label = { Text(stringResource(category.labelResource())) },
+                    enabled = state.loadState == GalleryLoadState.Ready,
                 )
             }
         }
-        if (state.loadState == GalleryLoadState.Loading) {
-            CircularProgressIndicator()
-        } else if (state.loadState == GalleryLoadState.Failed) {
-            Text(stringResource(R.string.community_load_failed))
-            TextButton(onClick = onRetry) { Text(stringResource(R.string.community_retry)) }
-        } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (visible.isEmpty()) item { Text(stringResource(R.string.community_no_results)) }
-                items(visible, key = { it.id }) { design ->
-                    Card(
-                        onClick = { onDesignSelected(design) },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                Box(Modifier.size(56.dp)) {
-                                    preview(design, Modifier.fillMaxSize())
-                                }
-                                Text(design.title, style = MaterialTheme.typography.titleMedium)
-                            }
-                            Text(stringResource(R.string.community_by_creator, design.creatorName))
-                            Text(stringResource(design.category.labelResource()))
-                            Text(pluralStringResource(R.plurals.community_stars, design.rating, design.rating))
-                            if (design.description.isNotBlank()) Text(design.description)
-                        }
-                    }
+        Crossfade(state.loadState, modifier = Modifier.weight(1f), label = "Gallery availability") { load ->
+            when (load) {
+                GalleryLoadState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
                 }
-                if (canLoadMore) item {
-                    TextButton(onClick = onLoadMore, enabled = !loadingMore) {
-                        Text(stringResource(if (loadingMore) R.string.community_loading_more else R.string.community_load_more))
+                GalleryLoadState.Failed -> CommunityStatusCard(
+                    title = stringResource(if (state.failure == CommunityFailure.ACCESS)
+                        R.string.community_pilot_title else R.string.community_load_failed),
+                    message = stringResource(state.failure.messageResource()),
+                    onRetry = onRetry,
+                )
+                GalleryLoadState.Ready -> {
+                    if (visible.isEmpty()) {
+                        CommunityStatusCard(
+                            title = stringResource(R.string.community_no_results),
+                            message = stringResource(R.string.community_empty_description),
+                            onRetry = onRetry,
+                        )
+                    } else {
+                        LazyVerticalGrid(
+                            columns = GridCells.Adaptive(148.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            items(visible, key = { it.id }) { design ->
+                                CommunityDesignCard(design, { onDesignSelected(design) }, preview,
+                                    Modifier.animateItem())
+                            }
+                            if (canLoadMore) item(span = { GridItemSpan(maxLineSpan) }) {
+                                FilledTonalButton(onClick = onLoadMore, enabled = !loadingMore,
+                                    modifier = Modifier.fillMaxWidth()) {
+                                    Text(stringResource(if (loadingMore) R.string.community_loading_more
+                                        else R.string.community_load_more))
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun CommunityDesignCard(
+    design: GalleryDesign,
+    onClick: () -> Unit,
+    preview: @Composable (GalleryDesign, Modifier) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Card(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth().animateContentSize(),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth().height(132.dp),
+            color = MaterialTheme.colorScheme.secondaryContainer,
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                preview(design, Modifier.fillMaxSize())
+            }
+        }
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(design.title, style = MaterialTheme.typography.titleMedium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(stringResource(R.string.community_by_creator, design.creatorName),
+                style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(design.category.labelResource()), modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(pluralStringResource(R.plurals.community_stars, design.rating, design.rating),
+                    style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun CommunityStatusCard(title: String, message: String, onRetry: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth().animateContentSize(),
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+    ) {
+        Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(title, style = MaterialTheme.typography.headlineSmall)
+            Text(message, style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FilledTonalButton(onClick = onRetry) { Text(stringResource(R.string.community_retry)) }
+        }
+    }
+}
+
+private fun CommunityFailure?.messageResource(): Int = when (this) {
+    CommunityFailure.ACCESS -> R.string.community_error_access
+    CommunityFailure.CONNECTION -> R.string.community_error_connection
+    CommunityFailure.CAPACITY -> R.string.community_error_capacity
+    else -> R.string.community_action_failed
 }
 
 internal fun CommunityCategory.labelResource(): Int = when (this) {

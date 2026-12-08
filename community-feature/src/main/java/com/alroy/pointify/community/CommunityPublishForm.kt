@@ -1,5 +1,6 @@
 package com.alroy.pointify.community
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,9 +10,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,8 +36,8 @@ fun CommunityPublishForm(
         modifier = modifier.verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(stringResource(R.string.community_publish_title))
-        TextButton(onClick = onChooseSource, enabled = !submitting) {
+        Text(stringResource(R.string.community_publish_title), style = MaterialTheme.typography.headlineSmall)
+        FilledTonalButton(onClick = onChooseSource, enabled = !submitting, modifier = Modifier.fillMaxWidth()) {
             Text(draft.source?.title ?: stringResource(R.string.community_choose_design))
         }
         OutlinedTextField(
@@ -52,11 +55,15 @@ fun CommunityPublishForm(
             enabled = !submitting,
             modifier = Modifier.fillMaxWidth(),
         )
-        CommunityCategory.entries.forEach { category ->
-            TextButton(
-                onClick = { onDraftChange(draft.copy(category = category, confirmedPublic = false)) },
-                enabled = !submitting && draft.category != category,
-            ) { Text(stringResource(category.labelResource())) }
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            CommunityCategory.entries.forEach { category ->
+                FilterChip(
+                    selected = draft.category == category,
+                    onClick = { onDraftChange(draft.copy(category = category, confirmedPublic = false)) },
+                    enabled = !submitting,
+                    label = { Text(stringResource(category.labelResource())) },
+                )
+            }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(
@@ -69,6 +76,7 @@ fun CommunityPublishForm(
         Button(
             onClick = { request?.let(onPublishRequested) },
             enabled = request != null && !submitting,
+            modifier = Modifier.fillMaxWidth(),
         ) { Text(stringResource(R.string.community_publish_title)) }
     }
 }

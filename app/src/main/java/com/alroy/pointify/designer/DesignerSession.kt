@@ -30,7 +30,7 @@ internal class DesignerSession(private val provider: DesignerProvider) : AutoClo
     suspend fun check() = operation { refresh() }
 
     suspend fun download() = operation {
-        if (provider.availability() == DesignerAvailability.DOWNLOADABLE) {
+        if (withTimeout(STATUS_TIMEOUT) { provider.availability() } == DesignerAvailability.DOWNLOADABLE) {
             update(DesignerState(DesignerPhase.DOWNLOADING))
             withTimeout(DOWNLOAD_TIMEOUT) {
                 provider.download { bytes ->
@@ -42,8 +42,10 @@ internal class DesignerSession(private val provider: DesignerProvider) : AutoClo
     }
 
     suspend fun generate(description: String) = operation {
-        require(description.isNotBlank() && description.length <= DesignerCandidateParser.MAX_PROMPT)
-        if (provider.availability() == DesignerAvailability.READY) {
+        require(
+            description.isNotBlank() && description.length <= DesignerCandidateParser.MAX_PROMPT
+        )
+        if (withTimeout(STATUS_TIMEOUT) { provider.availability() } == DesignerAvailability.READY) {
             update(DesignerState(DesignerPhase.GENERATING))
             val response = withTimeout(GENERATION_TIMEOUT) {
                 provider.generate(designerPrompt(description))
@@ -104,7 +106,8 @@ internal class DesignerSession(private val provider: DesignerProvider) : AutoClo
 
 internal fun designerPrompt(description: String): String = """
     Design one vector mouse cursor. Output ONLY a JSON object with exactly these keys.
-    {"shape":"Arrow","fillRgb":"8B5CF6","outlineRgb":"FFFFFF","sizeDp":24,"strokeDp":1.5,"opacity":0.85}
+    {"shape":"Arrow","fillRgb":"8B5CF6","outlineRgb":"FFFFFF",
+    "sizeDp":24,"strokeDp":1.5,"opacity":0.85}
     Allowed shapes: Arrow, ClassicArrow, SlimArrow, LinkHand, TextBeam, Dot, Diamond, Ring,
     Cross, Triangle, ModernDex.
     Colors: six hexadecimal digits, no #. Numeric sizeDp 16–64, strokeDp 0–4, opacity 0.1–1.

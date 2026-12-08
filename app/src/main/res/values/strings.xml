@@ -281,4 +281,6 @@
     <string name="designer_retry">Retry</string>
     <string name="designer_failed">The designer could not complete that request. Try again.</string>
     <string name="designer_unavailable">On-device designer is unavailable.</string>
+    <string name="designer_later">Maybe later</string>
+    <string name="designer_continue">Continue editing</string>
 </resources>

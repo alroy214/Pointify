@@ -8,10 +8,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -25,13 +21,14 @@ import com.alroy.pointify.core.PointerDesign
 internal fun DesignerPrompt(
     candidate: PointerDesign?,
     images: LocalImages,
+    description: String,
+    changeDescription: (String) -> Unit,
     use: (PointerDesign) -> Unit,
     generate: (String) -> Unit
 ) {
-    var description by remember { mutableStateOf("") }
     OutlinedTextField(
         value = description,
-        onValueChange = { description = it.take(DesignerCandidateParser.MAX_PROMPT) },
+        onValueChange = { changeDescription(it.take(DesignerCandidateParser.MAX_PROMPT)) },
         label = { Text(stringResource(R.string.designer_prompt)) },
         modifier = Modifier.fillMaxWidth()
     )
@@ -51,7 +48,7 @@ internal fun DesignerPrompt(
 }
 
 @Composable
-internal fun DesignerProgress(state: DesignerState, check: () -> Unit) {
+internal fun DesignerProgress(state: DesignerState, dismiss: () -> Unit, check: () -> Unit) {
     LinearProgressIndicator(Modifier.fillMaxWidth())
     Text(
         stringResource(
@@ -62,6 +59,7 @@ internal fun DesignerProgress(state: DesignerState, check: () -> Unit) {
             }
         )
     )
+    TextButton(onClick = dismiss) { Text(stringResource(R.string.designer_continue)) }
     if (state.phase == DesignerPhase.DOWNLOADING && state.downloadedBytes == null) {
         TextButton(onClick = check) { Text(stringResource(R.string.designer_retry)) }
     }

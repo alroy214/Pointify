@@ -21,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -74,16 +75,29 @@ private fun DesignerLauncher(
 ) {
     val state by session.state.collectAsState()
     var open by remember { mutableStateOf(false) }
+    var description by rememberSaveable { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
     if (state.phase == DesignerPhase.UNAVAILABLE) return
     FilledTonalButton(onClick = { open = true }, enabled = enabled) {
         Text(stringResource(R.string.designer_title))
     }
     if (open) {
         ModalBottomSheet(onDismissRequest = { open = false }) {
-            DesignerSheet(session, state, images) {
-                edit(it)
-                open = false
-            }
+            DesignerSheet(
+                session = session,
+                state = state,
+                images = images,
+                description = description,
+                changeDescription = { description = it },
+                launchAction = { action -> scope.launch { action() } },
+                dismiss = { open = false },
+                use = {
+                    if (enabled) {
+                        edit(it)
+                        open = false
+                    }
+                }
+            )
         }
     }
 }
@@ -93,10 +107,13 @@ private fun DesignerSheet(
     session: DesignerSession,
     state: DesignerState,
     images: LocalImages,
+    description: String,
+    changeDescription: (String) -> Unit,
+    launchAction: (suspend () -> Unit) -> Unit,
+    dismiss: () -> Unit,
     use: (PointerDesign) -> Unit
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var wifiRequired by remember { mutableStateOf(false) }
     Column(
         Modifier.fillMaxWidth().padding(24.dp),
@@ -105,22 +122,22 @@ private fun DesignerSheet(
         Text(stringResource(R.string.designer_title), style = MaterialTheme.typography.titleLarge)
         when (state.phase) {
             DesignerPhase.DOWNLOAD_REQUIRED -> {
-                DesignerProvisioning(wifiRequired) {
+                DesignerProvisioning(wifiRequired, dismiss) {
                     wifiRequired = !onWifi(context)
-                    if (!wifiRequired) scope.launch { session.download() }
+                    if (!wifiRequired) launchAction { session.download() }
                 }
             }
             DesignerPhase.DOWNLOADING, DesignerPhase.GENERATING, DesignerPhase.CHECKING -> {
-                DesignerProgress(state) { scope.launch { session.check() } }
+                DesignerProgress(state, dismiss) { launchAction { session.check() } }
             }
             DesignerPhase.READY -> {
-                DesignerPrompt(state.candidate, images, use) { text ->
-                    scope.launch { session.generate(text) }
+                DesignerPrompt(state.candidate, images, description, changeDescription, use) { text ->
+                    launchAction { session.generate(text) }
                 }
             }
             DesignerPhase.FAILED -> {
                 Text(stringResource(R.string.designer_failed))
-                TextButton(onClick = { scope.launch { session.check() } }) {
+                TextButton(onClick = { launchAction { session.check() } }) {
                     Text(stringResource(R.string.designer_retry))
                 }
             }
@@ -130,7 +147,7 @@ private fun DesignerSheet(
 }
 
 @Composable
-private fun DesignerProvisioning(wifiRequired: Boolean, enable: () -> Unit) {
+private fun DesignerProvisioning(wifiRequired: Boolean, dismiss: () -> Unit, enable: () -> Unit) {
     Text(
         stringResource(R.string.designer_tagline),
         style = MaterialTheme.typography.headlineSmall
@@ -141,6 +158,7 @@ private fun DesignerProvisioning(wifiRequired: Boolean, enable: () -> Unit) {
     Button(onClick = enable, modifier = Modifier.fillMaxWidth()) {
         Text(stringResource(R.string.designer_enable))
     }
+    TextButton(onClick = dismiss) { Text(stringResource(R.string.designer_later)) }
 }
 
 private fun onWifi(context: Context): Boolean {

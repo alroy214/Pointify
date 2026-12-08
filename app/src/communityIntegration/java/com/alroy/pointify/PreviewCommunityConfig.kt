@@ -11,7 +11,7 @@ internal class PreviewCommunityConfig(
     val webClientId: String?
 )
 
-/** No asset is shipped by default. Missing or mismatched client configuration fails closed. */
+/** Only the opt-in Preview ships client configuration. Missing or mismatched configuration fails closed. */
 internal fun loadPreviewCommunityConfig(context: Context): PreviewCommunityConfig? = runCatching {
     val json = context.assets.open("pointify-community-preview.json").bufferedReader().use {
         JSONObject(it.readText())

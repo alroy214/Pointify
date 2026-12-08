@@ -1,4 +1,5 @@
 """Inspect both optimized Preview APKs and report the Community isolation delta."""
+import json
 import pathlib
 import re
 import subprocess
@@ -28,6 +29,26 @@ def inspect(aapt, apk):
     if suspicious:
         raise ValueError("Unexpected configuration file in APK: " + repr(suspicious))
     return package.group(1), permissions(badging), manifest
+
+
+def verify_client_config(normal_apk, opt_in_apk):
+    asset = "assets/pointify-community-preview.json"
+    with zipfile.ZipFile(normal_apk) as archive:
+        if asset in archive.namelist():
+            raise ValueError("Ordinary Preview contains Community client configuration")
+    with zipfile.ZipFile(opt_in_apk) as archive:
+        config = json.loads(archive.read(asset))
+    expected = {
+        "projectId": "pointify-community-preview",
+        "appId": "1:124314541334:android:84676963672f6145518437",
+        "senderId": "124314541334",
+        "webClientId": "124314541334-m05dmnk99gl0j798e3sdqdic103mgbgm.apps.googleusercontent.com",
+    }
+    if set(config) != set(expected) | {"apiKey"} or any(config.get(k) != v for k, v in expected.items()):
+        raise ValueError("Unexpected Community Preview client configuration")
+    if not re.fullmatch(r"AIza[A-Za-z0-9_-]{30,}", config.get("apiKey", "")):
+        raise ValueError("Missing Firebase client API key")
+    print("Community client configuration is present only in the opt-in APK")
 
 
 def validate(normal, opt_in):
@@ -71,6 +92,7 @@ def main():
     normal = pathlib.Path(normal_path)
     optional = pathlib.Path(optional_path)
     added = validate(inspect(aapt, normal), inspect(aapt, optional))
+    verify_client_config(normal, optional)
     print("Ordinary and opt-in Preview manifest isolation checks passed")
     print("Added Community permissions:", ", ".join(added))
     print("Ordinary optimized APK:", normal.stat().st_size, "bytes")

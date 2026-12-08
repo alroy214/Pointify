@@ -66,7 +66,13 @@ tap(root, "Expand Settings")
 # Expand is deliberately different: it must reopen at the beginning.
 wait_for("Settings", "Pointer behavior")
 if "--community" in sys.argv:
-    root = wait_for("Community", "Review local design")
+    root = wait_for("Community", "Community account", "Review local design")
+    tap(root, "Community account")
+    root = wait_for("Leave community", "Email", "Password", "Continue with Google")
+    assert not matches(root, "Open community gallery"), "Unauthenticated gallery entry"
+    tap(root, "Leave community")
+    root = wait_for("Community account", "Review local design")
+    print("Optimized Community account entry passed without authentication.")
     tap(root, "Review local design")
     root = wait_for("Offline review only. Nothing is uploaded, saved, or applied.", "Done")
     tap(root, "Done")

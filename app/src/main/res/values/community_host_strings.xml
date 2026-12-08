@@ -7,4 +7,5 @@
     <string name="community_host_no_designs">Save a design in your studio first.</string>
     <string name="community_host_account">Community account</string>
     <string name="community_host_preview_label">Preview</string>
+    <string name="community_host_pilot">Sign in to the closed Preview. Gallery access requires approval.</string>
 </resources>

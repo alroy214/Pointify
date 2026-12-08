@@ -20,7 +20,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: '34c9188074934aca25aa7f954adc07f83de0bec5'
+          ref: '91bebd03f3c64bfceb12a1460419ae8e81094af3'
           path: host
           persist-credentials: false
       - uses: actions/setup-java@v4
@@ -41,6 +41,11 @@ jobs:
           unset POINTIFY_KEYSTORE_PATH POINTIFY_STORE_PASSWORD POINTIFY_KEY_ALIAS POINTIFY_KEY_PASSWORD
           (cd host && gradle :app:assembleRelease --no-daemon)
           (cd companion/enabler && gradle :app:assembleRelease --no-daemon)
+      - name: Inspect release mapping for exact hook types
+        run: |
+          mapping=host/app/build/outputs/mapping/release/mapping.txt
+          test -s "$mapping"
+          grep -E '^com\.alroy\.pointify\.engine\.(EngineResult|SamsungEngine|EnablerStatus)(\$Submitted)? -> ' "$mapping" || true
       - name: Sign temporary candidates and verify APK ABI
         shell: bash
         run: |

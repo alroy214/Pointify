@@ -90,7 +90,13 @@ def read_members(output):
 
 def verify_abi(classes):
     for owner, required in REQUIRED.items():
-        for name, descriptor, *flags in required:
+        observed = classes.get(owner, [])
+        print("DEX ABI " + owner + ": " + repr([
+            (name, descriptor, sorted(flags))
+            for name, descriptor, flags in observed
+            if name in {entry[0] for entry in required}
+        ]))
+        for name, descriptor, *flags in sorted(required):
             require(
                 any(n == name and d == descriptor and set(flags) <= access
                     for n, d, access in classes.get(owner, [])),

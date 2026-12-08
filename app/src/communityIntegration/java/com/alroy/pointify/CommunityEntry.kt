@@ -62,11 +62,7 @@ private class LocalReviewState {
 }
 
 @Composable
-private fun CommunityLocalReview(
-    store: StudioStore,
-    images: LocalImages,
-    close: () -> Unit
-) {
+private fun CommunityLocalReview(store: StudioStore, images: LocalImages, close: () -> Unit) {
     val state = remember { LocalReviewState() }
     val bridge = remember(store, images) {
         NativeCommunityStudioBridge(store, images) { state.candidate = it }

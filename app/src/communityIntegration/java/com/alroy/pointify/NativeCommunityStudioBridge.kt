@@ -46,10 +46,14 @@ internal class NativeCommunityStudioBridge(
     override suspend fun resolveReviewedSource(sourceId: String): CommunityDesignPayload =
         withContext(Dispatchers.IO) {
             val profile = requireNotNull(
-                store.states.first().saved.firstOrNull { it.id == sourceId.substringBeforeLast(':') }
+                store.states.first().saved.firstOrNull {
+                    it.id == sourceId.substringBeforeLast(':')
+                }
             ) { "Reviewed design no longer exists" }
             val portable = ProfileFiles.encode(profile, images)
-            require(reviewedSourceId(profile.id, portable) == sourceId) { "Design changed; review it again" }
+            require(reviewedSourceId(profile.id, portable) == sourceId) {
+                "Design changed; review it again"
+            }
             val json = JSONObject(portable.toString(Charsets.UTF_8))
             val image = if (json.isNull("image")) {
                 null
@@ -89,8 +93,14 @@ internal fun PointerDesign.toCommunityPointer(): CommunityPointer {
             outline ushr PointerLimits.ALPHA_SHIFT == PointerLimits.OPAQUE_ALPHA
     ) { "Pointer colors must be opaque" }
     return CommunityPointer(
-        shape.name, fill, outline, sizeDp.toDouble(), strokeDp.toDouble(),
-        opacity.toDouble(), hotspotX.toDouble(), hotspotY.toDouble()
+        shape.name,
+        fill,
+        outline,
+        sizeDp.toDouble(),
+        strokeDp.toDouble(),
+        opacity.toDouble(),
+        hotspotX.toDouble(),
+        hotspotY.toDouble()
     )
 }
 

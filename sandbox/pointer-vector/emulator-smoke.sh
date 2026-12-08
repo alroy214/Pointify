@@ -116,9 +116,16 @@ a logcat -d -s PointifyVectorLab:V | tee "$tmp/control.log"
 grep -q "CONTROL_READY" "$tmp/control.log"
 a shell settings get global pointify_vector_lab_mode
 a shell am start -a android.settings.SETTINGS
-a shell command -v uinput
-a push sandbox/pointer-vector/mouse-events.json /data/local/tmp/pointify-mouse-events.json
-a shell uinput /data/local/tmp/pointify-mouse-events.json > "$tmp/uinput.log" 2>&1 &
+if a shell command -v uinput; then
+  a push sandbox/pointer-vector/mouse-events.json /data/local/tmp/pointify-mouse-events.json
+  a shell uinput /data/local/tmp/pointify-mouse-events.json > "$tmp/uinput.log" 2>&1 &
+else
+  echo "USING_LEGACY_UINPUT_HELPER"
+  a shell ls -lZ /dev/uinput
+  a push sandbox/pointer-vector/legacy-mouse /data/local/tmp/pointify-legacy-mouse
+  a shell chmod 700 /data/local/tmp/pointify-legacy-mouse
+  a shell /data/local/tmp/pointify-legacy-mouse > "$tmp/uinput.log" 2>&1 &
+fi
 mouse_pid=$!
 wait_marker() {
   local marker="$1"
@@ -161,7 +168,7 @@ a shell dumpsys input > vector-input-dump.txt
 a shell settings delete global pointify_vector_lab_mode
 wait "$mouse_pid" || { cat "$tmp/uinput.log"; exit 1; }
 cat "$tmp/uinput.log"
-a shell rm -f /data/local/tmp/pointify-mouse-events.json
+a shell rm -f /data/local/tmp/pointify-mouse-events.json /data/local/tmp/pointify-legacy-mouse
 a logcat -d -s PointifyVectorLab:V | tee "$tmp/hook.log"
 after="$(a shell pidof system_server | tr -d '\r')"
 echo "SYSTEM_SERVER_PID_AFTER=$after"

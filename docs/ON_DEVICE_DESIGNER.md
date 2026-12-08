@@ -30,3 +30,6 @@ If the model is already ready, skip the sheet entirely. If downloadable, request
 ## Delivery gates
 
 Start with strict candidate conversion to the current shared model (no persistence or native apply). Add the reviewed provider and scoped R8 compatibility rules from the proven sandbox, typed session/lifecycle and fake-provider tests, then the approved sheet and existing editor preview/manual-edit flow. Preserve dirty editor state, separate Save and Apply, and use localized resources/RTL. Verify manifest/dependency behavior, physical offline and cancellation, unsupported devices, memory and integrated APK delta, and all normal quality gates before merge. Do not mix with the official release or Community PR. No new signing identity.
+
+## Integration slice: SDK and editor entry
+Port the verified Prompt beta5 provider, Kotlin metadata compatibility and scoped R8 rules. Add an editor-scoped session and an opt-in Material sheet. Candidate is temporary until explicit Use design; normal Save and Apply remain independent. Wi-Fi is checked before requesting the SDK download. This is an integration candidate, not physical visual/offline acceptance; the original approved illustration, exact sheet design, shared generation naming/avatars, and full device gates are still required.

@@ -267,4 +267,18 @@
     <string name="enabler_status_installed">Pointify Enabler: installed, not verified active</string>
     <string name="enabler_status_missing">Pointify Enabler: not installed (optional)</string>
     <string name="enabler_status_checking">Pointify Enabler: checking status…</string>
+    <string name="designer_title">AI Designer</string>
+    <string name="designer_tagline">Imagine it. Make it yours.</string>
+    <string name="designer_private">Create unique cursors with private, on-device AI.</string>
+    <string name="designer_download_notice">One-time setup over Wi-Fi. May require several GB of device storage.</string>
+    <string name="designer_enable">Enable on-device designer</string>
+    <string name="designer_wifi_required">Connect to Wi-Fi to enable the designer.</string>
+    <string name="designer_prompt">Describe your cursor</string>
+    <string name="designer_generate">Generate</string>
+    <string name="designer_use">Use design</string>
+    <string name="designer_generating">Getting creative…</string>
+    <string name="designer_preparing">Preparing your personal AI designer.</string>
+    <string name="designer_retry">Retry</string>
+    <string name="designer_failed">The designer could not complete that request. Try again.</string>
+    <string name="designer_unavailable">On-device designer is unavailable.</string>
 </resources>

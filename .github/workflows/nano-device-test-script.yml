@@ -11,6 +11,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Parse exact script before executing fixtures
+        shell: powershell
+        run: |
+          $tokens = $null
+          $errors = $null
+          $ast = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path '.\scripts\nano-device-test.ps1').Path, [ref]$tokens, [ref]$errors)
+          if ($errors.Count -gt 0) { $errors | Format-List | Out-String | Write-Host; throw 'PowerShell parser errors' }
+          $functions = @($ast.FindAll({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst]}, $true) | ForEach-Object Name)
+          foreach ($name in @('Read-Ui','Get-VisibilityDiagnostics','Tap-Node','Wait-Ready')) {
+              if ($functions -cnotcontains $name) { throw "Missing function: $name" }
+          }
       - name: Windows PowerShell 5.1 fixtures
         shell: powershell
         run: .\scripts\nano-device-test.ps1 -SelfTest

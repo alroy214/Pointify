@@ -100,7 +100,38 @@ function Get-VisibilityDiagnostics {
     $diag = [ordered]@{ sandboxProcess=$false; sandboxResumed=$false; sandboxFocused=$false; display=0 }
     try {
         $p = (Invoke-Adb @('shell','pidof',$package)).Trim()
-        $diag.sandboxProcess = $p -match '^\d+(\s+\d+)*
+        $diag.sandboxProcess = $p -match '^\d+(\s+\d+)*$'
+    } catch {}
+    try {
+        $activities = Invoke-Adb @('shell','dumpsys','activity','activities')
+        $diag.sandboxResumed = $activities -match "(?m)^\s*(?:mResumedActivity|topResumedActivity|ResumedActivity)\s*[:=].*$([regex]::Escape($package))/"
+    } catch {}
+    try {
+        $windows = Invoke-Adb @('shell','dumpsys','window','windows')
+        $diag.sandboxFocused = $windows -match "(?m)^\s*mCurrentFocus\s*=.*$([regex]::Escape($package))/"
+    } catch {}
+    return $diag
+}
+function Read-Ui {
+    $remote = "/data/local/tmp/pointify-nano-$script:nonce.xml"
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        try {
+            $null = Invoke-Adb @('shell','rm','-f',$remote)
+            $null = Invoke-Adb @('shell','uiautomator','dump',$remote)
+            $xml = Invoke-Adb @('shell','cat',$remote)
+            $nodes = @(Get-AppNodes $xml)
+            if ($nodes.Count -gt 0) { return $nodes }
+        } catch {
+            # Retry transient window transitions; never save foreign UI.
+        } finally {
+            try { $null = Invoke-Adb @('shell','rm','-f',$remote) } catch {}
+        }
+        Start-Sleep -Milliseconds 750
+    } while ($clock.Elapsed.TotalSeconds -lt 20)
+    $report.visibility = Get-VisibilityDiagnostics
+    throw 'BLOCKED: Sandbox UI not visible on display 0. Unlock the tablet; check that Sandbox is on the built-in screen (not a DeX monitor).'
+}
 function Tap-Node($Node) {
     if ($Node.GetAttribute('package') -cne $package -or $Node.GetAttribute('enabled') -ne 'true') { throw 'Target unavailable' }
     if ($Node.GetAttribute('bounds') -notmatch '^\[(\d+),(\d+)\]\[(\d+),(\d+)\]$') { throw 'Invalid target bounds' }

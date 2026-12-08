@@ -1,15 +1,54 @@
-# Pointify Community — draft privacy and participation notices
+# Pointify Community — privacy and participation notices
 
-**Draft for owner review. Not published or effective.** Complete the verified operator/contact information, retention periods, jurisdiction and applicable rights, provider terms, and real implementation audit before release. This is a product disclosure draft, not a legal-compliance determination.
+**Proposed wording for owner approval; not effective or published as a live service policy.** The local-only release policy in root PRIVACY.md is unchanged. Bracketed decisions below must be resolved and the integrated implementation verified before activation.
 
-## Privacy
-Pointify's local studio is intended to work without a Community account or internet connection. Community is optional. When you sign in, Firebase Authentication processes the information needed to authenticate your account (for example email, provider identity and account identifier). The Community uses Firebase Firestore for information you deliberately publish and community interactions. We do not require root checks, bootloader attestation or app-store licensing checks.
+## Privacy notice
 
-Your published design, title, description, category, display name, bio, comments and aggregate stars can be visible to admitted community members. Your account identifier links your contributions. Reports and individual star records are not publicly listed; reports may be reviewed by authorized moderators. Creator ignore preferences are private. Local design libraries, settings and activity are not intended to be uploaded automatically. Only explicitly selected designs should be shared. Do not include personal or sensitive information in your designs, public profile or comments.
+### Who operates Pointify
 
-Downloads made by another member cannot necessarily be recalled. You may request account and community-data removal through the support route below. The operator must verify requests, revoke admission, remove associated community data and then remove the Auth account where applicable; retention exceptions and timelines must be specified before launch. Local designs are not deleted by community account deletion. The pilot can become unavailable when free service quotas are reached. The final notice must identify any SDK-collected service data after a network/manifest audit and describe the actual storage region, retention and applicable privacy rights.
+Pointify Community is operated by [approved legal name and contact address]. For privacy questions, access/correction requests, account deletion or reports, contact [verified public support channel].
 
-Contact / deletion / appeals: **[owner to provide a verified support channel]**. Data controller/operator: **[owner to confirm]**. Retention and effective date: **[owner to approve]**.
+### Your choice to use Community
+
+Pointify's local design studio is intended to work without an account or internet connection. Community is optional. You do not have to provide account information to create and use local designs. Community requires an internet connection and account information to authenticate you and administer access; if you choose not to provide it, you cannot use Community, but the local studio remains available. Community access during the pilot is restricted to admitted accounts.
+
+### Information and purposes
+
+- Local design files, favorites, imported images, pointer settings and other local studio preferences stay on your device unless you deliberately choose to share a design or export it. No automatic upload of the private library.
+- Email address, authentication provider details and account identifier are processed to sign in, verify identity, recover an account, administer admission and secure the service. If you choose Google sign-in, Google handles the provider sign-in process. Password authentication is handled by Firebase Authentication rather than a Pointify-maintained password database.
+- Your chosen display name, bio, shared designs, icon image, title, description, category and comments are used to operate the gallery. Published content and aggregate stars can be seen by admitted users. Account identifiers associate contributions with their creators. Your email is not included in gallery documents.
+- Individual stars, creator ignore preferences and reports are stored to provide those functions. These records are not publicly listed; authorized operators may access them for service operation, safety, moderation and account deletion. Reports may include text and identifiers needed to review the reported content.
+- Admission status, expiration, timestamps and technical service information help control access, maintain the service and address abuse. Firebase may process IP addresses, user agents and other technical/service data for its operation and security.
+
+Pointify does not intentionally integrate advertising, behavioral analytics, input-history collection, location tracking or device integrity checks for Community. We do not sell community data or use it for targeted advertising. These statements require final SDK/manifest and traffic verification before release.
+
+### Service providers, recipients and international processing
+
+Google Firebase Authentication and Cloud Firestore provide account and database services. Google sign-in is optional. Google may process the authentication and service information described above. Firebase Authentication processes data in the United States. The proposed Preview Firestore database is in the European multi-region eur3, subject to console verification; the production location must be confirmed before publication. Other technical service processing may occur internationally under applicable provider terms. Do not interpret the Firestore region as a promise that all personal data stays in Europe.
+
+Admitted community members can access published content and related public creator information. Authorized operators can access information required for support, moderation, security and deletion. Disclosure required by applicable law is possible.
+
+Provider information: https://firebase.google.com/support/privacy and https://policies.google.com/privacy .
+
+### Retention and deletion
+
+Proposed retention policy, pending owner approval and operational verification:
+- Keep active account and community records while needed to provide the service. Hidden and draft designs remain stored until cleanup or account deletion; hiding is not deletion.
+- On a verified account-deletion request, revoke admission, remove associated community records and delete the authentication account through the authorized operator workflow. Aim to respond within 30 days, or sooner where required by law; explain any lawful extension or exception. Provider-side retention and backup removal follow provider terms; Google describes Firebase Authentication IP log retention of a few weeks and removal of other authentication information from live/backup systems within 180 days after customer-initiated deletion.
+- Retain only information actually necessary for a legal obligation, dispute or security incident, for a documented period; no blanket indefinite retention. Define and review an actual schedule for these exceptional records before launch.
+- Uninstalling the app or clearing local app storage is not a request to delete the cloud account. Previously downloaded designs may remain on other devices. Community account deletion does not erase the user's local design library.
+
+### Rights and controls
+
+You may contact the operator to request access to, correction of, or deletion of personal information and other rights that apply under the relevant law, including restriction, objection or portability where applicable. We may verify identity using proportionate means before acting. You may complain to the competent data protection authority. The final notice must identify applicable processing grounds, controller contact and relevant cross-border transfer arrangements after jurisdiction review. Account use and sharing choices are voluntary; explicit publication consent does not substitute for every legally required basis for processing.
+
+### Safety and children
+
+The proposed closed pilot is for adults aged 18 or older. Do not submit sensitive or third-party personal information in your profile, images, comments or reports unless necessary for a legitimate report. The final age policy and distribution rating must be approved and aligned with actual access controls. Security rules restrict access, but no online service is risk-free.
+
+### Changes
+
+We will display the applicable privacy notice in the app and provide a stable public URL. Material revisions will be communicated through an in-app notice before continued Community use where appropriate; obtain fresh consent when legally required. Do not activate Community until the notice and change-notification mechanism are implemented. Effective date: [actual activation date].
 
 ## Community participation
 Share only content you created or have permission to distribute. Do not post harassment, threats, unlawful or infringing material, personal information about others without permission, spam or deceptive content. Do not manipulate stars, impersonate people, evade account restrictions or deliberately overload the service. Modified clients and devices are not prohibited merely for being modified; the same behavior and authorization rules apply to all users.
@@ -21,3 +60,17 @@ Launch gate: confirm implemented behavior, support and deletion process, publish
 ## Proposed implementation-aligned terms (owner approval required)
 
 Community members may grant Pointify permission to store, display and deliver their submitted designs to admitted users for the purpose of operating the gallery. Proposed default: other members may download and use designs locally, but no separate redistribution license is implied. Attribution remains visible in the gallery; local imported metadata/attribution handling must be reviewed before release. Removing a submission stops future authorized downloads, not copies already obtained. No sale or transfer of copyright is implied. Final license, contact address, operator, storage region, deletion timeline, retention exceptions and effective date remain unapproved; do not present this draft as a live policy.
+
+
+## Owner approval and implementation gates (internal; remove from public wording)
+
+1. Confirm operator legal identity, appropriate public contact/address and verified support channel. Do not publish a personal address or email without approval.
+2. Confirm proposed adult-only pilot, 30-day response target, retention/exception schedule and sharing license.
+3. Verify Firestore location, authentication provider behavior, merged manifest, SDK data processing and opt-in network behavior; confirm applicable laws, legal bases and transfer safeguards. Review actual deletion and reporting routes, consent/notice versions and Galaxy Store requirements before publishing.
+4. Keep local-only root PRIVACY.md unchanged until integration. No claim that this draft establishes legal compliance.
+
+Official review sources (checked 2026-12-08):
+- Firebase privacy and security: https://firebase.google.com/support/privacy
+- Galaxy Store distribution guide, sections 2.6 and 3.1: https://developer.samsung.com/galaxy-store/distribution-guide.html
+- Israel Privacy Protection Authority duty to notify: https://www.gov.il/he/pages/duty_to_notify
+- European Commission data protection information: https://commission.europa.eu/law/law-topic/data-protection/information-individuals_en

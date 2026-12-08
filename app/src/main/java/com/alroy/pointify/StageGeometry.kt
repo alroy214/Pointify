@@ -60,7 +60,8 @@ internal data class StageGeometry(
 
     companion object {
         fun fromSizes(sizes: List<Int>, spacing: Int, padding: Int, viewport: Int): StageGeometry {
-            require(sizes.size in STANDARD_STAGE_COUNT..COMMUNITY_STAGE_COUNT && sizes.all { it >= 0 })
+            require(sizes.size in STANDARD_STAGE_COUNT..COMMUNITY_STAGE_COUNT)
+            require(sizes.all { it >= 0 })
             val anchors = sizes.runningFold(0) { sum, size -> sum + size + spacing }.dropLast(1)
             val contentHeight =
                 sizes.sum() + sizes.lastIndex * spacing + VERTICAL_PADDING_EDGES * padding

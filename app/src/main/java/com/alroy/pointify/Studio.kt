@@ -789,7 +789,8 @@ private fun BindHomeSectionScroll(navigation: StudioNavigationState) {
         // Wait for the scroll modifier to publish the same natural extent.
         val extentReady = geometry.ready && extent != Int.MAX_VALUE && extent == geometry.maxScroll
         if (page == Screen.Home && target != null && extentReady) {
-            navigation.scroll.homeScroll.animateScrollTo(geometry.targets[navigationScreens.indexOf(target)])
+            val index = navigationScreens.indexOf(target)
+            navigation.scroll.homeScroll.animateScrollTo(geometry.targets[index])
             navigation.scroll.completeHomeSection(target)
         }
     }

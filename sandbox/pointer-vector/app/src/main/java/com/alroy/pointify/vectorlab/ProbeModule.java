@@ -1,21 +1,30 @@
 package com.alroy.pointify.vectorlab;
 
-import android.os.Build;
+import android.content.Context;
+import android.database.ContentObserver;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Color;
+import android.os.Build;
+import android.os.Handler;
+import android.provider.Settings;
 import android.util.Log;
 import android.view.PointerIcon;
 import io.github.libxposed.api.XposedModule;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
-/** Disposable AVD only. Replaces only the default arrow, preserving all other icons. */
+/** Disposable API36 AVD only. Settings.Global is a lab control, not a production interface. */
 public final class ProbeModule extends XposedModule {
     private static final String TAG = "PointifyVectorLab";
+    private static final String KEY = "pointify_vector_lab_mode";
+    private final AtomicInteger mode = new AtomicInteger(0);
+    private final AtomicInteger lastReturned = new AtomicInteger(-1);
+    private final AtomicBoolean initialized = new AtomicBoolean();
     private final AtomicBoolean observed = new AtomicBoolean();
-    private final AtomicBoolean replaced = new AtomicBoolean();
 
     @Override public void onModuleLoaded(ModuleLoadedParam param) {
         Log.i(TAG, "MODULE_LOADED process=" + param.getProcessName()
@@ -23,8 +32,6 @@ public final class ProbeModule extends XposedModule {
     }
 
     @Override public void onSystemServerStarting(SystemServerStartingParam param) {
-        Log.i(TAG, "SYSTEM_SERVER_STARTING sdk=" + Build.VERSION.SDK_INT
-                + " type=" + Build.TYPE + " device=" + Build.DEVICE);
         if (Build.VERSION.SDK_INT != 36 || !"userdebug".equals(Build.TYPE)
                 || !"emu64xa".equals(Build.DEVICE)) {
             Log.i(TAG, "SKIP_UNSUPPORTED_DEVICE");
@@ -32,36 +39,94 @@ public final class ProbeModule extends XposedModule {
         }
         try {
             Class<?> cache = Class.forName("com.android.server.input.PointerIconCache", false,
-                param.getClassLoader());
+                    param.getClassLoader());
             Method target = cache.getDeclaredMethod("getLoadedPointerIcon", int.class, int.class);
             if (target.getReturnType() != PointerIcon.class) {
                 Log.e(TAG, "SKIP_UNEXPECTED_SIGNATURE");
                 return;
             }
-            Bitmap bitmap = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888);
-            Canvas canvas = new Canvas(bitmap);
-            Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-            paint.setColor(Color.MAGENTA);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(6f);
-            canvas.drawCircle(24f, 24f, 17f, paint);
-            PointerIcon testIcon = PointerIcon.create(bitmap, 24f, 24f);
+            Method running = cache.getDeclaredMethod("systemRunning");
+            Field contextField = field(cache, "mContext");
+            Field handlerField = field(cache, "mUiThreadHandler");
+            Field nativeField = field(cache, "mNative");
+            Method reload = nativeField.getType().getDeclaredMethod("reloadPointerIcons");
+            reload.setAccessible(true);
+            PointerIcon magenta = icon(Color.MAGENTA, true);
+            PointerIcon cyan = icon(Color.CYAN, false);
             hook(target).intercept(chain -> {
                 Object result = chain.proceed();
-                if (observed.compareAndSet(false, true)) {
-                    Log.i(TAG, "HOOK_INVOKED");
+                if (observed.compareAndSet(false, true)) Log.i(TAG, "HOOK_INVOKED");
+                if (!(result instanceof PointerIcon) ||
+                        ((Integer) chain.getArg(1)) != PointerIcon.TYPE_ARROW) return result;
+                int selected = mode.get();
+                if (lastReturned.getAndSet(selected) != selected) {
+                    Log.i(TAG, "ARROW_MODE_RETURNED=" + selected);
                 }
-                if (result instanceof PointerIcon && ((Integer) chain.getArg(1)) == PointerIcon.TYPE_ARROW) {
-                    if (replaced.compareAndSet(false, true)) {
-                        Log.i(TAG, "ARROW_REPLACED");
+                if (selected == 1) return magenta;
+                if (selected == 2) return cyan;
+                return result;
+            });
+            hook(running).intercept(chain -> {
+                Object result = chain.proceed();
+                if (initialized.compareAndSet(false, true)) {
+                    try {
+                        Object instance = chain.getThisObject();
+                        Context context = (Context) contextField.get(instance);
+                        Handler handler = (Handler) handlerField.get(instance);
+                        Object nativeService = nativeField.get(instance);
+                        // Do not hold the Java pointer-cache lock while invoking native reload.
+                        // The observer is delivered on the existing input UI handler.
+                        ContentObserver observer = new ContentObserver(handler) {
+                            @Override public void onChange(boolean selfChange) {
+                                try {
+                                    int selected = Settings.Global.getInt(
+                                            context.getContentResolver(), KEY, 0);
+                                    if (selected != 1 && selected != 2) selected = 0;
+                                    if (mode.getAndSet(selected) == selected) return;
+                                    Log.i(TAG, "MODE_CHANGED=" + selected);
+                                    reload.invoke(nativeService);
+                                    Log.i(TAG, "NATIVE_RELOAD_REQUESTED=" + selected);
+                                } catch (Throwable error) {
+                                    mode.set(0);
+                                    Log.e(TAG, "MODE_CHANGE_FAILED", error);
+                                }
+                            }
+                        };
+                        context.getContentResolver().registerContentObserver(
+                                Settings.Global.getUriFor(KEY), false, observer);
+                        Log.i(TAG, "CONTROL_READY");
+                    } catch (Throwable error) {
+                        mode.set(0);
+                        Log.e(TAG, "CONTROL_INIT_FAILED", error);
                     }
-                    return testIcon;
                 }
                 return result;
             });
             Log.i(TAG, "HOOK_INSTALLED " + target);
         } catch (Throwable error) {
+            mode.set(0);
             Log.e(TAG, "HOOK_INSTALL_FAILED", error);
         }
+    }
+
+    private static Field field(Class<?> owner, String name) throws Exception {
+        Field field = owner.getDeclaredField(name);
+        field.setAccessible(true);
+        return field;
+    }
+
+    private static PointerIcon icon(int color, boolean ring) {
+        Bitmap bitmap = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(bitmap);
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setColor(color);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(6f);
+        if (ring) canvas.drawCircle(24f, 24f, 17f, paint);
+        else {
+            canvas.drawLine(8f, 24f, 40f, 24f, paint);
+            canvas.drawLine(24f, 8f, 24f, 40f, paint);
+        }
+        return PointerIcon.create(bitmap, 24f, 24f);
     }
 }

@@ -111,36 +111,68 @@ cli scope ls "$pkg" | tee "$tmp/scope.txt"
 awk '$1 == "system" && $2 == "0" { found=1 } END { exit !found }' "$tmp/scope.txt"
 a logcat -d -s PointifyVectorLab:V | tee "$tmp/early-hook.log"
 a logcat -d | grep -Ei 'vectorlab|ProbeModule|SystemServerStarting|system.server.*(inject|module)|Vector.*(load.*module|system.server)' | tail -120 || true
+echo "PHASE=dynamic-cursor-test"
+a logcat -d -s PointifyVectorLab:V | tee "$tmp/control.log"
+grep -q "CONTROL_READY" "$tmp/control.log"
+a shell settings get global pointify_vector_lab_mode
 a shell am start -a android.settings.SETTINGS
-echo "PHASE=virtual-relative-mouse"
 a shell command -v uinput
 a push sandbox/pointer-vector/mouse-events.json /data/local/tmp/pointify-mouse-events.json
 a shell uinput /data/local/tmp/pointify-mouse-events.json > "$tmp/uinput.log" 2>&1 &
 mouse_pid=$!
-sleep 9
+wait_marker() {
+  local marker="$1"
+  for attempt in $(seq 1 12); do
+    a logcat -d -s PointifyVectorLab:V > "$tmp/current-hook.log"
+    if grep -Fq "$marker" "$tmp/current-hook.log"; then return 0; fi
+    sleep 1
+  done
+  cat "$tmp/current-hook.log"
+  echo "MISSING_MARKER=$marker"
+  return 1
+}
+wait_marker "ARROW_MODE_RETURNED=0"
+sleep 2
+a exec-out screencap -p > vector-cursor-0-original.png
+set_mode() {
+  local selected="$1"
+  a shell settings put global pointify_vector_lab_mode "$selected"
+  wait_marker "NATIVE_RELOAD_REQUESTED=$selected"
+  wait_marker "ARROW_MODE_RETURNED=$selected"
+  sleep 2
+  [[ "$(a shell pidof system_server | tr -d '\r')" == "$pid" ]]
+}
+set_mode 1
+a exec-out screencap -p > vector-cursor-1-magenta.png
+set_mode 2
+a exec-out screencap -p > vector-cursor-2-cyan.png
+# Require a second original return after cyan, not the baseline marker.
+a shell settings put global pointify_vector_lab_mode 0
+wait_marker "NATIVE_RELOAD_REQUESTED=0"
+for attempt in $(seq 1 12); do
+  a logcat -d -s PointifyVectorLab:V > "$tmp/current-hook.log"
+  if awk '/ARROW_MODE_RETURNED=2/{cyan=1} cyan && /ARROW_MODE_RETURNED=0/{restored=1} END{exit !restored}' "$tmp/current-hook.log"; then break; fi
+  sleep 1
+done
+awk '/ARROW_MODE_RETURNED=2/{cyan=1} cyan && /ARROW_MODE_RETURNED=0/{restored=1} END{exit !restored}' "$tmp/current-hook.log"
+sleep 2
+a exec-out screencap -p > vector-cursor-3-restored.png
 a shell dumpsys input > vector-input-dump.txt
-grep -A 20 -B 4 'Pointify Lab Relative Mouse' vector-input-dump.txt || true
-a exec-out screencap -p > vector-cursor.png
-a logcat -d -s PointifyVectorLab:V
+a shell settings delete global pointify_vector_lab_mode
 wait "$mouse_pid" || { cat "$tmp/uinput.log"; exit 1; }
 cat "$tmp/uinput.log"
 a shell rm -f /data/local/tmp/pointify-mouse-events.json
-sleep 2
+a logcat -d -s PointifyVectorLab:V | tee "$tmp/hook.log"
 after="$(a shell pidof system_server | tr -d '\r')"
 echo "SYSTEM_SERVER_PID_AFTER=$after"
-a logcat -d -s PointifyVectorLab:V | tee "$tmp/hook.log"
-cat "$tmp/early-hook.log" >> "$tmp/hook.log"
-if ! grep -q "HOOK_INSTALLED" "$tmp/hook.log"; then
-  echo "HOOK_REGISTRATION_NOT_OBSERVED"
-  cli log cat | grep -Ei 'vectorlab|ProbeModule|system.server|exception' | tail -120 || true
-fi
 [[ "$after" == "$pid" ]]
-echo "MODULE_SYSTEM_SERVER_STABLE_20S=true"
+[[ "$(prop sys.boot_completed)" == 1 ]]
+[[ "$(a shell getenforce | tr -d '\r')" == Enforcing ]]
 grep -q "HOOK_INSTALLED" "$tmp/hook.log"
-if grep -q "HOOK_INVOKED" "$tmp/hook.log"; then echo "HOOK_CALLBACK_OBSERVED=true"; else echo "HOOK_CALLBACK_OBSERVED=false"; fi
-echo "HOOK_REGISTRATION_VERIFIED=true"
-cli modules disable "$pkg"
 grep -q "HOOK_INVOKED" "$tmp/hook.log"
-grep -q "ARROW_REPLACED" "$tmp/hook.log"
-echo "ARROW_REPLACEMENT_RETURNED=true"
+if grep -Eq 'MODE_CHANGE_FAILED|CONTROL_INIT_FAILED|HOOK_INSTALL_FAILED' "$tmp/hook.log"; then exit 1; fi
+echo "DYNAMIC_ARROW_MODES_RETURNED=true"
+echo "ORIGINAL_ARROW_RETURNED_AFTER_CYAN=true"
+echo "SYSTEM_SERVER_UNCHANGED=true"
+cli modules disable "$pkg"
 echo "Module disabled for future loads; disposable emulator will be destroyed."

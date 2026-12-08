@@ -51,6 +51,6 @@ jobs:
           path: |
             vector-smoke.log
             vector-input-dump.txt
-            vector-cursor.png
+            vector-cursor-*.png
           if-no-files-found: ignore
           retention-days: 7

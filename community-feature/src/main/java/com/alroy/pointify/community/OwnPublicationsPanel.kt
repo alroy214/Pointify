@@ -4,7 +4,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.Button
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -47,7 +53,7 @@ internal fun OwnPublicationsSection(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.community_my_designs),
                     modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                onPublish?.let {
+                onPublish?.takeIf { state.items.isNotEmpty() }?.let {
                     androidx.compose.material3.FilledTonalButton(onClick = it, enabled = !state.busy) {
                         Text(stringResource(R.string.community_publish_title))
                     }
@@ -61,15 +67,21 @@ internal fun OwnPublicationsSection(
                 )
                 !state.loaded -> Box(Modifier.fillMaxWidth().height(64.dp)
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.shapes.large))
-                state.items.isEmpty() -> Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                state.items.isEmpty() -> Column(
+                    Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.community_own_empty_title),
-                            style = MaterialTheme.typography.titleMedium)
-                        Text(stringResource(R.string.community_own_empty_message),
-                            style = MaterialTheme.typography.bodySmall)
+                    Image(painterResource(R.drawable.ic_community_empty_designs),
+                        contentDescription = null, modifier = Modifier.size(84.dp))
+                    Text(stringResource(R.string.community_own_empty_title),
+                        style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                    Text(stringResource(R.string.community_own_empty_message),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                    if (onPublish != null) Button(onClick = onPublish, enabled = !state.busy,
+                        modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth()) {
+                        Text(stringResource(R.string.community_publish_title))
                     }
                 }
             }

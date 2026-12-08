@@ -46,6 +46,7 @@ fun CommunityGallery(
     onLoadMore: () -> Unit = {},
     footer: (@Composable () -> Unit)? = null,
     header: (@Composable () -> Unit)? = null,
+    designActions: (@Composable (GalleryDesign) -> Unit)? = null,
 ) {
     val visible = filterGallery(state.designs, state.filter)
     Column(
@@ -54,7 +55,7 @@ fun CommunityGallery(
     ) {
         LazyVerticalGrid(
             modifier = Modifier.weight(1f),
-            columns = GridCells.Adaptive(148.dp),
+            columns = GridCells.Adaptive(174.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -95,7 +96,7 @@ fun CommunityGallery(
                     }
                     items(visible, key = { it.id }) { design ->
                         CommunityDesignCard(design, { onDesignSelected(design) }, preview,
-                            Modifier.animateItem(), enabled = !state.refreshing)
+                            Modifier.animateItem(), enabled = !state.refreshing, actions = designActions)
                     }
                     if (canLoadMore) item(span = { GridItemSpan(maxLineSpan) }) {
                         FilledTonalButton(onClick = onLoadMore, enabled = !loadingMore,
@@ -160,6 +161,7 @@ private fun CommunityDesignCard(
     preview: @Composable (GalleryDesign, Modifier) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    actions: (@Composable (GalleryDesign) -> Unit)? = null,
 ) {
     Card(
         onClick = onClick,
@@ -169,8 +171,9 @@ private fun CommunityDesignCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Surface(
-            modifier = Modifier.fillMaxWidth().height(132.dp),
-            color = MaterialTheme.colorScheme.secondaryContainer,
+            modifier = Modifier.fillMaxWidth().padding(8.dp).height(132.dp),
+            shape = MaterialTheme.shapes.medium,
+            color = MaterialTheme.colorScheme.surfaceContainerHighest,
         ) {
             Box(contentAlignment = Alignment.Center) {
                 preview(design, Modifier.fillMaxSize())
@@ -181,7 +184,7 @@ private fun CommunityDesignCard(
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(stringResource(R.string.community_by_creator, design.creatorName),
                 style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (actions != null) actions(design) else Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(design.category.labelResource()), modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)

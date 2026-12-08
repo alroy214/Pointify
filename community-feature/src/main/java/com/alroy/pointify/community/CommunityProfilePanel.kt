@@ -2,6 +2,13 @@ package com.alroy.pointify.community
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.widthIn
@@ -58,12 +65,13 @@ internal fun CommunityAvatarIcon(
         if (avatar.pointer != null) {
             val pointer = avatar.pointer
             preview(GalleryDesign("avatar", "avatar", "", "Avatar", "",
-                CommunityCategory.CLASSIC, 0, pointer), Modifier.size(72.dp))
+                CommunityCategory.CLASSIC, 0, pointer), Modifier.fillMaxSize(.84f))
         } else {
             Image(
                 painterResource(communityAvatarArt[avatar.doodle]),
                 contentDescription = stringArrayResource(R.array.community_avatar_names)[avatar.doodle],
-                modifier = Modifier.fillMaxSize(.84f),
+                modifier = Modifier.fillMaxSize(.38f),
+                colorFilter = ColorFilter.tint(color),
             )
         }
     }
@@ -104,7 +112,7 @@ internal fun CommunityProfilePanel(
         if (state.failed) Text(stringResource(R.string.community_profile_failed),
             color = MaterialTheme.colorScheme.error)
     }
-    if (picker) AvatarPicker(preview, { avatar ->
+    if (picker) AvatarPicker(draft.avatar, preview, { avatar ->
         controller.edit(draft.copy(avatar = avatar)); picker = false
     }, { picker = false; controller.choosePointer() }, { picker = false })
     state.sources?.let { sources ->
@@ -155,25 +163,46 @@ private fun ProfileFields(state: CommunityProfileUi, controller: CommunityProfil
 
 @Composable
 private fun AvatarPicker(
+    selected: CommunityAvatar,
     preview: @Composable (GalleryDesign, Modifier) -> Unit,
     choose: (CommunityAvatar) -> Unit,
     choosePointer: () -> Unit,
     close: () -> Unit,
 ) {
+    var pending by remember(selected) { mutableStateOf(selected) }
     AlertDialog(onDismissRequest = close,
+        modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth(.94f),
+        properties = DialogProperties(usePlatformDefaultWidth = false),
         title = { Text(stringResource(R.string.community_avatar_choose)) },
         text = {
-            LazyVerticalGrid(columns = GridCells.Fixed(4), modifier = Modifier.heightIn(max = 300.dp)) {
+            LazyVerticalGrid(columns = GridCells.Fixed(4),
+                modifier = Modifier.heightIn(max = 440.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 itemsIndexed(communityAvatarDoodles) { index, _ ->
-                    TextButton(onClick = { choose(CommunityAvatar(index)) }) {
-                        CommunityAvatarIcon(CommunityAvatar(index), preview, Modifier.size(48.dp))
+                    val active = pending.pointer == null && pending.doodle == index
+                    val color = avatarColors[index % avatarColors.size]
+                    Box(Modifier.aspectRatio(1f).clip(CircleShape)
+                        .border(if (active) 2.dp else 0.dp,
+                            if (active) color else Color.Transparent, CircleShape)
+                        .selectable(selected = active, role = Role.RadioButton,
+                            onClick = { pending = CommunityAvatar(index) }),
+                        contentAlignment = Alignment.Center) {
+                        CommunityAvatarIcon(CommunityAvatar(index), preview,
+                            Modifier.fillMaxSize().padding(3.dp))
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = choosePointer) {
-            Text(stringResource(R.string.community_avatar_pointer))
-        } },
-        dismissButton = { TextButton(onClick = close) { Text(stringResource(R.string.community_cancel)) } },
+        confirmButton = {
+            TextButton(onClick = { choose(pending) }) {
+                Text(stringResource(R.string.community_save_profile))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = choosePointer) {
+                Text(stringResource(R.string.community_avatar_pointer))
+            }
+        },
     )
 }

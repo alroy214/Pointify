@@ -45,6 +45,7 @@ fun CommunityScreenHost(
     onMyDesigns: (() -> Unit)? = null,
     galleryFooter: (@Composable () -> Unit)? = null,
     allowPublish: Boolean = true,
+    designActions: (@Composable (GalleryDesign) -> Unit)? = null,
 ) {
     val state by controller.state.collectAsState()
     LaunchedEffect(controller) { controller.ensureLoaded() }
@@ -56,6 +57,7 @@ fun CommunityScreenHost(
                 CommunityGallery(state.gallery, controller::search, controller::category,
                     { controller.select(it.id) }, Modifier.weight(1f), controller::refresh, preview,
                     state.canLoadMore, state.loadingMore, controller::loadMore, galleryFooter,
+                    designActions = designActions,
                     header = {
                         if (state.gallery.loadState == GalleryLoadState.Ready) {
                             GalleryActions(state.order, controller::order, controller::refresh,

@@ -1,5 +1,7 @@
 package com.alroy.pointify
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -20,9 +22,12 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -134,14 +139,17 @@ internal fun StudioScreenRouter(
     community: @Composable () -> Unit
 ) {
     val page = navigation.page
+    val entrance = remember(page) { Animatable(.88f) }
+    LaunchedEffect(page) { entrance.animateTo(1f, tween(180)) }
+    val animatedModifier = modifier.graphicsLayer { alpha = entrance.value }
     if (page == Screen.Home) {
-        StudioHomeViewport(modifier, navigation, wide, compact, home)
+        StudioHomeViewport(animatedModifier, navigation, wide, compact, home)
     } else if (page == Screen.Community) {
-        Box(modifier) { community() }
+        Box(animatedModifier) { community() }
     } else {
         key(page) {
             StudioDetailLayout(
-                modifier = modifier,
+                modifier = animatedModifier,
                 scroll = navigation.scroll.detailScroll(page),
                 requestedAnchor = navigation.scroll.pendingDetail,
                 onAnchorReached = navigation.scroll::completeDetailAnchor,

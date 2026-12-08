@@ -7,6 +7,10 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -42,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
@@ -69,7 +74,10 @@ private const val RAIL_INDICATOR_BLEND = .25f
 private val RailTrackPadding = 6.dp
 private val RailTabHeight = 72.dp
 private const val NAVIGATION_SCALE_GAIN = .06f
+private const val NAVIGATION_HOVER_SCALE = .04f
+private const val NAVIGATION_PRESS_SCALE = .93f
 private const val NAVIGATION_STRETCH = .42f
+private const val BOTTOM_MORPH_FRACTION = .12f
 private const val NAVIGATION_SPRING_DAMPING = .86f
 private const val NAVIGATION_SPRING_STIFFNESS = 420f
 private const val BOTTOM_SPRING_STIFFNESS = 650f
@@ -181,6 +189,7 @@ internal fun StudioBottomBar(
         ) {
             Box(
                 Modifier.matchParentSize()
+                    .shadow(3.dp, RoundedCornerShape(PILL_CORNER_PERCENT))
                     .studioGlassSurface(RoundedCornerShape(PILL_CORNER_PERCENT))
             )
             val position = (scrubPosition ?: animated).coerceIn(
@@ -198,13 +207,13 @@ private fun BottomGlassIndicator(position: Float, segment: androidx.compose.ui.u
     val indicator = MaterialTheme.colorScheme.secondaryContainer
     val morph = sin((position % 1f) * Math.PI).toFloat()
     val available = (segment - 12.dp).coerceAtLeast(0.dp)
-    val base = minOf(58.dp, available)
-    val pill = base + (available - base) * NAVIGATION_STRETCH * morph
-    val height = 34.dp - 4.dp * morph
+    val base = available
+    val pill = base * (1f - NAVIGATION_STRETCH * BOTTOM_MORPH_FRACTION * morph)
+    val height = 60.dp + 2.dp * morph
     Box(
         Modifier.offset(
             x = segment * position + (segment - pill) / 2,
-            y = 6.dp + (34.dp - height) / 2
+            y = (72.dp - height) / 2
         )
             .width(
                 pill
@@ -269,9 +278,12 @@ private fun BottomNavigationTabs(
         navigationScreens.forEachIndexed { index, section ->
             val selected = section == activeSection
             val weight = (1f - abs(animated - index)).coerceIn(0f, 1f)
+            val interaction = remember { MutableInteractionSource() }
+            val feedback = navigationFeedback(interaction)
             Column(
                 Modifier.weight(1f).height(72.dp).clip(RoundedCornerShape(16.dp))
-                    .combinedClickable(role = Role.Tab, onClick = {
+                    .combinedClickable(interactionSource = interaction, indication = null,
+                        role = Role.Tab, onClick = {
                         select(section)
                     }, onDoubleClick = {
                         expand(section)
@@ -284,7 +296,7 @@ private fun BottomNavigationTabs(
                 Spacer(Modifier.height(12.dp))
                 Box(
                     Modifier.graphicsLayer {
-                        scaleX = 1f + NAVIGATION_SCALE_GAIN * weight
+                        scaleX = (1f + NAVIGATION_SCALE_GAIN * weight) * feedback
                         scaleY = scaleX
                         translationY = -(0.5.dp.toPx() * weight)
                     }
@@ -329,13 +341,18 @@ internal fun StudioRail(
     select: (Screen) -> Unit,
     expand: (Screen) -> Unit
 ) {
+    var scrubPosition by remember { mutableStateOf<Float?>(null) }
     val animated by animateFloatAsState(
-        progress,
-        animationSpec = spring(
-            dampingRatio = NAVIGATION_SPRING_DAMPING,
-            stiffness = NAVIGATION_SPRING_STIFFNESS,
-            visibilityThreshold = .001f
-        ),
+        scrubPosition ?: progress,
+        animationSpec = if (scrubPosition != null) {
+            snap()
+        } else {
+            spring(
+                dampingRatio = NAVIGATION_SPRING_DAMPING,
+                stiffness = NAVIGATION_SPRING_STIFFNESS,
+                visibilityThreshold = .001f
+            )
+        },
         label = "Navigation progress"
     )
     val active = MaterialTheme.colorScheme.primaryContainer
@@ -351,21 +368,51 @@ internal fun StudioRail(
             Box(
                 Modifier.width(80.dp)
                     .testTag("navigation-rail-track")
+                    .shadow(3.dp, RoundedCornerShape(PILL_CORNER_PERCENT))
                     .studioGlassSurface(RoundedCornerShape(PILL_CORNER_PERCENT))
                     .padding(RailTrackPadding)
+                    .railScrub({ scrubPosition = it }, select)
             ) {
-                val position = animated.coerceIn(0f, navigationScreens.lastIndex.toFloat())
+                val position = (scrubPosition ?: animated)
+                    .coerceIn(0f, navigationScreens.lastIndex.toFloat())
                 RailGlassIndicator(position, active)
-                RailNavigationTabs(animated, activeSection, select, expand)
+                RailNavigationTabs(position, activeSection, select, expand)
             }
         }
+    }
+}
+
+/** Drag on the rail previews the continuous position and commits on release. */
+@Composable
+private fun Modifier.railScrub(
+    onPosition: (Float?) -> Unit,
+    select: (Screen) -> Unit
+): Modifier {
+    val updatePosition by rememberUpdatedState(onPosition)
+    val onSelect by rememberUpdatedState(select)
+    val screens = navigationScreens
+    return pointerInput(screens) {
+        var target = 0f
+        fun update(y: Float) {
+            target = (y / size.height.coerceAtLeast(1) * screens.size -
+                NAVIGATION_SEGMENT_CENTER).coerceIn(0f, screens.lastIndex.toFloat())
+            updatePosition(target)
+        }
+        detectVerticalDragGestures(
+            onDragStart = { update(it.y) },
+            onDragEnd = {
+                onSelect(screens[target.roundToInt()])
+                updatePosition(null)
+            },
+            onDragCancel = { updatePosition(null) }
+        ) { change, _ -> update(change.position.y) }
     }
 }
 
 @Composable
 private fun RailGlassIndicator(position: Float, active: androidx.compose.ui.graphics.Color) {
     val morph = sin((position % 1f) * Math.PI).toFloat()
-    val height = 54.dp + 6.dp * morph
+    val height = 60.dp + 4.dp * morph
     Box(
         Modifier.fillMaxWidth()
             .offset(y = RailTabHeight * position + (RailTabHeight - height) / 2)
@@ -396,12 +443,15 @@ private fun RailNavigationTabs(
         navigationScreens.forEachIndexed { index, s ->
             val isSelected = activeSection == s
             val weight = (1f - kotlin.math.abs(animated - index)).coerceIn(0f, 1f)
+            val interaction = remember { MutableInteractionSource() }
+            val feedback = navigationFeedback(interaction)
             CompositionLocalProvider(
                 LocalContentColor provides lerp(idle, selected, weight)
             ) {
                 Column(
                     Modifier.fillMaxWidth().height(RailTabHeight).clip(RoundedCornerShape(24.dp))
-                        .combinedClickable(role = Role.Tab, onClick = {
+                        .combinedClickable(interactionSource = interaction, indication = null,
+                            role = Role.Tab, onClick = {
                             select(s)
                         }, onDoubleClick = {
                             expand(s)
@@ -416,7 +466,7 @@ private fun RailNavigationTabs(
                 ) {
                     Box(
                         Modifier.graphicsLayer {
-                            scaleX = 1f + NAVIGATION_SCALE_GAIN * weight
+                            scaleX = (1f + NAVIGATION_SCALE_GAIN * weight) * feedback
                             scaleY = scaleX
                             translationY = -(0.5.dp.toPx() * weight)
                         }
@@ -432,4 +482,16 @@ private fun RailNavigationTabs(
             }
         }
     }
+}
+
+@Composable
+private fun navigationFeedback(interaction: MutableInteractionSource): Float {
+    val hovered by interaction.collectIsHoveredAsState()
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        if (pressed) NAVIGATION_PRESS_SCALE else if (hovered) 1f + NAVIGATION_HOVER_SCALE else 1f,
+        animationSpec = spring(stiffness = NAVIGATION_SPRING_STIFFNESS),
+        label = "Navigation interaction"
+    )
+    return scale
 }

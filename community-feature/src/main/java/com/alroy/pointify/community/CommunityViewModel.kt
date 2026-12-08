@@ -117,8 +117,12 @@ class CommunityViewModel(
     fun ensureHomeLoaded() {
         val old = mutable.value
         if (closed || homeJob?.isActive == true || galleryJob?.isActive == true ||
-            old.gallery.refreshing ||
-            old.gallery.loadState != GalleryLoadState.Ready) return
+            old.gallery.refreshing) return
+        if (!galleryInitialized && old.gallery.loadState == GalleryLoadState.Loading) {
+            ensureLoaded()
+            return
+        }
+        if (old.gallery.loadState != GalleryLoadState.Ready) return
         if (homeLoadedAt?.let { System.nanoTime() - it < HOME_CACHE_NANOS } == true) return
         val generation = ++homeRevision
         mutable.value = old.copy(homeLoading = true, homeFailure = null)
@@ -197,7 +201,7 @@ class CommunityViewModel(
 
     fun toggleHomeStar(id: String) {
         val old = mutable.value
-        if (closed || !canInteract || old.homeFailure != null || old.gallery.refreshing || old.homeCatalog?.none { it.id == id } != false ||
+        if (closed || !canInteract || old.homeFailure != null || old.gallery.refreshing || (old.homeCatalog.orEmpty() + old.gallery.designs).none { it.id == id } ||
             id in old.homeStarBusy) return
         mutable.value = old.copy(homeStarBusy = old.homeStarBusy + id)
         val generation = homeRevision

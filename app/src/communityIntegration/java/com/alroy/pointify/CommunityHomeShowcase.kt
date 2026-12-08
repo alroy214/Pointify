@@ -1,5 +1,6 @@
 package com.alroy.pointify
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -37,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -162,12 +164,18 @@ private fun ShowcaseDesign(
     ui: CommunityUiState?,
     open: () -> Unit
 ) {
+    val entrance = remember(design.id) { Animatable(.72f) }
+    LaunchedEffect(design.id) { entrance.animateTo(1f, tween(220)) }
     Card(
         onClick = {
             controller.selectFromHome(design.id)
             open()
         },
-        modifier = Modifier.width(144.dp),
+        modifier = Modifier.width(144.dp).graphicsLayer {
+            alpha = entrance.value
+            scaleX = .97f + .03f * entrance.value
+            scaleY = scaleX
+        },
         shape = MaterialTheme.shapes.large
     ) {
         Column(
@@ -178,7 +186,7 @@ private fun ShowcaseDesign(
                 design,
                 Modifier.fillMaxWidth().height(96.dp)
                     .background(
-                        MaterialTheme.colorScheme.secondaryContainer,
+                        MaterialTheme.colorScheme.surfaceContainerHighest,
                         MaterialTheme.shapes.medium
                     )
             )
@@ -241,7 +249,7 @@ private fun SkeletonBar(modifier: Modifier, brush: Brush) {
 }
 
 @Composable
-private fun ShowcaseActions(
+internal fun ShowcaseActions(
     design: GalleryDesign,
     host: NativeHostState,
     controller: CommunityViewModel,

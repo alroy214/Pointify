@@ -144,7 +144,13 @@ private fun NativeCommunityHostContent(
                 },
                 onExit = onExit,
                 preview = { design, modifier -> CommunityCatalogPreview(design, modifier) },
-                openFailed = state.failed
+                openFailed = state.failed,
+                designActions = { design ->
+                    state.controllers?.gallery?.let { gallery ->
+                        val ui by gallery.state.collectAsState()
+                        ShowcaseActions(design, state, gallery, ui)
+                    }
+                }
             )
         }
     }

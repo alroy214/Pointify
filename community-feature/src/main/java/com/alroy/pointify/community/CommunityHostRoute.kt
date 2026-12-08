@@ -40,6 +40,7 @@ fun CommunityHostRoute(
     preview: @Composable (GalleryDesign, Modifier) -> Unit,
     modifier: Modifier = Modifier,
     openFailed: Boolean = false,
+    designActions: (@Composable (GalleryDesign) -> Unit)? = null,
 ) {
     val state by account.state.collectAsState()
     // No background access: this effect is scoped to the explicitly opened tab.
@@ -50,7 +51,7 @@ fun CommunityHostRoute(
     Column(modifier.fillMaxSize().padding(top = 4.dp)) {
         when {
             session != null -> {
-                CommunityGalleryRoute(session, account, googleAvailable, onExit, preview, Modifier.weight(1f))
+                CommunityGalleryRoute(session, account, googleAvailable, onExit, preview, Modifier.weight(1f), designActions)
             }
             openFailed -> {
                 Column(
@@ -91,6 +92,7 @@ private fun CommunityGalleryRoute(
     onExit: () -> Unit,
     preview: @Composable (GalleryDesign, Modifier) -> Unit,
     modifier: Modifier,
+    designActions: (@Composable (GalleryDesign) -> Unit)?,
 ) {
     val canInteract = session.gallery.canInteract
     CommunityTransferRoute(
@@ -102,6 +104,7 @@ private fun CommunityGalleryRoute(
         modifier = modifier,
         onViewCreator = if (canInteract) session.moderation::openCreator else null,
         allowPublish = canInteract,
+        designActions = designActions,
         galleryFooter = {
             if (canInteract) OwnPublicationsSection(session.ownPublications, session.gallery::openPublish)
             Card(

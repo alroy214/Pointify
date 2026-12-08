@@ -32,6 +32,7 @@ fun CommunityTransferRoute(
     onMyDesigns: (() -> Unit)? = null,
     galleryFooter: (@Composable () -> Unit)? = null,
     allowPublish: Boolean = true,
+    designActions: (@Composable (GalleryDesign) -> Unit)? = null,
 ) {
     val state by transfer.state.collectAsState()
     CommunityScreenHost(
@@ -47,6 +48,7 @@ fun CommunityTransferRoute(
         onMyDesigns = onMyDesigns,
         galleryFooter = galleryFooter,
         allowPublish = allowPublish,
+        designActions = designActions,
     )
     when {
         state.busy -> AlertDialog(

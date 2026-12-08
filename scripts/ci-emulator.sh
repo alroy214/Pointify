@@ -53,7 +53,10 @@ python3 scripts/release-smoke.py
 # Reuse one existing runner, and keep the ordinary Preview smoke first.
 # The optional APK uses the same package as ordinary Preview: replace it
 # only on the disposable emulator, never on an owner's device.
-if [[ "$api" == 35 && -f ci-apks/community-debug.apk ]]; then
+if [[ "$api" == 35 ]]; then
+    test -s ci-apks/community-debug.apk
+    test -s ci-apks/community-debug-androidTest.apk
+    test -s ci-apks/community-release.apk
     adb uninstall com.alroy.pointify.preview
     adb install -r -t ci-apks/community-debug.apk
     adb install -r -t ci-apks/community-debug-androidTest.apk

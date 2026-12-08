@@ -71,6 +71,10 @@ def parse_report(output):
     return cases, errors
 
 
+def community_cases_complete(cases):
+    return cases == {(COMMUNITY_CLASS, name): 0 for name in COMMUNITY_CASES}
+
+
 def write_report(folder, output, cases, errors):
     root = ET.Element("testsuite", name=folder.name)
     for (cls, name), code in sorted(cases.items()):
@@ -117,7 +121,7 @@ def run(mode):
     cases, errors = parse_report(output)
     if mode == "tablet" and any(cls != TABLET_CLASS for cls, _ in cases):
         errors.append("Tablet suite ran unexpected classes")
-    if mode == "community" and cases != {(COMMUNITY_CLASS, name): 0 for name in COMMUNITY_CASES}:
+    if mode == "community" and not community_cases_complete(cases):
         errors.append("Community device suite did not pass every expected case")
     errors += extra
     write_report(folder, output, cases, errors)
@@ -157,6 +161,19 @@ class ParserTests(unittest.TestCase):
 
     def test_duplicate_result(self):
         self.assertTrue(parse_report(self.success + status(0))[1])
+
+    def test_community_exact_cases(self):
+        complete = {(COMMUNITY_CLASS, name): 0 for name in COMMUNITY_CASES}
+        self.assertTrue(community_cases_complete(complete))
+        missing = dict(complete)
+        missing.pop(next(iter(missing)))
+        self.assertFalse(community_cases_complete(missing))
+        skipped = dict(complete)
+        skipped[next(iter(skipped))] = -3
+        self.assertFalse(community_cases_complete(skipped))
+        extra = dict(complete)
+        extra[("UnexpectedClass", "unexpected")] = 0
+        self.assertFalse(community_cases_complete(extra))
 
     def test_skipped_test(self):
         result = status(1, total=2) + status(0, total=2) + status(-3, test="ignored", total=2)

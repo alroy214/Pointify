@@ -1,0 +1,332 @@
+package com.alroy.pointify.community.firebase
+
+import com.alroy.pointify.community.*
+import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.Blob
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreSettings
+import com.google.firebase.firestore.MemoryCacheSettings
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.Source
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.tasks.await
+import java.util.Locale
+
+/** Explicitly constructed after opt-in. Server reads only; no durable community cache. */
+class FirestoreCommunityRepository internal constructor(
+    app: FirebaseApp,
+    environment: FirebaseEnvironment?,
+    private val db: FirebaseFirestore,
+) : CommunityCatalogRepository, CommunitySocialRepository, CommunityReportsRepository, CommunityTransferRepository, OwnPublicationsRepository {
+    constructor(app: FirebaseApp, environment: FirebaseEnvironment) :
+        this(app, environment, memoryFirestore(app, environment))
+    init {
+        if (environment == null) CommunityBuildIsolation.requireDemo(app, db)
+        else {
+            requireLiveApp(app, environment)
+            requireLiveFirestore(db)
+        }
+    }
+    private val auth = FirebaseAuth.getInstance(app)
+    private val sessionUid = requireNotNull(auth.currentUser?.uid) { "Authentication required" }
+    @Volatile private var closed = false
+    private val displayNames = DisplayNameCache()
+    fun closeSession() { closed = true; displayNames.clear() }
+    private val designs get() = db.collection("designs")
+    private val profiles get() = db.collection("profiles")
+    private fun uid(): String { sameSession(sessionUid); return sessionUid }
+    private fun sameSession(expected: String) {
+        check(!closed && expected == sessionUid && auth.currentUser?.uid == expected) { "Community session changed" }
+    }
+    private class Cursor(
+        val owner: FirestoreCommunityRepository,
+        val uid: String,
+        val query: CatalogQuery,
+        val last: DocumentSnapshot,
+    ) : CatalogCursor
+
+    override suspend fun loadPage(query: CatalogQuery, cursor: CatalogCursor?): CatalogPage {
+        val viewer = uid()
+        var q: Query = designs.whereEqualTo("status", "published")
+        query.category?.let { q = q.whereEqualTo("category", it.name.lowercase(Locale.ROOT)) }
+        if (query.order == CatalogOrder.POPULAR) q = q.orderBy("rating", Query.Direction.DESCENDING)
+        q = q.orderBy("createdAt", Query.Direction.DESCENDING)
+        if (cursor != null) {
+            require(cursor is Cursor && cursor.owner === this && cursor.uid == viewer && cursor.query == query)
+            q = q.startAfter(cursor.last)
+        }
+        val docs = q.limit(PAGE_SIZE).get(Source.SERVER).await().documents
+        sameSession(viewer)
+        val names = mutableMapOf<String, String>()
+        val page = docs.map { doc ->
+            val creator = requireNotNull(doc.getString("ownerUid"))
+            sameSession(viewer)
+            val name = names[creator] ?: displayName(creator, viewer).also { names[creator] = it }
+            doc.galleryDesign(name)
+        }
+        sameSession(viewer)
+        return CatalogPage(page, docs.lastOrNull()?.takeIf { docs.size.toLong() == PAGE_SIZE }?.let {
+            Cursor(this, viewer, query, it)
+        })
+    }
+
+    private suspend fun displayName(creatorId: String, viewer: String): String {
+        sameSession(viewer)
+        displayNames.get(creatorId)?.let { return it }
+        val profile = loadCreator(creatorId)
+        sameSession(viewer)
+        return profile?.displayName?.also { displayNames.put(creatorId,it) } ?: "Community member"
+    }
+
+    override suspend fun loadCreator(creatorId: String): CreatorProfile? {
+        val viewer = uid()
+        val doc = profiles.document(pathSegment(creatorId)).get(Source.SERVER).await()
+        sameSession(viewer)
+        if (!doc.exists()) return null
+        return CreatorProfile(doc.id, requireNotNull(doc.getString("displayName")), requireNotNull(doc.getString("bio")))
+            .also { require(validCreatorProfile(it)) }
+    }
+
+    override suspend fun loadIgnoredCreators(): Set<String> {
+        val viewer = uid()
+        val base = profiles.document(viewer).collection("blocks").orderBy(com.google.firebase.firestore.FieldPath.documentId())
+        val result = linkedSetOf<String>()
+        var last: DocumentSnapshot? = null
+        while (true) {
+            sameSession(viewer)
+            val q = last?.let { base.startAfter(it) } ?: base
+            val docs = q.limit(PAGE_SIZE).get(Source.SERVER).await().documents
+            sameSession(viewer)
+            result.addAll(docs.map { it.id })
+            if (docs.size.toLong() < PAGE_SIZE) return result
+            check(result.size < MAX_IGNORE_SCAN) { "Ignore list exceeds pilot scan limit" }
+            last = docs.last()
+        }
+    }
+
+    override suspend fun setCreatorIgnored(creatorId: String, ignored: Boolean) {
+        val viewer = uid()
+        require(creatorId != viewer)
+        val ref = profiles.document(viewer).collection("blocks").document(pathSegment(creatorId))
+        db.runTransaction { tx ->
+            sameSession(viewer)
+            val current = tx.get(ref).exists()
+            if (ignored && !current) tx.set(ref, mapOf("createdAt" to FieldValue.serverTimestamp()))
+            if (!ignored && current) tx.delete(ref)
+        }.await()
+        sameSession(viewer)
+    }
+
+    override suspend fun loadSocial(designId: String): DesignSocialState {
+        val viewer = uid()
+        val ref = designs.document(pathSegment(designId))
+        val design = ref.get(Source.SERVER).await()
+        require(design.getString("status") == "published")
+        val starred = ref.collection("stars").document(viewer).get(Source.SERVER).await().exists()
+        val comments = ref.collection("comments").orderBy("updatedAt", Query.Direction.DESCENDING)
+            .limit(PAGE_SIZE).get(Source.SERVER).await().documents
+        sameSession(viewer)
+        val names = mutableMapOf<String, String>()
+        val mapped = comments.map { comment ->
+            sameSession(viewer)
+            val name = names[comment.id] ?: displayName(comment.id, viewer).also { names[comment.id] = it }
+            CommunityComment(comment.id, name, requireNotNull(comment.getString("text")))
+        }
+        sameSession(viewer)
+        return DesignSocialState(designId, requireNotNull(design.getString("ownerUid")), viewer,
+            checkedRating(design.getLong("rating")), starred, mapped)
+    }
+
+    override suspend fun setStar(designId: String, starred: Boolean): DesignSocialState {
+        val viewer = uid()
+        val design = designs.document(pathSegment(designId))
+        val star = design.collection("stars").document(viewer)
+        db.runTransaction { tx ->
+            sameSession(viewer)
+            val parent = tx.get(design)
+            require(parent.getString("status") == "published" && parent.getString("ownerUid") != viewer)
+            val current = tx.get(star).exists()
+            if (current != starred) {
+                if (starred) tx.set(star, mapOf("createdAt" to FieldValue.serverTimestamp()))
+                else tx.delete(star)
+                tx.update(design, "rating", FieldValue.increment(if (starred) 1L else -1L))
+            }
+        }.await()
+        sameSession(viewer)
+        return loadSocial(designId)
+    }
+
+    override suspend fun saveComment(designId: String, text: String): DesignSocialState {
+        val viewer = uid()
+        val valid = requireNotNull(validComment(text))
+        designs.document(pathSegment(designId)).collection("comments").document(viewer)
+            .set(mapOf("text" to valid, "updatedAt" to FieldValue.serverTimestamp())).await()
+        sameSession(viewer)
+        return loadSocial(designId)
+    }
+
+    override suspend fun deleteOwnComment(designId: String): DesignSocialState {
+        val viewer = uid()
+        designs.document(pathSegment(designId)).collection("comments").document(viewer).delete().await()
+        sameSession(viewer)
+        return loadSocial(designId)
+    }
+
+    override suspend fun reportDesign(designId: String, reason: ReportReason, details: String) {
+        val viewer = uid()
+        require(details.length <= 280)
+        designs.document(pathSegment(designId)).collection("reports").document(viewer)
+            .set(mapOf("reason" to reason.name.lowercase(Locale.ROOT), "details" to details,
+                "createdAt" to FieldValue.serverTimestamp())).await()
+        sameSession(viewer)
+    }
+
+    override suspend fun reportComment(designId: String, authorId: String, reason: ReportReason, details: String) {
+        val viewer = uid()
+        require(authorId != viewer && reason != ReportReason.UNSAFE_DESIGN && details.length <= 280)
+        designs.document(pathSegment(designId)).collection("commentReports").document(viewer)
+            .set(mapOf("targetUid" to pathSegment(authorId), "reason" to reason.name.lowercase(Locale.ROOT),
+                "details" to details, "createdAt" to FieldValue.serverTimestamp())).await()
+        sameSession(viewer)
+    }
+
+    override suspend fun createDraft(slot: Int, request: PublicationRequest, payload: CommunityDesignPayload): String {
+        val viewer = uid()
+        require(slot in 1..10)
+        require(publicationRequest(PublicationDraft(LocalPublicationSource(request.sourceId, request.title),
+            request.title, request.description, request.category, true)) == request)
+        val id = viewer + "_" + slot
+        val ref = designs.document(pathSegment(id))
+        payload.imageCopy()?.let { withContext(Dispatchers.Default) { CommunityPng.validateDecoded(it) } }
+        sameSession(viewer)
+        val p = payload.pointer
+        val data = mapOf(
+            "ownerUid" to viewer, "slot" to slot.toString(), "title" to request.title,
+            "description" to request.description, "category" to request.category.name.lowercase(Locale.ROOT),
+            "version" to 1, "pointer" to mapOf("shape" to p.shape, "fill" to p.fill, "outline" to p.outline,
+                "size" to p.size, "stroke" to p.stroke, "opacity" to p.opacity, "x" to p.x, "y" to p.y),
+            "hasImage" to (payload.imageCopy() != null), "status" to "draft", "rating" to 0,
+            "createdAt" to FieldValue.serverTimestamp(), "updatedAt" to FieldValue.serverTimestamp(),
+        )
+        // Use a create-only semantic via server rules: an existing draft may never be silently overwritten.
+        db.runTransaction { tx ->
+            sameSession(viewer)
+            check(!tx.get(ref).exists()) { "Design slot already occupied" }
+            tx.set(ref, data)
+        }.await()
+        sameSession(viewer)
+        return id
+    }
+
+    override suspend fun uploadDraftIcon(id: String, image: ByteArray) {
+        val viewer = uid()
+        val safeImage = image.copyOf()
+        withContext(Dispatchers.Default) { CommunityPng.validateDecoded(safeImage) }
+        sameSession(viewer)
+        designs.document(pathSegment(id)).collection("payload").document("icon")
+            .set(mapOf("png" to Blob.fromBytes(safeImage))).await()
+        sameSession(viewer)
+    }
+
+    override suspend fun publishDraft(id: String) {
+        val viewer = uid()
+        designs.document(pathSegment(id)).update(mapOf("status" to "published", "updatedAt" to FieldValue.serverTimestamp())).await()
+        sameSession(viewer)
+    }
+
+    override suspend fun loadOwnPublications(): List<OwnPublication> {
+        val viewer = uid()
+        try {
+            val docs = designs.whereEqualTo("ownerUid",viewer)
+                .orderBy("createdAt",Query.Direction.DESCENDING).limit(10L).get(Source.SERVER).await().documents
+            sameSession(viewer)
+            return docs.map { doc ->
+                require(doc.getString("ownerUid") == viewer)
+                val slot = requireNotNull(doc.getString("slot")).toInt()
+                require(doc.id == viewer + "_" + slot)
+                OwnPublication(doc.id,slot,requireNotNull(doc.getString("title")),
+                    PublicationStatus.valueOf(requireNotNull(doc.getString("status")).uppercase(Locale.ROOT)))
+            }
+        } catch (e: com.google.firebase.firestore.FirebaseFirestoreException) {
+            throw CommunityOperationException(when(e.code) {
+                com.google.firebase.firestore.FirebaseFirestoreException.Code.UNAVAILABLE,
+                com.google.firebase.firestore.FirebaseFirestoreException.Code.DEADLINE_EXCEEDED -> CommunityFailure.CONNECTION
+                com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED,
+                com.google.firebase.firestore.FirebaseFirestoreException.Code.UNAUTHENTICATED -> CommunityFailure.ACCESS
+                com.google.firebase.firestore.FirebaseFirestoreException.Code.RESOURCE_EXHAUSTED -> CommunityFailure.CAPACITY
+                else -> CommunityFailure.UNKNOWN
+            },e)
+        }
+    }
+
+    override suspend fun hideOwnDesign(id: String) {
+        val viewer = uid()
+        designs.document(pathSegment(id)).update(mapOf("status" to "hidden", "updatedAt" to FieldValue.serverTimestamp())).await()
+        sameSession(viewer)
+    }
+
+    override suspend fun downloadPublished(id: String): DownloadedDesign {
+        val viewer = uid()
+        val ref = designs.document(pathSegment(id))
+        val doc = ref.get(Source.SERVER).await()
+        require(doc.getString("status") == "published" && doc.getLong("version") == 1L)
+        val raw = requireNotNull(doc.get("pointer") as? Map<*, *>)
+        fun number(key: String) = requireNotNull(raw[key] as? Number).toDouble()
+        fun color(key: String): Int {
+            val value = requireNotNull(raw[key] as? Long)
+            require(value in -16777216L..-1L)
+            return value.toInt()
+        }
+        require(raw.keys == setOf("shape","fill","outline","size","stroke","opacity","x","y"))
+        val pointer = CommunityPointer(requireNotNull(raw["shape"] as? String), color("fill"), color("outline"),
+            number("size"), number("stroke"), number("opacity"), number("x"), number("y"))
+        val image = if (requireNotNull(doc.getBoolean("hasImage"))) {
+            sameSession(viewer)
+            requireNotNull(ref.collection("payload").document("icon").get(Source.SERVER).await().getBlob("png")).toBytes()
+        } else null
+        image?.let { withContext(Dispatchers.Default) { CommunityPng.validateDecoded(it) } }
+        // Recheck the current status after obtaining the payload.
+        sameSession(viewer)
+        require(ref.get(Source.SERVER).await().getString("status") == "published")
+        sameSession(viewer)
+        return DownloadedDesign(id, requireNotNull(doc.getString("title")), requireNotNull(doc.getString("ownerUid")),
+            CommunityDesignPayload(pointer, image))
+    }
+
+    private fun DocumentSnapshot.galleryDesign(name: String) = GalleryDesign(
+        id, requireNotNull(getString("ownerUid")), name, requireNotNull(getString("title")),
+        requireNotNull(getString("description")), CommunityCategory.valueOf(
+            requireNotNull(getString("category")).uppercase(Locale.ROOT)), checkedRating(getLong("rating")),
+    )
+
+    companion object {
+        private val configured = java.util.WeakHashMap<FirebaseFirestore, Boolean>()
+        @Synchronized private fun memoryFirestore(app: FirebaseApp, environment: FirebaseEnvironment): FirebaseFirestore {
+            requireLiveApp(app, environment)
+            val instance = FirebaseFirestore.getInstance(app)
+            requireLiveFirestore(instance)
+            if (configured[instance] != true) {
+                instance.firestoreSettings = FirebaseFirestoreSettings.Builder()
+                    .setLocalCacheSettings(MemoryCacheSettings.newBuilder().build()).build()
+                configured[instance] = true
+            }
+            return instance
+        }
+        private const val PAGE_SIZE = 20L
+        private const val MAX_IGNORE_SCAN = 200
+    }
+}
+
+internal fun pathSegment(value: String): String {
+    require(value.isNotBlank() && '/' !in value && value != "." && value != ".." && value.length <= 256)
+    return value
+}
+
+internal fun checkedRating(value: Long?): Int {
+    require(value != null && value in 0..Int.MAX_VALUE.toLong())
+    return value.toInt()
+}

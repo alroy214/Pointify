@@ -1,0 +1,79 @@
+package com.alroy.pointify.community
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import org.junit.Assert.*
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class CommunityAccountControllerTest {
+    private val dispatcher = StandardTestDispatcher()
+    private class Gateway : CommunityAccountGateway {
+        var identity: AccountIdentity? = null
+        var calls = 0
+        var gate: CompletableDeferred<Unit>? = null
+        var fail = false
+        var cleanup = true
+        override fun currentIdentity() = identity
+        override suspend fun emailSignIn(email: String, password: String) {
+            calls++
+            gate?.await()
+            if (fail) error("private provider message")
+            identity = AccountIdentity("viewer",false)
+        }
+        override suspend fun googleSignIn() { identity = AccountIdentity("google",true) }
+        override suspend fun sendVerification() = Unit
+        override suspend fun refreshVerification() { identity = identity?.copy(verified=true) }
+        override suspend fun resetPassword(email: String) = Unit
+        override suspend fun signOut(): Boolean { identity = null; return cleanup }
+    }
+    @Before fun setup() { Dispatchers.setMain(dispatcher) }
+    @After fun teardown() { Dispatchers.resetMain() }
+
+    @Test fun serializesSignInAndRejectsSecondAccount() = runTest(dispatcher) {
+        val gateway = Gateway().also { it.gate = CompletableDeferred() }
+        val changes = mutableListOf<AccountIdentity?>()
+        val vm = CommunityAccountController(gateway) { changes.add(it) }
+        vm.emailSignIn("a@example.invalid","password")
+        vm.emailSignIn("b@example.invalid","password")
+        runCurrent()
+        assertTrue(vm.state.value.busy)
+        assertEquals(1,gateway.calls)
+        gateway.gate?.complete(Unit); runCurrent()
+        assertEquals(CommunityAccountStatus.UNVERIFIED,vm.state.value.status)
+        vm.googleSignIn(); runCurrent()
+        assertEquals(listOf(AccountIdentity("viewer",false)),changes)
+    }
+    @Test fun verifiesAndClearsSessionEvenIfCredentialCleanupFails() = runTest(dispatcher) {
+        val gateway = Gateway().also { it.identity = AccountIdentity("viewer",false); it.cleanup=false }
+        val changes = mutableListOf<AccountIdentity?>()
+        val vm = CommunityAccountController(gateway) { changes.add(it) }
+        vm.sendVerification(); runCurrent()
+        assertTrue(vm.state.value.requestSent)
+        vm.refreshVerification(); runCurrent()
+        assertEquals(CommunityAccountStatus.VERIFIED,vm.state.value.status)
+        vm.signOut(); runCurrent()
+        assertEquals(CommunityAccountStatus.SIGNED_OUT,vm.state.value.status)
+        assertTrue(vm.state.value.failed)
+        assertEquals(listOf(AccountIdentity("viewer",false),AccountIdentity("viewer",true),null),changes)
+    }
+    @Test fun failuresAndResetDoNotAdmitUser() = runTest(dispatcher) {
+        val gateway = Gateway().also { it.fail=true }
+        val vm = CommunityAccountController(gateway) {}
+        vm.emailSignIn("a@example.invalid","password"); runCurrent()
+        assertEquals(CommunityAccountStatus.SIGNED_OUT,vm.state.value.status)
+        assertTrue(vm.state.value.failed)
+        vm.resetPassword("a@example.invalid"); runCurrent()
+        assertTrue(vm.state.value.requestSent)
+        assertFalse(vm.state.value.failed)
+        assertEquals(CommunityAccountStatus.SIGNED_OUT,vm.state.value.status)
+    }
+}

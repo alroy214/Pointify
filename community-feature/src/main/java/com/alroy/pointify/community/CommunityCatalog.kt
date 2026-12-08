@@ -1,0 +1,25 @@
+package com.alroy.pointify.community
+
+enum class CatalogOrder { NEWEST, POPULAR }
+
+data class CatalogQuery(
+    val category: CommunityCategory? = null,
+    val order: CatalogOrder = CatalogOrder.NEWEST,
+)
+
+interface CatalogCursor
+
+data class CatalogPage(val designs: List<GalleryDesign>, val next: CatalogCursor?)
+
+interface CommunityCatalogRepository : CommunityGalleryRepository {
+    suspend fun loadPage(query: CatalogQuery, cursor: CatalogCursor? = null): CatalogPage
+    suspend fun loadIgnoredCreators(): Set<String>
+    override suspend fun loadGallery(): List<GalleryDesign> = loadPage(CatalogQuery()).designs
+}
+
+enum class ReportReason { SPAM, ABUSE, COPYRIGHT, UNSAFE_DESIGN, OTHER }
+
+interface CommunityReportsRepository {
+    suspend fun reportDesign(designId: String, reason: ReportReason, details: String)
+    suspend fun reportComment(designId: String, authorId: String, reason: ReportReason, details: String)
+}

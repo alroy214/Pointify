@@ -22,6 +22,9 @@ REQUIRED = {
         ("apply", "(Landroid/view/PointerIcon;)" + RESULT, "PUBLIC"),
         ("restore", "()" + RESULT, "PUBLIC"),
     },
+    ENGINE + "EngineResult$Failed;": {
+        ("<init>", "(Ljava/lang/String;)V", "PUBLIC"),
+    },
     ENGINE + "EngineResult$Submitted;": {
         ("INSTANCE", ENGINE + "EngineResult$Submitted;", "PUBLIC", "STATIC", "FINAL"),
     },

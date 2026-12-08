@@ -15,12 +15,12 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: '6119fd60a869d3adb52bc1578e010d07d154457c'
+          ref: 'f7d20957a59b079ffc850b55adfa89450b24a608'
           path: companion
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: '91bebd03f3c64bfceb12a1460419ae8e81094af3'
+          ref: 'a087f5a3a603885550a9ea455716c3af9560b413'
           path: host
           persist-credentials: false
       - uses: actions/setup-java@v4
@@ -45,7 +45,7 @@ jobs:
         run: |
           mapping=host/app/build/outputs/mapping/release/mapping.txt
           test -s "$mapping"
-          grep -E '^com\.alroy\.pointify\.engine\.(EngineResult|SamsungEngine|EnablerStatus)(\$Submitted)? -> ' "$mapping" || true
+          grep -E '^com\.alroy\.pointify\.engine\.(EngineResult|SamsungEngine|EnablerStatus)(\$(Submitted|Failed))? -> ' "$mapping" || true
       - name: Sign temporary candidates and verify APK ABI
         shell: bash
         run: |

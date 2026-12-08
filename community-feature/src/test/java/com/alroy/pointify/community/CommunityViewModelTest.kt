@@ -95,6 +95,37 @@ class CommunityViewModelTest {
         assertEquals(CommunityUiState(),vm.state.value)
     }
 
+    @Test fun categoryRefreshKeepsControlsAndReusesSessionPage() = runTest(dispatcher) {
+        val pending = CompletableDeferred<CatalogPage>()
+        var loads = 0
+        val repo = object : CommunityCatalogRepository {
+            override suspend fun loadIgnoredCreators() = emptySet<String>()
+            override suspend fun loadPage(query: CatalogQuery, cursor: CatalogCursor?): CatalogPage {
+                loads++
+                return when (loads) {
+                    1 -> CatalogPage(listOf(design), null)
+                    2 -> CatalogPage(emptyList(), null)
+                    else -> pending.await()
+                }
+            }
+        }
+        val vm = CommunityViewModel(repo, social)
+        vm.ensureLoaded(); runCurrent()
+        vm.ensureLoaded(); runCurrent()
+        assertEquals(1, loads)
+        vm.category(CommunityCategory.MINIMAL); runCurrent()
+        vm.category(null); runCurrent()
+        assertEquals(GalleryLoadState.Ready, vm.state.value.gallery.loadState)
+        assertTrue(vm.state.value.gallery.refreshing)
+        assertEquals(listOf(design), vm.state.value.gallery.designs)
+        vm.select(design.id)
+        assertEquals(CommunityScreen.GALLERY, vm.state.value.screen)
+        pending.complete(CatalogPage(emptyList(), null)); runCurrent()
+        assertFalse(vm.state.value.gallery.refreshing)
+        assertTrue(vm.state.value.gallery.designs.isEmpty())
+        vm.close()
+    }
+
     @Test fun selectionStarAndBack() = runTest(dispatcher) {
         val vm = CommunityViewModel(InMemoryGalleryRepository(listOf(design)),social)
         vm.refresh(); runCurrent()

@@ -72,6 +72,7 @@ private const val NAVIGATION_SPRING_DAMPING = .86f
 private const val NAVIGATION_SPRING_STIFFNESS = 420f
 private const val BOTTOM_SPRING_STIFFNESS = 650f
 private const val BOTTOM_SPRING_DAMPING = 1f
+private const val NAVIGATION_SEGMENT_CENTER = .5f
 
 internal enum class Screen(@StringRes val titleRes: Int) {
     Home(R.string.ui_home),
@@ -166,7 +167,6 @@ internal fun StudioBottomBar(
         },
         label = "Navigation progress"
     )
-    val indicator = MaterialTheme.colorScheme.secondaryContainer
     Surface(
         color = MaterialTheme.colorScheme.surface,
         modifier = Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars)
@@ -181,39 +181,44 @@ internal fun StudioBottomBar(
                 Modifier.matchParentSize()
                     .studioGlassSurface(RoundedCornerShape(PILL_CORNER_PERCENT))
             )
-            val segment = maxWidth / navigationScreens.size
             val position = (scrubPosition ?: animated).coerceIn(
                 0f,
                 navigationScreens.lastIndex.toFloat()
             )
-            val morph = sin((position % 1f) * Math.PI).toFloat()
-            val available = (segment - 12.dp).coerceAtLeast(0.dp)
-            val base = minOf(58.dp, available)
-            val pill = base + (available - base) * NAVIGATION_STRETCH * morph
-            val height = 34.dp - 4.dp * morph
-            Box(
-                Modifier.offset(
-                    x = segment * position + (segment - pill) / 2,
-                    y = 6.dp + (34.dp - height) / 2
-                )
-                    .width(
-                        pill
-                    ).height(
-                        height
-                    ).testTag(
-                        "navigation-indicator"
-                    ).studioGlassIndicator(
-                        RoundedCornerShape(PILL_CORNER_PERCENT),
-                        lerp(
-                            indicator,
-                            MaterialTheme.colorScheme.primaryContainer,
-                            BOTTOM_INDICATOR_BLEND * morph
-                        )
-                    )
-            )
+            BottomGlassIndicator(position, maxWidth / navigationScreens.size)
             BottomNavigationTabs(position, activeSection, select, expand)
         }
     }
+}
+
+@Composable
+private fun BottomGlassIndicator(position: Float, segment: androidx.compose.ui.unit.Dp) {
+    val indicator = MaterialTheme.colorScheme.secondaryContainer
+    val morph = sin((position % 1f) * Math.PI).toFloat()
+    val available = (segment - 12.dp).coerceAtLeast(0.dp)
+    val base = minOf(58.dp, available)
+    val pill = base + (available - base) * NAVIGATION_STRETCH * morph
+    val height = 34.dp - 4.dp * morph
+    Box(
+        Modifier.offset(
+            x = segment * position + (segment - pill) / 2,
+            y = 6.dp + (34.dp - height) / 2
+        )
+            .width(
+                pill
+            ).height(
+                height
+            ).testTag(
+                "navigation-indicator"
+            ).studioGlassIndicator(
+                RoundedCornerShape(PILL_CORNER_PERCENT),
+                lerp(
+                    indicator,
+                    MaterialTheme.colorScheme.primaryContainer,
+                    BOTTOM_INDICATOR_BLEND * morph
+                )
+            )
+    )
 }
 
 /** Scrub the indicator continuously; commit one existing navigation action on release. */
@@ -231,7 +236,10 @@ private fun Modifier.navigationScrub(
         fun update(x: Float) {
             val fraction = x / size.width.coerceAtLeast(1)
             val logical = if (rtl) 1f - fraction else fraction
-            target = (logical * screens.size - .5f).coerceIn(0f, screens.lastIndex.toFloat())
+            target = (logical * screens.size - NAVIGATION_SEGMENT_CENTER).coerceIn(
+                0f,
+                screens.lastIndex.toFloat()
+            )
             updatePosition(target)
         }
         detectHorizontalDragGestures(

@@ -7,6 +7,8 @@
     <string name="community_category_dex">DeX</string>
     <string name="community_category_creative">Creative</string>
     <string name="community_category_other">Other</string>
+    <string name="community_checking_designs">Checking for designs</string>
+    <string name="community_refreshing_description">Refreshing this view.</string>
     <string name="community_no_results">No matching designs</string>
     <string name="community_by_creator">By %1$s</string>
     <plurals name="community_stars">

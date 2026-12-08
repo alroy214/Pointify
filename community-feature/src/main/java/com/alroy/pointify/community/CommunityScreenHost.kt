@@ -44,7 +44,7 @@ fun CommunityScreenHost(
     onMyDesigns: (() -> Unit)? = null,
 ) {
     val state by controller.state.collectAsState()
-    LaunchedEffect(controller) { controller.refresh() }
+    LaunchedEffect(controller) { controller.ensureLoaded() }
     var comment by remember(controller, state.gallery.selectedDesignId) { mutableStateOf("") }
     Column(modifier.fillMaxSize()) {
         if (state.actionFailed) Text(stringResource(R.string.community_action_failed))

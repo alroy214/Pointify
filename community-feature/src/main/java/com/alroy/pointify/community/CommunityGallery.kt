@@ -21,6 +21,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -81,6 +82,10 @@ fun CommunityGallery(
                 }
             }
         }
+        // Reserve the progress strip even when idle to keep filters and cards stationary.
+        Box(Modifier.fillMaxWidth().height(4.dp)) {
+            if (state.refreshing) LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
         Crossfade(state.loadState, modifier = Modifier.weight(1f), label = "Gallery availability") { load ->
             when (load) {
                 GalleryLoadState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -100,14 +105,17 @@ fun CommunityGallery(
                     ) {
                         if (visible.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
                             CommunityStatusCard(
-                                title = stringResource(R.string.community_no_results),
-                                message = stringResource(R.string.community_empty_description),
+                                title = stringResource(if (state.refreshing)
+                                    R.string.community_checking_designs else R.string.community_no_results),
+                                message = stringResource(if (state.refreshing)
+                                    R.string.community_refreshing_description else R.string.community_empty_description),
                                 onRetry = onRetry,
+                                retryEnabled = !state.refreshing,
                             )
                         }
                         items(visible, key = { it.id }) { design ->
                             CommunityDesignCard(design, { onDesignSelected(design) }, preview,
-                                Modifier.animateItem())
+                                Modifier.animateItem(), enabled = !state.refreshing)
                         }
                         if (canLoadMore) item(span = { GridItemSpan(maxLineSpan) }) {
                             FilledTonalButton(onClick = onLoadMore, enabled = !loadingMore,
@@ -129,9 +137,11 @@ private fun CommunityDesignCard(
     onClick: () -> Unit,
     preview: @Composable (GalleryDesign, Modifier) -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     Card(
         onClick = onClick,
+        enabled = enabled,
         modifier = modifier.fillMaxWidth().animateContentSize(),
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -161,7 +171,9 @@ private fun CommunityDesignCard(
 }
 
 @Composable
-internal fun CommunityStatusCard(title: String, message: String, onRetry: () -> Unit) {
+internal fun CommunityStatusCard(
+    title: String, message: String, onRetry: () -> Unit, retryEnabled: Boolean = true,
+) {
     Card(
         modifier = Modifier.fillMaxWidth().animateContentSize(),
         shape = MaterialTheme.shapes.extraLarge,
@@ -171,7 +183,7 @@ internal fun CommunityStatusCard(title: String, message: String, onRetry: () -> 
             Text(title, style = MaterialTheme.typography.titleLarge)
             Text(message, style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            FilledTonalButton(onClick = onRetry) { Text(stringResource(R.string.community_retry)) }
+            FilledTonalButton(onClick = onRetry, enabled = retryEnabled) { Text(stringResource(R.string.community_retry)) }
         }
     }
 }

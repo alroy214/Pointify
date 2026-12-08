@@ -31,6 +31,7 @@ data class GalleryState(
     val selectedDesignId: String? = null,
     val loadState: GalleryLoadState = GalleryLoadState.Ready,
     val failure: CommunityFailure? = null,
+    val refreshing: Boolean = false,
 )
 
 enum class GalleryLoadState { Loading, Ready, Failed }

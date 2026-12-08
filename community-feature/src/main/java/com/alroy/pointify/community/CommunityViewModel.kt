@@ -32,11 +32,17 @@ class CommunityViewModel(
     private val mutable = MutableStateFlow(CommunityUiState())
     val state = mutable.asStateFlow()
     private var cursor: CatalogCursor? = null
+    // At most one first page per category/order, scoped to this authenticated host.
+    private val recentPages = mutableMapOf<CatalogQuery, List<GalleryDesign>>()
     private var galleryJob: Job? = null
     private var socialJob: Job? = null
     private var revision = 0L
     private var socialRevision = 0L
     private var closed = false
+
+    fun ensureLoaded() {
+        if (recentPages.isEmpty() && galleryJob?.isActive != true) refresh()
+    }
 
     fun refresh() {
         if (closed) return
@@ -47,25 +53,34 @@ class CommunityViewModel(
         val generation = ++revision
         cursor = null
         val old = mutable.value
+        val query = CatalogQuery(old.gallery.filter.category, old.order)
+        val hadReady = old.gallery.loadState == GalleryLoadState.Ready && recentPages.isNotEmpty()
         mutable.value = old.copy(screen = CommunityScreen.GALLERY, gallery = old.gallery.copy(
-            designs = emptyList(), selectedDesignId = null, loadState = GalleryLoadState.Loading, failure = null),
+            designs = if (hadReady) recentPages[query] ?: old.gallery.designs else emptyList(),
+            selectedDesignId = null,
+            loadState = if (hadReady) GalleryLoadState.Ready else GalleryLoadState.Loading,
+            refreshing = hadReady, failure = null),
             canLoadMore = false, loadingMore = false, social = null, actionFailed = false, publication = PublicationDraft())
         galleryJob = viewModelScope.launch {
             try {
                 val ignored = catalog.loadIgnoredCreators()
-                val page = catalog.loadPage(CatalogQuery(old.gallery.filter.category, old.order))
+                val page = catalog.loadPage(query)
                 if (generation == revision) {
                     cursor = page.next
+                    recentPages[query] = page.designs
                     val now = mutable.value
                     mutable.value = now.copy(gallery = now.gallery.copy(
                         filter = now.gallery.filter.copy(ignoredCreators = ignored),
-                        designs = mergeCatalog(emptyList(), page.designs), loadState = GalleryLoadState.Ready),
+                        designs = mergeCatalog(emptyList(), page.designs), loadState = GalleryLoadState.Ready,
+                        refreshing = false),
                         canLoadMore = cursor != null)
                 }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 if (generation == revision) mutable.value = mutable.value.let {
-                    it.copy(gallery = it.gallery.copy(loadState = GalleryLoadState.Failed, failure = communityFailure(e)))
+                    recentPages.clear()
+                    it.copy(gallery = it.gallery.copy(designs = emptyList(), refreshing = false,
+                        loadState = GalleryLoadState.Failed, failure = communityFailure(e)))
                 }
             }
         }
@@ -103,12 +118,13 @@ class CommunityViewModel(
     fun category(value: CommunityCategory?) {
         if (closed) return
         val old = mutable.value
+        if (old.gallery.filter.category == value) return
         mutable.value = old.copy(gallery = old.gallery.copy(filter = old.gallery.filter.copy(category = value)))
         refresh()
     }
 
     fun order(value: CatalogOrder) {
-        if (closed) return
+        if (closed || mutable.value.order == value) return
         mutable.value = mutable.value.copy(order = value)
         refresh()
     }
@@ -117,7 +133,7 @@ class CommunityViewModel(
         if (closed) return
         val old = mutable.value
         val gallery = old.gallery.copy(selectedDesignId = id)
-        if (selectedDesign(gallery) == null || gallery.loadState != GalleryLoadState.Ready) return
+        if (selectedDesign(gallery) == null || gallery.loadState != GalleryLoadState.Ready || gallery.refreshing) return
         socialJob?.cancel()
         socialJob = null
         socialRevision++
@@ -195,6 +211,7 @@ class CommunityViewModel(
         revision++
         socialRevision++
         cursor = null
+        recentPages.clear()
         mutable.value = CommunityUiState()
     }
 }

@@ -3,6 +3,8 @@ package com.alroy.pointify.community
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -52,6 +54,44 @@ class CommunityViewModelTest {
         assertEquals(GalleryLoadState.Loading,vm.state.value.gallery.loadState)
         vm.resetSession()
         pending.complete(CatalogPage(listOf(design),null)); runCurrent()
+        assertEquals(CommunityUiState(),vm.state.value)
+    }
+
+    @Test fun closedSessionRejectsLateUiCallbacksAndCannotReload() = runTest(dispatcher) {
+        var loads = 0
+        val repo = object : CommunityCatalogRepository {
+            override suspend fun loadIgnoredCreators() = emptySet<String>()
+            override suspend fun loadPage(query: CatalogQuery,cursor: CatalogCursor?): CatalogPage {
+                loads++
+                return CatalogPage(listOf(design),null)
+            }
+        }
+        val vm = CommunityViewModel(repo,social)
+        vm.refresh(); runCurrent()
+        vm.select("a"); runCurrent()
+        vm.close()
+        vm.refresh(); vm.loadMore(); vm.search("stale")
+        vm.category(CommunityCategory.CLASSIC); vm.order(CatalogOrder.POPULAR)
+        vm.select("a"); vm.star(true); vm.comment("stale"); vm.deleteComment()
+        vm.openPublish(); vm.publication(PublicationDraft(title="stale")); vm.back()
+        runCurrent()
+        assertEquals(1,loads)
+        assertEquals(CommunityUiState(),vm.state.value)
+    }
+
+    @Test fun closedSessionDiscardsNonCooperativeLateResponse() = runTest(dispatcher) {
+        val pending = CompletableDeferred<CatalogPage>()
+        val repo = object : CommunityCatalogRepository {
+            override suspend fun loadIgnoredCreators() = emptySet<String>()
+            override suspend fun loadPage(query: CatalogQuery,cursor: CatalogCursor?) =
+                withContext(NonCancellable) { pending.await() }
+        }
+        val vm = CommunityViewModel(repo,social)
+        vm.refresh(); runCurrent()
+        vm.close()
+        pending.complete(CatalogPage(listOf(design),null)); runCurrent()
+        assertEquals(CommunityUiState(),vm.state.value)
+        vm.refresh(); runCurrent()
         assertEquals(CommunityUiState(),vm.state.value)
     }
 

@@ -36,8 +36,10 @@ class CommunityViewModel(
     private var socialJob: Job? = null
     private var revision = 0L
     private var socialRevision = 0L
+    private var closed = false
 
     fun refresh() {
+        if (closed) return
         galleryJob?.cancel()
         socialJob?.cancel()
         socialJob = null
@@ -70,6 +72,7 @@ class CommunityViewModel(
     }
 
     fun loadMore() {
+        if (closed) return
         val next = cursor ?: return
         val old = mutable.value
         if (old.loadingMore || old.gallery.loadState != GalleryLoadState.Ready) return
@@ -92,22 +95,26 @@ class CommunityViewModel(
     }
 
     fun search(value: String) {
+        if (closed) return
         val old = mutable.value
         mutable.value = old.copy(gallery = old.gallery.copy(filter = old.gallery.filter.copy(search = value.take(100))))
     }
 
     fun category(value: CommunityCategory?) {
+        if (closed) return
         val old = mutable.value
         mutable.value = old.copy(gallery = old.gallery.copy(filter = old.gallery.filter.copy(category = value)))
         refresh()
     }
 
     fun order(value: CatalogOrder) {
+        if (closed) return
         mutable.value = mutable.value.copy(order = value)
         refresh()
     }
 
     fun select(id: String) {
+        if (closed) return
         val old = mutable.value
         val gallery = old.gallery.copy(selectedDesignId = id)
         if (selectedDesign(gallery) == null || gallery.loadState != GalleryLoadState.Ready) return
@@ -124,6 +131,7 @@ class CommunityViewModel(
     fun deleteComment() = socialAction { socialRepository.deleteOwnComment(it) }
 
     private fun socialAction(action: suspend (String) -> DesignSocialState) {
+        if (closed) return
         val old = mutable.value
         val id = selectedDesign(old.gallery)?.id ?: return
         if (old.screen != CommunityScreen.DETAILS || socialJob?.isActive == true) return
@@ -148,11 +156,13 @@ class CommunityViewModel(
     }
 
     fun openPublish() {
+        if (closed) return
         back()
         mutable.value = mutable.value.copy(screen = CommunityScreen.PUBLISH, publication = PublicationDraft())
     }
 
     fun publication(value: PublicationDraft) {
+        if (closed) return
         val old = mutable.value
         if (old.screen == CommunityScreen.PUBLISH) {
             val changed = value.copy(confirmedPublic = false) != old.publication.copy(confirmedPublic = false)
@@ -161,12 +171,20 @@ class CommunityViewModel(
     }
 
     fun back() {
+        if (closed) return
         socialJob?.cancel()
         socialJob = null
         socialRevision++
         val old = mutable.value
         mutable.value = old.copy(screen = CommunityScreen.GALLERY, social = null, actionFailed = false,
             gallery = old.gallery.copy(selectedDesignId = null), publication = PublicationDraft())
+    }
+
+    /** Terminal disposal: a new identity requires a new controller. */
+    fun close() {
+        if (closed) return
+        closed = true
+        resetSession()
     }
 
     fun resetSession() {

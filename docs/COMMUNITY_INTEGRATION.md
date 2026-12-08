@@ -19,3 +19,7 @@ Added a Preview-only Firebase host session owner around the existing named boots
 ## Native transfer device verification preparation (26.4.2)
 
 Four opt-in instrumentation cases exercise the real store, portable revision, PNG normalization and in-memory callback on a disposable Android device. Assertions include unchanged studio state/image files, edited/deleted source denial, custom icon round-trip and corrupt/invisible input rejection. CI preparation preserves ordinary APKs before building the opt-in variants, hashes both sets, and reuses the API 35 runner after the ordinary smoke. The Community parser requires all four named test cases to pass. The opt-in release APK is an internal artifact only; neither its signed publication nor optimized runtime acceptance is implied. Prepared on a separate branch pending source-set stabilization. Tests have not run yet.
+
+## Session disposal review (26.4.3)
+
+The existing gallery controller previously cleared state on exit but still accepted callbacks through an old reference. Add terminal close separate from reusable reset, reject every public navigation/action path after close, and make the Firebase session owner dispose the old controller. Two fake-repository regression tests cover stale UI events and non-cooperative delayed results. No live Auth/Firestore or CI execution; tests remain unverified until the current PR gate permits batching this branch.

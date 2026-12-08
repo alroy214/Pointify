@@ -31,7 +31,7 @@ class FirebaseCommunitySession(
 
     fun close() {
         repository?.closeSession()
-        viewModel?.resetSession()
+        viewModel?.close()
         repository = null
         viewModel = null
         // Retain only the identity marker so an explicit re-entry can recreate the session.

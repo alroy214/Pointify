@@ -1,6 +1,6 @@
 # Privacy
 
-The current Pointify native studio stores designs, favorites, active profile identity, appearance, display size preferences and imported images locally. It does not use internet permission, analytics, tracking, input capture, Accessibility, overlays, root or broad storage access.
+The current Pointify native studio stores designs, favorites, active profile identity, appearance, display size preferences and imported images locally. It does not use analytics, tracking, input capture, Accessibility, overlays, root or broad storage access. An optional user-initiated update check requests public release metadata from GitHub over HTTPS. GitHub receives ordinary connection metadata, such as an IP address; Pointify does not send designs, prompts, accounts or device identifiers. No background polling or automatic downloads or installs.
 
 Android's file picker grants access to user-selected files. Imported images are validated, normalized to PNG and stored in private app storage. Portable design files are checked against an exact schema and are not authenticated. Export writes a user-selected profile to a chosen destination. Share uses a scoped, temporary read-only URI for the selected profile via Android's share sheet. The app does not upload files itself.
 

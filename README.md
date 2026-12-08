@@ -72,7 +72,7 @@ The native engine applies one system-wide pointer. Separate size preferences do 
 
 ## Privacy
 
-The current native studio has no internet permission, analytics, accessibility service, pointer overlay or persistent background service. Designs and imported images stay in private app storage. Files leave the app only when the user chooses to export or share them.
+The native studio has no analytics, accessibility service, pointer overlay or persistent background service. Settings offers an optional manual update check using GitHub release metadata; downloads and installation remain user-controlled. Designs and imported images stay in private app storage. Files leave the app only when the user chooses to export or share them.
 
 See the [privacy policy](PRIVACY.md). Optional online community and separately distributed privileged support are future projects, not features of this release.
 

@@ -86,6 +86,8 @@ private fun SettingsAboutPanel(modifier: Modifier, showAbout: () -> Unit) {
             icon = StudioGlyph.Info
         )
         MiniDivider()
+        AppUpdateControls()
+        MiniDivider()
         Text(stringResource(R.string.ui_privacy), style = MaterialTheme.typography.titleMedium)
         Text(
             stringResource(

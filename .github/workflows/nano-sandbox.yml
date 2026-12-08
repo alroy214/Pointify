@@ -15,7 +15,7 @@ jobs:
   sandbox:
     if: github.ref == 'refs/heads/experiment/nano-designer'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -88,6 +88,18 @@ jobs:
           print("Standalone optimized size is not the incremental production APK size.")
           PY
           cat nano-apk-size.txt >> "$GITHUB_STEP_SUMMARY"
+      - name: Enable KVM for real APK startup smoke test
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Start both exact candidate APKs and exercise real Nano SDK
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          script: bash experiments/nano/ci-runtime-smoke.sh
       # Candidates are disposable test-key APKs; only the trusted main publisher distributes updates.
       - name: Upload verified signing candidates
         uses: actions/upload-artifact@v4
@@ -104,6 +116,7 @@ jobs:
             experiments/nano/build/reports/
             experiments/nano/build/test-results/
             nano-apk-*.txt
+            nano-runtime-results/
             experiments/nano/build/outputs/mapping/release/
           if-no-files-found: ignore
           retention-days: 7

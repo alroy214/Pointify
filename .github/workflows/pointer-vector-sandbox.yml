@@ -30,15 +30,19 @@ jobs:
       - name: Build isolated cursor trial module
         working-directory: sandbox/pointer-vector
         run: gradle :app:assembleDebug --no-daemon
+      - name: Verify API37 image availability
+        run: |
+          sdkmanager --list > sdk-catalog.txt
+          grep -F 'system-images;android-37;google_apis;x86_64' sdk-catalog.txt
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Disposable API36 Vector runtime smoke
+      - name: Disposable API37 Vector runtime smoke
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 36
+          api-level: 37
           target: google_apis
           arch: x86_64
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim

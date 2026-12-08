@@ -145,7 +145,6 @@ try {
         $_.Name -match '^\d+\.\d+\.\d+$' -and (Test-Path (Join-Path $_.FullName 'apksigner.bat')) -and (Test-Path (Join-Path $_.FullName 'aapt.exe'))
     } | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
     if (-not $bt) { throw 'Install Android SDK Build-Tools via SDK Manager.' }
-    $signer = Join-Path $bt.FullName 'apksigner.bat'
     $aapt = Join-Path $bt.FullName 'aapt.exe'
 
     $deviceLines = (Invoke-Native $script:adb @('devices','-l')) -split '\r?\n'
@@ -182,9 +181,33 @@ try {
     Unwrap-Artifact (Join-Path $work 'sum-download.bin') 'SHA256SUMS' $sums $false
     $sumLines = @(Get-Content -LiteralPath $sums | Where-Object { $_ -match ('^[0-9a-fA-F]{64}\s+\*?' + [regex]::Escape($name) + '$') })
     if ($sumLines.Count -ne 1 -or (Get-FileHash -LiteralPath $apk -Algorithm SHA256).Hash -ine $sumLines[0].Substring(0,64)) { throw 'APK SHA-256 mismatch.' }
-    $cert = Invoke-Native $signer @('verify','--print-certs',$apk)
-    $pins = @([regex]::Matches($cert,'(?im)^\s*Signer #\d+ certificate SHA-256 digest:\s*([a-f0-9]{64})\s*$') | ForEach-Object { $_.Groups[1].Value })
-    if ($pins.Count -ne 1 -or $pins[0] -ine $pin) { throw 'Unexpected signing certificate.' }
+    # Same structured verifier as the trusted main publisher; no CLI text parsing.
+    $javaCommand = Get-Command java.exe -ErrorAction SilentlyContinue
+    $java = if ($javaCommand) { $javaCommand.Source } elseif ($env:JAVA_HOME -and (Test-Path (Join-Path $env:JAVA_HOME 'bin\java.exe'))) { Join-Path $env:JAVA_HOME 'bin\java.exe' } else { Join-Path $env:ProgramFiles 'Android\Android Studio\jbr\bin\java.exe' }
+    if (-not (Test-Path $java)) { throw 'Java 17 or newer is required for APK signature verification.' }
+    $jar = Join-Path $bt.FullName 'lib\apksigner.jar'
+    if (-not (Test-Path $jar)) { throw 'Missing Android SDK apksigner.jar.' }
+    $verifier = Join-Path $work 'VerifyNano.java'
+    @'
+import com.android.apksig.ApkVerifier;
+import java.io.File;
+import java.security.MessageDigest;
+import java.util.HexFormat;
+class VerifyNano {
+    public static void main(String[] args) throws Exception {
+        var result = new ApkVerifier.Builder(new File(args[0])).build().verify();
+        var certs = result.getSignerCertificates();
+        if (!result.isVerified() || certs.size() != 1 || result.isVerifiedUsingV31Scheme()) {
+            throw new SecurityException("Invalid APK signature or signer count");
+        }
+        var actual = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(certs.get(0).getEncoded()));
+        if (!actual.equalsIgnoreCase(args[1])) {
+            throw new SecurityException("APK certificate pin mismatch");
+        }
+    }
+}
+'@ | Set-Content -LiteralPath $verifier -Encoding ASCII
+    $null = Invoke-Native $java @('--class-path',$jar,$verifier,$apk,$pin)
     $badging = Invoke-Native $aapt @('dump','badging',$apk)
     if ($badging -notmatch "(?m)^package: name='$([regex]::Escape($package))' versionCode='([0-9]+)' versionName='([^']+)'") { throw 'Unexpected package or version.' }
     $report.versionCode = $Matches[1]; $report.version = $Matches[2]

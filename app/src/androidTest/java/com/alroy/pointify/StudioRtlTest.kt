@@ -148,9 +148,10 @@ class StudioRtlTest {
                 "Label $screen: line width $lineWidth, node width ${labelBounds.width}",
                 lineWidth <= labelBounds.width + 1f
             )
+            val lineBottom = layout.getLineBottom(0)
             assertTrue(
-                "Label $screen: line bottom ${layout.getLineBottom(0)}, height ${labelBounds.height}",
-                layout.getLineBottom(0) <= labelBounds.height + 1f
+                "Label $screen: line bottom $lineBottom, height ${labelBounds.height}",
+                lineBottom <= labelBounds.height + 1f
             )
         }
     }

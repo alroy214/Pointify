@@ -43,7 +43,11 @@ internal fun StudioScaffold(
     onExpand: (Screen) -> Unit,
     content: @Composable (PaddingValues, Boolean, Boolean) -> Unit
 ) {
-    val progress = if (page == Screen.Home) scrollProgress else page.ordinal.toFloat()
+    val progress = if (page == Screen.Home) {
+        navigationProgress(scrollProgress, communityPage != null)
+    } else {
+        navigationScreens.indexOf(page).toFloat()
+    }
     val selected = if (page == Screen.Home) visibleSection else page
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= StudioDimensions.WideLayoutBreakpoint

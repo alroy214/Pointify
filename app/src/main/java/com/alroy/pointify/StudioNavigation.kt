@@ -67,7 +67,24 @@ internal enum class Screen(@StringRes val titleRes: Int) {
 
 // Community is a dedicated Preview page, not an additional Home scroll stage.
 internal val navigationScreens: List<Screen>
-    get() = Screen.entries.filter { it != Screen.Community || communityPage != null }
+    get() = navigationOrder(communityPage != null)
+
+internal fun navigationOrder(communityEnabled: Boolean): List<Screen> =
+    if (communityEnabled) {
+        listOf(Screen.Home, Screen.Library, Screen.Editor, Screen.Community, Screen.Settings)
+    } else {
+        listOf(Screen.Home, Screen.Library, Screen.Editor, Screen.Settings)
+    }
+
+// The Home geometry still has four stages. Only the visible navigation index changes.
+internal fun navigationProgress(homeProgress: Float, communityEnabled: Boolean): Float {
+    val editor = Screen.Editor.ordinal.toFloat()
+    return if (communityEnabled && homeProgress > editor) {
+        homeProgress + (homeProgress - editor)
+    } else {
+        homeProgress
+    }
+}
 
 /** Stable anchor keys are persisted and used for test tags; never localized. */
 internal enum class DetailAnchor(val key: String) {
@@ -182,9 +199,9 @@ private fun BottomNavigationTabs(
     val idle = MaterialTheme.colorScheme.onSurfaceVariant
     val active = MaterialTheme.colorScheme.onSecondaryContainer
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        navigationScreens.forEach { section ->
+        navigationScreens.forEachIndexed { index, section ->
             val selected = section == activeSection
-            val weight = (1f - abs(animated - section.ordinal)).coerceIn(0f, 1f)
+            val weight = (1f - abs(animated - index)).coerceIn(0f, 1f)
             Column(
                 Modifier.weight(1f).height(80.dp).clip(RoundedCornerShape(16.dp))
                     .combinedClickable(role = Role.Tab, onClick = {
@@ -295,8 +312,8 @@ private fun RailNavigationTabs(
     val idle = MaterialTheme.colorScheme.onSurfaceVariant
     val selected = MaterialTheme.colorScheme.onPrimaryContainer
     Column {
-        navigationScreens.forEach { s ->
-            val weight = (1f - kotlin.math.abs(animated - s.ordinal)).coerceIn(0f, 1f)
+        navigationScreens.forEachIndexed { index, s ->
+            val weight = (1f - kotlin.math.abs(animated - index)).coerceIn(0f, 1f)
             CompositionLocalProvider(
                 LocalContentColor provides lerp(idle, selected, weight)
             ) {

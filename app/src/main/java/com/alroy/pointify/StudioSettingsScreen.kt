@@ -24,15 +24,13 @@ internal fun StudioSettingsScreen(
     changeAppearance: ((StudioState) -> StudioState) -> Unit,
     showAbout: () -> Unit,
     resetSettings: () -> Unit,
-    factoryReset: () -> Unit,
-    community: @Composable () -> Unit = {}
+    factoryReset: () -> Unit
 ) {
     Text(
         stringResource(R.string.ui_settings),
         style = MaterialTheme.typography.headlineMedium,
         fontWeight = FontWeight.SemiBold
     )
-    community()
     Panel(stringResource(R.string.ui_pointer_behavior), reset = { setRemouse(false) }) {
         ToggleRow(
             stringResource(R.string.ui_remouse_on_boot),

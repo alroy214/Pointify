@@ -97,9 +97,7 @@ internal fun Studio(
             home = { content.Home(wide, problem) },
             library = { content.Library(wide) },
             editor = { anchor -> content.Editor(wide, anchor) },
-            settings = { anchor ->
-                content.Settings(anchor) { communityEntry?.invoke(store, images) }
-            },
+            settings = { anchor -> content.Settings(anchor) },
             community = { communityPage?.invoke(store, images, navigation::back) }
         )
     }
@@ -368,7 +366,7 @@ private class StudioContent(
     }
 
     @Composable
-    fun Settings(anchor: (DetailAnchor) -> Modifier, community: @Composable () -> Unit) {
+    fun Settings(anchor: (DetailAnchor) -> Modifier) {
         StudioSettingsScreen(
             state = state,
             anchor = anchor,
@@ -380,8 +378,7 @@ private class StudioContent(
             },
             showAbout = { dialogs.about = true },
             resetSettings = { if (runtime.idle) dialogs.settingsReset = true },
-            factoryReset = { if (runtime.idle) dialogs.factoryReset = true },
-            community = community
+            factoryReset = { if (runtime.idle) dialogs.factoryReset = true }
         )
     }
 

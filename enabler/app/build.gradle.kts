@@ -6,8 +6,8 @@ android {
         applicationId = "com.alroy.pointify.enabler"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = providers.gradleProperty("pointifyVersionCode").orElse("1").get().toInt()
+        versionName = providers.gradleProperty("pointifyVersion").orElse("1.0.0").get()
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

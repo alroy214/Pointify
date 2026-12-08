@@ -4,3 +4,5 @@ Separate companion screen: API range, visible Samsung OEM method (candidate, not
 Integrated API33 UI smoke now opens the actual companion before activation and after provider recovery; verifies expected diagnostic state and enabled refresh control from accessibility hierarchy, collects screenshots and XML. This is English runtime evidence only; Hebrew and full accessibility visual review are not yet verified. No new permissions.
 
 Run 48009581986 failed UI assertion only: retrieved actual XML showed expected disconnected status and enabled native button text REFRESH DIAGNOSTICS; fixed case-insensitive comparison and failure evidence logging. Next test adds Hebrew per-app locale and screenshot. Visual review still required.
+
+Physical target eligibility: stock Google Pixel ARM64 user builds with known API families; actual backend ABI must resolve before readiness. Physical Pixel acceptance is outside scope; do not interpret an eligible runtime as certification.

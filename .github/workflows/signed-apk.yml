@@ -13,20 +13,20 @@ jobs:
     runs-on: ubuntu-latest
     environment: pointify-signing
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: '9.3.1'
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
         with:
           cmdline-tools-version: '15859902'
-          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0 platforms;android-36 build-tools;36.0.0'
       - name: Set build version
         run: |
           set -euo pipefail
@@ -35,6 +35,8 @@ jobs:
           echo "POINTIFY_VERSION=0.2.$patch" >> "$GITHUB_ENV"
           echo "POINTIFY_VERSION_CODE=$((2 + patch))" >> "$GITHUB_ENV"
       - run: gradle :app:lintDebug :app:testDebugUnitTest -PpointifyVersion="$POINTIFY_VERSION" -PpointifyVersionCode="$POINTIFY_VERSION_CODE"
+      - name: Check and build unsigned companion
+        run: gradle -p enabler :app:testDebugUnitTest :app:lintDebug :app:assembleRelease -PpointifyVersion="$POINTIFY_VERSION" -PpointifyVersionCode="$POINTIFY_VERSION_CODE"
       - name: Build with permanent key and verify certificate
         env:
           KEYSTORE: ${{ secrets.POINTIFY_KEYSTORE_BASE64 }}
@@ -51,9 +53,57 @@ jobs:
           printf '%s' "$KEYSTORE" | base64 --decode > "$POINTIFY_KEYSTORE_PATH"
           gradle :app:assembleRelease -PpointifyVersion="$POINTIFY_VERSION" -PpointifyVersionCode="$POINTIFY_VERSION_CODE"
           APK=app/build/outputs/apk/release/app-release.apk
-          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs "$APK" > "$RUNNER_TEMP/cert.txt"
-          actual=$(awk -F ': ' '/^Signer #1 certificate SHA-256 digest:/ {print $2}' "$RUNNER_TEMP/cert.txt")
-          [[ "${actual,,}" == "${CERT_PIN,,}" ]] || { echo "::error::Signing certificate pin mismatch"; exit 1; }
+          # Verify the configured key and signed APK independently, without parsing CLI certificate output.
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          verifier="$RUNNER_TEMP/VerifyPointify.java"
+          cert="$RUNNER_TEMP/pointify-cert.der"
+          testkey="$RUNNER_TEMP/pointify-verifier-test.p12"
+          testcert="$RUNNER_TEMP/pointify-verifier-test.der"
+          testapk="$RUNNER_TEMP/pointify-verifier-test.apk"
+          trap 'rm -f "$POINTIFY_KEYSTORE_PATH" "$cert" "$verifier" "$testkey" "$testcert" "$testapk" "$testapk.idsig"' EXIT
+          keytool -exportcert -keystore "$POINTIFY_KEYSTORE_PATH" -alias "$POINTIFY_KEY_ALIAS" -storepass:env POINTIFY_STORE_PASSWORD -file "$cert"
+          keypin=$(sha256sum "$cert" | cut -d' ' -f1)
+          [[ "${keypin,,}" == "${CERT_PIN,,}" ]] || { echo "::error::Configured Main keystore certificate does not match its existing pin"; exit 1; }
+          cat > "$verifier" <<'JAVA'
+          import com.android.apksig.ApkVerifier;
+          import java.io.File;
+          import java.security.MessageDigest;
+          import java.util.HexFormat;
+
+          class VerifyPointify {
+              public static void main(String[] args) throws Exception {
+                  var result = new ApkVerifier.Builder(new File(args[0])).build().verify();
+                  if (!result.isVerified()) {
+                      throw new SecurityException("APK signature verification failed: " + result.getErrors());
+                  }
+                  var signers = result.getSignerCertificates();
+                  if (signers.size() != 1 || result.isVerifiedUsingV31Scheme()) {
+                      throw new SecurityException("Expected a single non-rotated signer");
+                  }
+                  var actual = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                      .digest(signers.get(0).getEncoded()));
+                  if (!actual.equalsIgnoreCase(args[1])) {
+                      throw new SecurityException("APK signing certificate pin mismatch: actual=" + actual);
+                  }
+                  System.out.println("Verified single pinned certificate: " + actual);
+              }
+          }
+          JAVA
+          jar="$tools/lib/apksigner.jar"
+          test -f "$jar"
+          verify_pin() { java --class-path "$jar" "$verifier" "$1" "$2"; }
+          # Verify the real APK first; do not publish on any mismatch.
+          verify_pin "$APK" "$CERT_PIN"
+          # Positive and negative controls using a disposable test certificate.
+          keytool -genkeypair -alias test -keystore "$testkey" -storetype PKCS12 -storepass temporary-test-only -keyalg RSA -keysize 2048 -validity 1 -dname CN=PointifyVerifierTest
+          keytool -exportcert -alias test -keystore "$testkey" -storepass temporary-test-only -file "$testcert"
+          testpin=$(sha256sum "$testcert" | cut -d' ' -f1)
+          "$tools/apksigner" sign --ks "$testkey" --ks-key-alias test --ks-pass pass:temporary-test-only --key-pass pass:temporary-test-only --v4-signing-enabled false --out "$testapk" "$APK"
+          verify_pin "$testapk" "$testpin"
+          if verify_pin "$testapk" "$CERT_PIN"; then
+            echo "::error::Verifier incorrectly accepted a different certificate"; exit 1
+          fi
+          echo "Main certificate verifier self-test passed"
           mkdir -p dist
           badging=$("$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "$APK")
           grep "^package: name='com.alroy.pointify'" <<< "$badging"
@@ -61,8 +111,20 @@ jobs:
           [[ "$version" == "$POINTIFY_VERSION" ]]
           filename="Pointify ${version}.apk"
           cp "$APK" "dist/$filename"
-          (cd dist && sha256sum "$filename" > SHA256SUMS.txt)
-      - uses: actions/upload-artifact@v4
+          companion="Pointify-Enabler-$version-$POINTIFY_VERSION_CODE.apk"
+          unsigned=enabler/app/build/outputs/apk/release/app-release-unsigned.apk
+          aligned="$RUNNER_TEMP/pointify-enabler-aligned.apk"
+          "$tools/zipalign" -P 16 -f 4 "$unsigned" "$aligned"
+          "$tools/apksigner" sign --ks "$POINTIFY_KEYSTORE_PATH" --ks-key-alias "$POINTIFY_KEY_ALIAS" --ks-pass env:POINTIFY_STORE_PASSWORD --key-pass env:POINTIFY_KEY_PASSWORD --v4-signing-enabled false --out "dist/$companion" "$aligned"
+          rm -f "$aligned"
+          verify_pin "dist/$companion" "$CERT_PIN"
+          python3 enabler/tools/release/verify_candidates.py --host "dist/$filename" --companion "dist/$companion" --cert-sha256 "$CERT_PIN" --apksig-jar "$jar" --aapt2 "$tools/aapt" --dexdump "$tools/dexdump"
+          companion_badging=$("$tools/aapt" dump badging "dist/$companion")
+          grep -F "versionCode='$POINTIFY_VERSION_CODE'" <<< "$companion_badging"
+          grep -F "versionName='$POINTIFY_VERSION'" <<< "$companion_badging"
+          (cd dist && sha256sum "$filename" "$companion" > SHA256SUMS.txt)
+          echo "PERMANENT_SIGNED_PAIR_VERIFIED=true"
+      - uses: actions/upload-artifact@v7
         with:
           name: Pointify-signed-test-APK
           path: dist/
@@ -75,7 +137,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: Pointify-signed-test-APK
           path: dist
@@ -87,14 +149,16 @@ jobs:
           set -euo pipefail
           (cd dist && sha256sum -c SHA256SUMS.txt)
           shopt -s nullglob
-          apks=(dist/*.apk)
-          [[ ${#apks[@]} -eq 1 ]]
-          filename=${apks[0]##*/}
+          hosts=(dist/Pointify\ *.apk)
+          companions=(dist/Pointify-Enabler-*.apk)
+          [[ ${#hosts[@]} -eq 1 && ${#companions[@]} -eq 1 ]]
+          filename=${hosts[0]##*/}
           [[ "$filename" =~ ^Pointify\ (0\.2\.[0-9]+)\.apk$ ]]
           version=${BASH_REMATCH[1]}
+          [[ "${companions[0]##*/}" == Pointify-Enabler-"$version"-*.apk ]]
           TAG="v$version"
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "::notice::Version $version already published; leaving original release intact."
             exit 0
           fi
-          gh release create "$TAG" "${apks[0]}#Pointify $version.apk" dist/SHA256SUMS.txt --target "$GITHUB_SHA" --title "Pointify $version" --notes "Experimental signed APK from main. Commit: $GITHUB_SHA." --latest
+          gh release create "$TAG" "${hosts[0]}#Pointify $version.apk" "${companions[0]}" dist/SHA256SUMS.txt --target "$GITHUB_SHA" --title "Pointify $version" --notes "Signed Pointify and optional matching Pointify Enabler. Enabler targets compatible Google Pixel ARM64 with Vector API 102; physical Pixel validation is not established. Samsung native support remains independent. See enabler/README.md for setup and recovery. Commit: $GITHUB_SHA." --latest

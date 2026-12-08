@@ -34,3 +34,8 @@ Freeze new features. Current blockers are final CI, live Preview configuration/d
 ## 26.11.8 build isolation gate
 
 The emulator factory and local endpoint are debug-only sources. Release refuses the test constructor path. Live Auth and Firestore verify exact named app, package, project, app ID and sender; live Firestore requires its default TLS endpoint. CI assembles the adapter release AAR and checks its own manifest/classes for test endpoint, fixture, explicit App Check provider and live API key markers, plus tracked credential filenames and community CI credential injection. Public app/project identifiers are not secrets. This is isolated-module validation, not a scan of a final signed host APK or every transitive library. On integration, repeat the check on final merged manifest, release DEX, runtime dependency graph and build variant config. Never embed admin credentials; a client Firebase API key will be needed for the explicitly enabled live environment and is not an authorization secret. No Production config injection or deployment.
+
+
+## Acceptance handoff (2026-12-08)
+
+[Module acceptance](MODULE_ACCEPTANCE.md) closes the isolated 26.3 deliverable; native host integration remains 26.4. [Physical-device matrix](DEVICE_ACCEPTANCE.md) defines 26.11.9; all device checks remain unexecuted. Exact-code library and Android emulator runs passed for c914ab88. #23 closed, #13/#24 open at handoff. No host merge or activation.

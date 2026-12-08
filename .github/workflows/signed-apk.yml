@@ -51,9 +51,57 @@ jobs:
           printf '%s' "$KEYSTORE" | base64 --decode > "$POINTIFY_KEYSTORE_PATH"
           gradle :app:assembleRelease -PpointifyVersion="$POINTIFY_VERSION" -PpointifyVersionCode="$POINTIFY_VERSION_CODE"
           APK=app/build/outputs/apk/release/app-release.apk
-          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs "$APK" > "$RUNNER_TEMP/cert.txt"
-          actual=$(awk -F ': ' '/^Signer #1 certificate SHA-256 digest:/ {print $2}' "$RUNNER_TEMP/cert.txt")
-          [[ "${actual,,}" == "${CERT_PIN,,}" ]] || { echo "::error::Signing certificate pin mismatch"; exit 1; }
+          # Verify the configured key and signed APK independently, without parsing CLI certificate output.
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          verifier="$RUNNER_TEMP/VerifyPointify.java"
+          cert="$RUNNER_TEMP/pointify-cert.der"
+          testkey="$RUNNER_TEMP/pointify-verifier-test.p12"
+          testcert="$RUNNER_TEMP/pointify-verifier-test.der"
+          testapk="$RUNNER_TEMP/pointify-verifier-test.apk"
+          trap 'rm -f "$POINTIFY_KEYSTORE_PATH" "$cert" "$verifier" "$testkey" "$testcert" "$testapk" "$testapk.idsig"' EXIT
+          keytool -exportcert -keystore "$POINTIFY_KEYSTORE_PATH" -alias "$POINTIFY_KEY_ALIAS" -storepass:env POINTIFY_STORE_PASSWORD -file "$cert"
+          keypin=$(sha256sum "$cert" | cut -d' ' -f1)
+          [[ "${keypin,,}" == "${CERT_PIN,,}" ]] || { echo "::error::Configured Main keystore certificate does not match its existing pin"; exit 1; }
+          cat > "$verifier" <<'JAVA'
+          import com.android.apksig.ApkVerifier;
+          import java.io.File;
+          import java.security.MessageDigest;
+          import java.util.HexFormat;
+
+          class VerifyPointify {
+              public static void main(String[] args) throws Exception {
+                  var result = new ApkVerifier.Builder(new File(args[0])).build().verify();
+                  if (!result.isVerified()) {
+                      throw new SecurityException("APK signature verification failed: " + result.getErrors());
+                  }
+                  var signers = result.getSignerCertificates();
+                  if (signers.size() != 1 || result.isVerifiedUsingV31Scheme()) {
+                      throw new SecurityException("Expected a single non-rotated signer");
+                  }
+                  var actual = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                      .digest(signers.get(0).getEncoded()));
+                  if (!actual.equalsIgnoreCase(args[1])) {
+                      throw new SecurityException("APK signing certificate pin mismatch: actual=" + actual);
+                  }
+                  System.out.println("Verified single pinned certificate: " + actual);
+              }
+          }
+          JAVA
+          jar="$tools/lib/apksigner.jar"
+          test -f "$jar"
+          verify_pin() { java --class-path "$jar" "$verifier" "$1" "$2"; }
+          # Verify the real APK first; do not publish on any mismatch.
+          verify_pin "$APK" "$CERT_PIN"
+          # Positive and negative controls using a disposable test certificate.
+          keytool -genkeypair -alias test -keystore "$testkey" -storetype PKCS12 -storepass temporary-test-only -keyalg RSA -keysize 2048 -validity 1 -dname CN=PointifyVerifierTest
+          keytool -exportcert -alias test -keystore "$testkey" -storepass temporary-test-only -file "$testcert"
+          testpin=$(sha256sum "$testcert" | cut -d' ' -f1)
+          "$tools/apksigner" sign --ks "$testkey" --ks-key-alias test --ks-pass pass:temporary-test-only --key-pass pass:temporary-test-only --v4-signing-enabled false --out "$testapk" "$APK"
+          verify_pin "$testapk" "$testpin"
+          if verify_pin "$testapk" "$CERT_PIN"; then
+            echo "::error::Verifier incorrectly accepted a different certificate"; exit 1
+          fi
+          echo "Main certificate verifier self-test passed"
           mkdir -p dist
           badging=$("$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "$APK")
           grep "^package: name='com.alroy.pointify'" <<< "$badging"

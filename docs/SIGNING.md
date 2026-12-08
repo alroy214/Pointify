@@ -23,3 +23,7 @@ Create environment variable POINTIFY_CERT_SHA256 containing the keytool certific
 For manual publication, select Actions > Signed Pointify APK > Run workflow > main. The workflow publishes a direct APK and checksum on GitHub Releases. Missing signing configuration or a mismatched certificate fails the job; no disposable debug-key fallback is used.
 
 Protect main and review all workflow changes. Keep signing credentials out of pull-request workflows and preserve the existing certificate for updates.
+
+## Certificate verification
+
+Main verifies the certificate exported from the configured keystore against the existing pinned SHA-256, then verifies the actual APK with the SDK's ApkVerifier API rather than parsing version-dependent CLI output. Both checks must succeed. The verifier requires a single non-rotated signer and runs positive and negative controls using a disposable certificate; the test APK is never published. A genuine key/pin mismatch is a hard failure and must be investigated, not fixed by replacing the pin. No signing identity, environment, secrets or versioning changes.

@@ -3,6 +3,7 @@ package com.alroy.pointify.community
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -19,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 
@@ -46,10 +48,17 @@ fun CommunityCreatorProfile(
     canIgnore: Boolean,
     onSetIgnored: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    preview: (@Composable (GalleryDesign, Modifier) -> Unit)? = null,
 ) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(profile.displayName, style = MaterialTheme.typography.headlineSmall)
-        profile.handle?.let { Text("@" + it) }
+        Row(verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (preview != null) CommunityAvatarIcon(profile.avatar, preview, Modifier.size(64.dp))
+            Column(Modifier.weight(1f)) {
+                Text(profile.displayName, style = MaterialTheme.typography.headlineSmall)
+                profile.handle?.let { Text("@" + it) }
+            }
+        }
         if (canIgnore) {
             TextButton(onClick = { onSetIgnored(!ignored) }) {
                 Text(stringResource(if (ignored) R.string.community_unignore_creator else R.string.community_ignore_creator))

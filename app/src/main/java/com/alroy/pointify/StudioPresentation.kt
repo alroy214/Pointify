@@ -68,8 +68,9 @@ internal fun StudioScaffold(
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= StudioDimensions.WideLayoutBreakpoint
         val safeInsets = WindowInsets.safeDrawing.asPaddingValues()
-        val railHeight = NavigationRailTabHeight * navigationScreens.size + NavigationRailTrackInset +
-            safeInsets.calculateTopPadding() + safeInsets.calculateBottomPadding()
+        val railHeight =
+            NavigationRailTabHeight * navigationScreens.size + NavigationRailTrackInset +
+                safeInsets.calculateTopPadding() + safeInsets.calculateBottomPadding()
         val rail = wide && !appearance.bottomNavigation && maxHeight >= railHeight
         Row(Modifier.fillMaxSize()) {
             if (rail) StudioRail(progress, selected, select = onSelect, expand = onExpand)

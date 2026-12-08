@@ -25,7 +25,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 
 @Composable
-fun CommunityModerationDialogs(controller: CommunityModerationController) {
+fun CommunityModerationDialogs(
+    controller: CommunityModerationController,
+    preview: (@Composable (GalleryDesign, Modifier) -> Unit)? = null,
+) {
     val state by controller.state.collectAsState()
     when {
         state.busy -> AlertDialog(
@@ -55,7 +58,7 @@ fun CommunityModerationDialogs(controller: CommunityModerationController) {
             title = { Text(stringResource(R.string.community_view_creator)) },
             text = {
                 CommunityCreatorProfile(requireNotNull(state.creator), state.ignored,
-                    state.canIgnore, controller::setIgnored)
+                    state.canIgnore, controller::setIgnored, preview = preview)
             },
             confirmButton = { TextButton(onClick = controller::dismiss) {
                 Text(stringResource(R.string.community_close))

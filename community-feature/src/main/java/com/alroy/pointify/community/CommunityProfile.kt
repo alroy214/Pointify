@@ -16,8 +16,20 @@ val communityAvatarDoodles = listOf(
 private val handlePattern = Regex("[a-z0-9_]{3,20}")
 fun validHandle(value: String): Boolean = handlePattern.matches(value)
 
-data class CommunityAvatar(val doodle: Int = 0, val pointer: CommunityPointer? = null) {
-    init { require(doodle in communityAvatarDoodles.indices) }
+const val AVATAR_BACKGROUND_COUNT = 8
+
+data class CommunityAvatar(
+    val doodle: Int = 0,
+    val pointer: CommunityPointer? = null,
+    val backgroundIndex: Int? = null,
+) {
+    init {
+        require(doodle in communityAvatarDoodles.indices)
+        require(backgroundIndex == null || backgroundIndex in 0 until AVATAR_BACKGROUND_COUNT)
+    }
+
+    val effectiveBackgroundIndex: Int
+        get() = backgroundIndex ?: doodle % AVATAR_BACKGROUND_COUNT
 }
 
 data class ProfileDraft(
@@ -112,7 +124,7 @@ class CommunityProfileController(
             val design = studio.resolveReviewedSource(id)
             require(design.imageCopy() == null) { "Only vector designs are allowed as avatars" }
             if (!closed) mutable.value = mutable.value.copy(
-                draft = mutable.value.draft.copy(avatar = CommunityAvatar(pointer = design.pointer)),
+                draft = mutable.value.draft.copy(avatar = mutable.value.draft.avatar.copy(pointer = design.pointer)),
                 sources = null,
             )
         }

@@ -126,10 +126,14 @@ class FirestoreCommunityRepository internal constructor(
                 tx.delete(db.collection("handles").document(previous))
             }
             if (!target.exists()) tx.set(claim, mapOf("uid" to viewer))
-            tx.set(ref, mapOf("displayName" to profile.name, "handle" to profile.handle,
+            val fields = mutableMapOf<String, Any?>(
+                "displayName" to profile.name, "handle" to profile.handle,
                 "doodle" to profile.avatar.doodle,
                 "avatarPointer" to profile.avatar.pointer?.wireMap(),
-                "updatedAt" to FieldValue.serverTimestamp()))
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+            profile.avatar.backgroundIndex?.let { fields["backgroundIndex"] = it }
+            tx.set(ref, fields)
         }.await()
         sameSession(viewer)
         displayNames.clear()
@@ -144,7 +148,8 @@ class FirestoreCommunityRepository internal constructor(
     private fun DocumentSnapshot.profileAvatar(): CommunityAvatar {
         val doodle = (getLong("doodle") ?: 0L).toInt()
         val raw = get("avatarPointer") as? Map<*, *>
-        return CommunityAvatar(doodle, raw?.let(::parsePointer))
+        val background = getLong("backgroundIndex")?.also { require(it in 0L..7L) }?.toInt()
+        return CommunityAvatar(doodle, raw?.let(::parsePointer), background)
     }
 
     override suspend fun loadIgnoredCreators(): Set<String> = catalogCall {

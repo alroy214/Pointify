@@ -4,9 +4,12 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.clickable
@@ -26,6 +29,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -59,7 +63,7 @@ internal fun CommunityAvatarIcon(
     preview: @Composable (GalleryDesign, Modifier) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val color = avatarColors[avatar.doodle % avatarColors.size]
+    val color = avatarColors[avatar.effectiveBackgroundIndex]
     Box(modifier.clip(CircleShape).background(color.copy(alpha = .24f)),
         contentAlignment = Alignment.Center) {
         if (avatar.pointer != null) {
@@ -114,7 +118,9 @@ internal fun CommunityProfilePanel(
     }
     if (picker) AvatarPicker(draft.avatar, preview, { avatar ->
         controller.edit(draft.copy(avatar = avatar)); picker = false
-    }, { picker = false; controller.choosePointer() }, { picker = false })
+    }, { avatar ->
+        controller.edit(draft.copy(avatar = avatar)); picker = false; controller.choosePointer()
+    }, { picker = false })
     state.sources?.let { sources ->
         AlertDialog(onDismissRequest = controller::closePicker,
             title = { Text(stringResource(R.string.community_avatar_pointer)) },
@@ -166,7 +172,7 @@ private fun AvatarPicker(
     selected: CommunityAvatar,
     preview: @Composable (GalleryDesign, Modifier) -> Unit,
     choose: (CommunityAvatar) -> Unit,
-    choosePointer: () -> Unit,
+    choosePointer: (CommunityAvatar) -> Unit,
     close: () -> Unit,
 ) {
     var pending by remember(selected) { mutableStateOf(selected) }
@@ -179,16 +185,20 @@ private fun AvatarPicker(
                 modifier = Modifier.heightIn(max = 440.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    AvatarBackgroundPicker(pending) { pending = pending.copy(backgroundIndex = it) }
+                }
                 itemsIndexed(communityAvatarDoodles) { index, _ ->
                     val active = pending.pointer == null && pending.doodle == index
-                    val color = avatarColors[index % avatarColors.size]
+                    val candidate = pending.copy(doodle = index, pointer = null)
+                    val color = avatarColors[candidate.effectiveBackgroundIndex]
                     Box(Modifier.aspectRatio(1f).clip(CircleShape)
                         .border(if (active) 2.dp else 0.dp,
                             if (active) color else Color.Transparent, CircleShape)
                         .selectable(selected = active, role = Role.RadioButton,
-                            onClick = { pending = CommunityAvatar(index) }),
+                            onClick = { pending = candidate }),
                         contentAlignment = Alignment.Center) {
-                        CommunityAvatarIcon(CommunityAvatar(index), preview,
+                        CommunityAvatarIcon(candidate, preview,
                             Modifier.fillMaxSize().padding(3.dp))
                     }
                 }
@@ -196,13 +206,46 @@ private fun AvatarPicker(
         },
         confirmButton = {
             TextButton(onClick = { choose(pending) }) {
-                Text(stringResource(R.string.community_save_profile))
+                Text(stringResource(R.string.community_avatar_apply))
             }
         },
         dismissButton = {
-            TextButton(onClick = choosePointer) {
+            TextButton(onClick = { choosePointer(pending) }) {
                 Text(stringResource(R.string.community_avatar_pointer))
             }
         },
     )
+}
+
+@Composable
+private fun AvatarBackgroundPicker(avatar: CommunityAvatar, choose: (Int?) -> Unit) {
+    val names = stringArrayResource(R.array.community_avatar_background_names)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.community_avatar_background),
+                modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            TextButton(onClick = { choose(null) }) {
+                Text(stringResource(R.string.community_avatar_background_reset))
+            }
+        }
+        repeat(2) { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                repeat(4) { column ->
+                    val index = row * 4 + column
+                    val selected = avatar.backgroundIndex == index
+                    Box(Modifier.weight(1f).height(48.dp),
+                        contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(40.dp).clip(CircleShape)
+                            .background(avatarColors[index])
+                            .border(if (selected) 3.dp else 0.dp,
+                                if (selected) MaterialTheme.colorScheme.onSurface else Color.Transparent,
+                                CircleShape)
+                            .selectable(selected = selected, role = Role.RadioButton,
+                                onClick = { choose(index) })
+                            .semantics { contentDescription = names[index] })
+                    }
+                }
+            }
+        }
+    }
 }

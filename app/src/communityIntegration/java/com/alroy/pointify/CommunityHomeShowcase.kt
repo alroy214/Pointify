@@ -109,11 +109,22 @@ private fun ShowcaseBody(
     ui: CommunityUiState?,
     open: () -> Unit
 ) {
-    val ignored = ui?.gallery?.filter?.ignoredCreators.orEmpty()
-    val designs = ui?.homeCatalog?.filterNot { it.creatorId in ignored }
-        ?.take(SHOWCASE_LIMIT)
-    val failure = ui?.homeFailure ?: ui?.gallery?.failure
-    val hasPublicCache = !designs.isNullOrEmpty() && ui?.publicCatalog == true
+    if (host == null) {
+        ShowcaseNotice(R.string.community_home_guest)
+        return
+    }
+    if (host.failed) {
+        ShowcaseNotice(R.string.community_home_unavailable)
+        return
+    }
+    if (controller == null || ui == null) {
+        ShowcaseSkeleton()
+        return
+    }
+    val ignored = ui.gallery.filter.ignoredCreators
+    val designs = ui.homeCatalog?.filterNot { it.creatorId in ignored }?.take(SHOWCASE_LIMIT)
+    val failure = ui.homeFailure ?: ui.gallery.failure
+    val hasPublicCache = !designs.isNullOrEmpty() && ui.publicCatalog
     when {
         failure != null && !hasPublicCache -> ShowcaseNotice(
             if (failure == CommunityFailure.CONNECTION) {
@@ -122,13 +133,9 @@ private fun ShowcaseBody(
                 R.string.community_home_unavailable
             }
         )
-        !designs.isNullOrEmpty() && controller != null && host != null ->
-            ShowcaseCatalog(designs, host, controller, ui, failure, open)
+        !designs.isNullOrEmpty() -> ShowcaseCatalog(designs, host, controller, ui, failure, open)
         designs != null -> ShowcaseNotice(R.string.community_home_empty)
-        host?.failed == true -> ShowcaseNotice(R.string.community_home_unavailable)
-        ui == null && host != null -> ShowcaseSkeleton()
-        ui != null && (ui.homeLoading || ui.gallery.loadState == GalleryLoadState.Loading) ->
-            ShowcaseSkeleton()
+        ui.homeLoading || ui.gallery.loadState == GalleryLoadState.Loading -> ShowcaseSkeleton()
         else -> ShowcaseNotice(R.string.community_home_guest)
     }
 }

@@ -109,4 +109,11 @@
     <string name="community_profile_create">Create your profile</string>
     <string name="community_profile_edit">Edit profile</string>
     <string name="community_handle_format">Use 3–20 lowercase letters, numbers or underscores.</string>
+    <string name="community_avatar_apply">Done</string>
+    <string name="community_avatar_background">Background color</string>
+    <string name="community_avatar_background_reset">Reset</string>
+    <string-array name="community_avatar_background_names">
+        <item>Blue</item><item>Green</item><item>Peach</item><item>Purple</item>
+        <item>Turquoise</item><item>Pink</item><item>Gold</item><item>Lilac</item>
+    </string-array>
 </resources>

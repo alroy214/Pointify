@@ -121,5 +121,5 @@ private fun CommunityGalleryRoute(
             }
         },
     )
-    CommunityModerationDialogs(session.moderation)
+    CommunityModerationDialogs(session.moderation, preview)
 }

@@ -36,13 +36,16 @@ dependencies {
 tasks.register("communityDependencyInventory") {
     doLast {
         val runtime = configurations.getByName("releaseRuntimeClasspath")
-        val artifacts = runtime.resolvedConfiguration.resolvedArtifacts
-            .sortedBy { it.moduleVersion.id.toString() }
+        // Filter project components before artifact selection: AGP exposes multiple
+        // internal variants for local projects. Count only external resolved archives.
+        val artifacts = runtime.incoming.artifactView {
+            componentFilter { it is org.gradle.api.artifacts.component.ModuleComponentIdentifier }
+        }.artifacts.artifacts.sortedBy { it.id.componentIdentifier.displayName }
         var total = 0L
         artifacts.forEach { artifact ->
             val size = artifact.file.length()
             total += size
-            println("COMMUNITY_DEP ${artifact.moduleVersion.id} ${artifact.file.name} ${size}")
+            println("COMMUNITY_DEP ${artifact.id.componentIdentifier.displayName} ${artifact.file.name} ${size}")
         }
         println("COMMUNITY_DEP_ARCHIVE_BYTES $total")
     }

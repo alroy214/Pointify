@@ -12,7 +12,6 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreSettings
 import com.google.firebase.firestore.MemoryCacheSettings
-import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeout
@@ -24,6 +23,10 @@ import org.junit.runner.RunWith
 class CommunityEmulatorTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val apps = mutableListOf<FirebaseApp>()
+    private val emulatorHost = (InstrumentationRegistry.getArguments()
+        .getString("firebaseEmulatorHost") ?: "10.0.2.2").also {
+        require(it in setOf("10.0.2.2", "127.0.0.1"))
+    }
 
     private suspend fun account(name: String): FirestoreCommunityRepository {
         val app = FirebaseApp.initializeApp(context, FirebaseOptions.Builder()
@@ -31,11 +34,11 @@ class CommunityEmulatorTest {
             .setApiKey("fake-demo-key").build(), "pointify-demo-" + name)
         apps.add(app)
         val auth = FirebaseAuth.getInstance(app)
-        auth.useEmulator("10.0.2.2", 9099)
+        auth.useEmulator(emulatorHost, 9099)
         val db = FirebaseFirestore.getInstance(app)
         db.firestoreSettings = FirebaseFirestoreSettings.Builder()
             .setLocalCacheSettings(MemoryCacheSettings.newBuilder().build()).build()
-        db.useEmulator("10.0.2.2", 8080)
+        db.useEmulator(emulatorHost, 8080)
         val user = requireNotNull(auth.signInWithEmailAndPassword(name + "@pointify-demo.invalid",
             "DemoOnly-Pointify-123!").await().user)
         assertTrue(user.isEmailVerified)
@@ -57,6 +60,9 @@ class CommunityEmulatorTest {
                 val bob = account("bob")
                 val stranger = account("stranger")
                 val pointer = CommunityPointer("Arrow",-1,-16777216,28.0,1.5,1.0,0.16,0.12)
+                val profile = ProfileDraft("Alice", "alice_demo", CommunityAvatar(23, pointer))
+                alice.saveMyProfile(profile)
+                assertEquals(profile, alice.loadMyProfile())
                 val request = PublicationRequest("local","Demo arrow","",CommunityCategory.CLASSIC)
                 val id = alice.createDraft(1,request,CommunityDesignPayload(pointer,null))
                 assertTrue(bob.loadGallery().none { it.id == id })
@@ -76,8 +82,8 @@ class CommunityEmulatorTest {
                 try {
                     stranger.loadGallery()
                     fail("Unadmitted account must be denied")
-                } catch (e: FirebaseFirestoreException) {
-                    assertEquals(FirebaseFirestoreException.Code.PERMISSION_DENIED,e.code)
+                } catch (e: CommunityOperationException) {
+                    assertEquals(CommunityFailure.ACCESS, e.failure)
                 }
                 val bitmap = Bitmap.createBitmap(2,2,Bitmap.Config.ARGB_8888)
                 val png = try {

@@ -7,7 +7,8 @@ import com.google.firebase.firestore.FirebaseFirestore
 internal object CommunityBuildIsolation {
     fun requireDemo(app: FirebaseApp, db: FirebaseFirestore) {
         require(app.options.projectId == "demo-pointify-community" && app.name.startsWith("pointify-demo-"))
-        require(db.firestoreSettings.host == "10.0.2.2:8080" && !db.firestoreSettings.isSslEnabled)
+        require(db.firestoreSettings.host in setOf("10.0.2.2:8080", "127.0.0.1:8080") &&
+            !db.firestoreSettings.isSslEnabled)
     }
 }
 

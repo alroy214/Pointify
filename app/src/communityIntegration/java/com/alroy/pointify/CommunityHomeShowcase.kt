@@ -109,18 +109,21 @@ private fun ShowcaseBody(
     ui: CommunityUiState?,
     open: () -> Unit
 ) {
-    if (host == null) {
-        ShowcaseNotice(R.string.community_home_guest)
-        return
+    when {
+        host == null -> ShowcaseNotice(R.string.community_home_guest)
+        host.failed -> ShowcaseNotice(R.string.community_home_unavailable)
+        controller == null || ui == null -> ShowcaseSkeleton()
+        else -> ShowcaseLoadedBody(host, controller, ui, open)
     }
-    if (host.failed) {
-        ShowcaseNotice(R.string.community_home_unavailable)
-        return
-    }
-    if (controller == null || ui == null) {
-        ShowcaseSkeleton()
-        return
-    }
+}
+
+@Composable
+private fun ShowcaseLoadedBody(
+    host: NativeHostState,
+    controller: CommunityViewModel,
+    ui: CommunityUiState,
+    open: () -> Unit
+) {
     val ignored = ui.gallery.filter.ignoredCreators
     val designs = ui.homeCatalog?.filterNot { it.creatorId in ignored }?.take(SHOWCASE_LIMIT)
     val failure = ui.homeFailure ?: ui.gallery.failure

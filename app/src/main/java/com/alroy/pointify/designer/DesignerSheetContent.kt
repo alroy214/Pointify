@@ -29,7 +29,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.ActionGlyph
@@ -47,7 +46,11 @@ internal fun DesignerHeader(dismiss: () -> Unit) {
     Column(
         Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Brush.linearGradient(listOf(colors.primaryContainer, colors.surfaceContainerLow)))
+            .background(
+                Brush.linearGradient(
+                    listOf(colors.primaryContainer, colors.surfaceContainerLow)
+                )
+            )
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -208,7 +211,7 @@ private fun DesignerCandidate(
                 Box(
                     Modifier.size(112.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xFF24212D)),
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                     contentAlignment = Alignment.Center
                 ) {
                     PointerPreview(candidate, images, Modifier.size(96.dp))

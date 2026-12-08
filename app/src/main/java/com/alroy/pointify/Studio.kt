@@ -43,6 +43,7 @@ import com.alroy.pointify.core.recoverOperation
 import com.alroy.pointify.engine.EngineResult
 import com.alroy.pointify.engine.PointerEngine
 import com.alroy.pointify.engine.PointerRequests
+import com.alroy.pointify.engine.readAvailability
 import java.util.UUID
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
@@ -87,7 +88,7 @@ internal fun Studio(
         onSelect = navigation::select,
         onExpand = navigation::expand
     ) { inset, wide, compact ->
-        val problem = bindings.runtime.engineProblem(engine.available)
+        val problem = bindings.runtime.engineProblem(bindings.available)
         StudioScreenRouter(
             modifier = Modifier.fillMaxSize().padding(inset),
             navigation = navigation,
@@ -107,6 +108,7 @@ private class StudioBindings(
     val state: StudioState,
     val images: LocalImages,
     val engine: PointerEngine,
+    val available: Boolean,
     val context: android.content.Context,
     val operations: StudioPersistence,
     val files: StudioFileOperations,
@@ -141,6 +143,7 @@ private fun rememberStudioBindings(
             StudioEditorState(state)
         }
     val runtime = remember { StudioRuntimeState() }
+    val available = rememberEngineAvailable(engine)
     val pointerActions = remember(scope, store, images, engine, context) {
         StudioPointerActions(
             scope,
@@ -175,7 +178,7 @@ private fun rememberStudioBindings(
     val library = rememberStudioLibraryState()
     val display = rememberStudioDisplay(state.densityDisplay, scaling.tablet, scaling.external)
     return StudioBindings(
-        state, images, engine, context, operations, files, editor, runtime, pointerActions,
+        state, images, engine, available, context, operations, files, editor, runtime, pointerActions,
         navigation, lifecycle, transactions, scaling, dialogs, library, display
     )
 }
@@ -207,7 +210,7 @@ private fun rememberStudioActions(bindings: StudioBindings): StudioActions = wit
         actions = pointerActions,
         editor = editor,
         display = display,
-        available = engine.available,
+        available = available,
         enabled = { runtime.idle },
         lifecycle = lifecycle,
         currentScreen = { navigation.page }
@@ -237,6 +240,7 @@ private class StudioContent(
     private val state get() = bindings.state
     private val images get() = bindings.images
     private val engine get() = bindings.engine
+    private val available get() = bindings.available
     private val context get() = bindings.context
     private val operations get() = bindings.operations
     private val runtime get() = bindings.runtime
@@ -270,7 +274,7 @@ private class StudioContent(
             draft = draft,
             problem = problem,
             busy = runtime.busy,
-            canApply = engine.available && !runtime.busy,
+            canApply = available && !runtime.busy,
             actions = designActions,
             tabletScale = scaling.tablet,
             scale = scaling.external,
@@ -315,7 +319,7 @@ private class StudioContent(
             profile = state.saved.firstOrNull { it.id == activeProfileId },
             hasSavedDesign = activeProfileId != null,
             actions = designActions,
-            canApply = engine.available && runtime.idle,
+            canApply = available && runtime.idle,
             previewSeconds = previewSeconds,
             reset = resetActions::resetDraft,
             edit = editorActions::edit,
@@ -370,7 +374,7 @@ private class StudioContent(
             state = state,
             anchor = anchor,
             setRemouse = { enabled -> changePreference { operations.setRemouse(enabled) } },
-            canRestore = engine.available && !runtime.busy,
+            canRestore = available && !runtime.busy,
             restore = { dialogs.restore = true },
             changeAppearance = { transform ->
                 changePreference { operations.updatePreferences(transform) }
@@ -502,7 +506,7 @@ private class StudioTransactions(
                 restored to files.clearAll()
             }
             onReset()
-            val error = (result as? EngineResult.Failed)?.takeIf { engine.available }?.let {
+            val error = (result as? EngineResult.Failed)?.takeIf { engine.readAvailability() }?.let {
                 PointerFeedback(R.string.error_restore_system_pointer, it.reason)
             }
             message(

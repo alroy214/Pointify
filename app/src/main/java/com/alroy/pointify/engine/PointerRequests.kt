@@ -39,7 +39,7 @@ internal object PointerRequests {
         coroutineContext.ensureActive()
         // Once submitted, finish the durable record even if the Activity goes away.
         withContext(NonCancellable) {
-            withContext(Dispatchers.Main.immediate) { engine.apply(icon) }.also { result ->
+            withContext(engine.requestDispatcher) { engine.apply(icon) }.also { result ->
                 if (result == EngineResult.Submitted) {
                     store.change { current ->
                         current.copy(
@@ -59,7 +59,7 @@ internal object PointerRequests {
     suspend fun restore(store: StudioStore, engine: PointerEngine) = lock.withLock {
         coroutineContext.ensureActive()
         withContext(NonCancellable) {
-            withContext(Dispatchers.Main.immediate) { engine.restore() }.also { result ->
+            withContext(engine.requestDispatcher) { engine.restore() }.also { result ->
                 if (result == EngineResult.Submitted) {
                     store.change { it.copy(lastPointerRequest = null) }
                 }
@@ -69,7 +69,7 @@ internal object PointerRequests {
 
     suspend fun factoryReset(store: StudioStore, engine: PointerEngine) = lock.withLock {
         store.change { StudioState() }
-        withContext(Dispatchers.Main.immediate) {
+        withContext(engine.requestDispatcher) {
             if (engine.available) {
                 engine.restore()
             } else {
@@ -109,7 +109,7 @@ internal object PointerRequests {
         coroutineContext.ensureActive()
         var attempted = false
         try {
-            val result = withContext(Dispatchers.Main.immediate) {
+            val result = withContext(engine.requestDispatcher) {
                 attempted = true
                 engine.apply(candidateIcon)
             }
@@ -123,13 +123,15 @@ internal object PointerRequests {
         } finally {
             if (attempted) {
                 withContext(NonCancellable + Dispatchers.Main.immediate) {
-                    val result = recoverOperation(
-                        propagateCancellation = false,
-                        onFailure = { error ->
-                            EngineResult.Failed(error.message ?: error.javaClass.simpleName)
+                    val result = withContext(engine.requestDispatcher) {
+                        recoverOperation(
+                            propagateCancellation = false,
+                            onFailure = { error ->
+                                EngineResult.Failed(error.message ?: error.javaClass.simpleName)
+                            }
+                        ) {
+                            if (previousIcon == null) engine.restore() else engine.apply(previousIcon)
                         }
-                    ) {
-                        if (previousIcon == null) engine.restore() else engine.apply(previousIcon)
                     }
                     onRollback(result)
                 }
@@ -166,7 +168,7 @@ internal object PointerRequests {
                 "bitmap=${rendered.bitmap.width}x${rendered.bitmap.height}, " +
                 "hotspot=${rendered.x},${rendered.y}"
         )
-        return withContext(Dispatchers.Main.immediate) { engine.apply(rendered.icon()) }
+        return withContext(engine.requestDispatcher) { engine.apply(rendered.icon()) }
     }
 }
 

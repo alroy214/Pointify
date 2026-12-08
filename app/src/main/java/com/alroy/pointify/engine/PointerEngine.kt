@@ -3,6 +3,8 @@ package com.alroy.pointify.engine
 import android.view.MotionEvent
 import android.view.PointerIcon
 import java.lang.reflect.InvocationTargetException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 sealed interface EngineResult {
     data object Submitted : EngineResult
@@ -10,9 +12,16 @@ sealed interface EngineResult {
 }
 interface PointerEngine {
     val available: Boolean
+    val requiresBackgroundIpc: Boolean get() = false
     fun apply(icon: PointerIcon): EngineResult
     fun restore(): EngineResult
 }
+
+internal val PointerEngine.requestDispatcher
+    get() = if (requiresBackgroundIpc) Dispatchers.IO else Dispatchers.Main.immediate
+
+internal suspend fun PointerEngine.readAvailability(): Boolean =
+    withContext(requestDispatcher) { available }
 
 /** Independent implementation of the observed Samsung API signature. No input capture. */
 class SamsungEngine : PointerEngine {
@@ -24,6 +33,8 @@ class SamsungEngine : PointerEngine {
         )
     }.getOrNull()
     override val available: Boolean get() = setter != null
+    // The optional injected AOSP implementation uses Binder; the OEM path stays on Main.
+    override val requiresBackgroundIpc: Boolean get() = setter == null
 
     // Read-only discovery; do not invoke unknown hidden or privileged methods.
     fun describePointerApis(): String = listOf(

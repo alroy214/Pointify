@@ -139,6 +139,7 @@ jobs:
             echo "::error::Verifier incorrectly accepted a different certificate"; exit 1
           fi
           echo "Certificate verifier self-test passed"
+          base_version=""
           for variant in debug optimized; do
             file="Pointify-Nano-Sandbox-$variant.apk"
             apk="candidate/$file"
@@ -147,6 +148,15 @@ jobs:
             badging=$("$tools/aapt" dump badging "$apk")
             grep -q "^package: name='com.alroy.pointify.nanosandbox' versionCode='$EXPECTED_CODE'" <<< "$badging"
             grep -q "^sdkVersion:'29'$" <<< "$badging"
+            version=$(sed -n "s/^package: .*versionName='\([^']*\)'.*/\1/p" <<< "$badging")
+            [[ "$version" =~ ^[0-9]+\.[0-9]+[A-Za-z0-9._-]*$ ]]
+            if [[ "$variant" == debug ]]; then
+              base_version="$version"
+              [[ "$base_version" != *-optimized ]]
+            else
+              [[ "$version" == "$base_version-optimized" ]]
+            fi
+            signed_name="Pointify-Nano-Sandbox-$base_version-$variant.apk"
             permissions=$("$tools/aapt" dump permissions "$apk")
             if grep -q 'android.permission.INTERNET' <<< "$permissions"; then
               echo "::error::Unexpected INTERNET permission"; exit 1
@@ -155,8 +165,8 @@ jobs:
             if grep -Eq 'android:sharedUserId|android:sharedUserLabel' <<< "$manifest"; then
               echo "::error::Shared Android UID is forbidden for Nano"; exit 1
             fi
-            "$tools/apksigner" sign --ks "$key" --ks-key-alias pointify-preview --ks-pass env:STORE_PASSWORD --key-pass env:STORE_PASSWORD --v4-signing-enabled false --out "signed/$file" "$apk"
-            verify_pin "signed/$file" "$CERT_PIN"
+            "$tools/apksigner" sign --ks "$key" --ks-key-alias pointify-preview --ks-pass env:STORE_PASSWORD --key-pass env:STORE_PASSWORD --v4-signing-enabled false --out "signed/$signed_name" "$apk"
+            verify_pin "signed/$signed_name" "$CERT_PIN"
           done
           (cd signed && sha256sum *.apk > SHA256SUMS)
       - name: Recheck candidate freshness before publication
@@ -178,7 +188,7 @@ jobs:
         id: optimized
         uses: actions/upload-artifact@v7
         with:
-          path: signed/Pointify-Nano-Sandbox-optimized.apk
+          path: signed/Pointify-Nano-Sandbox-*-optimized.apk
           archive: false
           if-no-files-found: error
           retention-days: 30
@@ -186,7 +196,7 @@ jobs:
         id: debug
         uses: actions/upload-artifact@v7
         with:
-          path: signed/Pointify-Nano-Sandbox-debug.apk
+          path: signed/Pointify-Nano-Sandbox-*-debug.apk
           archive: false
           if-no-files-found: error
           retention-days: 30

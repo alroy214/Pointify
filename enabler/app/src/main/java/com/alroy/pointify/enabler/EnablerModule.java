@@ -120,8 +120,12 @@ public final class EnablerModule extends XposedModule {
         }
     }
 
+    private static final BoundedStatus STATUS = new BoundedStatus(1500);
+
     private static boolean connected() {
-        return BridgeClient.transact(application(), CursorEndpoint.STATUS, null);
+        // Accidentally calling this hook on the UI thread must never wait on Binder.
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) return false;
+        return STATUS.query(() -> BridgeClient.transact(application(), CursorEndpoint.STATUS, null));
     }
 
     private static Context application() {

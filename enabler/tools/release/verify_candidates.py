@@ -46,11 +46,9 @@ def fingerprint(value):
     return result
 
 
-def verify_signer(output, expected):
-    counts = re.findall(r"(?m)^Number of signers:\s*(\d+)\s*$", output)
-    certs = re.findall(r"(?m)^Signer #\d+ certificate SHA-256 digest:\s*([0-9a-fA-F:]+)\s*$", output)
-    require(counts == ["1"] and len(certs) == 1, "Expected exactly one signer")
-    require(fingerprint(certs[0]) == expected, "Signer does not match approved fingerprint")
+def verify_signer(apk, expected, java, apksig_jar):
+    verifier = Path(__file__).with_name("VerifyCandidate.java")
+    print(run(java, "--class-path", apksig_jar, verifier, apk, expected).strip())
 
 
 def verify_manifest(output, package, target):
@@ -92,7 +90,13 @@ def read_members(output):
 
 def verify_abi(classes):
     for owner, required in REQUIRED.items():
-        for name, descriptor, *flags in required:
+        observed = classes.get(owner, [])
+        print("DEX ABI " + owner + ": " + repr([
+            (name, descriptor, sorted(flags))
+            for name, descriptor, flags in observed
+            if name in {entry[0] for entry in required}
+        ]))
+        for name, descriptor, *flags in sorted(required):
             require(
                 any(n == name and d == descriptor and set(flags) <= access
                     for n, d, access in classes.get(owner, [])),
@@ -119,13 +123,14 @@ def main():
     parser.add_argument("--host", type=Path, required=True)
     parser.add_argument("--companion", type=Path, required=True)
     parser.add_argument("--cert-sha256", required=True, help="Approved PUBLIC certificate SHA-256; never a key")
-    parser.add_argument("--apksigner", required=True)
+    parser.add_argument("--java", default="java")
+    parser.add_argument("--apksig-jar", type=Path, required=True)
     parser.add_argument("--aapt2", required=True)
     parser.add_argument("--dexdump", required=True)
     args = parser.parse_args()
     expected = fingerprint(args.cert_sha256)
     for path, package, target in [(args.host, HOST, 37), (args.companion, COMPANION, 36)]:
-        verify_signer(run(args.apksigner, "verify", "--verbose", "--print-certs", path), expected)
+        verify_signer(path, expected, args.java, args.apksig_jar)
         verify_manifest(run(args.aapt2, "dump", "badging", path), package, target)
         with path.open("rb") as artifact:
             print(package + " SHA256=" + hashlib.file_digest(artifact, "sha256").hexdigest())
@@ -136,5 +141,8 @@ def main():
 if __name__ == "__main__":
     try:
         main()
+    except subprocess.CalledProcessError as error:
+        raise SystemExit("FAIL: SDK verifier/tool exited " + str(error.returncode)
+                         + "\n" + (error.stderr or "")[-4000:])
     except (ValueError, OSError, subprocess.SubprocessError, zipfile.BadZipFile) as error:
         raise SystemExit("FAIL: " + str(error))

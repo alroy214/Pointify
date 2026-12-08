@@ -88,6 +88,28 @@ cli() { a shell sh /data/adb/modules/zygisk_vector/cli "$@"; }
 a install pointify-main/app/build/outputs/apk/debug/app-debug.apk
 a install pointify-main/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 a install enabler/app/build/outputs/apk/debug/app-debug.apk
+setup_ui() {
+  local label="$1" expected="$2"
+  a shell am start -W -n "$pkg/.SetupActivity"
+  local ok=false
+  for attempt in $(seq 1 12); do
+    a shell uiautomator dump /data/local/tmp/pointify-setup.xml >/dev/null
+    a pull /data/local/tmp/pointify-setup.xml "integration-setup-$label.xml" >/dev/null
+    if python3 - "integration-setup-$label.xml" "$expected" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+nodes = list(ET.parse(sys.argv[1]).iter("node"))
+assert any(n.get("text", "").startswith(sys.argv[2]) for n in nodes)
+assert any(n.get("text") == "Refresh diagnostics" and n.get("enabled") == "true" for n in nodes)
+PY
+    then ok=true; break; fi
+    sleep 1
+  done
+  [[ "$ok" == true ]]
+  a exec-out screencap -p > "enabler-setup-$label.png"
+  a shell input keyevent KEYCODE_HOME
+}
+setup_ui inactive "System bridge not detected."
 found=false
 for i in $(seq 1 20); do
   if cli modules ls | grep -F "$pkg"; then found=true; break; fi
@@ -172,5 +194,10 @@ instrument_case providerRecoveryRestoresHost
 [[ "$(a shell pidof system_server | tr -d '\r')" == "$pid" ]]
 [[ "$(a shell getenforce | tr -d '\r')" == Enforcing ]]
 echo "PROVIDER_RESTART_RECOVERY_VERIFIED=true"
+setup_ui recovered "System endpoint published."
+instrument_case studioRequestsFromMainDispatchToRealBridge
+[[ "$(a shell pidof system_server | tr -d '\r')" == "$pid" ]]
+[[ "$(a shell getenforce | tr -d '\r')" == Enforcing ]]
+echo "SETUP_UI_AND_REAL_HOST_DISPATCH_VERIFIED=true"
 cli modules disable "$pkg"
 kill "$mouse_pid" 2>/dev/null || true

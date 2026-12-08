@@ -8,6 +8,16 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.alroy.pointify.engine.EnablerStatus
 import com.alroy.pointify.engine.EngineResult
 import com.alroy.pointify.engine.SamsungEngine
+import com.alroy.pointify.engine.PointerRequests
+import com.alroy.pointify.engine.readAvailability
+import com.alroy.pointify.core.LocalImages
+import com.alroy.pointify.core.PointerDesign
+import com.alroy.pointify.core.PointerRequest
+import com.alroy.pointify.core.StudioStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import java.io.File
 import org.junit.Assert.*
 import org.junit.Test
@@ -33,6 +43,26 @@ class EnablerIntegrationTest {
         val bitmap = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
         bitmap.eraseColor(Color.MAGENTA)
         assertEquals(EngineResult.Submitted, SamsungEngine().apply(PointerIcon.create(bitmap, 24f, 24f)))
+    }
+
+    @Test fun studioRequestsFromMainDispatchToRealBridge() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val store = StudioStore(context)
+        val original = store.states.first()
+        val engine = SamsungEngine()
+        try {
+            withContext(Dispatchers.Main) {
+                assertTrue(engine.requiresBackgroundIpc)
+                assertTrue(engine.readAvailability())
+                assertEquals(
+                    EngineResult.Submitted,
+                    PointerRequests.apply(PointerRequest(PointerDesign(), 1f), store, LocalImages(context), engine)
+                )
+                assertEquals(EngineResult.Submitted, PointerRequests.restore(store, engine))
+            }
+        } finally {
+            store.change { original }
+        }
     }
 
     @Test fun existingEngineWorksWithActiveEnabler() {

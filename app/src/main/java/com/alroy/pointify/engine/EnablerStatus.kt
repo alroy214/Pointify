@@ -10,9 +10,13 @@ object EnablerStatus {
     data class Snapshot(val installed: Boolean, val supported: Boolean, val active: Boolean)
 
     /** Deliberate fail-closed hook points. Only Enabler may attest a working backend. */
+    // Stable callable hook ABI: an unhooked app must always return false.
+    @Suppress("FunctionOnlyReturningConstant")
     @JvmStatic
     fun isSupported(): Boolean = false
 
+    // Do not replace this method with a constant: Enabler intercepts this exact ABI.
+    @Suppress("FunctionOnlyReturningConstant")
     @JvmStatic
     fun isActive(): Boolean = false
 

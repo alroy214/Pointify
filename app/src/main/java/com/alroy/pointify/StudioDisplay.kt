@@ -75,7 +75,8 @@ internal data class StudioDisplay(
             )
         }
         appendLine(
-            "Default scale=${design.defaultScale}; external override=${design.externalScaleOverride}"
+            "Default scale=${design.defaultScale}; " +
+                "external override=${design.externalScaleOverride}"
         )
         appendLine("Current display=${current?.displayId}; selected reference=${target?.id}")
         appendLine("Requested bitmap=${bitmapPixels(design)} px")

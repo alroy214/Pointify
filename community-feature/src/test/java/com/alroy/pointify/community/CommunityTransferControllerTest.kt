@@ -1,0 +1,119 @@
+package com.alroy.pointify.community
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import org.junit.Assert.*
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class CommunityTransferControllerTest {
+    private val dispatcher = StandardTestDispatcher()
+    private val source = LocalPublicationSource("reviewed","Arrow")
+    private val pointer = CommunityPointer("Arrow",-1,-16777216,28.0,1.5,1.0,0.16,0.12)
+    private var creates = 0
+    private var resolves = 0
+    private var failCreate = false
+    private var failRead = false
+    private val studio = object : CommunityStudioBridge {
+        override suspend fun listSources() = listOf(source)
+        override suspend fun resolveReviewedSource(sourceId: String): CommunityDesignPayload {
+            resolves++
+            return CommunityDesignPayload(pointer,null)
+        }
+        override suspend fun openValidatedPreview(design: DownloadedDesign) = Unit
+    }
+    private val remote = object : CommunityTransferRepository, OwnPublicationsRepository {
+        override suspend fun loadOwnPublications(): List<OwnPublication> {
+            if (failRead) error("offline")
+            return listOf(OwnPublication("uid_1",1,"Existing",PublicationStatus.HIDDEN))
+        }
+        override suspend fun createDraft(slot: Int,request: PublicationRequest,payload: CommunityDesignPayload): String {
+            creates++
+            if (failCreate) error("unknown result")
+            return "uid_" + slot
+        }
+        override suspend fun uploadDraftIcon(id: String,image: ByteArray) = Unit
+        override suspend fun publishDraft(id: String) = Unit
+        override suspend fun hideOwnDesign(id: String) = Unit
+        override suspend fun downloadPublished(id: String) =
+            DownloadedDesign(id,"Arrow","uid",CommunityDesignPayload(pointer,null))
+    }
+    private val social = object : CommunitySocialRepository {
+        override suspend fun loadSocial(designId: String) = DesignSocialState(designId,"creator","viewer",0,false)
+        override suspend fun setStar(designId: String,starred: Boolean) = loadSocial(designId)
+        override suspend fun saveComment(designId: String,text: String) = loadSocial(designId)
+        override suspend fun deleteOwnComment(designId: String) = loadSocial(designId)
+        override suspend fun loadCreator(creatorId: String): CreatorProfile? = null
+        override suspend fun setCreatorIgnored(creatorId: String,ignored: Boolean) = Unit
+    }
+    @Before fun setup() { Dispatchers.setMain(dispatcher) }
+    @After fun teardown() { Dispatchers.resetMain() }
+
+    private fun gallery(): CommunityViewModel =
+        CommunityViewModel(InMemoryGalleryRepository(emptyList()),social).also {
+            it.openPublish()
+            it.publication(PublicationDraft(source,"Arrow"))
+            it.publication(it.state.value.publication.copy(confirmedPublic=true))
+        }
+
+    @Test fun occupiedSlotAndChangedDraftCannotPublish() = runTest(dispatcher) {
+        val gallery = gallery()
+        val controller = CommunityTransferController(gallery,studio,remote,remote)
+        controller.preparePublication(requireNotNull(publicationRequest(gallery.state.value.publication)))
+        runCurrent()
+        assertEquals((2..10).toList(),controller.state.value.freeSlots)
+        controller.confirmPublication(1); runCurrent()
+        gallery.publication(gallery.state.value.publication.copy(title="Changed"))
+        controller.confirmPublication(2); runCurrent()
+        assertEquals(0,creates)
+        assertEquals(0,resolves)
+        controller.close(); gallery.close()
+    }
+
+    @Test fun ambiguousWriteRequiresFreshReadAndConsent() = runTest(dispatcher) {
+        val gallery = gallery()
+        val controller = CommunityTransferController(gallery,studio,remote,remote)
+        val request = requireNotNull(publicationRequest(gallery.state.value.publication))
+        controller.preparePublication(request); runCurrent()
+        failCreate = true
+        controller.confirmPublication(2); runCurrent()
+        assertEquals(1,creates)
+        assertNotNull(controller.state.value.reviewRequired)
+        assertFalse(gallery.state.value.publication.confirmedPublic)
+        controller.acknowledgeReview()
+        assertNotNull(controller.state.value.reviewRequired)
+        failRead = true
+        controller.refreshPublications(); runCurrent()
+        controller.acknowledgeReview()
+        assertNotNull(controller.state.value.reviewRequired)
+        failRead = false
+        controller.refreshPublications(); runCurrent()
+        controller.acknowledgeReview()
+        assertNull(controller.state.value.reviewRequired)
+        controller.preparePublication(request); runCurrent()
+        controller.confirmPublication(2); runCurrent()
+        assertEquals(1,creates)
+        controller.close(); gallery.close()
+    }
+
+    @Test fun disposedControllerRejectsSourceAndPublishCallbacks() = runTest(dispatcher) {
+        val gallery = gallery()
+        val controller = CommunityTransferController(gallery,studio,remote,remote)
+        val request = requireNotNull(publicationRequest(gallery.state.value.publication))
+        controller.preparePublication(request); runCurrent()
+        controller.close()
+        controller.confirmPublication(2); controller.chooseSource()
+        controller.refreshPublications(); controller.preparePublication(request)
+        runCurrent()
+        assertEquals(CommunityTransferUi(),controller.state.value)
+        assertEquals(0,creates)
+        controller.close(); gallery.close()
+    }
+}

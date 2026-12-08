@@ -23,3 +23,7 @@ Four opt-in instrumentation cases exercise the real store, portable revision, PN
 ## Session disposal review (26.4.3)
 
 The existing gallery controller previously cleared state on exit but still accepted callbacks through an old reference. Add terminal close separate from reusable reset, reject every public navigation/action path after close, and make the Firebase session owner dispose the old controller. Two fake-repository regression tests cover stale UI events and non-cooperative delayed results. No live Auth/Firestore or CI execution; tests remain unverified until the current PR gate permits batching this branch.
+
+## Gallery transfer actions preparation (26.4.4)
+
+Session-scoped transfer controller prepared for the existing host callbacks: current source selection, exact consent-bound request, explicit free-slot selection (hidden slots remain occupied), preview of current details, ambiguous publication recovery through fresh own-publication read and renewed consent. Three fake-repository tests cover occupied/stale requests, unknown write handling and disposal. This is a controller checkpoint only: Compose dialogs, creator/report actions and actual session binding still need wiring. No live requests or CI execution.

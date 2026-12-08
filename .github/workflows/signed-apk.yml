@@ -5,6 +5,9 @@ on:
     branches: [main]
     paths-ignore:
       - '**.md'
+      - 'enabler/**'
+      - '.github/workflows/signed-enabler.yml'
+      - '.github/workflows/signed-apk.yml'
 permissions:
   contents: read
 jobs:
@@ -26,7 +29,7 @@ jobs:
       - uses: android-actions/setup-android@v4
         with:
           cmdline-tools-version: '15859902'
-          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0 platforms;android-36 build-tools;36.0.0'
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
       - name: Set build version
         run: |
           set -euo pipefail
@@ -35,8 +38,6 @@ jobs:
           echo "POINTIFY_VERSION=0.2.$patch" >> "$GITHUB_ENV"
           echo "POINTIFY_VERSION_CODE=$((2 + patch))" >> "$GITHUB_ENV"
       - run: gradle :app:lintDebug :app:testDebugUnitTest -PpointifyVersion="$POINTIFY_VERSION" -PpointifyVersionCode="$POINTIFY_VERSION_CODE"
-      - name: Check and build unsigned companion
-        run: gradle -p enabler :app:testDebugUnitTest :app:lintDebug :app:assembleRelease -PpointifyVersion="$POINTIFY_VERSION" -PpointifyVersionCode="$POINTIFY_VERSION_CODE"
       - name: Build with permanent key and verify certificate
         env:
           KEYSTORE: ${{ secrets.POINTIFY_KEYSTORE_BASE64 }}
@@ -109,21 +110,9 @@ jobs:
           grep "^package: name='com.alroy.pointify'" <<< "$badging"
           version=$(sed -n "s/^package: .*versionName='\([^']*\)'.*/\1/p" <<< "$badging")
           [[ "$version" == "$POINTIFY_VERSION" ]]
-          filename="Pointify ${version}.apk"
+          filename="Pointify.${version}.apk"
           cp "$APK" "dist/$filename"
-          companion="Pointify-Enabler-$version-$POINTIFY_VERSION_CODE.apk"
-          unsigned=enabler/app/build/outputs/apk/release/app-release-unsigned.apk
-          aligned="$RUNNER_TEMP/pointify-enabler-aligned.apk"
-          "$tools/zipalign" -P 16 -f 4 "$unsigned" "$aligned"
-          "$tools/apksigner" sign --ks "$POINTIFY_KEYSTORE_PATH" --ks-key-alias "$POINTIFY_KEY_ALIAS" --ks-pass env:POINTIFY_STORE_PASSWORD --key-pass env:POINTIFY_KEY_PASSWORD --v4-signing-enabled false --out "dist/$companion" "$aligned"
-          rm -f "$aligned"
-          verify_pin "dist/$companion" "$CERT_PIN"
-          python3 enabler/tools/release/verify_candidates.py --host "dist/$filename" --companion "dist/$companion" --cert-sha256 "$CERT_PIN" --apksig-jar "$jar" --aapt2 "$tools/aapt" --dexdump "$tools/dexdump"
-          companion_badging=$("$tools/aapt" dump badging "dist/$companion")
-          grep -F "versionCode='$POINTIFY_VERSION_CODE'" <<< "$companion_badging"
-          grep -F "versionName='$POINTIFY_VERSION'" <<< "$companion_badging"
-          (cd dist && sha256sum "$filename" "$companion" > SHA256SUMS.txt)
-          echo "PERMANENT_SIGNED_PAIR_VERIFIED=true"
+          (cd dist && sha256sum "$filename" > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v7
         with:
           name: Pointify-signed-test-APK
@@ -149,16 +138,14 @@ jobs:
           set -euo pipefail
           (cd dist && sha256sum -c SHA256SUMS.txt)
           shopt -s nullglob
-          hosts=(dist/Pointify\ *.apk)
-          companions=(dist/Pointify-Enabler-*.apk)
-          [[ ${#hosts[@]} -eq 1 && ${#companions[@]} -eq 1 ]]
-          filename=${hosts[0]##*/}
-          [[ "$filename" =~ ^Pointify\ (0\.2\.[0-9]+)\.apk$ ]]
+          apks=(dist/*.apk)
+          [[ ${#apks[@]} -eq 1 ]]
+          filename=${apks[0]##*/}
+          [[ "$filename" =~ ^Pointify\.(0\.2\.[0-9]+)\.apk$ ]]
           version=${BASH_REMATCH[1]}
-          [[ "${companions[0]##*/}" == Pointify-Enabler-"$version"-*.apk ]]
           TAG="v$version"
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "::notice::Version $version already published; leaving original release intact."
             exit 0
           fi
-          gh release create "$TAG" "${hosts[0]}#Pointify $version.apk" "${companions[0]}" dist/SHA256SUMS.txt --target "$GITHUB_SHA" --title "Pointify $version" --notes "Signed Pointify and optional matching Pointify Enabler. Enabler targets compatible Google Pixel ARM64 with Vector API 102; physical Pixel validation is not established. Samsung native support remains independent. See enabler/README.md for setup and recovery. Commit: $GITHUB_SHA." --latest
+          gh release create "$TAG" "${apks[0]}" dist/SHA256SUMS.txt --target "$GITHUB_SHA" --title "Pointify $version" --notes "Experimental signed APK from main. Commit: $GITHUB_SHA." --latest

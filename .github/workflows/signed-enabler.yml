@@ -1,0 +1,116 @@
+name: Signed Pointify Enable
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'enabler/**'
+      - '.github/workflows/signed-enabler.yml'
+permissions:
+  contents: read
+concurrency:
+  group: signed-enabler
+  cancel-in-progress: false
+jobs:
+  signed-enabler:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: pointify-signing
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '9.3.1'
+      - uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0 build-tools;37.0.0'
+      - name: Set independent Enable version
+        run: |
+          set -euo pipefail
+          patch=$((GITHUB_RUN_NUMBER - 1))
+          [[ "$patch" -ge 0 ]]
+          version=1
+          if [[ "$patch" -gt 0 ]]; then version="1.$patch"; fi
+          echo "ENABLE_VERSION=$version" >> "$GITHUB_ENV"
+          # Previous signed companion had versionCode 27; preserve upgrade compatibility.
+          echo "ENABLE_VERSION_CODE=$((27 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+      - name: Fetch known compatible signed Main 0.2.25
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p host-reference
+          gh release download v0.2.25 --repo "$GITHUB_REPOSITORY" --pattern Pointify.0.2.25.apk --dir host-reference
+          printf '%s  %s\n' '2bed215b468807bba79a1e725af7b7281b5376b202de280ce1beca450e350a69' 'host-reference/Pointify.0.2.25.apk' | sha256sum -c -
+      - name: Compile and test unsigned companion
+        run: gradle -p enabler :app:testDebugUnitTest :app:lintDebug :app:assembleRelease -PpointifyVersion="$ENABLE_VERSION" -PpointifyVersionCode="$ENABLE_VERSION_CODE"
+      - name: Sign companion and verify exact compatible Main
+        env:
+          KEYSTORE: ${{ secrets.POINTIFY_KEYSTORE_BASE64 }}
+          POINTIFY_STORE_PASSWORD: ${{ secrets.POINTIFY_STORE_PASSWORD }}
+          POINTIFY_KEY_PASSWORD: ${{ secrets.POINTIFY_STORE_PASSWORD }}
+          POINTIFY_KEY_ALIAS: pointify
+          CERT_PIN: ${{ vars.POINTIFY_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          [[ -n "$KEYSTORE" && -n "$POINTIFY_STORE_PASSWORD" && "$CERT_PIN" =~ ^[a-fA-F0-9]{64}$ ]]
+          umask 077
+          key="$RUNNER_TEMP/pointify-enabler.p12"
+          cert="$RUNNER_TEMP/pointify-enabler.der"
+          aligned="$RUNNER_TEMP/pointify-enabler-aligned.apk"
+          trap 'rm -f "$key" "$cert" "$aligned"' EXIT
+          printf '%s' "$KEYSTORE" | base64 --decode > "$key"
+          keytool -exportcert -keystore "$key" -alias "$POINTIFY_KEY_ALIAS" -storepass:env POINTIFY_STORE_PASSWORD -file "$cert"
+          actual=$(sha256sum "$cert" | cut -d' ' -f1)
+          [[ "${actual,,}" == "${CERT_PIN,,}" ]]
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          mkdir -p dist
+          companion="Pointify-Enable-v$ENABLE_VERSION.apk"
+          "$tools/zipalign" -P 16 -f 4 enabler/app/build/outputs/apk/release/app-release-unsigned.apk "$aligned"
+          "$tools/apksigner" sign --ks "$key" --ks-key-alias "$POINTIFY_KEY_ALIAS" --ks-pass env:POINTIFY_STORE_PASSWORD --key-pass env:POINTIFY_KEY_PASSWORD --v4-signing-enabled false --out "dist/$companion" "$aligned"
+          python3 enabler/tools/release/verify_candidates.py --host host-reference/Pointify.0.2.25.apk --companion "dist/$companion" --cert-sha256 "$CERT_PIN" --apksig-jar "$tools/lib/apksigner.jar" --aapt2 "$tools/aapt" --dexdump "$tools/dexdump"
+          badging=$("$tools/aapt" dump badging "dist/$companion")
+          grep -F "versionCode='$ENABLE_VERSION_CODE'" <<< "$badging"
+          grep -F "versionName='$ENABLE_VERSION'" <<< "$badging"
+          (cd dist && sha256sum "$companion" > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Pointify-Enable-signed
+          path: dist/
+          if-no-files-found: error
+  publish-enabler:
+    needs: signed-enabler
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: Pointify-Enable-signed
+          path: dist
+      - name: Publish Enable only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum -c SHA256SUMS.txt)
+          shopt -s nullglob
+          apks=(dist/*.apk)
+          [[ ${#apks[@]} -eq 1 ]]
+          filename=${apks[0]##*/}
+          [[ "$filename" =~ ^Pointify-Enable-v(1(\.[0-9]+)?)\.apk$ ]]
+          version=${BASH_REMATCH[1]}
+          tag="enabler-v$version"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::notice::Enable version already exists; refusing to overwrite"
+            exit 0
+          fi
+          gh release create "$tag" "${apks[0]}" dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Pointify Enable v$version" --notes "Independent Enable release. Verified host: signed Pointify 0.2.25. Main remains in development on 0.2.x. Requires compatible Google Pixel ARM64 and Vector API 102; physical Pixel compatibility is not certified. See enabler/README.md for setup and recovery. Commit: $GITHUB_SHA." --latest=false

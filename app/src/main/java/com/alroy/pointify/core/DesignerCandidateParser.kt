@@ -69,12 +69,7 @@ internal object DesignerCandidateParser {
         return (PointerLimits.OPAQUE_ARGB or token.toLong(PointerLimits.HEX_RADIX)).toInt()
     }
 
-    private fun bounded(
-        fields: Map<String, String>,
-        key: String,
-        min: Double,
-        max: Double
-    ): Float {
+    private fun bounded(fields: Map<String, String>, key: String, min: Double, max: Double): Float {
         val token = fields.getValue(key)
         require(number.matches(token))
         val value = requireNotNull(token.toDoubleOrNull())

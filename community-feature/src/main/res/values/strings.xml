@@ -66,4 +66,15 @@
     <string name="community_error_connection">Community is unavailable. Check your internet connection and refresh.</string>
     <string name="community_error_access">Community access is unavailable for this account or the pilot is disabled.</string>
     <string name="community_error_capacity">Community capacity is temporarily exhausted. Try again later.</string>
+    <string name="community_transfer_working">Working…</string>
+    <string name="community_no_local_sources">Save a local design first.</string>
+    <string name="community_choose_slot">Choose a publication slot</string>
+    <string name="community_slot_notice">Published, draft and hidden designs occupy slots. Choosing a free slot confirms publication.</string>
+    <string name="community_no_free_slots">No free publication slots.</string>
+    <string name="community_publish_slot">Publish in slot %1$d</string>
+    <string name="community_review_required">Review publication status</string>
+    <string name="community_review_notice">The previous action may have completed. Refresh My designs and review the result before another publication.</string>
+    <string name="community_review_item">%1$d: %2$s (%3$s)</string>
+    <string name="community_review_acknowledge">Reviewed</string>
+    <string name="community_leave">Leave community</string>
 </resources>

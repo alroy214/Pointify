@@ -70,7 +70,8 @@ class CommunityTransferController(
             gallery.state.value.screen != CommunityScreen.PUBLISH) return
         val source = ui.sources.singleOrNull { it.id == id } ?: return
         val draft = gallery.state.value.publication
-        gallery.publication(draft.copy(source = source, confirmedPublic = false))
+        gallery.publication(draft.copy(source = source,
+            title = draft.title.ifBlank { source.title }, confirmedPublic = false))
         mutable.value = ui.copy(sources = emptyList(), choosingSource = false,
             reviewedRequest = null, freeSlots = emptyList())
     }
@@ -113,6 +114,7 @@ class CommunityTransferController(
     }
 
     fun refreshPublications() = action {
+        mutable.value = mutable.value.copy(publications = null)
         val items = readPublications()
         if (!closed) mutable.value = mutable.value.copy(publications = items)
     }
@@ -133,6 +135,10 @@ class CommunityTransferController(
         if (closed || mutable.value.busy) return
         mutable.value = mutable.value.copy(sources = emptyList(), choosingSource = false,
             reviewedRequest = null, freeSlots = emptyList())
+    }
+
+    fun dismissFailure() {
+        if (!closed && !mutable.value.busy) mutable.value = mutable.value.copy(failure = null)
     }
 
     fun close() {

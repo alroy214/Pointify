@@ -27,3 +27,7 @@ The existing gallery controller previously cleared state on exit but still accep
 ## Gallery transfer actions preparation (26.4.4)
 
 Session-scoped transfer controller prepared for the existing host callbacks: current source selection, exact consent-bound request, explicit free-slot selection (hidden slots remain occupied), preview of current details, ambiguous publication recovery through fresh own-publication read and renewed consent. Three fake-repository tests cover occupied/stale requests, unknown write handling and disposal. This is a controller checkpoint only: Compose dialogs, creator/report actions and actual session binding still need wiring. No live requests or CI execution.
+
+## Transfer UI wiring checkpoint
+
+Added a reusable CommunityTransferRoute around the existing gallery/details/publish host. It binds source and free-slot dialogs, blocks interaction during transfers, exposes typed failure messages and requires a fresh publication listing before acknowledgement of an ambiguous result. The owning session must supply preview rendering, creator/report actions, exit cleanup and My designs. No live entry connected; no additional CI run. Default English strings fall back for other locales until translation review. Compilation, layout and behavior unverified.

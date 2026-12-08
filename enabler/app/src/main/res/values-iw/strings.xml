@@ -1,0 +1,17 @@
+<resources>
+    <string name="setup_title">Pointify Enabler</string>
+    <string name="setup_version">גרסת פיתוח · Android API %1$d</string>
+    <string name="setup_checking">בודק תאימות מקומית…</string>
+    <string name="setup_refresh">רענון אבחון</string>
+    <string name="setup_unsupported">גרסת Android זו מחוץ לטווח שנבדק.</string>
+    <string name="setup_native">זוהה API מקורי של סמסונג. כדאי לנסות את Pointify ללא Enabler.</string>
+    <string name="setup_host_missing">Pointify אינה מותקנת. יש להתקין גרסה תואמת תחילה.</string>
+    <string name="setup_signature_mismatch">חתימות Pointify ו־Enabler שונות. גרסה זו אינה יכולה להתחבר לאפליקציה.</string>
+    <string name="setup_physical_lab_only">הפעלה במכשיר פיזי מושבתת בגרסת הפיתוח. תאימות API אינה מוכיחה תאימות למכשיר.</string>
+    <string name="setup_bridge_unavailable">לא זוהה חיבור למערכת. זמינות Vector והגדרות ההפעלה לא אומתו בנפרד.</string>
+    <string name="setup_bridge_present">זוהה חיבור למערכת. יש לבדוק את המצב במסך אודות של Pointify. זיהוי החיבור אינו מוכיח שהסמן הוחלף.</string>
+    <string name="setup_instructions_title">התקנה (אמולטור פיתוח בלבד)</string>
+    <string name="setup_instructions">יש להשתמש ב־Vector תואם שכבר מותקן. יש להפעיל רק את Pointify Enabler ולבחור את System Framework ואת Pointify. לאחר אתחול סביבת הניסוי, יש לרענן ולבדוק את מצב Pointify. אין לשנות מודולים אחרים.</string>
+    <string name="setup_restore_title">שחזור והשבתה</string>
+    <string name="setup_restore">יש לשחזר את הסמן המקורי ב־Pointify, להשבית רק את Pointify Enabler ב־Vector ולאתחל את הסביבה במידת הצורך. מסך זה אינו מבקש Root ואינו משנה מודולים.</string>
+</resources>

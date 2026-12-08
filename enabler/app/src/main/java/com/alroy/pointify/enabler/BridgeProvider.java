@@ -35,6 +35,12 @@ public final class BridgeProvider extends ContentProvider {
     @Override public Bundle call(String method, String arg, Bundle extras) {
         int uid = Binder.getCallingUid();
         Bundle result = new Bundle();
+        // Companion-only diagnostics. Never returns the endpoint or accepts cursor commands.
+        if ("health".equals(method) && uid == Process.myUid()) {
+            IBinder current = endpoint;
+            result.putBoolean("bridgePresent", current != null && current.pingBinder());
+            return result;
+        }
         if ("publish".equals(method) && uid == Process.SYSTEM_UID) {
             if (extras == null || extras.getBinder("endpoint") == null) {
                 throw new IllegalArgumentException("Missing endpoint");

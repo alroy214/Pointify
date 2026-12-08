@@ -1,22 +1,117 @@
 package com.alroy.pointify.enabler;
 
 import android.app.Activity;
-import android.os.Bundle;
+import android.content.pm.PackageManager;
 import android.os.Build;
+import android.os.Bundle;
+import android.view.PointerIcon;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
-/** Setup only; this APK never stores cursor designs. */
+/** Setup and read-only diagnostics; no root request or cursor editor. */
 public final class SetupActivity extends Activity {
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private TextView status;
+    private Button refresh;
+
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        TextView text = new TextView(this);
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
         int padding = (int) (24 * getResources().getDisplayMetrics().density);
-        text.setPadding(padding, padding, padding, padding);
-        text.setTextSize(18);
-        text.setText("Pointify Enabler\n\nDevelopment build — not active\nAndroid API "
-                + Build.VERSION.SDK_INT
-                + "\n\nThe companion will enable the existing Pointify app. "
-                + "This build has no cursor editor and cannot change your system cursor.");
-        setContentView(text);
+        content.setPadding(padding, padding, padding, padding);
+        scroll.addView(content);
+        addText(content, getString(R.string.setup_title), 24);
+        addText(content, getString(R.string.setup_version, Build.VERSION.SDK_INT), 14);
+        status = addText(content, getString(R.string.setup_checking), 18);
+        refresh = new Button(this);
+        refresh.setText(R.string.setup_refresh);
+        refresh.setOnClickListener(v -> update());
+        content.addView(refresh);
+        addText(content, getString(R.string.setup_instructions_title), 20);
+        addText(content, getString(R.string.setup_instructions), 16);
+        addText(content, getString(R.string.setup_restore_title), 20);
+        addText(content, getString(R.string.setup_restore), 16);
+        setContentView(scroll);
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        update();
+    }
+
+    private TextView addText(LinearLayout content, String text, int sp) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextSize(sp);
+        int bottom = (int) (16 * getResources().getDisplayMetrics().density);
+        view.setPadding(0, 0, 0, bottom);
+        content.addView(view);
+        return view;
+    }
+
+    private void update() {
+        if (!refresh.isEnabled()) return;
+        refresh.setEnabled(false);
+        status.setText(R.string.setup_checking);
+        worker.execute(() -> {
+            final SetupState result = inspect();
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                status.setText(message(result));
+                refresh.setEnabled(true);
+            });
+        });
+    }
+
+    private SetupState inspect() {
+        boolean installed = false;
+        boolean signed = false;
+        boolean samsungApi = false;
+        boolean bridge = false;
+        PackageManager pm = getPackageManager();
+        try {
+            pm.getPackageInfo(BridgeProvider.MAIN, 0);
+            installed = true;
+            signed = pm.checkSignatures(BridgeProvider.MAIN, getPackageName())
+                    == PackageManager.SIGNATURE_MATCH;
+        } catch (Exception ignored) { }
+        try {
+            PointerIcon.class.getMethod("semSetDefaultPointerIcon", int.class, PointerIcon.class);
+            samsungApi = true;
+        } catch (Exception ignored) { }
+        boolean lab = "userdebug".equals(Build.TYPE)
+                && "x86_64".equals(Build.SUPPORTED_ABIS[0])
+                && (Build.HARDWARE.contains("ranchu") || Build.HARDWARE.contains("goldfish"));
+        if (lab && installed && signed) {
+            try {
+                Bundle result = getContentResolver().call(BridgeProvider.URI, "health", null, null);
+                bridge = result != null && result.getBoolean("bridgePresent");
+            } catch (Exception ignored) { }
+        }
+        return SetupState.resolve(BackendSpec.forSdk(Build.VERSION.SDK_INT) != null,
+                samsungApi, installed, signed, lab, bridge);
+    }
+
+    private static int message(SetupState state) {
+        switch (state) {
+            case UNSUPPORTED_API: return R.string.setup_unsupported;
+            case SAMSUNG_NATIVE_CANDIDATE: return R.string.setup_native;
+            case HOST_MISSING: return R.string.setup_host_missing;
+            case HOST_SIGNATURE_MISMATCH: return R.string.setup_signature_mismatch;
+            case PHYSICAL_LAB_ONLY: return R.string.setup_physical_lab_only;
+            case BRIDGE_PRESENT: return R.string.setup_bridge_present;
+            default: return R.string.setup_bridge_unavailable;
+        }
+    }
+
+    @Override protected void onDestroy() {
+        worker.shutdownNow();
+        super.onDestroy();
     }
 }

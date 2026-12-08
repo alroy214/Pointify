@@ -1,6 +1,6 @@
 # Pointify Community — activation and rollback runbook (26.11.12)
 
-Status: prepared, not authorized for activation. This runbook does not change Firebase, ship an APK, grant membership or approve public access. The owner must explicitly approve each live stage. A failed or unknown prerequisite means STOP.
+This runbook records the former closed pilot. Current Preview access and emergency switch procedures are in [OPERATIONS.md](OPERATIONS.md). Production activation still requires separate authorization.
 
 ## 1. Record the target and prerequisites
 

@@ -1,6 +1,6 @@
 // Offline reference model only. No Firebase SDK, credentials or network access.
 // The caller supplies a complete, isolated snapshot of known pilot documents.
-// A future trusted adapter must revoke admission before scanning and use
+// A trusted adapter must block account access before scanning and use
 // transactional reads/deletes for each remaining design's star and counter.
 export function planAccountDeletion(snapshot, uid) {
   if (typeof uid !== 'string' || !uid || uid.includes('/')) {
@@ -10,7 +10,7 @@ export function planAccountDeletion(snapshot, uid) {
   const ownDesigns = new Set(entries.filter(([path, data]) =>
     /^designs\/[^/]+$/.test(path) && data.ownerUid === uid
   ).map(([path]) => path));
-  const revoke = {path: `members/${uid}`, value: {active: false}};
+  const revoke = {path: `members/${uid}`, value: {accountDeletionHold: true}};
   const deletes = new Set([`profiles/${uid}`]);
   const ratingChanges = [];
   for (const [path, data] of entries) {

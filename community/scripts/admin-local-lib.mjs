@@ -1,6 +1,6 @@
 // Trusted local operator tool, never bundled with Android. No live operation in CI.
 import {initializeApp, applicationDefault, deleteApp} from 'firebase-admin/app';
-import {getFirestore, FieldValue} from 'firebase-admin/firestore';
+import {getFirestore, FieldValue, Timestamp} from 'firebase-admin/firestore';
 import {getAuth} from 'firebase-admin/auth';
 import {planAccountDeletion} from '../src/account-cleanup-plan.mjs';
 
@@ -54,7 +54,9 @@ export async function runAdmin(plan) {
       if(data?.enabled!==false || data?.writesEnabled!==false) throw Error('Close both community switches before cleanup');
     };
     await requireClosed();
-    await db.doc('members/'+plan.uid).set({active:false},{merge:true});
+    const {revoke} = planAccountDeletion({},plan.uid);
+    const hold = db.doc(revoke.path);
+    await hold.set(revoke.value,{merge:true});
     try { await auth.updateUser(plan.uid,{disabled:true}); }
     catch(e) { if(e.code!=='auth/user-not-found') throw e; }
     const work=planAccountDeletion(await snapshot(db),plan.uid);
@@ -81,7 +83,8 @@ export async function runAdmin(plan) {
       (await db.doc('profiles/'+plan.uid).get()).exists) throw Error('Incomplete cleanup; keep access revoked');
     try { await auth.deleteUser(plan.uid); }
     catch(e) { if(e.code!=='auth/user-not-found') throw e; }
-    await db.doc('members/'+plan.uid).delete();
+    // Previously issued ID tokens can remain valid for an hour after Auth removal.
+    await hold.set({accountDeletionHold:Timestamp.fromMillis(Date.now()+60*60*1000)},{merge:true});
     return {firestoreCleaned:true,authRemoved:true,executed:true};
   } finally { await db.terminate(); await deleteApp(app); }
 }

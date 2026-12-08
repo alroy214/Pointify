@@ -21,7 +21,7 @@ Use a separate Firebase **Spark** project, no billing account, no Cloud Storage 
 | designs/{id}/reports/{uid} | One private report per member per design, admin review |
 | designs/{id}/commentReports/{uid} | One private comment report per member per design, admin review |
 
-Use Firebase Auth UIDs (no email, phone number, token or device identifier in public documents). Pilot profiles and comments are visible to admitted members; clearly disclose this. No client can administer memberships or the kill switch. Admission requires a verified email claim, active membership and an unexpired administrator-set timestamp. Missing, malformed or expired membership fails closed. Refresh Auth ID token after verifying email. This does not inspect device state. A published design's rating is updated exclusively with the caller's own star in an atomic two-document write. A draft is private to its owner. A published design is immutable except hiding it; hidden slots cannot be reused without trusted administrative cleanup. This avoids reassigning reactions to different designs. Administrators use the console/authorized tools; admin SDKs bypass rules and require separate access control.
+Use Firebase Auth UIDs in Community documents. Keep email addresses, phone numbers, tokens, and device identifiers out of gallery documents. Guests can read and download published designs when the administrator enables public reads. Verified Firebase users can publish, star, react and manage profiles when writes are enabled. Refresh the ID token after verifying email. A draft is private to its owner. Published ratings change only alongside the caller’s own star in an atomic write. Hidden design slots require trusted cleanup before reuse.
 
 ## Publishing and browsing
 
@@ -62,4 +62,4 @@ For a published design, add/remove `stars/{uid}` and increment/decrement `design
 
 ### Quota incident modes
 
-`enabled: true, writesEnabled: true` permits admitted operations. `enabled: true, writesEnabled: false` preserves admitted reads but denies normal client mutations (including rating batches, reports and icon writes). Missing or malformed writesEnabled also denies normal mutations. Owner profile/comment/ignore deletion and admitted creator hiding remain possible as safety exceptions. `enabled: false` denies admitted reads and writes; owner cleanup exceptions remain. This is manual incident containment, not a rate limit or guarantee against quota exhaustion. No device-integrity criteria.
+`enabled` controls Community availability. `publicReadEnabled` controls guest access to published designs and icon payloads. `writesEnabled` controls ordinary verified-user writes. Missing flags fail closed for the corresponding operation. Owner cleanup and verified creator hiding in read-only mode remain available where defined in the rules.

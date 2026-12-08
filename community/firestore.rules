@@ -3,32 +3,33 @@ service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
     function owner(uid) { return signedIn() && request.auth.uid == uid; }
-    // Closed pilot: only an administrator can enable the service or admit members.
-    function activeMembership() {
-      let member = get(/databases/$(database)/documents/members/$(request.auth.uid)).data;
-      return member.active == true
-        && member.expiresAt is timestamp
-        && member.expiresAt > request.time;
+    function cleanupAllowsAccess() {
+      let path = /databases/$(database)/documents/members/$(request.auth.uid);
+      // Only the account-deletion process sets this field. Legacy approval fields are ignored.
+      return !exists(path) || cleanupHoldExpired(get(path).data.get('accountDeletionHold', false));
     }
-    function admitted() {
+    function cleanupHoldExpired(hold) {
+      return hold == false || (hold is timestamp && hold <= request.time);
+    }
+    function verifiedAccess() {
       return signedIn()
         && request.auth.token.email_verified == true
         && get(/databases/$(database)/documents/config/community).data.enabled == true
-        && activeMembership();
+        && cleanupAllowsAccess();
     }
     // Public read access is a separate explicit operator switch; absent means false.
     function publicCatalog() {
       let config = get(/databases/$(database)/documents/config/community).data;
       return config.enabled == true && config.get('publicReadEnabled', false) == true;
     }
-    function canBrowse() { return publicCatalog() || admitted(); }
+    function canBrowse() { return publicCatalog() || verifiedAccess(); }
     match /config/community {
       allow get: if publicCatalog();
       allow list, write: if false;
     }
     // Default-deny writes if the administrator has not enabled them explicitly.
     function writesAllowed() {
-      return admitted()
+      return verifiedAccess()
         && get(/databases/$(database)/documents/config/community).data.writesEnabled == true;
     }
     function exact(d, fields) {
@@ -115,7 +116,7 @@ service cloud.firestore {
         && getAfter(handlePath(d.handle)).data.uid == uid;
     }
     match /profiles/{uid} {
-      allow get: if admitted();
+      allow get: if verifiedAccess();
       allow list: if false;
       allow create: if writesAllowed() && owner(uid) && validProfile(request.resource.data,uid);
       allow update: if writesAllowed() && owner(uid) && validProfile(request.resource.data,uid)
@@ -125,7 +126,7 @@ service cloud.firestore {
         || !existsAfter(handlePath(resource.data.handle)));
     }
     match /handles/{handle} {
-      allow get: if admitted();
+      allow get: if verifiedAccess();
       allow list: if false;
       allow create: if writesAllowed() && validHandle(handle)
         && exact(request.resource.data,['uid']) && owner(request.resource.data.uid)
@@ -139,10 +140,10 @@ service cloud.firestore {
     // Private one-way ignore list. This is a presentation preference, not a
     // prohibition on viewing otherwise public pilot content or contacting a user.
     match /profiles/{uid}/blocks/{targetUid} {
-      allow get: if admitted() && owner(uid);
-      allow list: if admitted() && owner(uid) && page(20);
+      allow get: if verifiedAccess() && owner(uid);
+      allow list: if verifiedAccess() && owner(uid) && page(20);
       allow create: if writesAllowed() && owner(uid) && targetUid != uid
-        && exists(/databases/$(database)/documents/members/$(targetUid))
+        && exists(profilePath(targetUid))
         && exact(request.resource.data,['createdAt'])
         && request.resource.data.createdAt == request.time;
       allow update: if false;
@@ -154,12 +155,12 @@ service cloud.firestore {
       return id in [u+'_1',u+'_2',u+'_3',u+'_4',u+'_5',u+'_6',u+'_7',u+'_8',u+'_9',u+'_10'];
     }
     match /designs/{id} {
-      // Permit an admitted user to check existence of their own slot before a create-only transaction.
+      // Permit a verified owner to check a slot before a create-only transaction.
       allow get: if (canBrowse() && resource != null && resource.data.status == 'published')
-        || (admitted() && ((resource == null && ownSlot(id))
+        || (verifiedAccess() && ((resource == null && ownSlot(id))
           || (resource != null && owner(resource.data.ownerUid))));
       allow list: if page(20) && ((canBrowse() && resource.data.status == 'published')
-        || (admitted() && owner(resource.data.ownerUid)));
+        || (verifiedAccess() && owner(resource.data.ownerUid)));
       allow create: if writesAllowed() && owner(request.resource.data.ownerUid)
         && validDesign(request.resource.data,id)
         && request.resource.data.status == 'draft'
@@ -180,8 +181,8 @@ service cloud.firestore {
           || (resource.data.status in ['draft','published'] && request.resource.data.status == 'hidden'
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt']))
         );
-      // An admitted creator may hide their own design even in read-only mode.
-      allow update: if admitted() && owner(resource.data.ownerUid)
+      // A verified creator may hide their own design even in read-only mode.
+      allow update: if verifiedAccess() && owner(resource.data.ownerUid)
         && validDesign(request.resource.data,id)
         && resource.data.status in ['draft','published']
         && request.resource.data.status == 'hidden'
@@ -191,7 +192,7 @@ service cloud.firestore {
 
       match /payload/{name} {
         allow get: if name == 'icon' && ((canBrowse() && published(id) && design(id).hasImage == true)
-          || (admitted() && owner(design(id).ownerUid)));
+          || (verifiedAccess() && owner(design(id).ownerUid)));
         allow list: if false;
         allow create, update: if name == 'icon' && writesAllowed() && owner(design(id).ownerUid)
           && design(id).status == 'draft' && draftAfter(id)
@@ -206,7 +207,7 @@ service cloud.firestore {
       // Document ID is the authenticated UID: one star and one reaction per member.
       // The rating changes only with this authenticated member's matching star.
       match /stars/{uid} {
-        allow get: if admitted() && owner(uid);
+        allow get: if verifiedAccess() && owner(uid);
         allow list: if false;
         allow create: if writesAllowed() && owner(uid) && published(id)
           && pairedRating(id, 1) && exact(request.resource.data,['createdAt'])
@@ -242,8 +243,8 @@ service cloud.firestore {
         ];
       }
       match /reactions/{uid} {
-        allow get: if admitted() && published(id);
-        allow list: if admitted() && published(id) && page(20);
+        allow get: if verifiedAccess() && published(id);
+        allow list: if verifiedAccess() && published(id) && page(20);
         allow create, update: if writesAllowed() && owner(uid) && published(id)
           && exact(request.resource.data,['emoji','updatedAt'])
           && validReaction(request.resource.data.emoji)
@@ -257,7 +258,7 @@ service cloud.firestore {
       }
       match /commentReports/{uid} { allow read, write: if false; }
       match /reports/{uid} {
-        allow get: if admitted() && owner(uid);
+        allow get: if verifiedAccess() && owner(uid);
         allow list: if false;
         allow create: if writesAllowed() && owner(uid) && published(id)
           && exact(request.resource.data,['reason','details','createdAt'])
@@ -267,7 +268,7 @@ service cloud.firestore {
         allow update, delete: if false;
       }
     }
-    // Includes config, memberships, rankings and every unknown path.
+    // Includes configuration, cleanup holds, rankings and every unknown path.
     match /{document=**} { allow read, write: if false; }
   }
 }

@@ -68,7 +68,8 @@ export async function executeAccountDeletionRehearsal(db, uid) {
   if (!segment(uid)) throw new Error('Invalid account UID');
   // Deliberately freeze the entire disposable demo, not a production procedure.
   await setDoc(doc(db,'config/community'),{enabled:false,writesEnabled:false});
-  await setDoc(doc(db,'members',uid),{active:false});
+  const {revoke} = planAccountDeletion({},uid);
+  await setDoc(doc(db,revoke.path),revoke.value,{merge:true});
   const plan=planAccountDeletion(await scanDemo(db),uid);
   for (const path of plan.hideDesigns) await runTransaction(db,async tx=>{
     const ref=doc(db,path), current=(await tx.get(ref)).data();

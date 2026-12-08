@@ -46,6 +46,9 @@ test('local admin deletes verified demo data and Auth identity, never live proje
     assert.equal(preview.ratings,1);
     assert.deepEqual(await runAdmin(plan),{firestoreCleaned:true,authRemoved:true,executed:true});
     await assert.rejects(auth.getUser(uid),e=>e.code==='auth/user-not-found');
+    const hold = (await db.doc('members/'+uid).get()).data();
+    assert.equal(hold.active,true);
+    assert.ok(hold.accountDeletionHold.toMillis()>Date.now());
     assert.equal((await db.doc('profiles/'+uid).get()).exists,false);
     assert.equal((await db.doc('handles/fixture').get()).exists,false);
     assert.equal((await db.doc('handles/other').get()).exists,true);

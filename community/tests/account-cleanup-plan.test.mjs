@@ -35,7 +35,7 @@ const fixture = {
 
 test('isolated cleanup preserves other users and orders dependent operations', () => {
   const plan = planAccountDeletion(fixture, 'alice');
-  assert.deepEqual(plan.revoke, {path:'members/alice',value:{active:false}});
+  assert.deepEqual(plan.revoke, {path:'members/alice',value:{accountDeletionHold:true}});
   assert.deepEqual(plan.hideDesigns, ['designs/alice_1']);
   assert.equal(plan.removeAuthLast, 'alice');
   assert.equal(plan.ratingChanges.length, 2);

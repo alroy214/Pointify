@@ -77,12 +77,25 @@ fun CommunityHostRoute(
             if (session != null) {
                 CommunityGalleryRoute(session, account, googleAvailable, onExit, preview, Modifier.weight(1f))
             } else if (openFailed) {
-                Box(Modifier.padding(16.dp)) {
+                Column(
+                    Modifier.weight(1f).fillMaxWidth()
+                        .verticalScroll(rememberScrollState()).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                     CommunityStatusCard(
                         stringResource(R.string.community_load_failed),
                         stringResource(R.string.community_action_failed),
                         onOpenGallery,
                     )
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.extraLarge,
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                        ),
+                    ) {
+                        CommunityAccountRoute(account, googleAvailable)
+                    }
                 }
             } else {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {

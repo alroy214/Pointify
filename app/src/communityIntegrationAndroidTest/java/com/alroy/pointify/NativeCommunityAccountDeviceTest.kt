@@ -6,9 +6,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.alroy.pointify.community.AccountIdentity
 import com.alroy.pointify.community.CommunityAccountController
@@ -51,8 +51,7 @@ class NativeCommunityAccountDeviceTest {
         compose.onNodeWithText("Open community gallery").assertDoesNotExist()
         compose.onNodeWithText("Continue with Google").assertDoesNotExist()
         compose.runOnIdle { assertEquals(1, opens) }
-        compose.onNodeWithContentDescription("Account").performClick()
-        compose.onNodeWithText("Sign out").performClick()
+        compose.onNodeWithText("Sign out").performScrollTo().assertIsDisplayed().performClick()
         compose.waitUntil(SIGN_OUT_TIMEOUT_MS) {
             compose.onAllNodesWithText("Continue with Google").fetchSemanticsNodes().isNotEmpty()
         }

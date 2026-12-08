@@ -43,8 +43,8 @@ final class BridgePublisher {
         } catch (Exception error) {
             if (lastPublished) Log.w(TAG, "BRIDGE_NOT_READY", error);
         }
+        if (success) success = endpoint.publicationSucceeded();
         if (success) {
-            endpoint.publicationSucceeded();
             if (!lastPublished) Log.i(TAG, "BRIDGE_PUBLISHED");
         } else {
             endpoint.publicationLost();

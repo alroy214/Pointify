@@ -6,6 +6,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Parcel;
 import android.os.RemoteException;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.PointerIcon;
 import java.util.concurrent.atomic.AtomicReference;
@@ -23,20 +24,58 @@ final class CursorEndpoint extends Binder {
     private final CursorIconCodec codec;
     private final AtomicReference<PointerIcon> current;
     private volatile boolean ready = true;
-    private volatile boolean published;
+    private final BridgeLease lease = new BridgeLease();
+    private final Runnable expireLease = this::checkExpiry;
 
-    boolean isReady() { return ready && published; }
+    // Serialize publication transitions and command admission only, never native reload or Binder I/O.
+    synchronized boolean publicationSucceeded() {
+        if (!ready) return false;
+        long now = SystemClock.uptimeMillis();
+        if (lease.hasPublication() && lease.token(now) == 0) publicationLost();
+        if (!ready) return false;
+        lease.renew(now);
+        handler.removeCallbacks(expireLease);
+        if (!handler.postAtTime(expireLease, lease.deadline())) {
+            publicationLost();
+            return false;
+        }
+        return true;
+    }
 
-    void publicationSucceeded() { published = true; }
+    private synchronized void checkExpiry() {
+        if (lease.hasPublication() && lease.token(SystemClock.uptimeMillis()) == 0) {
+            publicationLost();
+        }
+    }
 
-    void publicationLost() {
-        if (!published) return;
-        published = false;
-        // Reject queued commands while disconnected and restore on the input handler.
-        handler.post(() -> {
+    synchronized void publicationLost() {
+        if (!lease.lose()) return;
+        handler.removeCallbacks(expireLease);
+        // Invalidate old commands before scheduling restoration. New-generation commands queue after it.
+        if (!handler.post(() -> {
             if (current.getAndSet(null) == null) return;
-            try { reload.run(); Log.i(TAG, "CURSOR_RESTORED_BRIDGE_LOST"); }
-            catch (RuntimeException error) { ready = false; Log.e(TAG, "RELOAD_FAILED", error); }
+            try {
+                reload.run();
+                Log.i(TAG, "CURSOR_RESTORED_BRIDGE_LOST");
+            } catch (RuntimeException error) {
+                ready = false;
+                Log.e(TAG, "RELOAD_FAILED", error);
+            }
+        })) {
+            ready = false;
+            current.set(null);
+            Log.e(TAG, "RESTORE_HANDLER_UNAVAILABLE");
+        }
+    }
+
+    private synchronized long generation() {
+        return ready ? lease.token(SystemClock.uptimeMillis()) : 0;
+    }
+
+    private synchronized boolean enqueue(long token, Runnable command) {
+        if (token == 0 || token != generation()) return false;
+        return handler.post(() -> {
+            if (token == generation()) command.run();
         });
     }
 
@@ -60,9 +99,10 @@ final class CursorEndpoint extends Binder {
         data.enforceInterface(DESCRIPTOR);
         boolean accepted = false;
         try {
+            long token = generation();
             if (code == STATUS) {
-                accepted = isReady() && data.dataAvail() == 0;
-            } else if (isReady()) {
+                accepted = token != 0 && data.dataAvail() == 0;
+            } else if (token != 0) {
                 PointerIcon next = null;
                 if (code == APPLY) {
                     if (data.dataAvail() > CursorPayload.MAX_BYTES + 4) throw new IllegalArgumentException("Oversize");
@@ -70,8 +110,7 @@ final class CursorEndpoint extends Binder {
                 }
                 if (data.dataAvail() != 0) throw new IllegalArgumentException("Trailing data");
                 final PointerIcon selected = next;
-                accepted = handler.post(() -> {
-                    if (!isReady()) return;
+                accepted = enqueue(token, () -> {
                     current.set(selected);
                     try {
                         reload.run();

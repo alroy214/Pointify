@@ -55,6 +55,8 @@ android {
     if (providers.gradleProperty("pointifyCommunityIntegration").orNull == "true") {
         sourceSets.getByName("main").kotlin.directories += "src/communityIntegration/java"
         sourceSets.getByName("test").kotlin.directories += "src/communityIntegrationTest/java"
+        sourceSets.getByName("androidTest").kotlin.directories +=
+            "src/communityIntegrationAndroidTest/java"
     } else {
         sourceSets.getByName("main").kotlin.directories += "src/communityDisabled/java"
     }

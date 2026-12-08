@@ -8,6 +8,10 @@ import xml.etree.ElementTree as ET
 
 RUNNER = "com.alroy.pointify.test/androidx.test.runner.AndroidJUnitRunner"
 TABLET_CLASS = "com.alroy.pointify.StudioNavigationTest"
+COMMUNITY_CLASS = "com.alroy.pointify.NativeCommunityBridgeDeviceTest"
+COMMUNITY_CASES = {"reviewedVectorDoesNotChangeStudio", "editedOrDeletedSourceRequiresNewReview",
+                   "importedImageRoundTripsWithoutCreatingAnotherFile",
+                   "malformedOrInvisibleImageNeverReachesPreview"}
 
 
 def parse_report(output):
@@ -91,7 +95,10 @@ def run(mode):
     command = ["adb", "shell", "am", "instrument", "-w", "-r"]
     if mode == "tablet":
         command += ["-e", "class", TABLET_CLASS]
-    command.append(RUNNER)
+    if mode == "community":
+        command += ["-e", "class", COMMUNITY_CLASS]
+    command.append("com.alroy.pointify.preview.test/androidx.test.runner.AndroidJUnitRunner"
+                   if mode == "community" else RUNNER)
     output = ""
     extra = []
     try:
@@ -110,6 +117,8 @@ def run(mode):
     cases, errors = parse_report(output)
     if mode == "tablet" and any(cls != TABLET_CLASS for cls, _ in cases):
         errors.append("Tablet suite ran unexpected classes")
+    if mode == "community" and cases != {(COMMUNITY_CLASS, name): 0 for name in COMMUNITY_CASES}:
+        errors.append("Community device suite did not pass every expected case")
     errors += extra
     write_report(folder, output, cases, errors)
     if errors:
@@ -158,7 +167,7 @@ class ParserTests(unittest.TestCase):
 if __name__ == "__main__":
     if sys.argv[1:] == ["--self-test"]:
         unittest.main(argv=[sys.argv[0]])
-    elif sys.argv[1:] in (["phone"], ["tablet"]):
+    elif sys.argv[1:] in (["phone"], ["tablet"], ["community"]):
         run(sys.argv[1])
     else:
-        raise SystemExit("Usage: ci-instrumentation.py phone|tablet|--self-test")
+        raise SystemExit("Usage: ci-instrumentation.py phone|tablet|community|--self-test")

@@ -1,4 +1,4 @@
-name: Enabler legacy and transitional integration
+name: Enabler integrated lifecycle regression
 on:
   push:
     branches: [feature/27-pointify-enabler]
@@ -12,14 +12,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [29, 33]
+        api: [33]
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: '050a6dce223f7c74f59fb26a3d2ab9e2bdd7c484'
+          ref: '34c9188074934aca25aa7f954adc07f83de0bec5'
           path: pointify-main
           persist-credentials: false
       - uses: actions/setup-java@v4

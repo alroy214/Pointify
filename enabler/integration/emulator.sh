@@ -129,7 +129,7 @@ else
 fi
 mouse_pid=$!
 sleep 4
-a shell am instrument -w -r -e class com.alroy.pointify.EnablerIntegrationTest com.alroy.pointify.test/androidx.test.runner.AndroidJUnitRunner | tee integration-test.txt
+a shell am instrument -w -r -e class 'com.alroy.pointify.EnablerIntegrationTest#existingEngineWorksWithActiveEnabler' com.alroy.pointify.test/androidx.test.runner.AndroidJUnitRunner | tee integration-test.txt
 grep -q 'OK (1 test)' integration-test.txt
 a logcat -d -s PointifyEnabler:V | tee integration-hook.txt
 grep -q POINTIFY_HOOKS_INSTALLED integration-hook.txt
@@ -143,5 +143,34 @@ done
 [[ "$(prop sys.boot_completed)" == 1 ]]
 [[ "$(a shell getenforce | tr -d '\r')" == Enforcing ]]
 echo "INTEGRATION_SUBMISSION_VERIFIED=true"
+echo "PHASE=provider-restart-regression"
+instrument_case() {
+  a shell am instrument -w -r -e class "com.alroy.pointify.EnablerIntegrationTest#$1" com.alroy.pointify.test/androidx.test.runner.AndroidJUnitRunner | tee "integration-$1.txt"
+  grep -q 'OK (1 test)' "integration-$1.txt"
+}
+instrument_case leaveCustomPointerForRecovery
+sleep 2
+# Exact package process only; the script has already verified disposable emulator identity.
+provider_pid="$(a shell pidof "$pkg" | tr -d '\r')"
+[[ "$provider_pid" =~ ^[0-9]+$ ]]
+[[ "$(a shell cat "/proc/$provider_pid/cmdline" | tr -d '\000\r')" == "$pkg" ]]
+a logcat -c
+a shell kill -9 "$provider_pid"
+instrument_case providerLossRejectsHost
+recovered=false
+for attempt in $(seq 1 100); do
+  a logcat -d -s PointifyEnabler:V > "$tmp/recovery.log"
+  if grep -q BRIDGE_PROVIDER_REPLACED "$tmp/recovery.log" && grep -q BRIDGE_PUBLISHED "$tmp/recovery.log" && grep -q CURSOR_RESTORED_BRIDGE_LOST "$tmp/recovery.log"; then
+    recovered=true
+    break
+  fi
+  sleep 1
+done
+cat "$tmp/recovery.log" | tee integration-recovery.txt
+[[ "$recovered" == true ]]
+instrument_case providerRecoveryRestoresHost
+[[ "$(a shell pidof system_server | tr -d '\r')" == "$pid" ]]
+[[ "$(a shell getenforce | tr -d '\r')" == Enforcing ]]
+echo "PROVIDER_RESTART_RECOVERY_VERIFIED=true"
 cli modules disable "$pkg"
 kill "$mouse_pid" 2>/dev/null || true

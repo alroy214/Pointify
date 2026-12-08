@@ -16,6 +16,25 @@ import org.junit.runner.RunWith
 /** Copied into the main app's test sources only in the disposable integration workflow. */
 @RunWith(AndroidJUnit4::class)
 class EnablerIntegrationTest {
+    @Test fun providerLossRejectsHost() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        assertTrue(EnablerStatus.read(context).installed)
+        assertFalse(EnablerStatus.read(context).active)
+        assertFalse(SamsungEngine().available)
+    }
+
+    @Test fun providerRecoveryRestoresHost() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        assertTrue(EnablerStatus.read(context).active)
+        assertEquals(EngineResult.Submitted, SamsungEngine().restore())
+    }
+
+    @Test fun leaveCustomPointerForRecovery() {
+        val bitmap = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
+        bitmap.eraseColor(Color.MAGENTA)
+        assertEquals(EngineResult.Submitted, SamsungEngine().apply(PointerIcon.create(bitmap, 24f, 24f)))
+    }
+
     @Test fun existingEngineWorksWithActiveEnabler() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext

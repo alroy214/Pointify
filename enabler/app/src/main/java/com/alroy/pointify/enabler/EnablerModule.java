@@ -2,7 +2,6 @@ package com.alroy.pointify.enabler;
 
 import android.content.Context;
 import android.os.Build;
-import android.os.Bundle;
 import android.os.Handler;
 import android.util.Log;
 import android.view.PointerIcon;
@@ -59,23 +58,8 @@ public final class EnablerModule extends XposedModule {
                             }
                         };
                         CursorEndpoint endpoint = new CursorEndpoint(context, handler, refresh, cursor);
-                        // Publish after boot, outside systemRunning and without input locks.
-                        handler.postDelayed(new Runnable() {
-                            @Override public void run() {
-                                try {
-                                    Bundle request = new Bundle();
-                                    request.putBinder("endpoint", endpoint);
-                                    Bundle response = context.getContentResolver().call(
-                                            BridgeProvider.URI, "publish", null, request);
-                                    if (response != null && response.getBoolean("ok")) {
-                                        Log.i(TAG, "BRIDGE_PUBLISHED");
-                                        return;
-                                    }
-                                } catch (RuntimeException error) {
-                                    Log.w(TAG, "BRIDGE_NOT_READY", error);
-                                }
-                            }
-                        }, 10000);
+                        // Binder/provider I/O must not block the input handler.
+                        new BridgePublisher(context, endpoint).start();
                     } catch (Throwable error) {
                         Log.e(TAG, "BRIDGE_INIT_FAILED", error);
                     }

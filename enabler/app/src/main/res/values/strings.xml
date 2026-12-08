@@ -1,0 +1,19 @@
+<resources>
+    <string name="setup_title">Pointify Enabler</string>
+    <string name="setup_version">Development build · Android API %1$d</string>
+    <string name="setup_checking">Checking local compatibility…</string>
+    <string name="setup_refresh">Refresh diagnostics</string>
+    <string name="setup_unsupported">This Android API is outside the tested range.</string>
+    <string name="setup_native">Samsung native pointer API detected. Try Pointify without Enabler first.</string>
+    <string name="setup_host_missing">Pointify is not installed. Install the matching host build first.</string>
+    <string name="setup_signature_mismatch">Pointify and Enabler have different signing identities. This build cannot connect to the host.</string>
+    <string name="setup_physical_lab_only">Physical-device activation is disabled in this development build. API compatibility alone is not proof of device support.</string>
+    <string name="setup_bridge_unavailable">System bridge not detected. Vector may be missing, disabled, incorrectly scoped, or still starting. Its installation and scope cannot be determined from this result.</string>
+    <string name="setup_bridge_present">System endpoint published. This is evidence of a system-side hook, not proof of Vector identity, host scope, current readiness, or cursor replacement. Check Pointify → About.</string>
+    <string name="setup_instructions_title">Setup (development emulator only)</string>
+    <string name="setup_instructions">Use an existing compatible Vector framework. Enable only Pointify Enabler and scope it to System Framework (system, user 0) and Pointify (com.alroy.pointify, user 0). Restart the test runtime, refresh diagnostics, then check Pointify status. Do not change unrelated modules.</string>
+    <string name="setup_restore_title">Restore and disable</string>
+    <string name="setup_restore">Restore the original pointer in Pointify. Disable only Pointify Enabler in Vector, then restart the runtime if necessary. This screen does not request root or change modules.</string>
+    <string name="setup_scope_title">Framework and scope verification</string>
+    <string name="setup_scope_limit">This app cannot read Vector’s private configuration without additional privileges. Confirm both scopes and module activation in Vector; then check Pointify’s read-only status. An installed manager, an API match or a published endpoint is not proof of active host support.</string>
+</resources>

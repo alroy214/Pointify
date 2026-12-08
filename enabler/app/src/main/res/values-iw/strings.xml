@@ -1,0 +1,19 @@
+<resources>
+    <string name="setup_title">Pointify Enabler</string>
+    <string name="setup_version">גרסת פיתוח · Android API %1$d</string>
+    <string name="setup_checking">בודק תאימות מקומית…</string>
+    <string name="setup_refresh">רענון אבחון</string>
+    <string name="setup_unsupported">גרסת Android זו מחוץ לטווח שנבדק.</string>
+    <string name="setup_native">זוהה API מקורי של סמסונג. כדאי לנסות את Pointify ללא Enabler.</string>
+    <string name="setup_host_missing">Pointify אינה מותקנת. יש להתקין גרסה תואמת תחילה.</string>
+    <string name="setup_signature_mismatch">חתימות Pointify ו־Enabler שונות. גרסה זו אינה יכולה להתחבר לאפליקציה.</string>
+    <string name="setup_physical_lab_only">הפעלה במכשיר פיזי מושבתת בגרסת הפיתוח. תאימות API אינה מוכיחה תאימות למכשיר.</string>
+    <string name="setup_bridge_unavailable">לא זוהה חיבור למערכת. ייתכן ש־Vector חסר, מושבת, מוגדר באופן שגוי או עדיין עולה. אין אפשרות לקבוע זאת מתוצאה זו.</string>
+    <string name="setup_bridge_present">זוהתה נקודת חיבור שפורסמה על ידי המערכת. אין בכך הוכחה לזהות Vector, להגדרת Pointify, למוכנות או להחלפת הסמן. יש לבדוק את מסך אודות של Pointify.</string>
+    <string name="setup_instructions_title">התקנה (אמולטור פיתוח בלבד)</string>
+    <string name="setup_instructions">יש להשתמש ב־Vector תואם שכבר מותקן. יש להפעיל רק את Pointify Enabler ולבחור את System Framework (system, משתמש 0) ואת Pointify (com.alroy.pointify, משתמש 0). לאחר אתחול סביבת הניסוי, יש לרענן ולבדוק את מצב Pointify. אין לשנות מודולים אחרים.</string>
+    <string name="setup_restore_title">שחזור והשבתה</string>
+    <string name="setup_restore">יש לשחזר את הסמן המקורי ב־Pointify, להשבית רק את Pointify Enabler ב־Vector ולאתחל את הסביבה במידת הצורך. מסך זה אינו מבקש Root ואינו משנה מודולים.</string>
+    <string name="setup_scope_title">אימות סביבת ההפעלה וההרשאות</string>
+    <string name="setup_scope_limit">לא ניתן לקרוא את ההגדרות הפרטיות של Vector ללא הרשאות נוספות. יש לוודא ב־Vector שהמודול מופעל וששתי ההגדרות נבחרו, ואז לבדוק את מצב Pointify. התקנת מנהל, התאמת API או נקודת חיבור אינן הוכחה להפעלה.</string>
+</resources>

@@ -95,7 +95,7 @@ done
 cli modules enable "$pkg"
 cli scope set "$pkg" system/0 com.alroy.pointify/0
 cli scope ls "$pkg" | tee "$tmp/scope.txt"
-awk '$1 == "system" && $2 == "0" { system=1 } $1 == "com.alroy.pointify" && $2 == "0" { app=1 } END { exit !(system && app) }' "$tmp/scope.txt"
+awk '$1 == "system" && $2 == "0" { systemFound=1 } $1 == "com.alroy.pointify" && $2 == "0" { appFound=1 } END { exit !(systemFound && appFound) }' "$tmp/scope.txt"
 a logcat -G 16M
 echo "PHASE=restart-with-enabler"
 python3 "$tmp/Magisk/build.py" emulator "$tmp/magisk.apk"

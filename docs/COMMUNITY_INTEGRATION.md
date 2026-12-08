@@ -43,3 +43,7 @@ Added a session-scoped moderation presentation controller with current-design/vi
 ## Combined presentation preparation
 
 The reusable host now connects account, explicit gallery entry, transfer, creator/report confirmation and My Designs navigation. The Firebase session supplies the shared controller bundle; native entry still stays offline without approved configuration. The host owns identity invalidation and terminal disposal. No live activation. English fallback strings added; localization, actual native preview renderer integration, layout and compile/runtime verification remain pending.
+
+## APK isolation verification preparation (26.4.5)
+
+A fail-closed manifest/ZIP-entry check now compares the two optimized Preview artifacts before upload. It verifies the expected package, absence of internet permission and Firebase manifest entries in the ordinary variant, presence of internet permission in the opt-in variant, and selected forbidden config filenames. Reports added permissions and exact same-variant byte delta. Includes negative fixtures. This is not a full DEX, resolved dependency, secret or runtime audit; those remain acceptance items. No extra runner. The pending baseline CI is unchanged.

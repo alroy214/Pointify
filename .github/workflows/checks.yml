@@ -59,7 +59,8 @@ jobs:
           cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk ci-apks/community-debug-androidTest.apk
           cp app/build/outputs/apk/release/app-release.apk ci-apks/community-release.apk
           "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging ci-apks/community-release.apk | head -n 1
-          stat -c 'Community opt-in optimized APK: %s bytes' ci-apks/community-release.apk
+          python3 scripts/community-isolation.py --self-test
+          python3 scripts/community-isolation.py "$ANDROID_HOME/build-tools/37.0.0/aapt" ci-apks/preview-release.apk ci-apks/community-release.apk | tee -a "$GITHUB_STEP_SUMMARY"
           (cd ci-apks && sha256sum *.apk > SHA256SUMS.txt)
           python3 scripts/ci-instrumentation.py --self-test
       - uses: actions/upload-artifact@v7

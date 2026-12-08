@@ -5,11 +5,20 @@ import android.os.Bundle;
 import android.os.IBinder;
 import android.os.Parcel;
 import android.os.SystemClock;
+import android.util.Log;
 
 /** Runs only in injected Pointify; never retries a mutation with an ambiguous outcome. */
 final class BridgeClient {
     static boolean status(Context context) {
-        return transact(context, CursorEndpoint.STATUS, null, 0) == BoundedMutation.Outcome.ACCEPTED;
+        boolean ready = transact(context, CursorEndpoint.STATUS, null, 0) == BoundedMutation.Outcome.ACCEPTED;
+        if (ready) {
+            try { context.getContentResolver().call(BridgeProvider.URI, "hostReady", null, null); }
+            catch (Exception error) {
+                // Optional diagnostics: older companion providers may not understand this method.
+                Log.d("PointifyEnabler", "HOST_DIAGNOSTICS_UNAVAILABLE " + error.getClass().getSimpleName());
+            }
+        }
+        return ready;
     }
 
     static BoundedMutation.Outcome mutate(Context context, int code, byte[] bytes, long deadline) {

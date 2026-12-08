@@ -19,7 +19,7 @@ object CommunityFirebaseBootstrap {
         require(environment.accepts(context.packageName, config)) {
             "Community Firebase configuration does not match the application environment"
         }
-        val name = "pointify-community-${environment.name.lowercase()}"
+        val name = communityAppName(environment)
         val appContext = context.applicationContext
         val existing = FirebaseApp.getApps(appContext).firstOrNull { it.name == name }
         if (existing != null) {
@@ -40,6 +40,7 @@ object CommunityFirebaseBootstrap {
                 .build(),
             name,
         )
+        requireLiveApp(app, environment)
         return app
     }
 }

@@ -30,3 +30,7 @@ CI inventory prints resolved compressed AAR/JAR bytes, including overlap with th
 ## Stop condition
 
 Freeze new features. Current blockers are final CI, live Preview configuration/deployment, actual studio/session/UI integration and owner policy approval. Any defects found are fixes, not new feature scope. Do not claim public readiness from emulator success.
+
+## 26.11.8 build isolation gate
+
+The emulator factory and local endpoint are debug-only sources. Release refuses the test constructor path. Live Auth and Firestore verify exact named app, package, project, app ID and sender; live Firestore requires its default TLS endpoint. CI assembles the adapter release AAR and checks its own manifest/classes for test endpoint, fixture, explicit App Check provider and live API key markers, plus tracked credential filenames and community CI credential injection. Public app/project identifiers are not secrets. This is isolated-module validation, not a scan of a final signed host APK or every transitive library. On integration, repeat the check on final merged manifest, release DEX, runtime dependency graph and build variant config. Never embed admin credentials; a client Firebase API key will be needed for the explicitly enabled live environment and is not an authorization secret. No Production config injection or deployment.

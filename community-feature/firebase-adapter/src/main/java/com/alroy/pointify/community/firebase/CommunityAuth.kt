@@ -21,7 +21,7 @@ import kotlinx.coroutines.tasks.await
  */
 class CommunityAuth(app: FirebaseApp, private val environment: FirebaseEnvironment) {
     init {
-        require(CommunityAuthPolicy.acceptsAuthProject(environment, app.options.projectId, app.options.applicationId))
+        requireLiveApp(app, environment)
     }
     private val auth = FirebaseAuth.getInstance(app)
 

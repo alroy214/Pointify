@@ -39,6 +39,14 @@ class CommunityEmulatorTest {
         val user = requireNotNull(auth.signInWithEmailAndPassword(name + "@pointify-demo.invalid",
             "DemoOnly-Pointify-123!").await().user)
         assertTrue(user.isEmailVerified)
+        try {
+            CommunityAuth(app, FirebaseEnvironment.PREVIEW)
+            fail("Demo app must not enter the live Auth adapter")
+        } catch (_: IllegalArgumentException) {}
+        try {
+            FirestoreCommunityRepository(app, FirebaseEnvironment.PRODUCTION)
+            fail("Demo app must not enter the live repository")
+        } catch (_: IllegalArgumentException) {}
         return FirestoreCommunityRepository.forDemoEmulator(app)
     }
 

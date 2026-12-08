@@ -8,3 +8,9 @@ local.properties
 signing.properties
 # Keep environment-specific Firebase client configuration out of public Git.
 **/google-services*.json
+
+# Never commit local Firebase CLI/admin credential material.
+**/.firebaserc
+**/service-account*.json
+**/application_default_credentials.json
+**/firebase-debug*.log

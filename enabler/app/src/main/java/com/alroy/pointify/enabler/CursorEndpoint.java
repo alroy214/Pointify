@@ -14,7 +14,7 @@ import java.util.concurrent.atomic.AtomicReference;
 /** System-server endpoint. All changes are validated, serialized on the input handler. */
 final class CursorEndpoint extends Binder {
     private static final String TAG = "PointifyEnabler";
-    static final String DESCRIPTOR = "com.alroy.pointify.enabler.internal.v1";
+    static final String DESCRIPTOR = "com.alroy.pointify.enabler.internal.v2";
     static final int STATUS = IBinder.FIRST_CALL_TRANSACTION;
     static final int APPLY = STATUS + 1;
     static final int RESTORE = STATUS + 2;
@@ -72,10 +72,12 @@ final class CursorEndpoint extends Binder {
         return ready ? lease.token(SystemClock.uptimeMillis()) : 0;
     }
 
-    private synchronized boolean enqueue(long token, Runnable command) {
-        if (token == 0 || token != generation()) return false;
+    private synchronized boolean enqueue(long token, long deadline, Runnable command) {
+        if (token == 0 || token != generation() || !CommandDeadline.valid(SystemClock.elapsedRealtime(), deadline)) return false;
         return handler.post(() -> {
-            if (token == generation()) command.run();
+            if (token == generation() && CommandDeadline.valid(SystemClock.elapsedRealtime(), deadline)) {
+                command.run();
+            }
         });
     }
 
@@ -103,6 +105,11 @@ final class CursorEndpoint extends Binder {
             if (code == STATUS) {
                 accepted = token != 0 && data.dataAvail() == 0;
             } else if (token != 0) {
+                if (data.dataAvail() < Long.BYTES) throw new IllegalArgumentException("Missing deadline");
+                long deadline = data.readLong();
+                if (!CommandDeadline.valid(SystemClock.elapsedRealtime(), deadline)) {
+                    throw new IllegalArgumentException("Expired or excessive command deadline");
+                }
                 PointerIcon next = null;
                 if (code == APPLY) {
                     if (data.dataAvail() > CursorPayload.MAX_BYTES + 4) throw new IllegalArgumentException("Oversize");
@@ -110,7 +117,7 @@ final class CursorEndpoint extends Binder {
                 }
                 if (data.dataAvail() != 0) throw new IllegalArgumentException("Trailing data");
                 final PointerIcon selected = next;
-                accepted = enqueue(token, () -> {
+                accepted = enqueue(token, deadline, () -> {
                     current.set(selected);
                     try {
                         reload.run();

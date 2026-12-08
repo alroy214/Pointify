@@ -3,10 +3,13 @@ package com.alroy.pointify.enabler;
 import android.content.Context;
 import android.os.Build;
 import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.PointerIcon;
 import io.github.libxposed.api.XposedModule;
 import java.lang.reflect.Field;
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -87,6 +90,8 @@ public final class EnablerModule extends XposedModule {
             Class<?> status = Class.forName("com.alroy.pointify.engine.EnablerStatus", false, loader);
             Class<?> submitted = Class.forName("com.alroy.pointify.engine.EngineResult$Submitted", false, loader);
             Field submittedInstance = submitted.getField("INSTANCE");
+            Class<?> failed = Class.forName("com.alroy.pointify.engine.EngineResult$Failed", false, loader);
+            Constructor<?> failedResult = failed.getConstructor(String.class);
             Method available = engine.getDeclaredMethod("getAvailable");
             Method apply = engine.getDeclaredMethod("apply", PointerIcon.class);
             Method restore = engine.getDeclaredMethod("restore");
@@ -95,21 +100,22 @@ public final class EnablerModule extends XposedModule {
             CursorIconCodec codec = new CursorIconCodec();
             // Install action interception before readiness, so an incomplete hook cannot report active.
             hook(apply).intercept(chain -> {
-                try {
-                    CursorPayload payload = codec.capture((PointerIcon) chain.getArg(0));
-                    if (BridgeClient.transact(application(), CursorEndpoint.APPLY, payload.encode())) {
-                        return submittedInstance.get(null);
-                    }
-                } catch (Exception error) {
-                    Log.w(TAG, "APPLY_NOT_SUBMITTED", error);
+                if (Looper.myLooper() == Looper.getMainLooper()) {
+                    return failedResult.newInstance("Enabler requires a background request.");
                 }
-                return chain.proceed();
+                final byte[] bytes;
+                try {
+                    bytes = codec.capture((PointerIcon) chain.getArg(0)).encode();
+                } catch (Exception error) {
+                    return failedResult.newInstance("Enabler rejected the cursor payload.");
+                }
+                return mutationResult(submittedInstance, failedResult, CursorEndpoint.APPLY, bytes);
             });
             hook(restore).intercept(chain -> {
-                if (BridgeClient.transact(application(), CursorEndpoint.RESTORE, null)) {
-                    return submittedInstance.get(null);
+                if (Looper.myLooper() == Looper.getMainLooper()) {
+                    return failedResult.newInstance("Enabler requires a background request.");
                 }
-                return chain.proceed();
+                return mutationResult(submittedInstance, failedResult, CursorEndpoint.RESTORE, null);
             });
             hook(available).intercept(chain -> Boolean.TRUE.equals(chain.proceed()) || connected());
             hook(active).intercept(chain -> connected());
@@ -121,11 +127,25 @@ public final class EnablerModule extends XposedModule {
     }
 
     private static final BoundedStatus STATUS = new BoundedStatus(1500);
+    private static final BoundedMutation MUTATIONS = new BoundedMutation(CommandDeadline.MAX_MS);
+
+    private static Object mutationResult(Field submitted, Constructor<?> failed, int code, byte[] bytes)
+            throws ReflectiveOperationException {
+        long deadline = SystemClock.elapsedRealtime() + CommandDeadline.MAX_MS;
+        BoundedMutation.Outcome result = MUTATIONS.submit(
+                () -> BridgeClient.mutate(application(), code, bytes, deadline));
+        switch (result) {
+            case ACCEPTED: return submitted.get(null);
+            case BUSY: return failed.newInstance("Previous Enabler request is still pending. No new command sent.");
+            case UNKNOWN: return failed.newInstance("Enabler could not confirm the request. Check the pointer; restore explicitly when connected.");
+            default: return failed.newInstance("Enabler did not accept the request.");
+        }
+    }
 
     private static boolean connected() {
         // Accidentally calling this hook on the UI thread must never wait on Binder.
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) return false;
-        return STATUS.query(() -> BridgeClient.transact(application(), CursorEndpoint.STATUS, null));
+        return STATUS.query(() -> BridgeClient.status(application()));
     }
 
     private static Context application() {

@@ -2,7 +2,7 @@ name: Enabler integrated lifecycle regression
 on:
   push:
     branches: [feature/27-pointify-enabler]
-    paths: ['enabler/integration/**', '.github/workflows/enabler-integration.yml']
+    paths: ['enabler/**', '.github/workflows/enabler-integration.yml']
 permissions:
   contents: read
 jobs:
@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [33]
+        api: [33, 37]
     steps:
       - uses: actions/checkout@v4
         with:

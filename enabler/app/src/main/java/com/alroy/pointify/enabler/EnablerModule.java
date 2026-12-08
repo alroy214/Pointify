@@ -11,17 +11,18 @@ import io.github.libxposed.api.XposedModule;
 import java.lang.reflect.Field;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
-/** Emulator-only integrated trial. No physical-device activation. */
+/** Optional native cursor backend; unsupported runtime signatures leave the original cursor intact. */
 public final class EnablerModule extends XposedModule {
     private static final String TAG = "PointifyEnabler";
     private final AtomicReference<PointerIcon> cursor = new AtomicReference<>();
     private final AtomicBoolean initialized = new AtomicBoolean();
 
     @Override public void onSystemServerStarting(SystemServerStartingParam param) {
-        if (!isLabEmulator()) return;
+        if (!eligibleRuntime()) return;
         BackendSpec spec = BackendSpec.forSdk(Build.VERSION.SDK_INT);
         if (spec == null) return;
         try {
@@ -30,12 +31,24 @@ public final class EnablerModule extends XposedModule {
             boolean nativePtrBackend = spec == BackendSpec.LEGACY;
             Method callback = singleArgument ? owner.getDeclaredMethod(spec.callback, int.class)
                     : owner.getDeclaredMethod(spec.callback, int.class, int.class);
-            if (callback.getReturnType() != PointerIcon.class) return;
+            if (callback.getReturnType() != PointerIcon.class || Modifier.isStatic(callback.getModifiers())) return;
             Field contextField = field(owner, "mContext");
             Field handlerField = field(owner, singleArgument ? "mHandler" : "mUiThreadHandler");
             Field nativeField = field(owner, nativePtrBackend ? "mPtr" : "mNative");
             Method reload = nativePtrBackend ? owner.getDeclaredMethod("nativeReloadPointerIcons", long.class)
                     : nativeField.getType().getDeclaredMethod("reloadPointerIcons");
+            Method running = owner.getDeclaredMethod("systemRunning");
+            if (running.getReturnType() != void.class || Modifier.isStatic(running.getModifiers())
+                    || !Context.class.isAssignableFrom(contextField.getType())
+                    || !Handler.class.isAssignableFrom(handlerField.getType())
+                    || Modifier.isStatic(contextField.getModifiers()) || Modifier.isStatic(handlerField.getModifiers())
+                    || Modifier.isStatic(nativeField.getModifiers())
+                    || (nativePtrBackend && nativeField.getType() != long.class)
+                    || reload.getReturnType() != void.class
+                    || Modifier.isStatic(reload.getModifiers()) != nativePtrBackend) {
+                log(Log.WARN, null, TAG + ": UNSUPPORTED_BACKEND_ABI");
+                return;
+            }
             reload.setAccessible(true);
             hook(callback).intercept(chain -> {
                 Object original = chain.proceed();
@@ -44,7 +57,7 @@ public final class EnablerModule extends XposedModule {
                         (singleArgument || ((Integer) chain.getArg(1)) == PointerIcon.TYPE_ARROW)
                         ? selected : original;
             });
-            hook(owner.getDeclaredMethod("systemRunning")).intercept(chain -> {
+            hook(running).intercept(chain -> {
                 Object result = chain.proceed();
                 if (initialized.compareAndSet(false, true)) {
                     try {
@@ -65,20 +78,23 @@ public final class EnablerModule extends XposedModule {
                         new BridgePublisher(context, endpoint).start();
                     } catch (Throwable error) {
                         Log.e(TAG, "BRIDGE_INIT_FAILED", error);
+                        log(Log.ERROR, null, TAG + ": BRIDGE_INIT_FAILED", error);
                     }
                 }
                 return result;
             });
             Log.i(TAG, "BACKEND_HOOK_INSTALLED " + spec);
+            log(Log.INFO, null, TAG + ": BACKEND_HOOK_INSTALLED " + spec);
         } catch (Throwable error) {
             cursor.set(null);
             Log.e(TAG, "BACKEND_UNAVAILABLE", error);
+            log(Log.ERROR, null, TAG + ": BACKEND_UNAVAILABLE", error);
         }
     }
 
     @Override public void onPackageReady(PackageReadyParam param) {
         if (!param.isFirstPackage() || !BridgeProvider.MAIN.equals(param.getPackageName())
-                || !isLabEmulator() || BackendSpec.forSdk(Build.VERSION.SDK_INT) == null) return;
+                || !eligibleRuntime() || BackendSpec.forSdk(Build.VERSION.SDK_INT) == null) return;
         try {
             // Preserve the native Samsung route; never replace an available OEM implementation.
             try {
@@ -123,6 +139,7 @@ public final class EnablerModule extends XposedModule {
             Log.i(TAG, "POINTIFY_HOOKS_INSTALLED");
         } catch (Throwable error) {
             Log.e(TAG, "POINTIFY_HOOKS_UNAVAILABLE", error);
+            log(Log.ERROR, null, TAG + ": POINTIFY_HOOKS_UNAVAILABLE", error);
         }
     }
 
@@ -163,7 +180,9 @@ public final class EnablerModule extends XposedModule {
         return field;
     }
 
-    private static boolean isLabEmulator() {
+    private static boolean eligibleRuntime() {
+        if (RuntimeEligibility.pixel(Build.VERSION.SDK_INT, Build.TYPE, Build.MANUFACTURER,
+                Build.BRAND, Build.MODEL, Build.SUPPORTED_ABIS)) return true;
         if (!"userdebug".equals(Build.TYPE)) return false;
         try {
             Method get = Class.forName("android.os.SystemProperties").getMethod("get", String.class);

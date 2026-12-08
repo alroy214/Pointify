@@ -13,8 +13,8 @@ public final class SetupStateTest {
         assertSame(SetupState.HOST_MISSING, SetupState.resolve(true,false,false,false,true,true));
         assertSame(SetupState.HOST_SIGNATURE_MISMATCH, SetupState.resolve(true,false,true,false,true,true));
     }
-    @Test public void physicalGuardIsNotOverriddenByBridge() {
-        assertSame(SetupState.PHYSICAL_LAB_ONLY, SetupState.resolve(true,false,true,true,false,true));
+    @Test public void runtimeGuardIsNotOverriddenByBridge() {
+        assertSame(SetupState.UNSUPPORTED_RUNTIME, SetupState.resolve(true,false,true,true,false,true));
     }
     @Test public void bridgePresenceDoesNotClaimActive() {
         assertSame(SetupState.BRIDGE_UNAVAILABLE, SetupState.resolve(true,false,true,true,true,false));

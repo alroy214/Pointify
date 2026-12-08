@@ -93,18 +93,19 @@ public final class SetupActivity extends Activity {
             PointerIcon.class.getMethod("semSetDefaultPointerIcon", int.class, PointerIcon.class);
             samsungApi = true;
         } catch (Exception ignored) { }
-        boolean lab = "userdebug".equals(Build.TYPE)
+        boolean eligible = RuntimeEligibility.pixel(Build.VERSION.SDK_INT, Build.TYPE, Build.MANUFACTURER,
+                Build.BRAND, Build.MODEL, Build.SUPPORTED_ABIS) || "userdebug".equals(Build.TYPE)
                 && Build.SUPPORTED_ABIS.length > 0
                 && "x86_64".equals(Build.SUPPORTED_ABIS[0])
                 && (Build.HARDWARE.contains("ranchu") || Build.HARDWARE.contains("goldfish"));
-        if (lab && installed && signed) {
+        if (eligible && installed && signed) {
             try {
                 Bundle result = getContentResolver().call(BridgeProvider.URI, "health", null, null);
                 bridge = result != null && result.getBoolean("bridgePresent");
             } catch (Exception ignored) { }
         }
         return SetupState.resolve(BackendSpec.forSdk(Build.VERSION.SDK_INT) != null,
-                samsungApi, installed, signed, lab, bridge);
+                samsungApi, installed, signed, eligible, bridge);
     }
 
     private static int message(SetupState state) {
@@ -113,7 +114,7 @@ public final class SetupActivity extends Activity {
             case SAMSUNG_NATIVE_CANDIDATE: return R.string.setup_native;
             case HOST_MISSING: return R.string.setup_host_missing;
             case HOST_SIGNATURE_MISMATCH: return R.string.setup_signature_mismatch;
-            case PHYSICAL_LAB_ONLY: return R.string.setup_physical_lab_only;
+            case UNSUPPORTED_RUNTIME: return R.string.setup_unsupported_runtime;
             case BRIDGE_PRESENT: return R.string.setup_bridge_present;
             default: return R.string.setup_bridge_unavailable;
         }

@@ -75,14 +75,22 @@ class StudioRtlTest {
             doubleTapTimeout = LocalViewConfiguration.current.doubleTapTimeoutMillis
             MaterialTheme {
                 StudioBottomBar(
-                    active.value.ordinal.toFloat(),
+                    navigationScreens.indexOf(active.value).toFloat(),
                     active.value,
                     { active.value = it },
                     { expanded.value = it }
                 )
             }
         }
-        Screen.entries.forEach { screen ->
+        val communityEnabled = communityPage != null
+        val expected = if (communityEnabled) {
+            listOf(Screen.Home, Screen.Library, Screen.Editor, Screen.Community, Screen.Settings)
+        } else {
+            listOf(Screen.Home, Screen.Library, Screen.Editor, Screen.Settings)
+        }
+        assertEquals(expected, navigationScreens)
+        if (!communityEnabled) compose.onNodeWithTag("nav-Community").assertDoesNotExist()
+        expected.forEach { screen ->
             val tab = compose.onNodeWithTag("nav-" + screen.name)
             tab.assertHeightIsAtLeast(StudioDimensions.MinTouchTarget)
             tab.assertWidthIsAtLeast(StudioDimensions.MinTouchTarget)
@@ -100,6 +108,15 @@ class StudioRtlTest {
         home.assertIsFocused()
         home.performKeyInput { pressKey(Key.Tab) }
         compose.onNodeWithTag("nav-Library").assertIsFocused()
+        if (communityEnabled) {
+            val community = compose.onNodeWithTag("nav-Community")
+            community.performSemanticsAction(SemanticsActions.RequestFocus)
+            community.assertIsFocused()
+            community.performKeyInput { pressKey(Key.Enter) }
+            compose.mainClock.advanceTimeBy(doubleTapTimeout)
+            compose.mainClock.advanceTimeByFrame()
+            community.assertIsSelected()
+        }
         val settings = compose.onNodeWithTag("nav-Settings")
         settings.performSemanticsAction(SemanticsActions.RequestFocus)
         settings.assertIsFocused()

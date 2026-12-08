@@ -9,6 +9,9 @@ import xml.etree.ElementTree as ET
 RUNNER = "com.alroy.pointify.test/androidx.test.runner.AndroidJUnitRunner"
 TABLET_CLASS = "com.alroy.pointify.StudioNavigationTest"
 COMMUNITY_CLASS = "com.alroy.pointify.NativeCommunityBridgeDeviceTest"
+COMMUNITY_NAV_CLASS = "com.alroy.pointify.StudioRtlTest"
+COMMUNITY_NAV_CASES = {"navigationOrderMirrorsInRtl", "navigationTabsExposeAccessibleRolesAndKeyboardActivation",
+                       "physicalHorizontalSliderKeepsLeftToRightCoordinatesInRtl"}
 COMMUNITY_CASES = {"reviewedVectorDoesNotChangeStudio", "editedOrDeletedSourceRequiresNewReview",
                    "importedImageRoundTripsWithoutCreatingAnotherFile",
                    "malformedOrInvisibleImageNeverReachesPreview"}
@@ -72,7 +75,9 @@ def parse_report(output):
 
 
 def community_cases_complete(cases):
-    return cases == {(COMMUNITY_CLASS, name): 0 for name in COMMUNITY_CASES}
+    expected = {(COMMUNITY_CLASS, name): 0 for name in COMMUNITY_CASES}
+    expected.update({(COMMUNITY_NAV_CLASS, name): 0 for name in COMMUNITY_NAV_CASES})
+    return cases == expected
 
 
 def write_report(folder, output, cases, errors):
@@ -100,7 +105,7 @@ def run(mode):
     if mode == "tablet":
         command += ["-e", "class", TABLET_CLASS]
     if mode == "community":
-        command += ["-e", "class", COMMUNITY_CLASS]
+        command += ["-e", "class", COMMUNITY_CLASS + "," + COMMUNITY_NAV_CLASS]
     command.append("com.alroy.pointify.preview.test/androidx.test.runner.AndroidJUnitRunner"
                    if mode == "community" else RUNNER)
     output = ""
@@ -164,6 +169,7 @@ class ParserTests(unittest.TestCase):
 
     def test_community_exact_cases(self):
         complete = {(COMMUNITY_CLASS, name): 0 for name in COMMUNITY_CASES}
+        complete.update({(COMMUNITY_NAV_CLASS, name): 0 for name in COMMUNITY_NAV_CASES})
         self.assertTrue(community_cases_complete(complete))
         missing = dict(complete)
         missing.pop(next(iter(missing)))

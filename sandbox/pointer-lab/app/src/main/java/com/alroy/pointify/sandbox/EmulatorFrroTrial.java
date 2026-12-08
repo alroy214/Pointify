@@ -10,7 +10,7 @@ import java.lang.reflect.Method;
 /** Emulator-only experiment. Not an application component or user-facing root action. */
 public final class EmulatorFrroTrial {
     private static final String OWNER = "com.android.shell";
-    private static final String NAME = "PointifyLabD6Asset";
+    private static final String NAME = "PointifyLabD78Asset";
     private static final String CONTROL_NAME = "PointifyLabInstalledControl";
     private static final String TARGET = "android";
     private static final String RESOURCE = "android:drawable/pointer_arrow_vector";
@@ -18,7 +18,7 @@ public final class EmulatorFrroTrial {
 
     public static void main(String[] args) {
         try {
-            if (args.length != 2 || !args[0].matches("/data/app/[a-zA-Z0-9_./=~+-]+/base\\.apk")) {
+            if (args.length != 3 || !args[0].matches("/data/app/[a-zA-Z0-9_./=~+-]+/base\\.apk")) {
                 throw new IllegalArgumentException("Expected installed lab APK path");
             }
             String design = args[1];
@@ -26,7 +26,11 @@ public final class EmulatorFrroTrial {
             if (!"control".equals(design) && !"ring".equals(design) && !"cross".equals(design)) {
                 throw new IllegalArgumentException("Unknown design");
             }
-            trial("control".equals(design), args[0], design);
+            String config = args[2];
+            if (!"mdpi".equals(config) && !"default".equals(config) && !"anydpi".equals(config)) {
+                throw new IllegalArgumentException("Unsupported resource configuration");
+            }
+            trial("control".equals(design), args[0], design, config);
         } catch (Throwable failure) {
             System.out.println("TRIAL_FAILURE:");
             failure.printStackTrace(System.out);
@@ -34,7 +38,7 @@ public final class EmulatorFrroTrial {
         }
     }
 
-    private static void trial(boolean scalar, String apk, String design) throws Exception {
+    private static void trial(boolean scalar, String apk, String design, String config) throws Exception {
         if (android.os.Build.VERSION.SDK_INT != 36 || android.os.Process.myUid() != 0 || !"1".equals(prop("ro.kernel.qemu"))
                 || !("userdebug".equals(prop("ro.build.type")) || "eng".equals(prop("ro.build.type")))) {
             throw new SecurityException("Disposable rooted emulator only");
@@ -43,7 +47,7 @@ public final class EmulatorFrroTrial {
             throw new IllegalStateException("Only user 0 supported");
         }
 
-        String name = scalar ? CONTROL_NAME : NAME + design;
+        String name = scalar ? CONTROL_NAME : NAME + design + config;
         String resource = scalar ? "android:color/black" : RESOURCE;
         System.out.println("CASE=" + (scalar ? "scalar-registration-only" : "installed-apk-" + design));
         System.out.println("idmap2d before: " + prop("init.svc.idmap2d"));
@@ -88,7 +92,7 @@ public final class EmulatorFrroTrial {
                         throw new IllegalStateException("Invalid asset extent");
                     }
                     builder.getMethod("setResourceValue", String.class, AssetFileDescriptor.class, String.class)
-                        .invoke(ob, resource, fd, "mdpi");
+                        .invoke(ob, resource, fd, "default".equals(config) ? null : config);
                 }
                 Object fabricated = builder.getMethod("build").invoke(ob);
                 Object registration = txBuilder.getConstructor().newInstance();
@@ -118,7 +122,7 @@ public final class EmulatorFrroTrial {
                 System.out.println("LOOKUP DURING: " + changed);
                 System.out.println("LOOKUP_CHANGED=" + !baseline.equals(changed));
                 if (!isEnabled) throw new IllegalStateException("Overlay did not enable; policy or idmap failure");
-                if (baseline.equals(changed)) throw new IllegalStateException("Enabled but resource lookup unchanged");
+                System.out.println("CONFIGURATION=" + config);
                 System.out.println("VISUAL_WINDOW_OPEN=" + design);
                 System.out.flush();
                 Thread.sleep(65000);

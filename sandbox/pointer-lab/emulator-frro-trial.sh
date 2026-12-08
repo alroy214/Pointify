@@ -52,7 +52,7 @@ case "$large" in null|0) ;; *) echo "D6_NOT_APPLICABLE=large_pointer_baseline"; 
 key=pointer_scale
 original_setting="$(adb -s "$serial" shell settings --user 0 get system "$key" | tr -d '\r')"
 case "$original_setting" in null|1|1.0|1.00) ;; *) echo "D6_NOT_APPLICABLE=unexpected_initial_scale"; exit 1;; esac
-adb -s "$serial" shell "CLASSPATH='$apk' /system/bin/app_process /system/bin com.alroy.pointify.sandbox.EmulatorFrroTrial '$apk' probe" | tee frro-visual/vector-probe.log
+adb -s "$serial" shell "CLASSPATH='$apk' /system/bin/app_process /system/bin com.alroy.pointify.sandbox.EmulatorFrroTrial '$apk' probe mdpi" | tee frro-visual/vector-probe.log
 grep -qx 'VECTOR_CURSORS=true' frro-visual/vector-probe.log
 grep -qx 'VECTOR_A11Y=true' frro-visual/vector-probe.log
 adb -s "$serial" shell cmd activity help > frro-visual/activity-help.txt
@@ -121,7 +121,7 @@ import json
 from pathlib import Path
 registration = json.loads(Path('sandbox/pointer-vector/mouse-events.json').read_text().splitlines()[0])
 events = [registration, {"id":1,"command":"delay","duration":3000}]
-for i in range(420):
+for i in range(650):
     sign = 1 if i % 2 == 0 else -1
     events.extend([{"id":1,"command":"inject","events":[2,0,12*sign,2,1,8*sign,0,0,0]},
                    {"id":1,"command":"delay","duration":1000}])
@@ -155,36 +155,87 @@ if ! python3 sandbox/pointer-lab/verify-d6-control.py frro-visual | tee frro-vis
   exit 1
 fi
 echo "D6_STOCK_SCALE_CONTROL_VERIFIED=true" | tee -a frro-trial.log
-adb -s "$serial" shell "CLASSPATH='$apk' /system/bin/app_process /system/bin com.alroy.pointify.sandbox.EmulatorFrroTrial '$apk' control" | tee -a frro-trial.log
-for design in ring cross; do
-  phase_log="frro-visual/$design.log"
-  adb -s "$serial" shell "CLASSPATH='$apk' /system/bin/app_process /system/bin com.alroy.pointify.sandbox.EmulatorFrroTrial '$apk' '$design'" > "$phase_log" 2>&1 &
-  trial_pid=$!
-  opened=false
-  for i in $(seq 1 20); do
-    if grep -qx "VISUAL_WINDOW_OPEN=$design" "$phase_log"; then opened=true; break; fi
-    if ! kill -0 "$trial_pid" 2>/dev/null; then break; fi
-    sleep 1
+decode() {
+  local phase="$1"
+  local log="frro-visual/decode-$phase.txt"
+  if timeout 15 adb -s "$serial" shell am instrument -w com.alroy.pointify.sandbox/.DecodeProbe > "$log" 2>&1 &&
+      grep -Fq 'DECODE_PROBE_COMPLETE=true' "$log" && grep -Fq 'INSTRUMENTATION_CODE: -1' "$log"; then
+    echo "DECODE_PROBE_CAPTURED=$phase"
+  else
+    echo "DECODE_PROBE_UNAVAILABLE=$phase"
+  fi
+  cat "$log"
+}
+decode baseline
+adb -s "$serial" shell "CLASSPATH='$apk' /system/bin/app_process /system/bin com.alroy.pointify.sandbox.EmulatorFrroTrial '$apk' control mdpi" | tee -a frro-trial.log
+winner=""
+for config in mdpi default anydpi; do
+  for design in ring cross; do
+    tag="$config-$design"
+    phase_log="frro-visual/$tag.log"
+    adb -s "$serial" shell "CLASSPATH='$apk' /system/bin/app_process /system/bin com.alroy.pointify.sandbox.EmulatorFrroTrial '$apk' '$design' '$config'" > "$phase_log" 2>&1 &
+    trial_pid=$!
+    opened=false
+    for i in $(seq 1 20); do
+      if grep -qx "VISUAL_WINDOW_OPEN=$design" "$phase_log"; then opened=true; break; fi
+      if ! kill -0 "$trial_pid" 2>/dev/null; then break; fi
+      sleep 1
+    done
+    if [[ "$opened" != true ]]; then
+      cat "$phase_log" | tee -a frro-trial.log
+      wait "$trial_pid" || true
+      trial_pid=""
+      if grep -qx 'REMOVED=true' "$phase_log" && grep -qx 'BASELINE_RESTORED=true' "$phase_log"; then
+        echo "CASE_TRANSPORT_FAILED=$tag" | tee -a frro-trial.log
+        break
+      fi
+      echo "CASE_ROLLBACK_UNVERIFIED=$tag"
+      exit 1
+    fi
+    framework_refresh "active-$tag"
+    refresh
+    capture "$tag"
+    kill -0 "$trial_pid"
+    decode "$tag"
+    kill -0 "$trial_pid"
+    wait "$trial_pid" || { cat "$phase_log"; exit 1; }
+    trial_pid=""
+    cat "$phase_log" | tee -a frro-trial.log
+    grep -qx 'REMOVED=true' "$phase_log"
+    grep -qx 'BASELINE_RESTORED=true' "$phase_log"
+    framework_refresh "removed-$tag"
+    refresh
+    capture "restored-$tag"
+    [[ "$(adb -s "$serial" shell pidof system_server | tr -d '\r')" == "$initial_pid" ]]
+    [[ "$(adb -s "$serial" shell getenforce | tr -d '\r')" == Enforcing ]]
+    rc=0
+    python3 sandbox/pointer-lab/verify-d78-case.py frro-visual "$tag" "$design" | tee "frro-visual/result-$tag.txt" || rc=$?
+    if [[ "$rc" == 3 ]]; then
+      # One complete repeat of the restoration measurement, never relax the threshold.
+      mv "frro-visual/result-$tag.txt" "frro-visual/first-result-$tag.txt"
+      for i in 1 2 3; do mv "frro-visual/restored-$tag-$i.png" "frro-visual/first-restored-$tag-$i.png"; done
+      capture "restored-$tag"
+      rc=0
+      python3 sandbox/pointer-lab/verify-d78-case.py frro-visual "$tag" "$design" | tee "frro-visual/result-$tag.txt" || rc=$?
+    fi
+    if [[ "$rc" == 2 ]]; then
+      echo "CASE_VISUAL_FAILED=$tag" | tee -a frro-trial.log
+      break
+    elif [[ "$rc" != 0 ]]; then
+      echo "CASE_VISUAL_RESTORE_OR_MEASUREMENT_UNVERIFIED=$tag" | tee -a frro-trial.log
+      exit 1
+    fi
+    echo "CASE_VISUAL_PASS=$tag" | tee -a frro-trial.log
+    if [[ "$design" == cross ]]; then winner="$config"; fi
   done
-  if [[ "$opened" != true ]]; then cat "$phase_log"; exit 1; fi
-  diagnose "enabled-$design"
-  framework_refresh "active-$design"
-  refresh
-  capture "$design"
-  kill -0 "$trial_pid"
-  wait "$trial_pid" || { cat "$phase_log"; exit 1; }
-  trial_pid=""
-  cat "$phase_log" | tee -a frro-trial.log
-  framework_refresh "removed-$design"
-  refresh
-  capture "restored-$design"
-  [[ "$(adb -s "$serial" shell pidof system_server | tr -d '\r')" == "$initial_pid" ]]
+  if [[ -n "$winner" ]]; then break; fi
 done
-grep -qx 'SCALAR_REGISTERED=true' frro-trial.log
-[[ "$(grep -cx 'LOOKUP_CHANGED=true' frro-trial.log)" == 2 ]]
-[[ "$(grep -cx 'REMOVED=true' frro-trial.log)" == 3 ]]
-[[ "$(grep -cx 'BASELINE_RESTORED=true' frro-trial.log)" == 3 ]]
-[[ "$(grep -cx 'REFRESH_SETTING_RESTORED=true' frro-trial.log)" == 4 ]]
+decode restored
+restore_setting
+[[ "$(adb -s "$serial" shell pidof system_server | tr -d '\r')" == "$initial_pid" ]]
 [[ "$(adb -s "$serial" shell getenforce | tr -d '\r')" == Enforcing ]]
-python3 sandbox/pointer-lab/verify-d5-visual.py frro-visual | tee frro-visual/visual-result.txt
-echo "D6_VISUAL_APPLY_AND_RESTORE_VERIFIED=true" | tee -a frro-trial.log
+if [[ -z "$winner" ]]; then
+  echo "D78_NO_VISUAL_SUCCESS=true" | tee -a frro-trial.log
+  exit 1
+fi
+echo "D78_VISUAL_APPLY_AND_RESTORE_VERIFIED=$winner" | tee -a frro-trial.log

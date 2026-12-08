@@ -1,5 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:label="Pointify FRRO D5 Lab"
+    <application android:label="Pointify FRRO D7-D8 Lab"
         android:icon="@drawable/ic_lab" android:allowBackup="false"
         android:hasCode="true" />
+    <instrumentation android:name=".DecodeProbe"
+        android:targetPackage="com.alroy.pointify.sandbox"
+        android:functionalTest="true" />
 </manifest>

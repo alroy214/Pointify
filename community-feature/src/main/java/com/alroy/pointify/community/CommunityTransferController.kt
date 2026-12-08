@@ -72,7 +72,7 @@ class CommunityTransferController(
         val source = ui.sources.singleOrNull { it.id == id } ?: return
         val draft = gallery.state.value.publication
         gallery.publication(draft.copy(source = source,
-            title = draft.title.ifBlank { source.title }, confirmedPublic = false))
+            title = "Pointer", description = "", confirmedPublic = false))
         mutable.value = ui.copy(sources = emptyList(), choosingSource = false,
             reviewedRequest = null, freeSlots = emptyList())
     }

@@ -52,6 +52,7 @@ class CommunityModerationControllerTest {
         controller.chooseReport(ReportTarget("design","other"))
         assertNotNull(controller.state.value.report)
         controller.submitReport(ReportReason.UNSAFE_DESIGN,"")
+        controller.submitReport(ReportReason.ABUSE,"free text")
         assertTrue(calls.isEmpty())
         controller.submitReport(ReportReason.ABUSE,""); runCurrent()
         assertEquals(listOf("comment:other"),calls)

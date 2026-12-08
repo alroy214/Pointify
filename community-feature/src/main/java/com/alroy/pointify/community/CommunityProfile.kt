@@ -13,8 +13,24 @@ val communityAvatarDoodles = listOf(
     "rabbit", "fish", "smile", "alien", "octopus", "fox", "panda", "unicorn",
     "butterfly", "moon", "rainbow", "palette", "diamond", "clover", "mouse_friend", "frog",
 )
-private val handlePattern = Regex("[a-z0-9_]{3,20}")
+// Keep this vocabulary and pattern identical to the Preview Firestore rules.
+private val handleAdjectives = listOf("cosmic", "lunar", "swift", "amber", "mint", "nova", "quiet", "solar", "pixel", "misty", "coral", "cloud", "glow", "silver", "frost", "velvet")
+private val handleNouns = listOf("otter", "fox", "owl", "panda", "gecko", "moth", "comet", "mouse", "finch", "robot", "quokka", "koala", "rabbit", "whale", "lynx", "frog")
+private val handlePattern = Regex("(cosmic|lunar|swift|amber|mint|nova|quiet|solar|pixel|misty|coral|cloud|glow|silver|frost|velvet)_(otter|fox|owl|panda|gecko|moth|comet|mouse|finch|robot|quokka|koala|rabbit|whale|lynx|frog)_[0-9]{4}")
+private val handleRandom = java.security.SecureRandom()
+
 fun validHandle(value: String): Boolean = handlePattern.matches(value)
+
+fun generateCommunityHandle(): String =
+    handleAdjectives[handleRandom.nextInt(handleAdjectives.size)] + "_" +
+        handleNouns[handleRandom.nextInt(handleNouns.size)] + "_" +
+        handleRandom.nextInt(10_000).toString().padStart(4, '0')
+
+/** Only a server-validated slot is used for the public design label. */
+fun publicDesignTitle(slot: Int): String {
+    require(slot in 1..10)
+    return "Pointer $slot"
+}
 
 /** Never fall back to a real name, email, or UID for public attribution. */
 fun publicHandle(handle: String?): String = handle?.takeIf(::validHandle)?.let { "@$it" }.orEmpty()
@@ -105,6 +121,14 @@ class CommunityProfileController(
         if (!closed && mutable.value.loaded && !mutable.value.busy) {
             mutable.value = mutable.value.copy(draft = profile)
         }
+    }
+
+    fun rerollHandle() {
+        if (closed || mutable.value.busy || !mutable.value.editing) return
+        val previous = mutable.value.draft.handle
+        var handle = generateCommunityHandle()
+        while (handle == previous) handle = generateCommunityHandle()
+        mutable.value = mutable.value.copy(draft = mutable.value.draft.copy(name = handle, handle = handle))
     }
 
     fun save() {

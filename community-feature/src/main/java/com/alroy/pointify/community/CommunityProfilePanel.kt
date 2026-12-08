@@ -34,7 +34,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -140,15 +139,15 @@ internal fun CommunityProfilePanel(
 @Composable
 private fun ProfileFields(state: CommunityProfileUi, controller: CommunityProfileController) {
     val draft = state.draft
-    val invalidHandle = draft.handle.isNotBlank() && !validHandle(draft.handle)
     Column(Modifier.widthIn(max = 440.dp).fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        OutlinedTextField(draft.handle, { controller.edit(draft.copy(handle = it.take(20))) },
-            label = { Text(stringResource(R.string.community_handle)) },
-            prefix = { Text("@") }, isError = invalidHandle,
-            supportingText = { if (invalidHandle) Text(stringResource(R.string.community_handle_format)) },
-            singleLine = true, enabled = !state.busy, shape = MaterialTheme.shapes.large,
-            modifier = Modifier.fillMaxWidth())
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(publicHandle(draft.handle), modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.titleMedium)
+            TextButton(onClick = controller::rerollHandle, enabled = !state.busy) {
+                Text(stringResource(R.string.community_handle_reroll))
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = controller::save, enabled = !state.busy &&
                 validHandle(draft.handle)) {

@@ -98,8 +98,8 @@ class FirestoreCommunityRepository internal constructor(
         val doc = profiles.document(pathSegment(creatorId)).get(Source.SERVER).await()
         sameSession(viewer)
         if (!doc.exists()) return null
-        return CreatorProfile(doc.id, requireNotNull(doc.getString("displayName")), "",
-            doc.getString("handle"), doc.profileAvatar())
+        val handle = doc.getString("handle")?.takeIf(::validHandle)
+        return CreatorProfile(doc.id, handle ?: "Creator", "", handle, doc.profileAvatar())
             .also { require(validCreatorProfile(it)) }
     }
 
@@ -108,36 +108,57 @@ class FirestoreCommunityRepository internal constructor(
         val doc = profiles.document(viewer).get(Source.SERVER).await()
         sameSession(viewer)
         val handle = doc.getString("handle").orEmpty()
-        return ProfileDraft(handle, handle, doc.profileAvatar())
+        if (validHandle(handle) && doc.getString("displayName") == handle) {
+            return ProfileDraft(handle, handle, doc.profileAvatar())
+        }
+        // Bootstrap or migrate this account only. Retry known claim collisions,
+        // not ambiguous transaction failures or permission errors.
+        repeat(12) {
+            val generated = generateCommunityHandle()
+            writeGeneratedProfile(ProfileDraft(generated, generated), bootstrap = true)?.let { return it }
+        }
+        error("Unable to allocate a unique generated handle")
     }
 
-    override suspend fun saveMyProfile(profile: ProfileDraft): ProfileDraft {
+    override suspend fun saveMyProfile(profile: ProfileDraft): ProfileDraft =
+        requireNotNull(writeGeneratedProfile(profile, bootstrap = false)) { "Handle already taken" }
+
+    private suspend fun writeGeneratedProfile(profile: ProfileDraft, bootstrap: Boolean): ProfileDraft? {
         val viewer = uid()
         require(validHandle(profile.handle))
         val ref = profiles.document(viewer)
-        val claim = db.collection("handles").document(profile.handle)
-        db.runTransaction { tx ->
+        val saved = db.runTransaction<ProfileDraft?> { tx ->
             sameSession(viewer)
             val before = tx.get(ref)
-            val target = tx.get(claim)
-            require(!target.exists() || target.getString("uid") == viewer) { "Handle already taken" }
             val previous = before.getString("handle")
-            if (previous != null && previous != profile.handle) {
+            val existing = previous?.takeIf(::validHandle)
+            val desired = if (bootstrap) {
+                val handle = existing ?: profile.handle
+                ProfileDraft(handle, handle, before.profileAvatar())
+            } else profile.copy(name = profile.handle)
+            if (bootstrap && existing != null && before.getString("displayName") == existing) {
+                return@runTransaction desired
+            }
+            val claim = db.collection("handles").document(desired.handle)
+            val target = tx.get(claim)
+            if (target.exists() && target.getString("uid") != viewer) return@runTransaction null
+            if (!previous.isNullOrEmpty() && previous != desired.handle) {
                 tx.delete(db.collection("handles").document(previous))
             }
             if (!target.exists()) tx.set(claim, mapOf("uid" to viewer))
             val fields = mutableMapOf<String, Any?>(
-                "displayName" to profile.handle, "handle" to profile.handle,
-                "doodle" to profile.avatar.doodle,
-                "avatarPointer" to profile.avatar.pointer?.wireMap(),
+                "displayName" to desired.handle, "handle" to desired.handle,
+                "doodle" to desired.avatar.doodle,
+                "avatarPointer" to desired.avatar.pointer?.wireMap(),
                 "updatedAt" to FieldValue.serverTimestamp(),
             )
-            profile.avatar.backgroundIndex?.let { fields["backgroundIndex"] = it }
+            desired.avatar.backgroundIndex?.let { fields["backgroundIndex"] = it }
             tx.set(ref, fields)
+            desired
         }.await()
         sameSession(viewer)
-        displayNames.clear()
-        return profile.copy(name = profile.handle)
+        if (saved != null) displayNames.clear()
+        return saved
     }
 
     private fun CommunityPointer.wireMap() = mapOf(
@@ -275,7 +296,7 @@ class FirestoreCommunityRepository internal constructor(
 
     override suspend fun reportDesign(designId: String, reason: ReportReason, details: String) {
         val viewer = uid()
-        require(details.length <= 280)
+        require(details.isEmpty())
         designs.document(pathSegment(designId)).collection("reports").document(viewer)
             .set(mapOf("reason" to reason.name.lowercase(Locale.ROOT), "details" to details,
                 "createdAt" to FieldValue.serverTimestamp())).await()
@@ -283,27 +304,24 @@ class FirestoreCommunityRepository internal constructor(
     }
 
     override suspend fun reportComment(designId: String, authorId: String, reason: ReportReason, details: String) {
-        val viewer = uid()
-        require(authorId != viewer && reason != ReportReason.UNSAFE_DESIGN && details.length <= 280)
-        designs.document(pathSegment(designId)).collection("commentReports").document(viewer)
-            .set(mapOf("targetUid" to pathSegment(authorId), "reason" to reason.name.lowercase(Locale.ROOT),
-                "details" to details, "createdAt" to FieldValue.serverTimestamp())).await()
-        sameSession(viewer)
+        sameSession(uid())
+        error("Comment reports are disabled")
     }
 
     override suspend fun createDraft(slot: Int, request: PublicationRequest, payload: CommunityDesignPayload): String {
         val viewer = uid()
         require(slot in 1..10)
-        require(publicationRequest(PublicationDraft(LocalPublicationSource(request.sourceId, request.title),
-            request.title, request.description, request.category, true)) == request)
+        require(request.sourceId.isNotBlank())
+        loadMyProfile()
+        sameSession(viewer)
         val id = viewer + "_" + slot
         val ref = designs.document(pathSegment(id))
         payload.imageCopy()?.let { withContext(Dispatchers.Default) { CommunityPng.validateDecoded(it) } }
         sameSession(viewer)
         val p = payload.pointer
         val data = mapOf(
-            "ownerUid" to viewer, "slot" to slot.toString(), "title" to request.title,
-            "description" to request.description, "category" to request.category.name.lowercase(Locale.ROOT),
+            "ownerUid" to viewer, "slot" to slot.toString(), "title" to publicDesignTitle(slot),
+            "description" to "", "category" to request.category.name.lowercase(Locale.ROOT),
             "version" to 1, "pointer" to mapOf("shape" to p.shape, "fill" to p.fill, "outline" to p.outline,
                 "size" to p.size, "stroke" to p.stroke, "opacity" to p.opacity, "x" to p.x, "y" to p.y),
             "hasImage" to (payload.imageCopy() != null), "status" to "draft", "rating" to 0,
@@ -345,7 +363,7 @@ class FirestoreCommunityRepository internal constructor(
                 require(doc.getString("ownerUid") == viewer)
                 val slot = requireNotNull(doc.getString("slot")).toInt()
                 require(doc.id == viewer + "_" + slot)
-                OwnPublication(doc.id,slot,requireNotNull(doc.getString("title")),
+                OwnPublication(doc.id,slot,publicDesignTitle(slot),
                     PublicationStatus.valueOf(requireNotNull(doc.getString("status")).uppercase(Locale.ROOT)))
             }
         } catch (e: com.google.firebase.firestore.FirebaseFirestoreException) {
@@ -381,13 +399,13 @@ class FirestoreCommunityRepository internal constructor(
         sameSession(viewer)
         require(ref.get(Source.SERVER).await().getString("status") == "published")
         sameSession(viewer)
-        return DownloadedDesign(id, requireNotNull(doc.getString("title")), requireNotNull(doc.getString("ownerUid")),
+        return DownloadedDesign(id, publicDesignTitle(requireNotNull(doc.getString("slot")).toInt()), requireNotNull(doc.getString("ownerUid")),
             CommunityDesignPayload(pointer, image))
     }
 
     private fun DocumentSnapshot.galleryDesign(name: String) = GalleryDesign(
-        id, requireNotNull(getString("ownerUid")), name, requireNotNull(getString("title")),
-        requireNotNull(getString("description")), CommunityCategory.valueOf(
+        id, requireNotNull(getString("ownerUid")), name, publicDesignTitle(requireNotNull(getString("slot")).toInt()),
+        "", CommunityCategory.valueOf(
             requireNotNull(getString("category")).uppercase(Locale.ROOT)), checkedRating(getLong("rating")),
         communityPointer(), requireNotNull(getBoolean("hasImage")),
     )

@@ -2,12 +2,10 @@ package com.alroy.pointify.community
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -70,7 +68,6 @@ fun CommunityModerationDialogs(
 @Composable
 private fun ReportDialog(target: ReportTarget, controller: CommunityModerationController) {
     var reason by remember(target) { mutableStateOf<ReportReason?>(null) }
-    var details by remember(target) { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = controller::dismiss,
         title = { Text(stringResource(if (target.authorId == null) R.string.community_report_design
@@ -89,14 +86,11 @@ private fun ReportDialog(target: ReportTarget, controller: CommunityModerationCo
                         }
                     }
                 }
-                OutlinedTextField(details, { if (it.length <= 280) details = it },
-                    label = { Text(stringResource(R.string.community_report_details)) },
-                    modifier = Modifier.fillMaxWidth())
                 Text(stringResource(R.string.community_report_notice))
             }
         },
         confirmButton = { TextButton(
-            onClick = { reason?.let { controller.submitReport(it, details) } },
+            onClick = { reason?.let { controller.submitReport(it, "") } },
             enabled = reason != null,
         ) { Text(stringResource(R.string.community_send_report)) } },
         dismissButton = { TextButton(onClick = controller::dismiss) {

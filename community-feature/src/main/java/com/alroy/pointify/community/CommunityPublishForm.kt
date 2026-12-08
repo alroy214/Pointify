@@ -13,7 +13,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -40,21 +39,8 @@ fun CommunityPublishForm(
         FilledTonalButton(onClick = onChooseSource, enabled = !submitting, modifier = Modifier.fillMaxWidth()) {
             Text(draft.source?.title ?: stringResource(R.string.community_choose_design))
         }
-        OutlinedTextField(
-            value = draft.title,
-            onValueChange = { onDraftChange(draft.copy(title = it, confirmedPublic = false)) },
-            label = { Text(stringResource(R.string.community_public_title)) },
-            singleLine = true,
-            enabled = !submitting,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        OutlinedTextField(
-            value = draft.description,
-            onValueChange = { onDraftChange(draft.copy(description = it, confirmedPublic = false)) },
-            label = { Text(stringResource(R.string.community_description)) },
-            enabled = !submitting,
-            modifier = Modifier.fillMaxWidth(),
-        )
+        Text(stringResource(R.string.community_generated_public_title),
+            style = MaterialTheme.typography.bodyMedium)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             CommunityCategory.entries.forEach { category ->
                 FilterChip(

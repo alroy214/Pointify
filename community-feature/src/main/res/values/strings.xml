@@ -116,4 +116,6 @@
         <item>Blue</item><item>Green</item><item>Peach</item><item>Purple</item>
         <item>Turquoise</item><item>Pink</item><item>Gold</item><item>Lilac</item>
     </string-array>
+    <string name="community_handle_reroll">Randomize</string>
+    <string name="community_generated_public_title">A public name is assigned automatically. Your local name is never uploaded.</string>
 </resources>

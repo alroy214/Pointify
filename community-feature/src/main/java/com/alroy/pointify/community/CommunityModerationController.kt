@@ -94,7 +94,7 @@ class CommunityModerationController(
 
     fun submitReport(reason: ReportReason, details: String) {
         val target = mutable.value.report ?: return
-        if (closed || !validTarget(target) || details.length > 280 ||
+        if (closed || !validTarget(target) || details.isNotEmpty() ||
             (target.authorId != null && reason == ReportReason.UNSAFE_DESIGN)) return
         action {
             // Clear the draft before submission. Unknown results are never automatically retried.

@@ -29,6 +29,8 @@ data class CommunityHostControllers(
     val transfer: CommunityTransferController,
     val ownPublications: OwnPublicationsController,
     val moderation: CommunityModerationController,
+    val profile: CommunityProfileController? = null,
+    val guest: Boolean = false,
 )
 
 /** Explicitly entering the Community detail page is the opt-in to reading the catalog. */
@@ -45,13 +47,14 @@ fun CommunityHostRoute(
 ) {
     val state by account.state.collectAsState()
     val verified = state.status == CommunityAccountStatus.VERIFIED
+    val browse = state.status != CommunityAccountStatus.UNVERIFIED
     // No background access: this effect is scoped to the explicitly opened tab.
     // Never repeatedly retry a failed open; the user can retry deliberately.
-    LaunchedEffect(account, verified, state.busy, session) {
-        if (verified && !state.busy && session == null && !openFailed) onOpenGallery()
+    LaunchedEffect(account, browse, state.busy, session) {
+        if (browse && !state.busy && session == null && !openFailed) onOpenGallery()
     }
     Column(modifier.fillMaxSize().padding(top = 4.dp)) {
-        if (!verified) {
+        if (!browse || (!verified && openFailed)) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                 Column(Modifier.widthIn(max = 480.dp).fillMaxWidth()
                     .verticalScroll(rememberScrollState()).padding(16.dp),
@@ -106,9 +109,10 @@ private fun CommunityGalleryRoute(
         onReportDesign = { session.moderation.chooseReport(ReportTarget(it)) },
         preview = preview,
         modifier = modifier,
-        onViewCreator = session.moderation::openCreator,
+        onViewCreator = if (session.guest) null else session.moderation::openCreator,
+        allowPublish = !session.guest,
         galleryFooter = {
-            OwnPublicationsSection(session.ownPublications, session.gallery::openPublish)
+            if (!session.guest) OwnPublicationsSection(session.ownPublications, session.gallery::openPublish)
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = MaterialTheme.shapes.extraLarge,
@@ -116,7 +120,10 @@ private fun CommunityGalleryRoute(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                 )
             ) {
-                CommunityAccountRoute(account, googleAvailable)
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    session.profile?.let { CommunityProfilePanel(it, preview) }
+                    CommunityAccountRoute(account, googleAvailable)
+                }
             }
         },
     )

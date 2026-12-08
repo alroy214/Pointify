@@ -19,9 +19,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -38,10 +38,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.painterResource
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,6 +49,8 @@ import com.alroy.pointify.community.CommunityUiState
 import com.alroy.pointify.community.CommunityViewModel
 import com.alroy.pointify.community.GalleryDesign
 import com.alroy.pointify.community.GalleryLoadState
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 private const val SHOWCASE_LIMIT = 8
 private const val SKELETON_COUNT = 3
@@ -107,15 +107,19 @@ private fun ShowcaseBody(
         ?.take(SHOWCASE_LIMIT)
     val failure = ui?.homeFailure ?: ui?.gallery?.failure
     when {
-        failure != null -> ShowcaseNotice(
-            if (failure == CommunityFailure.CONNECTION) R.string.community_home_offline
-            else R.string.community_home_pending
+        failure != null && (designs.isNullOrEmpty() || ui?.publicCatalog != true) -> ShowcaseNotice(
+            if (failure == CommunityFailure.CONNECTION) {
+                R.string.community_home_offline
+            } else {
+                R.string.community_home_pending
+            }
         )
-        !designs.isNullOrEmpty() && controller != null && host != null -> LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            items(designs, key = { it.id }) { design ->
-                ShowcaseDesign(design, host, controller, ui, open)
+        !designs.isNullOrEmpty() && controller != null && host != null -> Column {
+            if (failure == CommunityFailure.CONNECTION) ShowcaseNotice(R.string.community_home_cached)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(designs, key = { it.id }) { design ->
+                    ShowcaseDesign(design, host, controller, ui, open)
+                }
             }
         }
         designs != null -> ShowcaseNotice(R.string.community_home_empty)
@@ -143,7 +147,10 @@ private fun ShowcaseDesign(
     open: () -> Unit
 ) {
     Card(
-        onClick = { controller.selectFromHome(design.id); open() },
+        onClick = {
+            controller.selectFromHome(design.id)
+            open()
+        },
         modifier = Modifier.width(144.dp),
         shape = MaterialTheme.shapes.large
     ) {
@@ -159,10 +166,18 @@ private fun ShowcaseDesign(
                         MaterialTheme.shapes.medium
                     )
             )
-            Text(design.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.titleSmall)
-            Text(design.creatorName, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.labelMedium)
+            Text(
+                design.title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleSmall
+            )
+            Text(
+                design.creatorName,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.labelMedium
+            )
             ShowcaseActions(design, host, controller, ui)
         }
     }
@@ -174,8 +189,10 @@ private fun ShowcaseSkeleton() {
     val phase by transition.animateFloat(
         initialValue = -SHIMMER_SPAN,
         targetValue = SHIMMER_SPAN,
-        animationSpec = infiniteRepeatable(tween(SHIMMER_DURATION_MS, easing = LinearEasing),
-            RepeatMode.Restart),
+        animationSpec = infiniteRepeatable(
+            tween(SHIMMER_DURATION_MS, easing = LinearEasing),
+            RepeatMode.Restart
+        ),
         label = "Community shimmer"
     )
     val base = MaterialTheme.colorScheme.surfaceContainerHigh
@@ -223,17 +240,22 @@ private fun ShowcaseActions(
     Row(verticalAlignment = Alignment.CenterVertically) {
         TextButton(
             onClick = { controller.toggleHomeStar(design.id) },
-            enabled = design.id !in ui?.homeStarBusy.orEmpty(),
+            enabled = controller.canInteract && ui?.homeFailure == null &&
+                design.id !in ui?.homeStarBusy.orEmpty(),
             modifier = Modifier.weight(1f)
         ) {
             Text(
                 stringResource(R.string.community_home_rating, design.rating),
-                color = if (ui?.homeStars?.get(design.id) == true) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.onSurfaceVariant
+                color = if (ui?.homeStars?.get(design.id) == true) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
             )
         }
         IconButton(
-            enabled = local != null && !busy,
+            enabled = local != null && !busy &&
+                (ui?.homeFailure == null || local?.saved?.any { it.id == localId } == true),
             onClick = {
                 scope.launch {
                     busy = true
@@ -254,13 +276,26 @@ private fun ShowcaseActions(
         ) {
             Icon(
                 painterResource(R.drawable.ic_action_heart),
-                contentDescription = stringResource(if (favorite)
-                    R.string.community_home_unfavorite else R.string.community_home_favorite),
-                tint = if (favorite) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.onSurfaceVariant
+                contentDescription = stringResource(
+                    if (favorite) {
+                        R.string.community_home_unfavorite
+                    } else {
+                        R.string.community_home_favorite
+                    }
+                ),
+                tint = if (favorite) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
             )
         }
     }
-    if (failed) Text(stringResource(R.string.community_home_save_failed),
-        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+    if (failed) {
+        Text(
+            stringResource(R.string.community_home_save_failed),
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.labelSmall
+        )
+    }
 }

@@ -33,6 +33,18 @@ class SocialStateTest {
     }
 
     @Test
+    fun reactionsAreStandardAndRejectArbitraryText() {
+        assertTrue(communityReactions.size > 200)
+        assertEquals(communityReactions.size, communityReactions.toSet().size)
+        assertTrue(validCommunityReaction("🐙"))
+        assertFalse(validCommunityReaction("hello"))
+        assertFalse(validCommunityReaction("🔥🔥"))
+        assertFalse(state.canReact)
+        assertTrue(state.copy(reactionsAvailable = true).canReact)
+        assertFalse(state.copy(reactionsAvailable = true, viewerId = null).canReact)
+    }
+
+    @Test
     fun creatorMetadataIsBounded() {
         assertTrue(validCreatorProfile(CreatorProfile("a", "Alice", "")))
         assertFalse(validCreatorProfile(CreatorProfile("a", " ", "")))

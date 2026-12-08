@@ -3,6 +3,7 @@ package com.alroy.pointify.community.firebase
 import com.alroy.pointify.community.AccountIdentity
 import com.alroy.pointify.community.CommunityHostControllers
 import com.alroy.pointify.community.CommunityViewModel
+import com.alroy.pointify.community.CommunityProfileController
 import com.alroy.pointify.community.CommunityStudioBridge
 import com.alroy.pointify.community.CommunityTransferController
 import com.alroy.pointify.community.CommunityModerationController
@@ -28,11 +29,14 @@ class FirebaseCommunitySession(
     /** Explicit entry only. A verified email does not imply server-side membership. */
     fun open(): CommunityViewModel {
         val current = com.google.firebase.auth.FirebaseAuth.getInstance(app).currentUser
-        require(identity?.verified == true && current?.uid == identity?.uid && current?.isEmailVerified == true) { "Verified identity required" }
+        require(current == null && identity == null ||
+            identity?.verified == true && current?.uid == identity?.uid && current?.isEmailVerified == true) {
+            "Verified identity or signed-out guest required"
+        }
         viewModel?.let { return it }
         val next = FirestoreCommunityRepository(app, environment)
         repository = next
-        return CommunityViewModel(next, next).also { viewModel = it }
+        return CommunityViewModel(next, next, canInteract = identity?.verified == true).also { viewModel = it }
     }
 
     /** Explicit host entry; all controllers share the same authenticated repository. */
@@ -44,7 +48,9 @@ class FirebaseCommunitySession(
             gallery,
             CommunityTransferController(gallery, studio, remote, remote),
             OwnPublicationsController(remote),
-            CommunityModerationController(gallery, remote, remote, remote, checkNotNull(identity).uid),
+            CommunityModerationController(gallery, remote, remote, remote, identity?.uid.orEmpty()),
+            if (identity?.verified == true) CommunityProfileController(remote, studio) else null,
+            guest = identity == null,
         ).also { host = it }
     }
 
@@ -53,6 +59,7 @@ class FirebaseCommunitySession(
         host?.transfer?.close()
         host?.ownPublications?.close()
         host?.moderation?.close()
+        host?.profile?.close()
         host = null
         viewModel?.close()
         repository = null

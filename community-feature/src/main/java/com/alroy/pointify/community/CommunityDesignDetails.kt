@@ -33,6 +33,7 @@ fun CommunityDesignDetails(
     modifier: Modifier = Modifier,
     onViewCreator: ((String) -> Unit)? = null,
     socialContent: @Composable (GalleryDesign) -> Unit = {},
+    allowReport: Boolean = true,
 ) {
     val design = selectedDesign(state)
     Column(
@@ -67,7 +68,7 @@ fun CommunityDesignDetails(
             }
             Text(stringResource(R.string.community_preview_notice))
             socialContent(design)
-            TextButton(onClick = { onReport(design.id) }) {
+            if (allowReport) TextButton(onClick = { onReport(design.id) }) {
                 Text(stringResource(R.string.community_report_design))
             }
         }

@@ -44,9 +44,13 @@ internal class NativeCommunityFavorites(
                     if (current.saved.any { it.id == localId }) {
                         current.copy(favorites = current.favorites + localId)
                     } else {
-                        val name = uniqueImportedDesignName(remote.title, current.saved.map { it.name }.toSet())
+                        val names = current.saved.map { it.name }.toSet()
+                        val name = uniqueImportedDesignName(remote.title, names)
                         val saved = SavedPointer(localId, name, pointer.copy(imageId = imageId))
-                        current.copy(saved = current.saved + saved, favorites = current.favorites + localId)
+                        current.copy(
+                            saved = current.saved + saved,
+                            favorites = current.favorites + localId
+                        )
                     }
                 }
                 retained = store.states.first().saved.any {
@@ -54,12 +58,16 @@ internal class NativeCommunityFavorites(
                 }
             }
         } finally {
-            if (!retained) withContext(NonCancellable + Dispatchers.IO) {
-                imageId?.let(images::remove)
+            if (!retained) {
+                withContext(NonCancellable + Dispatchers.IO) {
+                    imageId?.let(images::remove)
+                }
             }
         }
     }
 }
 
-internal fun communityLocalId(id: String): String =
-    UUID.nameUUIDFromBytes(("pointify-community-preview:" + id).toByteArray(Charsets.UTF_8)).toString()
+internal fun communityLocalId(id: String): String {
+    val key = ("pointify-community-preview:" + id).toByteArray(Charsets.UTF_8)
+    return UUID.nameUUIDFromBytes(key).toString()
+}

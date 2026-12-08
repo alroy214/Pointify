@@ -43,6 +43,7 @@ fun CommunityScreenHost(
     onViewCreator: ((String) -> Unit)? = null,
     onMyDesigns: (() -> Unit)? = null,
     galleryFooter: (@Composable () -> Unit)? = null,
+    allowPublish: Boolean = true,
 ) {
     val state by controller.state.collectAsState()
     LaunchedEffect(controller) { controller.ensureLoaded() }
@@ -52,7 +53,7 @@ fun CommunityScreenHost(
             CommunityScreen.GALLERY -> {
                 if (state.gallery.loadState == GalleryLoadState.Ready) {
                     GalleryActions(state.order, controller::order, controller::refresh,
-                        controller::openPublish, onMyDesigns, galleryFooter != null)
+                        controller::openPublish, onMyDesigns, galleryFooter != null || !allowPublish)
                 }
                 CommunityGallery(state.gallery, controller::search, controller::category,
                     { controller.select(it.id) }, Modifier.weight(1f), controller::refresh, preview,
@@ -61,12 +62,13 @@ fun CommunityScreenHost(
             CommunityScreen.DETAILS -> CommunityDesignDetails(
                 state.gallery, controller::back, onOpenLocalPreview, onReportDesign, preview,
                 onViewCreator = onViewCreator,
+                allowReport = allowPublish,
                 socialContent = { design ->
                     if (state.social == null && state.actionFailed) {
                         TextButton(onClick = controller::retrySocial) { Text(stringResource(R.string.community_retry)) }
                     }
                     state.social?.takeIf { it.designId == design.id }?.let { social ->
-                        CommunityStarPanel(social, controller::star)
+                        CommunityStarPanel(social, controller::star, controller::react)
                     }
                 })
             CommunityScreen.PUBLISH -> {

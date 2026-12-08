@@ -1,0 +1,114 @@
+package com.alroy.pointify.community
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+val communityAvatarDoodles = listOf(
+    "↖", "🖱️", "🐱", "👻", "🤖", "🚀", "🎮", "✨",
+    "🐰", "🐟", "😊", "👽", "🐙", "🦊", "🐼", "🦄",
+    "🦋", "🌙", "🌈", "🎨", "💎", "🍀", "🐭", "🐸",
+)
+private val handlePattern = Regex("[a-z0-9_]{3,20}")
+fun validHandle(value: String): Boolean = handlePattern.matches(value)
+
+data class CommunityAvatar(val doodle: Int = 0, val pointer: CommunityPointer? = null) {
+    init { require(doodle in communityAvatarDoodles.indices) }
+}
+
+data class ProfileDraft(
+    val name: String = "",
+    val handle: String = "",
+    val avatar: CommunityAvatar = CommunityAvatar(),
+)
+
+interface CommunityProfileRepository {
+    suspend fun loadMyProfile(): ProfileDraft
+    suspend fun saveMyProfile(profile: ProfileDraft): ProfileDraft
+}
+
+data class CommunityProfileUi(
+    val draft: ProfileDraft = ProfileDraft(),
+    val loaded: Boolean = false,
+    val busy: Boolean = false,
+    val failed: Boolean = false,
+    val sources: List<LocalPublicationSource>? = null,
+)
+
+class CommunityProfileController(
+    private val repository: CommunityProfileRepository,
+    private val studio: CommunityStudioBridge,
+) : ViewModel() {
+    private val mutable = MutableStateFlow(CommunityProfileUi())
+    val state = mutable.asStateFlow()
+    private var job: Job? = null
+    private var closed = false
+
+    private fun action(block: suspend () -> Unit) {
+        if (closed || mutable.value.busy) return
+        mutable.value = mutable.value.copy(busy = true, failed = false)
+        job = viewModelScope.launch {
+            try { block() }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                if (!closed) mutable.value = mutable.value.copy(failed = true)
+            } finally {
+                if (!closed) mutable.value = mutable.value.copy(busy = false)
+            }
+        }
+    }
+
+    fun load() {
+        if (mutable.value.loaded) return
+        action {
+            val profile = repository.loadMyProfile()
+            if (!closed) mutable.value = mutable.value.copy(draft = profile, loaded = true)
+        }
+    }
+
+    fun edit(profile: ProfileDraft) {
+        if (!closed && mutable.value.loaded && !mutable.value.busy) {
+            mutable.value = mutable.value.copy(draft = profile)
+        }
+    }
+
+    fun save() {
+        val profile = mutable.value.draft
+        if (!validHandle(profile.handle) || profile.name.isBlank() || profile.name.length > 40) return
+        action {
+            val saved = repository.saveMyProfile(profile)
+            if (!closed) mutable.value = mutable.value.copy(draft = saved)
+        }
+    }
+
+    fun choosePointer() = action {
+        val sources = studio.listSources()
+        if (!closed) mutable.value = mutable.value.copy(sources = sources)
+    }
+
+    fun pickPointer(id: String) {
+        if (mutable.value.sources?.none { it.id == id } != false) return
+        action {
+            val design = studio.resolveReviewedSource(id)
+            require(design.imageCopy() == null) { "Only vector designs are allowed as avatars" }
+            if (!closed) mutable.value = mutable.value.copy(
+                draft = mutable.value.draft.copy(avatar = CommunityAvatar(pointer = design.pointer)),
+                sources = null,
+            )
+        }
+    }
+
+    fun closePicker() {
+        if (!closed && !mutable.value.busy) mutable.value = mutable.value.copy(sources = null)
+    }
+
+    fun close() {
+        closed = true
+        job?.cancel()
+        mutable.value = CommunityProfileUi()
+    }
+}

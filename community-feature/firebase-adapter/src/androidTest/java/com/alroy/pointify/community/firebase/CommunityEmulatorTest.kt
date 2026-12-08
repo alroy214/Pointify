@@ -68,8 +68,10 @@ class CommunityEmulatorTest {
                 assertEquals(1,bob.setStar(id,true).rating)
                 assertEquals(1,bob.setStar(id,true).rating)
                 assertEquals(0,bob.setStar(id,false).rating)
-                assertEquals("Nice",bob.saveComment(id,"Nice").comments.single().text)
-                assertTrue(bob.deleteOwnComment(id).comments.isEmpty())
+                val reacted = bob.setReaction(id, "🐙")
+                assertEquals("🐙", reacted.reaction)
+                assertTrue(reacted.comments.isEmpty())
+                assertEquals(null, bob.setReaction(id, null).reaction)
                 bob.reportDesign(id,ReportReason.OTHER,"Demo")
                 try {
                     stranger.loadGallery()

@@ -12,11 +12,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -24,26 +23,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.alroy.pointify.community.CommunityHostControllers
 import com.alroy.pointify.community.CommunityHostRoute
 import com.alroy.pointify.community.firebase.FirebaseCommunityHostSession
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.StudioStore
-
-internal class NativeHostState(val store: StudioStore, images: LocalImages) {
-    val favorites = NativeCommunityFavorites(store, images)
-    val bridge = NativeCommunityStudioBridge(store, images) { candidate = it }
-    var owner by mutableStateOf<FirebaseCommunityHostSession?>(null)
-    var controllers by mutableStateOf<CommunityHostControllers?>(null)
-    var candidate by mutableStateOf<NativeCommunityPreview?>(null)
-    var failed by mutableStateOf(false)
-
-    fun clearGallery() {
-        controllers = null
-        candidate = null
-        failed = false
-    }
-}
 
 internal val LocalNativeCommunityHost = compositionLocalOf<NativeHostState?> { null }
 
@@ -59,11 +42,8 @@ internal fun CommunityStudioScope(
     val context = LocalContext.current
     val config = remember(context) { loadPreviewCommunityConfig(context) }
     val state = remember(store, images) { NativeHostState(store, images) }
-    var optedIn by remember { mutableStateOf(false) }
-    LaunchedEffect(communityVisible) {
-        if (communityVisible) optedIn = true
-    }
-    if (optedIn && activity != null && config != null) {
+    // This source set exists only in the explicitly installed Community Preview.
+    if (activity != null && config != null) {
         DisposableEffect(activity, config, state) {
             state.owner = runCatching {
                 FirebaseCommunityHostSession(
@@ -88,6 +68,20 @@ internal fun CommunityStudioScope(
         }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
+    }
+    val owner = state.owner
+    val account = owner?.account?.state?.collectAsState()?.value
+    val lifecycleState by lifecycle.currentStateFlow.collectAsState()
+    LaunchedEffect(
+        owner, account?.status, account?.busy, state.controllers, lifecycleState, communityVisible
+    ) {
+        if (owner != null && account != null && !account.busy && state.controllers == null &&
+            !state.failed && lifecycleState.isAtLeast(Lifecycle.State.STARTED) &&
+            account.status != com.alroy.pointify.community.CommunityAccountStatus.UNVERIFIED
+        ) {
+            state.controllers = runCatching { owner.openGallery(state.bridge) }.getOrNull()
+            state.failed = state.controllers == null
+        }
     }
     CompositionLocalProvider(
         LocalNativeCommunityHost provides state.takeIf { config != null && activity != null },

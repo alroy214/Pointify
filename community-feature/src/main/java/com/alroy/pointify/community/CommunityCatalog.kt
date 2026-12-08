@@ -14,6 +14,7 @@ data class CatalogPage(val designs: List<GalleryDesign>, val next: CatalogCursor
 interface CommunityCatalogRepository : CommunityGalleryRepository {
     suspend fun loadPage(query: CatalogQuery, cursor: CatalogCursor? = null): CatalogPage
     suspend fun loadIgnoredCreators(): Set<String>
+    suspend fun isPublicCatalog(): Boolean = false
     override suspend fun loadGallery(): List<GalleryDesign> = loadPage(CatalogQuery()).designs
 }
 

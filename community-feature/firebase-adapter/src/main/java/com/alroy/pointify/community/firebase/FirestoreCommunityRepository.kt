@@ -21,7 +21,7 @@ class FirestoreCommunityRepository internal constructor(
     app: FirebaseApp,
     environment: FirebaseEnvironment?,
     private val db: FirebaseFirestore,
-) : CommunityCatalogRepository, CommunitySocialRepository, CommunityReportsRepository, CommunityTransferRepository, OwnPublicationsRepository {
+) : CommunityCatalogRepository, CommunitySocialRepository, CommunityReportsRepository, CommunityTransferRepository, OwnPublicationsRepository, CommunityProfileRepository {
     constructor(app: FirebaseApp, environment: FirebaseEnvironment) :
         this(app, environment, memoryFirestore(app, environment))
     init {
@@ -32,19 +32,20 @@ class FirestoreCommunityRepository internal constructor(
         }
     }
     private val auth = FirebaseAuth.getInstance(app)
-    private val sessionUid = requireNotNull(auth.currentUser?.uid) { "Authentication required" }
+    private val sessionUid = auth.currentUser?.uid
     @Volatile private var closed = false
     private val displayNames = DisplayNameCache()
     fun closeSession() { closed = true; displayNames.clear() }
     private val designs get() = db.collection("designs")
     private val profiles get() = db.collection("profiles")
-    private fun uid(): String { sameSession(sessionUid); return sessionUid }
-    private fun sameSession(expected: String) {
+    private fun viewer(): String? { sameSession(sessionUid); return sessionUid }
+    private fun uid(): String = requireNotNull(viewer()) { "Authentication required" }
+    private fun sameSession(expected: String?) {
         check(!closed && expected == sessionUid && auth.currentUser?.uid == expected) { "Community session changed" }
     }
     private class Cursor(
         val owner: FirestoreCommunityRepository,
-        val uid: String,
+        val uid: String?,
         val query: CatalogQuery,
         val last: DocumentSnapshot,
     ) : CatalogCursor
@@ -53,7 +54,7 @@ class FirestoreCommunityRepository internal constructor(
         catalogCall { loadPageInternal(query, cursor) }
 
     private suspend fun loadPageInternal(query: CatalogQuery, cursor: CatalogCursor?): CatalogPage {
-        val viewer = uid()
+        val viewer = viewer()
         var q: Query = designs.whereEqualTo("status", "published")
         query.category?.let { q = q.whereEqualTo("category", it.name.lowercase(Locale.ROOT)) }
         if (query.order == CatalogOrder.POPULAR) q = q.orderBy("rating", Query.Direction.DESCENDING)
@@ -77,7 +78,7 @@ class FirestoreCommunityRepository internal constructor(
         })
     }
 
-    private suspend fun displayName(creatorId: String, viewer: String): String {
+    private suspend fun displayName(creatorId: String, viewer: String?): String {
         sameSession(viewer)
         displayNames.get(creatorId)?.let { return it }
         val profile = loadCreator(creatorId)
@@ -86,15 +87,71 @@ class FirestoreCommunityRepository internal constructor(
     }
 
     override suspend fun loadCreator(creatorId: String): CreatorProfile? {
-        val viewer = uid()
+        val viewer = viewer()
         val doc = profiles.document(pathSegment(creatorId)).get(Source.SERVER).await()
         sameSession(viewer)
         if (!doc.exists()) return null
-        return CreatorProfile(doc.id, requireNotNull(doc.getString("displayName")), requireNotNull(doc.getString("bio")))
+        return CreatorProfile(doc.id, requireNotNull(doc.getString("displayName")), "",
+            doc.getString("handle"), doc.profileAvatar())
             .also { require(validCreatorProfile(it)) }
     }
 
-    override suspend fun loadIgnoredCreators(): Set<String> = catalogCall { loadIgnoredInternal() }
+    override suspend fun loadMyProfile(): ProfileDraft {
+        val viewer = uid()
+        val doc = profiles.document(viewer).get(Source.SERVER).await()
+        sameSession(viewer)
+        return ProfileDraft(doc.getString("displayName").orEmpty(),
+            doc.getString("handle").orEmpty(), doc.profileAvatar())
+    }
+
+    override suspend fun saveMyProfile(profile: ProfileDraft): ProfileDraft {
+        val viewer = uid()
+        require(validHandle(profile.handle) && profile.name.isNotBlank() && profile.name.length <= 40)
+        val ref = profiles.document(viewer)
+        val claim = db.collection("handles").document(profile.handle)
+        db.runTransaction { tx ->
+            sameSession(viewer)
+            val before = tx.get(ref)
+            val target = tx.get(claim)
+            require(!target.exists() || target.getString("uid") == viewer) { "Handle already taken" }
+            val previous = before.getString("handle")
+            if (previous != null && previous != profile.handle) {
+                tx.delete(db.collection("handles").document(previous))
+            }
+            if (!target.exists()) tx.set(claim, mapOf("uid" to viewer))
+            tx.set(ref, mapOf("displayName" to profile.name, "handle" to profile.handle,
+                "doodle" to profile.avatar.doodle,
+                "avatarPointer" to profile.avatar.pointer?.wireMap(),
+                "updatedAt" to FieldValue.serverTimestamp()))
+        }.await()
+        sameSession(viewer)
+        displayNames.clear()
+        return profile
+    }
+
+    private fun CommunityPointer.wireMap() = mapOf(
+        "shape" to shape, "fill" to fill, "outline" to outline, "size" to size,
+        "stroke" to stroke, "opacity" to opacity, "x" to x, "y" to y,
+    )
+
+    private fun DocumentSnapshot.profileAvatar(): CommunityAvatar {
+        val doodle = (getLong("doodle") ?: 0L).toInt()
+        val raw = get("avatarPointer") as? Map<*, *>
+        return CommunityAvatar(doodle, raw?.let(::parsePointer))
+    }
+
+    override suspend fun loadIgnoredCreators(): Set<String> = catalogCall {
+        if (viewer() == null) emptySet() else loadIgnoredInternal()
+    }
+
+    override suspend fun isPublicCatalog(): Boolean = try {
+        val viewer = viewer()
+        val config = db.collection("config").document("community").get(Source.SERVER).await()
+        sameSession(viewer)
+        config.getBoolean("enabled") == true && config.getBoolean("publicReadEnabled") == true
+    } catch (e: com.google.firebase.firestore.FirebaseFirestoreException) {
+        if (e.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED) false else throw e
+    }
 
     private suspend fun loadIgnoredInternal(): Set<String> {
         val viewer = uid()
@@ -127,23 +184,46 @@ class FirestoreCommunityRepository internal constructor(
     }
 
     override suspend fun loadSocial(designId: String): DesignSocialState {
-        val viewer = uid()
+        val viewer = viewer()
         val ref = designs.document(pathSegment(designId))
         val design = ref.get(Source.SERVER).await()
         require(design.getString("status") == "published")
-        val starred = ref.collection("stars").document(viewer).get(Source.SERVER).await().exists()
-        val comments = ref.collection("comments").orderBy("updatedAt", Query.Direction.DESCENDING)
-            .limit(PAGE_SIZE).get(Source.SERVER).await().documents
+        val starred = viewer != null && ref.collection("stars").document(viewer).get(Source.SERVER).await().exists()
+        val base = DesignSocialState(designId, requireNotNull(design.getString("ownerUid")), viewer,
+            checkedRating(design.getLong("rating")), starred)
         sameSession(viewer)
-        val names = mutableMapOf<String, String>()
-        val mapped = comments.map { comment ->
-            sameSession(viewer)
-            val name = names[comment.id] ?: displayName(comment.id, viewer).also { names[comment.id] = it }
-            CommunityComment(comment.id, name, requireNotNull(comment.getString("text")))
+        return readReactions(ref, viewer, base)
+    }
+
+    private suspend fun readReactions(
+        ref: com.google.firebase.firestore.DocumentReference,
+        viewer: String?,
+        base: DesignSocialState,
+    ): DesignSocialState {
+        // Older deployed pilot rules deny this new collection; retain star functionality.
+        val reactions = try {
+            ref.collection("reactions").limit(PAGE_SIZE).get(Source.SERVER).await().documents
+        } catch (e: com.google.firebase.firestore.FirebaseFirestoreException) {
+            if (e.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED) return base
+            throw e
         }
         sameSession(viewer)
-        return DesignSocialState(designId, requireNotNull(design.getString("ownerUid")), viewer,
-            checkedRating(design.getLong("rating")), starred, mapped)
+        val own = viewer?.let { ref.collection("reactions").document(it).get(Source.SERVER).await().getString("emoji") }
+        sameSession(viewer)
+        val counts = reactions.mapNotNull { it.getString("emoji")?.takeIf(::validCommunityReaction) }
+            .groupingBy { it }.eachCount()
+        return base.copy(reaction = own?.takeIf(::validCommunityReaction),
+            reactionCounts = counts, reactionsAvailable = true)
+    }
+
+    override suspend fun setReaction(designId: String, emoji: String?): DesignSocialState {
+        val viewer = uid()
+        require(emoji == null || validCommunityReaction(emoji))
+        val ref = designs.document(pathSegment(designId)).collection("reactions").document(viewer)
+        if (emoji == null) ref.delete().await()
+        else ref.set(mapOf("emoji" to emoji, "updatedAt" to FieldValue.serverTimestamp())).await()
+        sameSession(viewer)
+        return loadSocial(designId)
     }
 
     override suspend fun setStar(designId: String, starred: Boolean): DesignSocialState {
@@ -167,11 +247,8 @@ class FirestoreCommunityRepository internal constructor(
 
     override suspend fun saveComment(designId: String, text: String): DesignSocialState {
         val viewer = uid()
-        val valid = requireNotNull(validComment(text))
-        designs.document(pathSegment(designId)).collection("comments").document(viewer)
-            .set(mapOf("text" to valid, "updatedAt" to FieldValue.serverTimestamp())).await()
         sameSession(viewer)
-        return loadSocial(designId)
+        error("Free-text comments are disabled")
     }
 
     override suspend fun deleteOwnComment(designId: String): DesignSocialState {
@@ -275,7 +352,7 @@ class FirestoreCommunityRepository internal constructor(
     }
 
     override suspend fun downloadPublished(id: String): DownloadedDesign {
-        val viewer = uid()
+        val viewer = viewer()
         val ref = designs.document(pathSegment(id))
         val doc = ref.get(Source.SERVER).await()
         require(doc.getString("status") == "published" && doc.getLong("version") == 1L)
@@ -301,7 +378,10 @@ class FirestoreCommunityRepository internal constructor(
     )
 
     private fun DocumentSnapshot.communityPointer(): CommunityPointer {
-        val raw = requireNotNull(get("pointer") as? Map<*, *>)
+        return parsePointer(requireNotNull(get("pointer") as? Map<*, *>))
+    }
+
+    private fun parsePointer(raw: Map<*, *>): CommunityPointer {
         fun number(key: String) = requireNotNull(raw[key] as? Number).toDouble()
         fun color(key: String): Int {
             val value = requireNotNull(raw[key] as? Long)

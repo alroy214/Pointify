@@ -24,6 +24,7 @@ data class CommunityUiState(
     val homeFailure: CommunityFailure? = null,
     val homeStars: Map<String, Boolean> = emptyMap(),
     val homeStarBusy: Set<String> = emptySet(),
+    val publicCatalog: Boolean = false,
 )
 
 fun mergeCatalog(current: List<GalleryDesign>, page: List<GalleryDesign>): List<GalleryDesign> =
@@ -35,6 +36,7 @@ private const val HOME_CACHE_NANOS = 60_000_000_000L
 class CommunityViewModel(
     private val catalog: CommunityCatalogRepository,
     private val socialRepository: CommunitySocialRepository,
+    val canInteract: Boolean = true,
 ) : ViewModel() {
     private val mutable = MutableStateFlow(CommunityUiState())
     val state = mutable.asStateFlow()
@@ -80,6 +82,7 @@ class CommunityViewModel(
             try {
                 val ignored = catalog.loadIgnoredCreators()
                 val page = catalog.loadPage(query)
+                val publicCatalog = catalog.isPublicCatalog()
                 if (generation == revision) {
                     cursor = page.next
                     galleryInitialized = true
@@ -92,14 +95,17 @@ class CommunityViewModel(
                         refreshing = false),
                         canLoadMore = cursor != null,
                         homeCatalog = if (query == CatalogQuery()) page.designs else now.homeCatalog,
-                        homeFailure = null)
+                        homeFailure = null, publicCatalog = publicCatalog)
                 }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 if (generation == revision) mutable.value = mutable.value.let {
+                    val failure = communityFailure(e)
+                    val keepPublic = it.publicCatalog && failure == CommunityFailure.CONNECTION
                     recentPages.clear()
                     homeLoadedAt = null
-                    it.copy(homeCatalog = null, homeFailure = communityFailure(e),
+                    it.copy(homeCatalog = it.homeCatalog.takeIf { keepPublic }, homeFailure = failure,
+                        publicCatalog = keepPublic,
                         gallery = it.gallery.copy(designs = emptyList(), refreshing = false,
                         loadState = GalleryLoadState.Failed, failure = communityFailure(e)))
                 }
@@ -120,11 +126,13 @@ class CommunityViewModel(
             try {
                 val ignored = catalog.loadIgnoredCreators()
                 val page = catalog.loadPage(CatalogQuery())
+                val publicCatalog = catalog.isPublicCatalog()
                 if (generation == homeRevision) {
                     homeLoadedAt = System.nanoTime()
                     recentPages[CatalogQuery()] = page.designs
                     val current = mutable.value
                     mutable.value = current.copy(homeCatalog = page.designs, homeLoading = false,
+                        publicCatalog = publicCatalog,
                         gallery = current.gallery.copy(filter = current.gallery.filter.copy(
                             ignoredCreators = ignored)))
                 }
@@ -132,8 +140,12 @@ class CommunityViewModel(
             catch (e: Exception) {
                 if (generation == homeRevision) {
                     val failure = communityFailure(e)
+                    val cached = mutable.value.homeCatalog.takeIf {
+                        mutable.value.publicCatalog && failure == CommunityFailure.CONNECTION
+                    }
                     resetSession()
-                    mutable.value = mutable.value.copy(homeFailure = failure, gallery = GalleryState(
+                    mutable.value = mutable.value.copy(homeCatalog = cached, publicCatalog = cached != null,
+                        homeFailure = failure, gallery = GalleryState(
                         loadState = GalleryLoadState.Failed, failure = failure))
                 }
             }
@@ -185,15 +197,16 @@ class CommunityViewModel(
 
     fun toggleHomeStar(id: String) {
         val old = mutable.value
-        if (closed || old.gallery.refreshing || old.homeCatalog?.none { it.id == id } != false ||
+        if (closed || !canInteract || old.homeFailure != null || old.gallery.refreshing || old.homeCatalog?.none { it.id == id } != false ||
             id in old.homeStarBusy) return
         mutable.value = old.copy(homeStarBusy = old.homeStarBusy + id)
+        val generation = homeRevision
         homeStarJobs[id] = viewModelScope.launch {
             try {
                 val initial = socialRepository.loadSocial(id)
-                if (closed || !initial.canStar) return@launch
+                if (closed || generation != homeRevision || !initial.canStar) return@launch
                 val result = socialRepository.setStar(id, !initial.starred)
-                if (!closed) {
+                if (!closed && generation == homeRevision) {
                     val current = mutable.value
                     mutable.value = current.copy(
                         homeStars = current.homeStars + (id to result.starred),
@@ -245,8 +258,16 @@ class CommunityViewModel(
     }
 
     fun retrySocial() = socialAction { socialRepository.loadSocial(it) }
-    fun star(value: Boolean) = socialAction { socialRepository.setStar(it, value) }
-    fun comment(text: String) = socialAction { socialRepository.saveComment(it, text) }
+    fun star(value: Boolean) {
+        if (canInteract) socialAction { socialRepository.setStar(it, value) }
+    }
+    fun react(emoji: String?) {
+        if (canInteract && (emoji == null || validCommunityReaction(emoji))) {
+            socialAction { socialRepository.setReaction(it, emoji) }
+        }
+    }
+    @Suppress("UNUSED_PARAMETER")
+    fun comment(text: String) = Unit
     fun deleteComment() = socialAction { socialRepository.deleteOwnComment(it) }
 
     private fun socialAction(action: suspend (String) -> DesignSocialState) {
@@ -275,7 +296,7 @@ class CommunityViewModel(
     }
 
     fun openPublish() {
-        if (closed) return
+        if (closed || !canInteract) return
         back()
         mutable.value = mutable.value.copy(screen = CommunityScreen.PUBLISH, publication = PublicationDraft())
     }

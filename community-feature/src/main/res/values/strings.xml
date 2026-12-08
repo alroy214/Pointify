@@ -99,4 +99,12 @@
     <string name="community_own_empty_title">Your creativity belongs here</string>
     <string name="community_own_empty_message">Share your first pointer with the community.</string>
     <string name="community_my_profile">My profile</string>
+    <string name="community_react">React</string>
+    <string name="community_remove_reaction">Remove reaction</string>
+    <string name="community_avatar_choose">Choose avatar</string>
+    <string name="community_avatar_pointer">Choose a pointer design</string>
+    <string name="community_display_name">Display name</string>
+    <string name="community_handle">Handle</string>
+    <string name="community_save_profile">Save profile</string>
+    <string name="community_profile_failed">Profile unavailable or handle already taken.</string>
 </resources>

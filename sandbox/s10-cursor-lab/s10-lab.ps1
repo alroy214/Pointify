@@ -27,14 +27,14 @@ if ((Device -Arguments @("shell","getenforce") | Out-String).Trim() -ne "Enforci
 if ((Root "id -u" | Out-String).Trim() -ne "0") { throw "Root unavailable" }
 switch ($Stage) {
     "Prepare" {
-        if ($RunId -le 0) { throw "Supply the verified 0.2 workflow run ID" }
+        if ($RunId -le 0) { throw "Supply the verified 0.3 workflow run ID" }
         $enabled = Root "$cli modules ls -e" | Out-String
         if ($enabled -match [regex]::Escape($pkg)) { throw "Disable the previous lab before installing a new candidate" }
         $dir = Join-Path $env:TEMP ("Pointify-S10-" + [guid]::NewGuid())
         try {
-            & gh run download $RunId --repo alroy214/Pointify --name Pointify-S10-CursorLab-0.2 --dir $dir
+            & gh run download $RunId --repo alroy214/Pointify --name Pointify-S10-CursorLab-0.3 --dir $dir
             if ($LASTEXITCODE -ne 0) { throw "Download failed" }
-            $apk = Get-ChildItem $dir -Recurse -Filter "Pointify-S10-CursorLab-0.2.apk" | Select-Object -First 1
+            $apk = Get-ChildItem $dir -Recurse -Filter "Pointify-S10-CursorLab-0.3.apk" | Select-Object -First 1
             $sums = Get-ChildItem $dir -Recurse -Filter "SHA256SUMS.txt" | Select-Object -First 1
             if (!$apk -or !$sums) { throw "Artifact incomplete" }
             $expected = ((Get-Content $sums.FullName | Select-Object -First 1) -split "\s+")[0]
@@ -65,7 +65,7 @@ switch ($Stage) {
     "Test" {
         $before = (Device -Arguments @("shell","pidof","system_server") | Out-String).Trim()
         $logs = LabLogs $before | Out-String
-        if ($logs -notmatch "LAB_0_2 SYSTEM_SERVER_STARTING") { throw "Current-boot v0.2 marker missing; use Check" }
+        if ($logs -notmatch "LAB_0_3 SYSTEM_SERVER_STARTING") { throw "Current-boot v0.3 marker missing; use Check" }
         if ($logs -notmatch "CONTROL_READY" -or $logs -notmatch "HOOK_INSTALLED" -or $logs -match "HOOK_INSTALL_FAILED|CONTROL_INIT_FAILED") { throw "Hook not verified; use Check" }
         if (!$before) { throw "No system_server PID" }
         $mode = if ($Design -eq "Magenta") { "1" } else { "2" }

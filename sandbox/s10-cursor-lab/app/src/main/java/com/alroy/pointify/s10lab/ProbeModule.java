@@ -26,30 +26,31 @@ public final class ProbeModule extends XposedModule {
     private final AtomicBoolean initialized = new AtomicBoolean();
     private final AtomicBoolean observed = new AtomicBoolean();
 
-    // Report to Vector's retained module logs as well as Logcat. Never fail the system
+    // Vector 2.2 retains VectorContext (null tag), not arbitrary module log tags.
+    // Report to retained module logs as well as Logcat. Never fail the system
     // callback merely because diagnostic logging itself fails.
     private void report(String message) {
         Log.i(TAG, message);
-        try { log(Log.INFO, TAG, message); } catch (Throwable ignored) { }
+        try { log(Log.INFO, null, TAG + ": " + message); } catch (Throwable ignored) { }
     }
 
     private void reportError(String message) {
         Log.e(TAG, message);
-        try { log(Log.ERROR, TAG, message); } catch (Throwable ignored) { }
+        try { log(Log.ERROR, null, TAG + ": " + message); } catch (Throwable ignored) { }
     }
 
     private void reportError(String message, Throwable error) {
         Log.e(TAG, message, error);
-        try { log(Log.ERROR, TAG, message, error); } catch (Throwable ignored) { }
+        try { log(Log.ERROR, null, TAG + ": " + message, error); } catch (Throwable ignored) { }
     }
 
     @Override public void onModuleLoaded(ModuleLoadedParam param) {
-        report("LAB_0_2 MODULE_LOADED process=" + param.getProcessName()
+        report("LAB_0_3 MODULE_LOADED process=" + param.getProcessName()
                 + " systemServer=" + param.isSystemServer());
     }
 
     @Override public void onSystemServerStarting(SystemServerStartingParam param) {
-        report("LAB_0_2 SYSTEM_SERVER_STARTING");
+        report("LAB_0_3 SYSTEM_SERVER_STARTING");
         if (!isExactS10()) {
             report("SKIP_UNSUPPORTED_DEVICE sdk=" + Build.VERSION.SDK_INT
                     + " type=" + Build.TYPE + " device=" + Build.DEVICE

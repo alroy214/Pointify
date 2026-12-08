@@ -28,13 +28,13 @@ jobs:
         run: gradle :app:assembleDebug --no-daemon
       - name: Prepare named artifact
         run: |
-          cp sandbox/s10-cursor-lab/app/build/outputs/apk/debug/app-debug.apk Pointify-S10-CursorLab-0.2.apk
-          sha256sum Pointify-S10-CursorLab-0.2.apk > SHA256SUMS.txt
+          cp sandbox/s10-cursor-lab/app/build/outputs/apk/debug/app-debug.apk Pointify-S10-CursorLab-0.3.apk
+          sha256sum Pointify-S10-CursorLab-0.3.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: Pointify-S10-CursorLab-0.2
+          name: Pointify-S10-CursorLab-0.3
           path: |
-            Pointify-S10-CursorLab-0.2.apk
+            Pointify-S10-CursorLab-0.3.apk
             SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 7

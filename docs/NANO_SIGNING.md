@@ -15,3 +15,7 @@ The unprivileged experiment builds, tests, validates and stages both APK variant
 Both variants intentionally share the Nano app ID and versionCode for a given run; they replace one another rather than coexisting. Subsequent runs use `100000 + run_number * 100 + run_attempt`. Older runs are rejected when a newer run exists. Only successfully signed downloads are permanent update candidates. First migration from the disposable debug key requires one-time uninstall. The Sandbox keeps no saved designs.
 
 After merging this publisher into main, dispatch it on main with the latest successful Nano candidate run ID. Future successful runs trigger it automatically. Verify an actual signed installation and a subsequent update on the physical device before considering DevOps complete. Passing CI alone does not prove hardware inference or update behavior.
+
+## Certificate verification
+
+The publisher uses the SDK apksig verifier API to verify each APK and compare the single non-rotated signer's DER certificate SHA-256 with the existing Preview pin. No dependency on the human-readable apksigner output. A throwaway test certificate checks both acceptance of the expected pin and rejection of the permanent pin before publication; the test APK is never delivered. Java 17 is pinned. The source candidate, freshness, manifest and permission checks remain unchanged. First publisher run 47949314047 failed after signing; the old output parser is the leading hypothesis, not independently proven by the log. No changes to the existing Preview or production certificates.

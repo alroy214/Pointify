@@ -69,6 +69,10 @@ jobs:
           run-id: ${{ steps.source.outputs.run_id }}
           github-token: ${{ github.token }}
           path: candidate
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
       - uses: android-actions/setup-android@v3
         with:
           cmdline-tools-version: '15859902'
@@ -89,6 +93,52 @@ jobs:
           printf '%s' "$KEYSTORE" | base64 --decode > "$key"
           tools="$ANDROID_HOME/build-tools/37.0.0"
           mkdir -p signed
+          # Use the SDK's verification API, not version-dependent CLI output.
+          verifier="$RUNNER_TEMP/VerifyNano.java"
+          cat > "$verifier" <<'JAVA'
+          import com.android.apksig.ApkVerifier;
+          import java.io.File;
+          import java.security.MessageDigest;
+          import java.util.HexFormat;
+
+          class VerifyNano {
+              public static void main(String[] args) throws Exception {
+                  var result = new ApkVerifier.Builder(new File(args[0])).build().verify();
+                  if (!result.isVerified()) {
+                      throw new SecurityException("APK signature verification failed: " + result.getErrors());
+                  }
+                  var signers = result.getSignerCertificates();
+                  if (signers.size() != 1 || result.isVerifiedUsingV31Scheme()) {
+                      throw new SecurityException("Expected a single non-rotated signer");
+                  }
+                  var actual = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                      .digest(signers.get(0).getEncoded()));
+                  if (!actual.equalsIgnoreCase(args[1])) {
+                      throw new SecurityException("Signing certificate pin mismatch: actual=" + actual);
+                  }
+                  System.out.println("Verified single pinned certificate: " + actual);
+              }
+          }
+          JAVA
+          jar="$tools/lib/apksigner.jar"
+          test -f "$jar"
+          verify_pin() {
+            java --class-path "$jar" "$verifier" "$1" "$2"
+          }
+          # Exercise the exact verifier with a throwaway certificate before using the permanent key.
+          testkey="$RUNNER_TEMP/nano-verifier-test.p12"
+          testcert="$RUNNER_TEMP/nano-verifier-test.der"
+          testapk="$RUNNER_TEMP/nano-verifier-test.apk"
+          trap 'rm -f "$key" "$testkey" "$testcert" "$testapk" "$testapk.idsig" "$verifier"' EXIT
+          keytool -genkeypair -alias test -keystore "$testkey" -storetype PKCS12 -storepass temporary-test-only -keyalg RSA -keysize 2048 -validity 1 -dname CN=NanoVerifierTest
+          keytool -exportcert -alias test -keystore "$testkey" -storepass temporary-test-only -file "$testcert"
+          testpin=$(sha256sum "$testcert" | cut -d' ' -f1)
+          "$tools/apksigner" sign --ks "$testkey" --ks-key-alias test --ks-pass pass:temporary-test-only --key-pass pass:temporary-test-only --v4-signing-enabled false --out "$testapk" candidate/Pointify-Nano-Sandbox-debug.apk
+          verify_pin "$testapk" "$testpin"
+          if verify_pin "$testapk" "$CERT_PIN"; then
+            echo "::error::Verifier incorrectly accepted a different certificate"; exit 1
+          fi
+          echo "Certificate verifier self-test passed"
           for variant in debug optimized; do
             file="Pointify-Nano-Sandbox-$variant.apk"
             apk="candidate/$file"
@@ -105,11 +155,8 @@ jobs:
             if grep -Eq 'android:sharedUserId|android:sharedUserLabel' <<< "$manifest"; then
               echo "::error::Shared Android UID is forbidden for Nano"; exit 1
             fi
-            "$tools/apksigner" sign --ks "$key" --ks-key-alias pointify-preview --ks-pass env:STORE_PASSWORD --key-pass env:STORE_PASSWORD --out "signed/$file" "$apk"
-            certs=$("$tools/apksigner" verify --verbose --print-certs "signed/$file")
-            actual=$(awk -F ': ' '/^Signer #1 certificate SHA-256 digest:/ {print $2}' <<< "$certs")
-            count=$(grep -c '^Signer #[0-9]* certificate SHA-256 digest:' <<< "$certs")
-            [[ "$count" -eq 1 && "${actual,,}" == "${CERT_PIN,,}" ]]
+            "$tools/apksigner" sign --ks "$key" --ks-key-alias pointify-preview --ks-pass env:STORE_PASSWORD --key-pass env:STORE_PASSWORD --v4-signing-enabled false --out "signed/$file" "$apk"
+            verify_pin "signed/$file" "$CERT_PIN"
           done
           (cd signed && sha256sum *.apk > SHA256SUMS)
       - name: Recheck candidate freshness before publication

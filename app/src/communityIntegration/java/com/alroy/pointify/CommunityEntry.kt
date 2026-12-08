@@ -1,6 +1,7 @@
 package com.alroy.pointify
 
 import android.graphics.BitmapFactory
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -39,8 +41,17 @@ internal val communityEntry: (@Composable (StudioStore, LocalImages) -> Unit)? =
 @Composable
 private fun CommunityEntryPanel(store: StudioStore, images: LocalImages) {
     var open by remember { mutableStateOf(false) }
+    var online by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val activity = LocalActivity.current
+    val config = remember(context) { loadPreviewCommunityConfig(context) }
     Panel(stringResource(R.string.community_host_title)) {
         Text(stringResource(R.string.community_host_closed))
+        if (config != null && activity != null) {
+            TextButton(onClick = { online = true }) {
+                Text(stringResource(R.string.community_host_account))
+            }
+        }
         TextButton(
             onClick = { open = true },
             modifier = Modifier.testTag("community-offline-open")
@@ -50,6 +61,9 @@ private fun CommunityEntryPanel(store: StudioStore, images: LocalImages) {
     }
     if (open) {
         CommunityLocalReview(store, images) { open = false }
+    }
+    if (online && config != null && activity != null) {
+        NativeCommunityHost(activity, config, store, images) { online = false }
     }
 }
 
@@ -132,7 +146,7 @@ private fun LocalReviewContent(state: LocalReviewState) {
 }
 
 @Composable
-private fun LocalCandidateImage(candidate: NativeCommunityPreview) {
+internal fun LocalCandidateImage(candidate: NativeCommunityPreview) {
     val rendered = remember(candidate) {
         val bytes = candidate.imageCopy()
         val bitmap = bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }

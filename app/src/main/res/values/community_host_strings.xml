@@ -5,4 +5,6 @@
     <string name="community_host_local_notice">Offline review only. Nothing is uploaded, saved, or applied.</string>
     <string name="community_host_review_failed">This design could not be reviewed. Reopen the review to try again.</string>
     <string name="community_host_no_designs">Save a design in your studio first.</string>
+    <string name="community_host_account">Community account</string>
+    <string name="community_host_preview_label">Preview</string>
 </resources>

@@ -50,17 +50,23 @@ jobs:
           else
             gradle :app:lintRelease :app:assembleRelease -PpointifyPreview=true
           fi
-          cp app/build/outputs/apk/release/app-release.apk ci-apks/preview-release.apk
+          cp app/build/outputs/apk/release/app-release.apk ci-apks/ordinary-preview-release.apk
       - name: Verify opt-in Community host build
         run: |
           set -euo pipefail
-          gradle -PpointifyPreview=true -PpointifyCommunityIntegration=true :community-feature:testDebugUnitTest :community-feature:lintDebug :community-feature:firebase-adapter:testDebugUnitTest :community-feature:firebase-adapter:lintDebug :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintRelease :app:assembleRelease
+          version_args=()
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            version_args=(-PpointifyVersion="$POINTIFY_VERSION" -PpointifyVersionCode="$POINTIFY_VERSION_CODE")
+          fi
+          gradle -PpointifyPreview=true -PpointifyCommunityIntegration=true "${version_args[@]}" :community-feature:testDebugUnitTest :community-feature:lintDebug :community-feature:firebase-adapter:testDebugUnitTest :community-feature:firebase-adapter:lintDebug :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintRelease :app:assembleRelease
           cp app/build/outputs/apk/debug/app-debug.apk ci-apks/community-debug.apk
           cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk ci-apks/community-debug-androidTest.apk
           cp app/build/outputs/apk/release/app-release.apk ci-apks/community-release.apk
           "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging ci-apks/community-release.apk | head -n 1
           python3 scripts/community-isolation.py --self-test
-          python3 scripts/community-isolation.py "$ANDROID_HOME/build-tools/37.0.0/aapt" ci-apks/preview-release.apk ci-apks/community-release.apk | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 scripts/community-isolation.py "$ANDROID_HOME/build-tools/37.0.0/aapt" ci-apks/ordinary-preview-release.apk ci-apks/community-release.apk | tee -a "$GITHUB_STEP_SUMMARY"
+          # The standard signed PR Preview is the validated Community build on this branch.
+          cp ci-apks/community-release.apk ci-apks/preview-release.apk
           (cd ci-apks && sha256sum *.apk > SHA256SUMS.txt)
           python3 scripts/ci-instrumentation.py --self-test
       - uses: actions/upload-artifact@v7

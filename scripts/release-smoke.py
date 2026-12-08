@@ -4,6 +4,7 @@ Run only against the disposable CI emulator.
 """
 import re
 import subprocess
+import sys
 import time
 import xml.etree.ElementTree as ET
 
@@ -70,3 +71,20 @@ assert adb("shell", "pidof", PACKAGE).strip()
 crashes = adb("logcat", "-d", "-s", "AndroidRuntime:E")
 assert not ("FATAL EXCEPTION" in crashes and PACKAGE in crashes), crashes
 print("Optimized Preview smoke test passed: launch, navigation, settings and cold relaunch.")
+if "--community" in sys.argv:
+    root = launch()
+    tap(root, "Settings")
+    root = wait_for("Expand Settings")
+    tap(root, "Expand Settings")
+    wait_for("Pointer behavior")
+    for _ in range(12):
+        root = ui()
+        if matches(root, "Review local design"):
+            break
+        adb("shell", "input", "swipe", "540", "1800", "540", "600", "400")
+        time.sleep(0.4)
+    else:
+        raise AssertionError("Community entry not visible in optimized Preview")
+    tap(root, "Review local design")
+    wait_for("Offline review only. Nothing is uploaded, saved, or applied.")
+    print("Optimized Community Preview entry and offline review passed.")

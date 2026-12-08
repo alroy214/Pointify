@@ -83,22 +83,7 @@ class StudioRtlTest {
             }
         }
         val communityEnabled = communityPage != null
-        val expected = if (communityEnabled) {
-            listOf(Screen.Home, Screen.Library, Screen.Editor, Screen.Community, Screen.Settings)
-        } else {
-            listOf(Screen.Home, Screen.Library, Screen.Editor, Screen.Settings)
-        }
-        assertEquals(expected, navigationScreens)
-        if (!communityEnabled) compose.onNodeWithTag("nav-Community").assertDoesNotExist()
-        expected.forEach { screen ->
-            val tab = compose.onNodeWithTag("nav-" + screen.name)
-            tab.assertHeightIsAtLeast(StudioDimensions.MinTouchTarget)
-            tab.assertWidthIsAtLeast(StudioDimensions.MinTouchTarget)
-            val config = tab.fetchSemanticsNode().config
-            assertEquals(Role.Tab, config[SemanticsProperties.Role])
-            assertTrue(config.contains(SemanticsActions.OnClick))
-            assertTrue(config.contains(SemanticsActions.OnLongClick))
-        }
+        assertNavigationAccessibility(communityEnabled)
         // Compose clickables are keyboard-focusable when the host is out of touch mode.
         compose.runOnIdle {
             assertTrue(inputModeManager.requestInputMode(InputMode.Keyboard))
@@ -129,6 +114,25 @@ class StudioRtlTest {
         compose.runOnIdle {
             assertEquals(Screen.Settings, active.value)
             assertEquals(Screen.Settings, expanded.value)
+        }
+    }
+
+    private fun assertNavigationAccessibility(communityEnabled: Boolean) {
+        val expected = if (communityEnabled) {
+            listOf(Screen.Home, Screen.Library, Screen.Editor, Screen.Community, Screen.Settings)
+        } else {
+            listOf(Screen.Home, Screen.Library, Screen.Editor, Screen.Settings)
+        }
+        assertEquals(expected, navigationScreens)
+        if (!communityEnabled) compose.onNodeWithTag("nav-Community").assertDoesNotExist()
+        expected.forEach { screen ->
+            val tab = compose.onNodeWithTag("nav-" + screen.name)
+            tab.assertHeightIsAtLeast(StudioDimensions.MinTouchTarget)
+            tab.assertWidthIsAtLeast(StudioDimensions.MinTouchTarget)
+            val config = tab.fetchSemanticsNode().config
+            assertEquals(Role.Tab, config[SemanticsProperties.Role])
+            assertTrue(config.contains(SemanticsActions.OnClick))
+            assertTrue(config.contains(SemanticsActions.OnLongClick))
         }
     }
 

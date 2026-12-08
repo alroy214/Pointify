@@ -1,0 +1,111 @@
+name: Enabler integrated lifecycle regression
+on:
+  push:
+    branches: [feature/27-pointify-enabler]
+    paths: ['enabler/**', '.github/workflows/enabler-integration.yml']
+concurrency:
+  group: enabler-integration-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        api: ['33', '37.0']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: pointify-main
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+      - uses: android-actions/setup-android@v4.0.4
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0 platforms;android-37.0 build-tools;37.0.0'
+      - name: Build debug, release and instrumentation candidates
+        run: |
+          bash -n enabler/integration/emulator.sh
+          cp enabler/integration/EnablerIntegrationTest.kt pointify-main/app/src/androidTest/java/com/alroy/pointify/
+          (cd enabler && gradle :app:assembleDebug :app:assembleRelease --no-daemon)
+          (cd pointify-main && gradle :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease --no-daemon)
+          bash enabler/integration/build-release-probe.sh
+      - name: Sign disposable release runtime candidates
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          mkdir -p lab-runtime
+          keydir="$(mktemp -d)"
+          trap 'rm -rf "$keydir"' EXIT
+          key="$keydir/shared.p12"
+          keytool -genkeypair -keystore "$key" -storetype PKCS12 -storepass lab-only -keypass lab-only -alias shared -keyalg RSA -keysize 2048 -validity 1 -dname 'CN=Disposable Runtime Shared Signer'
+          pin="$(keytool -exportcert -keystore "$key" -alias shared -storepass lab-only | sha256sum | cut -d' ' -f1)"
+          sign() {
+            local source="$1" output="$2" signer="$3" alias="$4"
+            "$tools/zipalign" -P 16 -f 4 "$source" "$keydir/$output-aligned.apk"
+            "$tools/apksigner" sign --ks "$signer" --ks-key-alias "$alias" --ks-pass pass:lab-only --key-pass pass:lab-only --v4-signing-enabled false --out "lab-runtime/$output.apk" "$keydir/$output-aligned.apk"
+          }
+          # Do not assume AGP's default debug key location or signing configuration.
+          sign pointify-main/app/build/outputs/apk/debug/app-debug.apk debug-host "$key" shared
+          sign enabler/app/build/outputs/apk/debug/app-debug.apk debug-companion "$key" shared
+          sign pointify-main/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk debug-test "$key" shared
+          sign pointify-main/app/build/outputs/apk/release/app-release-unsigned.apk host "$key" shared
+          sign enabler/app/build/outputs/apk/release/app-release-unsigned.apk companion "$key" shared
+          sign lab-runtime/release-probe-unsigned.apk release-probe "$key" shared
+          python3 enabler/tools/release/verify_candidates.py --host lab-runtime/host.apk --companion lab-runtime/companion.apk --cert-sha256 "$pin" --apksig-jar "$tools/lib/apksigner.jar" --aapt2 "$tools/aapt" --dexdump "$tools/dexdump"
+          for artifact in debug-host debug-companion debug-test release-probe; do
+            java --class-path "$tools/lib/apksigner.jar" enabler/tools/release/VerifyCandidate.java "lab-runtime/$artifact.apk" "$pin"
+          done
+          wrong="$keydir/wrong.p12"
+          keytool -genkeypair -keystore "$wrong" -storetype PKCS12 -storepass lab-only -keypass lab-only -alias wrong -keyalg RSA -keysize 2048 -validity 1 -dname 'CN=Wrong Disposable Runtime Signer'
+          wrong_pin="$(keytool -exportcert -keystore "$wrong" -alias wrong -storepass lab-only | sha256sum | cut -d' ' -f1)"
+          test "$wrong_pin" != "$pin"
+          sign pointify-main/app/build/outputs/apk/release/app-release-unsigned.apk wrong-host "$wrong" wrong
+          sign lab-runtime/release-probe-unsigned.apk wrong-test "$wrong" wrong
+          for artifact in wrong-host wrong-test; do
+            java --class-path "$tools/lib/apksigner.jar" enabler/tools/release/VerifyCandidate.java "lab-runtime/$artifact.apk" "$wrong_pin"
+          done
+          echo "DISPOSABLE_RUNTIME_SIGNING_VERIFIED=true"
+      - name: Build API29 relative mouse helper
+        if: matrix.api == 29
+        run: |
+          sdkmanager --install 'ndk;27.2.12479018'
+          "$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android29-clang" -Wall -Wextra -Werror -O2 enabler/integration/legacy-mouse.c -o enabler/integration/legacy-mouse
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.api == '37.0' && 'google_apis_ps16k' || 'google_apis' }}
+          arch: x86_64
+          ram-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash -o pipefail -c 'bash enabler/integration/emulator.sh ${{ matrix.api == '37.0' && '37' || '33' }} 2>&1 | tee integration.log'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Enabler-integration-evidence-api${{ matrix.api }}
+          path: |
+            integration*.txt
+            integration.log
+            enabler-*.png
+            integration-*.xml
+          if-no-files-found: ignore
+          retention-days: 7

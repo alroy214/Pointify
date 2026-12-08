@@ -1,0 +1,32 @@
+name: Enabler development compile
+on:
+  push:
+    branches: [feature/27-pointify-enabler, feature/44-enabler-bridge-lifecycle, feature/45-enabler-setup]
+    paths: ['enabler/**', '.github/workflows/enabler-dev.yml']
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+      - uses: android-actions/setup-android@v4.0.4
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+      - name: Offline release gate fixtures
+        if: github.ref == 'refs/heads/feature/27-pointify-enabler'
+        working-directory: enabler/tools/release
+        run: python3 -m unittest -v
+      - name: Compile and unit test only
+        working-directory: enabler
+        run: gradle :app:testDebugUnitTest :app:assembleDebug --no-daemon

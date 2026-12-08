@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.alroy.pointify.releaseprobe">
+    <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="36"/>
+    <application android:label="Pointify disposable release probe" android:allowBackup="false"/>
+    <instrumentation android:name=".ReleaseProbe"
+        android:targetPackage="com.alroy.pointify"
+        android:functionalTest="true"/>
+</manifest>

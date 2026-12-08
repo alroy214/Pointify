@@ -52,6 +52,10 @@ android {
         }
         buildTypes.getByName("release").signingConfig = signingConfigs.getByName("development")
     }
+    if (providers.gradleProperty("pointifyCommunityIntegration").orNull == "true") {
+        sourceSets.getByName("main").java.srcDir("src/communityIntegration/java")
+        sourceSets.getByName("test").java.srcDir("src/communityIntegrationTest/java")
+    }
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

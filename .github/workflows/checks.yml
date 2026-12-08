@@ -42,7 +42,7 @@ jobs:
       - name: Verify opt-in Community host build
         run: |
           set -euo pipefail
-          gradle -PpointifyPreview=true -PpointifyCommunityIntegration=true :community-feature:testDebugUnitTest :community-feature:lintDebug :community-feature:firebase-adapter:testDebugUnitTest :community-feature:firebase-adapter:lintDebug :app:lintRelease :app:assembleRelease
+          gradle -PpointifyPreview=true -PpointifyCommunityIntegration=true :community-feature:testDebugUnitTest :community-feature:lintDebug :community-feature:firebase-adapter:testDebugUnitTest :community-feature:firebase-adapter:lintDebug :app:testDebugUnitTest :app:lintRelease :app:assembleRelease
           apk=app/build/outputs/apk/release/app-release.apk
           test -f "$apk"
           "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "$apk" | head -n 1

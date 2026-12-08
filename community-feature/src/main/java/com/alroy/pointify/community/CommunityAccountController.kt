@@ -3,6 +3,7 @@ package com.alroy.pointify.community
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -27,6 +28,7 @@ class CommunityAccountController(
     private val onIdentityChanged: (AccountIdentity?) -> Unit,
 ) : ViewModel() {
     private var identity: AccountIdentity? = null
+    private var closed = false
     private val mutable = MutableStateFlow(CommunityAccountUi())
     val state = mutable.asStateFlow()
 
@@ -48,7 +50,7 @@ class CommunityAccountController(
     }
 
     fun syncIdentity() {
-        if (!mutable.value.busy) reconcile()
+        if (!closed && !mutable.value.busy) reconcile()
     }
 
     private fun action(
@@ -56,7 +58,7 @@ class CommunityAccountController(
         sent: Boolean = false,
         operation: suspend () -> Boolean,
     ) {
-        if (mutable.value.busy || (required != null && mutable.value.status != required)) return
+        if (closed || mutable.value.busy || (required != null && mutable.value.status != required)) return
         mutable.value = mutable.value.copy(busy = true, failed = false, requestSent = false)
         viewModelScope.launch {
             var ok = false
@@ -67,10 +69,22 @@ class CommunityAccountController(
             } catch (_: Exception) {
                 // Do not expose raw provider errors or personal details.
             } finally {
-                reconcile()
-                mutable.value = mutable.value.copy(busy = false, failed = !ok, requestSent = ok && sent)
+                if (!closed) {
+                    reconcile()
+                    mutable.value = mutable.value.copy(busy = false, failed = !ok, requestSent = ok && sent)
+                }
             }
         }
+    }
+
+    /** A disposed host must not reconcile a late provider result or reopen its session. */
+    fun close() {
+        if (closed) return
+        closed = true
+        viewModelScope.cancel()
+        identity = null
+        mutable.value = CommunityAccountUi()
+        onIdentityChanged(null)
     }
 
     fun emailSignIn(email: String, password: String) {

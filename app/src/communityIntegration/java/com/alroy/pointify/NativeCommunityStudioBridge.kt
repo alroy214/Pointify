@@ -1,5 +1,6 @@
 package com.alroy.pointify
 
+import android.util.Base64
 import com.alroy.pointify.community.CommunityDesignPayload
 import com.alroy.pointify.community.CommunityPointer
 import com.alroy.pointify.community.CommunityStudioBridge
@@ -17,6 +18,7 @@ import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 /** In-memory candidate only. Its host must never save or apply it implicitly. */
 internal class NativeCommunityPreview(
@@ -46,8 +48,14 @@ internal class NativeCommunityStudioBridge(
             val profile = requireNotNull(
                 store.states.first().saved.firstOrNull { it.id == sourceId.substringBeforeLast(':') }
             ) { "Reviewed design no longer exists" }
-            require(sourceRevision(profile) == sourceId) { "Design changed; review it again" }
-            val image = profile.design.imageId?.let(images::exportBytes)
+            val portable = ProfileFiles.encode(profile, images)
+            require(reviewedSourceId(profile.id, portable) == sourceId) { "Design changed; review it again" }
+            val json = JSONObject(portable.toString(Charsets.UTF_8))
+            val image = if (json.isNull("image")) {
+                null
+            } else {
+                Base64.decode(json.getString("image"), Base64.NO_WRAP)
+            }
             // LocalImages already normalizes saved images to PNG. The transport
             // rejects an image over its size budget rather than silently changing it.
             CommunityDesignPayload(profile.design.toCommunityPointer(), image)

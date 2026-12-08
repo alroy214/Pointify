@@ -65,6 +65,24 @@ class CommunityAccountControllerTest {
         assertTrue(vm.state.value.failed)
         assertEquals(listOf(AccountIdentity("viewer",false),AccountIdentity("viewer",true),null),changes)
     }
+    @Test fun closingCancelsPendingSignInAndPreventsReentry() = runTest(dispatcher) {
+        val gateway = Gateway().also { it.gate = CompletableDeferred() }
+        val changes = mutableListOf<AccountIdentity?>()
+        val vm = CommunityAccountController(gateway) { changes.add(it) }
+        vm.emailSignIn("a@example.invalid","password")
+        runCurrent()
+        assertTrue(vm.state.value.busy)
+        vm.close()
+        gateway.gate?.complete(Unit)
+        runCurrent()
+        gateway.identity = AccountIdentity("late",true)
+        vm.syncIdentity()
+        vm.googleSignIn()
+        runCurrent()
+        assertEquals(listOf<AccountIdentity?>(null),changes)
+        assertEquals(CommunityAccountUi(),vm.state.value)
+        assertEquals(1,gateway.calls)
+    }
     @Test fun failuresAndResetDoNotAdmitUser() = runTest(dispatcher) {
         val gateway = Gateway().also { it.fail=true }
         val vm = CommunityAccountController(gateway) {}

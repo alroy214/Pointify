@@ -1,4 +1,4 @@
-name: FRRO D7-D8 final decode and configuration trial (API36)
+name: FRRO D8 remaining configurations (API36)
 on:
   push:
     branches: [research/41-d7-d8-final]
@@ -12,6 +12,10 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        config: [default, anydpi]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -54,7 +58,7 @@ jobs:
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: Pointify-Sandbox-debug
+          name: Pointify-Sandbox-debug-${{ matrix.config }}
           path: sandbox/pointer-lab/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7
@@ -63,7 +67,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: FRRO D7-D8 final trial on one disposable API36 emulator
+      - name: D8 isolated configuration on fresh disposable API36 emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 36
@@ -71,11 +75,11 @@ jobs:
           arch: x86_64
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
-          script: bash sandbox/pointer-lab/emulator-frro-trial.sh
+          script: D8_CONFIG=${{ matrix.config }} bash sandbox/pointer-lab/emulator-frro-trial.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Pointify-FRRO-D78-evidence
+          name: Pointify-FRRO-D8-${{ matrix.config }}-evidence
           path: |
             frro-trial.log
             frro-visual/

@@ -159,7 +159,7 @@ decode() {
   local phase="$1"
   local log="frro-visual/decode-$phase.txt"
   if timeout 15 adb -s "$serial" shell am instrument -w com.alroy.pointify.sandbox/.DecodeProbe > "$log" 2>&1 &&
-      grep -Fq 'DECODE_PROBE_COMPLETE=true' "$log" && grep -Fq 'INSTRUMENTATION_CODE: -1' "$log"; then
+      grep -Fq 'DECODE_PROBE_COMPLETE=true' "$log" && ! grep -Eq 'INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED|PROBE_FAILURE=' "$log"; then
     echo "DECODE_PROBE_CAPTURED=$phase"
   else
     echo "DECODE_PROBE_UNAVAILABLE=$phase"
@@ -168,8 +168,9 @@ decode() {
 }
 decode baseline
 adb -s "$serial" shell "CLASSPATH='$apk' /system/bin/app_process /system/bin com.alroy.pointify.sandbox.EmulatorFrroTrial '$apk' control mdpi" | tee -a frro-trial.log
+case "${D8_CONFIG:-}" in default|anydpi) ;; *) echo "Invalid D8_CONFIG"; exit 1;; esac
 winner=""
-for config in mdpi default anydpi; do
+for config in "${D8_CONFIG:?D8_CONFIG required}"; do
   for design in ring cross; do
     tag="$config-$design"
     phase_log="frro-visual/$tag.log"

@@ -1,7 +1,6 @@
 package com.alroy.pointify
 
 import android.app.Activity
-import android.content.Context
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.AlertDialog
@@ -21,34 +20,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.alroy.pointify.community.CommunityHostControllers
 import com.alroy.pointify.community.CommunityHostRoute
-import com.alroy.pointify.community.firebase.CommunityFirebaseConfig
 import com.alroy.pointify.community.firebase.FirebaseCommunityHostSession
-import com.alroy.pointify.community.firebase.FirebaseEnvironment
-import com.alroy.pointify.community.firebase.accepts
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.StudioStore
-import org.json.JSONObject
-
-internal class PreviewCommunityConfig(
-    val firebase: CommunityFirebaseConfig,
-    val webClientId: String?
-)
-
-/** No asset is shipped by default. Missing or mismatched client configuration fails closed. */
-internal fun loadPreviewCommunityConfig(context: Context): PreviewCommunityConfig? =
-    runCatching {
-        val json = context.assets.open("pointify-community-preview.json").bufferedReader().use {
-            JSONObject(it.readText())
-        }
-        val config = CommunityFirebaseConfig(
-            json.getString("projectId"),
-            json.getString("appId"),
-            json.getString("senderId"),
-            json.getString("apiKey")
-        )
-        require(FirebaseEnvironment.PREVIEW.accepts(context.packageName, config))
-        PreviewCommunityConfig(config, json.optString("webClientId").takeIf { it.isNotBlank() })
-    }.getOrNull()
 
 private class NativeHostState {
     var owner by mutableStateOf<FirebaseCommunityHostSession?>(null)
@@ -91,6 +65,27 @@ internal fun NativeCommunityHost(
             state.clearGallery()
         }
     }
+    NativeCommunityHostDialog(state, bridge, onExit)
+    state.candidate?.let { candidate ->
+        AlertDialog(
+            onDismissRequest = { state.candidate = null },
+            title = { Text(candidate.title) },
+            text = { LocalCandidateImage(candidate) },
+            confirmButton = {
+                TextButton(onClick = { state.candidate = null }) {
+                    Text(stringResource(R.string.ui_done))
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun NativeCommunityHostDialog(
+    state: NativeHostState,
+    bridge: NativeCommunityStudioBridge,
+    onExit: () -> Unit
+) {
     Dialog(
         onDismissRequest = onExit,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -125,17 +120,5 @@ internal fun NativeCommunityHost(
                 )
             }
         }
-    }
-    state.candidate?.let { candidate ->
-        AlertDialog(
-            onDismissRequest = { state.candidate = null },
-            title = { Text(candidate.title) },
-            text = { LocalCandidateImage(candidate) },
-            confirmButton = {
-                TextButton(onClick = { state.candidate = null }) {
-                    Text(stringResource(R.string.ui_done))
-                }
-            }
-        )
     }
 }

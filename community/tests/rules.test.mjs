@@ -460,6 +460,16 @@ test('handle contention, atomic renames and valid avatar boundaries', async () =
     await assertSucceeds(setDoc(ref,{...profile('renamed'),doodle}));
   }
   await assertSucceeds(setDoc(ref,{...profile('renamed'),avatarPointer:ptr}));
+  for (let backgroundIndex = 0; backgroundIndex < 8; backgroundIndex++) {
+    await assertSucceeds(setDoc(ref,{...profile('renamed'),backgroundIndex}));
+    assert.equal((await getDoc(ref)).data().backgroundIndex,backgroundIndex);
+  }
+  for (const backgroundIndex of [-1,8,1.5,'3',null]) {
+    await assertFails(setDoc(ref,{...profile('renamed'),backgroundIndex}));
+  }
+  await assertFails(setDoc(ref,{...profile('renamed'),backgroundIndex:3,unexpected:true}));
+  await assertSucceeds(setDoc(ref,profile('renamed')));
+  assert.equal((await getDoc(ref)).data().backgroundIndex,undefined);
   await assertFails(setDoc(ref,{...profile('renamed'),doodle:24}));
   await assertFails(setDoc(ref,{...profile('renamed'),avatarPointer:{...ptr,stroke:5}}));
 });

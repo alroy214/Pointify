@@ -108,7 +108,11 @@ service cloud.firestore {
       return /databases/$(database)/documents/profiles/$(uid);
     }
     function validProfile(d, uid) {
-      return exact(d,['displayName','handle','doodle','avatarPointer','updatedAt'])
+      return d.keys().hasAll(['displayName','handle','doodle','avatarPointer','updatedAt'])
+        && d.keys().hasOnly(['displayName','handle','doodle','avatarPointer','updatedAt','backgroundIndex'])
+        && d.get('backgroundIndex',0) is int
+        && d.get('backgroundIndex',0) >= 0
+        && d.get('backgroundIndex',0) < 8
         && bounded(d.displayName,1,40) && validHandle(d.handle)
         && d.doodle is int && d.doodle >= 0 && d.doodle < 24
         && (d.avatarPointer == null || pointer(d.avatarPointer))

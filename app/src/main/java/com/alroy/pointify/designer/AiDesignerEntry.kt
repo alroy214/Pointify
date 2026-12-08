@@ -131,7 +131,13 @@ private fun DesignerSheet(
                 DesignerProgress(state, dismiss) { launchAction { session.check() } }
             }
             DesignerPhase.READY -> {
-                DesignerPrompt(state.candidate, images, description, changeDescription, use) { text ->
+                DesignerPrompt(
+                    state.candidate,
+                    images,
+                    description,
+                    changeDescription,
+                    use
+                ) { text ->
                     launchAction { session.generate(text) }
                 }
             }
@@ -163,6 +169,6 @@ private fun DesignerProvisioning(wifiRequired: Boolean, dismiss: () -> Unit, ena
 
 private fun onWifi(context: Context): Boolean {
     val manager = context.getSystemService(ConnectivityManager::class.java) ?: return false
-    val capabilities = manager.getNetworkCapabilities(manager.activeNetwork) ?: return false
-    return capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+    return manager.getNetworkCapabilities(manager.activeNetwork)
+        ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
 }

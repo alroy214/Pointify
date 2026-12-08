@@ -12,7 +12,13 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withTimeout
 
 internal enum class DesignerPhase {
-    CHECKING, READY, DOWNLOAD_REQUIRED, DOWNLOADING, GENERATING, UNAVAILABLE, FAILED
+    CHECKING,
+    READY,
+    DOWNLOAD_REQUIRED,
+    DOWNLOADING,
+    GENERATING,
+    UNAVAILABLE,
+    FAILED
 }
 
 internal data class DesignerState(
@@ -30,7 +36,8 @@ internal class DesignerSession(private val provider: DesignerProvider) : AutoClo
     suspend fun check() = operation { refresh() }
 
     suspend fun download() = operation {
-        if (withTimeout(STATUS_TIMEOUT) { provider.availability() } == DesignerAvailability.DOWNLOADABLE) {
+        val available = withTimeout(STATUS_TIMEOUT) { provider.availability() }
+        if (available == DesignerAvailability.DOWNLOADABLE) {
             update(DesignerState(DesignerPhase.DOWNLOADING))
             withTimeout(DOWNLOAD_TIMEOUT) {
                 provider.download { bytes ->

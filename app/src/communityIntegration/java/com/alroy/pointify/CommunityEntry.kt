@@ -46,11 +46,12 @@ private fun CommunityEntryPanel(store: StudioStore, images: LocalImages) {
     val activity = LocalActivity.current
     val config = remember(context) { loadPreviewCommunityConfig(context) }
     Panel(stringResource(R.string.community_host_title)) {
-        Text(
-            stringResource(
-                if (config != null) R.string.community_host_pilot else R.string.community_host_closed
-            )
-        )
+        val message = if (config != null) {
+            R.string.community_host_pilot
+        } else {
+            R.string.community_host_closed
+        }
+        Text(stringResource(message))
         if (config != null && activity != null) {
             TextButton(onClick = { online = true }) {
                 Text(stringResource(R.string.community_host_account))

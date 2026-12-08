@@ -17,3 +17,10 @@
 
 # No global -dontoptimize, -dontshrink, -dontobfuscate or warning suppression.
 # All other code and resources remain eligible for R8 optimization.
+
+# ML Kit uses Firebase's manifest-based component discovery. Older transitive
+# firebase-components versions may lack the constructor/registrar consumer rules.
+# Same failure family as googlesamples/mlkit#1018. Keep the reflective entry points,
+# not the entire Firebase/ML Kit dependency graph. Runtime gate must verify this.
+-keep class * implements com.google.firebase.components.ComponentRegistrar { void <init>(); }
+-keep,allowshrinking interface com.google.firebase.components.ComponentRegistrar

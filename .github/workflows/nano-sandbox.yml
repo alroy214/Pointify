@@ -42,6 +42,20 @@ jobs:
           echo "NANO_VERSION_NAME=0.2-experimental.$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" >> "$GITHUB_ENV"
       - name: Compile, test and lint isolated sandbox
         run: gradle -p experiments/nano :testDebugUnitTest :testReleaseUnitTest :lintDebug :lintRelease :assembleDebug :assembleRelease -PnanoVersionCode="$NANO_VERSION_CODE" -PnanoVersionName="$NANO_VERSION_NAME" --continue
+      - name: Inspect SDK constructor and resolved component dependencies
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p nano-sdk-diagnostics
+          cache="$HOME/.gradle/caches/modules-2/files-2.1"
+          find "$cache/com.google.mlkit" "$cache/com.google.firebase/firebase-components" -type f \( -name '*.aar' -o -name '*.jar' \) -print > nano-sdk-diagnostics/dependencies.txt 2>/dev/null || true
+          cat nano-sdk-diagnostics/dependencies.txt
+          aar=$(find "$cache/com.google.mlkit/genai-prompt/1.0.0-beta5" -name '*.aar' -print -quit 2>/dev/null || true)
+          if [[ -n "$aar" ]]; then
+            unzip -p "$aar" classes.jar > "$RUNNER_TEMP/nano-prompt-classes.jar"
+            javap -p -c -l -classpath "$RUNNER_TEMP/nano-prompt-classes.jar" com.google.android.gms.internal.mlkit_genai_prompt.zzayd > nano-sdk-diagnostics/zzayd.txt
+            cat nano-sdk-diagnostics/zzayd.txt
+          fi
       - name: Inspect APK manifest
         run: |
           set -euo pipefail
@@ -130,6 +144,7 @@ jobs:
             experiments/nano/build/test-results/
             nano-apk-*.txt
             nano-runtime-results/
+            nano-sdk-diagnostics/
             experiments/nano/build/outputs/mapping/release/
           if-no-files-found: ignore
           retention-days: 7

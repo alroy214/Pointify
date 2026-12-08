@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -28,6 +29,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.core.SavedPointer
+import com.alroy.pointify.engine.EnablerStatus
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun StudioDialogs(
@@ -124,6 +128,10 @@ private fun StudioAboutDialog(
     versionName: () -> String?
 ) {
     if (about) {
+        val context = LocalContext.current
+        val status = produceState<EnablerStatus.Snapshot?>(null, context) {
+            value = withContext(Dispatchers.IO) { EnablerStatus.read(context) }
+        }
         AlertDialog(onDismissRequest = dismissAbout, title = {
             Text(stringResource(R.string.app_name))
         }, text = {
@@ -150,6 +158,18 @@ private fun StudioAboutDialog(
                 Text(
                     stringResource(
                         R.string.about_privacy
+                    )
+                )
+                val enabler = status.value
+                Text(
+                    stringResource(
+                        when {
+                            enabler == null -> R.string.enabler_status_checking
+                            enabler.active -> R.string.enabler_status_active
+                            enabler.supported -> R.string.enabler_status_supported
+                            enabler.installed -> R.string.enabler_status_installed
+                            else -> R.string.enabler_status_missing
+                        }
                     )
                 )
                 Text(stringResource(R.string.ui_developer_eitan_alroy))

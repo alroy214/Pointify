@@ -1,0 +1,60 @@
+name: Enabler disposable release candidate verification
+on:
+  push:
+    branches: [research/46-enabler-release-gates]
+    paths: ['.github/workflows/enabler-release-lab.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: '6119fd60a869d3adb52bc1578e010d07d154457c'
+          path: companion
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: '34c9188074934aca25aa7f954adc07f83de0bec5'
+          path: host
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+      - uses: android-actions/setup-android@v4.0.4
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0 platforms;android-37.0 build-tools;37.0.0'
+      - name: Verify offline fixtures
+        working-directory: enabler/tools/release
+        run: python3 -m unittest -v
+      - name: Build release host and companion without production credentials
+        run: |
+          unset POINTIFY_KEYSTORE_PATH POINTIFY_STORE_PASSWORD POINTIFY_KEY_ALIAS POINTIFY_KEY_PASSWORD
+          (cd host && gradle :app:assembleRelease --no-daemon)
+          (cd companion/enabler && gradle :app:assembleRelease --no-daemon)
+      - name: Sign temporary candidates and verify APK ABI
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          keytool -genkeypair -keystore "$tmp/lab.p12" -storetype PKCS12 -storepass disposable-lab -keypass disposable-lab -alias lab -keyalg RSA -keysize 2048 -validity 1 -dname 'CN=Disposable Enabler CI'
+          pin="$(keytool -exportcert -keystore "$tmp/lab.p12" -storepass disposable-lab -alias lab | sha256sum | cut -d' ' -f1)"
+          sign() {
+            "$tools/zipalign" -P 16 -f 4 "$1" "$tmp/$2-aligned.apk"
+            "$tools/apksigner" sign --ks "$tmp/lab.p12" --ks-pass pass:disposable-lab --key-pass pass:disposable-lab --ks-key-alias lab --out "$tmp/$2.apk" "$tmp/$2-aligned.apk"
+          }
+          sign host/app/build/outputs/apk/release/app-release-unsigned.apk host
+          sign companion/enabler/app/build/outputs/apk/release/app-release-unsigned.apk companion
+          python3 enabler/tools/release/verify_candidates.py --host "$tmp/host.apk" --companion "$tmp/companion.apk" --cert-sha256 "$pin" --apksigner "$tools/apksigner" --aapt2 "$tools/aapt2" --dexdump "$tools/dexdump"
+          echo 'DISPOSABLE_SIGNED_RELEASE_PREFLIGHT_COMPLETE=true'

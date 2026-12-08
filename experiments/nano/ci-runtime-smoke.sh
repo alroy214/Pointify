@@ -42,8 +42,10 @@ PY
     sleep 1
   done
   adb logcat -d -b crash > "nano-runtime-results/$variant-crash.txt"
+  adb logcat -d -v raw -s PointifyNanoInit:E > "nano-runtime-results/$variant-init-stack.txt"
   if [[ "$passed" != true ]]; then
     echo "::error::$variant failed real Nano startup/status smoke test"
+    cat "nano-runtime-results/$variant-init-stack.txt"
     cat "nano-runtime-results/$variant-ui.xml" 2>/dev/null || true
     exit 1
   fi

@@ -82,13 +82,28 @@ class SandboxActivity : Activity() {
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
+                logInitializationFailure(e)
                 render(snapshot.copy(state = failure(NanoStage.INITIALIZE, e)))
             } catch (e: LinkageError) {
+                logInitializationFailure(e)
                 render(snapshot.copy(state = failure(NanoStage.INITIALIZE, e)))
             } finally {
                 busy = false
                 if (!isDestroyed) updateButtons()
             }
+        }
+    }
+
+    // Report only types and frames, not exception messages or user prompt data.
+    private fun logInitializationFailure(error: Throwable) {
+        var cause: Throwable? = error
+        repeat(4) {
+            val current = cause ?: return
+            android.util.Log.e("PointifyNanoInit", current.javaClass.name)
+            current.stackTrace.take(40).forEach { frame ->
+                android.util.Log.e("PointifyNanoInit", "    at " + frame.toString())
+            }
+            cause = current.cause
         }
     }
 

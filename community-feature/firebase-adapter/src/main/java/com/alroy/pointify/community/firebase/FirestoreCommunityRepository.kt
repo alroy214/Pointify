@@ -49,7 +49,10 @@ class FirestoreCommunityRepository internal constructor(
         val last: DocumentSnapshot,
     ) : CatalogCursor
 
-    override suspend fun loadPage(query: CatalogQuery, cursor: CatalogCursor?): CatalogPage {
+    override suspend fun loadPage(query: CatalogQuery, cursor: CatalogCursor?): CatalogPage =
+        catalogCall { loadPageInternal(query, cursor) }
+
+    private suspend fun loadPageInternal(query: CatalogQuery, cursor: CatalogCursor?): CatalogPage {
         val viewer = uid()
         var q: Query = designs.whereEqualTo("status", "published")
         query.category?.let { q = q.whereEqualTo("category", it.name.lowercase(Locale.ROOT)) }
@@ -91,7 +94,9 @@ class FirestoreCommunityRepository internal constructor(
             .also { require(validCreatorProfile(it)) }
     }
 
-    override suspend fun loadIgnoredCreators(): Set<String> {
+    override suspend fun loadIgnoredCreators(): Set<String> = catalogCall { loadIgnoredInternal() }
+
+    private suspend fun loadIgnoredInternal(): Set<String> {
         val viewer = uid()
         val base = profiles.document(viewer).collection("blocks").orderBy(com.google.firebase.firestore.FieldPath.documentId())
         val result = linkedSetOf<String>()
@@ -274,16 +279,7 @@ class FirestoreCommunityRepository internal constructor(
         val ref = designs.document(pathSegment(id))
         val doc = ref.get(Source.SERVER).await()
         require(doc.getString("status") == "published" && doc.getLong("version") == 1L)
-        val raw = requireNotNull(doc.get("pointer") as? Map<*, *>)
-        fun number(key: String) = requireNotNull(raw[key] as? Number).toDouble()
-        fun color(key: String): Int {
-            val value = requireNotNull(raw[key] as? Long)
-            require(value in -16777216L..-1L)
-            return value.toInt()
-        }
-        require(raw.keys == setOf("shape","fill","outline","size","stroke","opacity","x","y"))
-        val pointer = CommunityPointer(requireNotNull(raw["shape"] as? String), color("fill"), color("outline"),
-            number("size"), number("stroke"), number("opacity"), number("x"), number("y"))
+        val pointer = doc.communityPointer()
         val image = if (requireNotNull(doc.getBoolean("hasImage"))) {
             sameSession(viewer)
             requireNotNull(ref.collection("payload").document("icon").get(Source.SERVER).await().getBlob("png")).toBytes()
@@ -301,7 +297,34 @@ class FirestoreCommunityRepository internal constructor(
         id, requireNotNull(getString("ownerUid")), name, requireNotNull(getString("title")),
         requireNotNull(getString("description")), CommunityCategory.valueOf(
             requireNotNull(getString("category")).uppercase(Locale.ROOT)), checkedRating(getLong("rating")),
+        communityPointer(), requireNotNull(getBoolean("hasImage")),
     )
+
+    private fun DocumentSnapshot.communityPointer(): CommunityPointer {
+        val raw = requireNotNull(get("pointer") as? Map<*, *>)
+        fun number(key: String) = requireNotNull(raw[key] as? Number).toDouble()
+        fun color(key: String): Int {
+            val value = requireNotNull(raw[key] as? Long)
+            require(value in -16777216L..-1L)
+            return value.toInt()
+        }
+        require(raw.keys == setOf("shape","fill","outline","size","stroke","opacity","x","y"))
+        return CommunityPointer(requireNotNull(raw["shape"] as? String), color("fill"), color("outline"),
+            number("size"), number("stroke"), number("opacity"), number("x"), number("y"))
+    }
+
+    private suspend fun <T> catalogCall(block: suspend () -> T): T = try {
+        block()
+    } catch (e: com.google.firebase.firestore.FirebaseFirestoreException) {
+        throw CommunityOperationException(when (e.code) {
+            com.google.firebase.firestore.FirebaseFirestoreException.Code.UNAVAILABLE,
+            com.google.firebase.firestore.FirebaseFirestoreException.Code.DEADLINE_EXCEEDED -> CommunityFailure.CONNECTION
+            com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED,
+            com.google.firebase.firestore.FirebaseFirestoreException.Code.UNAUTHENTICATED -> CommunityFailure.ACCESS
+            com.google.firebase.firestore.FirebaseFirestoreException.Code.RESOURCE_EXHAUSTED -> CommunityFailure.CAPACITY
+            else -> CommunityFailure.UNKNOWN
+        }, e)
+    }
 
     companion object {
         private val configured = java.util.WeakHashMap<FirebaseFirestore, Boolean>()

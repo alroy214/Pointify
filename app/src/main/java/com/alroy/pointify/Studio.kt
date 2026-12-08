@@ -99,7 +99,8 @@ internal fun Studio(
             editor = { anchor -> content.Editor(wide, anchor) },
             settings = { anchor ->
                 content.Settings(anchor) { communityEntry?.invoke(store, images) }
-            }
+            },
+            community = { communityPage?.invoke(store, images, navigation::back) }
         )
     }
     content.Dialogs()
@@ -640,7 +641,7 @@ internal class StudioNavigationState(
     )
     private var pendingExit by mutableStateOf<StudioDestination?>(null)
 
-    val page: Screen get() = Screen.entries.firstOrNull { it.name == screenName.value }
+    val page: Screen get() = navigationScreens.firstOrNull { it.name == screenName.value }
         ?: Screen.Home
     val showExit: Boolean get() = pendingExit != null
 
@@ -655,7 +656,9 @@ internal class StudioNavigationState(
     fun back() = requestExit(StudioDestination.Home(null))
 
     fun select(section: Screen) {
-        if (page == Screen.Home) {
+        if (section == Screen.Community) {
+            if (communityPage != null && page != section) requestExit(StudioDestination.Detail(section))
+        } else if (page == Screen.Home) {
             sectionName.value = section.name
         } else if (section != page) {
             requestExit(StudioDestination.Home(section))
@@ -663,7 +666,7 @@ internal class StudioNavigationState(
     }
 
     fun expand(section: Screen) {
-        if (section == Screen.Home) {
+        if (section == Screen.Home || section == Screen.Community) {
             select(section)
         } else if (section != page) {
             requestExit(StudioDestination.Detail(section))
@@ -728,7 +731,9 @@ internal class StudioNavigationScroll(
         private set
 
     val pendingDetail: DetailAnchor? get() = DetailAnchor.fromKey(detailAnchor.value)
-    val pendingSection: Screen? get() = Screen.entries.firstOrNull { it.name == sectionName.value }
+    val pendingSection: Screen? get() = Screen.entries.firstOrNull {
+        it != Screen.Community && it.name == sectionName.value
+    }
     val scrollProgress: Float get() = geometry.progress(homeScroll.value)
     val visibleSection: Screen get() = Screen.entries[geometry.active(homeScroll.value)]
 

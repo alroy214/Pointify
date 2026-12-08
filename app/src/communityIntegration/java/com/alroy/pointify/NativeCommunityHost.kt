@@ -16,8 +16,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.alroy.pointify.community.CommunityHostControllers
 import com.alroy.pointify.community.CommunityHostRoute
 import com.alroy.pointify.community.firebase.FirebaseCommunityHostSession
@@ -65,7 +63,7 @@ internal fun NativeCommunityHost(
             state.clearGallery()
         }
     }
-    NativeCommunityHostDialog(state, bridge, onExit)
+    NativeCommunityHostContent(state, bridge, onExit)
     state.candidate?.let { candidate ->
         AlertDialog(
             onDismissRequest = { state.candidate = null },
@@ -81,44 +79,34 @@ internal fun NativeCommunityHost(
 }
 
 @Composable
-private fun NativeCommunityHostDialog(
+private fun NativeCommunityHostContent(
     state: NativeHostState,
     bridge: NativeCommunityStudioBridge,
     onExit: () -> Unit
 ) {
-    Dialog(
-        onDismissRequest = onExit,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Surface(Modifier.fillMaxSize()) {
-            val owner = state.owner
-            if (owner == null) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    TextButton(onClick = onExit) {
-                        Text(stringResource(R.string.community_host_review_failed))
-                    }
+    Surface(Modifier.fillMaxSize()) {
+        val owner = state.owner
+        if (owner == null) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                TextButton(onClick = onExit) {
+                    Text(stringResource(R.string.community_host_review_failed))
                 }
-            } else {
-                CommunityHostRoute(
-                    account = owner.account,
-                    googleAvailable = owner.googleAvailable,
-                    session = state.controllers,
-                    onOpenGallery = {
-                        state.failed = false
-                        state.controllers = runCatching { owner.openGallery(bridge) }.getOrNull()
-                        state.failed = state.controllers == null
-                    },
-                    onCloseGallery = owner::closeGallery,
-                    onExit = onExit,
-                    preview = { _, modifier ->
-                        // The catalog carries metadata, not trusted image bytes.
-                        Box(modifier, contentAlignment = Alignment.Center) {
-                            Text(stringResource(R.string.community_host_preview_label))
-                        }
-                    },
-                    openFailed = state.failed
-                )
             }
+        } else {
+            CommunityHostRoute(
+                account = owner.account,
+                googleAvailable = owner.googleAvailable,
+                session = state.controllers,
+                onOpenGallery = {
+                    state.failed = false
+                    state.controllers = runCatching { owner.openGallery(bridge) }.getOrNull()
+                    state.failed = state.controllers == null
+                },
+                onCloseGallery = owner::closeGallery,
+                onExit = onExit,
+                preview = { design, modifier -> CommunityCatalogPreview(design, modifier) },
+                openFailed = state.failed
+            )
         }
     }
 }

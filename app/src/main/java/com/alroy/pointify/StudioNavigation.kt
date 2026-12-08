@@ -61,8 +61,13 @@ internal enum class Screen(@StringRes val titleRes: Int) {
     Home(R.string.ui_home),
     Library(R.string.ui_pointers),
     Editor(R.string.ui_customize),
-    Settings(R.string.ui_settings)
+    Settings(R.string.ui_settings),
+    Community(R.string.community_host_title)
 }
+
+// Community is a dedicated Preview page, not an additional Home scroll stage.
+internal val navigationScreens: List<Screen>
+    get() = Screen.entries.filter { it != Screen.Community || communityPage != null }
 
 /** Stable anchor keys are persisted and used for test tags; never localized. */
 internal enum class DetailAnchor(val key: String) {
@@ -136,8 +141,8 @@ internal fun StudioBottomBar(
         modifier = Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars)
     ) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val segment = maxWidth / 4
-            val position = animated.coerceIn(0f, 3f)
+            val segment = maxWidth / navigationScreens.size
+            val position = animated.coerceIn(0f, navigationScreens.lastIndex.toFloat())
             val morph = sin((position % 1f) * Math.PI).toFloat()
             val base = minOf(64.dp, (segment - 8.dp).coerceAtLeast(0.dp))
             val pill = base + (segment - base) * .65f * morph
@@ -177,7 +182,7 @@ private fun BottomNavigationTabs(
     val idle = MaterialTheme.colorScheme.onSurfaceVariant
     val active = MaterialTheme.colorScheme.onSecondaryContainer
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Screen.entries.forEach { section ->
+        navigationScreens.forEach { section ->
             val selected = section == activeSection
             val weight = (1f - abs(animated - section.ordinal)).coerceIn(0f, 1f)
             Column(
@@ -226,6 +231,7 @@ private fun NavGlyph(screen: Screen) {
         Screen.Library -> R.drawable.ic_action_nav_library
         Screen.Editor -> R.drawable.ic_action_nav_editor
         Screen.Settings -> R.drawable.ic_action_nav_settings
+        Screen.Community -> R.drawable.ic_action_nav_community
     }
     StudioVectorIcon(icon, StudioDimensions.NavigationIcon)
 }
@@ -253,8 +259,8 @@ internal fun StudioRail(
         )
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Box(Modifier.width(80.dp).height(288.dp)) {
-                val position = animated.coerceIn(0f, 3f)
+            Box(Modifier.width(80.dp).height(72.dp * navigationScreens.size)) {
+                val position = animated.coerceIn(0f, navigationScreens.lastIndex.toFloat())
                 val morph = sin((position % 1f) * Math.PI).toFloat()
                 val height = 60.dp + 12.dp * morph
                 Box(
@@ -289,7 +295,7 @@ private fun RailNavigationTabs(
     val idle = MaterialTheme.colorScheme.onSurfaceVariant
     val selected = MaterialTheme.colorScheme.onPrimaryContainer
     Column {
-        Screen.entries.forEach { s ->
+        navigationScreens.forEach { s ->
             val weight = (1f - kotlin.math.abs(animated - s.ordinal)).coerceIn(0f, 1f)
             CompositionLocalProvider(
                 LocalContentColor provides lerp(idle, selected, weight)

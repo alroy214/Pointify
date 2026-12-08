@@ -53,6 +53,8 @@ android {
         buildTypes.getByName("release").signingConfig = signingConfigs.getByName("development")
     }
     if (providers.gradleProperty("pointifyCommunityIntegration").orNull == "true") {
+        // Preview download-size experiment. Keep production packaging unchanged.
+        packaging.dex.useLegacyPackaging = true
         sourceSets.getByName("main").kotlin.directories += "src/communityIntegration/java"
         sourceSets.getByName("main").assets.srcDir("src/communityIntegration/assets")
         sourceSets.getByName("test").kotlin.directories += "src/communityIntegrationTest/java"

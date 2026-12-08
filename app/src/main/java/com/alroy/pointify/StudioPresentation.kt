@@ -1,5 +1,6 @@
 package com.alroy.pointify
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -122,11 +123,14 @@ internal fun StudioScreenRouter(
     home: @Composable () -> Unit,
     library: @Composable () -> Unit,
     editor: @Composable ((DetailAnchor) -> Modifier) -> Unit,
-    settings: @Composable ((DetailAnchor) -> Modifier) -> Unit
+    settings: @Composable ((DetailAnchor) -> Modifier) -> Unit,
+    community: @Composable () -> Unit
 ) {
     val page = navigation.page
     if (page == Screen.Home) {
         StudioHomeViewport(modifier, navigation, wide, compact, home)
+    } else if (page == Screen.Community) {
+        Box(modifier) { community() }
     } else {
         key(page) {
             StudioDetailLayout(
@@ -145,6 +149,7 @@ internal fun StudioScreenRouter(
                     Screen.Library -> library()
                     Screen.Editor -> editor(anchor)
                     Screen.Settings -> settings(anchor)
+                    Screen.Community -> Unit
                 }
             }
         }

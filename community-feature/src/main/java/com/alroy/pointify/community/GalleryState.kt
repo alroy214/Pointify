@@ -10,6 +10,8 @@ data class GalleryDesign(
     val description: String,
     val category: CommunityCategory,
     val rating: Int,
+    val pointer: CommunityPointer? = null,
+    val hasImage: Boolean = false,
 ) {
     init {
         require(id.isNotBlank() && creatorId.isNotBlank())
@@ -28,6 +30,7 @@ data class GalleryState(
     val designs: List<GalleryDesign> = emptyList(),
     val selectedDesignId: String? = null,
     val loadState: GalleryLoadState = GalleryLoadState.Ready,
+    val failure: CommunityFailure? = null,
 )
 
 enum class GalleryLoadState { Loading, Ready, Failed }

@@ -98,6 +98,16 @@ def main():
     print("Ordinary optimized APK:", normal.stat().st_size, "bytes")
     print("Community optimized APK:", optional.stat().st_size, "bytes")
     print("APK delta:", optional.stat().st_size - normal.stat().st_size, "bytes")
+    with zipfile.ZipFile(optional) as archive:
+        dex = [entry for entry in archive.infolist() if re.fullmatch(r"classes\d*\.dex", entry.filename)]
+        if not dex:
+            raise ValueError("Community candidate contains no DEX")
+        print("Community DEX stored bytes:", sum(entry.compress_size for entry in dex))
+        print("Community DEX raw bytes:", sum(entry.file_size for entry in dex))
+        if any(entry.compress_type != zipfile.ZIP_DEFLATED for entry in dex):
+            raise ValueError("Community Preview DEX compression experiment not applied")
+    if optional.stat().st_size >= 4_980_000:
+        print("::warning::Community Preview exceeds pre-signing 5 MB download budget")
     print("Manifest and ZIP-entry inspection only; not a complete DEX or runtime audit.")
 
 

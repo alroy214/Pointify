@@ -4,6 +4,8 @@ import android.graphics.BitmapFactory
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -20,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -38,25 +41,28 @@ import kotlinx.coroutines.CancellationException
 internal val communityEntry: (@Composable (StudioStore, LocalImages) -> Unit)? =
     { store, images -> CommunityEntryPanel(store, images) }
 
+internal val communityPage: (@Composable (StudioStore, LocalImages, () -> Unit) -> Unit)? =
+    { store, images, exit -> CommunityPage(store, images, exit) }
+
 @Composable
-private fun CommunityEntryPanel(store: StudioStore, images: LocalImages) {
-    var open by remember { mutableStateOf(false) }
-    var online by remember { mutableStateOf(false) }
+private fun CommunityPage(store: StudioStore, images: LocalImages, exit: () -> Unit) {
     val context = LocalContext.current
     val activity = LocalActivity.current
     val config = remember(context) { loadPreviewCommunityConfig(context) }
+    if (config != null && activity != null) {
+        NativeCommunityHost(activity, config, store, images, exit)
+    } else {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(stringResource(R.string.community_host_closed))
+        }
+    }
+}
+
+@Composable
+private fun CommunityEntryPanel(store: StudioStore, images: LocalImages) {
+    var open by remember { mutableStateOf(false) }
     Panel(stringResource(R.string.community_host_title)) {
-        val message = if (config != null) {
-            R.string.community_host_pilot
-        } else {
-            R.string.community_host_closed
-        }
-        Text(stringResource(message))
-        if (config != null && activity != null) {
-            TextButton(onClick = { online = true }) {
-                Text(stringResource(R.string.community_host_account))
-            }
-        }
+        Text(stringResource(R.string.community_host_local_notice))
         TextButton(
             onClick = { open = true },
             modifier = Modifier.testTag("community-offline-open")
@@ -66,9 +72,6 @@ private fun CommunityEntryPanel(store: StudioStore, images: LocalImages) {
     }
     if (open) {
         CommunityLocalReview(store, images) { open = false }
-    }
-    if (online && config != null && activity != null) {
-        NativeCommunityHost(activity, config, store, images) { online = false }
     }
 }
 

@@ -48,7 +48,7 @@ class CommunityViewModel(
         cursor = null
         val old = mutable.value
         mutable.value = old.copy(screen = CommunityScreen.GALLERY, gallery = old.gallery.copy(
-            designs = emptyList(), selectedDesignId = null, loadState = GalleryLoadState.Loading),
+            designs = emptyList(), selectedDesignId = null, loadState = GalleryLoadState.Loading, failure = null),
             canLoadMore = false, loadingMore = false, social = null, actionFailed = false, publication = PublicationDraft())
         galleryJob = viewModelScope.launch {
             try {
@@ -63,9 +63,9 @@ class CommunityViewModel(
                         canLoadMore = cursor != null)
                 }
             } catch (e: CancellationException) { throw e }
-            catch (_: Exception) {
+            catch (e: Exception) {
                 if (generation == revision) mutable.value = mutable.value.let {
-                    it.copy(gallery = it.gallery.copy(loadState = GalleryLoadState.Failed))
+                    it.copy(gallery = it.gallery.copy(loadState = GalleryLoadState.Failed, failure = communityFailure(e)))
                 }
             }
         }

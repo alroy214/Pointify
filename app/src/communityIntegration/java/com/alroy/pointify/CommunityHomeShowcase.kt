@@ -115,20 +115,33 @@ private fun ShowcaseBody(
                 R.string.community_home_pending
             }
         )
-        !designs.isNullOrEmpty() && controller != null && host != null -> Column {
-            if (failure == CommunityFailure.CONNECTION) {
-                ShowcaseNotice(R.string.community_home_cached)
-            }
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(designs, key = { it.id }) { design ->
-                    ShowcaseDesign(design, host, controller, ui, open)
-                }
-            }
-        }
+        !designs.isNullOrEmpty() && controller != null && host != null ->
+            ShowcaseCatalog(designs, host, controller, ui, failure, open)
         designs != null -> ShowcaseNotice(R.string.community_home_empty)
         ui != null && (ui.homeLoading || ui.gallery.loadState == GalleryLoadState.Loading) ->
             ShowcaseSkeleton()
         else -> ShowcaseNotice(R.string.community_home_guest)
+    }
+}
+
+@Composable
+private fun ShowcaseCatalog(
+    designs: List<GalleryDesign>,
+    host: NativeHostState,
+    controller: CommunityViewModel,
+    ui: CommunityUiState?,
+    failure: CommunityFailure?,
+    open: () -> Unit
+) {
+    Column {
+        if (failure == CommunityFailure.CONNECTION) {
+            ShowcaseNotice(R.string.community_home_cached)
+        }
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(designs, key = { it.id }) { design ->
+                ShowcaseDesign(design, host, controller, ui, open)
+            }
+        }
     }
 }
 

@@ -5,12 +5,12 @@ import android.net.Uri
 import android.util.Base64
 import android.util.JsonReader
 import android.util.JsonToken
-import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.StringReader
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.util.UUID
+import org.json.JSONObject
 
 /** A profile is portable design data only, never an application-state snapshot. */
 internal object ProfileFiles {
@@ -23,7 +23,7 @@ internal object ProfileFiles {
 
     fun filename(profile: SavedPointer): String =
         profile.name.replace(Regex("[^\\p{L}\\p{N} _.-]"), "_").trim(' ', '.')
-            .take(40).ifBlank { "Pointer" } + ".pointify"
+            .take(PointerLimits.MAX_NAME_LENGTH).ifBlank { "Pointer" } + ".pointify"
 
     fun encode(profile: SavedPointer, images: LocalImages): ByteArray {
         val d = profile.design.validated()
@@ -34,20 +34,25 @@ internal object ProfileFiles {
             .put("size", d.sizeDp.toDouble()).put("stroke", d.strokeDp.toDouble())
             .put("opacity", d.opacity.toDouble()).put("x", d.hotspotX.toDouble())
             .put("y", d.hotspotY.toDouble())
-            .put("image", d.imageId?.let {
-                Base64.encodeToString(images.exportBytes(it), Base64.NO_WRAP)
-            } ?: JSONObject.NULL)
+            .put(
+                "image",
+                d.imageId?.let {
+                    Base64.encodeToString(images.exportBytes(it), Base64.NO_WRAP)
+                } ?: JSONObject.NULL
+            )
             .toString().toByteArray(Charsets.UTF_8).also { require(it.size <= LIMIT) }
     }
 
     fun read(context: Context, uri: Uri, images: LocalImages): SavedPointer {
         val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
             val out = ByteArrayOutputStream()
-            val buffer = ByteArray(8192)
+            val buffer = ByteArray(PointerLimits.IO_BUFFER_BYTES)
             while (true) {
                 val n = input.read(buffer)
                 if (n < 0) break
-                require(n > 0 && out.size() + n <= LIMIT) { "Profile exceeds 12 MB or cannot be read" }
+                require(n > 0 && out.size() + n <= LIMIT) {
+                    "Profile exceeds 12 MB or cannot be read"
+                }
                 out.write(buffer, 0, n)
             }
             out.toByteArray()
@@ -56,12 +61,23 @@ internal object ProfileFiles {
     }
 
     fun decode(bytes: ByteArray, images: LocalImages): SavedPointer {
-        require(bytes.isNotEmpty() && bytes.size <= LIMIT) { "Invalid profile size (maximum 12 MB)" }
+        require(bytes.isNotEmpty() && bytes.size <= LIMIT) {
+            "Invalid profile size (maximum 12 MB)"
+        }
         val json = Charsets.UTF_8.newDecoder()
             .onMalformedInput(CodingErrorAction.REPORT)
             .onUnmappableCharacter(CodingErrorAction.REPORT)
             .decode(ByteBuffer.wrap(bytes)).toString()
 
+        val values = readProfileFields(json)
+        val (name, design) = decodeScalarDesign(values)
+        // All scalar validation precedes filesystem side effects.
+        val id = UUID.randomUUID().toString()
+        val image = decodeEmbeddedImage(values["image"], images)
+        return SavedPointer(id, name, design.copy(imageId = image))
+    }
+
+    private fun readProfileFields(json: String): Map<String, String?> {
         // Read a flat, exact schema. JSONObject getters coerce strings and
         // truncate numbers; duplicate keys may overwrite earlier values.
         val values = mutableMapOf<String, String?>()
@@ -80,14 +96,19 @@ internal object ProfileFiles {
                         reader.nextString()
                     }
                     "image" -> when (token) {
-                        JsonToken.NULL -> { reader.nextNull(); null }
+                        JsonToken.NULL -> {
+                            reader.nextNull()
+                            null
+                        }
                         JsonToken.STRING -> reader.nextString()
                         else -> error("Invalid image type")
                     }
                     else -> {
                         require(token == JsonToken.NUMBER) { "Invalid $key type" }
                         reader.nextString().also {
-                            require(it.length <= 64) { "Invalid $key number" }
+                            require(it.length <= PointerLimits.MAX_NUMBER_TEXT_LENGTH) {
+                                "Invalid $key number"
+                            }
                         }
                     }
                 }
@@ -96,6 +117,10 @@ internal object ProfileFiles {
             require(reader.peek() == JsonToken.END_DOCUMENT) { "Unexpected data after profile" }
         }
         require(values.keys == fields) { "Incomplete profile" }
+        return values
+    }
+
+    private fun decodeScalarDesign(values: Map<String, String?>): Pair<String, PointerDesign> {
         fun string(key: String): String = requireNotNull(values[key])
         fun integer(key: String): Int =
             requireNotNull(string(key).toIntOrNull()) { "Invalid $key integer" }
@@ -114,31 +139,47 @@ internal object ProfileFiles {
             shape = shape,
             fill = opaqueColor(integer("fill")),
             outline = opaqueColor(integer("outline")),
-            sizeDp = number("size", 16.0, 64.0),
-            strokeDp = number("stroke", 0.0, 4.0),
-            opacity = number("opacity", 0.1, 1.0),
+            sizeDp = number(
+                "size",
+                PointerLimits.SIZE.start.toDouble(),
+                PointerLimits.SIZE.endInclusive.toDouble()
+            ),
+            strokeDp = number(
+                "stroke",
+                PointerLimits.STROKE.start.toDouble(),
+                PointerLimits.STROKE.endInclusive.toDouble()
+            ),
+            opacity = number(
+                "opacity",
+                PointerLimits.MIN_OPACITY_WIRE,
+                PointerLimits.MAX_OPACITY.toDouble()
+            ),
             // Float 0.99 exported as Double is slightly above decimal 0.99.
-            hotspotX = number("x", 0.0, .99f.toDouble()),
-            hotspotY = number("y", 0.0, .99f.toDouble())
+            hotspotX = number("x", 0.0, PointerLimits.HOTSPOT.endInclusive.toDouble()),
+            hotspotY = number("y", 0.0, PointerLimits.HOTSPOT.endInclusive.toDouble())
         )
-        // All scalar validation precedes any filesystem side effects.
-        val id = UUID.randomUUID().toString()
-        val image = values["image"]?.let { encoded ->
+        return name to design
+    }
+
+    private fun decodeEmbeddedImage(encodedImage: String?, images: LocalImages): String? =
+        encodedImage?.let { encoded ->
             require(encoded.isNotEmpty() && encoded.length <= IMAGE_BASE64_LIMIT) {
                 "Invalid embedded image size"
             }
             val decoded = Base64.decode(encoded, Base64.DEFAULT)
-            require(decoded.size <= MAX_POINTER_IMAGE_BYTES &&
-                Base64.encodeToString(decoded, Base64.NO_WRAP) == encoded) {
+            require(
+                decoded.size <= MAX_POINTER_IMAGE_BYTES &&
+                    Base64.encodeToString(decoded, Base64.NO_WRAP) == encoded
+            ) {
                 "Invalid embedded image encoding"
             }
             images.importBytes(decoded)
         }
-        return SavedPointer(id, name, design.copy(imageId = image))
-    }
 
     private fun opaqueColor(color: Int): Int {
-        require(color ushr 24 == 255) { "Pointer colors must be opaque; use transparency instead" }
+        require(color ushr PointerLimits.ALPHA_SHIFT == PointerLimits.OPAQUE_ALPHA) {
+            "Pointer colors must be opaque; use transparency instead"
+        }
         return color
     }
 }

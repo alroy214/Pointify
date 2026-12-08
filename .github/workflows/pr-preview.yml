@@ -10,7 +10,10 @@ concurrency:
   group: pointify-preview-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
+  quality:
+    uses: ./.github/workflows/code-quality.yml
   validate:
+    needs: quality
     uses: ./.github/workflows/checks.yml
   validated-candidate:
     needs: validate

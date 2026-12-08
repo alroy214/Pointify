@@ -1,0 +1,331 @@
+package com.alroy.pointify
+import androidx.annotation.StringRes
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
+import androidx.compose.ui.unit.dp
+import kotlin.math.abs
+import kotlin.math.sin
+
+private const val PILL_CORNER_PERCENT = 50
+private const val BOTTOM_INDICATOR_BLEND = .22f
+private const val RAIL_INDICATOR_BLEND = .25f
+private const val NAVIGATION_SCALE_GAIN = .09f
+
+internal enum class Screen(@StringRes val titleRes: Int) {
+    Home(R.string.ui_home),
+    Library(R.string.ui_pointers),
+    Editor(R.string.ui_customize),
+    Settings(R.string.ui_settings)
+}
+
+/** Stable anchor keys are persisted and used for test tags; never localized. */
+internal enum class DetailAnchor(val key: String) {
+    Top("top"),
+    Shape("shape"),
+    Scaling("scaling"),
+    Precision("precision"),
+    Appearance("appearance"),
+    About("about");
+
+    companion object {
+        fun fromKey(key: String?): DetailAnchor? = entries.firstOrNull { it.key == key }
+    }
+}
+
+// Match the viewport measured by the scroll modifier itself, not display metrics
+// or the dimensions of an outer Scaffold. Preserve the natural height of the
+// last item and only supply the space necessary for its top to reach the anchor.
+// Measure natural section heights once, with ordinary inter-card spacing.
+// No section is stretched, and the final scroll extent is the real content end.
+@Composable internal fun StudioStageLayout(
+    viewport: Int,
+    scroll: ScrollState,
+    horizontal: androidx.compose.ui.unit.Dp,
+    vertical: androidx.compose.ui.unit.Dp,
+    spacing: androidx.compose.ui.unit.Dp,
+    onGeometry: (StageGeometry) -> Unit,
+    content: @Composable () -> Unit
+) {
+    Layout(
+        content = content,
+        modifier = Modifier.fillMaxSize().testTag("studio-main-scroll")
+            .verticalScroll(scroll).padding(horizontal = horizontal, vertical = vertical)
+    ) {
+            measurables,
+            constraints
+        ->
+        val children = measurables.map {
+            it.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+        }
+        val sizes = children.map { it.height }
+        val gap = spacing.roundToPx()
+        val stageGeometry = StageGeometry.fromSizes(sizes, gap, vertical.roundToPx(), viewport)
+        val width = constraints.constrainWidth(children.maxOfOrNull { it.width } ?: 0)
+        val height = constraints.constrainHeight(
+            sizes.sum() + gap * (children.size - 1).coerceAtLeast(0)
+        )
+        layout(width, height) {
+            onGeometry(stageGeometry)
+            children.forEachIndexed { i, child -> child.placeRelative(0, stageGeometry.anchors[i]) }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun StudioBottomBar(
+    progress: Float,
+    activeSection: Screen,
+    select: (Screen) -> Unit,
+    expand: (Screen) -> Unit
+) {
+    val animated by animateFloatAsState(
+        progress,
+        animationSpec = spring(dampingRatio = .9f, stiffness = 380f, visibilityThreshold = .001f),
+        label = "Navigation progress"
+    )
+    val indicator = MaterialTheme.colorScheme.secondaryContainer
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars)
+    ) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val segment = maxWidth / 4
+            val position = animated.coerceIn(0f, 3f)
+            val morph = sin((position % 1f) * Math.PI).toFloat()
+            val base = minOf(64.dp, (segment - 8.dp).coerceAtLeast(0.dp))
+            val pill = base + (segment - base) * .65f * morph
+            val height = 32.dp - 5.dp * morph
+            Box(
+                Modifier.offset(
+                    x = segment * position + (segment - pill) / 2,
+                    y = 12.dp + (32.dp - height) / 2
+                )
+                    .width(
+                        pill
+                    ).height(
+                        height
+                    ).testTag(
+                        "navigation-indicator"
+                    ).clip(RoundedCornerShape(PILL_CORNER_PERCENT)).background(
+                        lerp(
+                            indicator,
+                            MaterialTheme.colorScheme.primaryContainer,
+                            BOTTOM_INDICATOR_BLEND * morph
+                        )
+                    )
+            )
+            BottomNavigationTabs(animated, activeSection, select, expand)
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun BottomNavigationTabs(
+    animated: Float,
+    activeSection: Screen,
+    select: (Screen) -> Unit,
+    expand: (Screen) -> Unit
+) {
+    val idle = MaterialTheme.colorScheme.onSurfaceVariant
+    val active = MaterialTheme.colorScheme.onSecondaryContainer
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Screen.entries.forEach { section ->
+            val selected = section == activeSection
+            val weight = (1f - abs(animated - section.ordinal)).coerceIn(0f, 1f)
+            Column(
+                Modifier.weight(1f).height(80.dp).clip(RoundedCornerShape(16.dp))
+                    .combinedClickable(role = Role.Tab, onClick = {
+                        select(section)
+                    }, onDoubleClick = {
+                        expand(section)
+                    }, onLongClick = {
+                        expand(section)
+                    }, onLongClickLabel = stringResource(R.string.ui_expand))
+                    .testTag("nav-" + section.name).semantics { this.selected = selected },
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Spacer(Modifier.height(16.dp))
+                Box(
+                    Modifier.graphicsLayer {
+                        scaleX = 1f + NAVIGATION_SCALE_GAIN * weight
+                        scaleY = scaleX
+                        translationY =
+                            -2.dp.toPx() * weight
+                    }
+                ) {
+                    CompositionLocalProvider(
+                        LocalContentColor provides lerp(idle, active, weight)
+                    ) {
+                        NavGlyph(section)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    stringResource(section.titleRes),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = lerp(idle, MaterialTheme.colorScheme.onSurface, weight),
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NavGlyph(screen: Screen) {
+    val icon = when (screen) {
+        Screen.Home -> R.drawable.ic_action_nav_home
+        Screen.Library -> R.drawable.ic_action_nav_library
+        Screen.Editor -> R.drawable.ic_action_nav_editor
+        Screen.Settings -> R.drawable.ic_action_nav_settings
+    }
+    StudioVectorIcon(icon, StudioDimensions.NavigationIcon)
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun StudioRail(
+    progress: Float,
+    activeSection: Screen,
+    select: (Screen) -> Unit,
+    expand: (Screen) -> Unit
+) {
+    val animated by animateFloatAsState(
+        progress,
+        animationSpec = spring(dampingRatio = .9f, stiffness = 380f, visibilityThreshold = .001f),
+        label = "Navigation progress"
+    )
+    val active = MaterialTheme.colorScheme.primaryContainer
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.width(
+            88.dp
+        ).fillMaxHeight().windowInsetsPadding(
+            WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical)
+        )
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Box(Modifier.width(80.dp).height(288.dp)) {
+                val position = animated.coerceIn(0f, 3f)
+                val morph = sin((position % 1f) * Math.PI).toFloat()
+                val height = 60.dp + 12.dp * morph
+                Box(
+                    Modifier.offset(
+                        y = 72.dp * position + (72.dp - height) / 2
+                    ).align(Alignment.TopCenter)
+                        .width(
+                            72.dp - 8.dp * morph
+                        ).height(height).clip(RoundedCornerShape(24.dp + 8.dp * morph))
+                        .background(
+                            lerp(
+                                active,
+                                MaterialTheme.colorScheme.secondaryContainer,
+                                RAIL_INDICATOR_BLEND * morph
+                            )
+                        )
+                )
+                RailNavigationTabs(animated, activeSection, select, expand)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun RailNavigationTabs(
+    animated: Float,
+    activeSection: Screen,
+    select: (Screen) -> Unit,
+    expand: (Screen) -> Unit
+) {
+    val idle = MaterialTheme.colorScheme.onSurfaceVariant
+    val selected = MaterialTheme.colorScheme.onPrimaryContainer
+    Column {
+        Screen.entries.forEach { s ->
+            val weight = (1f - kotlin.math.abs(animated - s.ordinal)).coerceIn(0f, 1f)
+            CompositionLocalProvider(
+                LocalContentColor provides lerp(idle, selected, weight)
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().height(
+                        72.dp
+                    ).clip(RoundedCornerShape(24.dp))
+                        .combinedClickable(role = Role.Tab, onClick = {
+                            select(s)
+                        }, onDoubleClick = {
+                            expand(s)
+                        }, onLongClick = {
+                            expand(s)
+                        }, onLongClickLabel = stringResource(R.string.ui_expand))
+                        .testTag("nav-" + s.name).semantics {
+                            this.selected = activeSection == s
+                        },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Box(
+                        Modifier.graphicsLayer {
+                            scaleX = 1f + NAVIGATION_SCALE_GAIN * weight
+                            scaleY = scaleX
+                            translationY =
+                                -2.dp.toPx() * weight
+                        }
+                    ) { NavGlyph(s) }
+                    Text(
+                        stringResource(s.titleRes),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = LocalContentColor.current
+                    )
+                }
+            }
+        }
+    }
+}

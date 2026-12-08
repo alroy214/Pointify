@@ -48,7 +48,7 @@ jobs:
           gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" > "$RUNNER_TEMP/source-jobs.json"
           jq -e '
             [.[].jobs[]] as $jobs |
-            ["validate / checks", "validate / emulator (29)", "validate / emulator (31)",
+            ["quality / static-quality", "validate / checks", "validate / emulator (29)", "validate / emulator (31)",
              "validate / emulator (35)", "validate / emulator (37.0)", "validated-candidate"] |
             all(.[]; . as $name | [$jobs[] | select(.name == $name)] |
               length == 1 and .[0].conclusion == "success")

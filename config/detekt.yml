@@ -1,0 +1,5 @@
+# Only the naming rule recognizes Compose's annotation-specific convention.
+# All other rules and thresholds retain the pinned detekt defaults.
+naming:
+  FunctionNaming:
+    ignoreAnnotated: ['Composable']

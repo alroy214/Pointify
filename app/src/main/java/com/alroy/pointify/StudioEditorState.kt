@@ -1,0 +1,167 @@
+package com.alroy.pointify
+
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.listSaver
+import com.alroy.pointify.core.PointerDesign
+import com.alroy.pointify.core.Shape
+import com.alroy.pointify.core.StudioState
+
+/**
+ * Saveable editor session. The Home selection, editing candidate
+ * and library identity deliberately have independent lifetimes.
+ *
+ * Save only bounded scalar data, never bitmaps, native handles or jobs.
+ * Restoring the editor does not submit or preview a native pointer.
+ */
+internal class StudioEditorState(initial: StudioState) {
+    val homeDraft = mutableStateOf(initial.draft)
+    val homeProfileId = mutableStateOf(initial.activeProfileId)
+    val draft = mutableStateOf(initial.draft)
+    val savedDraft = mutableStateOf(initial.draft)
+    val activeProfileId = mutableStateOf(initial.activeProfileId)
+
+    val isDirty: Boolean
+        get() = draft.value != savedDraft.value
+
+    fun restoreFromHome() {
+        select(homeDraft.value, homeProfileId.value)
+    }
+
+    fun select(design: PointerDesign, profileId: String?) {
+        draft.value = design
+        savedDraft.value = design
+        activeProfileId.value = profileId
+    }
+
+    fun adjustHome(design: PointerDesign) {
+        homeDraft.value = design
+        savedDraft.value = design
+    }
+
+    fun importImage(id: String) {
+        activeProfileId.value = null
+        draft.value = draft.value.copy(imageId = id, hotspotX = .5f, hotspotY = .5f).validated()
+    }
+
+    fun markSaved(design: PointerDesign, profileId: String) {
+        savedDraft.value = design
+        activeProfileId.value = profileId
+    }
+
+    fun markApplied(design: PointerDesign, profileId: String?) {
+        homeDraft.value = design
+        homeProfileId.value = profileId
+    }
+
+    fun removeProfile(profileId: String) {
+        if (activeProfileId.value == profileId) activeProfileId.value = null
+        if (homeProfileId.value == profileId) homeProfileId.value = null
+    }
+
+    fun reset(defaultDesign: PointerDesign) {
+        markApplied(defaultDesign, null)
+        restoreFromHome()
+    }
+
+    companion object {
+        private const val SCHEMA_VERSION = 2
+        private const val DESIGN_FIELDS = 9
+        private const val BASE_FIELDS = 1 + 3 * DESIGN_FIELDS + 2
+        private const val MAX_ID_LENGTH = 128
+
+        private fun encode(design: PointerDesign): List<Any> = listOf(
+            design.shape.name, design.fill, design.outline, design.sizeDp,
+            design.strokeDp, design.opacity, design.hotspotX, design.hotspotY,
+            design.imageId.orEmpty()
+        )
+
+        private fun decode(values: List<Any>, offset: Int): PointerDesign = PointerDesign(
+            shape = Shape.valueOf(values[offset] as String),
+            fill = values[offset + 1] as Int,
+            outline = values[offset + 2] as Int,
+            sizeDp = values[offset + 3] as Float,
+            strokeDp = values[offset + 4] as Float,
+            opacity = values[offset + 5] as Float,
+            hotspotX = values[offset + 6] as Float,
+            hotspotY = values[offset + 7] as Float,
+            imageId = (values[offset + 8] as String).ifEmpty { null }
+        ).validated()
+
+        fun saver(persisted: StudioState, imageExists: (String) -> Boolean) =
+            listSaver<StudioEditorState, Any>(
+                save = { editor ->
+                    listOf(SCHEMA_VERSION) +
+                        encode(editor.homeDraft.value) +
+                        encode(editor.draft.value) +
+                        encode(editor.savedDraft.value) +
+                        listOf(
+                            editor.homeProfileId.value.orEmpty(),
+                            editor.activeProfileId.value.orEmpty()
+                        ) +
+                        // Keep the persisted library revision independent of the editor's clean baseline.
+                        persisted.saved.firstOrNull { it.id == editor.activeProfileId.value }
+                            ?.design?.let(::encode).orEmpty()
+                },
+                restore = { values ->
+                    restoreSnapshot(values, persisted, imageExists)
+                }
+            )
+
+        private fun restoreSnapshot(
+            values: List<Any>,
+            persisted: StudioState,
+            imageExists: (String) -> Boolean
+        ): StudioEditorState? {
+            // Unknown/corrupt snapshots fall back to persisted Home.
+            return if (values.size !in setOf(BASE_FIELDS, BASE_FIELDS + DESIGN_FIELDS) ||
+                values.first() != SCHEMA_VERSION
+            ) {
+                null
+            } else {
+                runCatching {
+                    val home = decode(values, 1)
+                    val candidate = decode(values, 1 + DESIGN_FIELDS)
+                    val saved = decode(values, 1 + 2 * DESIGN_FIELDS)
+                    val homeId = (values[1 + 3 * DESIGN_FIELDS] as String).ifEmpty { null }
+                    val activeId = (values[2 + 3 * DESIGN_FIELDS] as String).ifEmpty {
+                        null
+                    }
+                    // Persisted data wins if a save, apply or reset completed
+                    // after the saved-state snapshot. Never resurrect deleted images.
+                    require(home == persisted.draft && homeId == persisted.activeProfileId)
+                    require(
+                        listOfNotNull(homeId, activeId).all {
+                            it.length <= MAX_ID_LENGTH
+                        }
+                    )
+                    val currentProfile = persisted.saved.firstOrNull { it.id == activeId }
+                    if (activeId == null) {
+                        require(values.size == BASE_FIELDS)
+                    } else {
+                        require(
+                            currentProfile != null &&
+                                values.size == BASE_FIELDS + DESIGN_FIELDS
+                        )
+                        require(currentProfile.design == decode(values, BASE_FIELDS))
+                    }
+                    require(
+                        listOf(home, candidate, saved).all { design ->
+                            design.imageId?.let {
+                                it.length <= MAX_ID_LENGTH &&
+                                    imageExists(it)
+                            } !=
+                                false
+                        }
+                    )
+                    StudioEditorState(
+                        StudioState(draft = home, activeProfileId = homeId)
+                    ).apply {
+                        draft.value = candidate
+                        savedDraft.value = saved
+                        activeProfileId.value = activeId
+                    }
+                }.getOrNull()
+            }
+        }
+    }
+}

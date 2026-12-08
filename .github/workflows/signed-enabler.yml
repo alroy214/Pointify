@@ -1,11 +1,12 @@
 name: Signed Pointify Enable
 on:
+  # Official releases are intentional, never triggered by ordinary commits.
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - 'enabler/**'
-      - '.github/workflows/signed-enabler.yml'
+    inputs:
+      release_reason:
+        description: 'Dedicated Enable update approved for official release'
+        required: true
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -13,7 +14,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   signed-enabler:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     environment: pointify-signing
     steps:
@@ -87,7 +88,7 @@ jobs:
           if-no-files-found: error
   publish-enabler:
     needs: signed-enabler
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
       contents: write

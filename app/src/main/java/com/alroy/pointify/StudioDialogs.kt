@@ -28,6 +28,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.core.SavedPointer
+import com.alroy.pointify.engine.EnablerStatus
 
 @Composable
 internal fun StudioDialogs(
@@ -152,6 +153,15 @@ private fun StudioAboutDialog(
                         R.string.about_privacy
                     )
                 )
+                val enabler = EnablerStatus.read(LocalContext.current)
+                Text(stringResource(
+                    when {
+                        enabler.active -> R.string.enabler_status_active
+                        enabler.supported -> R.string.enabler_status_supported
+                        enabler.installed -> R.string.enabler_status_installed
+                        else -> R.string.enabler_status_missing
+                    }
+                ))
                 Text(stringResource(R.string.ui_developer_eitan_alroy))
             }
         }, confirmButton = {

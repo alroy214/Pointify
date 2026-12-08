@@ -1,0 +1,27 @@
+name: Enabler status development compile
+on:
+  push:
+    branches: [feature/27-enabler-status]
+    paths: ['app/**', '.github/workflows/enabler-status-dev.yml']
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+      - uses: android-actions/setup-android@v4.0.4
+        with:
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+      - name: Unit test and compile only
+        run: gradle :app:testDebugUnitTest :app:assembleDebug --no-daemon

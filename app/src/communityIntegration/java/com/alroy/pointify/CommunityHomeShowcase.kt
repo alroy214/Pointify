@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -22,6 +23,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -137,7 +139,7 @@ private fun ShowcaseLoadedBody(
             }
         )
         !designs.isNullOrEmpty() -> ShowcaseCatalog(designs, host, controller, ui, failure, open)
-        designs != null -> ShowcaseNotice(R.string.community_home_empty)
+        designs != null -> ShowcaseNotice(R.string.community_home_empty, open)
         ui.homeLoading || ui.gallery.loadState == GalleryLoadState.Loading -> ShowcaseSkeleton()
         else -> ShowcaseNotice(R.string.community_home_guest)
     }
@@ -167,7 +169,7 @@ private fun ShowcaseCatalog(
 }
 
 @Composable
-private fun ShowcaseNotice(message: Int) {
+private fun ShowcaseNotice(message: Int, open: (() -> Unit)? = null) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
@@ -181,13 +183,29 @@ private fun ShowcaseNotice(message: Int) {
             Icon(
                 painterResource(R.drawable.ic_action_nav_community),
                 contentDescription = null,
+                modifier = Modifier.size(if (open != null) 40.dp else 24.dp),
                 tint = MaterialTheme.colorScheme.primary
             )
-            Text(
-                stringResource(message),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    stringResource(message),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = if (open != null) {
+                        MaterialTheme.typography.titleMedium
+                    } else {
+                        MaterialTheme.typography.bodyMedium
+                    }
+                )
+                if (open != null) {
+                    Text(
+                        stringResource(R.string.community_home_empty_message),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    FilledTonalButton(onClick = open) {
+                        Text(stringResource(R.string.community_home_open))
+                    }
+                }
+            }
         }
     }
 }

@@ -118,19 +118,23 @@ class StudioRtlTest {
             val icon = compose.onNodeWithTag("rail-icon-" + screen.name, useUnmergedTree = true)
                 .fetchSemanticsNode().boundsInRoot
             assertTrue(
-                "Label left clearance: $screen", labelBounds.left - pill.left >= horizontalMargin
+                "Label left clearance: $screen",
+                labelBounds.left - pill.left >= horizontalMargin
             )
             assertTrue(
-                "Label right clearance: $screen", pill.right - labelBounds.right >= horizontalMargin
+                "Label right clearance: $screen",
+                pill.right - labelBounds.right >= horizontalMargin
             )
             assertTrue(
-                "Label bottom clearance: $screen", pill.bottom - labelBounds.bottom >= verticalMargin
+                "Label bottom clearance: $screen",
+                pill.bottom - labelBounds.bottom >= verticalMargin
             )
             assertTrue("Icon top clearance: $screen", icon.top - pill.top >= verticalMargin)
             val layouts = mutableListOf<TextLayoutResult>()
             label.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
             assertTrue(
-                "Untruncated label: $screen", layouts.isNotEmpty() && !layouts.first().hasVisualOverflow
+                "Untruncated label: $screen",
+                layouts.isNotEmpty() && !layouts.first().hasVisualOverflow
             )
         }
     }

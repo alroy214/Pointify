@@ -1,6 +1,7 @@
 package com.alroy.pointify.community
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -27,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,6 +50,7 @@ fun CommunityGallery(
     footer: (@Composable () -> Unit)? = null,
     header: (@Composable () -> Unit)? = null,
     designActions: (@Composable (GalleryDesign) -> Unit)? = null,
+    onPublishEmpty: (() -> Unit)? = null,
 ) {
     val visible = filterGallery(state.designs, state.filter)
     Column(
@@ -83,14 +87,29 @@ fun CommunityGallery(
                             shape = MaterialTheme.shapes.extraLarge,
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                         ) {
-                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                val emptyCatalog = state.designs.isEmpty() && state.filter.category == null &&
-                                    state.filter.search.isBlank()
+                            val emptyCatalog = state.designs.isEmpty() && state.filter.category == null &&
+                                state.filter.search.isBlank()
+                            Column(
+                                Modifier.fillMaxWidth().padding(20.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                if (emptyCatalog) Image(
+                                    painterResource(R.drawable.ic_community_empty_designs),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(72.dp),
+                                )
                                 Text(stringResource(if (emptyCatalog) R.string.community_catalog_empty
                                     else R.string.community_no_results), style = MaterialTheme.typography.titleMedium)
                                 Text(stringResource(if (emptyCatalog) R.string.community_catalog_empty_message
                                     else R.string.community_empty_description), style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                                if (emptyCatalog && onPublishEmpty != null) {
+                                    FilledTonalButton(onClick = onPublishEmpty) {
+                                        Text(stringResource(R.string.community_publish_title))
+                                    }
+                                }
                             }
                         }
                     }

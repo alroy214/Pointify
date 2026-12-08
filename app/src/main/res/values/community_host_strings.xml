@@ -11,7 +11,8 @@
     <string name="community_home_subtitle">Explore and share pointer designs</string>
     <string name="community_home_description">Discover designs from other creators and share your own favorites with the community.</string>
     <string name="community_home_open">Explore community</string>
-    <string name="community_home_empty">Every community starts somewhere.</string>
+    <string name="community_home_empty">Be the first to share</string>
+    <string name="community_home_empty_message">Share your favorite pointer designs with the community.</string>
     <string name="community_home_offline">Community is unavailable offline.</string>
     <string name="community_home_unavailable">The community gallery is currently unavailable.</string>
     <string name="community_home_guest">Discover designs from other creators.</string>

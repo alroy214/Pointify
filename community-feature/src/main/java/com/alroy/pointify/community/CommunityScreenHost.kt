@@ -58,10 +58,14 @@ fun CommunityScreenHost(
                     { controller.select(it.id) }, Modifier.weight(1f), controller::refresh, preview,
                     state.canLoadMore, state.loadingMore, controller::loadMore, galleryFooter,
                     designActions = designActions,
+                    onPublishEmpty = if (allowPublish) controller::openPublish else null,
                     header = {
                         if (state.gallery.loadState == GalleryLoadState.Ready) {
                             GalleryActions(state.order, controller::order, controller::refresh,
                                 controller::openPublish, onMyDesigns, galleryFooter != null || !allowPublish)
+                        } else {
+                            Text(stringResource(R.string.community_discover),
+                                style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
                         }
                     })
             }

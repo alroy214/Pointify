@@ -108,11 +108,18 @@ class StudioRtlTest {
         }
         val horizontalMargin = with(compose.density) { 7.dp.toPx() }
         val verticalMargin = with(compose.density) { 3.dp.toPx() }
+        val trackInset = with(compose.density) { 6.dp.toPx() } - 1f
+        val track = compose.onNodeWithTag("navigation-rail-track")
+            .fetchSemanticsNode().boundsInRoot
         navigationScreens.forEach { screen ->
             compose.runOnIdle { selected.value = screen }
             compose.waitForIdle()
             val pill = compose.onNodeWithTag("navigation-rail-indicator")
                 .fetchSemanticsNode().boundsInRoot
+            assertTrue("Track left inset: $screen", pill.left - track.left >= trackInset)
+            assertTrue("Track right inset: $screen", track.right - pill.right >= trackInset)
+            assertTrue("Track top inset: $screen", pill.top - track.top >= trackInset)
+            assertTrue("Track bottom inset: $screen", track.bottom - pill.bottom >= trackInset)
             val label = compose.onNodeWithTag("rail-label-" + screen.name, useUnmergedTree = true)
             val labelBounds = label.fetchSemanticsNode().boundsInRoot
             val icon = compose.onNodeWithTag("rail-icon-" + screen.name, useUnmergedTree = true)

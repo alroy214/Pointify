@@ -69,6 +69,8 @@ private const val PILL_CORNER_PERCENT = 50
 private const val BOTTOM_INDICATOR_BLEND = .22f
 private const val RAIL_INDICATOR_BLEND = .25f
 private val RailTrackPadding = 6.dp
+private val RailIndicatorCornerRadius = 30.dp
+private val RailTrackCornerRadius = RailIndicatorCornerRadius + RailTrackPadding
 private val RailOuterWidth = 120.dp
 private val RailTrackWidth = 112.dp
 private val RailLabelPadding = 10.dp
@@ -367,8 +369,8 @@ internal fun StudioRail(
             Box(
                 Modifier.width(RailTrackWidth)
                     .testTag("navigation-rail-track")
-                    .shadow(3.dp, RoundedCornerShape(PILL_CORNER_PERCENT))
-                    .studioGlassSurface(RoundedCornerShape(PILL_CORNER_PERCENT))
+                    .shadow(3.dp, RoundedCornerShape(RailTrackCornerRadius))
+                    .studioGlassSurface(RoundedCornerShape(RailTrackCornerRadius))
                     .padding(RailTrackPadding)
                     .railScrub({ scrubPosition = it }, select)
             ) {
@@ -391,7 +393,7 @@ private fun RailGlassIndicator(position: Float, active: androidx.compose.ui.grap
             .height(height)
             .testTag("navigation-rail-indicator")
             .studioGlassIndicator(
-                RoundedCornerShape(22.dp),
+                RoundedCornerShape(RailIndicatorCornerRadius),
                 lerp(
                     active,
                     MaterialTheme.colorScheme.secondaryContainer,

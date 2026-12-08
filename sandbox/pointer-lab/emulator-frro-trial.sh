@@ -50,6 +50,12 @@ mkdir -p frro-visual
 key=accessibility_large_pointer_icon
 original_setting="$(adb -s "$serial" shell settings --user 0 get secure "$key" | tr -d '\r')"
 case "$original_setting" in null|0|1) ;; *) echo "Unexpected original setting"; exit 1;; esac
+# D5b targets the normal vector drawable only if the live runtime confirms that path.
+if [[ "$original_setting" == 1 ]]; then echo "D5B_NOT_APPLICABLE=large_pointer_baseline"; exit 1; fi
+adb -s "$serial" shell "CLASSPATH='$apk' /system/bin/app_process /system/bin com.alroy.pointify.sandbox.EmulatorFrroTrial '$apk' probe" | tee frro-visual/vector-probe.log
+grep -qx 'VECTOR_CURSORS=true' frro-visual/vector-probe.log
+adb -s "$serial" shell cmd overlay lookup --user 0 android android:drawable/pointer_arrow_vector | tee -a frro-visual/vector-probe.log
+
 restore_setting() {
   if [[ "$original_setting" == null ]]; then
     adb -s "$serial" shell settings --user 0 delete secure "$key"
@@ -144,4 +150,4 @@ grep -qx 'SCALAR_REGISTERED=true' frro-trial.log
 [[ "$(grep -cx 'REFRESH_SETTING_RESTORED=true' frro-trial.log)" == 4 ]]
 [[ "$(adb -s "$serial" shell getenforce | tr -d '\r')" == Enforcing ]]
 python3 sandbox/pointer-lab/verify-d5-visual.py frro-visual | tee frro-visual/visual-result.txt
-echo "D5_VISUAL_APPLY_AND_RESTORE_VERIFIED=true" | tee -a frro-trial.log
+echo "D5B_VECTOR_VISUAL_APPLY_AND_RESTORE_VERIFIED=true" | tee -a frro-trial.log

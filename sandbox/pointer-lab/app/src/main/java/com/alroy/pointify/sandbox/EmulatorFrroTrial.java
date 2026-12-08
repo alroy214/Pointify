@@ -13,7 +13,7 @@ public final class EmulatorFrroTrial {
     private static final String NAME = "PointifyLabRefreshAsset";
     private static final String CONTROL_NAME = "PointifyLabInstalledControl";
     private static final String TARGET = "android";
-    private static final String RESOURCE = "android:drawable/pointer_arrow";
+    private static final String RESOURCE = "android:drawable/pointer_arrow_vector";
     private EmulatorFrroTrial() {}
 
     public static void main(String[] args) {
@@ -22,6 +22,7 @@ public final class EmulatorFrroTrial {
                 throw new IllegalArgumentException("Expected installed lab APK path");
             }
             String design = args[1];
+            if ("probe".equals(design)) { probeVector(); return; }
             if (!"control".equals(design) && !"ring".equals(design) && !"cross".equals(design)) {
                 throw new IllegalArgumentException("Unknown design");
             }
@@ -143,6 +144,28 @@ public final class EmulatorFrroTrial {
                     throw new IllegalStateException("Rollback unverified; discard emulator");
                 }
             }
+        }
+    }
+
+    private static void probeVector() throws Exception {
+        if (android.os.Build.VERSION.SDK_INT != 36 || android.os.Process.myUid() != 0
+                || !"1".equals(prop("ro.kernel.qemu")) || !"userdebug".equals(prop("ro.build.type"))) {
+            throw new SecurityException("Disposable rooted emulator only");
+        }
+        Class<?> flags = Class.forName("android.view.flags.Flags");
+        boolean vector = (Boolean) flags.getMethod("enableVectorCursors").invoke(null);
+        System.out.println("VECTOR_CURSORS=" + vector);
+        System.out.println("VECTOR_A11Y=" + flags.getMethod("enableVectorCursorA11ySettings").invoke(null));
+        Resources res = Resources.getSystem();
+        for (String name : new String[]{"pointer_arrow","pointer_arrow_icon","pointer_arrow_vector","pointer_arrow_vector_icon","pointer_arrow_large"}) {
+            int id = res.getIdentifier(name,"drawable",TARGET);
+            if (id == 0) { System.out.println("RESOURCE_ABSENT=" + name); continue; }
+            TypedValue value = new TypedValue();
+            res.getValue(id,value,true);
+            System.out.println("RESOURCE=" + name + " -> " + value.string);
+        }
+        if (!vector || res.getIdentifier("pointer_arrow_vector","drawable",TARGET) == 0) {
+            throw new IllegalStateException("Vector hypothesis not applicable; no overlay or setting mutation");
         }
     }
 

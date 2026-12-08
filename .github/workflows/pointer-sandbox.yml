@@ -1,4 +1,4 @@
-name: FRRO D5 native refresh visual gate (API36)
+name: FRRO D5b vector target visual gate (API36)
 on:
   push:
     branches: [research/41-d5-native-refresh]

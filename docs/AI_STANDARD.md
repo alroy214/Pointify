@@ -6,7 +6,7 @@ Status: engineering requirements for AI features and experimental AI modules. Ex
 
 - Keep provider-specific SDK calls behind a small typed boundary separating availability, model preparation, generation, cancellation and cleanup from UI and editor operations. Use an injectable fake for deterministic tests. Avoid speculative abstraction for unimplemented providers.
 - Keep model output independent of saved design identity, persistence and native pointer control. Reuse the existing design model, validation and renderer at production integration; an isolated experiment may mirror the documented wire limits temporarily with tests and a documented migration.
-- Keep experiments separate from the production app, build graph, signing and existing workflows until integration is approved. For #31, integration is gated by completion of #23. Prefer structured vector parameters; generated bitmaps, agentic tools and additional providers require separate scope approval.
+- Keep experiments separate from the production app, build graph, signing and existing workflows until integration is approved. For #31, the #23 prerequisite is complete; integration still requires its own explicit approval and verification. Prefer structured vector parameters; generated bitmaps, agentic tools and additional providers require separate scope approval.
 
 ## Compatibility and lifecycle
 

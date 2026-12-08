@@ -1,12 +1,10 @@
 name: Pointify checks
 on:
-  pull_request:
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: read
-concurrency:
-  group: pointify-checks-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  actions: read
 jobs:
   checks:
     runs-on: ubuntu-latest
@@ -26,7 +24,19 @@ jobs:
         with:
           cmdline-tools-version: '15859902'
           packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
-      - run: sdkmanager --list_installed
+      - name: Set next preview version
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          last=$(gh api "repos/$GH_REPO/actions/workflows/signed-apk.yml/runs?per_page=1" --jq '.workflow_runs[0].run_number // 5')
+          [[ "$last" =~ ^[0-9]+$ ]]
+          patch=$((last - 4))
+          [[ "$patch" -ge 1 ]]
+          echo "POINTIFY_VERSION=0.2.$patch" >> "$GITHUB_ENV"
+          echo "POINTIFY_VERSION_CODE=$((100000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
       - name: Build and validate production and debug variants
         run: gradle :app:lintDebug :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease
       - name: Prepare shared emulator APKs
@@ -35,7 +45,11 @@ jobs:
           mkdir -p ci-apks
           cp app/build/outputs/apk/debug/app-debug.apk ci-apks/app-debug.apk
           cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk ci-apks/app-debug-androidTest.apk
-          gradle :app:assembleRelease -PpointifyPreview=true
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            gradle :app:lintRelease :app:assembleRelease -PpointifyPreview=true -PpointifyVersion="$POINTIFY_VERSION" -PpointifyVersionCode="$POINTIFY_VERSION_CODE"
+          else
+            gradle :app:lintRelease :app:assembleRelease -PpointifyPreview=true
+          fi
           cp app/build/outputs/apk/release/app-release.apk ci-apks/preview-release.apk
           (cd ci-apks && sha256sum *.apk > SHA256SUMS.txt)
           python3 scripts/ci-instrumentation.py --self-test

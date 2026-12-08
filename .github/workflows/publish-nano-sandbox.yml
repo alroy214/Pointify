@@ -1,0 +1,205 @@
+name: Publish permanently signed Nano Sandbox
+on:
+  workflow_run:
+    workflows: ["Pointify Nano sandbox"]
+    types: [completed]
+    branches: [experiment/nano-designer]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful Nano sandbox candidate run ID
+        required: true
+        type: string
+permissions:
+  actions: read
+  contents: read
+concurrency:
+  group: nano-permanent-publisher
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: pointify-preview-signing
+    steps:
+      # No checkout, candidate execution, or candidate-controlled scripts.
+      - name: Validate source run and exact current branch
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[1-9][0-9]*$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > "$RUNNER_TEMP/nano-run.json"
+          branch=experiment/nano-designer
+          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$branch" --jq .object.sha)
+          jq -e --arg repo "$GITHUB_REPOSITORY" --arg branch "$branch" --arg sha "$current" '
+            .repository.full_name == $repo and .head_repository.full_name == $repo and
+            .head_branch == $branch and .head_sha == $sha and
+            .path == ".github/workflows/nano-sandbox.yml" and
+            .name == "Pointify Nano sandbox" and
+            (.event == "push" or .event == "workflow_dispatch") and
+            .status == "completed" and .conclusion == "success"
+          ' "$RUNNER_TEMP/nano-run.json" >/dev/null
+          number=$(jq -r .run_number "$RUNNER_TEMP/nano-run.json")
+          attempt=$(jq -r .run_attempt "$RUNNER_TEMP/nano-run.json")
+          workflow=$(jq -r .workflow_id "$RUNNER_TEMP/nano-run.json")
+          [[ "$number" =~ ^[1-9][0-9]*$ && "$attempt" =~ ^[1-9][0-9]*$ && "$workflow" =~ ^[1-9][0-9]*$ && "$current" =~ ^[a-f0-9]{40}$ ]]
+          (( attempt < 100 && number <= 20998999 ))
+          code=$((100000 + number * 100 + attempt))
+          (( code <= 2100000000 ))
+          latest=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs" -f branch="$branch" -f per_page=1 --jq '.workflow_runs[0].id')
+          [[ "$latest" == "$RUN_ID" ]]
+          {
+            echo "run_id=$RUN_ID"
+            echo "attempt=$attempt"
+            echo "code=$code"
+            echo "sha=$current"
+            echo "workflow=$workflow"
+          } >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          name: Nano-signing-candidates-${{ steps.source.outputs.attempt }}
+          run-id: ${{ steps.source.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: candidate
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+      - name: Validate and sign both APKs using existing Preview key
+        env:
+          KEYSTORE: ${{ secrets.POINTIFY_PREVIEW_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.POINTIFY_PREVIEW_STORE_PASSWORD }}
+          CERT_PIN: ${{ vars.POINTIFY_PREVIEW_CERT_SHA256 }}
+          EXPECTED_CODE: ${{ steps.source.outputs.code }}
+        run: |
+          set -euo pipefail
+          [[ -n "$KEYSTORE" && -n "$STORE_PASSWORD" && "$CERT_PIN" =~ ^[a-fA-F0-9]{64}$ ]] || { echo "::error::Existing Preview signing environment is missing or invalid."; exit 1; }
+          [[ "$EXPECTED_CODE" =~ ^[0-9]+$ ]]
+          umask 077
+          key="$RUNNER_TEMP/pointify-preview.p12"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEYSTORE" | base64 --decode > "$key"
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          mkdir -p signed
+          # Use the SDK's verification API, not version-dependent CLI output.
+          verifier="$RUNNER_TEMP/VerifyNano.java"
+          cat > "$verifier" <<'JAVA'
+          import com.android.apksig.ApkVerifier;
+          import java.io.File;
+          import java.security.MessageDigest;
+          import java.util.HexFormat;
+
+          class VerifyNano {
+              public static void main(String[] args) throws Exception {
+                  var result = new ApkVerifier.Builder(new File(args[0])).build().verify();
+                  if (!result.isVerified()) {
+                      throw new SecurityException("APK signature verification failed: " + result.getErrors());
+                  }
+                  var signers = result.getSignerCertificates();
+                  if (signers.size() != 1 || result.isVerifiedUsingV31Scheme()) {
+                      throw new SecurityException("Expected a single non-rotated signer");
+                  }
+                  var actual = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                      .digest(signers.get(0).getEncoded()));
+                  if (!actual.equalsIgnoreCase(args[1])) {
+                      throw new SecurityException("Signing certificate pin mismatch: actual=" + actual);
+                  }
+                  System.out.println("Verified single pinned certificate: " + actual);
+              }
+          }
+          JAVA
+          jar="$tools/lib/apksigner.jar"
+          test -f "$jar"
+          verify_pin() {
+            java --class-path "$jar" "$verifier" "$1" "$2"
+          }
+          # Exercise the exact verifier with a throwaway certificate before using the permanent key.
+          testkey="$RUNNER_TEMP/nano-verifier-test.p12"
+          testcert="$RUNNER_TEMP/nano-verifier-test.der"
+          testapk="$RUNNER_TEMP/nano-verifier-test.apk"
+          trap 'rm -f "$key" "$testkey" "$testcert" "$testapk" "$testapk.idsig" "$verifier"' EXIT
+          keytool -genkeypair -alias test -keystore "$testkey" -storetype PKCS12 -storepass temporary-test-only -keyalg RSA -keysize 2048 -validity 1 -dname CN=NanoVerifierTest
+          keytool -exportcert -alias test -keystore "$testkey" -storepass temporary-test-only -file "$testcert"
+          testpin=$(sha256sum "$testcert" | cut -d' ' -f1)
+          "$tools/apksigner" sign --ks "$testkey" --ks-key-alias test --ks-pass pass:temporary-test-only --key-pass pass:temporary-test-only --v4-signing-enabled false --out "$testapk" candidate/Pointify-Nano-Sandbox-debug.apk
+          verify_pin "$testapk" "$testpin"
+          if verify_pin "$testapk" "$CERT_PIN"; then
+            echo "::error::Verifier incorrectly accepted a different certificate"; exit 1
+          fi
+          echo "Certificate verifier self-test passed"
+          for variant in debug optimized; do
+            file="Pointify-Nano-Sandbox-$variant.apk"
+            apk="candidate/$file"
+            [[ -f "$apk" && ! -L "$apk" ]]
+            "$tools/apksigner" verify "$apk"
+            badging=$("$tools/aapt" dump badging "$apk")
+            grep -q "^package: name='com.alroy.pointify.nanosandbox' versionCode='$EXPECTED_CODE'" <<< "$badging"
+            grep -q "^sdkVersion:'29'$" <<< "$badging"
+            permissions=$("$tools/aapt" dump permissions "$apk")
+            if grep -q 'android.permission.INTERNET' <<< "$permissions"; then
+              echo "::error::Unexpected INTERNET permission"; exit 1
+            fi
+            manifest=$("$tools/aapt" dump xmltree "$apk" AndroidManifest.xml)
+            if grep -Eq 'android:sharedUserId|android:sharedUserLabel' <<< "$manifest"; then
+              echo "::error::Shared Android UID is forbidden for Nano"; exit 1
+            fi
+            "$tools/apksigner" sign --ks "$key" --ks-key-alias pointify-preview --ks-pass env:STORE_PASSWORD --key-pass env:STORE_PASSWORD --v4-signing-enabled false --out "signed/$file" "$apk"
+            verify_pin "signed/$file" "$CERT_PIN"
+          done
+          (cd signed && sha256sum *.apk > SHA256SUMS)
+      - name: Recheck candidate freshness before publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ steps.source.outputs.run_id }}
+          ATTEMPT: ${{ steps.source.outputs.attempt }}
+          EXPECTED_SHA: ${{ steps.source.outputs.sha }}
+          WORKFLOW: ${{ steps.source.outputs.workflow }}
+        run: |
+          set -euo pipefail
+          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/experiment/nano-designer" --jq .object.sha)
+          [[ "$current" == "$EXPECTED_SHA" ]]
+          latest=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/$WORKFLOW/runs" -f branch=experiment/nano-designer -f per_page=1 --jq '.workflow_runs[0].id')
+          [[ "$latest" == "$RUN_ID" ]]
+          attempt=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" --jq 'if .conclusion == "success" then .run_attempt else 0 end')
+          [[ "$attempt" == "$ATTEMPT" ]]
+      - name: Deliver permanently signed optimized APK
+        id: optimized
+        uses: actions/upload-artifact@v7
+        with:
+          path: signed/Pointify-Nano-Sandbox-optimized.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+      - name: Deliver permanently signed debug APK
+        id: debug
+        uses: actions/upload-artifact@v7
+        with:
+          path: signed/Pointify-Nano-Sandbox-debug.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@v7
+        with:
+          path: signed/SHA256SUMS
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+      - name: Publish download links in run summary
+        env:
+          OPTIMIZED: ${{ steps.optimized.outputs.artifact-url }}
+          DEBUG: ${{ steps.debug.outputs.artifact-url }}
+          CODE: ${{ steps.source.outputs.code }}
+        run: |
+          printf 'Permanent Nano signing · versionCode %s\n\n[Optimized APK](%s)\n\n[Debug APK](%s)\n' "$CODE" "$OPTIMIZED" "$DEBUG" >> "$GITHUB_STEP_SUMMARY"

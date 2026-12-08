@@ -1,31 +1,51 @@
 package com.alroy.pointify.core
 
+private const val CLASSIC_TIP_X = .18f
+private const val CLASSIC_TIP_Y = .10f
+private const val SLIM_TIP_X = .20f
+private const val SLIM_TIP_Y = .11f
+private const val HAND_TIP_X = .47f
+private const val HAND_TIP_Y = .10f
+private const val DEX_VIEWPORT = 24f
+private const val DEX_TIP_X = 4.5f / DEX_VIEWPORT
+private const val DEX_TIP_Y = 3.5f / DEX_VIEWPORT
+
 enum class Shape(val label: String, val tipX: Float = .5f, val tipY: Float = .5f) {
-    Arrow("Studio arrow", .16f, .12f),
-    ClassicArrow("Classic arrow", .18f, .10f),
-    SlimArrow("Slim arrow", .20f, .11f),
-    LinkHand("Link hand", .47f, .10f),
+    Arrow("Studio arrow", PointerLimits.DEFAULT_HOTSPOT_X, PointerLimits.DEFAULT_HOTSPOT_Y),
+    ClassicArrow("Classic arrow", CLASSIC_TIP_X, CLASSIC_TIP_Y),
+    SlimArrow("Slim arrow", SLIM_TIP_X, SLIM_TIP_Y),
+    LinkHand("Link hand", HAND_TIP_X, HAND_TIP_Y),
     TextBeam("Text beam"),
-    Dot("Dot"), Diamond("Diamond"), Ring("Ring"), Cross("Cross"), Triangle("Triangle"),
-    ModernDex("Modern DeX", 4.5f/24f, 3.5f/24f)
+    Dot("Dot"),
+    Diamond("Diamond"),
+    Ring("Ring"),
+    Cross("Cross"),
+    Triangle("Triangle"),
+    ModernDex("Modern DeX", DEX_TIP_X, DEX_TIP_Y)
 }
 data class PointerDesign(
     val shape: Shape = Shape.Arrow,
     val fill: Int = 0xff4169e1.toInt(),
     val outline: Int = 0xff14274c.toInt(),
-    val sizeDp: Float = 28f,
-    val strokeDp: Float = 1.5f,
-    val opacity: Float = 1f,
-    val hotspotX: Float = .16f,
-    val hotspotY: Float = .12f,
+    val sizeDp: Float = PointerLimits.DEFAULT_SIZE_DP,
+    val strokeDp: Float = PointerLimits.DEFAULT_STROKE_DP,
+    val opacity: Float = PointerLimits.MAX_OPACITY,
+    val hotspotX: Float = PointerLimits.DEFAULT_HOTSPOT_X,
+    val hotspotY: Float = PointerLimits.DEFAULT_HOTSPOT_Y,
     val imageId: String? = null
 ) {
     fun validated() = copy(
-        sizeDp = sizeDp.finiteOr(28f).coerceIn(16f, 64f),
-        strokeDp = strokeDp.finiteOr(1.5f).coerceIn(0f, 4f),
-        opacity = opacity.finiteOr(1f).coerceIn(.1f, 1f),
-        hotspotX = hotspotX.finiteOr(.16f).coerceIn(0f, .99f),
-        hotspotY = hotspotY.finiteOr(.12f).coerceIn(0f, .99f)
+        sizeDp = sizeDp.finiteOr(PointerLimits.DEFAULT_SIZE_DP).coerceIn(PointerLimits.SIZE),
+        strokeDp = strokeDp.finiteOr(
+            PointerLimits.DEFAULT_STROKE_DP
+        ).coerceIn(PointerLimits.STROKE),
+        opacity = opacity.finiteOr(PointerLimits.MAX_OPACITY).coerceIn(PointerLimits.OPACITY),
+        hotspotX = hotspotX.finiteOr(
+            PointerLimits.DEFAULT_HOTSPOT_X
+        ).coerceIn(PointerLimits.HOTSPOT),
+        hotspotY = hotspotY.finiteOr(
+            PointerLimits.DEFAULT_HOTSPOT_Y
+        ).coerceIn(PointerLimits.HOTSPOT)
     )
     fun withShape(value: Shape): PointerDesign =
         copy(shape = value, imageId = null, hotspotX = value.tipX, hotspotY = value.tipY)
@@ -37,20 +57,25 @@ data class PointerDesign(
 }
 private fun Float.finiteOr(default: Float) = if (isFinite()) this else default
 
-
 /** Use the same name contract for a locally saved design and an imported one. */
 internal fun validateProfileName(raw: String): String {
     val name = raw.trim()
-    require(name.isNotEmpty() && name.length <= 40 &&
-        name.none { it.isISOControl() || it in '\u202a'..'\u202e' || it in '\u2066'..'\u2069' } &&
-        name.any { !it.isWhitespace() && Character.getType(it) != Character.FORMAT.toInt() }) {
+    require(
+        name.isNotEmpty() && name.length <= PointerLimits.MAX_NAME_LENGTH &&
+            name.none {
+                it.isISOControl() || it in '\u202a'..'\u202e' || it in '\u2066'..'\u2069'
+            } &&
+            name.any { !it.isWhitespace() && Character.getType(it) != Character.FORMAT.toInt() }
+    ) {
         "Invalid design name"
     }
     var index = 0
     while (index < name.length) {
         val ch = name[index++]
         if (Character.isHighSurrogate(ch)) {
-            require(index < name.length && Character.isLowSurrogate(name[index++])) { "Invalid design name" }
+            require(index < name.length && Character.isLowSurrogate(name[index++])) {
+                "Invalid design name"
+            }
         } else {
             require(!Character.isLowSurrogate(ch)) { "Invalid design name" }
         }

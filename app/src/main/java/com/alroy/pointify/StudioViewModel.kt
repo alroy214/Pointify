@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.alroy.pointify.core.LocalImages
+import com.alroy.pointify.core.PointerLimits
 import com.alroy.pointify.core.StudioState
 import com.alroy.pointify.core.StudioStore
 import com.alroy.pointify.engine.SamsungEngine
@@ -17,8 +18,8 @@ import kotlinx.coroutines.launch
  *
  * Deliberately does not own a native preview job, Activity reference, launcher
  * or display listener: those must remain bound to the visible composition.
- * Unsaved editing state retains its existing composition lifetime until its
- * configuration-change and process-restoration contract is reviewed.
+ * The editor owns a separate bounded saveable session; this ViewModel owns
+ * persisted data and application-scoped dependencies.
  */
 internal class StudioViewModel(application: Application) : AndroidViewModel(application) {
     val store = StudioStore(application)
@@ -31,7 +32,13 @@ internal class StudioViewModel(application: Application) : AndroidViewModel(appl
     fun addColor(color: Int) {
         viewModelScope.launch {
             store.change { current ->
-                current.copy(customColors = (listOf(color) + current.customColors).distinct().take(24))
+                current.copy(
+                    customColors = (
+                        listOf(
+                            color
+                        ) + current.customColors
+                        ).distinct().take(PointerLimits.MAX_PERSONAL_COLORS)
+                )
             }
         }
     }

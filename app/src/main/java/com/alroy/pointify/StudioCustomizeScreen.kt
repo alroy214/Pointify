@@ -1,19 +1,24 @@
 package com.alroy.pointify
-
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import com.alroy.pointify.core.*
+import com.alroy.pointify.core.LocalImages
+import com.alroy.pointify.core.PointerDesign
+import com.alroy.pointify.core.SavedPointer
 
 @Composable
 internal fun StudioCustomizeScreen(
     draft: PointerDesign,
     images: LocalImages,
     wide: Boolean,
-    anchor: (String) -> Modifier,
+    anchor: (DetailAnchor) -> Modifier,
     profile: SavedPointer?,
     hasSavedDesign: Boolean,
     actions: DesignActions,
@@ -32,28 +37,41 @@ internal fun StudioCustomizeScreen(
 ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) {
-            SectionTitle("POINTER STUDIO", "Make it yours", "Fine-tune the shape, color and precision.")
+            SectionTitle(
+                stringResource(R.string.ui_pointer_studio),
+                stringResource(R.string.ui_make_it_yours),
+                stringResource(R.string.ui_fine_tune_the_shape_color_and_precision)
+            )
         }
-        ResetButton("Design", reset)
+        ResetButton(stringResource(R.string.ui_design), reset)
     }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         DesignSaveActions(hasSavedDesign, actions.enabled, save, saveNew, canApply, apply)
-        EditorFileActions(profile, actions, canApply, preview, previewSeconds, cancelPreview, importImage, importDesign)
+        EditorFileActions(
+            profile,
+            actions,
+            canApply,
+            preview,
+            previewSeconds,
+            cancelPreview,
+            importImage,
+            importDesign
+        )
     }
     if (wide) {
         Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Hero(draft, images, false)
-                Precision(draft, images, edit, anchor("precision"))
+                Precision(draft, images, edit, anchor(DetailAnchor.Precision))
             }
             Column(Modifier.weight(1f)) {
-                EditorControls(draft, edit, anchor("shape"))
+                EditorControls(draft, edit, anchor(DetailAnchor.Shape))
             }
         }
     } else {
         Hero(draft, images, false)
-        EditorControls(draft, edit, anchor("shape"))
-        Precision(draft, images, edit, anchor("precision"))
+        EditorControls(draft, edit, anchor(DetailAnchor.Shape))
+        Precision(draft, images, edit, anchor(DetailAnchor.Precision))
     }
     displayScaling()
 }

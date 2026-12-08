@@ -7,13 +7,15 @@ import android.util.Log
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerRenderer
 import com.alroy.pointify.core.PointerRequest
+import com.alroy.pointify.core.StudioState
 import com.alroy.pointify.core.StudioStore
+import com.alroy.pointify.core.recoverOperation
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
-import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -22,36 +24,68 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
 internal object PointerRequests {
+    private const val PREVIEW_SECONDS = 5
+    private const val SECOND_MS = 1_000L
     private val lock = Mutex()
 
-    suspend fun apply(request: PointerRequest, store: StudioStore, images: LocalImages, engine: PointerEngine, profileId: String? = null) =
-        lock.withLock {
-            submit(request, images, engine).also { result ->
-                if (result == EngineResult.Submitted) store.change { current ->
-                    current.copy(lastPointerRequest = request, draft = request.design,
-                        savedDraft = request.design, activeProfileId = profileId?.takeIf { id -> current.saved.any { it.id == id } })
+    suspend fun apply(
+        request: PointerRequest,
+        store: StudioStore,
+        images: LocalImages,
+        engine: PointerEngine,
+        profileId: String? = null
+    ) = lock.withLock {
+        val icon = renderIcon(request, images)
+        coroutineContext.ensureActive()
+        // Once submitted, finish the durable record even if the Activity goes away.
+        withContext(NonCancellable) {
+            withContext(Dispatchers.Main.immediate) { engine.apply(icon) }.also { result ->
+                if (result == EngineResult.Submitted) {
+                    store.change { current ->
+                        current.copy(
+                            lastPointerRequest = request,
+                            draft = request.design,
+                            savedDraft = request.design,
+                            activeProfileId = profileId?.takeIf { id ->
+                                current.saved.any { it.id == id }
+                            }
+                        )
+                    }
                 }
             }
         }
+    }
 
     suspend fun restore(store: StudioStore, engine: PointerEngine) = lock.withLock {
-        withContext(Dispatchers.Main.immediate) { engine.restore() }.also { result ->
-            if (result == EngineResult.Submitted) store.change { it.copy(lastPointerRequest = null) }
+        coroutineContext.ensureActive()
+        withContext(NonCancellable) {
+            withContext(Dispatchers.Main.immediate) { engine.restore() }.also { result ->
+                if (result == EngineResult.Submitted) {
+                    store.change { it.copy(lastPointerRequest = null) }
+                }
+            }
         }
     }
 
     suspend fun factoryReset(store: StudioStore, engine: PointerEngine) = lock.withLock {
-        store.change { com.alroy.pointify.core.StudioState() }
+        store.change { StudioState() }
         withContext(Dispatchers.Main.immediate) {
-            if(engine.available) engine.restore() else EngineResult.Failed("Native pointer API unavailable.")
+            if (engine.available) {
+                engine.restore()
+            } else {
+                EngineResult.Failed(
+                    "Native pointer API unavailable."
+                )
+            }
         }
     }
 
-    suspend fun onBoot(store: StudioStore, images: LocalImages, engine: PointerEngine) = lock.withLock {
-        val state = store.states.first()
-        val request = state.lastPointerRequest
-        if (state.remouseOnBoot && request != null) submit(request, images, engine) else null
-    }
+    suspend fun onBoot(store: StudioStore, images: LocalImages, engine: PointerEngine) =
+        lock.withLock {
+            val state = store.states.first()
+            val request = state.lastPointerRequest
+            if (state.remouseOnBoot && request != null) submit(request, images, engine) else null
+        }
 
     /**
      * A temporary native request, never persisted. Hold the same lock used by
@@ -80,19 +114,22 @@ internal object PointerRequests {
                 engine.apply(candidateIcon)
             }
             if (result == EngineResult.Submitted) {
-                for (seconds in 5 downTo 1) {
+                for (seconds in PREVIEW_SECONDS downTo 1) {
                     onTick(seconds)
-                    delay(1000L)
+                    delay(SECOND_MS)
                 }
             }
             result
         } finally {
             if (attempted) {
                 withContext(NonCancellable + Dispatchers.Main.immediate) {
-                    val result = try {
+                    val result = recoverOperation(
+                        propagateCancellation = false,
+                        onFailure = { error ->
+                            EngineResult.Failed(error.message ?: error.javaClass.simpleName)
+                        }
+                    ) {
                         if (previousIcon == null) engine.restore() else engine.apply(previousIcon)
-                    } catch (error: Exception) {
-                        EngineResult.Failed(error.message ?: error.javaClass.simpleName)
                     }
                     onRollback(result)
                 }
@@ -110,28 +147,56 @@ internal object PointerRequests {
             }
         }
 
-    private suspend fun submit(request: PointerRequest, images: LocalImages, engine: PointerEngine): EngineResult {
+    private suspend fun submit(
+        request: PointerRequest,
+        images: LocalImages,
+        engine: PointerEngine
+    ): EngineResult {
         val rendered = withContext(Dispatchers.IO) {
-            PointerRenderer.render(request.design, request.density, images.get(request.design.imageId))
+            val image = images.get(request.design.imageId)
+            try {
+                PointerRenderer.render(request.design, request.density, image)
+            } finally {
+                image?.recycle()
+            }
         }
-        Log.i("Pointify", "Submitting native pointer globally: density=${request.density}, bitmap=${rendered.bitmap.width}x${rendered.bitmap.height}, hotspot=${rendered.x},${rendered.y}")
+        Log.i(
+            "Pointify",
+            "Submitting native pointer globally: density=${request.density}, " +
+                "bitmap=${rendered.bitmap.width}x${rendered.bitmap.height}, " +
+                "hotspot=${rendered.x},${rendered.y}"
+        )
         return withContext(Dispatchers.Main.immediate) { engine.apply(rendered.icon()) }
     }
 }
 
 class RemouseOnBootReceiver : BroadcastReceiver() {
+    private companion object {
+        const val BOOT_TIMEOUT_MS = 8_000L
+    }
+
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
         val app = context.applicationContext
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val result = withTimeout(8_000) {
-                    PointerRequests.onBoot(StudioStore(app), LocalImages(app), SamsungEngine())
+                recoverOperation<Unit>(propagateCancellation = false, onFailure = { error ->
+                    Log.w(
+                        "Pointify",
+                        "Could not reapply pointer after boot: ${error.javaClass.simpleName}"
+                    )
+                }) {
+                    val result = withTimeout(BOOT_TIMEOUT_MS) {
+                        PointerRequests.onBoot(StudioStore(app), LocalImages(app), SamsungEngine())
+                    }
+                    if (result is EngineResult.Failed) {
+                        Log.w(
+                            "Pointify",
+                            "Could not reapply pointer after boot: ${result.reason}"
+                        )
+                    }
                 }
-                if (result is EngineResult.Failed) Log.w("Pointify", "Could not reapply pointer after boot: ${result.reason}")
-            } catch (error: Exception) {
-                Log.w("Pointify", "Could not reapply pointer after boot: ${error.javaClass.simpleName}")
             } finally {
                 pending.finish()
             }

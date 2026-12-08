@@ -30,6 +30,16 @@ function Get-Status($Nodes) {
     }
     return ''
 }
+function Get-ReadinessAction([string]$Status,[bool]$Retried) {
+    if ($Status -like 'Ready*') { return 'ready' }
+    if ($Status -like 'Nano request failed.*') { return 'fail' }
+    if ($Status -like 'Cancelled.*') {
+        if ($Retried) { return 'cancelled' }
+        return 'recheck'
+    }
+    if ($Status -match 'unavailable|^Model download required|^Model downloading|^Downloaded ') { return 'blocked' }
+    return 'wait'
+}
 function Assert-Test([bool]$Condition,[string]$Label) {
     if (-not $Condition) { throw "Self-test failed: $Label" }
 }
@@ -44,6 +54,13 @@ if ($SelfTest) {
     Assert-Test ($nodes.Count -eq 1) 'package isolation'
     Assert-Test ((Get-Status $nodes) -like 'Nano request failed.*') 'failure detection'
     Assert-Test (@(Get-AppNodes '<hierarchy><node package="other.app" text="Ready X"/></hierarchy>').Count -eq 0) 'no foreign UI nodes'
+    $cancelled = @(Get-AppNodes '<hierarchy><node package="com.alroy.pointify.nanosandbox" text="Cancelled. Check availability before retrying."/></hierarchy>')
+    $status = Get-Status $cancelled
+    Assert-Test ((Get-ReadinessAction $status $false) -eq 'recheck') 'first cancellation recheck'
+    Assert-Test ((Get-ReadinessAction $status $true) -eq 'cancelled') 'second cancellation stops'
+    Assert-Test ((Get-ReadinessAction 'Ready X' $true) -eq 'ready') 'ready after recovery'
+    Assert-Test ((Get-ReadinessAction 'Nano request failed. Stage: INITIALIZE' $false) -eq 'fail') 'real error never retried'
+    Assert-Test ((Get-ReadinessAction 'Model download required.' $false) -eq 'blocked') 'no automatic download'
     Write-Host 'Self-tests passed.'
     return
 }
@@ -142,21 +159,50 @@ function Tap-Node($Node) {
 }
 function Wait-Ready {
     $clock = [Diagnostics.Stopwatch]::StartNew()
+    $retried = $false
+    $last = ''
     while ($clock.Elapsed.TotalSeconds -lt 45) {
         $nodes = @(Read-Ui)
-        $s = Get-Status $nodes
-        if ($s -like 'Ready*') { return $s }
-        if ($s -like 'Nano request failed.*') { throw $s }
-        if ($s -match 'unavailable|^Model download required|^Model downloading|^Downloaded ') { throw "BLOCKED: $s" }
+        $status = Get-Status $nodes
+        $report.availability = $status
+        if ($status -ne $last) {
+            Write-Host "Nano status: $status"
+            $last = $status
+        }
+        $action = Get-ReadinessAction $status $retried
+        switch ($action) {
+            'ready' { return $status }
+            'fail' { throw $status }
+            'blocked' { throw "BLOCKED: $status" }
+            'cancelled' {
+                $report.visibility = Get-VisibilityDiagnostics
+                throw "BLOCKED: Nano availability check cancelled again after one recheck."
+            }
+            'recheck' {
+                $check = @($nodes | Where-Object {
+                    $_.GetAttribute('class') -eq 'android.widget.Button' -and
+                    $_.GetAttribute('text') -ieq 'Check availability' -and
+                    $_.GetAttribute('enabled') -eq 'true'
+                })
+                if ($check.Count -eq 1) {
+                    $retried = $true
+                    $report.readinessRechecks++
+                    Write-Host 'Initial check cancelled; requesting one explicit availability recheck.'
+                    Tap-Node $check[0]
+                    $clock.Restart()
+                    Start-Sleep -Seconds 2
+                }
+            }
+        }
         Start-Sleep -Milliseconds 500
     }
-    throw 'Timed out waiting for real SDK readiness'
+    throw "Timed out waiting for real SDK readiness. Last status: $last"
 }
 $work = Join-Path ([IO.Path]::GetTempPath()) ("Pointify-Nano-" + [Guid]::NewGuid().ToString('N'))
 $null = New-Item -ItemType Directory -Path $work
 $reportPath = Join-Path $work 'Pointify-Nano-device-report.json'
 $script:nonce = [Guid]::NewGuid().ToString('N')
-$report = [ordered]@{ schema=1; utc=[DateTime]::UtcNow.ToString('o'); runId=$null; variant=$Variant; version=$null; versionCode=$null; model=$null; install=$null; availability=$null; visibility=$null; prompts=@(); result='FAIL'; error=$null; initStack=@() }
+$report = [ordered]@{ schema=1; utc=[DateTime]::UtcNow.ToString('o'); runId=$null; variant=$Variant; version=$null; versionCode=$null; model=$null; install=$null; availability=$null; readinessRechecks=0; visibility=$null; prompts=@(); result='FAIL'; error=$null; initStack=@() }
 $exitCode = 1
 try {
     $script:gh = (Get-Command gh.exe -ErrorAction Stop).Source
@@ -286,7 +332,7 @@ class VerifyNano {
 } catch {
     $message = $_.Exception.Message
     if ($message -like 'BLOCKED:*') { $report.result='BLOCKED'; $report.error=$message; $exitCode=2 }
-    elseif ($message -match '^(Nano request failed\.|Real generation failed or timed out:)') { $report.error=$message }
+    elseif ($message -match '^(Nano request failed\.|Real generation failed or timed out:|Timed out waiting for real SDK readiness\.)') { $report.error=$message }
     else { $report.error='Local setup, download, verification, install or UI automation failed; see local console.' }
     Write-Warning $message
     if (Get-Variable target -Scope Script -ErrorAction SilentlyContinue) {

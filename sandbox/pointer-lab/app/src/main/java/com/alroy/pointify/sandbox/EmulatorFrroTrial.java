@@ -10,7 +10,7 @@ import java.lang.reflect.Method;
 /** Emulator-only experiment. Not an application component or user-facing root action. */
 public final class EmulatorFrroTrial {
     private static final String OWNER = "com.android.shell";
-    private static final String NAME = "PointifyLabHandAsset";
+    private static final String NAME = "PointifyLabHandVisual";
     private static final String CONTROL_NAME = "PointifyLabAssetControl";
     private static final String TARGET = "android";
     private static final String RESOURCE = "android:drawable/pointer_arrow";
@@ -124,6 +124,12 @@ public final class EmulatorFrroTrial {
                 System.out.println("LOOKUP_CHANGED=" + !baseline.equals(changed));
                 if (!isEnabled) throw new IllegalStateException("Overlay did not enable; policy or idmap failure");
                 if (baseline.equals(changed)) throw new IllegalStateException("Enabled but resource lookup unchanged");
+                // Keep overlay active for host-side mouse and screenshot observations.
+                // No cache hook, configuration change, process restart, or input service call.
+                System.out.println("VISUAL_WINDOW_OPEN=true");
+                System.out.flush();
+                Thread.sleep(45000);
+                System.out.println("VISUAL_WINDOW_CLOSED=true");
             }
         } finally {
             try {

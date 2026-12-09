@@ -124,7 +124,7 @@ class StudioNavigationTest {
         compose.onNodeWithTag("studio-detail-scroll").assertExists()
     }
 
-    @Test fun cleanEditorExitsWithoutConfirmationAndReopensAtTop() {
+    @Test fun cleanEditorExitsWithoutConfirmationAndRestoresScroll() {
         mainList()
         select("Editor")
         val expand = compose.onNodeWithContentDescription("Expand Customize")
@@ -133,13 +133,14 @@ class StudioNavigationTest {
         expand.performClick()
         scrollToBottom("studio-detail-scroll")
         assertNaturalBottom("studio-detail-scroll", "studio-detail-end")
+        val editorPosition = scrollPosition("studio-detail-scroll")
         compose.onNodeWithTag("studio-back").performClick()
         compose.onNodeWithText("Leave Customize?").assertDoesNotExist()
         mainList()
         assertEquals(mainPosition, scrollPosition("studio-main-scroll"), 2f)
         expand.performClick()
         compose.waitForIdle()
-        assertEquals(0f, scrollPosition("studio-detail-scroll"), 2f)
+        assertEquals(editorPosition, scrollPosition("studio-detail-scroll"), 2f)
     }
 
     private fun changeSize() {

@@ -1,17 +1,15 @@
 package com.alroy.pointify
 
-internal data class StableReleaseVersion(
-    val major: Int,
-    val minor: Int,
-    val patch: Int
-) : Comparable<StableReleaseVersion> {
+internal data class StableReleaseVersion(val major: Int, val minor: Int, val patch: Int) :
+    Comparable<StableReleaseVersion> {
     override fun compareTo(other: StableReleaseVersion): Int =
         compareValuesBy(this, other, { it.major }, { it.minor }, { it.patch })
 
     override fun toString() = "$major.$minor.$patch"
 
     companion object {
-        private val pattern = Regex("(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})")
+        private val pattern =
+            Regex("(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})")
 
         fun parse(value: String): StableReleaseVersion? {
             val match = pattern.matchEntire(value) ?: return null

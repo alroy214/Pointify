@@ -17,8 +17,13 @@ class StableReleaseVersionTest {
     @Test
     fun rejectsOtherChannelsAndMalformedTags() {
         listOf(
-            "enabler-v2", "pointify-pr-54-48109441942-1",
-            "v0.2.26-preview", "v01.2.3", "v1.2.9999999999", "v1.2", "0.2.26"
+            "enabler-v2",
+            "pointify-pr-54-48109441942-1",
+            "v0.2.26-preview",
+            "v01.2.3",
+            "v1.2.9999999999",
+            "v1.2",
+            "0.2.26"
         ).forEach { assertNull(StableReleaseVersion.parseTag(it)) }
     }
 }

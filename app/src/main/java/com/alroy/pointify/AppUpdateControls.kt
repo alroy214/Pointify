@@ -48,7 +48,7 @@ internal fun AppUpdateControls() {
     )
     if (context.packageName != "com.alroy.pointify" || current == null) {
         TextButton(onClick = {
-            browserFailed = !openRelease(context, AppUpdateChecker.previewUrl)
+            browserFailed = !openRelease(context, AppUpdateChecker.PREVIEW_URL)
         }) {
             Text(stringResource(R.string.updates_preview))
         }
@@ -81,8 +81,11 @@ private fun MainUpdateControls(
                 label = {
                     Text(
                         stringResource(
-                            if (choice == AppReleaseChannel.STABLE) R.string.updates_stable_channel
-                            else R.string.updates_main_preview_channel
+                            if (choice == AppReleaseChannel.STABLE) {
+                                R.string.updates_stable_channel
+                            } else {
+                                R.string.updates_main_preview_channel
+                            }
                         )
                     )
                 }

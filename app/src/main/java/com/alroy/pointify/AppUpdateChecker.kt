@@ -17,12 +17,15 @@ internal object AppUpdateChecker {
     private const val PAGE_SIZE = 100
     private const val MAX_PAGES = 3
 
-    const val previewUrl = RELEASES
+    const val PREVIEW_URL = RELEASES
 
     suspend fun latest(channel: AppReleaseChannel): StableReleaseVersion? =
         withContext(Dispatchers.IO) {
             when (channel) {
-                AppReleaseChannel.STABLE -> parseRelease(JSONObject(request("$API/latest")), channel)
+                AppReleaseChannel.STABLE -> parseRelease(
+                    JSONObject(request("$API/latest")),
+                    channel
+                )
                     ?: throw IOException("Stable release metadata unavailable")
                 AppReleaseChannel.PREVIEW -> latestMainPreview()
             }

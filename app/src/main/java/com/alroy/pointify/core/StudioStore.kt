@@ -31,7 +31,8 @@ data class StudioState(
     val customColors: List<Int> = emptyList(),
     val savedDraft: PointerDesign? = null,
     val activeProfileId: String? = null,
-    val adaptiveScalingEnabled: Boolean = true
+    val adaptiveScalingEnabled: Boolean = true,
+    val displayScaleOverrides: Map<String, Float> = emptyMap()
 )
 
 internal fun StudioState.saveProfile(
@@ -198,6 +199,7 @@ class StudioStore(context: Context) {
         )
         .put("appearance", s.appearance.encode()).put("remouseOnBoot", s.remouseOnBoot)
         .put("adaptiveScalingEnabled", s.adaptiveScalingEnabled)
+        .put("displayScaleOverrides", JSONObject(s.displayScaleOverrides))
         .put("customColors", JSONArray(s.customColors))
         .put("activeProfileId", s.activeProfileId ?: JSONObject.NULL)
         .put("savedDraft", s.savedDraft?.let { design(it) } ?: JSONObject.NULL)
@@ -263,9 +265,22 @@ class StudioStore(context: Context) {
                 }
             },
             lastPointerRequest = decodeRequest(o.optJSONObject("lastPointerRequest")),
-            adaptiveScalingEnabled = o.optBoolean("adaptiveScalingEnabled", true)
+            adaptiveScalingEnabled = o.optBoolean("adaptiveScalingEnabled", true),
+            displayScaleOverrides = decodeDisplayScales(o.optJSONObject("displayScaleOverrides"))
         )
     }.getOrDefault(StudioState())
+
+    private fun decodeDisplayScales(json: JSONObject?): Map<String, Float> {
+        if (json == null) return emptyMap()
+        return json.keys().asSequence().mapNotNull { key ->
+            val scale = json.optDouble(key).toFloat()
+            if (key.matches(Regex("v1:[a-f0-9]{64}")) && scale in PointerLimits.DISPLAY_SCALE) {
+                key to scale
+            } else {
+                null
+            }
+        }.toMap()
+    }
 
     private fun decodeRequest(request: JSONObject?): PointerRequest? {
         if (request == null) return null

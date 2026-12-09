@@ -61,6 +61,9 @@ internal fun StudioSettingsScreen(
             Text(stringResource(R.string.ui_restore_system_pointer_3455a13e))
         }
     }
+    if (AdaptiveScalingService.isSupported()) {
+        ConnectedDisplayScales(state, changeAppearance)
+    }
     Text(
         stringResource(R.string.ui_app_appearance),
         modifier = anchor(DetailAnchor.Appearance),

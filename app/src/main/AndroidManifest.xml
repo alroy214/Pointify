@@ -15,6 +15,13 @@
         <service android:name=".engine.AdaptiveScalingService" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Resize an applied mouse cursor when moving between connected displays"/>
         </service>
+        <receiver android:name=".engine.DisplayConnectionReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.HDMI_PLUGGED"/>
+                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"/>
+                <action android:name="android.hardware.usb.action.USB_DEVICE_DETACHED"/>
+            </intent-filter>
+        </receiver>
         <receiver android:name=".engine.RemouseOnBootReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED"/>

@@ -278,4 +278,8 @@
     <string name="adaptive_scaling_notification">Adapting pointer size across displays</string>
     <string name="adaptive_scaling_channel">Display scaling</string>
     <string name="adaptive_scaling_experimental_note">Automatic resizing is experimental on supported Samsung firmware. Otherwise Apply uses the screen Pointify is open on.</string>
+    <string name="connected_display_scales">Connected display sizes</string>
+    <string name="display_identity_ambiguous">%1$s: identity is ambiguous; using the default size.</string>
+    <string name="display_use_default">Use default size</string>
+    <string name="display_identity_note">Saved on this device using a best-effort display fingerprint. Identical screens may not be distinguishable.</string>
 </resources>

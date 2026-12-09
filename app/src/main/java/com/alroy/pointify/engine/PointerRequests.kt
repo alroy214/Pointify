@@ -27,6 +27,7 @@ internal object PointerRequests {
     private const val PREVIEW_SECONDS = 5
     private const val SECOND_MS = 1_000L
     private val lock = Mutex()
+
     @Volatile
     var nativeRevision = 0L
         private set
@@ -40,10 +41,14 @@ internal object PointerRequests {
     ): Long? {
         if (!lock.tryLock()) return null
         try {
-            if (store.states.first().lastPointerRequest != expected) return null
-            return when (val result = withContext(engine.requestDispatcher) { engine.apply(icon) }) {
-                EngineResult.Submitted -> nativeRevision
-                is EngineResult.Failed -> error(result.reason)
+            return if (store.states.first().lastPointerRequest != expected) {
+                null
+            } else {
+                val result = withContext(engine.requestDispatcher) { engine.apply(icon) }
+                when (result) {
+                    EngineResult.Submitted -> nativeRevision
+                    is EngineResult.Failed -> error(result.reason)
+                }
             }
         } finally {
             lock.unlock()

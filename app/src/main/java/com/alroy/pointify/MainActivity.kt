@@ -21,35 +21,22 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.alroy.pointify.core.Appearance
+import com.alroy.pointify.core.ThemeMode
 import com.alroy.pointify.engine.AdaptiveScalingService
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.launch
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.alroy.pointify.core.Appearance
-import com.alroy.pointify.core.ThemeMode
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val model = ViewModelProvider(this)[StudioViewModel::class.java]
-        if (AdaptiveScalingService.isSupported()) {
-            lifecycleScope.launch {
-                repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                    combine(
-                        model.store.states.distinctUntilChangedBy {
-                            it.lastPointerRequest to it.adaptiveScalingEnabled
-                        },
-                        AdaptiveScalingService.displayChanges(this@MainActivity)
-                    ) { state, _ -> state }.collect { state ->
-                        AdaptiveScalingService.startIfNeeded(this@MainActivity, state)
-                    }
-                }
-            }
-        }
+        observeDisplayScaling(model)
         setContent {
             val state by model.state.collectAsStateWithLifecycle()
             val dark = when (state?.theme) {
@@ -96,6 +83,27 @@ class MainActivity : ComponentActivity() {
                             ?: Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 CircularProgressIndicator()
                             }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun observeDisplayScaling(model: StudioViewModel) {
+        if (AdaptiveScalingService.isSupported()) {
+            lifecycleScope.launch {
+                repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    combine(
+                        model.store.states.distinctUntilChangedBy {
+                            Triple(
+                                it.lastPointerRequest,
+                                it.adaptiveScalingEnabled,
+                                it.displayScaleOverrides
+                            )
+                        },
+                        AdaptiveScalingService.displayChanges(this@MainActivity)
+                    ) { state, _ -> state }.collect { state ->
+                        AdaptiveScalingService.startIfNeeded(this@MainActivity, state)
                     }
                 }
             }

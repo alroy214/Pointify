@@ -892,9 +892,16 @@ private class StudioLibraryState(
     private val suggestedState: MutableState<String?>
 ) {
     fun open(selected: LibraryFilter, navigation: StudioNavigationState) {
+        // Re-expanding All preserves scroll, but a collection link is an explicit
+        // destination. Never reopen it at a row from a previous visit or filter.
+        val anchor = if (selected == LibraryFilter.All && selected == filter) {
+            null
+        } else {
+            DetailAnchor.Top
+        }
         filter = selected
         if (selected == LibraryFilter.Suggested) suggestedFilter = null
-        navigation.openDetail(Screen.Library)
+        navigation.openDetail(Screen.Library, anchor)
     }
 
     var filter: LibraryFilter

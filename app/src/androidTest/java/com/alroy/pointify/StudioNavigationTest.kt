@@ -215,12 +215,27 @@ class StudioNavigationTest {
         assertSavedDesignActions()
     }
 
-    private fun chooseSuggestedDesign() {
+    @Test fun explicitSuggestedLinkReopensAtTopAfterScrolling() {
+        openSuggestedCollection()
+        assertEquals(0f, scrollPosition("studio-detail-scroll"), 2f)
+        scrollToBottom("studio-detail-scroll")
+        assertTrue(scrollPosition("studio-detail-scroll") > 0f)
+        compose.onNodeWithTag("studio-back").performClick()
+        mainList()
+        openSuggestedCollection()
+        assertEquals(0f, scrollPosition("studio-detail-scroll"), 2f)
+    }
+
+    private fun openSuggestedCollection() {
         select("Library")
-        // Use the actual overview deep link and a known built-in design; do not
-        // depend on tab selection semantics or the current order of pointer cards.
         val explore = hasText("Explore collections") and hasClickAction()
         compose.onNode(explore).performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithText("All styles").assertIsDisplayed()
+        compose.waitForIdle()
+    }
+
+    private fun chooseSuggestedDesign() {
+        openSuggestedCollection()
         val choice = hasContentDescription("Choose Classic white") and
             hasAnyAncestor(hasTestTag("studio-detail-scroll"))
         compose.waitUntil(10_000) {

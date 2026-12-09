@@ -7,9 +7,9 @@
 Native mouse pointer customization for Samsung Galaxy, built with Kotlin and Material 3.
 
 [![Download APK](https://img.shields.io/badge/Download-APK-7454C7?style=for-the-badge&logo=android&logoColor=white)](https://github.com/alroy214/Pointify/releases/latest)
-[![Preview releases](https://img.shields.io/badge/Explore-Preview-316B79?style=for-the-badge&logo=github&logoColor=white)](https://github.com/alroy214/Pointify/releases)
+[![PR Preview test builds](https://img.shields.io/badge/PR%20Preview-Test%20builds-316B79?style=for-the-badge&logo=github&logoColor=white)](https://github.com/alroy214/Pointify/releases?q=pointify-pr-&expanded=true)
 
-[![Release](https://img.shields.io/github/v/release/alroy214/Pointify?style=flat-square&label=Main&color=7454C7)](https://github.com/alroy214/Pointify/releases/latest)
+[![Release](https://img.shields.io/github/v/release/alroy214/Pointify?style=flat-square&label=Stable&color=7454C7)](https://github.com/alroy214/Pointify/releases/latest)
 [![Android](https://img.shields.io/badge/Android-10%2B-3DDC84?style=flat-square&logo=android&logoColor=white)](#compatibility)
 [![Kotlin](https://img.shields.io/badge/Kotlin-Android-7F52FF?style=flat-square&logo=kotlin)](#development)
 [![Root](https://img.shields.io/badge/Root-not%20required-6582A0?style=flat-square)](#compatibility)
@@ -46,12 +46,22 @@ Pointify is a mouse pointer design studio that uses Samsung's native pointer int
 
 ## Downloads
 
-| Channel | Application ID | APK |
+| Available builds | Application ID | APK |
 | :--- | :--- | :--- |
-| Main | `com.alroy.pointify` | [Latest signed release](https://github.com/alroy214/Pointify/releases/latest) |
-| Preview | `com.alroy.pointify.preview` | [Preview releases](https://github.com/alroy214/Pointify/releases) |
+| Stable | `com.alroy.pointify` | [Latest signed stable release](https://github.com/alroy214/Pointify/releases/latest) |
+| PR Preview | `com.alroy.pointify.preview` | [PR test builds](https://github.com/alroy214/Pointify/releases?q=pointify-pr-&expanded=true) |
 
-Main and Preview can coexist and have separate permanent signing certificates. Install updates within the same channel. Releases include SHA-256 checksums. Legacy debug-signed installations may require a one-time migration; export important designs first.
+PR Preview is a separate installation with its own certificate. It can sit alongside Stable, but does not update it. Export designs before installing a test build over an older PR Preview. Verify each APK against its release's SHA-256 file.
+
+### Planned in-app update channels
+
+These are not extra downloads available today. After the update ships, **Settings → App updates** in the direct-distribution build will offer:
+
+- **Stable:** the default; looks for signed `vX.Y.Z` releases.
+- **Main Preview:** development releases tagged `main-preview-vX.Y.Z`. This channel updates the same installation as Stable and uses the same signing certificate. Switching channels does not downgrade the installed app.
+- **Custom:** a user-selected public HTTPS release manifest for the direct build. It is a source, not another Pointify edition. Do not put private credentials in the URL.
+
+PR Preview remains separate from Main Preview. The planned Galaxy Store build (`-gx`) has no GitHub or custom updater and uses the store for its updates. No channel installs an APK silently.
 
 ### Optional companion
 

@@ -32,9 +32,9 @@ internal fun rememberEditorKeyboard(
     }
     return if (active) {
         Modifier.onKeyEvent { event ->
-            if (!enabled || event.type != KeyEventType.KeyDown || !event.isCtrlPressed ||
-                event.isAltPressed || event.isMetaPressed
-            ) {
+            val isEditorShortcut =
+                event.isCtrlPressed && !event.isAltPressed && !event.isMetaPressed
+            if (!enabled || event.type != KeyEventType.KeyDown || !isEditorShortcut) {
                 false
             } else {
                 when (event.key) {

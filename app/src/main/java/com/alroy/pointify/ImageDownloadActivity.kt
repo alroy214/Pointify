@@ -14,6 +14,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private const val SHARED_IMAGE_PATH_SEGMENTS = 3
+
 /** Internal, explicit share-sheet action. Never creates a file merely by sharing. */
 class ImageDownloadActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -42,7 +44,7 @@ class ImageDownloadActivity : ComponentActivity() {
     private fun isOwnedImage(uri: Uri): Boolean {
         val parts = uri.pathSegments
         return uri.scheme == "content" && uri.authority == "$packageName.profiles" &&
-            parts.size == 3 && parts[0] == "profiles" &&
+            parts.size == SHARED_IMAGE_PATH_SEGMENTS && parts[0] == "profiles" &&
             parts[1].matches(Regex("[a-f0-9-]{36}")) && parts[2] == "Pointify.png"
     }
 }

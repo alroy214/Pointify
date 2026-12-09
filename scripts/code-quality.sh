@@ -26,6 +26,8 @@ if [[ "${1:-}" == '--format' ]]; then
     exec "$tools/ktlint-1.7.1" --format "${patterns[@]}"
 fi
 [[ $# -eq 0 ]] || { echo "Usage: $0 [--format]" >&2; exit 2; }
+python3 scripts/check-localization.py
+python3 scripts/test-localization.py
 lint_status=0
 detekt_status=0
 "$tools/ktlint-1.7.1" --reporter=plain --reporter="checkstyle,output=$reports/ktlint.xml" "${patterns[@]}" || lint_status=$?

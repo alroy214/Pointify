@@ -44,4 +44,11 @@
     <string name="updates_no_notes">No release notes provided.</string>
     <string name="updates_less">Show less</string>
     <string name="updates_full_notes">Full release notes</string>
+    <string name="updates_custom_channel">Custom</string>
+    <string name="updates_custom_hint">Use a release manifest hosted at your chosen HTTPS address.</string>
+    <string name="updates_custom_url">Update manifest URL</string>
+    <string name="updates_custom_save">Save source</string>
+    <string name="updates_custom_clear">Remove source</string>
+    <string name="updates_custom_warning">Only use a source you trust. Saved sources may be contacted by automatic checks. Use public HTTPS links without embedded credentials, query parameters or fragments.</string>
+    <string name="updates_custom_download_hint">Opens an APK link supplied by your custom source in the browser. Pointify does not inspect this APK. Verify the source and package before installing. Android enforces signing and downgrade rules for updates to an installed package.</string>
 </resources>

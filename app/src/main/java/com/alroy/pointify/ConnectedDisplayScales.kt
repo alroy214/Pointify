@@ -25,8 +25,9 @@ internal fun ConnectedDisplayScales(
     if (displays.size < 2) return
     val design = state.lastPointerRequest?.design ?: state.draft
     val range = PointerLimits.DISPLAY_SCALE
-    val percentRange = (range.start * PointerLimits.PERCENT)..
-        (range.endInclusive * PointerLimits.PERCENT)
+    val minimum = range.start * PointerLimits.PERCENT
+    val maximum = range.endInclusive * PointerLimits.PERCENT
+    val percentRange = minimum..maximum
     Panel(stringResource(R.string.connected_display_scales)) {
         displays.values.forEach { display ->
             val key = display.fingerprint

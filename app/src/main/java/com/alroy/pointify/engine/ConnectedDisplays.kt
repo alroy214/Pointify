@@ -43,26 +43,29 @@ internal object ConnectedDisplays {
 
     private fun isCandidate(display: Display): Boolean =
         display.displayId == Display.DEFAULT_DISPLAY ||
-            (display.flags and Display.FLAG_PRIVATE == 0 &&
-                display.flags and Display.FLAG_PRESENTATION != 0)
+            (
+                display.flags and Display.FLAG_PRIVATE == 0 &&
+                    display.flags and Display.FLAG_PRESENTATION != 0
+                )
 
     private fun fingerprint(device: String, display: Display): String {
-        val product = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            display.deviceProductInfo
+        val (manufacturer, productId) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val product = display.deviceProductInfo
+            product?.manufacturerPnpId.orEmpty() to product?.productId.orEmpty()
         } else {
-            null
+            "" to ""
         }
         val modes = display.supportedModes.map {
             val short = minOf(it.physicalWidth, it.physicalHeight)
             val long = maxOf(it.physicalWidth, it.physicalHeight)
-            "${short}x${long}"
+            "${short}x$long"
         }.distinct().sorted().joinToString(",")
         val identity = listOf(
             device,
             (display.displayId == Display.DEFAULT_DISPLAY).toString(),
             display.name,
-            product?.manufacturerPnpId.orEmpty(),
-            product?.productId.orEmpty(),
+            manufacturer,
+            productId,
             modes
         ).joinToString("\u0000")
         val hash = MessageDigest.getInstance("SHA-256").digest(identity.toByteArray(Charsets.UTF_8))

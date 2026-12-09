@@ -71,6 +71,11 @@ internal fun StudioSettingsScreen(
     )
     AppearanceControls(state, changeAppearance)
     SettingsAboutPanel(anchor(DetailAnchor.About), showAbout)
+    SettingsResetPanel(resetSettings, factoryReset)
+}
+
+@Composable
+private fun SettingsResetPanel(resetSettings: () -> Unit, factoryReset: () -> Unit) {
     Column(Modifier.fillMaxWidth().testTag("studio-detail-end")) {
         Panel(stringResource(R.string.ui_reset)) {
             SectionLink(

@@ -93,7 +93,8 @@ internal object PointerRequests {
                     store.change {
                         it.copy(
                             lastPointerRequest = null,
-                            disabledPointerRequest = it.lastPointerRequest ?: it.disabledPointerRequest
+                            disabledPointerRequest =
+                            it.lastPointerRequest ?: it.disabledPointerRequest
                         )
                     }
                 }

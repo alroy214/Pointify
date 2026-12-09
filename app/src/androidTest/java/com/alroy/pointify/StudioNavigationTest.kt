@@ -216,10 +216,17 @@ class StudioNavigationTest {
     private fun chooseSuggestedDesign() {
         select("Library")
         compose.onNodeWithContentDescription("Expand Pointers").performScrollTo().performClick()
-        compose.onNode(hasText("Suggested") and hasClickAction()).performClick()
+        val suggestedTab = hasText("Suggested") and hasClickAction()
+        compose.onNode(suggestedTab).performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(suggestedTab and isSelected()).fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onAllNodes(
             hasContentDescription("Choose ", substring = true)
         ).onFirst().performScrollTo().performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithTag("save-new-design").fetchSemanticsNodes().isNotEmpty()
+        }
     }
 
     private fun saveAndUpdateDesigns() {

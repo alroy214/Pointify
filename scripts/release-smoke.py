@@ -72,7 +72,9 @@ x = x1 + max(8, (x2 - x1) // 50)
 for _ in range(4):
     if matches(root, "Pointer behavior"):
         break
-    adb("shell", "input", "swipe", str(x), str(y1 + (y2-y1)//5), str(y2 - (y2-y1)//5), "500")
+    start_y = y1 + (y2 - y1) // 5
+    end_y = y2 - (y2 - y1) // 5
+    adb("shell", "input", "swipe", str(x), str(start_y), str(x), str(end_y), "500")
     root = ui()
 wait_for("Settings", "Pointer behavior")
 adb("shell", "am", "force-stop", PACKAGE)

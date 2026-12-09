@@ -49,10 +49,11 @@ internal object ConnectedDisplays {
                 )
 
     private fun fingerprint(device: String, display: Display): String {
-        val product = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            display.deviceProductInfo
+        val (manufacturer, productId) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val product = display.deviceProductInfo
+            product?.manufacturerPnpId.orEmpty() to product?.productId.orEmpty()
         } else {
-            null
+            "" to ""
         }
         val modes = display.supportedModes.map {
             val short = minOf(it.physicalWidth, it.physicalHeight)
@@ -63,8 +64,8 @@ internal object ConnectedDisplays {
             device,
             (display.displayId == Display.DEFAULT_DISPLAY).toString(),
             display.name,
-            product?.manufacturerPnpId.orEmpty(),
-            product?.productId.orEmpty(),
+            manufacturer,
+            productId,
             modes
         ).joinToString("\u0000")
         val hash = MessageDigest.getInstance("SHA-256").digest(identity.toByteArray(Charsets.UTF_8))

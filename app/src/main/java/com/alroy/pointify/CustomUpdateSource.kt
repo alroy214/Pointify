@@ -8,16 +8,17 @@ internal object CustomUpdateSource {
 
     fun validate(value: String): String? {
         val input = value.trim()
-        if (input.length > MAX_URL_LENGTH) return null
-        val uri = try {
-            URI(input)
-        } catch (_: URISyntaxException) {
-            return null
-        }
+        val uri = input.takeIf { it.length <= MAX_URL_LENGTH }?.let(::parseUri) ?: return null
         return input.takeIf {
             uri.scheme.equals("https", ignoreCase = true) &&
                 !uri.host.isNullOrBlank() && uri.rawUserInfo == null &&
                 uri.rawFragment == null && uri.rawQuery == null
         }
+    }
+
+    private fun parseUri(value: String): URI? = try {
+        URI(value)
+    } catch (_: URISyntaxException) {
+        null
     }
 }

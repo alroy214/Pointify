@@ -20,8 +20,8 @@ internal data class AppRelease(
     fun releaseUrl(channel: AppReleaseChannel) =
         customReleaseUrl ?: "${AppUpdateChecker.RELEASES}/tag/${channel.tag(version)}"
 
-    fun downloadUrl(channel: AppReleaseChannel) =
-        customDownloadUrl ?: "${AppUpdateChecker.RELEASES}/download/${channel.tag(version)}/Pointify.$version.apk"
+    fun downloadUrl(channel: AppReleaseChannel) = customDownloadUrl
+        ?: "${AppUpdateChecker.RELEASES}/download/${channel.tag(version)}/Pointify.$version.apk"
 }
 
 internal class UpdateRateLimited : IOException()

@@ -91,13 +91,15 @@ private enum class CheckStatus { IDLE, CHECKING, FAILED, RATE_LIMITED }
 
 private class UpdateScreenState(context: Context) {
     private val store = AppUpdateStore(context)
-    var settings by mutableStateOf(store.settings().let {
-        if (!AppUpdates.canUpdate(context) && it.channel == AppReleaseChannel.CUSTOM) {
-            it.copy(channel = AppReleaseChannel.STABLE)
-        } else {
-            it
+    var settings by mutableStateOf(
+        store.settings().let {
+            if (!AppUpdates.canUpdate(context) && it.channel == AppReleaseChannel.CUSTOM) {
+                it.copy(channel = AppReleaseChannel.STABLE)
+            } else {
+                it
+            }
         }
-    })
+    )
         private set
     var snapshot by mutableStateOf(store.snapshot(settings))
         private set
@@ -155,8 +157,10 @@ private fun UpdateScreen() {
         UpdateSummary(state, StableReleaseVersion.parse(installed), canUpdate, open)
         OutlinedButton(
             enabled = state.status != CheckStatus.CHECKING &&
-                (state.settings.channel != AppReleaseChannel.CUSTOM ||
-                    CustomUpdateSource.validate(state.settings.customSource) != null),
+                (
+                    state.settings.channel != AppReleaseChannel.CUSTOM ||
+                        CustomUpdateSource.validate(state.settings.customSource) != null
+                    ),
             onClick = { scope.launch { state.check(context) } },
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -205,23 +209,18 @@ private fun ChannelControls(
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         AppReleaseChannel.entries.filter { allowCustom || it != AppReleaseChannel.CUSTOM }
             .forEach { choice ->
-            FilterChip(
-                selected = choice == channel,
-                enabled = enabled,
-                onClick = { select(choice) },
-                label = {
-                    Text(
-                        stringResource(
-                            when (choice) {
-                                AppReleaseChannel.STABLE -> R.string.updates_stable_channel
-                                AppReleaseChannel.PREVIEW -> R.string.updates_main_preview_channel
-                                AppReleaseChannel.CUSTOM -> R.string.updates_custom_channel
-                            }
-                        )
-                    )
+                val label = when (choice) {
+                    AppReleaseChannel.STABLE -> R.string.updates_stable_channel
+                    AppReleaseChannel.PREVIEW -> R.string.updates_main_preview_channel
+                    AppReleaseChannel.CUSTOM -> R.string.updates_custom_channel
                 }
-            )
-        }
+                FilterChip(
+                    selected = choice == channel,
+                    enabled = enabled,
+                    onClick = { select(choice) },
+                    label = { Text(stringResource(label)) }
+                )
+            }
     }
     Text(
         stringResource(
@@ -398,8 +397,11 @@ private fun LatestRelease(
         }
         Text(
             stringResource(
-                if (channel == AppReleaseChannel.CUSTOM) R.string.updates_custom_download_hint
-                else R.string.updates_download_hint
+                if (channel == AppReleaseChannel.CUSTOM) {
+                    R.string.updates_custom_download_hint
+                } else {
+                    R.string.updates_download_hint
+                }
             ),
             style = MaterialTheme.typography.bodySmall
         )

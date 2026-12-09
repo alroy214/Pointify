@@ -30,10 +30,9 @@ internal object AppUpdateSchedule {
     fun refresh(context: Context, settings: UpdatePreferences): Boolean {
         val scheduler = context.getSystemService(JobScheduler::class.java)
         scheduler.cancel(JOB_ID)
-        if (!AppUpdates.canUpdate(context) || !settings.automatic) return true
-        if (settings.channel == AppReleaseChannel.CUSTOM &&
-            CustomUpdateSource.validate(settings.customSource) == null
-        ) return true
+        if (!AppUpdates.canUpdate(context) || !settings.automatic || !hasValidSource(settings)) {
+            return true
+        }
         val builder = JobInfo.Builder(JOB_ID, ComponentName(context, AppUpdateJob::class.java))
             .setPersisted(true)
             .setPeriodic(TimeUnit.DAYS.toMillis(settings.frequency.days))
@@ -49,6 +48,10 @@ internal object AppUpdateSchedule {
         }
         return scheduler.schedule(builder.build()) == JobScheduler.RESULT_SUCCESS
     }
+
+    private fun hasValidSource(settings: UpdatePreferences): Boolean =
+        settings.channel != AppReleaseChannel.CUSTOM ||
+            CustomUpdateSource.validate(settings.customSource) != null
 }
 
 class AppUpdateJob : JobService() {

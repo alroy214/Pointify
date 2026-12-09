@@ -96,8 +96,11 @@ internal class AppUpdateStore(context: Context) {
     }
 
     private fun notificationIdentity(settings: UpdatePreferences, version: StableReleaseVersion) =
-        if (settings.channel == AppReleaseChannel.CUSTOM) "${settings.customSource}|$version"
-        else version.toString()
+        if (settings.channel == AppReleaseChannel.CUSTOM) {
+            "${settings.customSource}|$version"
+        } else {
+            version.toString()
+        }
 
     fun wasNotified(settings: UpdatePreferences, version: StableReleaseVersion): Boolean =
         prefs.getString("notified-${settings.channel.name}", null) ==
@@ -105,7 +108,8 @@ internal class AppUpdateStore(context: Context) {
 
     fun markNotified(settings: UpdatePreferences, version: StableReleaseVersion) {
         prefs.edit().putString(
-            "notified-${settings.channel.name}", notificationIdentity(settings, version)
+            "notified-${settings.channel.name}",
+            notificationIdentity(settings, version)
         ).apply()
     }
 
@@ -141,8 +145,10 @@ internal object AppUpdates {
             val store = AppUpdateStore(context)
             val current = store.settings()
             if (current.channel == settings.channel &&
-                (settings.channel != AppReleaseChannel.CUSTOM ||
-                    current.customSource == settings.customSource)
+                (
+                    settings.channel != AppReleaseChannel.CUSTOM ||
+                        current.customSource == settings.customSource
+                    )
             ) {
                 store.record(settings, snapshot)
             }

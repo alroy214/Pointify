@@ -14,10 +14,13 @@ class CustomUpdateSourceTest {
     @Test
     fun rejectsInvalidOrCredentialBearingLinks() {
         listOf(
-            "", "http://example.org/updates.json", "file:///data/updates.json",
+            "",
+            "http://example.org/updates.json",
+            "file:///data/updates.json",
             "https://user:pass@example.org/updates.json",
             "https://example.org/updates.json?token=secret",
-            "https://example.org/updates.json#fragment", "https:///updates.json"
+            "https://example.org/updates.json#fragment",
+            "https:///updates.json"
         ).forEach { assertNull(CustomUpdateSource.validate(it)) }
     }
 

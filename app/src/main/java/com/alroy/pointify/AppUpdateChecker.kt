@@ -8,41 +8,49 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
+internal data class AppRelease(
+    val version: StableReleaseVersion,
+    val title: String,
+    val notes: String,
+    val published: String,
+    val bytes: Long
+) {
+    fun releaseUrl(channel: AppReleaseChannel) =
+        "${AppUpdateChecker.RELEASES}/tag/${channel.tag(version)}"
+
+    fun downloadUrl(channel: AppReleaseChannel) =
+        "${AppUpdateChecker.RELEASES}/download/${channel.tag(version)}/Pointify.$version.apk"
+}
+
+internal class UpdateRateLimited : IOException()
+
 internal object AppUpdateChecker {
     private const val API = "https://api.github.com/repos/alroy214/Pointify/releases"
-    private const val RELEASES = "https://github.com/alroy214/Pointify/releases"
-    private const val TIMEOUT_MS = 8_000
-    private const val MAX_RESPONSE_CHARS = 2 * 1024 * 1024
-    private const val BUFFER_CHARS = 4_096
-    private const val PAGE_SIZE = 100
-    private const val MAX_PAGES = 3
-
+    const val RELEASES = "https://github.com/alroy214/Pointify/releases"
     const val PREVIEW_URL = RELEASES
+    private const val TIMEOUT_MS = 8_000
+    private const val MAX_RESPONSE_CHARS = 4 * 1024 * 1024
+    private const val BUFFER_CHARS = 4_096
+    private const val PAGE_SIZE = 30
+    private const val MAX_PAGES = 10
+    private const val HISTORY_LIMIT = 12
+    private const val TITLE_LIMIT = 200
+    private const val NOTES_LIMIT = 12_000
+    private const val DATE_LIMIT = 40
+    private const val HTTP_RATE_LIMIT = 429
 
-    suspend fun latest(channel: AppReleaseChannel): StableReleaseVersion? =
+    suspend fun history(channel: AppReleaseChannel): List<AppRelease> =
         withContext(Dispatchers.IO) {
-            when (channel) {
-                AppReleaseChannel.STABLE -> parseRelease(
-                    JSONObject(request("$API/latest")),
-                    channel
-                )
-                    ?: throw IOException("Stable release metadata unavailable")
-                AppReleaseChannel.PREVIEW -> latestMainPreview()
+            val found = mutableListOf<AppRelease>()
+            for (page in 1..MAX_PAGES) {
+                val releases = JSONArray(request("$API?per_page=$PAGE_SIZE&page=$page"))
+                for (index in 0 until releases.length()) {
+                    parseRelease(releases.getJSONObject(index), channel)?.let(found::add)
+                }
+                if (releases.length() < PAGE_SIZE) break
             }
+            found.distinctBy { it.version }.sortedByDescending { it.version }.take(HISTORY_LIMIT)
         }
-
-    private fun latestMainPreview(): StableReleaseVersion? {
-        var newest: StableReleaseVersion? = null
-        for (page in 1..MAX_PAGES) {
-            val releases = JSONArray(request("$API?per_page=$PAGE_SIZE&page=$page"))
-            for (index in 0 until releases.length()) {
-                val version = parseRelease(releases.getJSONObject(index), AppReleaseChannel.PREVIEW)
-                if (version != null && (newest == null || version > newest)) newest = version
-            }
-            if (releases.length() < PAGE_SIZE) break
-        }
-        return newest
-    }
 
     private fun request(endpoint: String): String {
         val connection = URL(endpoint).openConnection() as HttpURLConnection
@@ -52,10 +60,17 @@ internal object AppUpdateChecker {
             connection.instanceFollowRedirects = false
             connection.setRequestProperty("Accept", "application/vnd.github+json")
             connection.setRequestProperty("User-Agent", "Pointify-Update-Check")
-            if (connection.responseCode != HttpURLConnection.HTTP_OK) {
+            val status = connection.responseCode
+            if (status == HTTP_RATE_LIMIT ||
+                status == HttpURLConnection.HTTP_FORBIDDEN &&
+                connection.getHeaderField("X-RateLimit-Remaining") == "0"
+            ) {
+                throw UpdateRateLimited()
+            }
+            if (status != HttpURLConnection.HTTP_OK) {
                 throw IOException("Release metadata unavailable")
             }
-            return connection.inputStream.bufferedReader().use { reader ->
+            return connection.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
                 val text = StringBuilder()
                 val buffer = CharArray(BUFFER_CHARS)
                 while (true) {
@@ -76,21 +91,30 @@ internal object AppUpdateChecker {
     internal fun parseRelease(
         release: JSONObject,
         channel: AppReleaseChannel
-    ): StableReleaseVersion? {
+    ): AppRelease? {
         val version = channel.version(
-            release.getString("tag_name"),
-            release.getBoolean("draft"),
-            release.getBoolean("prerelease")
+            release.optString("tag_name"),
+            release.optBoolean("draft", true),
+            release.optBoolean("prerelease", !channel.prerelease)
         ) ?: return null
-        val assets = release.getJSONArray("assets")
-        val expectedName = "Pointify.$version.apk"
-        return version.takeIf {
-            (0 until assets.length()).any { index ->
-                assets.getJSONObject(index).getString("name") == expectedName
+        val assets = release.optJSONArray("assets") ?: return null
+        val candidate = AppRelease(
+            version,
+            release.optString("name").take(TITLE_LIMIT),
+            release.optString("body").take(NOTES_LIMIT),
+            release.optString("published_at").take(DATE_LIMIT),
+            0
+        )
+        for (index in 0 until assets.length()) {
+            val asset = assets.optJSONObject(index) ?: continue
+            if (asset.optString("name") == "Pointify.$version.apk" &&
+                asset.optString("browser_download_url") == candidate.downloadUrl(channel) &&
+                asset.optString("state") == "uploaded" &&
+                asset.optLong("size") > 0
+            ) {
+                return candidate.copy(bytes = asset.optLong("size"))
             }
         }
+        return null
     }
-
-    fun releaseUrl(channel: AppReleaseChannel, version: StableReleaseVersion) =
-        "$RELEASES/tag/${channel.tag(version)}"
 }

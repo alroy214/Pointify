@@ -56,6 +56,7 @@ internal fun StudioSettingsScreen(
         style = MaterialTheme.typography.titleLarge
     )
     AppearanceControls(state, changeAppearance)
+    AppUpdateControls()
     SettingsAboutPanel(anchor(DetailAnchor.About), showAbout)
     Column(Modifier.fillMaxWidth().testTag("studio-detail-end")) {
         Panel(stringResource(R.string.ui_reset)) {
@@ -85,8 +86,6 @@ private fun SettingsAboutPanel(modifier: Modifier, showAbout: () -> Unit) {
             showAbout,
             icon = StudioGlyph.Info
         )
-        MiniDivider()
-        AppUpdateControls()
         MiniDivider()
         Text(stringResource(R.string.ui_privacy), style = MaterialTheme.typography.titleMedium)
         Text(

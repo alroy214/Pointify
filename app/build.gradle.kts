@@ -14,6 +14,8 @@ android {
         applicationId = "com.alroy.pointify"
         manifestPlaceholders["pointifyLabel"] =
             if (prPreview) "Pointify Preview" else "@string/app_name"
+        manifestPlaceholders["pointifyUpdaterEnabled"] =
+            (providers.gradleProperty("pointifyStore").orNull != "true").toString()
         minSdk = 29
         targetSdk = 37
         versionCode = pointifyVersionCode

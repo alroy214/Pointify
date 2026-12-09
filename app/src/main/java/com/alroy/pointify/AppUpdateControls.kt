@@ -1,14 +1,28 @@
 package com.alroy.pointify
 
+import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
+import android.text.format.Formatter
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -16,134 +30,333 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import java.io.IOException
+import java.text.DateFormat
+import java.util.Date
 import kotlinx.coroutines.launch
 import org.json.JSONException
-
-private sealed interface UpdateState {
-    data object Idle : UpdateState
-    data object Checking : UpdateState
-    data object Current : UpdateState
-    data object Failed : UpdateState
-    data object NoPreview : UpdateState
-    data class Available(val version: StableReleaseVersion) : UpdateState
-}
 
 @Composable
 internal fun AppUpdateControls() {
     val context = LocalContext.current
-    val installed = remember(context) {
-        context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
-    }
-    val current = StableReleaseVersion.parse(installed)
-    var browserFailed by remember { mutableStateOf(false) }
-
-    Text(
-        stringResource(R.string.updates_current, installed),
-        style = MaterialTheme.typography.bodySmall
+    if (!AppUpdates.enabled(context)) return
+    var opened by rememberSaveable { mutableStateOf(false) }
+    SectionLink(
+        stringResource(R.string.updates_title),
+        stringResource(R.string.updates_settings_hint),
+        { opened = true },
+        icon = StudioGlyph.Info
     )
-    if (context.packageName != "com.alroy.pointify" || current == null) {
-        TextButton(onClick = {
-            browserFailed = !openRelease(context, AppUpdateChecker.PREVIEW_URL)
-        }) {
+    if (opened) {
+        Dialog(
+            onDismissRequest = { opened = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().fillMaxHeight(),
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                Column(
+                    Modifier.verticalScroll(rememberScrollState()).padding(StudioDimensions.PanelPadding),
+                    verticalArrangement = Arrangement.spacedBy(StudioDimensions.ContentGap)
+                ) {
+                    TextButton(onClick = { opened = false }) {
+                        Text(stringResource(R.string.updates_back))
+                    }
+                    Text(
+                        stringResource(R.string.updates_title),
+                        style = MaterialTheme.typography.headlineMedium
+                    )
+                    UpdateScreen()
+                }
+            }
+        }
+    }
+}
+
+private enum class CheckStatus { IDLE, CHECKING, FAILED, RATE_LIMITED }
+
+private class UpdateScreenState(context: Context) {
+    private val store = AppUpdateStore(context)
+    var settings by mutableStateOf(store.settings())
+        private set
+    var snapshot by mutableStateOf(store.snapshot(settings.channel))
+        private set
+    var status by mutableStateOf(CheckStatus.IDLE)
+        private set
+    var scheduleFailed by mutableStateOf(false)
+        private set
+
+    fun change(context: Context, next: UpdatePreferences) {
+        val previous = settings
+        settings = next
+        store.save(next)
+        if (previous.channel != next.channel) {
+            snapshot = store.snapshot(next.channel)
+            status = CheckStatus.IDLE
+        }
+        scheduleFailed = !AppUpdateSchedule.refresh(context, next)
+    }
+
+    suspend fun check(context: Context) {
+        if (status == CheckStatus.CHECKING) return
+        val channel = settings.channel
+        status = CheckStatus.CHECKING
+        try {
+            val result = AppUpdates.check(context, channel)
+            if (settings.channel == channel) snapshot = result
+            status = CheckStatus.IDLE
+        } catch (_: UpdateRateLimited) {
+            status = CheckStatus.RATE_LIMITED
+        } catch (_: IOException) {
+            status = CheckStatus.FAILED
+        } catch (_: JSONException) {
+            status = CheckStatus.FAILED
+        }
+    }
+}
+
+@Composable
+private fun UpdateScreen() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val state = remember { UpdateScreenState(context) }
+    val installed = remember { AppUpdates.installedName(context) }
+    val canUpdate = AppUpdates.canUpdate(context)
+    var browserFailed by remember { mutableStateOf(false) }
+    val open: (String) -> Unit = { url -> browserFailed = !openRelease(context, url) }
+    Text(stringResource(R.string.updates_current, installed))
+    if (!canUpdate) {
+        Text(stringResource(R.string.updates_pr_isolation))
+        TextButton(onClick = { open(AppUpdateChecker.PREVIEW_URL) }) {
             Text(stringResource(R.string.updates_preview))
         }
-    } else {
-        MainUpdateControls(current) { channel, version ->
-            browserFailed = !openRelease(context, AppUpdateChecker.releaseUrl(channel, version))
+    }
+    Panel(stringResource(R.string.updates_title)) {
+        UpdateSummary(state, StableReleaseVersion.parse(installed), canUpdate, open)
+        OutlinedButton(
+            enabled = state.status != CheckStatus.CHECKING,
+            onClick = { scope.launch { state.check(context) } },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                stringResource(
+                    if (state.status == CheckStatus.CHECKING) R.string.updates_checking else R.string.updates_check
+                )
+            )
+        }
+    }
+    Panel(stringResource(R.string.updates_channel)) {
+        ChannelControls(state.settings.channel, state.status != CheckStatus.CHECKING) {
+            state.change(context, state.settings.copy(channel = it))
+        }
+    }
+    if (canUpdate) {
+        Panel(stringResource(R.string.updates_automatic_title)) {
+            AutomaticControls(state)
+        }
+    }
+    val releases = state.snapshot?.releases.orEmpty()
+    if (releases.isNotEmpty()) {
+        Panel(stringResource(R.string.updates_history)) {
+            ReleaseHistory(releases, state.settings.channel, open)
         }
     }
     if (browserFailed) Text(stringResource(R.string.updates_browser_failed))
 }
 
 @Composable
-private fun MainUpdateControls(
-    current: StableReleaseVersion,
-    open: (AppReleaseChannel, StableReleaseVersion) -> Unit
+private fun ChannelControls(
+    channel: AppReleaseChannel,
+    enabled: Boolean,
+    select: (AppReleaseChannel) -> Unit
 ) {
-    val scope = rememberCoroutineScope()
-    var channel by remember { mutableStateOf(AppReleaseChannel.STABLE) }
-    var state by remember { mutableStateOf<UpdateState>(UpdateState.Idle) }
-    val checking = state == UpdateState.Checking
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         AppReleaseChannel.entries.forEach { choice ->
             FilterChip(
                 selected = choice == channel,
-                enabled = !checking,
-                onClick = {
-                    channel = choice
-                    state = UpdateState.Idle
-                },
+                enabled = enabled,
+                onClick = { select(choice) },
                 label = {
                     Text(
                         stringResource(
-                            if (choice == AppReleaseChannel.STABLE) {
-                                R.string.updates_stable_channel
-                            } else {
-                                R.string.updates_main_preview_channel
-                            }
+                            if (choice == AppReleaseChannel.STABLE) R.string.updates_stable_channel
+                            else R.string.updates_main_preview_channel
                         )
                     )
                 }
             )
         }
     }
-    if (channel == AppReleaseChannel.PREVIEW) {
-        Text(
-            stringResource(R.string.updates_main_preview_hint),
-            style = MaterialTheme.typography.bodySmall
-        )
-    }
-    OutlinedButton(
-        enabled = !checking,
-        onClick = {
-            state = UpdateState.Checking
-            val selected = channel
-            scope.launch { state = checkUpdate(current, selected) }
-        }
-    ) {
-        Text(
-            stringResource(
-                if (checking) R.string.updates_checking else R.string.updates_check
-            )
-        )
-    }
-    UpdateResult(state) { version -> open(channel, version) }
-}
-
-private suspend fun checkUpdate(
-    current: StableReleaseVersion,
-    channel: AppReleaseChannel
-): UpdateState = try {
-    val latest = AppUpdateChecker.latest(channel)
-    when {
-        latest == null -> UpdateState.NoPreview
-        latest > current -> UpdateState.Available(latest)
-        else -> UpdateState.Current
-    }
-} catch (_: IOException) {
-    UpdateState.Failed
-} catch (_: JSONException) {
-    UpdateState.Failed
+    Text(
+        stringResource(
+            if (channel == AppReleaseChannel.STABLE) R.string.updates_stable_hint
+            else R.string.updates_main_preview_hint
+        ),
+        style = MaterialTheme.typography.bodySmall
+    )
 }
 
 @Composable
-private fun UpdateResult(state: UpdateState, open: (StableReleaseVersion) -> Unit) {
-    when (state) {
-        UpdateState.Idle, UpdateState.Checking -> Unit
-        UpdateState.Current -> Text(stringResource(R.string.updates_latest))
-        UpdateState.Failed -> Text(stringResource(R.string.updates_failed))
-        UpdateState.NoPreview -> Text(stringResource(R.string.updates_no_main_preview))
-        is UpdateState.Available -> {
-            Text(stringResource(R.string.updates_available, state.version.toString()))
-            TextButton(onClick = { open(state.version) }) {
-                Text(stringResource(R.string.updates_open_release))
+private fun AutomaticControls(state: UpdateScreenState) {
+    val context = LocalContext.current
+    val settings = state.settings
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        state.change(context, state.settings.copy(notify = granted))
+    }
+    ToggleRow(
+        stringResource(R.string.updates_automatic),
+        stringResource(R.string.updates_automatic_hint),
+        settings.automatic
+    ) { state.change(context, settings.copy(automatic = it)) }
+    if (settings.automatic) {
+        FrequencyControls(settings.frequency) { state.change(context, settings.copy(frequency = it)) }
+        ToggleRow(
+            stringResource(R.string.updates_wifi),
+            stringResource(R.string.updates_wifi_hint),
+            settings.wifiOnly
+        ) { state.change(context, settings.copy(wifiOnly = it)) }
+        ToggleRow(
+            stringResource(R.string.updates_notify),
+            stringResource(R.string.updates_notify_hint),
+            settings.notify
+        ) { checked ->
+            if (checked && Build.VERSION.SDK_INT >= 33 &&
+                context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                state.change(context, settings.copy(notify = checked))
             }
         }
+    }
+    if (state.scheduleFailed) Text(stringResource(R.string.updates_schedule_failed))
+}
+
+@Composable
+private fun FrequencyControls(frequency: UpdateFrequency, select: (UpdateFrequency) -> Unit) {
+    Text(stringResource(R.string.updates_frequency))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        UpdateFrequency.entries.forEach { choice ->
+            FilterChip(
+                selected = choice == frequency,
+                onClick = { select(choice) },
+                label = {
+                    Text(
+                        stringResource(
+                            if (choice == UpdateFrequency.DAILY) R.string.updates_daily else R.string.updates_weekly
+                        )
+                    )
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun UpdateSummary(
+    state: UpdateScreenState,
+    current: StableReleaseVersion?,
+    canUpdate: Boolean,
+    open: (String) -> Unit
+) {
+    val snapshot = state.snapshot
+    val latest = snapshot?.releases?.firstOrNull()
+    when (state.status) {
+        CheckStatus.CHECKING -> Text(stringResource(R.string.updates_checking))
+        CheckStatus.FAILED -> Text(stringResource(R.string.updates_failed))
+        CheckStatus.RATE_LIMITED -> Text(stringResource(R.string.updates_rate_limited))
+        CheckStatus.IDLE -> Unit
+    }
+    if (snapshot != null) {
+        Text(
+            stringResource(
+                R.string.updates_last_check,
+                DateFormat.getDateTimeInstance().format(Date(snapshot.checkedAt))
+            ),
+            style = MaterialTheme.typography.bodySmall
+        )
+        if (latest == null) {
+            Text(stringResource(R.string.updates_no_eligible))
+        } else {
+            LatestRelease(latest, state.settings.channel, current, canUpdate, open)
+        }
+    } else {
+        Text(stringResource(R.string.updates_never_checked))
+    }
+}
+
+@Composable
+private fun LatestRelease(
+    release: AppRelease,
+    channel: AppReleaseChannel,
+    current: StableReleaseVersion?,
+    canUpdate: Boolean,
+    open: (String) -> Unit
+) {
+    val newer = current != null && release.version > current
+    Text(
+        stringResource(
+            if (canUpdate && newer) R.string.updates_available else R.string.updates_channel_latest,
+            release.version.toString()
+        ),
+        style = MaterialTheme.typography.titleLarge
+    )
+    if (canUpdate && !newer && current != null) Text(stringResource(R.string.updates_latest))
+    if (canUpdate && newer) {
+        Button(
+            onClick = { open(release.downloadUrl(channel)) },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(stringResource(R.string.updates_download))
+        }
+        Text(
+            stringResource(R.string.updates_download_hint),
+            style = MaterialTheme.typography.bodySmall
+        )
+    }
+    ReleaseDetails(release, channel, open)
+}
+
+@Composable
+private fun ReleaseDetails(release: AppRelease, channel: AppReleaseChannel, open: (String) -> Unit) {
+    val context = LocalContext.current
+    var expanded by remember(release.version, channel) { mutableStateOf(false) }
+    if (release.title.isNotBlank()) Text(release.title)
+    if (release.published.isNotBlank()) Text(
+        stringResource(R.string.updates_published, release.published.take(10)),
+        style = MaterialTheme.typography.bodySmall
+    )
+    Text(
+        stringResource(R.string.updates_size, Formatter.formatFileSize(context, release.bytes)),
+        style = MaterialTheme.typography.bodySmall
+    )
+    Text(stringResource(R.string.updates_whats_new), style = MaterialTheme.typography.titleMedium)
+    Text(release.notes.ifBlank { stringResource(R.string.updates_no_notes) }, maxLines = if (expanded) Int.MAX_VALUE else 6)
+    TextButton(onClick = { expanded = !expanded }) {
+        Text(stringResource(if (expanded) R.string.updates_less else R.string.updates_full_notes))
+    }
+    TextButton(onClick = { open(release.releaseUrl(channel)) }) {
+        Text(stringResource(R.string.updates_open_release))
+    }
+}
+
+@Composable
+private fun ReleaseHistory(releases: List<AppRelease>, channel: AppReleaseChannel, open: (String) -> Unit) {
+    var selected by remember(channel) { mutableStateOf<StableReleaseVersion?>(null) }
+    releases.forEach { release ->
+        TextButton(onClick = { selected = if (selected == release.version) null else release.version }) {
+            Text(release.version.toString())
+        }
+        if (selected == release.version) ReleaseDetails(release, channel, open)
     }
 }
 

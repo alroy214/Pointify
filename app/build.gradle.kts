@@ -2,9 +2,11 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+val galaxyStore = providers.gradleProperty("pointifyStore").orNull == "true"
 val prPreview = providers.gradleProperty("pointifyPreview").orNull == "true"
 val pointifyVersion = providers.gradleProperty("pointifyVersion").orElse("0.2.0").get()
 val pointifyVersionCode = providers.gradleProperty("pointifyVersionCode").orElse("2").get().toInt()
+require(!galaxyStore || !prPreview) { "Galaxy Store and PR Preview are separate builds." }
 android {
     namespace = "com.alroy.pointify"
     compileSdk {
@@ -14,8 +16,6 @@ android {
         applicationId = "com.alroy.pointify"
         manifestPlaceholders["pointifyLabel"] =
             if (prPreview) "Pointify Preview" else "@string/app_name"
-        manifestPlaceholders["pointifyUpdaterEnabled"] =
-            (providers.gradleProperty("pointifyStore").orNull != "true").toString()
         minSdk = 29
         targetSdk = 37
         versionCode = pointifyVersionCode
@@ -23,6 +23,18 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     val signingPath = System.getenv("POINTIFY_KEYSTORE_PATH")
+    require(!galaxyStore || signingPath == null) {
+        "The Galaxy Store candidate must not use the GitHub signing key."
+    }
+    if (galaxyStore) {
+        sourceSets.getByName("main").kotlin.directories += "src/galaxyStore/java"
+    } else {
+        sourceSets.getByName("main").kotlin.directories += "src/githubUpdater/java"
+        sourceSets.getByName("main").res.directories += "src/githubUpdater/res"
+        sourceSets.getByName("test").kotlin.directories += "src/test/githubUpdater/java"
+        sourceSets.getByName("debug").manifest.srcFile("src/githubUpdater/AndroidManifest.xml")
+        sourceSets.getByName("release").manifest.srcFile("src/githubUpdater/AndroidManifest.xml")
+    }
     buildTypes {
         getByName("release") {
             isMinifyEnabled = true

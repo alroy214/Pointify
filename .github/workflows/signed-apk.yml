@@ -116,6 +116,7 @@ jobs:
           grep "^package: name='com.alroy.pointify'" <<< "$badging"
           version=$(sed -n "s/^package: .*versionName='\([^']*\)'.*/\1/p" <<< "$badging")
           [[ "$version" == "$POINTIFY_VERSION" ]]
+          python3 scripts/verify-apk-distribution.py github "$tools/aapt2" "$APK" "$POINTIFY_VERSION" "$POINTIFY_VERSION_CODE"
           filename="Pointify.${version}.apk"
           cp "$APK" "dist/$filename"
           (cd dist && sha256sum "$filename" > SHA256SUMS.txt)
@@ -123,6 +124,46 @@ jobs:
         with:
           name: Pointify-signed-test-APK
           path: dist/
+          if-no-files-found: error
+
+  galaxy-store-apk:
+    # Same commit and run-number version as GitHub; no signing environment or publishing.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '9.3.1'
+      - uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+      - name: Build and verify unsigned Galaxy Store candidate
+        run: |
+          set -euo pipefail
+          patch=$((GITHUB_RUN_NUMBER - 5))
+          [[ "$patch" -ge 1 ]]
+          version="0.2.$patch"
+          code=$((2 + patch))
+          gradle :app:assembleRelease -PpointifyStore=true -PpointifyVersion="$version" -PpointifyVersionCode="$code"
+          apk=app/build/outputs/apk/release/app-release-unsigned.apk
+          python3 scripts/verify-apk-distribution.py galaxy "$ANDROID_HOME/build-tools/37.0.0/aapt2" "$apk" "$version" "$code"
+          mkdir -p dist-store
+          filename="Pointify.${version}.GalaxyStore.unsigned.apk"
+          cp "$apk" "dist-store/$filename"
+          (cd dist-store && sha256sum "$filename" > SHA256SUMS.txt)
+          printf 'Commit: %s\nVersion: %s\nVersion code: %s\nCandidate: unsigned\n' "$GITHUB_SHA" "$version" "$code" > dist-store/BUILD.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Pointify-GalaxyStore-unsigned
+          path: dist-store/
           if-no-files-found: error
 
   publish-apk:

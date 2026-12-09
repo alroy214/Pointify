@@ -30,7 +30,8 @@ data class StudioState(
     val lastPointerRequest: PointerRequest? = null,
     val customColors: List<Int> = emptyList(),
     val savedDraft: PointerDesign? = null,
-    val activeProfileId: String? = null
+    val activeProfileId: String? = null,
+    val adaptiveScalingEnabled: Boolean = true
 )
 
 internal fun StudioState.saveProfile(
@@ -196,6 +197,7 @@ class StudioStore(context: Context) {
             s.densityDisplay ?: JSONObject.NULL
         )
         .put("appearance", s.appearance.encode()).put("remouseOnBoot", s.remouseOnBoot)
+        .put("adaptiveScalingEnabled", s.adaptiveScalingEnabled)
         .put("customColors", JSONArray(s.customColors))
         .put("activeProfileId", s.activeProfileId ?: JSONObject.NULL)
         .put("savedDraft", s.savedDraft?.let { design(it) } ?: JSONObject.NULL)
@@ -260,7 +262,8 @@ class StudioStore(context: Context) {
                         ).any { saved.getJSONObject(it).getString("id") == id }
                 }
             },
-            lastPointerRequest = decodeRequest(o.optJSONObject("lastPointerRequest"))
+            lastPointerRequest = decodeRequest(o.optJSONObject("lastPointerRequest")),
+            adaptiveScalingEnabled = o.optBoolean("adaptiveScalingEnabled", true)
         )
     }.getOrDefault(StudioState())
 

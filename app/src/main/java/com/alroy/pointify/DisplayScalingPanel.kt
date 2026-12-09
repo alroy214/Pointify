@@ -11,6 +11,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import com.alroy.pointify.core.PointerDesign
 import com.alroy.pointify.core.PointerLimits
+import com.alroy.pointify.engine.AdaptiveScalingService
 
 @Composable
 internal fun DisplayScalingPanel(
@@ -34,7 +35,13 @@ internal fun DisplayScalingPanel(
                 edit(draft.withExternalMultiplier(it / PointerLimits.PERCENT))
             }
             Text(
-                stringResource(R.string.display_profile_global_note),
+                stringResource(
+                    if (AdaptiveScalingService.isSupported()) {
+                        R.string.adaptive_scaling_experimental_note
+                    } else {
+                        R.string.display_profile_global_note
+                    }
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

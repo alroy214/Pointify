@@ -39,6 +39,7 @@ internal class StudioPersistence(private val store: StudioStore) {
         store.change {
             it.copy(
                 remouseOnBoot = false,
+                adaptiveScalingEnabled = true,
                 theme = ThemeMode.System,
                 dynamic = false,
                 appearance = Appearance()

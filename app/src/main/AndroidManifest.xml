@@ -1,5 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
     <queries>
         <package android:name="com.alroy.pointify.enabler"/>
     </queries>
@@ -10,6 +12,9 @@
         <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.profiles" android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/profile_share_paths"/>
         </provider>
+        <service android:name=".engine.AdaptiveScalingService" android:exported="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Resize an applied mouse cursor when moving between connected displays"/>
+        </service>
         <receiver android:name=".engine.RemouseOnBootReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED"/>

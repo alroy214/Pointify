@@ -3,6 +3,7 @@ package com.alroy.pointify
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -23,11 +24,13 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
@@ -223,10 +226,32 @@ class StudioNavigationTest {
         compose.waitUntil(10_000) {
             compose.onAllNodes(choice).fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNode(choice).performScrollTo().assertIsDisplayed().performClick()
-        compose.waitUntil(10_000) {
-            compose.onAllNodesWithTag("save-new-design").fetchSemanticsNodes().isNotEmpty()
+        val target = compose.onNode(choice)
+        centerInViewport("studio-detail-scroll", target)
+        target.assertIsDisplayed().assertIsEnabled().performClick()
+        try {
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("save-new-design").fetchSemanticsNodes().isNotEmpty()
+            }
+        } catch (error: ComposeTimeoutException) {
+            throw AssertionError(
+                "Selecting Classic white did not open Customize:\n" +
+                    compose.onRoot().printToString(maxDepth = 5),
+                error
+            )
         }
+    }
+
+    private fun centerInViewport(scrollTag: String, target: SemanticsNodeInteraction) {
+        target.performScrollTo()
+        compose.waitForIdle()
+        val scroll = compose.onNodeWithTag(scrollTag)
+        val viewport = scroll.fetchSemanticsNode()
+        val anchor = target.fetchSemanticsNode()
+        val delta = (anchor.positionInRoot.y + anchor.size.height / 2f) -
+            (viewport.positionInRoot.y + viewport.size.height / 2f)
+        scroll.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, delta) }
+        compose.waitForIdle()
     }
 
     private fun saveAndUpdateDesigns() {
@@ -262,16 +287,8 @@ class StudioNavigationTest {
         select("Library")
         compose.onNodeWithTag("import-design").performScrollTo().assertIsDisplayed()
         val actions = compose.onNodeWithContentDescription("Actions for Mouse Design 1")
-        actions.performScrollTo()
-        compose.waitForIdle()
-        // Bring the overflow anchor away from the viewport edge before opening
-        // the platform popup (older Android versions clip edge-anchored menus).
-        val viewport = mainList().fetchSemanticsNode()
-        val anchor = actions.fetchSemanticsNode()
-        val delta = (anchor.positionInRoot.y + anchor.size.height / 2f) -
-            (viewport.positionInRoot.y + viewport.size.height / 2f)
-        mainList().performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, delta) }
-        compose.waitForIdle()
+        // Older Android versions clip menus opened from the edge of the viewport.
+        centerInViewport("studio-main-scroll", actions)
         actions.assertIsDisplayed().performClick()
         compose.waitUntil(10_000) {
             compose.onAllNodesWithText("Export").fetchSemanticsNodes().isNotEmpty()

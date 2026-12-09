@@ -77,6 +77,13 @@ internal fun Studio(
     val navigation = bindings.navigation
     val snack = remember { SnackbarHostState() }
     StudioStatusEffect(bindings.runtime, snack)
+    val keyboard = rememberEditorKeyboard(
+        active = navigation.page == Screen.Editor,
+        enabled = bindings.runtime.idle,
+        undo = bindings.editor::undo,
+        redo = bindings.editor::redo,
+        save = actions.editorActions::saveCurrent
+    )
     StudioScaffold(
         page = navigation.page,
         appearance = state.appearance,
@@ -90,7 +97,7 @@ internal fun Studio(
     ) { inset, wide, compact ->
         val problem = bindings.runtime.engineProblem(bindings.available)
         StudioScreenRouter(
-            modifier = Modifier.fillMaxSize().padding(inset),
+            modifier = Modifier.fillMaxSize().padding(inset).then(keyboard),
             navigation = navigation,
             wide = wide,
             compact = compact,

@@ -1,7 +1,12 @@
 package com.alroy.pointify
 
+import android.app.PendingIntent
 import android.content.ClipData
 import android.content.Intent
+import android.content.pm.LabeledIntent
+import android.graphics.drawable.Icon
+import android.os.Build
+import android.service.chooser.ChooserAction
 import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -174,7 +179,42 @@ private fun launchImageShare(context: android.content.Context, uri: android.net.
         clipData = ClipData.newRawUri("Pointify", uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-    context.startActivity(
-        Intent.createChooser(intent, context.getString(R.string.editor_share_image))
+    val chooser = Intent.createChooser(intent, context.getString(R.string.editor_share_image))
+    val download = Intent(context, ImageDownloadActivity::class.java).setData(uri)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        addImageDownloadAction(context, chooser, download)
+    } else {
+        chooser.putExtra(
+            Intent.EXTRA_INITIAL_INTENTS,
+            arrayOf(
+                LabeledIntent(
+                    download,
+                    context.packageName,
+                    R.string.editor_download_image,
+                    R.drawable.ic_action_export
+                )
+            )
+        )
+    }
+    context.startActivity(chooser)
+}
+
+@androidx.annotation.RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+private fun addImageDownloadAction(
+    context: android.content.Context,
+    chooser: Intent,
+    download: Intent
+) {
+    val pending = PendingIntent.getActivity(
+        context,
+        0,
+        download,
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT
     )
+    val action = ChooserAction.Builder(
+        Icon.createWithResource(context, R.drawable.ic_action_export),
+        context.getString(R.string.editor_download_image),
+        pending
+    ).build()
+    chooser.putExtra(Intent.EXTRA_CHOOSER_CUSTOM_ACTIONS, arrayOf(action))
 }

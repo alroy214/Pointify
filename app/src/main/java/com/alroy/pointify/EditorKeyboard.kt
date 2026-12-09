@@ -1,0 +1,60 @@
+package com.alroy.pointify
+
+import androidx.compose.foundation.focusable
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+
+/** Bubble unhandled shortcuts after focused controls have had their chance. */
+@Composable
+internal fun rememberEditorKeyboard(
+    active: Boolean,
+    enabled: Boolean,
+    undo: () -> Unit,
+    redo: () -> Unit,
+    save: () -> Unit
+): Modifier {
+    val requester = remember { FocusRequester() }
+    LaunchedEffect(active) {
+        if (active) requester.requestFocus()
+    }
+    return if (active) {
+        Modifier.onKeyEvent { event ->
+            if (!enabled || event.type != KeyEventType.KeyDown || !event.isCtrlPressed ||
+                event.isAltPressed || event.isMetaPressed
+            ) {
+                false
+            } else {
+                when (event.key) {
+                    Key.Z -> {
+                        if (event.isShiftPressed) redo() else undo()
+                        true
+                    }
+                    Key.S -> {
+                        if (event.isShiftPressed) {
+                            false
+                        } else {
+                            save()
+                            true
+                        }
+                    }
+                    else -> false
+                }
+            }
+        }.focusRequester(requester).focusable()
+    } else {
+        Modifier
+    }
+}

@@ -270,4 +270,6 @@
     <string name="editor_undo">Undo</string>
     <string name="editor_redo">Redo</string>
     <string name="editor_share_image">Share image</string>
+    <string name="editor_download_image">Download</string>
+    <string name="editor_download_saved">Image saved to Downloads</string>
 </resources>

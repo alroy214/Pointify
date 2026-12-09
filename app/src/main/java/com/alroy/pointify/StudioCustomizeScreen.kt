@@ -33,6 +33,7 @@ internal fun StudioCustomizeScreen(
     cancelPreview: () -> Unit,
     importImage: () -> Unit,
     importDesign: () -> Unit,
+    extraActions: @Composable () -> Unit = {},
     displayScaling: @Composable () -> Unit
 ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -58,6 +59,7 @@ internal fun StudioCustomizeScreen(
             importDesign
         )
     }
+    extraActions()
     if (wide) {
         Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {

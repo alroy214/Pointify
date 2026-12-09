@@ -1,10 +1,13 @@
 package com.alroy.pointify
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.net.Uri
 import androidx.core.content.FileProvider
 import com.alroy.pointify.core.LocalImages
+import com.alroy.pointify.core.PointerDesign
 import com.alroy.pointify.core.PointerLimits
+import com.alroy.pointify.core.PointerRenderer
 import com.alroy.pointify.core.ProfileFiles
 import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.core.StudioStore
@@ -78,7 +81,7 @@ internal class StudioFileOperations(
             ?: error("File unavailable")
     }
 
-    suspend fun prepareShare(profile: SavedPointer): Uri = withContext(Dispatchers.IO) {
+    private fun createShareFolder(): File {
         check(shareFolder.mkdirs() || shareFolder.isDirectory)
         val cutoff = System.currentTimeMillis() - SHARE_RETENTION_MS
         shareFolder.listFiles()?.filter {
@@ -86,6 +89,11 @@ internal class StudioFileOperations(
         }?.forEach { it.deleteRecursively() }
         val folder = File(shareFolder, UUID.randomUUID().toString())
         check(folder.mkdir())
+        return folder
+    }
+
+    suspend fun prepareShare(profile: SavedPointer): Uri = withContext(Dispatchers.IO) {
+        val folder = createShareFolder()
         var completed = false
         try {
             val file = File(folder, ProfileFiles.filename(profile))
@@ -98,6 +106,37 @@ internal class StudioFileOperations(
         }
     }
 
+    suspend fun prepareImageShare(design: PointerDesign): Uri = withContext(Dispatchers.IO) {
+        val folder = createShareFolder()
+        var completed = false
+        try {
+            val file = File(folder, "Pointify.png")
+            writeImage(design, file)
+            val uri = FileProvider.getUriForFile(app, "${app.packageName}.profiles", file)
+            completed = true
+            uri
+        } finally {
+            if (!completed) folder.deleteRecursively()
+        }
+    }
+
+    private fun writeImage(design: PointerDesign, file: File) {
+        val source = images.get(design.imageId)
+        try {
+            val density = PointerLimits.MAX_BITMAP_PX.toFloat() / design.validated().sizeDp
+            val rendered = PointerRenderer.render(design, density, source)
+            try {
+                file.outputStream().use {
+                    check(rendered.bitmap.compress(Bitmap.CompressFormat.PNG, PNG_QUALITY, it))
+                }
+            } finally {
+                rendered.bitmap.recycle()
+            }
+        } finally {
+            source?.recycle()
+        }
+    }
+
     suspend fun clearAll(): Boolean = withContext(Dispatchers.IO) {
         val local = images.clearAll()
         val shared = shareFolder.deleteRecursively()
@@ -105,6 +144,7 @@ internal class StudioFileOperations(
     }
 
     companion object {
+        private const val PNG_QUALITY = 100
         private const val SHARE_RETENTION_MS = 86_400_000L
     }
 }

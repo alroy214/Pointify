@@ -329,7 +329,18 @@ private class StudioContent(
             preview = pointerControls::preview,
             cancelPreview = { pointerActions.cancelPreview() },
             importImage = { fileActions.importImage() },
-            importDesign = { fileActions.importDesign() }
+            importDesign = { fileActions.importDesign() },
+            extraActions = {
+                val editor = bindings.editor
+                EditorExtraActions(
+                    enabled = runtime.idle,
+                    canUndo = editor.history.canUndo,
+                    canRedo = editor.history.canRedo,
+                    undo = editor::undo,
+                    redo = editor::redo,
+                    share = { fileActions.shareImage(draft) }
+                )
+            }
         ) {
             Scaling(anchor)
         }
@@ -810,7 +821,11 @@ private class StudioEditorActions(
     fun edit(design: PointerDesign) {
         if (!enabled()) return
         val snapshot = design.validated()
-        editor.draft.value = snapshot
+        if (navigation.page == Screen.Editor) {
+            editor.edit(snapshot)
+        } else {
+            editor.draft.value = snapshot
+        }
         if (navigation.page == Screen.Home) {
             editor.adjustHome(snapshot)
             val id = editor.homeProfileId.value

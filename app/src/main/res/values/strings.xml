@@ -267,4 +267,7 @@
     <string name="enabler_status_installed">Pointify Enabler: installed, not verified active</string>
     <string name="enabler_status_missing">Pointify Enabler: not installed (optional)</string>
     <string name="enabler_status_checking">Pointify Enabler: checking status…</string>
+    <string name="editor_undo">Undo</string>
+    <string name="editor_redo">Redo</string>
+    <string name="editor_share_image">Share image</string>
 </resources>

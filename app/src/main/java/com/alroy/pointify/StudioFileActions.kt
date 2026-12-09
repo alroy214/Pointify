@@ -12,6 +12,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import com.alroy.pointify.core.PointerDesign
 import com.alroy.pointify.core.ProfileFiles
 import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.core.recoverOperation
@@ -22,7 +23,8 @@ import kotlinx.coroutines.launch
 internal data class StudioFileActions(
     val designs: DesignActions,
     val importImage: () -> Unit,
-    val importDesign: () -> Unit
+    val importDesign: () -> Unit,
+    val shareImage: (PointerDesign) -> Unit
 )
 
 /**
@@ -90,7 +92,13 @@ internal fun rememberStudioFileActions(
     return StudioFileActions(
         designs = designs,
         importImage = { if (canStart()) importer.launch("image/*") },
-        importDesign = { if (canStart()) profileImporter.launch(arrayOf("*/*")) }
+        importDesign = { if (canStart()) profileImporter.launch(arrayOf("*/*")) },
+        shareImage = { design ->
+            executor.execute({ context.getString(R.string.status_share_failed) }) {
+                val uri = files.prepareImageShare(design)
+                launchImageShare(context, uri)
+            }
+        }
     )
 }
 
@@ -156,5 +164,17 @@ private fun launchProfileShare(
     }
     context.startActivity(
         Intent.createChooser(intent, context.getString(R.string.share_chooser_title))
+    )
+}
+
+private fun launchImageShare(context: android.content.Context, uri: android.net.Uri) {
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "image/png"
+        putExtra(Intent.EXTRA_STREAM, uri)
+        clipData = ClipData.newRawUri("Pointify", uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(
+        Intent.createChooser(intent, context.getString(R.string.editor_share_image))
     )
 }

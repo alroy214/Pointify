@@ -2,8 +2,10 @@ package com.alroy.pointify
 
 import androidx.compose.foundation.focusable
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -16,6 +18,7 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onGloballyPositioned
 
 /** Bubble unhandled shortcuts after focused controls have had their chance. */
 @Composable
@@ -27,9 +30,7 @@ internal fun rememberEditorKeyboard(
     save: () -> Unit
 ): Modifier {
     val requester = remember { FocusRequester() }
-    LaunchedEffect(active) {
-        if (active) requester.requestFocus()
-    }
+    var requestedFocus by remember(active) { mutableStateOf(false) }
     return if (active) {
         Modifier.onKeyEvent { event ->
             val isEditorShortcut =
@@ -53,7 +54,11 @@ internal fun rememberEditorKeyboard(
                     else -> false
                 }
             }
-        }.focusRequester(requester).focusable()
+        }.focusRequester(requester).focusable().onGloballyPositioned { coordinates ->
+            if (!requestedFocus && coordinates.isAttached) {
+                requestedFocus = requester.requestFocus()
+            }
+        }
     } else {
         Modifier
     }

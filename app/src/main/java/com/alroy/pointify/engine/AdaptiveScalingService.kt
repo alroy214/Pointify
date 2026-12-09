@@ -92,7 +92,9 @@ internal class AdaptiveScalingService : Service() {
             displayChanges(this)
         ) { state, displays -> state to displays }.collectLatest { (state, displays) ->
             val request = state.lastPointerRequest
-            val densities = request?.let { effectiveDensities(it, displays, state.displayScaleOverrides) }.orEmpty()
+            val densities = request?.let {
+                effectiveDensities(it, displays, state.displayScaleOverrides)
+            }.orEmpty()
             if (request == null || !state.adaptiveScalingEnabled ||
                 !needsTracking(request, densities)
             ) {
@@ -248,8 +250,16 @@ internal class AdaptiveScalingService : Service() {
             PointerRenderer.profileDensity(
                 display.density,
                 external,
-                if (external) request.design.defaultScale else scale ?: request.design.defaultScale,
-                if (external) scale ?: request.design.externalScale else request.design.externalScale
+                if (external) {
+                    request.design.defaultScale
+                } else {
+                    scale ?: request.design.defaultScale
+                },
+                if (external) {
+                    scale ?: request.design.externalScale
+                } else {
+                    request.design.externalScale
+                }
             )
         }
 
@@ -260,8 +270,8 @@ internal class AdaptiveScalingService : Service() {
                 }.distinct().size > 1
 
         fun startIfNeeded(context: Context, state: StudioState) {
-            val request = state.lastPointerRequest ?: return
-            if (!isSupported() || !state.adaptiveScalingEnabled) return
+            val request = state.lastPointerRequest
+            if (request == null || !isSupported() || !state.adaptiveScalingEnabled) return
             val densities = effectiveDensities(
                 request,
                 ConnectedDisplays.read(context),

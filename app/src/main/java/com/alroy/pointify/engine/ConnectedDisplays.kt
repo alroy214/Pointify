@@ -43,8 +43,10 @@ internal object ConnectedDisplays {
 
     private fun isCandidate(display: Display): Boolean =
         display.displayId == Display.DEFAULT_DISPLAY ||
-            (display.flags and Display.FLAG_PRIVATE == 0 &&
-                display.flags and Display.FLAG_PRESENTATION != 0)
+            (
+                display.flags and Display.FLAG_PRIVATE == 0 &&
+                    display.flags and Display.FLAG_PRESENTATION != 0
+                )
 
     private fun fingerprint(device: String, display: Display): String {
         val product = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -55,7 +57,7 @@ internal object ConnectedDisplays {
         val modes = display.supportedModes.map {
             val short = minOf(it.physicalWidth, it.physicalHeight)
             val long = maxOf(it.physicalWidth, it.physicalHeight)
-            "${short}x${long}"
+            "${short}x$long"
         }.distinct().sorted().joinToString(",")
         val identity = listOf(
             device,

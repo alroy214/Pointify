@@ -20,7 +20,6 @@ import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -215,15 +214,16 @@ class StudioNavigationTest {
 
     private fun chooseSuggestedDesign() {
         select("Library")
-        compose.onNodeWithContentDescription("Expand Pointers").performScrollTo().performClick()
-        val suggestedTab = hasText("Suggested") and hasClickAction()
-        compose.onNode(suggestedTab).performClick()
+        // Use the actual overview deep link and a known built-in design; do not
+        // depend on tab selection semantics or the current order of pointer cards.
+        val explore = hasText("Explore collections") and hasClickAction()
+        compose.onNode(explore).performScrollTo().assertIsDisplayed().performClick()
+        val choice = hasContentDescription("Choose Classic white") and
+            hasAnyAncestor(hasTestTag("studio-detail-scroll"))
         compose.waitUntil(10_000) {
-            compose.onAllNodes(suggestedTab and isSelected()).fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodes(choice).fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onAllNodes(
-            hasContentDescription("Choose ", substring = true)
-        ).onFirst().performScrollTo().performClick()
+        compose.onNode(choice).performScrollTo().assertIsDisplayed().performClick()
         compose.waitUntil(10_000) {
             compose.onAllNodesWithTag("save-new-design").fetchSemanticsNodes().isNotEmpty()
         }

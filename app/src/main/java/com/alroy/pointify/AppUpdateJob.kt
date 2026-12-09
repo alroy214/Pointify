@@ -31,6 +31,9 @@ internal object AppUpdateSchedule {
         val scheduler = context.getSystemService(JobScheduler::class.java)
         scheduler.cancel(JOB_ID)
         if (!AppUpdates.canUpdate(context) || !settings.automatic) return true
+        if (settings.channel == AppReleaseChannel.CUSTOM &&
+            CustomUpdateSource.validate(settings.customSource) == null
+        ) return true
         val builder = JobInfo.Builder(JOB_ID, ComponentName(context, AppUpdateJob::class.java))
             .setPersisted(true)
             .setPeriodic(TimeUnit.DAYS.toMillis(settings.frequency.days))
@@ -57,14 +60,14 @@ class AppUpdateJob : JobService() {
         if (!AppUpdates.canUpdate(this) || !settings.automatic) return false
         running = CoroutineScope(Dispatchers.Main.immediate).launch {
             try {
-                val result = AppUpdates.check(this@AppUpdateJob, settings.channel)
+                val result = AppUpdates.check(this@AppUpdateJob, settings)
                 if (store.settings() == settings && settings.notify) {
                     val current = StableReleaseVersion.parse(
                         AppUpdates.installedName(this@AppUpdateJob)
                     )
                     val latest = result.releases.firstOrNull()
                     if (current != null && latest != null && latest.version > current) {
-                        UpdateNotification.show(this@AppUpdateJob, store, settings.channel, latest)
+                        UpdateNotification.show(this@AppUpdateJob, store, settings, latest)
                     }
                 }
             } catch (_: IOException) {
@@ -96,10 +99,10 @@ internal object UpdateNotification {
     fun show(
         context: Context,
         store: AppUpdateStore,
-        channel: AppReleaseChannel,
+        settings: UpdatePreferences,
         release: AppRelease
     ) {
-        if (store.wasNotified(channel, release.version) ||
+        if (store.wasNotified(settings, release.version) ||
             !hasNotificationPermission(context)
         ) {
             return
@@ -135,6 +138,6 @@ internal object UpdateNotification {
             .setAutoCancel(true)
             .build()
         manager.notify(NOTIFICATION_ID, notification)
-        store.markNotified(channel, release.version)
+        store.markNotified(settings, release.version)
     }
 }

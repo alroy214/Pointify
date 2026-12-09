@@ -22,6 +22,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -90,9 +91,15 @@ private enum class CheckStatus { IDLE, CHECKING, FAILED, RATE_LIMITED }
 
 private class UpdateScreenState(context: Context) {
     private val store = AppUpdateStore(context)
-    var settings by mutableStateOf(store.settings())
+    var settings by mutableStateOf(store.settings().let {
+        if (!AppUpdates.canUpdate(context) && it.channel == AppReleaseChannel.CUSTOM) {
+            it.copy(channel = AppReleaseChannel.STABLE)
+        } else {
+            it
+        }
+    })
         private set
-    var snapshot by mutableStateOf(store.snapshot(settings.channel))
+    var snapshot by mutableStateOf(store.snapshot(settings))
         private set
     var status by mutableStateOf(CheckStatus.IDLE)
         private set
@@ -103,8 +110,8 @@ private class UpdateScreenState(context: Context) {
         val previous = settings
         settings = next
         store.save(next)
-        if (previous.channel != next.channel) {
-            snapshot = store.snapshot(next.channel)
+        if (previous.channel != next.channel || previous.customSource != next.customSource) {
+            snapshot = store.snapshot(next)
             status = CheckStatus.IDLE
         }
         scheduleFailed = !AppUpdateSchedule.refresh(context, next)
@@ -112,11 +119,11 @@ private class UpdateScreenState(context: Context) {
 
     suspend fun check(context: Context) {
         if (status == CheckStatus.CHECKING) return
-        val channel = settings.channel
+        val requested = settings
         status = CheckStatus.CHECKING
         try {
-            val result = AppUpdates.check(context, channel)
-            if (settings.channel == channel) snapshot = result
+            val result = AppUpdates.check(context, requested)
+            if (settings == requested) snapshot = result
             status = CheckStatus.IDLE
         } catch (_: UpdateRateLimited) {
             status = CheckStatus.RATE_LIMITED
@@ -147,7 +154,9 @@ private fun UpdateScreen() {
     Panel(stringResource(R.string.updates_title)) {
         UpdateSummary(state, StableReleaseVersion.parse(installed), canUpdate, open)
         OutlinedButton(
-            enabled = state.status != CheckStatus.CHECKING,
+            enabled = state.status != CheckStatus.CHECKING &&
+                (state.settings.channel != AppReleaseChannel.CUSTOM ||
+                    CustomUpdateSource.validate(state.settings.customSource) != null),
             onClick = { scope.launch { state.check(context) } },
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -165,8 +174,11 @@ private fun UpdateScreen() {
         }
     }
     Panel(stringResource(R.string.updates_channel)) {
-        ChannelControls(state.settings.channel, state.status != CheckStatus.CHECKING) {
+        ChannelControls(state.settings.channel, state.status != CheckStatus.CHECKING, canUpdate) {
             state.change(context, state.settings.copy(channel = it))
+        }
+        if (canUpdate && state.settings.channel == AppReleaseChannel.CUSTOM) {
+            CustomSourceControls(state)
         }
     }
     if (canUpdate) {
@@ -187,10 +199,12 @@ private fun UpdateScreen() {
 private fun ChannelControls(
     channel: AppReleaseChannel,
     enabled: Boolean,
+    allowCustom: Boolean,
     select: (AppReleaseChannel) -> Unit
 ) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        AppReleaseChannel.entries.forEach { choice ->
+        AppReleaseChannel.entries.filter { allowCustom || it != AppReleaseChannel.CUSTOM }
+            .forEach { choice ->
             FilterChip(
                 selected = choice == channel,
                 enabled = enabled,
@@ -198,10 +212,10 @@ private fun ChannelControls(
                 label = {
                     Text(
                         stringResource(
-                            if (choice == AppReleaseChannel.STABLE) {
-                                R.string.updates_stable_channel
-                            } else {
-                                R.string.updates_main_preview_channel
+                            when (choice) {
+                                AppReleaseChannel.STABLE -> R.string.updates_stable_channel
+                                AppReleaseChannel.PREVIEW -> R.string.updates_main_preview_channel
+                                AppReleaseChannel.CUSTOM -> R.string.updates_custom_channel
                             }
                         )
                     )
@@ -211,12 +225,50 @@ private fun ChannelControls(
     }
     Text(
         stringResource(
-            if (channel == AppReleaseChannel.STABLE) {
-                R.string.updates_stable_hint
-            } else {
-                R.string.updates_main_preview_hint
+            when (channel) {
+                AppReleaseChannel.STABLE -> R.string.updates_stable_hint
+                AppReleaseChannel.PREVIEW -> R.string.updates_main_preview_hint
+                AppReleaseChannel.CUSTOM -> R.string.updates_custom_hint
             }
         ),
+        style = MaterialTheme.typography.bodySmall
+    )
+}
+
+@Composable
+private fun CustomSourceControls(state: UpdateScreenState) {
+    val context = LocalContext.current
+    val saved = state.settings.customSource
+    var input by rememberSaveable(saved) { mutableStateOf(saved) }
+    val valid = CustomUpdateSource.validate(input)
+    val enabled = state.status != CheckStatus.CHECKING
+    OutlinedTextField(
+        value = input,
+        onValueChange = { input = it },
+        enabled = enabled,
+        label = { Text(stringResource(R.string.updates_custom_url)) },
+        singleLine = true,
+        isError = input.isNotBlank() && valid == null,
+        modifier = Modifier.fillMaxWidth()
+    )
+    Button(
+        enabled = enabled && valid != null && valid != saved,
+        onClick = {
+            valid?.let { state.change(context, state.settings.copy(customSource = it)) }
+        }
+    ) {
+        Text(stringResource(R.string.updates_custom_save))
+    }
+    if (saved.isNotBlank()) {
+        TextButton(
+            enabled = enabled,
+            onClick = { state.change(context, state.settings.copy(customSource = "")) }
+        ) {
+            Text(stringResource(R.string.updates_custom_clear))
+        }
+    }
+    Text(
+        stringResource(R.string.updates_custom_warning),
         style = MaterialTheme.typography.bodySmall
     )
 }
@@ -345,7 +397,10 @@ private fun LatestRelease(
             Text(stringResource(R.string.updates_download))
         }
         Text(
-            stringResource(R.string.updates_download_hint),
+            stringResource(
+                if (channel == AppReleaseChannel.CUSTOM) R.string.updates_custom_download_hint
+                else R.string.updates_download_hint
+            ),
             style = MaterialTheme.typography.bodySmall
         )
     }

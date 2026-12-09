@@ -21,7 +21,8 @@ internal data class UpdatePreferences(
     val automatic: Boolean = false,
     val frequency: UpdateFrequency = UpdateFrequency.DAILY,
     val wifiOnly: Boolean = true,
-    val notify: Boolean = false
+    val notify: Boolean = false,
+    val customSource: String = ""
 )
 
 internal data class UpdateSnapshot(val checkedAt: Long, val releases: List<AppRelease>)
@@ -38,7 +39,8 @@ internal class AppUpdateStore(context: Context) {
             it.name == prefs.getString("frequency", null)
         } ?: UpdateFrequency.DAILY,
         wifiOnly = prefs.getBoolean("wifiOnly", true),
-        notify = prefs.getBoolean("notify", false)
+        notify = prefs.getBoolean("notify", false),
+        customSource = prefs.getString("customSource", "").orEmpty()
     )
 
     fun save(value: UpdatePreferences) {
@@ -46,11 +48,17 @@ internal class AppUpdateStore(context: Context) {
             .putBoolean("automatic", value.automatic)
             .putString("frequency", value.frequency.name)
             .putBoolean("wifiOnly", value.wifiOnly)
-            .putBoolean("notify", value.notify).apply()
+            .putBoolean("notify", value.notify)
+            .putString("customSource", value.customSource).apply()
     }
 
-    fun snapshot(channel: AppReleaseChannel): UpdateSnapshot? = try {
-        val json = JSONObject(prefs.getString("result-${channel.name}", "{}").orEmpty())
+    fun snapshot(settings: UpdatePreferences): UpdateSnapshot? = try {
+        val json = JSONObject(prefs.getString("result-${settings.channel.name}", "{}").orEmpty())
+        if (settings.channel == AppReleaseChannel.CUSTOM &&
+            json.optString("source") != settings.customSource
+        ) {
+            throw JSONException("Stale custom source")
+        }
         val list = json.getJSONArray("releases")
         val releases = (0 until list.length()).mapNotNull { index ->
             val item = list.getJSONObject(index)
@@ -60,7 +68,9 @@ internal class AppUpdateStore(context: Context) {
                     item.getString("title"),
                     item.getString("notes"),
                     item.getString("published"),
-                    item.getLong("bytes")
+                    item.getLong("bytes"),
+                    item.optString("releaseUrl").takeIf { it.isNotBlank() },
+                    item.optString("downloadUrl").takeIf { it.isNotBlank() }
                 )
             }
         }
@@ -69,24 +79,34 @@ internal class AppUpdateStore(context: Context) {
         null
     }
 
-    fun record(channel: AppReleaseChannel, snapshot: UpdateSnapshot) {
+    fun record(settings: UpdatePreferences, snapshot: UpdateSnapshot) {
         val releases = JSONArray()
         snapshot.releases.forEach { release ->
             releases.put(
                 JSONObject().put("version", release.version.toString())
                     .put("title", release.title).put("notes", release.notes)
                     .put("published", release.published).put("bytes", release.bytes)
+                    .put("releaseUrl", release.customReleaseUrl.orEmpty())
+                    .put("downloadUrl", release.customDownloadUrl.orEmpty())
             )
         }
         val json = JSONObject().put("checkedAt", snapshot.checkedAt).put("releases", releases)
-        prefs.edit().putString("result-${channel.name}", json.toString()).apply()
+        if (settings.channel == AppReleaseChannel.CUSTOM) json.put("source", settings.customSource)
+        prefs.edit().putString("result-${settings.channel.name}", json.toString()).apply()
     }
 
-    fun wasNotified(channel: AppReleaseChannel, version: StableReleaseVersion): Boolean =
-        prefs.getString("notified-${channel.name}", null) == version.toString()
+    private fun notificationIdentity(settings: UpdatePreferences, version: StableReleaseVersion) =
+        if (settings.channel == AppReleaseChannel.CUSTOM) "${settings.customSource}|$version"
+        else version.toString()
 
-    fun markNotified(channel: AppReleaseChannel, version: StableReleaseVersion) {
-        prefs.edit().putString("notified-${channel.name}", version.toString()).apply()
+    fun wasNotified(settings: UpdatePreferences, version: StableReleaseVersion): Boolean =
+        prefs.getString("notified-${settings.channel.name}", null) ==
+            notificationIdentity(settings, version)
+
+    fun markNotified(settings: UpdatePreferences, version: StableReleaseVersion) {
+        prefs.edit().putString(
+            "notified-${settings.channel.name}", notificationIdentity(settings, version)
+        ).apply()
     }
 
     fun clear() {
@@ -110,12 +130,22 @@ internal object AppUpdates {
     fun installedName(context: Context): String =
         context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
 
-    suspend fun check(context: Context, channel: AppReleaseChannel): UpdateSnapshot =
+    suspend fun check(context: Context, settings: UpdatePreferences): UpdateSnapshot =
         mutex.withLock {
             if (!enabled(context)) throw IOException("Updater disabled")
-            val snapshot =
-                UpdateSnapshot(System.currentTimeMillis(), AppUpdateChecker.history(channel))
-            AppUpdateStore(context).record(channel, snapshot)
+            if (settings.channel == AppReleaseChannel.CUSTOM && !canUpdate(context)) {
+                throw IOException("Custom updates disabled for this distribution")
+            }
+            val releases = AppUpdateChecker.history(settings)
+            val snapshot = UpdateSnapshot(System.currentTimeMillis(), releases)
+            val store = AppUpdateStore(context)
+            val current = store.settings()
+            if (current.channel == settings.channel &&
+                (settings.channel != AppReleaseChannel.CUSTOM ||
+                    current.customSource == settings.customSource)
+            ) {
+                store.record(settings, snapshot)
+            }
             snapshot
         }
 }

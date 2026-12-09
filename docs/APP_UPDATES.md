@@ -9,3 +9,28 @@ The checker reads up to 300 public HTTPS releases, validates the channel/tag and
 Automatic checks are opt-in, daily or weekly, Wi-Fi-only by default, using one persisted JobScheduler job with a network constraint and no permanent service. Notifications are opt-in and deduplicated by channel/version; API 33+ permission is requested only on opt-in. The notification opens MainActivity; integration into the centralized notification controller and direct Settings deep link (#62) remains pending. The pointifyStore=true Gradle flag disables the updater UI and scheduling; final store flavor, manifest review and distribution approval remain #67. No background downloads, silent installation, telemetry or automatic downgrades.
 
 Acceptance pending: exact-head CI, channel selection, malformed metadata, stable/preview isolation, no downgrade, network errors and physical UI verification. No main preview has been published by this PR. The workflow change is a proposal in the PR, not an active production publishing change. Automatic main-push Preview versus manually published Stable is a separate policy decision.
+
+## Custom source (regular distribution only)
+Choose Custom in App updates, enter a public HTTPS JSON manifest URL, then Save source. The existing store-build flag (pointifyStore=true) disables all updater UI and scheduling; isolated PR Preview also cannot select Custom. Stable remains the default. No new permissions or dependencies. Both manual and opt-in scheduled checks use the saved URL. No credentials, query strings, fragments or HTTP redirects are accepted for metadata. Browser links are supplied by the manifest and are not inspected or installed by Pointify. Source changes isolate the cached result and notification deduplication; an old request cannot publish a result for a newly selected source. Custom links and manifests are not trusted signatures: Android enforces signature continuity for actual updates; another package is not an update. Never enter private tokens in URLs. The custom channel compares numeric versions and does not offer older/equal versions.
+
+Host this JSON at any compatible HTTPS host (GitHub raw files, static host, own server). Example only; replace URLs and sizes with real values:
+
+```json
+{
+  "schema": 1,
+  "packageName": "com.alroy.pointify",
+  "releases": [
+    {
+      "version": "0.3.0",
+      "title": "Pointify 0.3.0",
+      "notes": "Release notes",
+      "published": "2026-12-09",
+      "bytes": 5000000,
+      "downloadUrl": "https://example.org/Pointify.0.3.0.apk",
+      "releaseUrl": "https://example.org/releases/0.3.0"
+    }
+  ]
+}
+```
+
+The manifest package must match Main, versions must be unique numeric triples, byte sizes positive and release/download URLs HTTPS. A raw APK URL or arbitrary GitHub repository URL alone is not a release manifest. Custom distribution must maintain Main signature continuity to update existing installs. No changes to signing or release workflows in this increment. Pending: CI, Android manifest parser tests, switching sources mid-check, scheduled checks, and store build/device verification.

@@ -13,13 +13,15 @@ internal data class AppRelease(
     val title: String,
     val notes: String,
     val published: String,
-    val bytes: Long
+    val bytes: Long,
+    val customReleaseUrl: String? = null,
+    val customDownloadUrl: String? = null
 ) {
     fun releaseUrl(channel: AppReleaseChannel) =
-        "${AppUpdateChecker.RELEASES}/tag/${channel.tag(version)}"
+        customReleaseUrl ?: "${AppUpdateChecker.RELEASES}/tag/${channel.tag(version)}"
 
     fun downloadUrl(channel: AppReleaseChannel) =
-        "${AppUpdateChecker.RELEASES}/download/${channel.tag(version)}/Pointify.$version.apk"
+        customDownloadUrl ?: "${AppUpdateChecker.RELEASES}/download/${channel.tag(version)}/Pointify.$version.apk"
 }
 
 internal class UpdateRateLimited : IOException()
@@ -39,8 +41,14 @@ internal object AppUpdateChecker {
     private const val DATE_LIMIT = 40
     private const val HTTP_RATE_LIMIT = 429
 
-    suspend fun history(channel: AppReleaseChannel): List<AppRelease> =
+    suspend fun history(settings: UpdatePreferences): List<AppRelease> =
         withContext(Dispatchers.IO) {
+            val channel = settings.channel
+            if (channel == AppReleaseChannel.CUSTOM) {
+                val source = CustomUpdateSource.validate(settings.customSource)
+                    ?: throw IOException("Invalid custom update source")
+                return@withContext CustomReleaseManifest.parse(request(source), source)
+            }
             val found = mutableListOf<AppRelease>()
             for (page in 1..MAX_PAGES) {
                 val releases = JSONArray(request("$API?per_page=$PAGE_SIZE&page=$page"))
@@ -58,7 +66,7 @@ internal object AppUpdateChecker {
             connection.connectTimeout = TIMEOUT_MS
             connection.readTimeout = TIMEOUT_MS
             connection.instanceFollowRedirects = false
-            connection.setRequestProperty("Accept", "application/vnd.github+json")
+            connection.setRequestProperty("Accept", "application/json")
             connection.setRequestProperty("User-Agent", "Pointify-Update-Check")
             val status = connection.responseCode
             if (status == HTTP_RATE_LIMIT ||

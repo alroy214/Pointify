@@ -19,7 +19,7 @@ android {
         minSdk = 29
         targetSdk = 37
         versionCode = pointifyVersionCode
-        versionName = pointifyVersion
+        versionName = if (galaxyStore) "$pointifyVersion-gx" else pointifyVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     val signingPath = System.getenv("POINTIFY_KEYSTORE_PATH")

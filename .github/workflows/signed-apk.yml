@@ -18,6 +18,7 @@ permissions:
   contents: read
 jobs:
   signed-apk:
+    needs: galaxy-store-apk
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: pointify-signing
@@ -44,7 +45,11 @@ jobs:
           echo "POINTIFY_VERSION=0.2.$patch" >> "$GITHUB_ENV"
           echo "POINTIFY_VERSION_CODE=$((2 + patch))" >> "$GITHUB_ENV"
       - run: gradle :app:lintDebug :app:testDebugUnitTest -PpointifyVersion="$POINTIFY_VERSION" -PpointifyVersionCode="$POINTIFY_VERSION_CODE"
-      - name: Build with permanent key and verify certificate
+      - uses: actions/download-artifact@v8
+        with:
+          name: Pointify-GalaxyStore-unsigned
+          path: store-input
+      - name: Build GitHub APK, sign Galaxy APK with the same key, and verify both
         env:
           KEYSTORE: ${{ secrets.POINTIFY_KEYSTORE_BASE64 }}
           POINTIFY_STORE_PASSWORD: ${{ secrets.POINTIFY_STORE_PASSWORD }}
@@ -120,10 +125,34 @@ jobs:
           filename="Pointify.${version}.apk"
           cp "$APK" "dist/$filename"
           (cd dist && sha256sum "$filename" > SHA256SUMS.txt)
+
+          # The unsigned, isolated Galaxy build is created earlier in this same workflow run.
+          # Never pass the release keystore to Gradle's Galaxy build or to the artifact job.
+          (cd store-input && sha256sum -c SHA256SUMS.txt)
+          grep -Fx "Commit: $GITHUB_SHA" store-input/BUILD.txt
+          grep -Fx "Version: ${POINTIFY_VERSION}-gx" store-input/BUILD.txt
+          grep -Fx "Version code: $POINTIFY_VERSION_CODE" store-input/BUILD.txt
+          storeInput="store-input/Pointify.${POINTIFY_VERSION}-gx.unsigned.apk"
+          storeOutput="Pointify.${POINTIFY_VERSION}-gx.apk"
+          python3 scripts/verify-apk-distribution.py galaxy "$tools/aapt2" "$storeInput" "${POINTIFY_VERSION}-gx" "$POINTIFY_VERSION_CODE"
+          mkdir -p dist-store-signed
+          "$tools/zipalign" -c -P 16 -v 4 "$storeInput"
+          "$tools/apksigner" sign --ks "$POINTIFY_KEYSTORE_PATH" --ks-key-alias "$POINTIFY_KEY_ALIAS" \
+            --ks-pass env:POINTIFY_STORE_PASSWORD --key-pass env:POINTIFY_KEY_PASSWORD \
+            --v4-signing-enabled false --out "dist-store-signed/$storeOutput" "$storeInput"
+          verify_pin "dist-store-signed/$storeOutput" "$CERT_PIN"
+          python3 scripts/verify-apk-distribution.py galaxy "$tools/aapt2" "dist-store-signed/$storeOutput" "${POINTIFY_VERSION}-gx" "$POINTIFY_VERSION_CODE" --signed
+          (cd dist-store-signed && sha256sum "$storeOutput" > SHA256SUMS.txt)
+          printf 'Commit: %s\nVersion: %s\nVersion code: %s\n' "$GITHUB_SHA" "${POINTIFY_VERSION}-gx" "$POINTIFY_VERSION_CODE" > dist-store-signed/BUILD.txt
       - uses: actions/upload-artifact@v7
         with:
           name: Pointify-signed-test-APK
           path: dist/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Pointify-GalaxyStore-signed
+          path: dist-store-signed/
           if-no-files-found: error
 
   galaxy-store-apk:
@@ -154,12 +183,12 @@ jobs:
           code=$((2 + patch))
           gradle :app:assembleRelease -PpointifyStore=true -PpointifyVersion="$version" -PpointifyVersionCode="$code"
           apk=app/build/outputs/apk/release/app-release-unsigned.apk
-          python3 scripts/verify-apk-distribution.py galaxy "$ANDROID_HOME/build-tools/37.0.0/aapt2" "$apk" "$version" "$code"
+          python3 scripts/verify-apk-distribution.py galaxy "$ANDROID_HOME/build-tools/37.0.0/aapt2" "$apk" "${version}-gx" "$code"
           mkdir -p dist-store
-          filename="Pointify.${version}.GalaxyStore.unsigned.apk"
+          filename="Pointify.${version}-gx.unsigned.apk"
           cp "$apk" "dist-store/$filename"
           (cd dist-store && sha256sum "$filename" > SHA256SUMS.txt)
-          printf 'Commit: %s\nVersion: %s\nVersion code: %s\nCandidate: unsigned\n' "$GITHUB_SHA" "$version" "$code" > dist-store/BUILD.txt
+          printf 'Commit: %s\nVersion: %s\nVersion code: %s\nCandidate: unsigned\n' "$GITHUB_SHA" "${version}-gx" "$code" > dist-store/BUILD.txt
       - uses: actions/upload-artifact@v7
         with:
           name: Pointify-GalaxyStore-unsigned

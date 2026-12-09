@@ -59,8 +59,10 @@ def verify(args):
                 fh.seek(archive.start_dir - 16)
                 signed_v2_or_later = fh.read(16) == b"APK Sig Block 42"
             signed_v1 = any(re.match(r"^META-INF/.*\.(RSA|DSA|EC|SF)$", x, re.I) for x in archive.namelist())
-            if signed_v2_or_later or signed_v1:
-                raise ValueError("Galaxy Store candidate must be unsigned.")
+            if args.signed and not signed_v2_or_later:
+                raise ValueError("Galaxy Store signed output must have an APK signing block.")
+            if not args.signed and (signed_v2_or_later or signed_v1):
+                raise ValueError("Galaxy Store build input must be unsigned.")
     validate(args.channel, manifest, dex)
     print(f"Verified {args.channel} {args.package} {args.version} ({args.version_code}).")
 
@@ -73,7 +75,12 @@ def main():
     p.add_argument("version")
     p.add_argument("version_code")
     p.add_argument("--package", default="com.alroy.pointify")
-    verify(p.parse_args())
+    p.add_argument("--signed", action="store_true",
+                   help="Check presence of the APK signing block; verify its certificate separately.")
+    args = p.parse_args()
+    if args.signed and args.channel != "galaxy":
+        p.error("--signed is only for the Galaxy Store post-signing check")
+    verify(args)
 
 
 if __name__ == "__main__":

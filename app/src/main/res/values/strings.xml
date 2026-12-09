@@ -282,4 +282,10 @@
     <string name="display_identity_ambiguous">%1$s: identity is ambiguous; using the default size.</string>
     <string name="display_use_default">Use default size</string>
     <string name="display_identity_note">Saved on this device using a best-effort display fingerprint. Identical screens may not be distinguishable.</string>
+    <string name="pointify_tile_label">Pointify</string>
+    <string name="pointify_tile_enabled">Enabled</string>
+    <string name="pointify_tile_disabled">Disabled</string>
+    <string name="pointify_tile_no_design">Apply a design first</string>
+    <string name="pointify_tile_unavailable">Unavailable</string>
+    <string name="pointify_tile_failed">Pointer change failed</string>
 </resources>

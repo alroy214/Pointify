@@ -72,6 +72,7 @@ internal object PointerRequests {
                     store.change { current ->
                         current.copy(
                             lastPointerRequest = request,
+                            disabledPointerRequest = null,
                             draft = request.design,
                             savedDraft = request.design,
                             activeProfileId = profileId?.takeIf { id ->
@@ -89,9 +90,41 @@ internal object PointerRequests {
         withContext(NonCancellable) {
             withContext(engine.requestDispatcher) { engine.restore() }.also { result ->
                 if (result == EngineResult.Submitted) {
-                    store.change { it.copy(lastPointerRequest = null) }
+                    store.change {
+                        it.copy(
+                            lastPointerRequest = null,
+                            disabledPointerRequest = it.lastPointerRequest ?: it.disabledPointerRequest
+                        )
+                    }
                 }
             }
+        }
+    }
+
+    suspend fun toggle(
+        store: StudioStore,
+        images: LocalImages,
+        engine: PointerEngine
+    ): EngineResult = lock.withLock {
+        val state = store.states.first()
+        val active = state.lastPointerRequest
+        val previous = state.disabledPointerRequest
+        withContext(NonCancellable) {
+            val result = when {
+                active != null -> withContext(engine.requestDispatcher) { engine.restore() }
+                previous != null -> submit(previous, images, engine)
+                else -> EngineResult.Failed("No previously applied pointer")
+            }
+            if (result == EngineResult.Submitted) {
+                nativeRevision++
+                store.change {
+                    it.copy(
+                        lastPointerRequest = if (active == null) previous else null,
+                        disabledPointerRequest = active
+                    )
+                }
+            }
+            result
         }
     }
 

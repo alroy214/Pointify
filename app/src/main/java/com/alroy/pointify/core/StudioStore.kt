@@ -32,7 +32,8 @@ data class StudioState(
     val savedDraft: PointerDesign? = null,
     val activeProfileId: String? = null,
     val adaptiveScalingEnabled: Boolean = true,
-    val displayScaleOverrides: Map<String, Float> = emptyMap()
+    val displayScaleOverrides: Map<String, Float> = emptyMap(),
+    val disabledPointerRequest: PointerRequest? = null
 )
 
 internal fun StudioState.saveProfile(
@@ -208,6 +209,11 @@ class StudioStore(context: Context) {
             s.lastPointerRequest?.let {
                 JSONObject().put("design", design(it.design)).put("density", it.density.toDouble())
             } ?: JSONObject.NULL
+        ).put(
+            "disabledPointerRequest",
+            s.disabledPointerRequest?.let {
+                JSONObject().put("design", design(it.design)).put("density", it.density.toDouble())
+            } ?: JSONObject.NULL
         ).toString()
     private fun displayScale(json: JSONObject, key: String): Float =
         json.optDouble(key, PointerLimits.DEFAULT_DISPLAY_SCALE.toDouble()).toFloat()
@@ -266,7 +272,8 @@ class StudioStore(context: Context) {
             },
             lastPointerRequest = decodeRequest(o.optJSONObject("lastPointerRequest")),
             adaptiveScalingEnabled = o.optBoolean("adaptiveScalingEnabled", true),
-            displayScaleOverrides = decodeDisplayScales(o.optJSONObject("displayScaleOverrides"))
+            displayScaleOverrides = decodeDisplayScales(o.optJSONObject("displayScaleOverrides")),
+            disabledPointerRequest = decodeRequest(o.optJSONObject("disabledPointerRequest"))
         )
     }.getOrDefault(StudioState())
 

@@ -70,34 +70,32 @@ internal object AppUpdateChecker {
             if (status != HttpURLConnection.HTTP_OK) {
                 throw IOException("Release metadata unavailable")
             }
-            return connection.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
-                val text = StringBuilder()
-                val buffer = CharArray(BUFFER_CHARS)
-                while (true) {
-                    val count = reader.read(buffer)
-                    if (count < 0) break
-                    if (text.length + count > MAX_RESPONSE_CHARS) {
-                        throw IOException("Release metadata exceeds limit")
-                    }
-                    text.append(buffer, 0, count)
-                }
-                text.toString()
-            }
+            return connection.inputStream.bufferedReader(Charsets.UTF_8).use(::readMetadata)
         } finally {
             connection.disconnect()
         }
     }
 
-    internal fun parseRelease(
-        release: JSONObject,
-        channel: AppReleaseChannel
-    ): AppRelease? {
+    private fun readMetadata(reader: java.io.Reader): String {
+        val text = StringBuilder()
+        val buffer = CharArray(BUFFER_CHARS)
+        while (true) {
+            val count = reader.read(buffer)
+            if (count < 0) break
+            if (text.length + count > MAX_RESPONSE_CHARS) {
+                throw IOException("Release metadata exceeds limit")
+            }
+            text.append(buffer, 0, count)
+        }
+        return text.toString()
+    }
+
+    internal fun parseRelease(release: JSONObject, channel: AppReleaseChannel): AppRelease? {
         val version = channel.version(
             release.optString("tag_name"),
             release.optBoolean("draft", true),
             release.optBoolean("prerelease", !channel.prerelease)
         ) ?: return null
-        val assets = release.optJSONArray("assets") ?: return null
         val candidate = AppRelease(
             version,
             release.optString("name").take(TITLE_LIMIT),
@@ -105,16 +103,23 @@ internal object AppUpdateChecker {
             release.optString("published_at").take(DATE_LIMIT),
             0
         )
-        for (index in 0 until assets.length()) {
-            val asset = assets.optJSONObject(index) ?: continue
-            if (asset.optString("name") == "Pointify.$version.apk" &&
-                asset.optString("browser_download_url") == candidate.downloadUrl(channel) &&
-                asset.optString("state") == "uploaded" &&
-                asset.optLong("size") > 0
-            ) {
-                return candidate.copy(bytes = asset.optLong("size"))
+        return release.optJSONArray("assets")?.let { matchingAsset(it, candidate, channel) }
+    }
+
+    private fun matchingAsset(
+        assets: JSONArray,
+        candidate: AppRelease,
+        channel: AppReleaseChannel
+    ): AppRelease? {
+        val expectedName = "Pointify.${candidate.version}.apk"
+        val expectedUrl = candidate.downloadUrl(channel)
+        val asset = (0 until assets.length()).asSequence().mapNotNull(assets::optJSONObject)
+            .firstOrNull { entry ->
+                val matchesLocation = entry.optString("name") == expectedName &&
+                    entry.optString("browser_download_url") == expectedUrl
+                matchesLocation && entry.optString("state") == "uploaded" &&
+                    entry.optLong("size") > 0
             }
-        }
-        return null
+        return asset?.let { candidate.copy(bytes = it.optLong("size")) }
     }
 }

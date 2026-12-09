@@ -13,7 +13,9 @@ class AppReleaseDownloadTest {
             "https://github.com/alroy214/Pointify/releases/download/v0.2.28/Pointify.0.2.28.apk",
             release.downloadUrl(AppReleaseChannel.STABLE)
         )
-        assertTrue(release.downloadUrl(AppReleaseChannel.PREVIEW).contains("/main-preview-v0.2.28/"))
+        assertTrue(
+            release.downloadUrl(AppReleaseChannel.PREVIEW).contains("/main-preview-v0.2.28/")
+        )
     }
 
     @Test

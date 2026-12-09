@@ -59,7 +59,9 @@ class AppUpdateJob : JobService() {
             try {
                 val result = AppUpdates.check(this@AppUpdateJob, settings.channel)
                 if (store.settings() == settings && settings.notify) {
-                    val current = StableReleaseVersion.parse(AppUpdates.installedName(this@AppUpdateJob))
+                    val current = StableReleaseVersion.parse(
+                        AppUpdates.installedName(this@AppUpdateJob)
+                    )
                     val latest = result.releases.firstOrNull()
                     if (current != null && latest != null && latest.version > current) {
                         UpdateNotification.show(this@AppUpdateJob, store, settings.channel, latest)
@@ -86,36 +88,48 @@ internal object UpdateNotification {
     private const val CHANNEL_ID = "app_updates"
     private const val NOTIFICATION_ID = 6302
 
+    private fun hasNotificationPermission(context: Context): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+
     fun show(
         context: Context,
         store: AppUpdateStore,
         channel: AppReleaseChannel,
         release: AppRelease
     ) {
-        if (store.wasNotified(channel, release.version)) return
-        if (Build.VERSION.SDK_INT >= 33 &&
-            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        if (store.wasNotified(channel, release.version) ||
+            !hasNotificationPermission(context)
         ) {
             return
         }
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
             NotificationChannel(
-                CHANNEL_ID, context.getString(R.string.updates_title), NotificationManager.IMPORTANCE_DEFAULT
+                CHANNEL_ID,
+                context.getString(R.string.updates_title),
+                NotificationManager.IMPORTANCE_DEFAULT
             )
         )
         if (!manager.areNotificationsEnabled() ||
-            manager.getNotificationChannel(CHANNEL_ID)?.importance == NotificationManager.IMPORTANCE_NONE
+            manager.getNotificationChannel(CHANNEL_ID)?.importance ==
+            NotificationManager.IMPORTANCE_NONE
         ) {
             return
         }
         val intent = Intent(context, MainActivity::class.java)
         val pending = PendingIntent.getActivity(
-            context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            context,
+            0,
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val notification = Notification.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle(context.getString(R.string.updates_available, release.version.toString()))
+            .setContentTitle(
+                context.getString(R.string.updates_available, release.version.toString())
+            )
             .setContentText(context.getString(R.string.updates_notification_message))
             .setContentIntent(pending)
             .setAutoCancel(true)

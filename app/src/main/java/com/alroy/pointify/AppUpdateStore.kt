@@ -9,8 +9,11 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
+private const val DAYS_PER_WEEK = 7L
+
 internal enum class UpdateFrequency(val days: Long) {
-    DAILY(1), WEEKLY(7)
+    DAILY(1),
+    WEEKLY(DAYS_PER_WEEK)
 }
 
 internal data class UpdatePreferences(
@@ -53,8 +56,11 @@ internal class AppUpdateStore(context: Context) {
             val item = list.getJSONObject(index)
             StableReleaseVersion.parse(item.getString("version"))?.let { version ->
                 AppRelease(
-                    version, item.getString("title"), item.getString("notes"),
-                    item.getString("published"), item.getLong("bytes")
+                    version,
+                    item.getString("title"),
+                    item.getString("notes"),
+                    item.getString("published"),
+                    item.getLong("bytes")
                 )
             }
         }
@@ -93,10 +99,10 @@ internal object AppUpdates {
     private const val MAIN_PACKAGE = "com.alroy.pointify"
     private const val ENABLED_META = "com.alroy.pointify.UPDATER_ENABLED"
 
-    fun enabled(context: Context): Boolean =
-        context.packageManager.getApplicationInfo(
-            context.packageName, PackageManager.GET_META_DATA
-        ).metaData?.getBoolean(ENABLED_META, false) == true
+    fun enabled(context: Context): Boolean = context.packageManager.getApplicationInfo(
+        context.packageName,
+        PackageManager.GET_META_DATA
+    ).metaData?.getBoolean(ENABLED_META, false) == true
 
     fun canUpdate(context: Context): Boolean =
         enabled(context) && context.packageName == MAIN_PACKAGE
@@ -104,10 +110,12 @@ internal object AppUpdates {
     fun installedName(context: Context): String =
         context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
 
-    suspend fun check(context: Context, channel: AppReleaseChannel): UpdateSnapshot = mutex.withLock {
-        if (!enabled(context)) throw IOException("Updater disabled")
-        val snapshot = UpdateSnapshot(System.currentTimeMillis(), AppUpdateChecker.history(channel))
-        AppUpdateStore(context).record(channel, snapshot)
-        snapshot
-    }
+    suspend fun check(context: Context, channel: AppReleaseChannel): UpdateSnapshot =
+        mutex.withLock {
+            if (!enabled(context)) throw IOException("Updater disabled")
+            val snapshot =
+                UpdateSnapshot(System.currentTimeMillis(), AppUpdateChecker.history(channel))
+            AppUpdateStore(context).record(channel, snapshot)
+            snapshot
+        }
 }

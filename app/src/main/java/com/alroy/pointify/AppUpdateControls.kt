@@ -44,6 +44,8 @@ import java.util.Date
 import kotlinx.coroutines.launch
 import org.json.JSONException
 
+private const val RELEASE_DATE_CHARS = 10
+
 @Composable
 internal fun AppUpdateControls() {
     val context = LocalContext.current
@@ -65,7 +67,9 @@ internal fun AppUpdateControls() {
                 color = MaterialTheme.colorScheme.surface
             ) {
                 Column(
-                    Modifier.verticalScroll(rememberScrollState()).padding(StudioDimensions.PanelPadding),
+                    Modifier.verticalScroll(
+                        rememberScrollState()
+                    ).padding(StudioDimensions.PanelPadding),
                     verticalArrangement = Arrangement.spacedBy(StudioDimensions.ContentGap)
                 ) {
                     TextButton(onClick = { opened = false }) {
@@ -149,7 +153,13 @@ private fun UpdateScreen() {
         ) {
             Text(
                 stringResource(
-                    if (state.status == CheckStatus.CHECKING) R.string.updates_checking else R.string.updates_check
+                    if (state.status ==
+                        CheckStatus.CHECKING
+                    ) {
+                        R.string.updates_checking
+                    } else {
+                        R.string.updates_check
+                    }
                 )
             )
         }
@@ -188,8 +198,11 @@ private fun ChannelControls(
                 label = {
                     Text(
                         stringResource(
-                            if (choice == AppReleaseChannel.STABLE) R.string.updates_stable_channel
-                            else R.string.updates_main_preview_channel
+                            if (choice == AppReleaseChannel.STABLE) {
+                                R.string.updates_stable_channel
+                            } else {
+                                R.string.updates_main_preview_channel
+                            }
                         )
                     )
                 }
@@ -198,8 +211,11 @@ private fun ChannelControls(
     }
     Text(
         stringResource(
-            if (channel == AppReleaseChannel.STABLE) R.string.updates_stable_hint
-            else R.string.updates_main_preview_hint
+            if (channel == AppReleaseChannel.STABLE) {
+                R.string.updates_stable_hint
+            } else {
+                R.string.updates_main_preview_hint
+            }
         ),
         style = MaterialTheme.typography.bodySmall
     )
@@ -209,16 +225,19 @@ private fun ChannelControls(
 private fun AutomaticControls(state: UpdateScreenState) {
     val context = LocalContext.current
     val settings = state.settings
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        state.change(context, state.settings.copy(notify = granted))
-    }
+    val permission =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            state.change(context, state.settings.copy(notify = granted))
+        }
     ToggleRow(
         stringResource(R.string.updates_automatic),
         stringResource(R.string.updates_automatic_hint),
         settings.automatic
     ) { state.change(context, settings.copy(automatic = it)) }
     if (settings.automatic) {
-        FrequencyControls(settings.frequency) { state.change(context, settings.copy(frequency = it)) }
+        FrequencyControls(settings.frequency) {
+            state.change(context, settings.copy(frequency = it))
+        }
         ToggleRow(
             stringResource(R.string.updates_wifi),
             stringResource(R.string.updates_wifi_hint),
@@ -229,8 +248,9 @@ private fun AutomaticControls(state: UpdateScreenState) {
             stringResource(R.string.updates_notify_hint),
             settings.notify
         ) { checked ->
-            if (checked && Build.VERSION.SDK_INT >= 33 &&
-                context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            if (checked && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED
             ) {
                 permission.launch(Manifest.permission.POST_NOTIFICATIONS)
             } else {
@@ -252,7 +272,13 @@ private fun FrequencyControls(frequency: UpdateFrequency, select: (UpdateFrequen
                 label = {
                     Text(
                         stringResource(
-                            if (choice == UpdateFrequency.DAILY) R.string.updates_daily else R.string.updates_weekly
+                            if (choice ==
+                                UpdateFrequency.DAILY
+                            ) {
+                                R.string.updates_daily
+                            } else {
+                                R.string.updates_weekly
+                            }
                         )
                     )
                 }
@@ -327,20 +353,29 @@ private fun LatestRelease(
 }
 
 @Composable
-private fun ReleaseDetails(release: AppRelease, channel: AppReleaseChannel, open: (String) -> Unit) {
+private fun ReleaseDetails(
+    release: AppRelease,
+    channel: AppReleaseChannel,
+    open: (String) -> Unit
+) {
     val context = LocalContext.current
     var expanded by remember(release.version, channel) { mutableStateOf(false) }
     if (release.title.isNotBlank()) Text(release.title)
-    if (release.published.isNotBlank()) Text(
-        stringResource(R.string.updates_published, release.published.take(10)),
-        style = MaterialTheme.typography.bodySmall
-    )
+    if (release.published.isNotBlank()) {
+        Text(
+            stringResource(R.string.updates_published, release.published.take(RELEASE_DATE_CHARS)),
+            style = MaterialTheme.typography.bodySmall
+        )
+    }
     Text(
         stringResource(R.string.updates_size, Formatter.formatFileSize(context, release.bytes)),
         style = MaterialTheme.typography.bodySmall
     )
     Text(stringResource(R.string.updates_whats_new), style = MaterialTheme.typography.titleMedium)
-    Text(release.notes.ifBlank { stringResource(R.string.updates_no_notes) }, maxLines = if (expanded) Int.MAX_VALUE else 6)
+    Text(
+        release.notes.ifBlank { stringResource(R.string.updates_no_notes) },
+        maxLines = if (expanded) Int.MAX_VALUE else 6
+    )
     TextButton(onClick = { expanded = !expanded }) {
         Text(stringResource(if (expanded) R.string.updates_less else R.string.updates_full_notes))
     }
@@ -350,10 +385,22 @@ private fun ReleaseDetails(release: AppRelease, channel: AppReleaseChannel, open
 }
 
 @Composable
-private fun ReleaseHistory(releases: List<AppRelease>, channel: AppReleaseChannel, open: (String) -> Unit) {
+private fun ReleaseHistory(
+    releases: List<AppRelease>,
+    channel: AppReleaseChannel,
+    open: (String) -> Unit
+) {
     var selected by remember(channel) { mutableStateOf<StableReleaseVersion?>(null) }
     releases.forEach { release ->
-        TextButton(onClick = { selected = if (selected == release.version) null else release.version }) {
+        TextButton(onClick = {
+            selected = if (selected ==
+                release.version
+            ) {
+                null
+            } else {
+                release.version
+            }
+        }) {
             Text(release.version.toString())
         }
         if (selected == release.version) ReleaseDetails(release, channel, open)

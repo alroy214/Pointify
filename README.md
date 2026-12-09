@@ -1,8 +1,6 @@
 <div align="center">
 
-<img src="docs/assets/pointify-banner.svg" alt="Pointify · Your cursor. Your style." width="100%">
-
-<img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png" alt="Pointify app icon" width="80">
+<img src="https://raw.githubusercontent.com/alroy214/Pointify/f6414801365c97d1a8fada99cf14654a995a4e73/docs/assets/pointify-repo-banner.svg" alt="Pointify: native pointer studio for Android" width="100%">
 
 **Make the system pointer your own.**
 
@@ -55,6 +53,10 @@ Pointify is a mouse pointer design studio that uses Samsung's native pointer int
 
 Main and Preview can coexist and have separate permanent signing certificates. Install updates within the same channel. Releases include SHA-256 checksums. Legacy debug-signed installations may require a one-time migration; export important designs first.
 
+### Optional companion
+
+<p><a href="enabler/README.md"><img src="enabler/app/src/main/res/drawable-xxxhdpi/pointify_icon_artwork.webp" alt="Pointify Enabler icon" width="52" align="left"></a> <a href="enabler/README.md"><strong>Pointify Enabler</strong></a> is a separate extension for supported privileged setups. It is not needed for native Apply on compatible Samsung firmware.</p>
+
 ## Compatibility
 
 | Environment | Support |
@@ -74,7 +76,7 @@ The native engine applies one system-wide pointer. Separate size preferences do 
 
 The current native studio has no internet permission, analytics, accessibility service, pointer overlay or persistent background service. Designs and imported images stay in private app storage. Files leave the app only when the user chooses to export or share them.
 
-See the [privacy policy](PRIVACY.md). Optional online community and separately distributed privileged support are future projects, not features of this release.
+See the [privacy policy](PRIVACY.md). Community is not part of the current main release. The optional Enabler is distributed separately.
 
 ## Development
 

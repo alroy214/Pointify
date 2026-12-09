@@ -1,0 +1,9 @@
+# Application update checker
+
+Independent PR from main. Settings > About offers manual Stable and Preview discovery for the main application package. Stable is the default. Stable releases use existing vX.Y.Z tags, non-prerelease metadata and Pointify.X.Y.Z.apk. Main development previews use main-preview-vX.Y.Z tags, prerelease metadata, the same main APK name/package and permanent main signer. Manual dispatch of signed-apk.yml can select preview; ordinary main pushes retain existing stable behavior until the owner approves changing release policy. Both use the same monotonic main build version sequence. Do not offer downgrades when switching to Stable.
+
+Existing pointify-pr-* Preview releases are isolated development builds with com.alroy.pointify.preview and a different signer. They must never be presented as updates to main or mixed with the main preview channel. A PR Preview installation can browse the release list separately; automatic same-PR discovery is not part of this scope. Enabler and model packs stay independent.
+
+The checker requests HTTPS public release metadata, validates channel flags, exact tag format and matching APK name, compares numeric versions, and opens the official release page only on explicit action. Preview scans up to 300 recent releases and reports no main preview found, rather than falsely reporting current. No automatic installation, polling, background service, account, or telemetry. Internet permission and privacy disclosures already updated. Android enforces signer continuity at installation.
+
+Acceptance pending: exact-head CI, channel selection, malformed metadata, stable/preview isolation, no downgrade, network errors and physical UI verification. No main preview has been published by this PR. The workflow change is a proposal in the PR, not an active production publishing change. Automatic main-push Preview versus manually published Stable is a separate policy decision.

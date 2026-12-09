@@ -32,9 +32,42 @@ data class PointerDesign(
     val opacity: Float = PointerLimits.MAX_OPACITY,
     val hotspotX: Float = PointerLimits.DEFAULT_HOTSPOT_X,
     val hotspotY: Float = PointerLimits.DEFAULT_HOTSPOT_Y,
-    val imageId: String? = null
+    val imageId: String? = null,
+    val defaultScale: Float = PointerLimits.DEFAULT_DISPLAY_SCALE,
+    val externalScaleOverride: Float? = null
 ) {
+    val externalScale: Float get() = externalScaleOverride ?: defaultScale
+    internal val baseSizeDp: Float get() = sizeDp * defaultScale
+    internal val baseSizeRange: ClosedFloatingPointRange<Float>
+        get() {
+            val min = PointerLimits.SIZE.start * defaultScale
+            val max = PointerLimits.SIZE.endInclusive * defaultScale
+            return min..max
+        }
+    internal val externalMultiplier: Float get() = externalScale / defaultScale
+    internal val externalMultiplierRange: ClosedFloatingPointRange<Float>
+        get() {
+            val min = PointerLimits.DISPLAY_SCALE.start / defaultScale
+            val max = PointerLimits.DISPLAY_SCALE.endInclusive / defaultScale
+            return min..max
+        }
+
+    internal fun withBaseSizeDp(size: Float): PointerDesign =
+        copy(sizeDp = (size / defaultScale).coerceIn(PointerLimits.SIZE))
+
+    internal fun withExternalMultiplier(multiplier: Float): PointerDesign = copy(
+        externalScaleOverride = if (multiplier == 1f) {
+            null
+        } else {
+            (multiplier * defaultScale).coerceIn(PointerLimits.DISPLAY_SCALE)
+        }
+    )
+
     fun validated() = copy(
+        defaultScale = defaultScale.finiteOr(PointerLimits.DEFAULT_DISPLAY_SCALE)
+            .coerceIn(PointerLimits.DISPLAY_SCALE),
+        externalScaleOverride = externalScaleOverride?.takeIf { it.isFinite() }
+            ?.coerceIn(PointerLimits.DISPLAY_SCALE),
         sizeDp = sizeDp.finiteOr(PointerLimits.DEFAULT_SIZE_DP).coerceIn(PointerLimits.SIZE),
         strokeDp = strokeDp.finiteOr(
             PointerLimits.DEFAULT_STROKE_DP

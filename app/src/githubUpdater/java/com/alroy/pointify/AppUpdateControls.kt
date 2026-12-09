@@ -110,13 +110,13 @@ private class UpdateScreenState(context: Context) {
 
     fun change(context: Context, next: UpdatePreferences) {
         val previous = settings
-        settings = next
-        store.save(next)
-        if (previous.channel != next.channel || previous.customSource != next.customSource) {
-            snapshot = store.snapshot(next)
+        val saved = store.save(next)
+        settings = saved
+        if (!saved.isCurrentSource(previous)) {
+            snapshot = store.snapshot(saved)
             status = CheckStatus.IDLE
         }
-        scheduleFailed = !AppUpdateSchedule.refresh(context, next)
+        scheduleFailed = !AppUpdateSchedule.refresh(context, saved)
     }
 
     suspend fun check(context: Context) {
@@ -125,15 +125,21 @@ private class UpdateScreenState(context: Context) {
         status = CheckStatus.CHECKING
         try {
             val result = AppUpdates.check(context, requested)
-            if (settings == requested) snapshot = result
-            status = CheckStatus.IDLE
+            if (settings.isCurrentSource(requested)) {
+                snapshot = result
+                status = CheckStatus.IDLE
+            }
         } catch (_: UpdateRateLimited) {
-            status = CheckStatus.RATE_LIMITED
+            finishIfCurrent(requested, CheckStatus.RATE_LIMITED)
         } catch (_: IOException) {
-            status = CheckStatus.FAILED
+            finishIfCurrent(requested, CheckStatus.FAILED)
         } catch (_: JSONException) {
-            status = CheckStatus.FAILED
+            finishIfCurrent(requested, CheckStatus.FAILED)
         }
+    }
+
+    private fun finishIfCurrent(requested: UpdatePreferences, next: CheckStatus) {
+        if (settings.isCurrentSource(requested)) status = next
     }
 }
 

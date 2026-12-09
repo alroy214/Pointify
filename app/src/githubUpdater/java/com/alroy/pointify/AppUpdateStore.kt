@@ -3,6 +3,7 @@ package com.alroy.pointify
 import android.content.Context
 import android.content.pm.PackageManager
 import java.io.IOException
+import java.util.UUID
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
@@ -22,34 +23,54 @@ internal data class UpdatePreferences(
     val frequency: UpdateFrequency = UpdateFrequency.DAILY,
     val wifiOnly: Boolean = true,
     val notify: Boolean = false,
-    val customSource: String = ""
-)
+    val customSource: String = "",
+    val sourceRevision: String = ""
+) {
+    private fun sameSource(other: UpdatePreferences): Boolean = channel == other.channel &&
+        (channel != AppReleaseChannel.CUSTOM || customSource == other.customSource)
+
+    fun savedAfter(previous: UpdatePreferences, newRevision: () -> String): UpdatePreferences =
+        copy(sourceRevision = if (sameSource(previous)) previous.sourceRevision else newRevision())
+
+    fun isCurrentSource(requested: UpdatePreferences): Boolean =
+        sourceRevision == requested.sourceRevision && sameSource(requested)
+}
 
 internal data class UpdateSnapshot(val checkedAt: Long, val releases: List<AppRelease>)
 
 internal class AppUpdateStore(context: Context) {
+    private companion object {
+        val writeLock = Any()
+    }
+
     private val prefs = context.getSharedPreferences("app-updates", Context.MODE_PRIVATE)
 
-    fun settings() = UpdatePreferences(
-        channel = AppReleaseChannel.entries.firstOrNull {
-            it.name == prefs.getString("channel", null)
-        } ?: AppReleaseChannel.STABLE,
-        automatic = prefs.getBoolean("automatic", false),
-        frequency = UpdateFrequency.entries.firstOrNull {
-            it.name == prefs.getString("frequency", null)
-        } ?: UpdateFrequency.DAILY,
-        wifiOnly = prefs.getBoolean("wifiOnly", true),
-        notify = prefs.getBoolean("notify", false),
-        customSource = prefs.getString("customSource", "").orEmpty()
-    )
+    fun settings(): UpdatePreferences = synchronized(writeLock) {
+        UpdatePreferences(
+            channel = AppReleaseChannel.entries.firstOrNull {
+                it.name == prefs.getString("channel", null)
+            } ?: AppReleaseChannel.STABLE,
+            automatic = prefs.getBoolean("automatic", false),
+            frequency = UpdateFrequency.entries.firstOrNull {
+                it.name == prefs.getString("frequency", null)
+            } ?: UpdateFrequency.DAILY,
+            wifiOnly = prefs.getBoolean("wifiOnly", true),
+            notify = prefs.getBoolean("notify", false),
+            customSource = prefs.getString("customSource", "").orEmpty(),
+            sourceRevision = prefs.getString("sourceRevision", "").orEmpty()
+        )
+    }
 
-    fun save(value: UpdatePreferences) {
+    fun save(requested: UpdatePreferences): UpdatePreferences = synchronized(writeLock) {
+        val value = requested.savedAfter(settings()) { UUID.randomUUID().toString() }
         prefs.edit().putString("channel", value.channel.name)
             .putBoolean("automatic", value.automatic)
             .putString("frequency", value.frequency.name)
             .putBoolean("wifiOnly", value.wifiOnly)
             .putBoolean("notify", value.notify)
-            .putString("customSource", value.customSource).apply()
+            .putString("customSource", value.customSource)
+            .putString("sourceRevision", value.sourceRevision).apply()
+        value
     }
 
     fun snapshot(settings: UpdatePreferences): UpdateSnapshot? = try {
@@ -79,7 +100,17 @@ internal class AppUpdateStore(context: Context) {
         null
     }
 
-    fun record(settings: UpdatePreferences, snapshot: UpdateSnapshot) {
+    fun ensureCurrentSource(requested: UpdatePreferences) {
+        if (!settings().isCurrentSource(requested)) throw IOException("Update source changed")
+    }
+
+    fun recordIfCurrent(requested: UpdatePreferences, snapshot: UpdateSnapshot) {
+        synchronized(writeLock) {
+            if (settings().isCurrentSource(requested)) record(requested, snapshot)
+        }
+    }
+
+    private fun record(settings: UpdatePreferences, snapshot: UpdateSnapshot) {
         val releases = JSONArray()
         snapshot.releases.forEach { release ->
             releases.put(
@@ -114,7 +145,9 @@ internal class AppUpdateStore(context: Context) {
     }
 
     fun clear() {
-        prefs.edit().clear().apply()
+        synchronized(writeLock) {
+            prefs.edit().clear().putString("sourceRevision", UUID.randomUUID().toString()).apply()
+        }
     }
 }
 
@@ -140,18 +173,11 @@ internal object AppUpdates {
             if (settings.channel == AppReleaseChannel.CUSTOM && !canUpdate(context)) {
                 throw IOException("Custom updates disabled for this distribution")
             }
+            val store = AppUpdateStore(context)
+            store.ensureCurrentSource(settings)
             val releases = AppUpdateChecker.history(settings)
             val snapshot = UpdateSnapshot(System.currentTimeMillis(), releases)
-            val store = AppUpdateStore(context)
-            val current = store.settings()
-            if (current.channel == settings.channel &&
-                (
-                    settings.channel != AppReleaseChannel.CUSTOM ||
-                        current.customSource == settings.customSource
-                    )
-            ) {
-                store.record(settings, snapshot)
-            }
+            store.recordIfCurrent(settings, snapshot)
             snapshot
         }
 }

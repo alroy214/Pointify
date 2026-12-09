@@ -32,6 +32,8 @@ android {
         sourceSets.getByName("main").kotlin.directories += "src/githubUpdater/java"
         sourceSets.getByName("main").res.directories += "src/githubUpdater/res"
         sourceSets.getByName("test").kotlin.directories += "src/test/githubUpdater/java"
+        sourceSets.getByName("androidTest").kotlin.directories +=
+            "src/androidTest/githubUpdater/java"
         sourceSets.getByName("debug").manifest.srcFile("src/githubUpdater/AndroidManifest.xml")
         sourceSets.getByName("release").manifest.srcFile("src/githubUpdater/AndroidManifest.xml")
     }

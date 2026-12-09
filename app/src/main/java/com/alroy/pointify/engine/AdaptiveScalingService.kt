@@ -100,7 +100,9 @@ internal class AdaptiveScalingService : Service() {
                 applied = false
                 stopSelf()
             } else {
-                val icons = densities.values.distinctBy { PointerRenderer.pixelSize(request.design, it) }
+                val icons = densities.values.distinctBy {
+                    PointerRenderer.pixelSize(request.design, it)
+                }
                     .associate { density ->
                         PointerRenderer.pixelSize(request.design, density) to
                             PointerRequests.renderIcon(request.copy(density = density), images)
@@ -112,7 +114,9 @@ internal class AdaptiveScalingService : Service() {
                     val size = densities[display]?.let {
                         PointerRenderer.pixelSize(request.design, it)
                     }
-                    if (size != null && (size != lastSize || lastRevision != PointerRequests.nativeRevision)) {
+                    if (size != null &&
+                        (size != lastSize || lastRevision != PointerRequests.nativeRevision)
+                    ) {
                         val revision = PointerRequests.adaptiveSubmit(
                             request, icons.getValue(size), store, engine
                         )
@@ -131,7 +135,7 @@ internal class AdaptiveScalingService : Service() {
     }
 
     private fun notification(): Notification {
-        val manager = getSystemService(NotificationManager::class.java)
+        val manager = requireNotNull(getSystemService(NotificationManager::class.java))
         manager.createNotificationChannel(
             NotificationChannel(
                 CHANNEL_ID,
@@ -189,7 +193,7 @@ internal class AdaptiveScalingService : Service() {
 
         // Presentation candidates are not a proof of distinct physical hardware.
         private fun displayDensities(context: Context): Map<Int, Float> {
-            val manager = context.getSystemService(DisplayManager::class.java)
+            val manager = requireNotNull(context.getSystemService(DisplayManager::class.java))
             return manager.displays.filter { display ->
                 display.displayId == Display.DEFAULT_DISPLAY ||
                     (display.flags and Display.FLAG_PRIVATE == 0 &&
@@ -203,7 +207,7 @@ internal class AdaptiveScalingService : Service() {
         }
 
         fun displayChanges(context: Context) = callbackFlow {
-            val manager = context.getSystemService(DisplayManager::class.java)
+            val manager = requireNotNull(context.getSystemService(DisplayManager::class.java))
             fun refresh() {
                 trySend(displayDensities(context))
             }

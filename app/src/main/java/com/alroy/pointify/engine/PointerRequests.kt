@@ -63,6 +63,7 @@ internal object PointerRequests {
         withContext(NonCancellable) {
             withContext(engine.requestDispatcher) { engine.apply(icon) }.also { result ->
                 if (result == EngineResult.Submitted) {
+                    nativeRevision++
                     store.change { current ->
                         current.copy(
                             lastPointerRequest = request,

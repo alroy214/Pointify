@@ -337,4 +337,8 @@
     <string name="designer_downloaded">%1$s downloaded</string>
     <string name="designer_cancel_generation">Cancel generation</string>
     <string name="designer_expert_vector">Switch to vector</string>
+    <string name="designer_expert_caption_suggest">Suggest wording with Nano</string>
+    <string name="designer_expert_caption_review">Suggested wording: %1$s</string>
+    <string name="designer_expert_caption_use">Use this wording</string>
+    <string name="designer_expert_caption_failed">No wording suggested. You can still edit the description.</string>
 </resources>

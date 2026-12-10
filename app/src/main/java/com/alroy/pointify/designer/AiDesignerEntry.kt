@@ -137,6 +137,10 @@ private fun DesignerLauncher(
                             { expertMode = false }
                         } else {
                             null
+                        },
+                        nanoSession = session?.takeIf {
+                            !it.guided &&
+                                basicState.phase == DesignerPhase.READY
                         }
                     )
                 }

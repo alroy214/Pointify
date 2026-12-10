@@ -3,9 +3,11 @@ package com.alroy.pointify.designer
 import android.graphics.Bitmap
 import android.graphics.Color
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -53,6 +55,53 @@ class ExpertRasterTest {
             } finally {
                 images.remove(id)
             }
+        }
+    }
+
+    @Test
+    fun nanoWordingNeedsExplicitAcceptanceBeforeRendering() {
+        val images = LocalImages(InstrumentationRegistry.getInstrumentation().targetContext)
+        val original = "דרקון כחול"
+        val rendered = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val provider = ExpertRasterSession { description ->
+            rendered += description
+            if (description == original) throw UnsupportedExpertPrompt()
+            png(Color.TRANSPARENT)
+        }
+        val nano = DesignerSession(object : DesignerProvider {
+            override suspend fun availability() = DesignerAvailability.READY
+            override suspend fun download(onProgress: (Long) -> Unit) = error("Must not download")
+            override suspend fun generate(prompt: String) = "blue dragon"
+            override fun close() = Unit
+        })
+        try {
+            runBlocking { nano.check() }
+            compose.setContent {
+                MaterialTheme {
+                    ExpertDesignerContent(provider, images, true, {}, {}, null, nano)
+                }
+            }
+            compose.onNodeWithTag("designer-expert-prompt").performTextInput(original)
+            compose.onNodeWithTag("designer-generate").performClick()
+            waitForTag("designer-expert-suggest-caption")
+            compose.onNodeWithTag(
+                "designer-expert-suggest-caption"
+            ).performScrollTo().performClick()
+            waitForTag("designer-expert-accept-caption")
+            assertEquals(listOf(original), rendered.toList())
+            compose.onNodeWithTag("designer-expert-accept-caption").performScrollTo().performClick()
+            assertEquals(listOf(original), rendered.toList())
+            compose.onNodeWithTag("designer-generate").performClick()
+            waitForTag("designer-use")
+            assertEquals(listOf(original, "blue dragon"), rendered.toList())
+        } finally {
+            nano.close()
+        }
+    }
+
+    private fun waitForTag(tag: String) {
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
         }
     }
 

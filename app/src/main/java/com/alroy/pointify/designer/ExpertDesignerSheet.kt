@@ -40,7 +40,6 @@ import com.alroy.pointify.core.DesignerCandidateParser
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerDesign
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
 
 private const val CENTER_HOTSPOT = .5f
@@ -59,7 +58,8 @@ internal fun ExpertDesignerContent(
     enabled: Boolean,
     edit: (PointerDesign) -> Unit,
     dismiss: () -> Unit,
-    switchToBasic: (() -> Unit)?
+    switchToBasic: (() -> Unit)?,
+    nanoSession: DesignerSession? = null
 ) {
     var description by remember(session) { mutableStateOf("") }
     var state by remember(session) { mutableStateOf(ExpertEditorState()) }
@@ -68,7 +68,10 @@ internal fun ExpertDesignerContent(
     ExpertDesignerSheet(
         state,
         description,
-        { description = it },
+        {
+            if (description != it) state = state.copy(unsupported = false)
+            description = it
+        },
         switchToBasic,
         generate = {
             if (!state.generating) {
@@ -89,7 +92,8 @@ internal fun ExpertDesignerContent(
             }
         },
         dismiss = dismiss,
-        setup = setup
+        setup = setup,
+        nanoSession = nanoSession
     )
 }
 
@@ -117,7 +121,8 @@ private fun ExpertDesignerSheet(
     generate: () -> Unit,
     use: (ExpertRasterDraft) -> Unit,
     dismiss: () -> Unit,
-    setup: ExpertLabSetup?
+    setup: ExpertLabSetup?,
+    nanoSession: DesignerSession?
 ) {
     BoxWithConstraints(
         Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(12.dp),
@@ -152,6 +157,11 @@ private fun ExpertDesignerSheet(
                         key(draft) { ExpertGifPanel(draft) }
                     }
                     ExpertFailureText(state)
+                    if (state.unsupported && nanoSession != null) {
+                        key(nanoSession, description) {
+                            ExpertCaptionHelp(nanoSession, description, changeDescription)
+                        }
+                    }
                     if (state.generating) LinearProgressIndicator(Modifier.fillMaxWidth())
                     OutlinedTextField(
                         description,

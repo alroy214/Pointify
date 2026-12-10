@@ -111,12 +111,13 @@ private fun UpdateScreen() {
     LaunchedEffect(state) { state.stopLegacyAutomaticChecks(context) }
 
     Text(
-        stringResource(R.string.updates_current, installed),
-        style = MaterialTheme.typography.titleMedium
-    )
-    Text(
-        stringResource(R.string.updates_installed_channel, stringResource(installedChannel)),
-        style = MaterialTheme.typography.bodySmall
+        stringResource(
+            R.string.updates_installed_version_channel,
+            installed,
+            stringResource(installedChannel)
+        ),
+        style = MaterialTheme.typography.titleMedium,
+        modifier = Modifier.testTag("update-installed-version")
     )
     MiniDivider()
     Text(stringResource(R.string.updates_channel))
@@ -207,33 +208,28 @@ private fun UpdateSummary(
         return
     }
     val current = StableReleaseVersion.parse(installed)
+    val result = when {
+        !canUpdate || current == null || latest.version > current ->
+            R.string.updates_channel_latest
+        latest.version == current -> R.string.updates_latest_with_version
+        else -> R.string.updates_installed_newer_with_version
+    }
     Text(
-        stringResource(R.string.updates_channel_latest, latest.version.toString()),
-        style = MaterialTheme.typography.titleMedium
+        stringResource(result, latest.version.toString()),
+        style = MaterialTheme.typography.bodySmall
     )
-    if (canUpdate && current != null) {
-        if (latest.version > current) {
-            Button(
-                onClick = { open(latest.downloadUrl(state.settings.channel)) },
-                modifier = Modifier.fillMaxWidth().testTag("update-install")
-            ) { Text(stringResource(R.string.updates_download)) }
-            if (state.settings.channel == AppReleaseChannel.CUSTOM) {
-                Text(
-                    stringResource(R.string.updates_custom_download_hint),
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-        } else {
+    if (canUpdate && current != null && latest.version > current) {
+        if (state.settings.channel == AppReleaseChannel.CUSTOM) {
             Text(
-                stringResource(
-                    if (latest.version == current) {
-                        R.string.updates_latest
-                    } else {
-                        R.string.updates_installed_newer
-                    }
-                )
+                stringResource(R.string.updates_custom_download_hint),
+                style = MaterialTheme.typography.bodySmall
             )
         }
+        MiniDivider()
+        Button(
+            onClick = { open(latest.downloadUrl(state.settings.channel)) },
+            modifier = Modifier.fillMaxWidth().testTag("update-install")
+        ) { Text(stringResource(R.string.updates_download)) }
     }
 }
 

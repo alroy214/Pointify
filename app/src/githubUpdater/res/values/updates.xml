@@ -54,4 +54,7 @@
     <string name="updates_installed_channel">Installed channel: %1$s</string>
     <string name="updates_unknown_channel">Unknown</string>
     <string name="updates_installed_newer">Installed version is newer. No downgrade offered.</string>
+    <string name="updates_installed_version_channel">Installed version: %1$s · %2$s</string>
+    <string name="updates_latest_with_version">Up to date · %1$s</string>
+    <string name="updates_installed_newer_with_version">Latest in channel: %1$s (installed version is newer)</string>
 </resources>

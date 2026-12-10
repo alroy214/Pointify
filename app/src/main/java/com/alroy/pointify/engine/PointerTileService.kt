@@ -18,7 +18,7 @@ import kotlinx.coroutines.launch
 
 class PointerTileService : TileService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val engine = SamsungEngine()
+    private val engine by lazy { SamsungEngine(tileContext = this) }
     private val store by lazy { StudioStore(applicationContext) }
     private var listening: Job? = null
     private var toggling: Job? = null

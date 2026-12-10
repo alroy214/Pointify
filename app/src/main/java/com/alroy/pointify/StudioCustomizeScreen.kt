@@ -7,7 +7,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerDesign
@@ -50,7 +53,7 @@ internal fun StudioCustomizeScreen(
     }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         DesignSaveActions(hasSavedDesign, actions.enabled, save, saveNew, canApply, apply) {
-            EditorOverflowMenu(profile, hasSavedDesign, actions, saveNew, shareImage)
+            EditorOverflowMenu(profile, hasSavedDesign, actions, saveNew)
         }
         EditorFileActions(
             actions.enabled,
@@ -63,10 +66,14 @@ internal fun StudioCustomizeScreen(
             aiDesigner = { AiDesignerEntry(images, actions.enabled, edit) }
         )
     }
+    val previewActions: @Composable () -> Unit = {
+        historyActions()
+        PreviewShareButton(actions.enabled, shareImage)
+    }
     if (wide) {
         Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Hero(draft, images, false, headerActions = historyActions)
+                Hero(draft, images, false, headerActions = previewActions)
                 Precision(draft, images, edit, anchor(DetailAnchor.Precision))
             }
             Column(Modifier.weight(1f)) {
@@ -74,9 +81,23 @@ internal fun StudioCustomizeScreen(
             }
         }
     } else {
-        Hero(draft, images, false, headerActions = historyActions)
+        Hero(draft, images, false, headerActions = previewActions)
         EditorControls(draft, edit, anchor(DetailAnchor.Shape))
         Precision(draft, images, edit, anchor(DetailAnchor.Precision))
     }
     displayScaling()
+}
+
+@Composable
+private fun PreviewShareButton(enabled: Boolean, shareImage: () -> Unit) {
+    val label = stringResource(R.string.editor_share_image)
+    androidx.compose.material3.IconButton(
+        onClick = shareImage,
+        enabled = enabled,
+        modifier = Modifier.testTag("editor-share-image").semantics {
+            contentDescription = label
+        }
+    ) {
+        ActionGlyph(StudioGlyph.Share)
+    }
 }

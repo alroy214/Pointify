@@ -32,6 +32,21 @@ class DesignerSessionTest {
     }
 
     @Test
+    fun clearingResultKeepsProviderReadyWithoutGeneratingAgain() = runBlocking {
+        val provider = FakeProvider(DesignerAvailability.READY)
+        val session = DesignerSession(provider)
+        session.generate("Blue arrow")
+        assertNotNull(session.state.value.candidate)
+
+        session.clearCandidate()
+
+        assertEquals(DesignerPhase.READY, session.state.value.phase)
+        assertNull(session.state.value.candidate)
+        assertEquals(1, provider.generated)
+        session.close()
+    }
+
+    @Test
     fun cancellationRestoresReadyStateAndDoesNotPublishLateCandidate() = runBlocking {
         val provider = FakeProvider()
         val session = DesignerSession(provider)

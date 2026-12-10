@@ -1,5 +1,6 @@
 package com.alroy.pointify.engine
 
+import android.content.Context
 import android.view.MotionEvent
 import android.view.PointerIcon
 import java.lang.reflect.InvocationTargetException
@@ -24,7 +25,7 @@ internal suspend fun PointerEngine.readAvailability(): Boolean =
     withContext(requestDispatcher) { available }
 
 /** Independent implementation of the observed Samsung API signature. No input capture. */
-class SamsungEngine : PointerEngine {
+class SamsungEngine(private val tileContext: Context? = null) : PointerEngine {
     private val setter = runCatching {
         PointerIcon::class.java.getMethod(
             "semSetDefaultPointerIcon",
@@ -62,7 +63,19 @@ class SamsungEngine : PointerEngine {
     }
 
     override fun apply(icon: PointerIcon) = set(icon)
-    override fun restore() = set(null)
+    override fun restore(): EngineResult {
+        val context = tileContext ?: return set(null)
+        return restoreTilePointer(context)
+    }
+
+    private fun restoreTilePointer(context: Context): EngineResult {
+        // On the affected One UI build, submitting null from Quick Settings leaves the
+        // previous mouse bitmap visible. Ask Android for its own arrow, never redraw it.
+        val arrow = runCatching { PointerIcon.getSystemIcon(context, PointerIcon.TYPE_ARROW) }
+            .getOrElse { return EngineResult.Failed(it.javaClass.simpleName) }
+        return set(arrow)
+    }
+
     private fun set(icon: PointerIcon?): EngineResult {
         val method =
             setter ?: return EngineResult.Failed("Native pointer API not found on this firmware.")

@@ -29,8 +29,7 @@ internal fun EditorOverflowMenu(
     profile: SavedPointer?,
     hasSavedDesign: Boolean,
     actions: DesignActions,
-    saveNew: () -> Unit,
-    shareImage: () -> Unit
+    saveNew: () -> Unit
 ) {
     var open by remember(profile?.id, actions.enabled) { mutableStateOf(false) }
     Box {
@@ -63,14 +62,6 @@ internal fun EditorOverflowMenu(
                     open = false
                     actions.share(profile)
                 }
-            }
-            EditorMenuItem(
-                R.string.editor_share_image,
-                StudioGlyph.Image.drawable,
-                "editor-share-image"
-            ) {
-                open = false
-                shareImage()
             }
             if (profile != null) {
                 MiniDivider()

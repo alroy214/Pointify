@@ -35,6 +35,11 @@ internal class DesignerSession(private val provider: DesignerProvider) : AutoClo
 
     suspend fun check() = operation { refresh() }
 
+    fun clearCandidate() {
+        val current = mutable.value
+        if (current.phase == DesignerPhase.READY) update(current.copy(candidate = null))
+    }
+
     suspend fun download() = operation {
         val available = withTimeout(STATUS_TIMEOUT) { provider.availability() }
         if (available == DesignerAvailability.DOWNLOADABLE) {

@@ -4,17 +4,21 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -26,10 +30,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.alroy.pointify.ActionGlyph
@@ -73,7 +80,6 @@ private fun createProvider(): DesignerProvider? = try {
     null
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DesignerLauncher(
     session: DesignerSession,
@@ -98,13 +104,23 @@ private fun DesignerLauncher(
         Text(stringResource(R.string.designer_action))
     }
     if (open) {
-        ModalBottomSheet(onDismissRequest = dismiss) {
+        Dialog(
+            onDismissRequest = dismiss,
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
             DesignerSheet(
                 session = session,
                 state = state,
                 images = images,
                 description = description,
                 changeDescription = { description = it },
+                clear = {
+                    description = ""
+                    session.clearCandidate()
+                },
                 expert = expert,
                 changeExpert = { expert = it },
                 launchAction = { action -> scope.launch { action() } },
@@ -117,6 +133,7 @@ private fun DesignerLauncher(
                 use = {
                     if (enabled) {
                         edit(it)
+                        session.clearCandidate()
                         open = false
                     }
                 }
@@ -132,6 +149,7 @@ private fun DesignerSheet(
     images: LocalImages,
     description: String,
     changeDescription: (String) -> Unit,
+    clear: () -> Unit,
     expert: Boolean,
     changeExpert: (Boolean) -> Unit,
     launchAction: (suspend () -> Unit) -> Unit,
@@ -141,43 +159,67 @@ private fun DesignerSheet(
 ) {
     val context = LocalContext.current
     var wifiRequired by remember { mutableStateOf(false) }
-    Column(
-        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+    Box(
+        Modifier.fillMaxWidth().fillMaxHeight().safeDrawingPadding().imePadding().padding(12.dp),
+        contentAlignment = Alignment.Center
     ) {
-        DesignerHeader(dismiss)
-        when (state.phase) {
-            DesignerPhase.DOWNLOAD_REQUIRED -> {
-                DesignerProvisioning(wifiRequired, dismiss) {
-                    wifiRequired = !onWifi(context)
-                    if (!wifiRequired) launchAction { session.download() }
+        Surface(
+            modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth().fillMaxHeight(),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow
+        ) {
+            Column {
+                DesignerHeader(dismiss)
+                Column(
+                    Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    when (state.phase) {
+                        DesignerPhase.DOWNLOAD_REQUIRED -> {
+                            DesignerProvisioning(wifiRequired, dismiss) {
+                                wifiRequired = !onWifi(context)
+                                if (!wifiRequired) launchAction { session.download() }
+                            }
+                        }
+                        DesignerPhase.DOWNLOADING,
+                        DesignerPhase.GENERATING,
+                        DesignerPhase.CHECKING -> {
+                            DesignerProgress(state, dismiss) { launchAction { session.check() } }
+                        }
+                        DesignerPhase.READY -> {
+                            DesignerPrompt(
+                                state.candidate,
+                                images,
+                                description,
+                                changeDescription,
+                                clear,
+                                expert,
+                                changeExpert
+                            )
+                        }
+                        DesignerPhase.FAILED -> {
+                            DesignerRetry { launchAction { session.check() } }
+                        }
+                        DesignerPhase.UNAVAILABLE -> Text(
+                            stringResource(R.string.designer_unavailable)
+                        )
+                    }
+                }
+                if (state.phase == DesignerPhase.READY) {
+                    DesignerFooter(state.candidate, description.isNotBlank(), use) {
+                        generate(description, expert)
+                    }
                 }
             }
-            DesignerPhase.DOWNLOADING, DesignerPhase.GENERATING, DesignerPhase.CHECKING -> {
-                DesignerProgress(state, dismiss) { launchAction { session.check() } }
-            }
-            DesignerPhase.READY -> {
-                DesignerPrompt(
-                    state.candidate,
-                    images,
-                    description,
-                    changeDescription,
-                    expert,
-                    changeExpert,
-                    use,
-                    dismiss,
-                    generate
-                )
-            }
-            DesignerPhase.FAILED -> {
-                Text(stringResource(R.string.designer_failed))
-                TextButton(onClick = { launchAction { session.check() } }) {
-                    Text(stringResource(R.string.designer_retry))
-                }
-            }
-            DesignerPhase.UNAVAILABLE -> Text(stringResource(R.string.designer_unavailable))
         }
     }
+}
+
+@Composable
+private fun DesignerRetry(retry: () -> Unit) {
+    Text(stringResource(R.string.designer_failed))
+    TextButton(onClick = retry) { Text(stringResource(R.string.designer_retry)) }
 }
 
 @Composable

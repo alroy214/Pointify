@@ -5,8 +5,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -77,9 +75,7 @@ internal fun DesignerPrompt(
     images: LocalImages,
     description: String,
     changeDescription: (String) -> Unit,
-    clear: () -> Unit,
-    expert: Boolean,
-    changeExpert: (Boolean) -> Unit
+    clear: () -> Unit
 ) {
     if (candidate != null) DesignerCandidate(candidate, images)
     OutlinedTextField(
@@ -97,10 +93,9 @@ internal fun DesignerPrompt(
         }
     }
     DesignerSuggestions(description, changeDescription)
-    DesignerExpert(expert, changeExpert)
+    DesignerExpert()
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DesignerFooter(
     candidate: PointerDesign?,
@@ -109,29 +104,34 @@ internal fun DesignerFooter(
     generate: () -> Unit
 ) {
     HorizontalDivider()
-    FlowRow(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
         if (candidate != null) {
-            OutlinedButton(onClick = generate, enabled = canGenerate) {
-                Text(stringResource(R.string.designer_regenerate))
-            }
-            Button(onClick = { use(candidate) }, modifier = Modifier.testTag("designer-use")) {
-                Text(stringResource(R.string.designer_use))
-            }
-        } else {
-            Button(
+            OutlinedButton(
                 onClick = generate,
                 enabled = canGenerate,
-                modifier = Modifier.fillMaxWidth().heightIn(
-                    min = 48.dp
-                ).testTag("designer-generate")
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("designer-regenerate")
             ) {
-                ActionGlyph(StudioGlyph.Sparkles)
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.designer_generate))
+                Text(stringResource(R.string.designer_regenerate))
             }
+        } else {
+            Spacer(Modifier.weight(1f))
+        }
+        Button(
+            onClick = { if (candidate != null) use(candidate) else generate() },
+            enabled = candidate != null || canGenerate,
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag(
+                if (candidate != null) "designer-use" else "designer-generate"
+            )
+        ) {
+            Text(
+                stringResource(
+                    if (candidate != null) R.string.designer_use else R.string.designer_generate
+                )
+            )
         }
     }
 }
@@ -162,7 +162,7 @@ private fun DesignerSuggestions(description: String, changeDescription: (String)
 }
 
 @Composable
-private fun DesignerExpert(expert: Boolean, changeExpert: (Boolean) -> Unit) {
+private fun DesignerExpert() {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -172,7 +172,7 @@ private fun DesignerExpert(expert: Boolean, changeExpert: (Boolean) -> Unit) {
             Modifier.padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Checkbox(checked = expert, onCheckedChange = changeExpert)
+            Checkbox(checked = false, onCheckedChange = null, enabled = false)
             Column(Modifier.weight(1f)) {
                 Text(
                     stringResource(R.string.designer_expert),

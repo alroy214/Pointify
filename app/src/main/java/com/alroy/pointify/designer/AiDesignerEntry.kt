@@ -4,11 +4,12 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -90,7 +91,6 @@ private fun DesignerLauncher(
     val state by session.state.collectAsState()
     var open by remember { mutableStateOf(false) }
     var description by rememberSaveable { mutableStateOf("") }
-    var expert by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var generation by remember { mutableStateOf<Job?>(null) }
     val dismiss = {
@@ -121,12 +121,10 @@ private fun DesignerLauncher(
                     description = ""
                     session.clearCandidate()
                 },
-                expert = expert,
-                changeExpert = { expert = it },
                 launchAction = { action -> scope.launch { action() } },
-                generate = { text, creative ->
+                generate = { text ->
                     if (generation?.isActive != true) {
-                        generation = scope.launch { session.generate(text, creative) }
+                        generation = scope.launch { session.generate(text) }
                     }
                 },
                 dismiss = dismiss,
@@ -150,28 +148,26 @@ private fun DesignerSheet(
     description: String,
     changeDescription: (String) -> Unit,
     clear: () -> Unit,
-    expert: Boolean,
-    changeExpert: (Boolean) -> Unit,
     launchAction: (suspend () -> Unit) -> Unit,
-    generate: (String, Boolean) -> Unit,
+    generate: (String) -> Unit,
     dismiss: () -> Unit,
     use: (PointerDesign) -> Unit
 ) {
     val context = LocalContext.current
     var wifiRequired by remember { mutableStateOf(false) }
-    Box(
-        Modifier.fillMaxWidth().fillMaxHeight().safeDrawingPadding().imePadding().padding(12.dp),
+    BoxWithConstraints(
+        Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(12.dp),
         contentAlignment = Alignment.Center
     ) {
         Surface(
-            modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth().fillMaxHeight(),
+            modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth().heightIn(max = maxHeight),
             shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow
         ) {
             Column {
                 DesignerHeader(dismiss)
                 Column(
-                    Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+                    Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState())
                         .padding(horizontal = 20.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -193,9 +189,7 @@ private fun DesignerSheet(
                                 images,
                                 description,
                                 changeDescription,
-                                clear,
-                                expert,
-                                changeExpert
+                                clear
                             )
                         }
                         DesignerPhase.FAILED -> {
@@ -208,7 +202,7 @@ private fun DesignerSheet(
                 }
                 if (state.phase == DesignerPhase.READY) {
                     DesignerFooter(state.candidate, description.isNotBlank(), use) {
-                        generate(description, expert)
+                        generate(description)
                     }
                 }
             }

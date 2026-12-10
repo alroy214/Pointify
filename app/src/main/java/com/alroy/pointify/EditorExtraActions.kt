@@ -21,16 +21,6 @@ internal fun EditorHistoryActions(
 ) {
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         IconButton(
-            onClick = undo,
-            enabled = enabled && canUndo,
-            modifier = Modifier.testTag("editor-undo")
-        ) {
-            Icon(
-                painterResource(R.drawable.ic_action_undo),
-                contentDescription = stringResource(R.string.editor_undo)
-            )
-        }
-        IconButton(
             onClick = redo,
             enabled = enabled && canRedo,
             modifier = Modifier.testTag("editor-redo")
@@ -38,6 +28,16 @@ internal fun EditorHistoryActions(
             Icon(
                 painterResource(R.drawable.ic_action_redo),
                 contentDescription = stringResource(R.string.editor_redo)
+            )
+        }
+        IconButton(
+            onClick = undo,
+            enabled = enabled && canUndo,
+            modifier = Modifier.testTag("editor-undo")
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_action_undo),
+                contentDescription = stringResource(R.string.editor_undo)
             )
         }
     }

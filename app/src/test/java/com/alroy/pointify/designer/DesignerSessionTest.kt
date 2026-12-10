@@ -54,7 +54,7 @@ class DesignerSessionTest {
         session.generate("Blue arrow")
         val previous = session.state.value
         provider.block = true
-        val job = launch { session.generate("Green arrow", expert = true) }
+        val job = launch { session.generate("Green arrow") }
         provider.started.await()
         assertEquals(DesignerPhase.GENERATING, session.state.value.phase)
         job.cancelAndJoin()

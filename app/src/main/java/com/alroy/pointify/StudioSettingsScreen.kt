@@ -1,4 +1,10 @@
 package com.alroy.pointify
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -7,7 +13,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -49,6 +60,7 @@ internal fun StudioSettingsScreen(
             ) { enabled ->
                 changeAppearance { it.copy(adaptiveScalingEnabled = enabled) }
             }
+            if (state.adaptiveScalingEnabled) ScalingNotificationPermission()
         }
         MiniDivider()
         OutlinedButton(
@@ -72,6 +84,24 @@ internal fun StudioSettingsScreen(
     AppearanceControls(state, changeAppearance)
     SettingsAboutPanel(anchor(DetailAnchor.About), showAbout)
     SettingsResetPanel(resetSettings, factoryReset)
+}
+
+@Composable
+private fun ScalingNotificationPermission() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+    val context = LocalContext.current
+    val permission = Manifest.permission.POST_NOTIFICATIONS
+    var granted by remember(context) {
+        mutableStateOf(context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED)
+    }
+    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        granted = it
+    }
+    if (!granted) {
+        OutlinedButton(onClick = { request.launch(permission) }) {
+            Text(stringResource(R.string.adaptive_scaling_allow_notification))
+        }
+    }
 }
 
 @Composable

@@ -272,6 +272,7 @@
     <string name="enabler_status_installed">Pointify Enabler: installed, not verified active</string>
     <string name="enabler_status_missing">Pointify Enabler: not installed (optional)</string>
     <string name="enabler_status_checking">Pointify Enabler: checking status…</string>
+    <string name="adaptive_scaling_allow_notification">Allow scaling notification</string>
     <string name="adaptive_scaling_title">Automatic display scaling</string>
     <string name="adaptive_scaling_description">On supported Samsung firmware, keep a lightweight service running only while connected displays need different pointer sizes.</string>
     <string name="adaptive_scaling_notification">Adapting pointer size across displays</string>

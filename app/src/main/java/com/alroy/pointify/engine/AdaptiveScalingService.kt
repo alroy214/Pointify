@@ -23,6 +23,7 @@ import com.alroy.pointify.core.PointerRenderer
 import com.alroy.pointify.core.PointerRequest
 import com.alroy.pointify.core.StudioState
 import com.alroy.pointify.core.StudioStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -49,12 +50,11 @@ internal class AdaptiveScalingService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (!isSupported()) {
-            stopSelf()
+        if (!isSupported() || (!started && !promoteToForeground())) {
+            stopSelf(startId)
             return START_NOT_STICKY
         }
         if (!started) {
-            startForeground(NOTIFICATION_ID, notification())
             started = true
             scope.launch {
                 try {
@@ -63,7 +63,11 @@ internal class AdaptiveScalingService : Service() {
                     fail(error)
                 } catch (error: RemoteException) {
                     fail(error)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
                 } catch (error: IllegalStateException) {
+                    fail(error)
+                } catch (error: IllegalArgumentException) {
                     fail(error)
                 } catch (error: SecurityException) {
                     fail(error)
@@ -71,6 +75,22 @@ internal class AdaptiveScalingService : Service() {
             }
         }
         return START_STICKY
+    }
+
+    private fun promoteToForeground(): Boolean = try {
+        startForeground(NOTIFICATION_ID, notification())
+        true
+    } catch (error: IllegalStateException) {
+        rejectPromotion(error)
+    } catch (error: IllegalArgumentException) {
+        rejectPromotion(error)
+    } catch (error: SecurityException) {
+        rejectPromotion(error)
+    }
+
+    private fun rejectPromotion(error: Exception): Boolean {
+        Log.w(TAG, "Foreground promotion rejected", error)
+        return false
     }
 
     private fun fail(error: Throwable) {
@@ -211,7 +231,8 @@ internal class AdaptiveScalingService : Service() {
         private fun openInputBinder(): IBinder {
             check(isSupported())
             val binder = Class.forName("android.os.ServiceManager")
-                .getMethod("getService", String::class.java).invoke(null, "input") as IBinder
+                .getMethod("getService", String::class.java).invoke(null, "input") as? IBinder
+            checkNotNull(binder) { "Input binder unavailable" }
             check(binder.interfaceDescriptor == DESCRIPTOR)
             return binder
         }

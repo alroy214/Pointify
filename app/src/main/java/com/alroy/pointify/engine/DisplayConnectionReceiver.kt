@@ -6,6 +6,7 @@ import android.content.Intent
 import android.hardware.usb.UsbManager
 import android.util.Log
 import com.alroy.pointify.core.StudioStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -30,10 +31,22 @@ class DisplayConnectionReceiver : BroadcastReceiver() {
                         break
                     }
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: IllegalStateException) {
+                reportFailure(error)
+            } catch (error: IllegalArgumentException) {
+                reportFailure(error)
+            } catch (error: SecurityException) {
+                reportFailure(error)
             } finally {
                 pending.finish()
             }
         }
+    }
+
+    private fun reportFailure(error: Exception) {
+        Log.w(TAG, "Display connection check stopped", error)
     }
 
     private companion object {

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AI-generated Hebrew translation proposal. Fluent human review pending. -->
+<resources>
+    <string name="backup_title">גיבוי ושחזור</string>
+    <string name="backup_description">שמירת עיצובים, מועדפים והמראה בקובץ. הגיבוי אינו מוצפן.</string>
+    <string name="backup_export">ייצוא גיבוי</string>
+    <string name="backup_import">בחירת גיבוי</string>
+    <string name="backup_exported">הגיבוי נשמר.</string>
+    <string name="backup_export_failed">לא ניתן לשמור את הגיבוי. אין להשתמש בקובץ החלקי.</string>
+    <string name="backup_invalid_file">הגיבוי לא תקין, גדול מדי או שאי אפשר לקרוא אותו.</string>
+    <string name="backup_restore_title">לשחזר מהגיבוי?</string>
+    <string name="backup_restore_appearance">שחזור המראה והוספת צבעים אישיים</string>
+    <string name="backup_restore_confirm">שחזור</string>
+    <string name="backup_restored">הגיבוי שוחזר. אף עיצוב לא הוחל.</string>
+    <string name="backup_restore_failed">לא ניתן לשחזר את הגיבוי. העיצובים הקיימים לא השתנו.</string>
+    <string name="backup_notice_option">התראה בסיום שחזור ברקע</string>
+    <string name="backup_notice_description">רק כשהאפליקציה אינה מוצגת. לא נשלחות התראות על ייצוא.</string>
+    <string name="backup_notice_result">תוצאת השחזור של Pointify</string>
+    <plurals name="backup_restore_designs">
+        <item quantity="one">יתווסף עיצוב אחד (%1$d). העיצובים הקיימים יישמרו.</item>
+        <item quantity="two">יתווספו %1$d עיצובים. העיצובים הקיימים יישמרו.</item>
+        <item quantity="other">יתווספו %1$d עיצובים. העיצובים הקיימים יישמרו.</item>
+    </plurals>
+</resources>

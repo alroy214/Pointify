@@ -75,6 +75,9 @@ android {
     }
     sourceSets.getByName("main").kotlin.directories +=
         if (prPreview) "src/communityTablet/java" else "src/communityDisabled/java"
+    if (prPreview && providers.gradleProperty("pointifyCommunityOnline").orNull == "true") {
+        sourceSets.getByName("main").assets.srcDir("src/communityIntegration/assets")
+    }
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -83,7 +86,10 @@ android {
     }
 }
 dependencies {
-    if (prPreview) implementation(project(":community-feature"))
+    if (prPreview) {
+        implementation(project(":community-feature"))
+        implementation(project(":community-feature:firebase-adapter"))
+    }
     implementation(platform("androidx.compose:compose-bom:2025.05.01"))
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AI-generated Hebrew translation proposal. Fluent human review pending. -->
+<resources>
+    <string name="ui_community_tab">קהילה</string>
+    <string name="ui_community_demo">הדגמה ללא חיבור · אפשר לעיין בסמנים לדוגמה. התחברות, פרסום ודירוגים אינם מחוברים.</string>
+    <string name="ui_community_arrow">חץ אינדיגו</string>
+    <string name="ui_community_diamond">יהלום בגוון אלמוג</string>
+    <string name="ui_community_fixture_credit">הדגמת Pointify</string>
+    <string name="ui_community_connect">התחברות לקהילת Preview</string>
+    <string name="ui_community_before_connect">דוגמאות ללא חיבור · אפשר להתחבר כדי לעיין ולהיכנס לחשבון.</string>
+</resources>

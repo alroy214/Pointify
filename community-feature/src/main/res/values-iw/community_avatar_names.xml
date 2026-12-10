@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AI-generated Hebrew translation proposal. Fluent human review pending. -->
+<resources>
+    <string-array name="community_avatar_names">
+        <item>סמן כחול</item>
+        <item>עכבר</item>
+        <item>חתול</item>
+        <item>רוח רפאים</item>
+        <item>רובוט</item>
+        <item>טיל</item>
+        <item>בקר משחק</item>
+        <item>כוכב</item>
+        <item>ארנב</item>
+        <item>דג</item>
+        <item>פנים מחייכות</item>
+        <item>חייזר</item>
+        <item>תמנון</item>
+        <item>שועל</item>
+        <item>פנדה</item>
+        <item>חד-קרן</item>
+        <item>פרפר</item>
+        <item>ירח</item>
+        <item>קשת בענן</item>
+        <item>פלטת צבעים</item>
+        <item>אבן חן</item>
+        <item>תלתן</item>
+        <item>עכבר קטן</item>
+        <item>צפרדע</item>
+    </string-array>
+</resources>

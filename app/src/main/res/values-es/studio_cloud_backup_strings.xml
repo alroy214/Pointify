@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cloud_backup_opt_in">Usar copias de seguridad en la cuenta</string>
+    <string name="cloud_backup_needs_account">Inicia sesión con una cuenta verificada de la Comunidad para usar esta función.</string>
+    <string name="cloud_backup_description">Guarda una copia privada en tu cuenta. No se sube nada automáticamente.</string>
+    <string name="cloud_backup_check">Comprobar la copia de la cuenta</string>
+    <string name="cloud_backup_review">Revisar la copia de la cuenta</string>
+    <string name="cloud_backup_save">Guardar copia en la cuenta</string>
+    <string name="cloud_backup_replace">Reemplazar la copia de la cuenta</string>
+    <string name="cloud_backup_delete">Eliminar la copia de la cuenta</string>
+    <string name="cloud_backup_save_confirmation">¿Subir a esta cuenta tus diseños guardados, favoritos y ajustes de apariencia?</string>
+    <string name="cloud_backup_replace_confirmation">¿Reemplazar la copia de la cuenta? Tus diseños locales no cambiarán.</string>
+    <string name="cloud_backup_delete_confirmation">¿Eliminar la copia de la cuenta? Tus diseños locales no cambiarán.</string>
+    <string name="cloud_backup_saved">Copia de seguridad guardada en la cuenta.</string>
+    <string name="cloud_backup_deleted">Copia de seguridad eliminada de la cuenta.</string>
+    <string name="cloud_backup_too_large">Esta copia es demasiado grande para tu cuenta. Exporta la copia completa a un archivo.</string>
+    <string name="cloud_backup_failed">No se pudo completar la operación con la copia de la cuenta. Comprueba la copia actual e inténtalo de nuevo.</string>
+</resources>

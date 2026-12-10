@@ -1,0 +1,28 @@
+<resources>
+    <string-array name="community_avatar_names">
+        <item>Puntero azul</item>
+        <item>Ratón</item>
+        <item>Gato</item>
+        <item>Fantasma</item>
+        <item>Robot</item>
+        <item>Cohete</item>
+        <item>Mando de juego</item>
+        <item>Estrella</item>
+        <item>Conejo</item>
+        <item>Pez</item>
+        <item>Cara sonriente</item>
+        <item>Extraterrestre</item>
+        <item>Pulpo</item>
+        <item>Zorro</item>
+        <item>Panda</item>
+        <item>Unicornio</item>
+        <item>Mariposa</item>
+        <item>Luna</item>
+        <item>Arcoíris</item>
+        <item>Paleta</item>
+        <item>Gema</item>
+        <item>Trébol</item>
+        <item>Ratoncito</item>
+        <item>Rana</item>
+    </string-array>
+</resources>

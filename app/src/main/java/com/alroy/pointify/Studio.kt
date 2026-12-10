@@ -114,7 +114,7 @@ internal fun Studio(
             library = { content.Library(wide) },
             editor = { anchor -> content.Editor(wide, anchor) },
             settings = { anchor -> content.Settings(anchor) },
-            community = { CommunityTabletPage() }
+            community = { CommunityTabletPage(store, images) }
         )
     }
     content.Dialogs()

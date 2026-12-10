@@ -170,11 +170,12 @@ internal object PointerRequests {
     }
 
     suspend fun restore(store: StudioStore, engine: PointerEngine) = lock.withLock {
-        gifRequests.retireLocked()
         coroutineContext.ensureActive()
         withContext(NonCancellable) {
             withContext(engine.requestDispatcher) { engine.restore() }.also { result ->
                 if (result == EngineResult.Submitted) {
+                    gifRequests.retireLocked()
+                    nativeRevision++
                     store.change {
                         it.copy(
                             lastPointerRequest = null,
@@ -192,10 +193,11 @@ internal object PointerRequests {
         images: LocalImages,
         engine: PointerEngine
     ): EngineResult = lock.withLock {
-        val wasGif = gifRequests.retireLocked() != null
+        val wasGif = gifRequests.state.value != null
         val state = store.states.first()
         val active = state.lastPointerRequest
         val previous = state.disabledPointerRequest
+        coroutineContext.ensureActive()
         withContext(NonCancellable) {
             val result = when {
                 wasGif || active != null -> {
@@ -209,6 +211,7 @@ internal object PointerRequests {
                 else -> EngineResult.Failed("No previously applied pointer")
             }
             if (result == EngineResult.Submitted) {
+                gifRequests.retireLocked()
                 nativeRevision++
                 store.change {
                     it.copy(

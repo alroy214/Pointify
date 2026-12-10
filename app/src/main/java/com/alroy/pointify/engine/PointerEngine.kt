@@ -62,6 +62,7 @@ class SamsungEngine : PointerEngine {
     }
 
     override fun apply(icon: PointerIcon) = set(icon)
+
     // Null clears Samsung's default-pointer override. A system TYPE_ARROW object
     // is a non-null override, not the operation that restores the default.
     override fun restore(): EngineResult = set(null)

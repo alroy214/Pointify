@@ -17,6 +17,24 @@ Use GitHub issues and focused PRs. This keeps review, history, checks and owners
 
 The gate checks source/locale coverage, duplicate names, resource types, format indexes/types, plural structure and array length. It does not prove translation quality, Android resource compilation, screen fit or accessibility. It covers the Main Studio and Enabler source sets; extend the inventory/gate when separate Community modules are integrated. No new app permission, UI, service or translation dependency is needed.
 
+## Hebrew and Spanish demos (not shipped)
+
+The [Hebrew XML](localization-examples/values-iw/strings.xml) and [Spanish XML](localization-examples/values-es/strings.xml) live under `docs/`, outside every APK. These seven-resource samples include both Save and Apply, a TalkBack label, a plural and a four-argument display line. They are partial, machine-assisted examples awaiting human review, not supported locales. Android's Hebrew example uses the existing legacy folder spelling `values-iw` (language code `he`).
+
+Export a copy for editing outside the repository, then check only the demo subset:
+
+```sh
+mkdir -p /tmp/pointify-localization/values-iw /tmp/pointify-localization/values-es
+python3 scripts/localization-demo.py he > /tmp/pointify-localization/values-iw/strings.xml
+python3 scripts/localization-demo.py es > /tmp/pointify-localization/values-es/strings.xml
+python3 scripts/localization-demo.py he --directory /tmp/pointify-localization/values-iw --check
+python3 scripts/localization-demo.py es --directory /tmp/pointify-localization/values-es --check
+```
+
+For a demo submission, add the checked file back under `docs/localization-examples` in a draft PR linked to [#66](https://github.com/alroy214/Pointify/issues/66). State the language, machine assistance (if any), updated resource names and review evidence. Do not add these partial files to `res/` or declare them in the release inventory. For a full locale contribution, follow the separate checklist above.
+
+For layout review only, use a disposable local build and copy one sample to `app/src/main/res/<locale-folder>/strings.xml`; never commit this test copy. Switch the system locale to Hebrew or Spanish, restart Pointify, then compare Save vs. Apply, TalkBack focus and number/count changes. In Hebrew, use both narrow and wide layouts and inspect the display line with mixed RTL and Latin text (e.g. a width of 24, a name like `DeX 2`, density 1.25 and another label with digits). Confirm controls and reading order follow RTL, while pointer artwork and hotspot do not mirror. Remove the test copy afterward. The demo checker validates format arguments, resources and the presence of actual Hebrew text without directional overrides; it cannot verify rendering, layout, plural phrasing or TalkBack behavior.
+
 ## Release acceptance record
 
 For each reviewed locale record the PR, fluent reviewer, tested module/build and device/API, locale-switch result, representative layout/RTL and keyboard/TalkBack result. If evidence is incomplete, keep review pending. V1 need not wait for additional languages.

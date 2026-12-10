@@ -2,13 +2,13 @@ package com.alroy.pointify
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -80,6 +80,10 @@ private const val RAIL_SPRING_STIFFNESS = 420f
 private const val SEGMENT_CENTER = .5f
 private const val MAX_RAIL_WIDTH_SCALE = 1.5f
 private val NavigationTrackInset = 6.dp
+private val NavigationIndicatorInset = 12.dp
+private val BottomMorphHeight = 2.dp
+private val RailMorphHeight = 4.dp
+private val NavigationIconSize = 22.dp
 private val NavigationMinTabWidth = 76.dp
 private val NavigationTabHeight = 72.dp
 private val NavigationRailStep = 72.dp
@@ -249,9 +253,9 @@ internal fun StudioBottomBar(
                     MaterialTheme.colorScheme.primaryContainer,
                     BOTTOM_INDICATOR_BLEND * morph
                 )
-                val pillWidth = (tabWidth - 12.dp) *
+                val pillWidth = (tabWidth - NavigationIndicatorInset) *
                     (1f - NAVIGATION_STRETCH * BOTTOM_MORPH_FRACTION * morph)
-                val pillHeight = tabHeight - 12.dp + 2.dp * morph
+                val pillHeight = tabHeight - NavigationIndicatorInset + BottomMorphHeight * morph
                 Box(
                     Modifier.offset(
                         x = tabWidth * position + (tabWidth - pillWidth) / 2,
@@ -285,7 +289,7 @@ private fun NavGlyph(screen: Screen) {
         Screen.Editor -> R.drawable.ic_action_nav_editor
         Screen.Settings -> R.drawable.ic_action_nav_settings
     }
-    StudioVectorIcon(icon, 22.dp)
+    StudioVectorIcon(icon, NavigationIconSize)
 }
 
 @Composable
@@ -330,7 +334,7 @@ internal fun StudioRail(
                     MaterialTheme.colorScheme.secondaryContainer,
                     RAIL_INDICATOR_BLEND * morph
                 )
-                val pillHeight = step - 12.dp + 4.dp * morph
+                val pillHeight = step - NavigationIndicatorInset + RailMorphHeight * morph
                 Box(
                     Modifier.offset(y = step * position + (step - pillHeight) / 2)
                         .fillMaxWidth().height(pillHeight)

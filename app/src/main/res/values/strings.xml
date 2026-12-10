@@ -303,7 +303,7 @@
     <string name="editor_undo">Undo</string>
     <string name="editor_redo">Redo</string>
     <string name="editor_share_image">Share PNG</string>
-    <string name="editor_export_design">Save design file</string>
+    <string name="editor_export_design">Export design</string>
     <string name="editor_share_design">Share design</string>
     <string name="editor_design_actions">More design actions</string>
     <string name="editor_download_image">Download</string>

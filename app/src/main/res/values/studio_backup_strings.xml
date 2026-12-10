@@ -1,0 +1,18 @@
+<resources>
+    <string name="backup_title">Backup &amp; restore</string>
+    <string name="backup_description">Save designs, favorites and appearance to a file. The backup is not encrypted.</string>
+    <string name="backup_export">Export backup</string>
+    <string name="backup_import">Choose backup</string>
+    <string name="backup_exported">Backup saved.</string>
+    <string name="backup_export_failed">Backup could not be saved. Do not use the unfinished file.</string>
+    <string name="backup_invalid_file">This backup is invalid, too large or cannot be read.</string>
+    <string name="backup_restore_title">Restore from backup?</string>
+    <plurals name="backup_restore_designs">
+        <item quantity="one">Add %1$d design. Existing designs will be kept.</item>
+        <item quantity="other">Add %1$d designs. Existing designs will be kept.</item>
+    </plurals>
+    <string name="backup_restore_appearance">Also restore appearance and add personal colors</string>
+    <string name="backup_restore_confirm">Restore</string>
+    <string name="backup_restored">Backup restored. No designs were applied.</string>
+    <string name="backup_restore_failed">Backup could not be restored. Existing designs were not changed.</string>
+</resources>

@@ -25,7 +25,8 @@ internal fun StudioSettingsScreen(
     changeAppearance: ((StudioState) -> StudioState) -> Unit,
     showAbout: () -> Unit,
     resetSettings: () -> Unit,
-    factoryReset: () -> Unit
+    factoryReset: () -> Unit,
+    backupPanel: @Composable () -> Unit
 ) {
     Text(
         stringResource(R.string.ui_settings),
@@ -71,6 +72,7 @@ internal fun StudioSettingsScreen(
     )
     AppearanceControls(state, changeAppearance)
     SettingsAboutPanel(anchor(DetailAnchor.About), showAbout)
+    backupPanel()
     SettingsResetPanel(resetSettings, factoryReset)
 }
 

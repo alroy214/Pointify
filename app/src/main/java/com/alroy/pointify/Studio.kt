@@ -379,7 +379,10 @@ private class StudioContent(
             },
             showAbout = { dialogs.about = true },
             resetSettings = { if (runtime.idle) dialogs.settingsReset = true },
-            factoryReset = { if (runtime.idle) dialogs.factoryReset = true }
+            factoryReset = { if (runtime.idle) dialogs.factoryReset = true },
+            backupPanel = {
+                StudioBackupSection(state, { runtime.idle }) { runtime.busy = it }
+            }
         )
     }
 

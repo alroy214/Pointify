@@ -103,7 +103,7 @@ service cloud.firestore {
     }
 
     function validHandle(handle) {
-      return handle is string && handle.matches('^(cosmic|lunar|swift|amber|mint|nova|quiet|solar|pixel|misty|coral|cloud|glow|silver|frost|velvet)_(otter|fox|owl|panda|gecko|moth|comet|mouse|finch|robot|quokka|koala|rabbit|whale|lynx|frog)_[0-9]{4};
+      return handle is string && handle.matches('^(cosmic|lunar|swift|amber|mint|nova|quiet|solar|pixel|misty|coral|cloud|glow|silver|frost|velvet)_(otter|fox|owl|panda|gecko|moth|comet|mouse|finch|robot|quokka|koala|rabbit|whale|lynx|frog)_[0-9]{4}$');
     }
     function handlePath(handle) {
       return /databases/$(database)/documents/handles/$(handle);
@@ -172,6 +172,7 @@ service cloud.firestore {
       allow create: if writesAllowed() && owner(request.resource.data.ownerUid)
         && validDesign(request.resource.data,id)
         && generatedDesignText(request.resource.data)
+        && request.resource.data.hasImage == false
         && request.resource.data.status == 'draft'
         && request.resource.data.rating == 0
         && request.resource.data.createdAt == request.time;
@@ -184,11 +185,13 @@ service cloud.firestore {
         && request.resource.data.rating == resource.data.rating
         && (
           (resource.data.status == 'draft' && request.resource.data.status == 'draft'
-            && generatedDesignText(request.resource.data))
+            && generatedDesignText(request.resource.data)
+            && request.resource.data.hasImage == false)
           || (resource.data.status == 'draft' && request.resource.data.status == 'published'
             && generatedDesignText(request.resource.data)
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt'])
-            && (resource.data.hasImage == existsAfter(/databases/$(database)/documents/designs/$(id)/payload/icon)))
+            && request.resource.data.hasImage == false
+            && !existsAfter(/databases/$(database)/documents/designs/$(id)/payload/icon))
           || (resource.data.status in ['draft','published'] && request.resource.data.status == 'hidden'
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt']))
         );
@@ -205,12 +208,8 @@ service cloud.firestore {
         allow get: if name == 'icon' && ((canBrowse() && published(id) && design(id).hasImage == true)
           || (verifiedAccess() && owner(design(id).ownerUid)));
         allow list: if false;
-        allow create, update: if name == 'icon' && writesAllowed() && owner(design(id).ownerUid)
-          && design(id).status == 'draft' && draftAfter(id)
-          && getAfter(/databases/$(database)/documents/designs/$(id)).data.hasImage == true
-          && exact(request.resource.data,['png'])
-          && request.resource.data.png is bytes
-          && request.resource.data.png.size() > 0 && request.resource.data.png.size() <= 51200;
+        // Previously published icons stay readable; clients cannot add or change icon bytes.
+        allow create, update: if false;
         allow delete: if name == 'icon' && writesAllowed() && owner(design(id).ownerUid)
           && design(id).status == 'draft' && draftAfter(id);
       }
@@ -275,183 +274,6 @@ service cloud.firestore {
           && exact(request.resource.data,['reason','details','createdAt'])
           && request.resource.data.reason in ['spam','abuse','copyright','unsafe_design','other']
           && request.resource.data.details == ''
-          && request.resource.data.createdAt == request.time;
-        allow update, delete: if false;
-      }
-    }
-    // Includes configuration, cleanup holds, rankings and every unknown path.
-    match /{document=**} { allow read, write: if false; }
-  }
-}
-);
-    }
-    function handlePath(handle) {
-      return /databases/$(database)/documents/handles/$(handle);
-    }
-    function profilePath(uid) {
-      return /databases/$(database)/documents/profiles/$(uid);
-    }
-    function validProfile(d, uid) {
-      return d.keys().hasAll(['displayName','handle','doodle','avatarPointer','updatedAt'])
-        && d.keys().hasOnly(['displayName','handle','doodle','avatarPointer','updatedAt','backgroundIndex'])
-        && d.get('backgroundIndex',0) is int
-        && d.get('backgroundIndex',0) >= 0
-        && d.get('backgroundIndex',0) < 8
-        && bounded(d.displayName,1,40) && validHandle(d.handle)
-        && d.doodle is int && d.doodle >= 0 && d.doodle < 24
-        && (d.avatarPointer == null || pointer(d.avatarPointer))
-        && d.updatedAt == request.time
-        && getAfter(handlePath(d.handle)).data.uid == uid;
-    }
-    match /profiles/{uid} {
-      allow get: if verifiedAccess();
-      allow list: if false;
-      allow create: if writesAllowed() && owner(uid) && validProfile(request.resource.data,uid);
-      allow update: if writesAllowed() && owner(uid) && validProfile(request.resource.data,uid)
-        && (resource.data.get('handle','') == '' || resource.data.handle == request.resource.data.handle
-          || !existsAfter(handlePath(resource.data.handle)));
-      allow delete: if owner(uid) && (resource == null || resource.data.get('handle','') == ''
-        || !existsAfter(handlePath(resource.data.handle)));
-    }
-    match /handles/{handle} {
-      allow get: if verifiedAccess();
-      allow list: if false;
-      allow create: if writesAllowed() && validHandle(handle)
-        && exact(request.resource.data,['uid']) && owner(request.resource.data.uid)
-        && getAfter(profilePath(request.auth.uid)).data.handle == handle;
-      allow update: if false;
-      allow delete: if owner(resource.data.uid)
-        && (!existsAfter(profilePath(request.auth.uid))
-          || getAfter(profilePath(request.auth.uid)).data.get('handle','') != handle);
-    }
-
-    // Private one-way ignore list. This is a presentation preference, not a
-    // prohibition on viewing otherwise public pilot content or contacting a user.
-    match /profiles/{uid}/blocks/{targetUid} {
-      allow get: if verifiedAccess() && owner(uid);
-      allow list: if verifiedAccess() && owner(uid) && page(20);
-      allow create: if writesAllowed() && owner(uid) && targetUid != uid
-        && exists(profilePath(targetUid))
-        && exact(request.resource.data,['createdAt'])
-        && request.resource.data.createdAt == request.time;
-      allow update: if false;
-      allow delete: if owner(uid);
-    }
-
-    function ownSlot(id) {
-      let u = request.auth.uid;
-      return id in [u+'_1',u+'_2',u+'_3',u+'_4',u+'_5',u+'_6',u+'_7',u+'_8',u+'_9',u+'_10'];
-    }
-    match /designs/{id} {
-      // Permit a verified owner to check a slot before a create-only transaction.
-      allow get: if (canBrowse() && resource != null && resource.data.status == 'published')
-        || (verifiedAccess() && ((resource == null && ownSlot(id))
-          || (resource != null && owner(resource.data.ownerUid))));
-      allow list: if page(20) && ((canBrowse() && resource.data.status == 'published')
-        || (verifiedAccess() && owner(resource.data.ownerUid)));
-      allow create: if writesAllowed() && owner(request.resource.data.ownerUid)
-        && validDesign(request.resource.data,id)
-        && request.resource.data.status == 'draft'
-        && request.resource.data.rating == 0
-        && request.resource.data.createdAt == request.time;
-      // Publishing freezes identity, metadata and design data. Hidden slots
-      // are terminal in this pilot; admin cleanup/revision policy is deferred.
-      allow update: if writesAllowed() && owner(resource.data.ownerUid)
-        && validDesign(request.resource.data,id)
-        && request.resource.data.ownerUid == resource.data.ownerUid
-        && request.resource.data.createdAt == resource.data.createdAt
-        && request.resource.data.rating == resource.data.rating
-        && (
-          (resource.data.status == 'draft' && request.resource.data.status == 'draft')
-          || (resource.data.status == 'draft' && request.resource.data.status == 'published'
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt'])
-            && (resource.data.hasImage == existsAfter(/databases/$(database)/documents/designs/$(id)/payload/icon)))
-          || (resource.data.status in ['draft','published'] && request.resource.data.status == 'hidden'
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt']))
-        );
-      // A verified creator may hide their own design even in read-only mode.
-      allow update: if verifiedAccess() && owner(resource.data.ownerUid)
-        && validDesign(request.resource.data,id)
-        && resource.data.status in ['draft','published']
-        && request.resource.data.status == 'hidden'
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt']);
-      allow update: if signedIn() && ratingChange(id);
-      allow delete: if false;
-
-      match /payload/{name} {
-        allow get: if name == 'icon' && ((canBrowse() && published(id) && design(id).hasImage == true)
-          || (verifiedAccess() && owner(design(id).ownerUid)));
-        allow list: if false;
-        allow create, update: if name == 'icon' && writesAllowed() && owner(design(id).ownerUid)
-          && design(id).status == 'draft' && draftAfter(id)
-          && getAfter(/databases/$(database)/documents/designs/$(id)).data.hasImage == true
-          && exact(request.resource.data,['png'])
-          && request.resource.data.png is bytes
-          && request.resource.data.png.size() > 0 && request.resource.data.png.size() <= 51200;
-        allow delete: if name == 'icon' && writesAllowed() && owner(design(id).ownerUid)
-          && design(id).status == 'draft' && draftAfter(id);
-      }
-
-      // Document ID is the authenticated UID: one star and one reaction per member.
-      // The rating changes only with this authenticated member's matching star.
-      match /stars/{uid} {
-        allow get: if verifiedAccess() && owner(uid);
-        allow list: if false;
-        allow create: if writesAllowed() && owner(uid) && published(id)
-          && pairedRating(id, 1) && exact(request.resource.data,['createdAt'])
-          && request.resource.data.createdAt == request.time;
-        allow update: if false;
-        allow delete: if writesAllowed() && owner(uid) && pairedRating(id, -1);
-      }
-      // New reactions accept only the same fixed Unicode allowlist as the client.
-      function validReaction(emoji) {
-        return emoji is string && emoji in [
-          '😍','🔥','👏','🤩','🎨','💯','😊','😂','🤣','😁','😃','😄',
-          '😆','😅','🙂','🙃','😉','😌','🥰','😘','😋','😛','😜','🤪',
-          '😎','🤓','🧐','🤔','🤭','🤫','🤗','🫡','😮','😯','😲','🤯',
-          '😳','🥹','🥺','🫠','😴','😇','🤠','🥳','🤡','👻','🤖','👽',
-          '👾','💫','✨','⭐','🌟','⚡','🌈','☀️','🌙','🌞','🌛','🌜',
-          '☁️','⛄','❄️','🌊','💧','🍀','🌻','🌷','🌸','🌺','🌼','🌹',
-          '🌿','🍃','🍁','🌵','🌴','🪴','🌱','🪷','🐱','🐶','🐭','🐹',
-          '🐰','🦊','🐻','🐼','🐨','🐯','🦁','🐮','🐷','🐸','🐵','🐔',
-          '🐧','🐦','🐤','🦉','🦆','🦋','🐝','🐞','🐢','🐙','🦑','🐠',
-          '🐟','🐬','🐳','🦄','🐲','🦖','🦕','🦝','🦦','🦔','🦩','🦜',
-          '🐈','🐕','👍','👎','👌','✌️','🤞','🤟','🤘','🤙','👈','👉',
-          '👆','👇','☝️','✋','🤚','🖐️','🖖','👋','🤝','🙌','👐','🫶',
-          '🙏','💪','💅','👀','🧠','💎','🏆','🥇','🥈','🥉','🏅','🎖️',
-          '🎉','🎊','🎁','🎈','🎀','🎄','🎃','🪩','🎵','🎶','🎸','🎹',
-          '🥁','🎷','🎺','🎻','🎧','🎮','🕹️','🎲','🧩','🎯','🏹','🪄',
-          '🖌️','🖍️','🖼️','🖱️','🖥️','💻','⌨️','🛸','🚀','🛰️','🪐','🧭',
-          '🔭','🔬','🧪','💡','🔋','🧲','🔑','🔒','🧸','🪁','🛼','🛹',
-          '🏄','🏀','⚽','🎾','🏐','🏓','🏸','🥏','⛳','🧘','💃','🕺',
-          '❤️','🧡','💛','💚','💙','💜','🤎','🖤','🤍','🩷','🩵','🩶',
-          '💖','💗','💓','💕','💞','💝','💘','❣️','💟','🍕','🍔','🍟',
-          '🌮','🍿','🍩','🍪','🍰','🧁','🍫','🍬','🍭','🍉','🍓','🍒',
-          '🍍','🥑','🍋','🍎','🍇','🥝','🥨','🥐','☕','🍵','🧋'
-        ];
-      }
-      match /reactions/{uid} {
-        allow get: if verifiedAccess() && published(id);
-        allow list: if verifiedAccess() && published(id) && page(20);
-        allow create, update: if writesAllowed() && owner(uid) && published(id)
-          && exact(request.resource.data,['emoji','updatedAt'])
-          && validReaction(request.resource.data.emoji)
-          && request.resource.data.updatedAt == request.time;
-        allow delete: if writesAllowed() && owner(uid) && published(id);
-      }
-      // No free-text comments or new comment reports. Legacy owner cleanup only.
-      match /comments/{uid} {
-        allow read, create, update: if false;
-        allow delete: if owner(uid);
-      }
-      match /commentReports/{uid} { allow read, write: if false; }
-      match /reports/{uid} {
-        allow get: if verifiedAccess() && owner(uid);
-        allow list: if false;
-        allow create: if writesAllowed() && owner(uid) && published(id)
-          && exact(request.resource.data,['reason','details','createdAt'])
-          && request.resource.data.reason in ['spam','abuse','copyright','unsafe_design','other']
-          && bounded(request.resource.data.details,0,280)
           && request.resource.data.createdAt == request.time;
         allow update, delete: if false;
       }

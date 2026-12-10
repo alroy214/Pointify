@@ -35,31 +35,18 @@ test('ownership, bounded schema, publication and interactions', async () => {
   await assertFails(setDoc(doc(a,path),{...draft('alice'),pointer:{...ptr,size:'28'}}));
   await assertFails(setDoc(doc(a,path),{...draft('alice'),pointer:{...ptr,fill:0}}));
   await assertFails(setDoc(doc(a,path),{...draft('alice'),pointer:{...ptr,shape:'hidden'}}));
-  await assertSucceeds(setDoc(doc(a,path),draft('alice','1',true)));
+  await assertFails(setDoc(doc(a,path),draft('alice','1',true)));
+  await assertSucceeds(setDoc(doc(a,path),draft('alice')));
   await assertFails(updateDoc(doc(a,path),{title:'free text',updatedAt:serverTimestamp()}));
   await assertFails(updateDoc(doc(a,path),{description:'free text',updatedAt:serverTimestamp()}));
+  await assertFails(updateDoc(doc(a,path),{hasImage:true,updatedAt:serverTimestamp()}));
   await assertFails(getDoc(doc(b,path)));
-  await assertFails(updateDoc(doc(a,path),{status:'published',updatedAt:serverTimestamp()}));
   const image=doc(a,path,'payload','icon');
-  await assertFails(setDoc(image,{png:Bytes.fromUint8Array(new Uint8Array(51201))}));
-  // Rules enforce byte bounds only; decoder validation is a separate client gate.
-  await assertSucceeds(setDoc(image,{png:Bytes.fromUint8Array(new Uint8Array([1,2,3]))}));
+  await assertFails(setDoc(image,{png:Bytes.fromUint8Array(new Uint8Array([1,2,3]))}));
   await assertFails(getDoc(doc(b,path,'payload','icon')));
-  await assertSucceeds(updateDoc(doc(a,path),{hasImage:false,updatedAt:serverTimestamp()}));
-  await assertFails(updateDoc(doc(a,path),{status:'published',updatedAt:serverTimestamp()}));
-  await assertSucceeds(updateDoc(doc(a,path),{hasImage:true,updatedAt:serverTimestamp()}));
-  // Publishing and changing/removing the icon in one atomic batch must fail.
-  const removeDuringPublish=writeBatch(a);
-  removeDuringPublish.update(doc(a,path),{status:'published',updatedAt:serverTimestamp()});
-  removeDuringPublish.delete(image);
-  await assertFails(removeDuringPublish.commit());
-  const replaceDuringPublish=writeBatch(a);
-  replaceDuringPublish.update(doc(a,path),{status:'published',updatedAt:serverTimestamp()});
-  replaceDuringPublish.set(image,{png:Bytes.fromUint8Array(new Uint8Array([9]))});
-  await assertFails(replaceDuringPublish.commit());
   await assertSucceeds(updateDoc(doc(a,path),{status:'published',updatedAt:serverTimestamp()}));
   await assertSucceeds(getDoc(doc(b,path)));
-  await assertSucceeds(getDoc(doc(b,path,'payload','icon')));
+  await assertFails(getDoc(doc(b,path,'payload','icon')));
   await assertFails(getDoc(doc(stranger,path)));
   await assertFails(getDocs(collection(b,'designs')));
   await assertSucceeds(getDocs(query(collection(b,'designs'),where('status','==','published'),limit(20))));
@@ -279,7 +266,8 @@ test('read-only mode denies mutation but preserves reads and safety cleanup', as
   await config({enabled:true,writesEnabled:true});
   await assertSucceeds(setDoc(doc(a,path),draft('alice','6')));
   await assertSucceeds(updateDoc(doc(a,path),{status:'published',updatedAt:serverTimestamp()}));
-  await assertSucceeds(setDoc(doc(a,draftPath),draft('alice','7',true)));
+  await env.withSecurityRulesDisabled(ctx =>
+    setDoc(doc(ctx.firestore(),draftPath),draft('alice','7',true)));
   await env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(),path,'comments','bob'),{text:'Legacy',updatedAt:serverTimestamp()}));
   await assertSucceeds(setDoc(doc(b,path,'reactions','bob'),{emoji:'🔥',updatedAt:serverTimestamp()}));
   const vote = () => {
@@ -389,9 +377,11 @@ test('public catalog switch is explicit, read-only for guests, and excludes draf
   const config=data=>env.withSecurityRulesDisabled(ctx=>setDoc(doc(ctx.firestore(),'config/community'),data));
   await config({enabled:true,writesEnabled:true,publicReadEnabled:false});
   const id='designs/alice_8';
-  await assertSucceeds(setDoc(doc(a,id),draft('alice','8',true)));
-  await assertSucceeds(setDoc(doc(a,id,'payload','icon'),{png:Bytes.fromUint8Array(new Uint8Array([1,2,3]))}));
-  await assertSucceeds(updateDoc(doc(a,id),{status:'published',updatedAt:serverTimestamp()}));
+  await env.withSecurityRulesDisabled(async ctx => {
+    const legacy=ctx.firestore();
+    await setDoc(doc(legacy,id),{...draft('alice','8',true),status:'published'});
+    await setDoc(doc(legacy,id,'payload','icon'),{png:Bytes.fromUint8Array(new Uint8Array([1,2,3]))});
+  });
   await assertSucceeds(setDoc(doc(a,'designs/alice_9'),draft('alice','9')));
   await assertFails(getDoc(doc(guest,id)));
   await config({enabled:true,writesEnabled:true,publicReadEnabled:true});
@@ -484,4 +474,37 @@ test('handle contention, atomic renames and valid avatar boundaries', async () =
   assert.equal((await getDoc(ref)).data().backgroundIndex,undefined);
   await assertFails(setDoc(ref,{...profile('mint_fox_0002'),doodle:24}));
   await assertFails(setDoc(ref,{...profile('mint_fox_0002'),avatarPointer:{...ptr,stroke:5}}));
+});
+
+test('legacy image-bearing drafts cannot publish; published icons remain readable', async () => {
+  const uid='vector_contract', owner=db(uid), guest=env.unauthenticatedContext().firestore();
+  const legacyDraft='designs/'+uid+'_1', legacyPublished='designs/'+uid+'_2';
+  const strayIconDraft='designs/'+uid+'_3';
+  const payload={png:Bytes.fromUint8Array(new Uint8Array([1,2,3]))};
+  await env.withSecurityRulesDisabled(async ctx => {
+    const admin=ctx.firestore();
+    await setDoc(doc(admin,'config/community'),{enabled:true,writesEnabled:true,publicReadEnabled:true});
+    await setDoc(doc(admin,legacyDraft),draft(uid,'1',true));
+    await setDoc(doc(admin,legacyDraft,'payload','icon'),payload);
+    await setDoc(doc(admin,legacyPublished),{...draft(uid,'2',true),status:'published'});
+    await setDoc(doc(admin,legacyPublished,'payload','icon'),payload);
+    await setDoc(doc(admin,strayIconDraft),draft(uid,'3'));
+    await setDoc(doc(admin,strayIconDraft,'payload','icon'),payload);
+  });
+  const publish = path => updateDoc(doc(owner,path),{status:'published',updatedAt:serverTimestamp()});
+  try {
+    await assertFails(publish(legacyDraft));
+    await assertFails(publish(strayIconDraft)); // False metadata alone does not permit publication.
+    await assertFails(setDoc(doc(owner,legacyDraft,'payload','icon'),payload));
+    await assertSucceeds(getDoc(doc(guest,legacyPublished,'payload','icon')));
+    await assertSucceeds(updateDoc(doc(owner,legacyPublished),{status:'hidden',updatedAt:serverTimestamp()}));
+    await assertFails(getDoc(doc(guest,legacyPublished,'payload','icon')));
+    // Existing owner safety path remains: remove draft icon, then reclassify as vector-only.
+    await assertSucceeds(deleteDoc(doc(owner,legacyDraft,'payload','icon')));
+    await assertSucceeds(updateDoc(doc(owner,legacyDraft),{hasImage:false,updatedAt:serverTimestamp()}));
+    await assertSucceeds(publish(legacyDraft));
+  } finally {
+    await env.withSecurityRulesDisabled(ctx =>
+      setDoc(doc(ctx.firestore(),'config/community'),{enabled:false,writesEnabled:false,publicReadEnabled:true}));
+  }
 });

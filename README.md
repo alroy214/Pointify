@@ -58,6 +58,8 @@ PR Preview installs alongside Stable with its own signing certificate; it does n
 
 **Want to use Pointify on a non-Samsung device?** Pointify Enabler is an add-on for rooted devices that lets you change the system pointer.
 
+You still design, save, apply and restore your cursors in Pointify. Enabler adds the system connection, not a second editor.
+
 Already running **Vector (API 102)**? Use the matching signed releases of Pointify and Enabler, not Pointify Preview. [Latest Enabler releases](https://github.com/alroy214/Pointify/releases?q=%22Independent+Enable+release%22&expanded=true) · [Compatibility and setup](enabler/README.md)
 
 **On a compatible Samsung Galaxy**, install Pointify only. No root or Enabler needed.

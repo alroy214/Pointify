@@ -5,16 +5,15 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import com.alroy.pointify.R
-import kotlinx.coroutines.launch
 
 private sealed interface CaptionState {
     data object Idle : CaptionState
@@ -27,10 +26,19 @@ private sealed interface CaptionState {
 internal fun ExpertCaptionHelp(
     session: DesignerSession,
     description: String,
+    autoSuggest: Boolean = false,
     useWording: (String) -> Unit
 ) {
     var state by remember { mutableStateOf<CaptionState>(CaptionState.Idle) }
-    val scope = rememberCoroutineScope()
+    var requested by remember { mutableStateOf(autoSuggest) }
+    LaunchedEffect(requested) {
+        if (requested) {
+            state = CaptionState.Suggesting
+            val wording = session.suggestExpertCaption(description)
+            state = wording?.let { CaptionState.Suggested(it) } ?: CaptionState.Unavailable
+            requested = false
+        }
+    }
     when (val current = state) {
         CaptionState.Suggesting -> LinearProgressIndicator(Modifier.fillMaxWidth())
         is CaptionState.Suggested -> {
@@ -47,17 +55,7 @@ internal fun ExpertCaptionHelp(
                 Text(stringResource(R.string.designer_expert_caption_failed))
             }
             TextButton(
-                onClick = {
-                    if (state != CaptionState.Suggesting) {
-                        state = CaptionState.Suggesting
-                        scope.launch {
-                            val wording = session.suggestExpertCaption(description)
-                            state =
-                                wording?.let { CaptionState.Suggested(it) }
-                                    ?: CaptionState.Unavailable
-                        }
-                    }
-                },
+                onClick = { requested = true },
                 modifier = Modifier.testTag("designer-expert-suggest-caption")
             ) {
                 Text(stringResource(R.string.designer_expert_caption_suggest))

@@ -24,7 +24,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -37,13 +36,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.alroy.pointify.EditorToolButton
 import com.alroy.pointify.R
-import com.alroy.pointify.StudioGlyph
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerDesign
 import kotlinx.coroutines.Job
@@ -102,87 +97,15 @@ private fun createNanoProvider(): DesignerProvider? = try {
 }
 
 @Composable
-private fun DesignerLauncher(
-    session: DesignerSession?,
-    expert: ExpertRasterSession,
-    images: LocalImages,
-    enabled: Boolean,
-    edit: (PointerDesign) -> Unit
-) {
-    val basicState =
-        session?.state?.collectAsState()?.value ?: DesignerState(DesignerPhase.UNAVAILABLE)
-    var open by remember { mutableStateOf(false) }
-    var expertMode by remember { mutableStateOf(false) }
-    val basicAvailable = basicState.phase != DesignerPhase.UNAVAILABLE
-    val dismiss = { open = false }
-    val canOpen = basicAvailable || expert.available
-    DesignerActionButton(enabled = enabled && canOpen, open = { open = true })
-    if (open && canOpen) {
-        Dialog(
-            onDismissRequest = dismiss,
-            properties = DialogProperties(
-                usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = false
-            )
-        ) {
-            if (expert.available && (expertMode || !basicAvailable)) {
-                key(expert) {
-                    ExpertDesignerContent(
-                        expert,
-                        images,
-                        enabled,
-                        edit,
-                        dismiss,
-                        if (basicAvailable) {
-                            { expertMode = false }
-                        } else {
-                            null
-                        },
-                        nanoSession = session?.takeIf {
-                            !it.guided &&
-                                basicState.phase == DesignerPhase.READY
-                        }
-                    )
-                }
-            } else if (session != null) {
-                BasicDesignerContent(
-                    session,
-                    basicState,
-                    images,
-                    enabled,
-                    edit,
-                    dismiss,
-                    if (expert.available) {
-                        { expertMode = true }
-                    } else {
-                        null
-                    }
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun DesignerActionButton(enabled: Boolean, open: () -> Unit) {
-    EditorToolButton(
-        label = stringResource(R.string.designer_action),
-        glyph = StudioGlyph.Sparkles,
-        enabled = enabled,
-        onClick = open,
-        accent = true
-    )
-}
-
-@Composable
-private fun BasicDesignerContent(
+internal fun BasicDesignerContent(
     session: DesignerSession,
     state: DesignerState,
     images: LocalImages,
     enabled: Boolean,
     edit: (PointerDesign) -> Unit,
     dismiss: () -> Unit,
-    openExpert: (() -> Unit)?
+    openExpert: (() -> Unit)?,
+    inputPicker: @Composable () -> Unit
 ) {
     var description by rememberSaveable { mutableStateOf("") }
     val scope = rememberCoroutineScope()
@@ -205,6 +128,7 @@ private fun BasicDesignerContent(
             if (generation?.isActive != true) generation = scope.launch { session.generate(text) }
         },
         openExpert = openExpert,
+        inputPicker = inputPicker,
         dismiss = dismiss,
         use = {
             if (enabled) {
@@ -227,6 +151,7 @@ private fun DesignerSheet(
     launchAction: (suspend () -> Unit) -> Unit,
     generate: (String) -> Unit,
     openExpert: (() -> Unit)?,
+    inputPicker: @Composable () -> Unit,
     dismiss: () -> Unit,
     use: (PointerDesign) -> Unit
 ) {
@@ -250,6 +175,7 @@ private fun DesignerSheet(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     if (state.phase != DesignerPhase.READY) openExpert?.let { DesignerExpert(it) }
+                    inputPicker()
                     when (state.phase) {
                         DesignerPhase.DOWNLOAD_REQUIRED ->
                             DesignerModelSetup(dismiss) { launchAction { session.download() } }

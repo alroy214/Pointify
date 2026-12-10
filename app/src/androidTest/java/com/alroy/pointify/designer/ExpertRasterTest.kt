@@ -19,6 +19,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -78,7 +79,8 @@ class ExpertRasterTest {
             runBlocking { nano.check() }
             compose.setContent {
                 MaterialTheme {
-                    ExpertDesignerContent(provider, images, true, {}, {}, null, nano)
+                    ExpertDesignerContent(provider, images, true, {
+                    }, {}, null, nano, nanoFirst = true)
                 }
             }
             compose.onNodeWithTag("designer-expert-prompt").performTextInput(original)
@@ -88,12 +90,12 @@ class ExpertRasterTest {
                 "designer-expert-suggest-caption"
             ).performScrollTo().performClick()
             waitForTag("designer-expert-accept-caption")
-            assertEquals(listOf(original), rendered.toList())
+            assertTrue(rendered.isEmpty())
             compose.onNodeWithTag("designer-expert-accept-caption").performScrollTo().performClick()
-            assertEquals(listOf(original), rendered.toList())
+            assertTrue(rendered.isEmpty())
             compose.onNodeWithTag("designer-generate").performClick()
             waitForTag("designer-use")
-            assertEquals(listOf(original, "blue dragon"), rendered.toList())
+            assertEquals(listOf("blue dragon"), rendered.toList())
         } finally {
             nano.close()
         }

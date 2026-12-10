@@ -341,4 +341,8 @@
     <string name="designer_expert_caption_review">Suggested wording: %1$s</string>
     <string name="designer_expert_caption_use">Use this wording</string>
     <string name="designer_expert_caption_failed">No wording suggested. You can still edit the description.</string>
+    <string name="designer_input_choice">Input method</string>
+    <string name="designer_input_nano">Nano</string>
+    <string name="designer_input_guided">Guided</string>
+    <string name="designer_input_direct">Direct</string>
 </resources>

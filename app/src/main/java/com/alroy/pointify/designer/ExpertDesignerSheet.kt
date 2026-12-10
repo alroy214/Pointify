@@ -59,22 +59,32 @@ internal fun ExpertDesignerContent(
     edit: (PointerDesign) -> Unit,
     dismiss: () -> Unit,
     switchToBasic: (() -> Unit)?,
-    nanoSession: DesignerSession? = null
+    nanoSession: DesignerSession? = null,
+    nanoFirst: Boolean = false,
+    inputPicker: @Composable () -> Unit = {}
 ) {
     var description by remember(session) { mutableStateOf("") }
     var state by remember(session) { mutableStateOf(ExpertEditorState()) }
+    var approvedCaption by remember(session, nanoSession) { mutableStateOf<String?>(null) }
+    var captionRequested by remember(session, nanoSession) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val setup = LocalExpertLabSetup.current
     ExpertDesignerSheet(
         state,
         description,
         {
-            if (description != it) state = state.copy(unsupported = false)
+            if (description != it) {
+                state = state.copy(unsupported = false)
+                approvedCaption = null
+                captionRequested = false
+            }
             description = it
         },
         switchToBasic,
         generate = {
-            if (!state.generating) {
+            if (nanoFirst && nanoSession != null && approvedCaption != description) {
+                captionRequested = true
+            } else if (!state.generating) {
                 val previous = state.draft
                 state = ExpertEditorState(generating = true)
                 val prompt = description
@@ -93,7 +103,23 @@ internal fun ExpertDesignerContent(
         },
         dismiss = dismiss,
         setup = setup,
-        nanoSession = nanoSession
+        inputPicker = inputPicker,
+        captionHelp = {
+            if ((state.unsupported || captionRequested) && nanoSession != null) {
+                key(nanoSession, description, captionRequested) {
+                    ExpertCaptionHelp(
+                        nanoSession,
+                        description,
+                        autoSuggest = captionRequested
+                    ) { caption ->
+                        approvedCaption = caption
+                        captionRequested = false
+                        state = state.copy(unsupported = false)
+                        description = caption
+                    }
+                }
+            }
+        }
     )
 }
 
@@ -122,7 +148,8 @@ private fun ExpertDesignerSheet(
     use: (ExpertRasterDraft) -> Unit,
     dismiss: () -> Unit,
     setup: ExpertLabSetup?,
-    nanoSession: DesignerSession?
+    inputPicker: @Composable () -> Unit,
+    captionHelp: @Composable () -> Unit
 ) {
     BoxWithConstraints(
         Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(12.dp),
@@ -146,6 +173,7 @@ private fun ExpertDesignerSheet(
                             Text(stringResource(R.string.designer_expert_vector))
                         }
                     }
+                    inputPicker()
                     setup?.content?.invoke()
                     Text(
                         stringResource(R.string.designer_expert),
@@ -157,11 +185,7 @@ private fun ExpertDesignerSheet(
                         key(draft) { ExpertGifPanel(draft) }
                     }
                     ExpertFailureText(state)
-                    if (state.unsupported && nanoSession != null) {
-                        key(nanoSession, description) {
-                            ExpertCaptionHelp(nanoSession, description, changeDescription)
-                        }
-                    }
+                    captionHelp()
                     if (state.generating) LinearProgressIndicator(Modifier.fillMaxWidth())
                     OutlinedTextField(
                         description,

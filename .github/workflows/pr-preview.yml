@@ -44,7 +44,8 @@ jobs:
           badging=$("$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "$APK")
           grep "^package: name='com.alroy.pointify.preview'" <<< "$badging"
           version=$(sed -n "s/^package: .*versionName='\([^']*\)'.*/\1/p" <<< "$badging")
-          version=${version%-preview}
+          [[ "$version" == *"-preview-${GITHUB_RUN_NUMBER}" ]]
+          version=${version%-preview-${GITHUB_RUN_NUMBER}}
           [[ "$version" =~ ^0\.2\.[0-9]+$ && "$PR_NUMBER" =~ ^[0-9]+$ ]]
           code=$(sed -n "s/^package: .*versionCode='\([0-9]*\)'.*/\1/p" <<< "$badging")
           [[ "$code" =~ ^[0-9]+$ && "$code" -eq $((100000 + GITHUB_RUN_NUMBER)) ]]

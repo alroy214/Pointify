@@ -1,7 +1,5 @@
 package com.alroy.pointify
 
-import android.content.Context
-import android.content.res.Configuration
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -12,17 +10,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import java.util.Locale
 
 private enum class DemoLanguage(
     val tag: String,
@@ -52,20 +50,20 @@ internal fun PreviewLanguageDemo() {
                 )
             }
         }
-        val localized = remember(context, language) { localizedContext(context, language.tag) }
+        val samples = when (language) {
+            DemoLanguage.ENGLISH -> arrayOf(
+                stringResource(R.string.ui_settings),
+                stringResource(R.string.ui_save),
+                stringResource(R.string.ui_apply_pointer),
+                pluralStringResource(R.plurals.ui_design_count, 2, 2)
+            )
+            DemoLanguage.HEBREW -> stringArrayResource(R.array.locale_demo_hebrew_examples)
+            DemoLanguage.SPANISH -> stringArrayResource(R.array.locale_demo_spanish_examples)
+        }
         CompositionLocalProvider(LocalLayoutDirection provides language.direction) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(localized.getString(R.string.ui_settings))
-                Text(localized.getString(R.string.ui_save))
-                Text(localized.getString(R.string.ui_apply_pointer))
-                Text(localized.resources.getQuantityString(R.plurals.ui_design_count, 2, 2))
+                samples.forEach { Text(it) }
             }
         }
     }
-}
-
-private fun localizedContext(context: Context, tag: String): Context {
-    val config = Configuration(context.resources.configuration)
-    config.setLocale(Locale.forLanguageTag(tag))
-    return context.createConfigurationContext(config)
 }

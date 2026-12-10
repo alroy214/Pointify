@@ -31,7 +31,6 @@ android {
     require(!galaxyStore || signingPath == null) {
         "The Galaxy Store candidate must not use the GitHub signing key."
     }
-    if (prPreview) sourceSets.getByName("main").res.directories += "src/localeDemo/res"
     if (galaxyStore) {
         sourceSets.getByName("main").kotlin.directories += "src/galaxyStore/java"
     } else {

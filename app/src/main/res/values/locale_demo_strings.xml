@@ -1,4 +1,17 @@
 <resources>
     <string name="locale_demo_title">Language demo</string>
     <string name="locale_demo_explanation">Sample strings only. This does not change the app language.</string>
+    <!-- Demo text is not a supported app locale; samples intentionally live in default resources. -->
+    <string-array name="locale_demo_hebrew_examples" translatable="false">
+        <item>הגדרות</item>
+        <item>שמירה</item>
+        <item>החלת הסמן</item>
+        <item>2 עיצובים</item>
+    </string-array>
+    <string-array name="locale_demo_spanish_examples" translatable="false">
+        <item>Ajustes</item>
+        <item>Guardar</item>
+        <item>Aplicar puntero</item>
+        <item>2 diseños</item>
+    </string-array>
 </resources>

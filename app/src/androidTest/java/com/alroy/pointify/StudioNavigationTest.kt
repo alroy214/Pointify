@@ -432,11 +432,27 @@ class StudioNavigationTest {
         assertEquals(0f, scrollPosition("studio-main-scroll"), 2f)
     }
 
-    @Test fun settingsExpandAndReturnWithoutConfirmation() {
+    private fun openSettingsFromHome(): Float {
         mainList()
         select("Settings")
+        // Selecting Settings scrolls to the natural end. A short viewport may hide its header.
+        val expand = compose.onNode(
+            hasContentDescription("Expand Settings") and
+                hasAnyAncestor(hasTestTag("studio-main-scroll"))
+        )
+        expand.performScrollTo().assertIsDisplayed()
         val previous = scrollPosition("studio-main-scroll")
-        compose.onNodeWithContentDescription("Expand Settings").performClick()
+        expand.performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(
+                hasTestTag("studio-detail-scroll")
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
+        return previous
+    }
+
+    @Test fun settingsExpandAndReturnWithoutConfirmation() {
+        val previous = openSettingsFromHome()
         scrollToBottom("studio-detail-scroll")
         assertNaturalBottom("studio-detail-scroll", "studio-detail-end")
         compose.onNodeWithTag("studio-back").performClick()
@@ -454,9 +470,7 @@ class StudioNavigationTest {
     }
 
     @Test fun wallpaperColorsAreAvailableOnlyOnAndroid12AndLater() {
-        mainList()
-        select("Settings")
-        compose.onNodeWithContentDescription("Expand Settings").performClick()
+        openSettingsFromHome()
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
             compose.onNodeWithText("Wallpaper colors").assertExists()
             compose.onNodeWithText(

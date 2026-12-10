@@ -26,11 +26,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -51,12 +53,16 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 
+internal val LocalExpertRasterBackend = staticCompositionLocalOf<ExpertRasterBackend?> { null }
+
 /** Session exists only while the editor is visible and started. */
 @Composable
 internal fun AiDesignerEntry(images: LocalImages, enabled: Boolean, edit: (PointerDesign) -> Unit) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val lifecycleState by lifecycle.currentStateFlow.collectAsState()
     if (!lifecycleState.isAtLeast(Lifecycle.State.STARTED)) return
+    val expertBackend = LocalExpertRasterBackend.current
+    val expert = remember(expertBackend) { ExpertRasterSession(expertBackend) }
     var session by remember { mutableStateOf<DesignerSession?>(null) }
     LaunchedEffect(Unit) {
         val provider = createProvider() ?: return@LaunchedEffect
@@ -70,7 +76,11 @@ internal fun AiDesignerEntry(images: LocalImages, enabled: Boolean, edit: (Point
             next.close()
         }
     }
-    session?.let { DesignerLauncher(it, images, enabled, edit) }
+    if (session != null ||
+        expert.available
+    ) {
+        DesignerLauncher(session, expert, images, enabled, edit)
+    }
 }
 
 private fun createProvider(): DesignerProvider? = try {
@@ -83,21 +93,19 @@ private fun createProvider(): DesignerProvider? = try {
 
 @Composable
 private fun DesignerLauncher(
-    session: DesignerSession,
+    session: DesignerSession?,
+    expert: ExpertRasterSession,
     images: LocalImages,
     enabled: Boolean,
     edit: (PointerDesign) -> Unit
 ) {
-    val state by session.state.collectAsState()
+    val basicState =
+        session?.state?.collectAsState()?.value ?: DesignerState(DesignerPhase.UNAVAILABLE)
     var open by remember { mutableStateOf(false) }
-    var description by rememberSaveable { mutableStateOf("") }
-    val scope = rememberCoroutineScope()
-    var generation by remember { mutableStateOf<Job?>(null) }
-    val dismiss = {
-        generation?.cancel()
-        open = false
-    }
-    if (state.phase == DesignerPhase.UNAVAILABLE) return
+    var expertMode by remember { mutableStateOf(false) }
+    val basicAvailable = basicState.phase != DesignerPhase.UNAVAILABLE
+    val dismiss = { open = false }
+    if (basicState.phase == DesignerPhase.UNAVAILABLE && !expert.available) return
     EditorSecondaryButton(onClick = { open = true }, enabled = enabled) {
         ActionGlyph(StudioGlyph.Sparkles)
         Spacer(Modifier.width(StudioDimensions.CompactIconGap))
@@ -111,33 +119,77 @@ private fun DesignerLauncher(
                 decorFitsSystemWindows = false
             )
         ) {
-            DesignerSheet(
-                session = session,
-                state = state,
-                images = images,
-                description = description,
-                changeDescription = { description = it },
-                clear = {
-                    description = ""
-                    session.clearCandidate()
-                },
-                launchAction = { action -> scope.launch { action() } },
-                generate = { text ->
-                    if (generation?.isActive != true) {
-                        generation = scope.launch { session.generate(text) }
-                    }
-                },
-                dismiss = dismiss,
-                use = {
-                    if (enabled) {
-                        edit(it)
-                        session.clearCandidate()
-                        open = false
-                    }
+            if (expert.available && (expertMode || !basicAvailable)) {
+                key(expert) {
+                    ExpertDesignerContent(
+                        expert,
+                        images,
+                        enabled,
+                        edit,
+                        dismiss,
+                        if (basicAvailable) {
+                            { expertMode = false }
+                        } else {
+                            null
+                        }
+                    )
                 }
-            )
+            } else if (session != null) {
+                BasicDesignerContent(
+                    session,
+                    basicState,
+                    images,
+                    enabled,
+                    edit,
+                    dismiss,
+                    if (expert.available) {
+                        { expertMode = true }
+                    } else {
+                        null
+                    }
+                )
+            }
         }
     }
+}
+
+@Composable
+private fun BasicDesignerContent(
+    session: DesignerSession,
+    state: DesignerState,
+    images: LocalImages,
+    enabled: Boolean,
+    edit: (PointerDesign) -> Unit,
+    dismiss: () -> Unit,
+    openExpert: (() -> Unit)?
+) {
+    var description by rememberSaveable { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    var generation by remember { mutableStateOf<Job?>(null) }
+    DesignerSheet(
+        session = session,
+        state = state,
+        images = images,
+        description = description,
+        changeDescription = { description = it },
+        clear = {
+            description = ""
+            session.clearCandidate()
+        },
+        launchAction = { action -> scope.launch { action() } },
+        generate = { text ->
+            if (generation?.isActive != true) generation = scope.launch { session.generate(text) }
+        },
+        openExpert = openExpert,
+        dismiss = dismiss,
+        use = {
+            if (enabled) {
+                edit(it)
+                session.clearCandidate()
+                dismiss()
+            }
+        }
+    )
 }
 
 @Composable
@@ -150,11 +202,10 @@ private fun DesignerSheet(
     clear: () -> Unit,
     launchAction: (suspend () -> Unit) -> Unit,
     generate: (String) -> Unit,
+    openExpert: (() -> Unit)?,
     dismiss: () -> Unit,
     use: (PointerDesign) -> Unit
 ) {
-    val context = LocalContext.current
-    var wifiRequired by remember { mutableStateOf(false) }
     BoxWithConstraints(
         Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(12.dp),
         contentAlignment = Alignment.Center
@@ -173,30 +224,28 @@ private fun DesignerSheet(
                         .padding(horizontal = 20.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    if (state.phase != DesignerPhase.READY &&
+                        openExpert != null
+                    ) {
+                        DesignerExpert(openExpert)
+                    }
                     when (state.phase) {
-                        DesignerPhase.DOWNLOAD_REQUIRED -> {
-                            DesignerProvisioning(wifiRequired, dismiss) {
-                                wifiRequired = !onWifi(context)
-                                if (!wifiRequired) launchAction { session.download() }
-                            }
-                        }
+                        DesignerPhase.DOWNLOAD_REQUIRED ->
+                            DesignerModelSetup(dismiss) { launchAction { session.download() } }
                         DesignerPhase.DOWNLOADING,
                         DesignerPhase.GENERATING,
                         DesignerPhase.CHECKING -> {
                             DesignerProgress(state, dismiss) { launchAction { session.check() } }
                         }
-                        DesignerPhase.READY -> {
-                            DesignerPrompt(
-                                state.candidate,
-                                images,
-                                description,
-                                changeDescription,
-                                clear
-                            )
-                        }
-                        DesignerPhase.FAILED -> {
-                            DesignerRetry { launchAction { session.check() } }
-                        }
+                        DesignerPhase.READY -> DesignerPrompt(
+                            state.candidate,
+                            images,
+                            description,
+                            changeDescription,
+                            clear,
+                            openExpert
+                        )
+                        DesignerPhase.FAILED -> DesignerRetry { launchAction { session.check() } }
                         DesignerPhase.UNAVAILABLE -> Text(
                             stringResource(R.string.designer_unavailable)
                         )
@@ -216,6 +265,16 @@ private fun DesignerSheet(
 private fun DesignerRetry(retry: () -> Unit) {
     Text(stringResource(R.string.designer_failed))
     TextButton(onClick = retry) { Text(stringResource(R.string.designer_retry)) }
+}
+
+@Composable
+private fun DesignerModelSetup(dismiss: () -> Unit, download: () -> Unit) {
+    val context = LocalContext.current
+    var wifiRequired by remember { mutableStateOf(false) }
+    DesignerProvisioning(wifiRequired, dismiss) {
+        wifiRequired = !onWifi(context)
+        if (!wifiRequired) download()
+    }
 }
 
 @Composable

@@ -16,4 +16,6 @@
     <string name="cloud_backup_deleted">הגיבוי נמחק מהחשבון.</string>
     <string name="cloud_backup_too_large">הגיבוי גדול מדי לשמירה בחשבון שלך. אפשר לייצא גיבוי מלא לקובץ במקום זאת.</string>
     <string name="cloud_backup_failed">לא ניתן להשלים את הפעולה בגיבוי שבחשבון. יש לבדוק את הגיבוי הנוכחי ולנסות שוב.</string>
+    <string name="cloud_backup_connect">חיבור חשבון לגיבוי</string>
+    <string name="cloud_backup_disconnect">ניתוק הפעלת גיבוי</string>
 </resources>

@@ -75,7 +75,8 @@ internal fun DesignerPrompt(
     images: LocalImages,
     description: String,
     changeDescription: (String) -> Unit,
-    clear: () -> Unit
+    clear: () -> Unit,
+    openExpert: (() -> Unit)?
 ) {
     if (candidate != null) DesignerCandidate(candidate, images)
     OutlinedTextField(
@@ -93,14 +94,14 @@ internal fun DesignerPrompt(
         }
     }
     DesignerSuggestions(description, changeDescription)
-    DesignerExpert()
+    DesignerExpert(openExpert)
 }
 
 @Composable
-internal fun DesignerFooter(
-    candidate: PointerDesign?,
+internal fun <T> DesignerFooter(
+    candidate: T?,
     canGenerate: Boolean,
-    use: (PointerDesign) -> Unit,
+    use: (T) -> Unit,
     generate: () -> Unit
 ) {
     HorizontalDivider()
@@ -162,7 +163,7 @@ private fun DesignerSuggestions(description: String, changeDescription: (String)
 }
 
 @Composable
-private fun DesignerExpert() {
+internal fun DesignerExpert(open: (() -> Unit)?) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -172,14 +173,29 @@ private fun DesignerExpert() {
             Modifier.padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Checkbox(checked = false, onCheckedChange = null, enabled = false)
+            Checkbox(
+                checked = false,
+                onCheckedChange = open?.let { action ->
+                    { action() }
+                },
+                enabled =
+                open != null
+            )
             Column(Modifier.weight(1f)) {
                 Text(
                     stringResource(R.string.designer_expert),
                     style = MaterialTheme.typography.titleMedium
                 )
                 Text(
-                    stringResource(R.string.designer_expert_description),
+                    stringResource(
+                        if (open ==
+                            null
+                        ) {
+                            R.string.designer_expert_description
+                        } else {
+                            R.string.designer_on_device
+                        }
+                    ),
                     style = MaterialTheme.typography.bodySmall
                 )
             }

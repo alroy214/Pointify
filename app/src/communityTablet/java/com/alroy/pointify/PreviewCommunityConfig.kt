@@ -8,7 +8,8 @@ import org.json.JSONObject
 
 internal class PreviewCommunityConfig(
     val firebase: CommunityFirebaseConfig,
-    val webClientId: String?
+    val webClientId: String?,
+    val backupEnabled: Boolean
 )
 
 /** Only the opt-in Preview ships client configuration. Missing or mismatched configuration fails closed. */
@@ -23,5 +24,9 @@ internal fun loadPreviewCommunityConfig(context: Context): PreviewCommunityConfi
         json.getString("apiKey")
     )
     require(FirebaseEnvironment.PREVIEW.accepts(context.packageName, config))
-    PreviewCommunityConfig(config, json.optString("webClientId").takeIf { it.isNotBlank() })
+    PreviewCommunityConfig(
+        config,
+        json.optString("webClientId").takeIf { it.isNotBlank() },
+        json.opt("enableAccountBackup") == true
+    )
 }.getOrNull()

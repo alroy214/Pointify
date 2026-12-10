@@ -334,4 +334,5 @@
     <string name="designer_continue_hint">Mientras tanto, puedes seguir personalizando.</string>
     <string name="designer_downloaded">Se descargó %1$s</string>
     <string name="designer_cancel_generation">Cancelar generación</string>
+    <string name="designer_expert_vector">Cambiar a vector</string>
 </resources>

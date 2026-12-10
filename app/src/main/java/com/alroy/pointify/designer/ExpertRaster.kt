@@ -1,0 +1,126 @@
+package com.alroy.pointify.designer
+
+import android.graphics.Bitmap
+import android.graphics.ImageDecoder
+import com.alroy.pointify.core.DesignerCandidateParser
+import com.alroy.pointify.core.LocalImages
+import com.alroy.pointify.core.PointerDesign
+import java.nio.ByteBuffer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+
+/** Optional local backend. It owns cancellation and must never make network requests. */
+internal fun interface ExpertRasterBackend {
+    suspend fun generate(description: String): ByteArray?
+}
+
+/** Validated, ephemeral raster. Opening a preview does not persist it or apply a pointer. */
+internal class ExpertRasterDraft private constructor(private val png: ByteArray) {
+    fun previewBytes(): ByteArray = png.copyOf()
+
+    fun use(
+        images: LocalImages,
+        existing: PointerDesign,
+        hotspotX: Float,
+        hotspotY: Float
+    ): PointerDesign {
+        require(hotspotX in 0f..1f && hotspotY in 0f..1f)
+        return existing.copy(
+            imageId = images.importBytes(png),
+            hotspotX = hotspotX,
+            hotspotY = hotspotY
+        )
+    }
+
+    companion object {
+        private const val MAX_PNG_BYTES = 2 * 1024 * 1024
+        private const val MAX_EDGE = 512
+        private const val ALPHA_SHIFT = 24
+        private const val MIN_ALPHA_COVERAGE = 128
+        private const val MIN_VISIBLE_ALPHA = 128
+        private val pngSignature = byteArrayOf(-119, 80, 78, 71, 13, 10, 26, 10)
+
+        fun from(result: ByteArray): ExpertRasterDraft? {
+            if (result.size !in pngSignature.size..MAX_PNG_BYTES) return null
+            val bytes = result.copyOf()
+            return bytes.takeIf(::validatePng)?.let(::ExpertRasterDraft)
+        }
+
+        private fun validatePng(bytes: ByteArray): Boolean {
+            if (pngSignature.indices.any { bytes[it] != pngSignature[it] }) return false
+            val bitmap = decodeStaticPng(bytes)
+            return bitmap?.let {
+                try {
+                    val pixels = IntArray(it.width * it.height)
+                    it.getPixels(pixels, 0, it.width, 0, 0, it.width, it.height)
+                    val visible = pixels.count { color ->
+                        color ushr ALPHA_SHIFT >=
+                            MIN_VISIBLE_ALPHA
+                    }
+                    val clear = pixels.count { color -> color ushr ALPHA_SHIFT == 0 }
+                    val minimum = (pixels.size / MIN_ALPHA_COVERAGE).coerceAtLeast(1)
+                    clear >= minimum && visible >= minimum && hasTransparentCorner(pixels, it.width)
+                } finally {
+                    it.recycle()
+                }
+            } ?: false
+        }
+
+        private fun decodeStaticPng(bytes: ByteArray): Bitmap? = try {
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) {
+                    decoder,
+                    info,
+                    _
+                ->
+                require(info.mimeType == "image/png" && !info.isAnimated)
+                require(info.size.width in 1..MAX_EDGE && info.size.height in 1..MAX_EDGE)
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                decoder.setOnPartialImageListener { false }
+            }
+        } catch (_: ImageDecoder.DecodeException) {
+            null
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+
+        private fun hasTransparentCorner(pixels: IntArray, width: Int): Boolean =
+            listOf(0, width - 1, pixels.size - width, pixels.lastIndex).any {
+                pixels[it] ushr ALPHA_SHIFT ==
+                    0
+            }
+    }
+}
+
+/** Keeps a failed Expert request independent from Basic mode and the existing editor. */
+internal class ExpertRasterSession(private val backend: ExpertRasterBackend?) {
+    private val lock = Mutex()
+    val available: Boolean get() = backend != null
+
+    suspend fun generate(description: String): ExpertRasterDraft? {
+        require(
+            description.isNotBlank() && description.length <= DesignerCandidateParser.MAX_PROMPT
+        )
+        val provider = backend
+        if (provider == null || !lock.tryLock()) return null
+        try {
+            return withTimeout(GENERATION_TIMEOUT_MS) {
+                withContext(Dispatchers.IO) {
+                    provider.generate(description)?.let { bytes ->
+                        currentCoroutineContext().ensureActive()
+                        ExpertRasterDraft.from(bytes)
+                    }
+                }
+            }
+        } finally {
+            lock.unlock()
+        }
+    }
+
+    private companion object {
+        const val GENERATION_TIMEOUT_MS = 180_000L
+    }
+}

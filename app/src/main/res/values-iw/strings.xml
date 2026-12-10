@@ -339,4 +339,5 @@
         <item quantity="two">%1$d עיצובים</item>
         <item quantity="other">%1$d עיצובים</item>
     </plurals>
+    <string name="designer_expert_vector">מעבר למצב וקטורי</string>
 </resources>

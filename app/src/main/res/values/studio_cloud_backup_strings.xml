@@ -15,4 +15,6 @@
     <string name="cloud_backup_deleted">Account backup deleted.</string>
     <string name="cloud_backup_too_large">This backup is too large for your account. Export the full backup to a file instead.</string>
     <string name="cloud_backup_failed">Couldn’t complete the account backup action. Check the current backup and try again.</string>
+    <string name="cloud_backup_connect">Connect backup account</string>
+    <string name="cloud_backup_disconnect">Disconnect backup session</string>
 </resources>

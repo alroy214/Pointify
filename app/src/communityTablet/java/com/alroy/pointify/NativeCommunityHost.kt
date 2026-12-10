@@ -49,7 +49,7 @@ internal fun CommunityStudioScope(
                     activity,
                     config.firebase,
                     config.webClientId,
-                    state::clearGallery
+                    onSessionInvalidated = state::clearGallery
                 )
             }.getOrNull()
             state.failed = state.owner == null

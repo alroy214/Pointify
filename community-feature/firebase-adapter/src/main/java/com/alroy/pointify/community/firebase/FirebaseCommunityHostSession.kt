@@ -17,6 +17,7 @@ class FirebaseCommunityHostSession(
     activity: Activity,
     config: CommunityFirebaseConfig,
     webClientId: String?,
+    enableCloudBackup: Boolean = false,
     private val onSessionInvalidated: () -> Unit,
 ) {
     private val environment = FirebaseEnvironment.PREVIEW
@@ -26,6 +27,9 @@ class FirebaseCommunityHostSession(
     private var closed = false
     private var observedIdentity: AccountIdentity? = null
     private val gateway = FirebaseAccountGateway(CommunityAuth(app, environment), { activity }, webClientId)
+
+    private val backupLease = VerifiedCommunityBackupLease()
+    val backup = if (enableCloudBackup) FirebasePreviewBackup(app, backupLease) else null
 
     val account = CommunityAccountController(gateway) { updateIdentity(it) }
     val googleAvailable = webClientId?.let {
@@ -47,6 +51,7 @@ class FirebaseCommunityHostSession(
     private fun updateIdentity(next: AccountIdentity?) {
         if (closed || observedIdentity == next) return
         observedIdentity = next
+        backupLease.reconcile(next)
         session.identityChanged(next)
         onSessionInvalidated()
     }
@@ -73,6 +78,8 @@ class FirebaseCommunityHostSession(
     fun close() {
         if (closed) return
         closed = true
+        backupLease.reconcile(null)
+        backup?.close()
         auth.removeAuthStateListener(listener)
         account.close()
         session.identityChanged(null)

@@ -78,8 +78,10 @@ internal fun StudioBackupSection(
         export = { export.launch(StudioBackupFiles.FILENAME) },
         pick = { restorePicker.launch(arrayOf("*/*")) }
     ) {
-        LocalCloudBackupGateway.current?.let {
-            StudioCloudBackupActions(it, executor, canStart, operations, { current })
+        PreviewCloudBackup {
+            LocalCloudBackupGateway.current?.let {
+                StudioCloudBackupActions(it, executor, canStart, operations, { current })
+            }
         }
     }
     pending?.let { archive ->

@@ -15,4 +15,6 @@
     <string name="cloud_backup_deleted">Copia de seguridad eliminada de la cuenta.</string>
     <string name="cloud_backup_too_large">Esta copia es demasiado grande para tu cuenta. Exporta la copia completa a un archivo.</string>
     <string name="cloud_backup_failed">No se pudo completar la operación con la copia de la cuenta. Comprueba la copia actual e inténtalo de nuevo.</string>
+    <string name="cloud_backup_connect">Conectar cuenta de copia de seguridad</string>
+    <string name="cloud_backup_disconnect">Desconectar sesión de copia de seguridad</string>
 </resources>

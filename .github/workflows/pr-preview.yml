@@ -10,14 +10,65 @@ concurrency:
   group: pointify-preview-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
+  scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      mode: ${{ steps.classify.outputs.mode }}
+    steps:
+      - name: Classify exact PR changes
+        id: classify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          policy='def docs: test("^(AGENTS|README|CONTRIBUTING|CHANGELOG|SECURITY|CODE_OF_CONDUCT)[.]md$|^docs/.+[.]md$|^[.]github/copilot-instructions[.]md$"); length > 0 and all(.[]; (.status == "added" or .status == "modified" or .status == "removed") and (.filename | docs))'
+          is_docs() { jq -e "$policy" >/dev/null; }
+          is_docs <<< '[{"status":"modified","filename":"AGENTS.md"},{"status":"added","filename":"docs/sub/guide.md"}]'
+          for fixture in '[]' '[{"status":"modified","filename":"app/src/main/README.md"}]' '[{"status":"modified","filename":".github/workflows/pr-preview.yml"}]' '[{"status":"modified","filename":"docs/readme.md"},{"status":"modified","filename":"build.gradle.kts"}]' '[{"status":"renamed","filename":"docs/readme.md","previous_filename":"app/src/main/AndroidManifest.xml"}]' '[{"status":"modified","filename":"scripts/ci-emulator.sh"}]'; do
+            if is_docs <<< "$fixture"; then echo "::error::Unsafe docs-only routing"; exit 1; fi
+          done
+          mode=full
+          [[ "$PR" =~ ^[0-9]+$ && "$HEAD" =~ ^[a-f0-9]{40}$ && "$BASE" =~ ^[a-f0-9]{40}$ ]]
+          endpoint="repos/$GITHUB_REPOSITORY/pulls/$PR"
+          # API errors, incomplete lists, empty diffs or changed revisions fall back to full CI.
+          if before=$(gh api "$endpoint") &&
+             files=$(gh api --paginate --slurp "$endpoint/files?per_page=100" | jq -ce 'add') &&
+             after=$(gh api "$endpoint"); then
+            exact() { jq -e --arg head "$HEAD" --arg base "$BASE" '.head.sha == $head and .base.sha == $base and (.changed_files | type == "number")' <<< "$1" >/dev/null; }
+            if exact "$before" && exact "$after" &&
+               [[ "$(jq -r .changed_files <<< "$before")" == "$(jq length <<< "$files")" ]] &&
+               [[ "$(jq -r .changed_files <<< "$after")" == "$(jq length <<< "$files")" ]] &&
+               is_docs <<< "$files"; then
+              mode=docs
+            fi
+          fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "Validation scope: $mode" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@v6
+        if: steps.classify.outputs.mode == 'docs'
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Validate documentation diff
+        if: steps.classify.outputs.mode == 'docs'
+        run: |
+          git diff --check HEAD^1 HEAD
+          echo "Documentation-only: no Android build, emulator or preview publication." >> "$GITHUB_STEP_SUMMARY"
   quality:
+    needs: scope
+    if: needs.scope.outputs.mode == 'full'
     uses: ./.github/workflows/code-quality.yml
   validate:
-    needs: quality
+    needs: [scope, quality]
+    if: needs.scope.outputs.mode == 'full'
     uses: ./.github/workflows/checks.yml
   validated-candidate:
-    needs: validate
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    needs: [scope, validate]
+    if: needs.scope.outputs.mode == 'full' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v8
@@ -95,4 +146,35 @@ jobs:
           ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
         run: |
           printf 'Unsigned-for-distribution candidate (ZIP): %s\n' "$ARTIFACT_URL" >> "$GITHUB_STEP_SUMMARY"
-
+  required-validation:
+    needs: [scope, quality, validate, validated-candidate]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      MODE: ${{ needs.scope.outputs.mode }}
+      SCOPE: ${{ needs.scope.result }}
+      QUALITY: ${{ needs.quality.result }}
+      VALIDATE: ${{ needs.validate.result }}
+      CANDIDATE: ${{ needs.validated-candidate.result }}
+      SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+    steps:
+      - name: Require applicable validation
+        run: |
+          set -euo pipefail
+          [[ "$SCOPE" == success ]]
+          case "$MODE" in
+            docs)
+              [[ "$QUALITY" == skipped && "$VALIDATE" == skipped && "$CANDIDATE" == skipped ]]
+              ;;
+            full)
+              [[ "$QUALITY" == success && "$VALIDATE" == success ]]
+              if [[ "$SAME_REPO" == true ]]; then
+                [[ "$CANDIDATE" == success ]]
+              else
+                [[ "$CANDIDATE" == skipped ]]
+              fi
+              ;;
+            *) exit 1 ;;
+          esac
+          echo "Applicable validation passed: $MODE" >> "$GITHUB_STEP_SUMMARY"

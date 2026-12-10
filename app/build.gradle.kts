@@ -118,8 +118,9 @@ android {
     }
     if (previewFirebase != null) sourceSets.getByName("main").assets.srcDir(previewFirebase)
     if (previewExpert != null) {
-        sourceSets.getByName("main").kotlin.directories += rootProject.file("private-expert-lab/java").path
-        sourceSets.getByName("main").res.directories += rootProject.file("private-expert-lab/res").path
+        val expertSource = rootProject.file("private-expert-lab")
+        sourceSets.getByName("main").kotlin.directories += expertSource.resolve("java").path
+        sourceSets.getByName("main").res.directories += expertSource.resolve("res").path
         sourceSets.getByName("main").jniLibs.directories += previewExpert.resolve("jniLibs").path
         sourceSets.getByName("main").assets.directories += previewExpert.resolve("assets").path
         // Page-aligned ARM64 libraries are extracted by Android from this compressed APK.

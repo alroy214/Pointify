@@ -1,0 +1,65 @@
+package com.alroy.pointify
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.dp
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+class StudioNavigationOverflowTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    @Test
+    fun narrowBottomBarScrollsToSettingsAndKeepsIndicatorInsideTab() {
+        val selected = mutableStateOf(Screen.Home)
+        compose.setContent {
+            MaterialTheme {
+                Box(Modifier.size(width = 260.dp, height = 150.dp)) {
+                    StudioBottomBar(
+                        selected.value.ordinal.toFloat(), selected.value,
+                        { selected.value = it }, {}
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithTag("navigation-track").performTouchInput { swipeLeft() }
+        val settings = compose.onNodeWithTag("nav-Settings")
+        settings.assertIsDisplayed().performClick().assertIsSelected()
+        val tab = settings.fetchSemanticsNode().boundsInRoot
+        val pill = compose.onNodeWithTag("navigation-indicator").fetchSemanticsNode().boundsInRoot
+        assertTrue(pill.left > tab.left && pill.right < tab.right)
+    }
+
+    @Test
+    fun shortRailScrollsToLastTabWithoutCroppingItsSelectionPill() {
+        val selected = mutableStateOf(Screen.Home)
+        compose.setContent {
+            MaterialTheme {
+                Box(Modifier.size(width = 360.dp, height = 220.dp)) {
+                    StudioRail(selected.value.ordinal.toFloat(), selected.value, { selected.value = it }, {})
+                }
+            }
+        }
+
+        compose.onNodeWithTag("navigation-rail-track").performTouchInput { swipeUp() }
+        val settings = compose.onNodeWithTag("nav-Settings")
+        settings.assertIsDisplayed().performClick().assertIsSelected()
+        val tab = settings.fetchSemanticsNode().boundsInRoot
+        val pill = compose.onNodeWithTag("navigation-rail-indicator").fetchSemanticsNode().boundsInRoot
+        assertTrue(pill.top > tab.top && pill.bottom < tab.bottom)
+    }
+}

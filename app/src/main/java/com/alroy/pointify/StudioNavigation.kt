@@ -2,10 +2,9 @@ package com.alroy.pointify
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -45,9 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
@@ -59,6 +56,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -67,61 +65,29 @@ import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private const val BOTTOM_INDICATOR_BLEND = .22f
 private const val RAIL_INDICATOR_BLEND = .25f
-private const val NAVIGATION_SCALE_GAIN = .09f
-private val NavigationTrackInset = 6.dp
-private val NavigationPillInset = 4.dp
-private val NavigationMinTabWidth = 76.dp
-private val NavigationTabHeight = 70.dp
-private val NavigationRailStep = 72.dp
-private val NavigationTrackShape = RoundedCornerShape(26.dp)
-private val NavigationTabShape = RoundedCornerShape(22.dp)
-private const val GLASS_TOP_TINT = .16f
-private const val GLASS_BOTTOM_TINT = .06f
-private const val GLASS_EDGE_ALPHA = .18f
+private const val NAVIGATION_SCALE_GAIN = .06f
+private const val NAVIGATION_STRETCH = .42f
+private const val BOTTOM_MORPH_FRACTION = .12f
+private const val BOTTOM_SPRING_DAMPING = 1f
+private const val BOTTOM_SPRING_STIFFNESS = 650f
+private const val RAIL_SPRING_DAMPING = .86f
+private const val RAIL_SPRING_STIFFNESS = 420f
+private const val SEGMENT_CENTER = .5f
 private const val MAX_RAIL_WIDTH_SCALE = 1.5f
-private const val GLASS_PILL_EDGE_ALPHA = .16f
-private const val GLASS_PILL_HIGHLIGHT = .10f
-
-/** A durable tint and edge, not a backdrop blur or screenshot of other content. */
-@Composable
-private fun Modifier.navigationGlass(shape: Shape): Modifier {
-    val color = MaterialTheme.colorScheme
-    return background(
-        Brush.verticalGradient(
-            listOf(
-                lerp(color.surfaceContainerHigh, color.primary, GLASS_TOP_TINT),
-                color.surfaceContainer,
-                lerp(color.surfaceContainerLow, color.primary, GLASS_BOTTOM_TINT)
-            )
-        ),
-        shape
-    ).border(
-        1.dp,
-        Brush.verticalGradient(
-            listOf(color.onSurface.copy(alpha = GLASS_EDGE_ALPHA), color.outlineVariant)
-        ),
-        shape
-    )
-}
-
-@Composable
-private fun Modifier.navigationPill(color: Color): Modifier = background(
-    Brush.verticalGradient(
-        listOf(
-            lerp(color, MaterialTheme.colorScheme.surfaceContainerHighest, GLASS_PILL_HIGHLIGHT),
-            color
-        )
-    ),
-    NavigationTabShape
-).border(
-    .5.dp,
-    MaterialTheme.colorScheme.onSurface.copy(alpha = GLASS_PILL_EDGE_ALPHA),
-    NavigationTabShape
-)
+private val NavigationTrackInset = 6.dp
+private val NavigationMinTabWidth = 76.dp
+private val NavigationTabHeight = 72.dp
+private val NavigationRailStep = 72.dp
+private val BottomTrackShape = RoundedCornerShape(50)
+private val RailTrackShape = RoundedCornerShape(36.dp)
+private val BottomIndicatorShape = RoundedCornerShape(50)
+private val RailIndicatorShape = RoundedCornerShape(30.dp)
+private val NavigationTabShape = RoundedCornerShape(16.dp)
 
 internal fun navigationIndex(
     offset: Float,
@@ -208,16 +174,18 @@ private fun navigationMotion(
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val scroll = rememberScrollState()
     val tabs = Screen.entries
-    var scrub by remember { mutableStateOf<Screen?>(null) }
+    var scrub by remember { mutableStateOf<Float?>(null) }
     val input = if (overflow) {
         if (vertical) Modifier.verticalScroll(scroll) else Modifier.horizontalScroll(scroll)
     } else {
         Modifier.pointerInput(segment, rtl, vertical) {
             fun update(offset: Float) {
-                scrub = tabs[navigationIndex(offset, segment.toPx(), tabs.size, rtl && !vertical)]
+                val fraction = offset / segment.toPx()
+                val logical = if (rtl && !vertical) tabs.size - fraction else fraction
+                scrub = (logical - SEGMENT_CENTER).coerceIn(0f, tabs.lastIndex.toFloat())
             }
             val finish = {
-                scrub?.let(latestSelect)
+                scrub?.let { latestSelect(tabs[it.roundToInt()]) }
                 scrub = null
             }
             val cancel = { scrub = null }
@@ -234,7 +202,7 @@ private fun navigationMotion(
     }
     return NavigationMotion(
         input,
-        (scrub?.ordinal?.toFloat() ?: animated).coerceIn(0f, tabs.lastIndex.toFloat())
+        (scrub ?: animated).coerceIn(0f, tabs.lastIndex.toFloat())
     )
 }
 
@@ -247,7 +215,11 @@ internal fun StudioBottomBar(
 ) {
     val animated by animateFloatAsState(
         progress,
-        animationSpec = spring(dampingRatio = .9f, stiffness = 380f, visibilityThreshold = .001f),
+        animationSpec = spring(
+            dampingRatio = BOTTOM_SPRING_DAMPING,
+            stiffness = BOTTOM_SPRING_STIFFNESS,
+            visibilityThreshold = .001f
+        ),
         label = "Navigation progress"
     )
     val minWidth = NavigationMinTabWidth * LocalDensity.current.fontScale.coerceAtLeast(1f)
@@ -265,7 +237,8 @@ internal fun StudioBottomBar(
         Box(
             Modifier.width(
                 available
-            ).navigationGlass(NavigationTrackShape).clip(NavigationTrackShape)
+            ).shadow(3.dp, BottomTrackShape)
+                .studioGlassSurface(BottomTrackShape).clip(BottomTrackShape)
                 .padding(NavigationTrackInset)
         ) {
             Box(Modifier.testTag("navigation-track").then(motion.input)) {
@@ -276,15 +249,16 @@ internal fun StudioBottomBar(
                     MaterialTheme.colorScheme.primaryContainer,
                     BOTTOM_INDICATOR_BLEND * morph
                 )
+                val pillWidth = (tabWidth - 12.dp) *
+                    (1f - NAVIGATION_STRETCH * BOTTOM_MORPH_FRACTION * morph)
+                val pillHeight = tabHeight - 12.dp + 2.dp * morph
                 Box(
                     Modifier.offset(
-                        x = tabWidth * position + NavigationPillInset,
-                        y = NavigationPillInset
-                    )
-                        .width(
-                            tabWidth - NavigationPillInset * 2
-                        ).height(tabHeight - NavigationPillInset * 2)
-                        .testTag("navigation-indicator").navigationPill(color)
+                        x = tabWidth * position + (tabWidth - pillWidth) / 2,
+                        y = (tabHeight - pillHeight) / 2
+                    ).width(pillWidth).height(pillHeight)
+                        .testTag("navigation-indicator")
+                        .studioGlassIndicator(BottomIndicatorShape, color)
                 )
                 Row {
                     tabs.forEach { tab ->
@@ -311,7 +285,7 @@ private fun NavGlyph(screen: Screen) {
         Screen.Editor -> R.drawable.ic_action_nav_editor
         Screen.Settings -> R.drawable.ic_action_nav_settings
     }
-    StudioVectorIcon(icon, StudioDimensions.NavigationIcon)
+    StudioVectorIcon(icon, 22.dp)
 }
 
 @Composable
@@ -323,14 +297,18 @@ internal fun StudioRail(
 ) {
     val animated by animateFloatAsState(
         progress,
-        animationSpec = spring(dampingRatio = .9f, stiffness = 380f, visibilityThreshold = .001f),
+        animationSpec = spring(
+            dampingRatio = RAIL_SPRING_DAMPING,
+            stiffness = RAIL_SPRING_STIFFNESS,
+            visibilityThreshold = .001f
+        ),
         label = "Navigation progress"
     )
     val tabs = Screen.entries
     val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     val step = NavigationRailStep * fontScale.coerceAtMost(1.6f)
     BoxWithConstraints(
-        Modifier.width(88.dp * fontScale.coerceAtMost(MAX_RAIL_WIDTH_SCALE)).fillMaxHeight()
+        Modifier.width(120.dp * fontScale.coerceAtMost(MAX_RAIL_WIDTH_SCALE)).fillMaxHeight()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical))
             .padding(4.dp),
         contentAlignment = Alignment.Center
@@ -340,7 +318,8 @@ internal fun StudioRail(
         val motion = navigationMotion(animated, step, overflow, vertical = true, select)
         Box(
             Modifier.fillMaxWidth().height(available)
-                .navigationGlass(NavigationTrackShape).clip(NavigationTrackShape)
+                .shadow(3.dp, RailTrackShape)
+                .studioGlassSurface(RailTrackShape).clip(RailTrackShape)
                 .padding(NavigationTrackInset)
         ) {
             Box(Modifier.fillMaxWidth().testTag("navigation-rail-track").then(motion.input)) {
@@ -351,11 +330,12 @@ internal fun StudioRail(
                     MaterialTheme.colorScheme.secondaryContainer,
                     RAIL_INDICATOR_BLEND * morph
                 )
+                val pillHeight = step - 12.dp + 4.dp * morph
                 Box(
-                    Modifier.offset(y = step * position + NavigationPillInset)
-                        .fillMaxWidth().padding(horizontal = NavigationPillInset)
-                        .height(step - NavigationPillInset * 2)
-                        .testTag("navigation-rail-indicator").navigationPill(color)
+                    Modifier.offset(y = step * position + (step - pillHeight) / 2)
+                        .fillMaxWidth().height(pillHeight)
+                        .testTag("navigation-rail-indicator")
+                        .studioGlassIndicator(RailIndicatorShape, color)
                 )
                 Column {
                     tabs.forEach { tab ->
@@ -387,9 +367,13 @@ private fun StudioNavigationTab(
     val palette = MaterialTheme.colorScheme
     val weight = (1f - abs(animated - tab.ordinal)).coerceIn(0f, 1f)
     val color = lerp(palette.onSurfaceVariant, palette.onSurface, weight)
+    val interaction = remember { MutableInteractionSource() }
+    val feedback = navigationFeedback(interaction)
     Column(
         modifier.clip(NavigationTabShape)
             .combinedClickable(
+                interactionSource = interaction,
+                indication = null,
                 role = Role.Tab,
                 onClick = { select(tab) },
                 onDoubleClick = { expand(tab) },
@@ -404,17 +388,19 @@ private fun StudioNavigationTab(
     ) {
         Box(
             Modifier.graphicsLayer {
-                scaleX = 1f + NAVIGATION_SCALE_GAIN * weight
+                scaleX = (1f + NAVIGATION_SCALE_GAIN * weight) * feedback
                 scaleY = scaleX
+                translationY = -(0.5.dp.toPx() * weight)
             }
         ) {
             CompositionLocalProvider(LocalContentColor provides color) { NavGlyph(tab) }
         }
-        Spacer(Modifier.height(3.dp))
+        Spacer(Modifier.height(8.dp))
         Text(
             stringResource(tab.titleRes),
             style = MaterialTheme.typography.labelMedium,
             color = color,
+            fontWeight = if (activeSection == tab) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )

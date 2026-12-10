@@ -50,7 +50,7 @@
     <string name="ui_horizontal">אופקי</string>
     <string name="ui_image_missing">התמונה חסרה</string>
     <string name="ui_import">ייבוא</string>
-    <string name="ui_import_design">ייבוא קובץ עיצוב</string>
+    <string name="ui_import_design">ייבוא קובץ</string>
     <string name="ui_import_image">ייבוא תמונה</string>
     <string name="about_implementation">מימוש עצמאי המתבסס על מחקרי CustomCursor ו-OpenMouse. סמל האפליקציה לקוח מ-CustomCursor.</string>
     <string name="ui_interface_scale">קנה מידה של הממשק</string>
@@ -73,6 +73,8 @@
     <string name="ui_pointers">סמנים</string>
     <string name="ui_preset_colors">צבעים מוכנים</string>
     <string name="ui_preview">תצוגה מקדימה</string>
+    <string name="editor_try_it">נסו עכשיו!</string>
+    <string name="editor_try_cancel">ביטול · %1$d שנ׳</string>
     <string name="ui_preview_1_ds">תצוגה מקדימה · %1$d שנ׳</string>
     <string name="ui_privacy">פרטיות</string>
     <string name="ui_privacy_and_app_details">פרטיות ופרטי האפליקציה</string>
@@ -285,11 +287,11 @@
     <string name="pointify_tile_failed">שינוי הסמן נכשל</string>
     <string name="editor_undo">ביטול פעולה</string>
     <string name="editor_redo">ביצוע חוזר</string>
-    <string name="editor_share_image">שיתוף העיצוב כתמונה</string>
-    <string name="editor_export_design">שמירת קובץ עיצוב</string>
-    <string name="editor_share_design">שיתוף קובץ עיצוב</string>
+    <string name="editor_share_image">שיתוף תמונה</string>
+    <string name="editor_export_design">ייצוא קובץ</string>
+    <string name="editor_share_design">שיתוף קובץ</string>
     <string name="editor_design_actions">פעולות עיצוב נוספות</string>
-    <string name="editor_download_image">הורדה</string>
+    <string name="editor_download_image">ייצוא תמונה</string>
     <string name="editor_download_saved">התמונה נשמרה בתיקיית ההורדות</string>
     <string name="designer_action">הצעת AI</string>
     <string name="designer_title">מעצב AI</string>

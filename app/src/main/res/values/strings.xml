@@ -47,8 +47,8 @@
     <string name="ui_horizontal">Horizontal</string>
     <string name="ui_image_missing">Image missing</string>
     <string name="ui_import">Import</string>
-    <string name="ui_import_design">Import Design File</string>
-    <string name="ui_import_image">Import image</string>
+    <string name="ui_import_design">Import File</string>
+    <string name="ui_import_image">Import Image</string>
     <string name="about_implementation">Independent implementation informed by the CustomCursor and OpenMouse investigations. Launcher artwork from CustomCursor.</string>
     <string name="ui_interface_scale">Interface scale</string>
     <string name="ui_leave">Leave</string>
@@ -70,6 +70,8 @@
     <string name="ui_pointers">Pointers</string>
     <string name="ui_preset_colors">Preset colors</string>
     <string name="ui_preview">Preview</string>
+    <string name="editor_try_it">Try it!</string>
+    <string name="editor_try_cancel">Cancel · %1$ds</string>
     <string name="ui_preview_1_ds">Preview · %1$ds</string>
     <string name="ui_privacy">Privacy</string>
     <string name="ui_privacy_and_app_details">Privacy and app details</string>
@@ -290,11 +292,11 @@
     <string name="pointify_tile_failed">Pointer change failed</string>
     <string name="editor_undo">Undo</string>
     <string name="editor_redo">Redo</string>
-    <string name="editor_share_image">Share Design as Image</string>
-    <string name="editor_export_design">Save Design File</string>
-    <string name="editor_share_design">Share Design File</string>
+    <string name="editor_share_image">Share Image</string>
+    <string name="editor_export_design">Export File</string>
+    <string name="editor_share_design">Share File</string>
     <string name="editor_design_actions">More design actions</string>
-    <string name="editor_download_image">Download</string>
+    <string name="editor_download_image">Export Image</string>
     <string name="editor_download_saved">Image saved to Downloads</string>
     <string name="designer_action">AI Suggestion</string>
     <string name="designer_title">AI Designer</string>

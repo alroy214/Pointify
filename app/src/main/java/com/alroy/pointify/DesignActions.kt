@@ -5,19 +5,22 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -94,7 +97,7 @@ internal fun DesignSaveActions(
             modifier = Modifier.testTag(if (hasSavedDesign) "save-design" else "save-new-design"),
             shape = editorActionShape
         ) {
-            Text(stringResource(if (hasSavedDesign) R.string.ui_save else R.string.ui_save_as_new))
+            Text(stringResource(R.string.ui_save))
         }
         more()
     }
@@ -104,59 +107,87 @@ internal fun DesignSaveActions(
 @Composable
 internal fun EditorFileActions(
     enabled: Boolean,
-    canPreview: Boolean,
-    preview: () -> Unit,
-    previewSeconds: Int,
-    cancelPreview: () -> Unit,
     importImage: () -> Unit,
     importDesign: () -> Unit,
-    aiDesigner: @Composable () -> Unit = {}
+    aiDesigner: @Composable () -> Unit,
+    shareMenu: @Composable () -> Unit,
+    exportMenu: @Composable () -> Unit
 ) {
     FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalArrangement = Arrangement.spacedBy(0.dp)
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(StudioDimensions.IconGap),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically
     ) {
-        EditorPreviewActions(canPreview, preview, previewSeconds, cancelPreview)
         aiDesigner()
+        shareMenu()
         EditorImportMenu(enabled, importImage, importDesign)
+        exportMenu()
     }
 }
 
 @Composable
-private fun EditorPreviewActions(
+internal fun EditorToolButton(
+    label: String,
+    glyph: StudioGlyph,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    menu: Boolean = false,
+    accent: Boolean = false
+) {
+    val colors = MaterialTheme.colorScheme
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.widthIn(min = 88.dp),
+        shape = editorActionShape,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+        border = BorderStroke(1.dp, colors.outlineVariant),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = if (accent && enabled) {
+                colors.primaryContainer
+            } else {
+                colors.surfaceContainerLow
+            },
+            contentColor = if (accent) colors.onPrimaryContainer else colors.onSurface
+        )
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            StudioVectorIcon(glyph.drawable, 18.dp)
+            Text(label, style = MaterialTheme.typography.labelMedium)
+            if (menu) StudioVectorIcon(R.drawable.ic_action_chevron_down, 12.dp)
+        }
+    }
+}
+
+@Composable
+internal fun EditorPreviewActions(
     canPreview: Boolean,
     preview: () -> Unit,
     previewSeconds: Int,
     cancelPreview: () -> Unit
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        EditorSecondaryButton(
-            onClick = preview,
-            enabled = canPreview,
-            modifier = Modifier.testTag("preview-design")
-        ) {
-            ActionGlyph(StudioGlyph.Preview)
-            Spacer(Modifier.width(StudioDimensions.CompactIconGap))
-            Text(
-                if (previewSeconds >
-                    0
-                ) {
-                    stringResource(R.string.ui_preview_1_ds, previewSeconds)
-                } else {
-                    stringResource(R.string.ui_preview)
-                }
-            )
-        }
-        if (previewSeconds >
-            0
-        ) {
-            TextButton(
-                onClick = cancelPreview,
-                modifier = Modifier.testTag("cancel-preview")
-            ) {
-                Text(stringResource(R.string.ui_cancel))
+    FilledTonalButton(
+        onClick = if (previewSeconds > 0) cancelPreview else preview,
+        enabled = previewSeconds > 0 || canPreview,
+        modifier = Modifier.testTag(
+            if (previewSeconds > 0) "cancel-preview" else "preview-design"
+        ),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+    ) {
+        ActionGlyph(StudioGlyph.Preview)
+        Spacer(Modifier.width(4.dp))
+        Text(
+            if (previewSeconds > 0) {
+                stringResource(R.string.editor_try_cancel, previewSeconds)
+            } else {
+                stringResource(R.string.editor_try_it)
             }
-        }
+        )
     }
 }
 
@@ -164,13 +195,14 @@ private fun EditorPreviewActions(
 private fun EditorImportMenu(enabled: Boolean, importImage: () -> Unit, importDesign: () -> Unit) {
     var importMenu by remember { mutableStateOf(false) }
     Box {
-        EditorSecondaryButton(onClick = {
-            importMenu = true
-        }, enabled = enabled, modifier = Modifier.testTag("editor-import")) {
-            ActionGlyph(StudioGlyph.Import)
-            Spacer(Modifier.width(StudioDimensions.CompactIconGap))
-            Text(stringResource(R.string.ui_import))
-        }
+        EditorToolButton(
+            label = stringResource(R.string.ui_import),
+            glyph = StudioGlyph.Import,
+            enabled = enabled,
+            onClick = { importMenu = true },
+            modifier = Modifier.testTag("editor-import"),
+            menu = true
+        )
         DropdownMenu(expanded = importMenu, onDismissRequest = { importMenu = false }) {
             DropdownMenuItem(text = {
                 Text(stringResource(R.string.ui_import_image))

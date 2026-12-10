@@ -6,14 +6,12 @@ import android.net.NetworkCapabilities
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -42,10 +40,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.alroy.pointify.ActionGlyph
-import com.alroy.pointify.EditorSecondaryButton
+import com.alroy.pointify.EditorToolButton
 import com.alroy.pointify.R
-import com.alroy.pointify.StudioDimensions
 import com.alroy.pointify.StudioGlyph
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerDesign
@@ -72,8 +68,10 @@ internal fun AiDesignerEntry(images: LocalImages, enabled: Boolean, edit: (Point
         val provider = createProvider() ?: return@LaunchedEffect
         val next = DesignerSession(provider)
         try {
-            session = next
+            // Resolve availability before adding the tool to the wrapping toolbar.
             next.check()
+            if (next.state.value.phase == DesignerPhase.UNAVAILABLE) return@LaunchedEffect
+            session = next
             awaitCancellation()
         } finally {
             session = null
@@ -109,12 +107,14 @@ private fun DesignerLauncher(
     var expertMode by remember { mutableStateOf(false) }
     val basicAvailable = basicState.phase != DesignerPhase.UNAVAILABLE
     val dismiss = { open = false }
-    if (basicState.phase == DesignerPhase.UNAVAILABLE && !expert.available) return
-    EditorSecondaryButton(onClick = { open = true }, enabled = enabled) {
-        ActionGlyph(StudioGlyph.Sparkles)
-        Spacer(Modifier.width(StudioDimensions.CompactIconGap))
-        Text(stringResource(R.string.designer_action))
-    }
+    if (!basicAvailable && !expert.available) return
+    EditorToolButton(
+        label = stringResource(R.string.designer_action),
+        glyph = StudioGlyph.Sparkles,
+        enabled = enabled,
+        onClick = { open = true },
+        accent = true
+    )
     if (open) {
         Dialog(
             onDismissRequest = dismiss,

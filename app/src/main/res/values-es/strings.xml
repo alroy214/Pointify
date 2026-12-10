@@ -47,7 +47,7 @@
     <string name="ui_horizontal">Horizontal</string>
     <string name="ui_image_missing">Falta la imagen</string>
     <string name="ui_import">Importar</string>
-    <string name="ui_import_design">Importar archivo de diseño</string>
+    <string name="ui_import_design">Importar archivo</string>
     <string name="ui_import_image">Importar imagen</string>
     <string name="about_implementation">Implementación independiente basada en las investigaciones de CustomCursor y OpenMouse. Icono del lanzador de CustomCursor.</string>
     <string name="ui_interface_scale">Escala de la interfaz</string>
@@ -70,6 +70,8 @@
     <string name="ui_pointers">Punteros</string>
     <string name="ui_preset_colors">Colores predefinidos</string>
     <string name="ui_preview">Vista previa</string>
+    <string name="editor_try_it">¡Pruébalo!</string>
+    <string name="editor_try_cancel">Cancelar · %1$d s</string>
     <string name="ui_preview_1_ds">Vista previa · %1$d s</string>
     <string name="ui_privacy">Privacidad</string>
     <string name="ui_privacy_and_app_details">Privacidad e información de la app</string>
@@ -290,11 +292,11 @@
     <string name="pointify_tile_failed">No se pudo cambiar el puntero</string>
     <string name="editor_undo">Deshacer</string>
     <string name="editor_redo">Rehacer</string>
-    <string name="editor_share_image">Compartir diseño como imagen</string>
-    <string name="editor_export_design">Guardar archivo de diseño</string>
-    <string name="editor_share_design">Compartir archivo de diseño</string>
+    <string name="editor_share_image">Compartir imagen</string>
+    <string name="editor_export_design">Exportar archivo</string>
+    <string name="editor_share_design">Compartir archivo</string>
     <string name="editor_design_actions">Más acciones del diseño</string>
-    <string name="editor_download_image">Descargar</string>
+    <string name="editor_download_image">Exportar imagen</string>
     <string name="editor_download_saved">Imagen guardada en Descargas</string>
     <string name="designer_action">Sugerencia de IA</string>
     <string name="designer_title">Diseñador con IA</string>

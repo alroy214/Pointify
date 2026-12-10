@@ -5,7 +5,7 @@ import androidx.lifecycle.Lifecycle
 import com.alroy.pointify.core.PointerRequest
 import com.alroy.pointify.designer.ExpertGifActions
 import com.alroy.pointify.designer.ExpertGifPreview
-import com.alroy.pointify.designer.POINTIFY_EXPERT_LAB
+import com.alroy.pointify.designer.POINTIFY_EXPERT_MOUNTED
 import com.alroy.pointify.engine.AdaptiveScalingService
 import com.alroy.pointify.engine.CursorGif
 import com.alroy.pointify.engine.PointerRequests
@@ -20,14 +20,17 @@ import kotlinx.coroutines.withContext
 /** Foreground request only. The existing session owns playback and rollback. */
 internal class GifTrialController(private val activity: ComponentActivity) {
     private fun isPrivateLab(): Boolean =
-        POINTIFY_EXPERT_LAB && activity.packageName == "com.alroy.pointify.preview.expertlab"
+        POINTIFY_EXPERT_MOUNTED && activity.packageName == "com.alroy.pointify.preview.expertlab"
+
+    private fun isExpertPreview(): Boolean = POINTIFY_EXPERT_MOUNTED &&
+        (activity.packageName == "com.alroy.pointify.preview" || isPrivateLab())
 
     fun available(): Boolean =
         (activity.packageName == "com.alroy.pointify.preview" || isPrivateLab()) &&
             AdaptiveScalingService.isSupported()
 
     fun expertActions(model: StudioViewModel): ExpertGifActions? {
-        if (!isPrivateLab()) return null
+        if (!isExpertPreview()) return null
         val trial: (suspend (ExpertGifPreview) -> Boolean)? = if (available()) {
             { animation -> startExpert(animation, model) }
         } else {
@@ -45,7 +48,7 @@ internal class GifTrialController(private val activity: ComponentActivity) {
         return begin(animated.clip, request, model, ::expertForeground)
     }
 
-    private fun expertForeground(): Boolean = isPrivateLab() && available() &&
+    private fun expertForeground(): Boolean = isExpertPreview() && available() &&
         activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
 
     suspend fun begin(

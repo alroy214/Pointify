@@ -347,6 +347,7 @@ private class StudioContent(
             importImage = { fileActions.importImage() },
             importDesign = { fileActions.importDesign() },
             shareImage = { fileActions.shareImage(draft) },
+            exportImage = { fileActions.exportImage(draft) },
             historyActions = {
                 val editor = bindings.editor
                 EditorHistoryActions(

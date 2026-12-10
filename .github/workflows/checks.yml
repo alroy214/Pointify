@@ -39,6 +39,16 @@ jobs:
           echo "POINTIFY_VERSION_CODE=$((100000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
       - name: Build and validate production and debug variants
         run: gradle :app:lintDebug :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease
+      - name: Compile and stage optional ARM64 Expert runtime for PR 95
+        if: github.event_name == 'pull_request' && github.event.pull_request.number == 95 && github.event.pull_request.head.repo.full_name == github.repository
+        run: |
+          set -euo pipefail
+          sdkmanager 'ndk;28.2.13676358'
+          products="$RUNNER_TEMP/pointify-preview-expert-products"
+          staged="$RUNNER_TEMP/pointify-preview-expert"
+          bash prototypes/expert-repro/build-native.sh build "$ANDROID_HOME/ndk/28.2.13676358" "$products"
+          python3 prototypes/expert-repro/preview-package.py stage "$products" "$staged"
+          printf 'POINTIFY_PREVIEW_EXPERT_DIR=%s\n' "$staged" >> "$GITHUB_ENV"
       - name: Prepare shared emulator APKs
         run: |
           set -euo pipefail
@@ -46,7 +56,18 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk ci-apks/app-debug.apk
           cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk ci-apks/app-debug-androidTest.apk
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-            gradle :app:lintRelease :app:assembleRelease -PpointifyPreview=true -PpointifyVersion="$POINTIFY_VERSION" -PpointifyVersionCode="$POINTIFY_VERSION_CODE"
+            expert=()
+            if [[ -n "${POINTIFY_PREVIEW_EXPERT_DIR:-}" ]]; then
+              expert+=("-PpointifyPreviewExpertPath=$POINTIFY_PREVIEW_EXPERT_DIR")
+            fi
+            gradle :app:lintRelease :app:assembleRelease -PpointifyPreview=true -PpointifyVersion="$POINTIFY_VERSION" -PpointifyVersionCode="$POINTIFY_VERSION_CODE" "${expert[@]}"
+            if [[ ${#expert[@]} -ne 0 ]]; then
+              python3 prototypes/expert-repro/preview-package.py verify \
+                app/build/outputs/apk/release/app-release.apk ci-apks/app-debug.apk "$ANDROID_HOME/build-tools/37.0.0"
+              mapping=app/build/outputs/mapping/release/mapping.txt
+              grep -Fqx 'com.alroy.pointify.designer.offline.SdTurboCpu -> com.alroy.pointify.designer.offline.SdTurboCpu:' "$mapping"
+              grep -Fqx 'ai.onnxruntime.OrtSession -> ai.onnxruntime.OrtSession:' "$mapping"
+            fi
           else
             gradle :app:lintRelease :app:assembleRelease -PpointifyPreview=true
           fi

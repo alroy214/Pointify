@@ -27,7 +27,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 
-internal const val POINTIFY_EXPERT_LAB = true
+internal const val POINTIFY_EXPERT_MOUNTED = true
 
 @Composable
 internal fun PointifyExpertMount(content: @Composable () -> Unit) {

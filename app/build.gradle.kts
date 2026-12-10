@@ -5,6 +5,7 @@ plugins {
 val galaxyStore = providers.gradleProperty("pointifyStore").orNull == "true"
 val expertLabPath = providers.gradleProperty("pointifyPrivateExpertLabPath").orNull
 val expertLab = expertLabPath?.let(::file)
+val previewExpert = providers.gradleProperty("pointifyPreviewExpertPath").orNull?.let(::file)
 val prPreview = providers.gradleProperty("pointifyPreview").orNull == "true"
 val pointifyVersion = providers.gradleProperty("pointifyVersion").orElse("0.2.0").get()
 val pointifyVersionCode = providers.gradleProperty("pointifyVersionCode").orElse("2").get().toInt()
@@ -18,6 +19,15 @@ require(
         )
 ) {
     "The private Expert lab cannot use Store, live Community or release signing."
+}
+require(
+    previewExpert == null || (
+        expertLab == null && prPreview && !galaxyStore &&
+            System.getenv("POINTIFY_KEYSTORE_PATH") == null &&
+            providers.gradleProperty("pointifyCommunityOnline").orNull != "true"
+        )
+) {
+    "Expert Preview inputs are only permitted in the offline, unprivileged PR Preview build."
 }
 require(!galaxyStore || !prPreview) { "Galaxy Store and PR Preview are separate builds." }
 android {
@@ -70,6 +80,7 @@ android {
             )
             // CI-only signature for candidates and local instrumentation; never distributed as-is.
             if (prPreview) signingConfig = signingConfigs.getByName("debug")
+            if (previewExpert != null) proguardFiles("src/expertPreview/expert-r8.pro")
         }
         if (prPreview) {
             getByName("debug") {
@@ -96,7 +107,15 @@ android {
     if (prPreview && providers.gradleProperty("pointifyCommunityOnline").orNull == "true") {
         sourceSets.getByName("main").assets.srcDir("src/communityIntegration/assets")
     }
-    if (expertLab != null) {
+    if (previewExpert != null) {
+        sourceSets.getByName("main").kotlin.directories += "private-expert-lab/java"
+        sourceSets.getByName("main").res.directories += "private-expert-lab/res"
+        sourceSets.getByName("main").jniLibs.directories += previewExpert.resolve("jniLibs").path
+        sourceSets.getByName("main").assets.directories += previewExpert.resolve("assets").path
+        // Page-aligned ARM64 libraries are extracted by Android from this compressed APK.
+        // This does not alter the publisher's optimized-versus-debug size gate.
+        packaging.jniLibs.useLegacyPackaging = true
+    } else if (expertLab != null) {
         sourceSets.getByName("debug").kotlin.directories += expertLab.resolve("java").path
         sourceSets.getByName("debug").jniLibs.srcDir(expertLab.resolve("jniLibs"))
         sourceSets.getByName("debug").res.srcDir(expertLab.resolve("res"))
@@ -121,7 +140,9 @@ androidComponents {
     }
 }
 dependencies {
-    if (expertLab != null) {
+    if (previewExpert != null) {
+        implementation(files(previewExpert.resolve("onnxruntime-android.jar")))
+    } else if (expertLab != null) {
         debugImplementation(files(expertLab.resolve("dependencies/onnxruntime-android.aar")))
     }
     if (prPreview) {

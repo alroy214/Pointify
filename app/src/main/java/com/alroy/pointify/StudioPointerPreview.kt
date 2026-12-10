@@ -7,6 +7,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -48,6 +50,7 @@ private val PREVIEW_DARK_GRID = Color(0xff333438)
 private val PREVIEW_LIGHT_LABEL = Color(0xff546175)
 private val PREVIEW_DARK_LABEL = Color(0xffc0c9da)
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun Hero(
     d: PointerDesign,
@@ -55,7 +58,7 @@ internal fun Hero(
     wide: Boolean,
     labelTag: String? = null,
     headerActions: @Composable () -> Unit = {},
-    footerActions: @Composable () -> Unit = {}
+    tryAction: (@Composable () -> Unit)? = null
 ) {
     Card(
         shape = panelShape,
@@ -68,9 +71,10 @@ internal fun Hero(
             Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(StudioDimensions.ContentGap)
         ) {
-            Row(
+            FlowRow(
                 Modifier.fillMaxWidth().padding(horizontal = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     stringResource(R.string.ui_preview),
@@ -79,6 +83,7 @@ internal fun Hero(
                     modifier = Modifier.weight(1f)
                 )
                 headerActions()
+                tryAction?.invoke()
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(PREVIEW_LIGHT_BG, PREVIEW_DARK_BG).forEachIndexed { i, bg ->
@@ -111,7 +116,6 @@ internal fun Hero(
                 ),
                 style = MaterialTheme.typography.labelLarge
             )
-            footerActions()
         }
     }
 }

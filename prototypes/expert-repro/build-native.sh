@@ -119,6 +119,20 @@ build() {
     link_native "$ndk_bin" "$engine" "$work/build" "$out/$name"
     fetch https://repo.maven.apache.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/1.23.2/onnxruntime-android-1.23.2.aar \
         "$out/onnxruntime-android.aar" "$ort_sha"
+    fetch https://raw.githubusercontent.com/microsoft/onnxruntime/v1.23.2/LICENSE \
+        "$out/onnxruntime-license.txt" '2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c'
+    fetch https://raw.githubusercontent.com/microsoft/onnxruntime/v1.23.2/ThirdPartyNotices.txt \
+        "$out/onnxruntime-third-party.txt" 'e9e90971a8e75a9a8ac0c6412e29c1202d079998389915aa485f46c816c3b4cc'
+    # The pinned diffusion source names these vendored library licenses.
+    # Freeze the expected license bytes even for upstream references without a release tag.
+    fetch https://raw.githubusercontent.com/nlohmann/json/v3.11.2/LICENSE.MIT \
+        "$out/json-license.txt" '86b998c792894ccb911a1cb7994f7a9652894e7a094c0b5e45be2f553f45cf14'
+    fetch https://raw.githubusercontent.com/kuba--/zip/master/LICENSE.txt \
+        "$out/zip-license.txt" '6c1643ab0353b42030e903654fdb3845570b741da5ffafcaf9d305e8ec79a4a0'
+    fetch https://raw.githubusercontent.com/yhirose/cpp-httplib/v0.28.0/LICENSE \
+        "$out/httplib-license.txt" '4b45cbe16d7b71b89ae6127e26e0d90a029198ca5e958ad8e3d0b8bbed364d8b'
+    fetch https://raw.githubusercontent.com/nothings/stb/master/LICENSE \
+        "$out/stb-license.txt" 'eb36e45c704dd0b59730115523e089b051852625b4db0a6fe76c991900af20e7'
     sha256sum "$out/$name" "$out/onnxruntime-android.aar"
 }
 

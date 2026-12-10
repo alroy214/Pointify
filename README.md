@@ -56,13 +56,11 @@ PR Preview installs alongside Stable with its own signing certificate; it does n
 
 <p><a href="enabler/README.md"><img src="enabler/app/src/main/res/drawable-xxxhdpi/pointify_icon_artwork.webp" alt="Pointify Enabler icon" width="52"></a></p>
 
-Use **Pointify Enabler** to apply and restore the system pointer on a supported device that needs the extra connection. You still design, save and apply your pointers in Pointify. Enabler requires a working **Vector (API 102)** setup and matching permanent release signatures; it does not work with Pointify Preview.
+**If Pointify can't change the system pointer on your device**, check the [Enabler compatibility and setup guide](enabler/README.md) before installing the companion APK. You'll need a working **Vector (API 102)** setup and matching signed releases of Pointify and Enabler, not Pointify Preview. You still design, save, apply and restore your cursor in Pointify.
 
-**On a compatible Samsung Galaxy, install Pointify only.** It can change the system pointer without root or Enabler.
+**On a compatible Samsung Galaxy**, install Pointify only. No root or Enabler needed.
 
-*Compatibility note:* Current Enabler builds support eligible Google Pixels only. Enabler v1 was tested on a Pixel 9 Pro XL; root alone does not make other devices compatible.
-
-[Read Enabler compatibility and setup](enabler/README.md).
+*tested only on Pixels*
 
 ## Compatibility
 
@@ -72,7 +70,7 @@ Use **Pointify Enabler** to apply and restore the system pointer on a supported 
 | Samsung Galaxy | Native Apply and Restore on firmware exposing the compatible OEM API |
 | Samsung DeX and external displays | Reference-display size settings |
 | Samsung Multi Control | Native system pointer where supported by firmware |
-| Non-Samsung Android | Design studio and local library; system-wide Apply is available only on supported Google Pixel setups using Enabler |
+| Non-Samsung Android | Design studio and local library; for system-wide Apply, check [Enabler compatibility](enabler/README.md) |
 | Root and Accessibility | Not required for the studio or the compatible Samsung native path; Enabler requires an existing working Vector setup |
 
 Wallpaper-derived colors require Android 12 or newer. Manual themes remain available on earlier Android versions.

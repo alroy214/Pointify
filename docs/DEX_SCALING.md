@@ -117,3 +117,18 @@ Pointify is not open, reconnect after process death, and repeat with the tile
 OFF. Confirm both sizes and clicks, no restart while OFF, and that logs show
 whether Android accepted the reconnect startup. Unit tests establish the
 handoff policy, not Samsung foreground-start or cursor behavior.
+
+## Regression gate after the #89 tablet failure
+
+The Preview pipeline checks the permission on the installed optimized APK
+during its release smoke test. SDK 37 alone is not Samsung firmware: its generic
+Google emulator does not match the SM-X840 firmware gate. A green build or
+emulator cannot certify the native DeX service, screen handoff, or notification.
+
+Record device acceptance separately: on the supported tablet with a saved and
+applied cursor, connect and reconnect HDMI with distinct display sizes. Check
+that Pointify stays open and that the cursor visibly changes size in another
+app when crossing both ways. Repeat with notifications denied and then allowed
+using the explicit Settings button. Denied must not crash or disable a working
+service; allowed must show the service notification while tracking is active.
+No notification is expected when no eligible external display is present.

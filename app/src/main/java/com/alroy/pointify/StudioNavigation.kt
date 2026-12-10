@@ -260,23 +260,7 @@ internal fun StudioBottomBar(
         ) {
             Box(Modifier.testTag("navigation-track").then(motion.input)) {
                 val position = motion.position
-                val morph = sin((position % 1f) * Math.PI).toFloat()
-                val color = lerp(
-                    MaterialTheme.colorScheme.secondaryContainer,
-                    MaterialTheme.colorScheme.primaryContainer,
-                    BOTTOM_INDICATOR_BLEND * morph
-                )
-                val pillWidth = (tabWidth - NavigationIndicatorInset) *
-                    (1f - NAVIGATION_STRETCH * BOTTOM_MORPH_FRACTION * morph)
-                val pillHeight = tabHeight - NavigationIndicatorInset + BottomMorphHeight * morph
-                Box(
-                    Modifier.offset(
-                        x = tabWidth * position + (tabWidth - pillWidth) / 2,
-                        y = (tabHeight - pillHeight) / 2
-                    ).width(pillWidth).height(pillHeight)
-                        .testTag("navigation-indicator")
-                        .studioGlassIndicator(BottomIndicatorShape, color)
-                )
+                StudioBottomIndicator(position, tabWidth, tabHeight)
                 Row {
                     tabs.forEach { tab ->
                         StudioNavigationTab(
@@ -292,6 +276,27 @@ internal fun StudioBottomBar(
             }
         }
     }
+}
+
+@Composable
+private fun StudioBottomIndicator(position: Float, tabWidth: Dp, tabHeight: Dp) {
+    val morph = sin((position % 1f) * Math.PI).toFloat()
+    val color = lerp(
+        MaterialTheme.colorScheme.secondaryContainer,
+        MaterialTheme.colorScheme.primaryContainer,
+        BOTTOM_INDICATOR_BLEND * morph
+    )
+    val pillWidth = (tabWidth - NavigationIndicatorInset) *
+        (1f - NAVIGATION_STRETCH * BOTTOM_MORPH_FRACTION * morph)
+    val pillHeight = tabHeight - NavigationIndicatorInset + BottomMorphHeight * morph
+    Box(
+        Modifier.offset(
+            x = tabWidth * position + (tabWidth - pillWidth) / 2,
+            y = (tabHeight - pillHeight) / 2
+        ).width(pillWidth).height(pillHeight)
+            .testTag("navigation-indicator")
+            .studioGlassIndicator(BottomIndicatorShape, color)
+    )
 }
 
 @Composable

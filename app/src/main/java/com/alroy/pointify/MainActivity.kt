@@ -174,7 +174,7 @@ class MainActivity : ComponentActivity() {
                 val session = PointerRequests.GifSession(
                     clip,
                     request,
-                    SamsungEngine(applicationContext)
+                    SamsungEngine()
                 )
                 check(PointerRequests.gifRequests.begin(session)) {
                     "A GIF trial is already active"

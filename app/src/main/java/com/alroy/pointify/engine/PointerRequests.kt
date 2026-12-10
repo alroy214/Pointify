@@ -112,8 +112,14 @@ internal object PointerRequests {
         val previous = state.disabledPointerRequest
         withContext(NonCancellable) {
             val result = when {
-                active != null -> withContext(engine.requestDispatcher) { engine.restore() }
-                previous != null -> submit(previous, images, engine)
+                active != null -> {
+                    Log.i("Pointify", "Tile OFF: clearing native default override")
+                    withContext(engine.requestDispatcher) { engine.restore() }
+                }
+                previous != null -> {
+                    Log.i("Pointify", "Tile ON: submitting last applied pointer")
+                    submit(previous, images, engine)
+                }
                 else -> EngineResult.Failed("No previously applied pointer")
             }
             if (result == EngineResult.Submitted) {

@@ -167,7 +167,9 @@ private fun DesignerSheet(
             Column {
                 DesignerHeader(dismiss)
                 Column(
-                    Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState())
+                    Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(
+                        rememberScrollState()
+                    )
                         .padding(horizontal = 20.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {

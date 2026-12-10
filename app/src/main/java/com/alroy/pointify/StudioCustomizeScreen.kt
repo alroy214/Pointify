@@ -74,7 +74,9 @@ internal fun StudioCustomizeScreen(
         Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Hero(
-                    draft, images, false,
+                    draft,
+                    images,
+                    false,
                     headerActions = historyActions,
                     footerActions = previewShare
                 )
@@ -86,7 +88,9 @@ internal fun StudioCustomizeScreen(
         }
     } else {
         Hero(
-            draft, images, false,
+            draft,
+            images,
+            false,
             headerActions = historyActions,
             footerActions = previewShare
         )

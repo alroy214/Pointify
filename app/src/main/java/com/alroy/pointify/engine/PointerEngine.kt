@@ -1,6 +1,5 @@
 package com.alroy.pointify.engine
 
-import android.content.Context
 import android.view.MotionEvent
 import android.view.PointerIcon
 import java.lang.reflect.InvocationTargetException
@@ -25,7 +24,7 @@ internal suspend fun PointerEngine.readAvailability(): Boolean =
     withContext(requestDispatcher) { available }
 
 /** Independent implementation of the observed Samsung API signature. No input capture. */
-class SamsungEngine(private val tileContext: Context? = null) : PointerEngine {
+class SamsungEngine : PointerEngine {
     private val setter = runCatching {
         PointerIcon::class.java.getMethod(
             "semSetDefaultPointerIcon",
@@ -63,18 +62,9 @@ class SamsungEngine(private val tileContext: Context? = null) : PointerEngine {
     }
 
     override fun apply(icon: PointerIcon) = set(icon)
-    override fun restore(): EngineResult {
-        val context = tileContext ?: return set(null)
-        return restoreTilePointer(context)
-    }
-
-    private fun restoreTilePointer(context: Context): EngineResult {
-        // On the affected One UI build, submitting null from Quick Settings leaves the
-        // previous mouse bitmap visible. Ask Android for its own arrow, never redraw it.
-        val arrow = runCatching { PointerIcon.getSystemIcon(context, PointerIcon.TYPE_ARROW) }
-            .getOrElse { return EngineResult.Failed(it.javaClass.simpleName) }
-        return set(arrow)
-    }
+    // Null clears Samsung's default-pointer override. A system TYPE_ARROW object
+    // is a non-null override, not the operation that restores the default.
+    override fun restore(): EngineResult = set(null)
 
     private fun set(icon: PointerIcon?): EngineResult {
         val method =

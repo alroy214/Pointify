@@ -3,7 +3,6 @@ package com.alroy.pointify
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -22,7 +21,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -117,8 +115,9 @@ internal fun EditorFileActions(
 ) {
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        horizontalArrangement = Arrangement.spacedBy(StudioDimensions.IconGap),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically
     ) {
         aiDesigner()
         shareMenu()
@@ -138,27 +137,29 @@ internal fun EditorToolButton(
     accent: Boolean = false
 ) {
     val colors = MaterialTheme.colorScheme
-    TextButton(
+    OutlinedButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.widthIn(min = 72.dp),
-        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-        colors = ButtonDefaults.textButtonColors(
-            contentColor = if (accent) colors.primary else colors.onSurfaceVariant
+        modifier = modifier.widthIn(min = 88.dp),
+        shape = editorActionShape,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+        border = BorderStroke(1.dp, colors.outlineVariant),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = if (accent && enabled) {
+                colors.primaryContainer
+            } else {
+                colors.surfaceContainerLow
+            },
+            contentColor = if (accent) colors.onPrimaryContainer else colors.onSurface
         )
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            ActionGlyph(glyph)
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(label, style = MaterialTheme.typography.labelMedium)
-                if (menu) StudioVectorIcon(R.drawable.ic_action_chevron_down, 12.dp)
-            }
+            StudioVectorIcon(glyph.drawable, 18.dp)
+            Text(label, style = MaterialTheme.typography.labelMedium)
+            if (menu) StudioVectorIcon(R.drawable.ic_action_chevron_down, 12.dp)
         }
     }
 }

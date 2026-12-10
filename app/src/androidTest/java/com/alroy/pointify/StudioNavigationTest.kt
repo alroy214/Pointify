@@ -132,7 +132,7 @@ class StudioNavigationTest {
         compose.onNodeWithTag("editor-share-image")
             .assertIsDisplayed()
             .assertIsEnabled()
-            .assertTextContains("Share Design as Image")
+            .assertTextContains("Share Image")
     }
 
     @Test fun cleanEditorExitsWithoutConfirmationAndRestoresScroll() {
@@ -302,7 +302,7 @@ class StudioNavigationTest {
         compose.onNodeWithText("Save your design").assertDoesNotExist()
         compose.onNodeWithTag("editor-share-menu").performScrollTo().performClick()
         compose.onNodeWithTag("editor-share-image").assertIsEnabled()
-        compose.onNodeWithTag("editor-share").assertIsEnabled()
+        compose.onNodeWithTag("editor-share").assertIsEnabled().assertTextContains("Share File")
         androidx.test.espresso.Espresso.pressBack()
         compose.onNodeWithTag("editor-export-menu").performScrollTo().performClick()
         compose.onNodeWithTag("editor-export-image").assertIsEnabled()

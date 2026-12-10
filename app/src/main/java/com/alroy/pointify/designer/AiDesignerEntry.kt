@@ -54,22 +54,30 @@ internal val LocalExpertRasterBackend = staticCompositionLocalOf<ExpertRasterBac
 
 /** Session exists only while the editor is visible and started. */
 @Composable
-internal fun AiDesignerEntry(images: LocalImages, enabled: Boolean, edit: (PointerDesign) -> Unit) {
+internal fun AiDesignerEntry(
+    images: LocalImages,
+    enabled: Boolean,
+    edit: (PointerDesign) -> Unit,
+    createProvider: () -> DesignerProvider = ::createBasicDesignerProvider
+) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val lifecycleState by lifecycle.currentStateFlow.collectAsState()
     val started = lifecycleState.isAtLeast(Lifecycle.State.STARTED)
     val provisioning = LocalExpertLabSetup.current?.ready == false
-    // The system picker may stop the Activity. Keep its launcher mounted, not the Nano session.
-    if (!started && !provisioning) return
+    // Preserve the wrapping toolbar's height while acquiring or suspending the AI session.
+    // The system picker may stop the Activity. Keep provisioning mounted, not the Nano session.
+    if (!started && !provisioning) {
+        DesignerActionButton(enabled = false, open = {})
+        return
+    }
     val expertBackend = LocalExpertRasterBackend.current
     val expert = remember(expertBackend) { ExpertRasterSession(expertBackend) }
     var session by remember { mutableStateOf<DesignerSession?>(null) }
     LaunchedEffect(started) {
         if (!started) return@LaunchedEffect
-        val provider = BasicDesignerSelector(createNanoProvider())
-        val next = DesignerSession(provider)
+        val next = DesignerSession(createProvider())
         try {
-            // Resolve availability before adding the tool to the wrapping toolbar.
+            // Resolve availability before enabling the tool, not before measuring it.
             next.check()
             if (next.state.value.phase == DesignerPhase.UNAVAILABLE) return@LaunchedEffect
             session = next
@@ -79,12 +87,11 @@ internal fun AiDesignerEntry(images: LocalImages, enabled: Boolean, edit: (Point
             next.close()
         }
     }
-    if (session != null ||
-        expert.available
-    ) {
-        DesignerLauncher(session, expert, images, enabled, edit)
-    }
+    DesignerLauncher(session, expert, images, enabled, edit)
 }
+
+private fun createBasicDesignerProvider(): DesignerProvider =
+    BasicDesignerSelector(createNanoProvider())
 
 private fun createNanoProvider(): DesignerProvider? = try {
     NanoDesignerProvider()
@@ -108,15 +115,9 @@ private fun DesignerLauncher(
     var expertMode by remember { mutableStateOf(false) }
     val basicAvailable = basicState.phase != DesignerPhase.UNAVAILABLE
     val dismiss = { open = false }
-    if (!basicAvailable && !expert.available) return
-    EditorToolButton(
-        label = stringResource(R.string.designer_action),
-        glyph = StudioGlyph.Sparkles,
-        enabled = enabled,
-        onClick = { open = true },
-        accent = true
-    )
-    if (open) {
+    val canOpen = basicAvailable || expert.available
+    DesignerActionButton(enabled = enabled && canOpen, open = { open = true })
+    if (open && canOpen) {
         Dialog(
             onDismissRequest = dismiss,
             properties = DialogProperties(
@@ -156,6 +157,17 @@ private fun DesignerLauncher(
             }
         }
     }
+}
+
+@Composable
+private fun DesignerActionButton(enabled: Boolean, open: () -> Unit) {
+    EditorToolButton(
+        label = stringResource(R.string.designer_action),
+        glyph = StudioGlyph.Sparkles,
+        enabled = enabled,
+        onClick = open,
+        accent = true
+    )
 }
 
 @Composable

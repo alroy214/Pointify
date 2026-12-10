@@ -58,8 +58,10 @@ internal fun AiDesignerEntry(images: LocalImages, enabled: Boolean, edit: (Point
         val provider = createProvider() ?: return@LaunchedEffect
         val next = DesignerSession(provider)
         try {
-            session = next
+            // Resolve availability before adding the tool to the wrapping toolbar.
             next.check()
+            if (next.state.value.phase == DesignerPhase.UNAVAILABLE) return@LaunchedEffect
+            session = next
             awaitCancellation()
         } finally {
             session = null

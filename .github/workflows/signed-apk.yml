@@ -56,6 +56,7 @@ jobs:
           POINTIFY_KEY_PASSWORD: ${{ secrets.POINTIFY_STORE_PASSWORD }}
           POINTIFY_KEY_ALIAS: pointify
           CERT_PIN: ${{ vars.POINTIFY_CERT_SHA256 }}
+          RELEASE_CHANNEL: ${{ inputs.channel || 'stable' }}
         run: |
           set -euo pipefail
           [[ -n "$KEYSTORE" && -n "$POINTIFY_STORE_PASSWORD" && "$CERT_PIN" =~ ^[a-fA-F0-9]{64}$ ]] || { echo "::error::Permanent signing configuration missing or invalid."; exit 1; }
@@ -63,7 +64,7 @@ jobs:
           export POINTIFY_KEYSTORE_PATH="$RUNNER_TEMP/pointify.p12"
           trap 'rm -f "$POINTIFY_KEYSTORE_PATH"' EXIT
           printf '%s' "$KEYSTORE" | base64 --decode > "$POINTIFY_KEYSTORE_PATH"
-          gradle :app:assembleRelease -PpointifyVersion="$POINTIFY_VERSION" -PpointifyVersionCode="$POINTIFY_VERSION_CODE"
+          gradle :app:assembleRelease -PpointifyVersion="$POINTIFY_VERSION" -PpointifyVersionCode="$POINTIFY_VERSION_CODE" -PpointifyReleaseChannel="$RELEASE_CHANNEL"
           APK=app/build/outputs/apk/release/app-release.apk
           # Verify the configured key and signed APK independently, without parsing CLI certificate output.
           tools="$ANDROID_HOME/build-tools/37.0.0"

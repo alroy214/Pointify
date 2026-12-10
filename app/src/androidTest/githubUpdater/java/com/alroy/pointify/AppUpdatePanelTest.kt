@@ -1,7 +1,6 @@
 package com.alroy.pointify
 
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -32,7 +31,8 @@ class AppUpdatePanelTest {
             compose.onNodeWithTag("update-channel-CUSTOM").performClick()
             compose.onNodeWithTag("update-source-url").assertIsDisplayed()
             compose.onNodeWithTag("update-check").assertIsNotEnabled()
-            compose.onNodeWithTag("update-source-url").performTextInput("https://example.org/releases.json")
+            compose.onNodeWithTag("update-source-url")
+                .performTextInput("https://example.org/releases.json")
             compose.onNodeWithTag("update-check").assertIsEnabled()
             compose.onNodeWithTag("update-channel-PREVIEW").performClick()
             compose.onNodeWithTag("update-source-url").assertDoesNotExist()

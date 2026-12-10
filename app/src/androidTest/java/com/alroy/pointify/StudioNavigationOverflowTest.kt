@@ -29,8 +29,10 @@ class StudioNavigationOverflowTest {
             MaterialTheme {
                 Box(Modifier.size(width = 260.dp, height = 150.dp)) {
                     StudioBottomBar(
-                        selected.value.ordinal.toFloat(), selected.value,
-                        { selected.value = it }, {}
+                        selected.value.ordinal.toFloat(),
+                        selected.value,
+                        { selected.value = it },
+                        {}
                     )
                 }
             }
@@ -50,7 +52,10 @@ class StudioNavigationOverflowTest {
         compose.setContent {
             MaterialTheme {
                 Box(Modifier.size(width = 360.dp, height = 220.dp)) {
-                    StudioRail(selected.value.ordinal.toFloat(), selected.value, { selected.value = it }, {})
+                    StudioRail(selected.value.ordinal.toFloat(), selected.value, {
+                        selected.value =
+                            it
+                    }, {})
                 }
             }
         }
@@ -59,7 +64,9 @@ class StudioNavigationOverflowTest {
         val settings = compose.onNodeWithTag("nav-Settings")
         settings.assertIsDisplayed().performClick().assertIsSelected()
         val tab = settings.fetchSemanticsNode().boundsInRoot
-        val pill = compose.onNodeWithTag("navigation-rail-indicator").fetchSemanticsNode().boundsInRoot
+        val pill = compose.onNodeWithTag(
+            "navigation-rail-indicator"
+        ).fetchSemanticsNode().boundsInRoot
         assertTrue(pill.top > tab.top && pill.bottom < tab.bottom)
     }
 }

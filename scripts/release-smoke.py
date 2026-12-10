@@ -62,7 +62,20 @@ root = wait_for("Settings", "Theme")
 tap(root, "Back")
 root = wait_for("Pointify", "App appearance", "Expand Settings")
 tap(root, "Expand Settings")
-# Expand is deliberately different: it must reopen at the beginning.
+# Normal expansion keeps the detail scroll; explicitly scroll up to check the first panel.
+root = wait_for("Settings", "Theme")
+scrolls = [node for node in root.iter("node") if node.get("class") == "android.widget.ScrollView"]
+assert scrolls, "Settings detail has no vertical scroll viewport"
+x1, y1, x2, y2 = map(int, re.findall(r"\d+", scrolls[0].get("bounds", "")))
+# Use the outer padding so neither the theme carousel nor a slider captures the gesture.
+x = x1 + max(8, (x2 - x1) // 50)
+for _ in range(4):
+    if matches(root, "Pointer behavior"):
+        break
+    start_y = y1 + (y2 - y1) // 5
+    end_y = y2 - (y2 - y1) // 5
+    adb("shell", "input", "swipe", str(x), str(start_y), str(x), str(end_y), "500")
+    root = ui()
 wait_for("Settings", "Pointer behavior")
 adb("shell", "am", "force-stop", PACKAGE)
 launch()

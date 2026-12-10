@@ -1,0 +1,96 @@
+package com.alroy.pointify.designer
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class DesignerSessionTest {
+    @Test
+    fun generationRequiresReadyProviderAndReturnsOnlyValidatedCandidate() = runBlocking {
+        val provider = FakeProvider()
+        val session = DesignerSession(provider)
+        session.check()
+        assertEquals(DesignerPhase.DOWNLOAD_REQUIRED, session.state.value.phase)
+        session.generate("Blue arrow")
+        assertNull(session.state.value.candidate)
+        assertEquals(0, provider.generated)
+        session.download()
+        session.generate("Blue arrow")
+        assertNotNull(session.state.value.candidate)
+        assertEquals(1, provider.generated)
+        provider.output = "invalid"
+        session.generate("Blue arrow")
+        assertEquals(DesignerPhase.FAILED, session.state.value.phase)
+        assertNull(session.state.value.candidate)
+        session.close()
+    }
+
+    @Test
+    fun cancellationRestoresReadyStateAndDoesNotPublishLateCandidate() = runBlocking {
+        val provider = FakeProvider()
+        val session = DesignerSession(provider)
+        session.download()
+        session.generate("Blue arrow")
+        val previous = session.state.value
+        provider.block = true
+        val job = launch { session.generate("Green arrow", expert = true) }
+        provider.started.await()
+        assertEquals(DesignerPhase.GENERATING, session.state.value.phase)
+        job.cancelAndJoin()
+        assertEquals(previous, session.state.value)
+        provider.block = false
+        session.generate("Green arrow")
+        assertEquals(DesignerPhase.READY, session.state.value.phase)
+        assertNotNull(session.state.value.candidate)
+        session.close()
+    }
+
+    @Test
+    fun unavailableProviderDoesNotGenerateOrDownload() = runBlocking {
+        val provider = FakeProvider(DesignerAvailability.UNAVAILABLE)
+        val session = DesignerSession(provider)
+        session.check()
+        session.download()
+        session.generate("Blue arrow")
+        assertEquals(DesignerPhase.UNAVAILABLE, session.state.value.phase)
+        assertEquals(0, provider.generated)
+        assertNull(session.state.value.candidate)
+        session.close()
+    }
+
+    private class FakeProvider(
+        private var status: DesignerAvailability = DesignerAvailability.DOWNLOADABLE
+    ) : DesignerProvider {
+        var generated = 0
+        var block = false
+        val started = CompletableDeferred<Unit>()
+        var output = """
+            {"shape":"Arrow","fillRgb":"0000FF","outlineRgb":"FFFFFF",
+            "sizeDp":24,"strokeDp":1.5,"opacity":0.85}
+        """.trimIndent()
+
+        override suspend fun availability() = status
+
+        override suspend fun download(onProgress: (Long) -> Unit) {
+            status = DesignerAvailability.READY
+            onProgress(1)
+        }
+
+        override suspend fun generate(prompt: String): String {
+            generated++
+            if (block) {
+                started.complete(Unit)
+                awaitCancellation()
+            }
+            return output
+        }
+
+        override fun close() = Unit
+    }
+}

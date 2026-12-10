@@ -45,15 +45,20 @@ class DistributionVerificationTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "updater string resources: updates_custom_url"):
                     apk.validate("galaxy", "", resources, b"stripped classes")
 
-    def test_galaxy_rejects_disabled_metadata_service_or_permission(self):
+    def test_galaxy_rejects_disabled_metadata_or_service(self):
         for manifest in (
             CONTROLS.replace("=true", "=false"),
             f'A: android:name="{apk.UPDATER_SERVICE}"\n',
-            'A: android:name="android.permission.ACCESS_NETWORK_STATE"\n',
         ):
             with self.subTest(manifest=manifest):
                 with self.assertRaisesRegex(ValueError, "updater manifest"):
                     apk.validate("galaxy", manifest, CLEAN_RESOURCES, b"")
+
+    def test_galaxy_can_keep_generic_permissions_for_local_features(self):
+        manifest = "".join(f'A: android:name="{p}"\n' for p in apk.UPDATER_PERMISSIONS)
+        apk.validate("galaxy", manifest, CLEAN_RESOURCES, b"")
+        with self.assertRaisesRegex(ValueError, "updater manifest"):
+            apk.validate("galaxy", manifest + CONTROLS, CLEAN_RESOURCES, b"")
 
     def test_galaxy_keeps_install_permission_gate(self):
         manifest = 'A: android:name="android.permission.REQUEST_INSTALL_PACKAGES"\n'

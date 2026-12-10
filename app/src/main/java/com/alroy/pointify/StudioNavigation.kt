@@ -71,7 +71,8 @@ internal enum class DetailAnchor(val key: String) {
     Scaling("scaling"),
     Precision("precision"),
     Appearance("appearance"),
-    About("about");
+    About("about"),
+    Backup("backup");
 
     companion object {
         fun fromKey(key: String?): DetailAnchor? = entries.firstOrNull { it.key == key }

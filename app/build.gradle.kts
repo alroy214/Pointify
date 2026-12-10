@@ -183,6 +183,13 @@ android {
     }
 }
 androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        if (prPreview && downloadedSprite != null) {
+            // Compress the same R8 output in the size-limited standalone Preview APK.
+            variant.packaging.dex.useLegacyPackaging.set(true)
+        }
+    }
+
     beforeVariants(selector().withBuildType("release")) { variant ->
         if (expertLab != null || spriteLocalLab) variant.enable = false
     }

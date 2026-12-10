@@ -49,6 +49,15 @@ jobs:
           bash prototypes/expert-repro/build-native.sh build "$ANDROID_HOME/ndk/28.2.13676358" "$products"
           python3 prototypes/expert-repro/preview-package.py stage "$products" "$staged"
           printf 'POINTIFY_PREVIEW_EXPERT_DIR=%s\n' "$staged" >> "$GITHUB_ENV"
+      - name: Stage Preview-only Firebase Android client configuration for PR 95
+        if: github.event_name == 'pull_request' && github.event.pull_request.number == 95 && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          POINTIFY_PREVIEW_FIREBASE_CLIENT_CONFIG: ${{ vars.POINTIFY_PREVIEW_FIREBASE_CLIENT_CONFIG }}
+        run: |
+          set -euo pipefail
+          config_dir="$RUNNER_TEMP/pointify-preview-firebase"
+          python3 prototypes/expert-repro/preview-firebase-config.py "$config_dir"
+          printf 'POINTIFY_PREVIEW_FIREBASE_DIR=%s\n' "$config_dir" >> "$GITHUB_ENV"
       - name: Prepare shared emulator APKs
         run: |
           set -euo pipefail
@@ -60,10 +69,16 @@ jobs:
             if [[ -n "${POINTIFY_PREVIEW_EXPERT_DIR:-}" ]]; then
               expert+=("-PpointifyPreviewExpertPath=$POINTIFY_PREVIEW_EXPERT_DIR")
             fi
-            gradle :app:lintRelease :app:assembleRelease -PpointifyPreview=true -PpointifyVersion="$POINTIFY_VERSION" -PpointifyVersionCode="$POINTIFY_VERSION_CODE" "${expert[@]}"
+            firebase_build=()
+            firebase_verify=()
+            if [[ -n "${POINTIFY_PREVIEW_FIREBASE_DIR:-}" ]]; then
+              firebase_build+=("-PpointifyPreviewFirebasePath=$POINTIFY_PREVIEW_FIREBASE_DIR")
+              firebase_verify+=(--firebase-config "$POINTIFY_PREVIEW_FIREBASE_DIR/pointify-community-preview.json")
+            fi
+            gradle :app:lintRelease :app:assembleRelease -PpointifyPreview=true -PpointifyVersion="$POINTIFY_VERSION" -PpointifyVersionCode="$POINTIFY_VERSION_CODE" "${expert[@]}" "${firebase_build[@]}"
             if [[ ${#expert[@]} -ne 0 ]]; then
               python3 prototypes/expert-repro/preview-package.py verify \
-                app/build/outputs/apk/release/app-release.apk ci-apks/app-debug.apk "$ANDROID_HOME/build-tools/37.0.0"
+                app/build/outputs/apk/release/app-release.apk ci-apks/app-debug.apk "$ANDROID_HOME/build-tools/37.0.0" "${firebase_verify[@]}"
               mapping=app/build/outputs/mapping/release/mapping.txt
               grep -Fqx 'com.alroy.pointify.designer.offline.SdTurboCpu -> com.alroy.pointify.designer.offline.SdTurboCpu:' "$mapping"
               grep -Fqx 'ai.onnxruntime.OrtSession -> ai.onnxruntime.OrtSession:' "$mapping"

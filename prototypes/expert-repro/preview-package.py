@@ -73,7 +73,7 @@ def verify_native(path):
         raise SystemExit(f"Unexpected native ABI or ELF alignment: {path.name}")
 
 
-def verify_apk(apk, baseline, tools):
+def verify_apk(apk, baseline, tools, firebase_config=None):
     subprocess.run([str(tools / "zipalign"), "-c", "-P", "16", "4", str(apk)], check=True)
     subprocess.run([str(tools / "apksigner"), "verify", str(apk)], check=True)
     badging = subprocess.check_output([str(tools / "aapt2"), "dump", "badging", str(apk)], text=True)
@@ -83,8 +83,16 @@ def verify_apk(apk, baseline, tools):
         raise SystemExit("Optimized Preview exceeds the existing debug size gate")
     with zipfile.ZipFile(apk) as archive, tempfile.TemporaryDirectory() as tmp:
         names = archive.namelist()
-        if any(n.lower().endswith(NO_MODELS + NO_FIREBASE_CONFIG) for n in names):
-            raise SystemExit("Model weights or Firebase configuration cannot be packaged")
+        if any(n.lower().endswith(NO_MODELS) for n in names):
+            raise SystemExit("Model weights cannot be packaged")
+        firebase_assets = [n for n in names if n.lower().endswith(NO_FIREBASE_CONFIG)]
+        if firebase_config is None:
+            if firebase_assets:
+                raise SystemExit("Unexpected Firebase configuration")
+        else:
+            expected = "assets/pointify-community-preview.json"
+            if firebase_assets != [expected] or archive.read(expected) != firebase_config.read_bytes():
+                raise SystemExit("Expected exactly the verified Preview-only Android client configuration")
         if not any(n.startswith("lib/x86_64/") and n.endswith(".so") for n in names):
             raise SystemExit("Existing x86_64 emulator support is missing")
         for lib in (*ORT_FILES, PROBE):
@@ -115,11 +123,12 @@ def main():
         staging.add_argument(name, type=Path)
     for name in ("apk", "baseline", "tools"):
         verification.add_argument(name, type=Path)
+    verification.add_argument("--firebase-config", type=Path)
     args = parser.parse_args()
     if args.command == "stage":
         stage(args.products, args.output)
     else:
-        verify_apk(args.apk, args.baseline, args.tools)
+        verify_apk(args.apk, args.baseline, args.tools, args.firebase_config)
 
 
 if __name__ == "__main__":

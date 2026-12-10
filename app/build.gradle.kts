@@ -6,6 +6,7 @@ val galaxyStore = providers.gradleProperty("pointifyStore").orNull == "true"
 val expertLabPath = providers.gradleProperty("pointifyPrivateExpertLabPath").orNull
 val expertLab = expertLabPath?.let(::file)
 val previewExpert = providers.gradleProperty("pointifyPreviewExpertPath").orNull?.let(::file)
+val previewFirebase = providers.gradleProperty("pointifyPreviewFirebasePath").orNull?.let(::file)
 val prPreview = providers.gradleProperty("pointifyPreview").orNull == "true"
 val pointifyVersion = providers.gradleProperty("pointifyVersion").orElse("0.2.0").get()
 val pointifyVersionCode = providers.gradleProperty("pointifyVersionCode").orElse("2").get().toInt()
@@ -29,6 +30,14 @@ require(
 ) {
     "Expert Preview inputs are only permitted in the offline, unprivileged PR Preview build."
 }
+require(
+    previewFirebase == null || (
+        prPreview && !galaxyStore && expertLab == null &&
+            System.getenv("POINTIFY_KEYSTORE_PATH") == null &&
+            providers.gradleProperty("pointifyCommunityOnline").orNull != "true" &&
+            previewFirebase.resolve("pointify-community-preview.json").isFile
+        )
+) { "Firebase Android client configuration is permitted only for the opt-in ordinary PR Preview." }
 require(!galaxyStore || !prPreview) { "Galaxy Store and PR Preview are separate builds." }
 android {
     namespace = "com.alroy.pointify"
@@ -107,9 +116,10 @@ android {
     if (prPreview && providers.gradleProperty("pointifyCommunityOnline").orNull == "true") {
         sourceSets.getByName("main").assets.srcDir("src/communityIntegration/assets")
     }
+    if (previewFirebase != null) sourceSets.getByName("main").assets.srcDir(previewFirebase)
     if (previewExpert != null) {
-        sourceSets.getByName("main").kotlin.directories += "private-expert-lab/java"
-        sourceSets.getByName("main").res.directories += "private-expert-lab/res"
+        sourceSets.getByName("main").kotlin.directories += rootProject.file("private-expert-lab/java").path
+        sourceSets.getByName("main").res.directories += rootProject.file("private-expert-lab/res").path
         sourceSets.getByName("main").jniLibs.directories += previewExpert.resolve("jniLibs").path
         sourceSets.getByName("main").assets.directories += previewExpert.resolve("assets").path
         // Page-aligned ARM64 libraries are extracted by Android from this compressed APK.

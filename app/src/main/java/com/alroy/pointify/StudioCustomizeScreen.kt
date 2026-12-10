@@ -87,7 +87,7 @@ internal fun StudioCustomizeScreen(
             images,
             false,
             headerActions = historyActions,
-                    tryAction = tryAction
+            tryAction = tryAction
         )
         EditorControls(draft, edit, anchor(DetailAnchor.Shape))
         Precision(draft, images, edit, anchor(DetailAnchor.Precision))

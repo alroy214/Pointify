@@ -6,7 +6,8 @@ val galaxyStore = providers.gradleProperty("pointifyStore").orNull == "true"
 val prPreview = providers.gradleProperty("pointifyPreview").orNull == "true"
 val pointifyVersion = providers.gradleProperty("pointifyVersion").orElse("0.2.0").get()
 val pointifyVersionCode = providers.gradleProperty("pointifyVersionCode").orElse("2").get().toInt()
-val pointifyReleaseChannel = providers.gradleProperty("pointifyReleaseChannel").orElse("unknown").get()
+val pointifyReleaseChannel =
+    providers.gradleProperty("pointifyReleaseChannel").orElse("unknown").get()
 require(pointifyReleaseChannel in setOf("stable", "preview", "custom", "unknown"))
 require(!galaxyStore || !prPreview) { "Galaxy Store and PR Preview are separate builds." }
 android {

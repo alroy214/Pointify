@@ -110,15 +110,7 @@ private fun UpdateScreen() {
     val checking = state.status == CheckStatus.CHECKING && !dirty
     LaunchedEffect(state) { state.stopLegacyAutomaticChecks(context) }
 
-    Text(
-        stringResource(
-            R.string.updates_installed_version_channel,
-            installed,
-            stringResource(installedChannel)
-        ),
-        style = MaterialTheme.typography.titleMedium,
-        modifier = Modifier.testTag("update-installed-version")
-    )
+    InstalledVersionHeading(installed, installedChannel)
     MiniDivider()
     Text(stringResource(R.string.updates_channel))
     ChannelControls(state.settings.channel) {
@@ -153,6 +145,24 @@ private fun UpdateScreen() {
             browserFailed = !openRelease(context, url)
         }
     }
+    UpdateFeedback(canUpdate, browserFailed)
+}
+
+@Composable
+private fun InstalledVersionHeading(installed: String, installedChannel: Int) {
+    Text(
+        stringResource(
+            R.string.updates_installed_version_channel,
+            installed,
+            stringResource(installedChannel)
+        ),
+        style = MaterialTheme.typography.titleMedium,
+        modifier = Modifier.testTag("update-installed-version")
+    )
+}
+
+@Composable
+private fun UpdateFeedback(canUpdate: Boolean, browserFailed: Boolean) {
     if (!canUpdate) {
         Text(
             stringResource(R.string.updates_pr_isolation),
@@ -190,19 +200,29 @@ private fun UpdateSummary(
     open: (String) -> Unit
 ) {
     when (state.status) {
-        CheckStatus.CHECKING -> return
-        CheckStatus.FAILED -> {
-            Text(stringResource(R.string.updates_failed))
-            return
+        CheckStatus.CHECKING -> Unit
+        CheckStatus.FAILED -> Text(stringResource(R.string.updates_failed))
+        CheckStatus.RATE_LIMITED -> Text(stringResource(R.string.updates_rate_limited))
+        CheckStatus.IDLE -> state.snapshot?.let { snapshot ->
+            ReleaseSummary(
+                snapshot.releases.firstOrNull(),
+                state.settings.channel,
+                installed,
+                canUpdate,
+                open
+            )
         }
-        CheckStatus.RATE_LIMITED -> {
-            Text(stringResource(R.string.updates_rate_limited))
-            return
-        }
-        CheckStatus.IDLE -> Unit
     }
-    val snapshot = state.snapshot ?: return
-    val latest = snapshot.releases.firstOrNull()
+}
+
+@Composable
+private fun ReleaseSummary(
+    latest: AppRelease?,
+    channel: AppReleaseChannel,
+    installed: String,
+    canUpdate: Boolean,
+    open: (String) -> Unit
+) {
     if (latest == null) {
         Text(stringResource(R.string.updates_no_eligible))
         return
@@ -219,7 +239,7 @@ private fun UpdateSummary(
         style = MaterialTheme.typography.bodySmall
     )
     if (canUpdate && current != null && latest.version > current) {
-        if (state.settings.channel == AppReleaseChannel.CUSTOM) {
+        if (channel == AppReleaseChannel.CUSTOM) {
             Text(
                 stringResource(R.string.updates_custom_download_hint),
                 style = MaterialTheme.typography.bodySmall
@@ -227,7 +247,7 @@ private fun UpdateSummary(
         }
         MiniDivider()
         Button(
-            onClick = { open(latest.downloadUrl(state.settings.channel)) },
+            onClick = { open(latest.downloadUrl(channel)) },
             modifier = Modifier.fillMaxWidth().testTag("update-install")
         ) { Text(stringResource(R.string.updates_download)) }
     }

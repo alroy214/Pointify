@@ -1,7 +1,9 @@
 package com.alroy.pointify
 
 import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,7 +28,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private const val POLL_MILLIS = 600L
-private const val APK_MIME = "application/vnd.android.package-archive"
 
 @Composable
 internal fun UpdateDownloadControls(target: UpdateDownloadTarget) {
@@ -53,7 +54,11 @@ internal fun UpdateDownloadControls(target: UpdateDownloadTarget) {
                 } ?: UpdateProgress(UpdateTransfer.FAILED)
             }
         }
-        UpdateTransfer.READY -> SaveUpdateButton(target) { transfer.export(target, it) }
+        UpdateTransfer.READY -> InstallUpdateButton(
+            target,
+            prepare = { transfer.installIntent(target) },
+            discard = { transfer.cancel(target) }
+        )
         else -> TransferProgress(target.release.bytes, status) {
             scope.launch {
                 status = safely {
@@ -74,39 +79,57 @@ private fun DownloadButton(title: String, stage: UpdateTransfer, start: () -> Un
 }
 
 @Composable
-private fun SaveUpdateButton(target: UpdateDownloadTarget, export: suspend (Uri) -> Unit) {
+private fun InstallUpdateButton(
+    target: UpdateDownloadTarget,
+    prepare: suspend () -> Intent,
+    discard: suspend () -> Unit
+) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var saved by remember(target) { mutableStateOf<Boolean?>(null) }
-    var savingKey by rememberSaveable { mutableStateOf<String?>(null) }
-    val save =
-        rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(APK_MIME)) { uri ->
-            val stillSelected = savingKey == target.key
-            savingKey = null
-            if (uri != null && stillSelected) {
-                scope.launch { saved = safely { export(uri) } != null }
-            }
-        }
+    var installingKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var launchFailed by remember(target) { mutableStateOf(false) }
+    val installer = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        val matches = installingKey == target.key
+        installingKey = null
+        if (matches) scope.launch { safely { discard() } }
+    }
     Text(stringResource(R.string.updates_transfer_ready))
     Button(
-        enabled = savingKey == null,
+        enabled = installingKey == null,
         onClick = {
-            savingKey = target.key
-            try {
-                save.launch("Pointify.${target.release.version}.apk")
-            } catch (_: ActivityNotFoundException) {
-                savingKey = null
-                saved = false
+            launchFailed = false
+            if (context.packageManager.canRequestPackageInstalls()) {
+                installingKey = target.key
+                scope.launch {
+                    val request = safely(prepare)
+                    val handedOff = request != null && openInstaller { installer.launch(request) }
+                    if (!handedOff) {
+                        installingKey = null
+                        launchFailed = true
+                    }
+                }
+            } else {
+                val permission = Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.fromParts("package", context.packageName, null)
+                )
+                launchFailed = !openInstaller { context.startActivity(permission) }
             }
         },
-        modifier = Modifier.fillMaxWidth().testTag("update-save")
-    ) { Text(stringResource(R.string.updates_save_apk)) }
-    saved?.let { result ->
-        Text(
-            stringResource(
-                if (result) R.string.updates_saved_apk else R.string.updates_transfer_failed
-            )
-        )
-    }
+        modifier = Modifier.fillMaxWidth().testTag("update-install-ready")
+    ) { Text(stringResource(R.string.updates_install_apk)) }
+    if (launchFailed) Text(stringResource(R.string.updates_install_unavailable))
+}
+
+private fun openInstaller(launch: () -> Unit): Boolean = try {
+    launch()
+    true
+} catch (_: ActivityNotFoundException) {
+    false
+} catch (_: SecurityException) {
+    false
 }
 
 @Composable

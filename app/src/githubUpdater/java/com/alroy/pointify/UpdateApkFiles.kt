@@ -11,7 +11,7 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 
 internal class UpdateApkFiles(private val context: Context) {
-    private val directory get() = File(context.noBackupFilesDir, "verified-updates")
+    private val directory get() = File(context.cacheDir, "verified-updates")
     val ready get() = File(directory, "verified.apk")
 
     fun verifyTransfer(

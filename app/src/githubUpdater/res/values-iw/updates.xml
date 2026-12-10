@@ -60,9 +60,9 @@
     <string name="updates_latest_with_version">עדכני · %1$s</string>
     <string name="updates_installed_newer_with_version">הגרסה העדכנית בערוץ: %1$s (הגרסה המותקנת חדשה יותר)</string>
     <string name="updates_transfer_failed">לא ניתן היה להוריד או לאמת את העדכון.</string>
-    <string name="updates_transfer_ready">העדכון אומת. שמור את קובץ ה־APK כדי להתקין אותו בעצמך.</string>
-    <string name="updates_save_apk">שמירת APK</string>
-    <string name="updates_saved_apk">קובץ ה־APK נשמר.</string>
+    <string name="updates_transfer_ready">העדכון אומת. הוא ייפתח במתקין של Android.</string>
+    <string name="updates_install_apk">התקן עדכון</string>
+    <string name="updates_install_unavailable">מתקין Android לא זמין.</string>
     <string name="updates_transfer_paused">ממתין לחידוש ההורדה…</string>
     <string name="updates_transfer_running">מוריד עדכון…</string>
 </resources>

@@ -2,6 +2,7 @@ package com.alroy.pointify
 
 import android.app.DownloadManager
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import java.io.File
 import java.io.IOException
@@ -35,7 +36,10 @@ internal enum class UpdateTransfer { IDLE, WAITING, RUNNING, PAUSED, READY, FAIL
 
 internal data class UpdateProgress(val stage: UpdateTransfer, val bytes: Long = 0L)
 
-/** Android owns transfer retries and survives UI recreation. Only the verified private file is exported. */
+/**
+ * Android owns transfer retries across UI recreation. Only the verified private file goes
+ * to the system installer.
+ */
 internal class AppUpdateDownload(private val context: Context) {
     private val downloads get() = context.getSystemService(DownloadManager::class.java)
         ?: throw IOException("Download service unavailable")
@@ -60,7 +64,7 @@ internal class AppUpdateDownload(private val context: Context) {
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
             val id = downloads.enqueue(request)
             if (!prefs.edit().putString(KEY, target.key).putString(REVISION, target.revision)
-                    .putLong(ID, id).commit()
+                    .putLong(INSTALLED_VERSION, installedVersion(context)).putLong(ID, id).commit()
             ) {
                 downloads.remove(id)
                 throw IOException("Cannot save update transfer")
@@ -107,27 +111,26 @@ internal class AppUpdateDownload(private val context: Context) {
 
     suspend fun discardStale() = serialized {
         val previous = prefs.getString(REVISION, null)
-        if (previous != null &&
+        val changedSource = previous != null &&
             previous != AppUpdateStore(context).settings().sourceRevision
-        ) {
-            clear()
-        }
+        if (changedSource || expiredOrReplaced()) clear()
     }
 
-    suspend fun export(target: UpdateDownloadTarget, destination: Uri) = serialized {
+    suspend fun installIntent(target: UpdateDownloadTarget): Intent = serialized {
         validate(target)
         if (prefs.getString(KEY, null) != target.key || ready.length() != target.release.bytes) {
             throw IOException("No verified update")
         }
         files.verifyPackage(ready, target)
         validate(target)
-        val output = context.contentResolver.openOutputStream(destination, "wt")
-            ?: throw IOException("Cannot open document")
-        output.use { sink ->
-            ready.inputStream().use { source ->
-                UpdateApkPolicy.copyExact(source, sink, target.release.bytes, target.release.sha256)
-            }
-        }
+        UpdateInstaller.intent(context, ready)
+    }
+
+    private fun expiredOrReplaced(): Boolean {
+        val installed = prefs.getLong(INSTALLED_VERSION, NONE)
+        val replaced = installed != NONE && installed != installedVersion(context)
+        val expired = ready.isFile && System.currentTimeMillis() - ready.lastModified() > CACHE_TTL
+        return replaced || expired
     }
 
     private fun validate(target: UpdateDownloadTarget) {
@@ -143,7 +146,7 @@ internal class AppUpdateDownload(private val context: Context) {
 
     private fun clearStale(target: UpdateDownloadTarget) {
         val previous = prefs.getString(KEY, null)
-        if (previous != null && previous != target.key) clear()
+        if ((previous != null && previous != target.key) || expiredOrReplaced()) clear()
     }
 
     private fun removeTransfer(id: Long) {
@@ -166,10 +169,16 @@ internal class AppUpdateDownload(private val context: Context) {
         const val ID = "id"
         const val KEY = "key"
         const val REVISION = "revision"
+        const val INSTALLED_VERSION = "installed-version"
         const val NONE = -1L
+        const val CACHE_TTL = 6 * 60 * 60 * 1000L
         val lock = Mutex()
     }
 }
+
+@Suppress("DEPRECATION") // Int flags stay compatible on API 29–32.
+private fun installedVersion(context: Context) =
+    context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
 
 private fun DownloadManager.observeUpdate(id: Long): UpdateProgress =
     query(DownloadManager.Query().setFilterById(id))?.use { row ->

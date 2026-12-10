@@ -58,9 +58,9 @@
     <string name="updates_latest_with_version">Al día · %1$s</string>
     <string name="updates_installed_newer_with_version">Última versión del canal: %1$s (la versión instalada es más reciente)</string>
     <string name="updates_transfer_failed">No se pudo descargar o verificar la actualización.</string>
-    <string name="updates_transfer_ready">Actualización verificada. Guarda el APK para instalarlo manualmente.</string>
-    <string name="updates_save_apk">Guardar APK</string>
-    <string name="updates_saved_apk">APK guardado.</string>
+    <string name="updates_transfer_ready">Actualización verificada. Se abrirá en el instalador de Android.</string>
+    <string name="updates_install_apk">Instalar actualización</string>
+    <string name="updates_install_unavailable">El instalador de Android no está disponible.</string>
     <string name="updates_transfer_paused">Esperando para reanudar la descarga…</string>
     <string name="updates_transfer_running">Descargando actualización…</string>
 </resources>

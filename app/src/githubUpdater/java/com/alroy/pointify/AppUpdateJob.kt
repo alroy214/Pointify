@@ -16,6 +16,7 @@ import android.content.pm.PackageManager
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Build
+import com.alroy.pointify.notifications.PointifyNotification
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
@@ -64,14 +65,14 @@ class AppUpdateJob : JobService() {
         running = CoroutineScope(Dispatchers.Main.immediate).launch {
             try {
                 val result = AppUpdates.check(this@AppUpdateJob, settings)
-                if (store.settings() == settings && settings.notify) {
-                    val current = StableReleaseVersion.parse(
-                        AppUpdates.installedName(this@AppUpdateJob)
-                    )
-                    val latest = result.releases.firstOrNull()
-                    if (current != null && latest != null && latest.version > current) {
-                        UpdateNotification.show(this@AppUpdateJob, store, settings, latest)
-                    }
+                val release = UpdateNotificationPolicy.release(
+                    settings,
+                    store.settings(),
+                    StableReleaseVersion.parse(AppUpdates.installedName(this@AppUpdateJob)),
+                    result.releases.firstOrNull()
+                )
+                if (release != null) {
+                    UpdateNotification.show(this@AppUpdateJob, store, settings, release)
                 }
             } catch (_: IOException) {
                 // Wait for the next scheduled check, not an immediate retry storm.
@@ -91,8 +92,11 @@ class AppUpdateJob : JobService() {
 }
 
 internal object UpdateNotification {
-    private const val CHANNEL_ID = "app_updates"
-    private const val NOTIFICATION_ID = 6302
+    private val identity = PointifyNotification.APP_UPDATE
+
+    fun clear(context: Context) {
+        context.getSystemService(NotificationManager::class.java).cancel(identity.notificationId)
+    }
 
     private fun hasNotificationPermission(context: Context): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
@@ -105,33 +109,35 @@ internal object UpdateNotification {
         settings: UpdatePreferences,
         release: AppRelease
     ) {
-        if (store.wasNotified(settings, release.version) ||
-            !hasNotificationPermission(context)
-        ) {
-            return
-        }
+        val permissionGranted = hasNotificationPermission(context)
+        val alreadyNotified = store.wasNotified(settings, release.version)
+        if (alreadyNotified || !permissionGranted) return
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
             NotificationChannel(
-                CHANNEL_ID,
+                identity.channelId,
                 context.getString(R.string.updates_title),
                 NotificationManager.IMPORTANCE_DEFAULT
             )
         )
-        if (!manager.areNotificationsEnabled() ||
-            manager.getNotificationChannel(CHANNEL_ID)?.importance ==
-            NotificationManager.IMPORTANCE_NONE
+        if (!UpdateNotificationPolicy.canPost(
+                alreadyNotified = alreadyNotified,
+                permissionGranted = permissionGranted,
+                appNotificationsEnabled = manager.areNotificationsEnabled(),
+                channelEnabled = manager.getNotificationChannel(identity.channelId)?.importance
+                    ?.let { it != NotificationManager.IMPORTANCE_NONE } == true
+            )
         ) {
             return
         }
         val intent = Intent(context, MainActivity::class.java)
         val pending = PendingIntent.getActivity(
             context,
-            0,
+            identity.notificationId,
             intent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        val notification = Notification.Builder(context, CHANNEL_ID)
+        val notification = Notification.Builder(context, identity.channelId)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
             .setContentTitle(
                 context.getString(R.string.updates_available, release.version.toString())
@@ -140,7 +146,11 @@ internal object UpdateNotification {
             .setContentIntent(pending)
             .setAutoCancel(true)
             .build()
-        manager.notify(NOTIFICATION_ID, notification)
-        store.markNotified(settings, release.version)
+        try {
+            manager.notify(identity.notificationId, notification)
+            store.markNotified(settings, release.version)
+        } catch (_: SecurityException) {
+            // Permission may be revoked after the check. Don't mark it as delivered.
+        }
     }
 }

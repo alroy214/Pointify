@@ -1,0 +1,10 @@
+package com.alroy.pointify.notifications
+
+private const val APP_UPDATE_ID = 6302
+private const val ADAPTIVE_SCALING_ID = 1301
+
+/** Preserve existing Android channel preferences across app updates. */
+internal enum class PointifyNotification(val channelId: String, val notificationId: Int) {
+    APP_UPDATE("app_updates", APP_UPDATE_ID),
+    ADAPTIVE_SCALING("adaptive_display_scaling", ADAPTIVE_SCALING_ID)
+}

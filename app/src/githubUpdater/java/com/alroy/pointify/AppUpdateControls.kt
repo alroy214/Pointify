@@ -116,7 +116,18 @@ private class UpdateScreenState(context: Context) {
             snapshot = store.snapshot(saved)
             status = CheckStatus.IDLE
         }
+        if (UpdateNotificationPolicy.shouldClear(previous, saved)) UpdateNotification.clear(context)
         scheduleFailed = !AppUpdateSchedule.refresh(context, saved)
+    }
+
+    fun finishNotificationPermission(
+        context: Context,
+        requested: UpdatePreferences?,
+        granted: Boolean
+    ) {
+        val current = store.settings()
+        val next = UpdateNotificationPolicy.afterPermission(requested, current, granted) ?: return
+        change(context, next)
     }
 
     suspend fun check(context: Context) {
@@ -282,9 +293,12 @@ private fun CustomSourceControls(state: UpdateScreenState) {
 private fun AutomaticControls(state: UpdateScreenState) {
     val context = LocalContext.current
     val settings = state.settings
+    var permissionRequest by remember { mutableStateOf<UpdatePreferences?>(null) }
     val permission =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            state.change(context, state.settings.copy(notify = granted))
+            val requested = permissionRequest
+            permissionRequest = null
+            state.finishNotificationPermission(context, requested, granted)
         }
     ToggleRow(
         stringResource(R.string.updates_automatic),
@@ -309,7 +323,10 @@ private fun AutomaticControls(state: UpdateScreenState) {
                 context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
                 PackageManager.PERMISSION_GRANTED
             ) {
-                permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                if (permissionRequest == null) {
+                    permissionRequest = settings
+                    permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
             } else {
                 state.change(context, settings.copy(notify = checked))
             }

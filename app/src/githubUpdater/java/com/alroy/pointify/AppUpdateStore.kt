@@ -38,7 +38,7 @@ internal data class UpdatePreferences(
 
 internal data class UpdateSnapshot(val checkedAt: Long, val releases: List<AppRelease>)
 
-internal class AppUpdateStore(context: Context) {
+internal class AppUpdateStore(private val context: Context) {
     private companion object {
         val writeLock = Any()
     }
@@ -148,6 +148,7 @@ internal class AppUpdateStore(context: Context) {
         synchronized(writeLock) {
             prefs.edit().clear().putString("sourceRevision", UUID.randomUUID().toString()).apply()
         }
+        UpdateNotification.clear(context)
     }
 }
 

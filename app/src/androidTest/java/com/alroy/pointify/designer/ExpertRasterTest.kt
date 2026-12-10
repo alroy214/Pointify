@@ -84,7 +84,7 @@ class ExpertRasterTest {
             compose.setContent {
                 MaterialTheme {
                     ExpertDesignerContent(provider, images, true, {
-                    }, {}, null, nano, nanoFirst = true)
+                    }, {}, null, nano, captionFirst = true)
                 }
             }
             compose.onNodeWithTag("designer-expert-prompt").performTextInput(original)

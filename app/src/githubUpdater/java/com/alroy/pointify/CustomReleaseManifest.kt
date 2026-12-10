@@ -40,6 +40,9 @@ internal object CustomReleaseManifest {
             validatedUrl(entry.optString("releaseUrl", source), "Invalid custom release URL")
         val size = entry.getLong("bytes")
         checkManifest(size > 0, "Invalid custom APK size")
+        val digest = entry.optString("sha256").takeUnless { it.isBlank() || it == "null" }
+        val sha = digest?.let(UpdateApkPolicy::sha256)
+        checkManifest(digest == null || sha != null, "Invalid custom APK hash")
         return AppRelease(
             version,
             entry.optString("title").take(TITLE_LIMIT),
@@ -47,7 +50,8 @@ internal object CustomReleaseManifest {
             entry.optString("published").take(DATE_LIMIT),
             size,
             customReleaseUrl = release,
-            customDownloadUrl = download
+            customDownloadUrl = download,
+            sha256 = sha
         )
     }
     private fun validatedUrl(value: String, message: String): String =

@@ -8,6 +8,8 @@ internal interface DesignerProvider : AutoCloseable {
     suspend fun availability(): DesignerAvailability
     suspend fun download(onProgress: (Long) -> Unit)
     suspend fun generate(prompt: String): String?
+    suspend fun expertCaption(description: String): String? =
+        ExpertCaption.suggest(this, description)
     suspend fun generateDescription(description: String): String? =
         generate(designerPrompt(description))
 }

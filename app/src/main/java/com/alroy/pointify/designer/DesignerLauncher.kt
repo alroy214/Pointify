@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -22,6 +23,7 @@ import kotlinx.coroutines.awaitCancellation
 private data class BasicInputState(
     val active: DesignerSession?,
     val nano: DesignerSession?,
+    val localText: DesignerSession?,
     val nanoReady: Boolean,
     val options: List<DesignerInput>,
     val selected: DesignerInput?,
@@ -37,16 +39,22 @@ private fun resolveBasicInputs(
     val phase = session?.state?.collectAsState()?.value?.phase ?: DesignerPhase.UNAVAILABLE
     val available = session != null && phase != DesignerPhase.UNAVAILABLE
     val nano = session?.takeIf { !it.guided && available }
+    val text = rememberFreeTextSession(open)
     val guided = if (nano == null) session?.takeIf { it.guided } else rememberGuidedSession(open)
     val options = listOfNotNull(
         DesignerInput.NANO.takeIf { nano != null },
+        DesignerInput.FREE_TEXT.takeIf { text != null },
         DesignerInput.GUIDED.takeIf { guided != null }
     )
     val nanoReady =
         nano != null && (phase == DesignerPhase.READY || phase == DesignerPhase.GENERATING)
     val selected = selectDesignerInput(options, choice, nanoReady)
-    val active = if (selected == DesignerInput.NANO) nano else guided
-    return BasicInputState(active, nano, nanoReady, options, selected, available)
+    val active = when (selected) {
+        DesignerInput.NANO -> nano
+        DesignerInput.FREE_TEXT -> text
+        else -> guided
+    }
+    return BasicInputState(active, nano, text, nanoReady, options, selected, available)
 }
 
 @Composable
@@ -106,15 +114,23 @@ private fun ExpertRoute(
     choose: (DesignerInput) -> Unit,
     openBasic: () -> Unit
 ) {
-    val options = listOfNotNull(DesignerInput.NANO.takeIf { basic.nanoReady }, DesignerInput.DIRECT)
+    val options = listOfNotNull(
+        DesignerInput.NANO.takeIf { basic.nanoReady },
+        DesignerInput.DIRECT,
+        DesignerInput.FREE_TEXT.takeIf { basic.localText != null }
+    )
     val selected = selectDesignerInput(options, choice, basic.nanoReady)
-    val useNano = selected == DesignerInput.NANO
+    val captionSession = when (selected) {
+        DesignerInput.NANO -> basic.nano
+        DesignerInput.FREE_TEXT -> basic.localText
+        else -> null
+    }
     key(expert) {
         ExpertDesignerContent(
             expert, images, enabled, edit, dismiss,
             openBasic.takeIf { basic.available },
-            nanoSession = basic.nano.takeIf { useNano },
-            nanoFirst = useNano,
+            captionSession = captionSession,
+            captionFirst = captionSession != null,
             inputPicker = { DesignerInputPicker(options, selected, choose) }
         )
     }
@@ -156,6 +172,26 @@ private fun rememberGuidedSession(open: Boolean): DesignerSession? {
         try {
             next.check()
             session = next
+            awaitCancellation()
+        } finally {
+            session = null
+            next.close()
+        }
+    }
+    return session
+}
+
+@Composable
+private fun rememberFreeTextSession(open: Boolean): DesignerSession? {
+    val assets = LocalContext.current.applicationContext.assets
+    val provider = remember(assets) { FreeTextDesignerProvider(assets) }
+    var session by remember(provider) { mutableStateOf<DesignerSession?>(null) }
+    LaunchedEffect(provider, open) {
+        if (!open) return@LaunchedEffect
+        val next = DesignerSession(provider)
+        try {
+            next.check()
+            if (next.state.value.phase == DesignerPhase.READY) session = next
             awaitCancellation()
         } finally {
             session = null

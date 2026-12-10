@@ -34,6 +34,19 @@ class CustomReleaseManifestTest {
         CustomReleaseManifest.parse(manifest(row("0.2.25"), row("0.2.25")), source)
     }
 
+    @Test
+    fun acceptsAnOptionalValidSha256Pin() {
+        val sha = "e".repeat(64)
+        val pinned = row("0.2.25").put("sha256", sha)
+        assertEquals(sha, CustomReleaseManifest.parse(manifest(pinned), source).single().sha256)
+    }
+
+    @Test(expected = IOException::class)
+    fun rejectsMalformedSha256Pin() {
+        val invalid = row("0.2.25").put("sha256", "bad hash")
+        CustomReleaseManifest.parse(manifest(invalid), source)
+    }
+
     private fun manifest(vararg rows: JSONObject) =
         JSONObject().put("schema", 1).put("packageName", "com.alroy.pointify")
             .put("releases", JSONArray(rows.toList())).toString()

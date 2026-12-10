@@ -345,4 +345,5 @@
     <string name="designer_input_nano">Nano</string>
     <string name="designer_input_guided">Guiado</string>
     <string name="designer_input_direct">Directo</string>
+    <string name="designer_input_free_text">Texto libre (local)</string>
 </resources>

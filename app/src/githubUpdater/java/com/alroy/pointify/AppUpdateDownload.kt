@@ -1,0 +1,189 @@
+package com.alroy.pointify
+
+import android.app.DownloadManager
+import android.content.Context
+import android.net.Uri
+import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.security.MessageDigest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+internal data class UpdateDownloadTarget(
+    val revision: String,
+    val channel: AppReleaseChannel,
+    val release: AppRelease
+) {
+    val url = release.downloadUrl(channel)
+
+    val key: String get() = MessageDigest.getInstance("SHA-256").digest(
+        listOf(
+            revision,
+            channel.name,
+            release.version.toString(),
+            release.bytes.toString(),
+            url,
+            release.sha256.orEmpty()
+        ).joinToString("\n").encodeToByteArray()
+    ).toHexString()
+}
+
+internal enum class UpdateTransfer { IDLE, WAITING, RUNNING, PAUSED, READY, FAILED }
+
+internal data class UpdateProgress(val stage: UpdateTransfer, val bytes: Long = 0L)
+
+/** Android owns transfer retries and survives UI recreation. Only the verified private file is exported. */
+internal class AppUpdateDownload(private val context: Context) {
+    private val downloads get() = context.getSystemService(DownloadManager::class.java)
+        ?: throw IOException("Download service unavailable")
+    private val prefs = context.getSharedPreferences("update-download", Context.MODE_PRIVATE)
+    private val files = UpdateApkFiles(context)
+    private val ready get() = files.ready
+
+    suspend fun start(target: UpdateDownloadTarget, title: String) = serialized {
+        validate(target)
+        clearStale(target)
+        if (prefs.getLong(ID, NONE) == NONE && !ready.isFile) {
+            val dir =
+                context.getExternalFilesDir(null)
+                    ?: throw IOException("Download storage unavailable")
+            if (dir.usableSpace < target.release.bytes) throw IOException("Download storage full")
+            val stage = File.createTempFile("update-", ".part", dir)
+            if (!stage.delete()) throw IOException("Cannot reserve update transfer")
+            val request = DownloadManager.Request(Uri.parse(target.url))
+                .setTitle(title)
+                .setMimeType("application/octet-stream")
+                .setDestinationInExternalFilesDir(context, null, stage.name)
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
+            val id = downloads.enqueue(request)
+            if (!prefs.edit().putString(KEY, target.key).putString(REVISION, target.revision)
+                    .putLong(ID, id).commit()
+            ) {
+                downloads.remove(id)
+                throw IOException("Cannot save update transfer")
+            }
+        }
+    }
+
+    suspend fun progress(target: UpdateDownloadTarget): UpdateProgress = serialized {
+        validate(target)
+        clearStale(target)
+        val id = prefs.getLong(ID, NONE)
+        if (ready.isFile) {
+            if (ready.length() != target.release.bytes) {
+                clear()
+                return@serialized UpdateProgress(UpdateTransfer.FAILED)
+            }
+            if (id != NONE) removeTransfer(id)
+            return@serialized UpdateProgress(UpdateTransfer.READY, ready.length())
+        }
+        if (id == NONE) return@serialized UpdateProgress(UpdateTransfer.IDLE)
+        val observed = downloads.observeUpdate(id)
+        when {
+            observed.bytes > target.release.bytes || observed.stage == UpdateTransfer.FAILED -> {
+                clear()
+                UpdateProgress(UpdateTransfer.FAILED)
+            }
+            observed.stage == UpdateTransfer.READY -> {
+                try {
+                    files.verifyTransfer({
+                        downloads.openDownloadedFile(id)
+                    }, target) { validate(target) }
+                    UpdateProgress(UpdateTransfer.READY, target.release.bytes)
+                } finally {
+                    removeTransfer(id)
+                }
+            }
+            else -> observed
+        }
+    }
+
+    suspend fun cancel(target: UpdateDownloadTarget) = serialized {
+        if (prefs.getString(KEY, null) == target.key) clear()
+    }
+
+    suspend fun discardStale() = serialized {
+        val previous = prefs.getString(REVISION, null)
+        if (previous != null &&
+            previous != AppUpdateStore(context).settings().sourceRevision
+        ) {
+            clear()
+        }
+    }
+
+    suspend fun export(target: UpdateDownloadTarget, destination: Uri) = serialized {
+        validate(target)
+        if (prefs.getString(KEY, null) != target.key || ready.length() != target.release.bytes) {
+            throw IOException("No verified update")
+        }
+        files.verifyPackage(ready, target)
+        validate(target)
+        val output = context.contentResolver.openOutputStream(destination, "wt")
+            ?: throw IOException("Cannot open document")
+        output.use { sink ->
+            ready.inputStream().use { source ->
+                UpdateApkPolicy.copyExact(source, sink, target.release.bytes, target.release.sha256)
+            }
+        }
+    }
+
+    private fun validate(target: UpdateDownloadTarget) {
+        val current = AppUpdateStore(context).settings()
+        val currentSelection = target.channel == current.channel &&
+            target.revision == current.sourceRevision
+        val validAsset = CustomUpdateSource.validate(target.url) != null &&
+            UpdateApkPolicy.validSize(target.release.bytes)
+        if (!AppUpdates.canUpdate(context) || !currentSelection || !validAsset) {
+            throw IOException("Update source is no longer valid")
+        }
+    }
+
+    private fun clearStale(target: UpdateDownloadTarget) {
+        val previous = prefs.getString(KEY, null)
+        if (previous != null && previous != target.key) clear()
+    }
+
+    private fun removeTransfer(id: Long) {
+        downloads.remove(id)
+        prefs.edit().remove(ID).commit()
+    }
+
+    private fun clear() {
+        val id = prefs.getLong(ID, NONE)
+        if (id != NONE) downloads.remove(id)
+        Files.deleteIfExists(ready.toPath())
+        prefs.edit().clear().commit()
+    }
+
+    private suspend fun <T> serialized(block: () -> T): T = withContext(Dispatchers.IO) {
+        lock.withLock { block() }
+    }
+
+    private companion object {
+        const val ID = "id"
+        const val KEY = "key"
+        const val REVISION = "revision"
+        const val NONE = -1L
+        val lock = Mutex()
+    }
+}
+
+private fun DownloadManager.observeUpdate(id: Long): UpdateProgress =
+    query(DownloadManager.Query().setFilterById(id))?.use { row ->
+        if (!row.moveToFirst()) return@use UpdateProgress(UpdateTransfer.FAILED)
+        val state = row.getInt(row.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+        val bytes = row.getLong(
+            row.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
+        )
+        val stage = when (state) {
+            DownloadManager.STATUS_SUCCESSFUL -> UpdateTransfer.READY
+            DownloadManager.STATUS_RUNNING -> UpdateTransfer.RUNNING
+            DownloadManager.STATUS_PENDING -> UpdateTransfer.WAITING
+            DownloadManager.STATUS_PAUSED -> UpdateTransfer.PAUSED
+            else -> UpdateTransfer.FAILED
+        }
+        UpdateProgress(stage, bytes.coerceAtLeast(0))
+    } ?: UpdateProgress(UpdateTransfer.FAILED)

@@ -1,14 +1,10 @@
 package com.alroy.pointify
 
-import android.content.ActivityNotFoundException
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -104,18 +100,19 @@ private fun UpdateScreen() {
     var input by rememberSaveable(state.settings.customSource) {
         mutableStateOf(state.settings.customSource)
     }
-    var browserFailed by remember { mutableStateOf(false) }
     val custom = state.settings.channel == AppReleaseChannel.CUSTOM
     val validUrl = if (custom) CustomUpdateSource.validate(input) else null
     val dirty = custom && validUrl != state.settings.customSource
     val checking = state.status == CheckStatus.CHECKING && !dirty
     LaunchedEffect(state) { state.stopLegacyAutomaticChecks(context) }
+    LaunchedEffect(state.settings.sourceRevision) {
+        if (canUpdate) safely { AppUpdateDownload(context.applicationContext).discardStale() }
+    }
 
     InstalledVersionHeading(installed, installedChannel)
     MiniDivider()
     Text(stringResource(R.string.updates_channel))
     ChannelControls(state.settings.channel) {
-        browserFailed = false
         state.change(context, state.settings.copy(channel = it))
     }
     if (custom) {
@@ -131,7 +128,6 @@ private fun UpdateScreen() {
     OutlinedButton(
         enabled = !checking && (!custom || validUrl != null),
         onClick = {
-            browserFailed = false
             if (custom && validUrl != null && dirty) {
                 state.change(context, state.settings.copy(customSource = validUrl))
             }
@@ -142,11 +138,9 @@ private fun UpdateScreen() {
         Text(stringResource(if (checking) R.string.updates_checking else R.string.updates_check))
     }
     if (!dirty) {
-        UpdateSummary(state, installed, canUpdate) { url ->
-            browserFailed = !openRelease(context, url)
-        }
+        UpdateSummary(state, installed, canUpdate)
     }
-    UpdateFeedback(canUpdate, browserFailed)
+    UpdateFeedback(canUpdate)
 }
 
 @Composable
@@ -163,14 +157,13 @@ private fun InstalledVersionHeading(installed: String, installedChannel: Int) {
 }
 
 @Composable
-private fun UpdateFeedback(canUpdate: Boolean, browserFailed: Boolean) {
+private fun UpdateFeedback(canUpdate: Boolean) {
     if (!canUpdate) {
         Text(
             stringResource(R.string.updates_pr_isolation),
             style = MaterialTheme.typography.bodySmall
         )
     }
-    if (browserFailed) Text(stringResource(R.string.updates_browser_failed))
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -194,12 +187,7 @@ private fun ChannelControls(channel: AppReleaseChannel, select: (AppReleaseChann
 }
 
 @Composable
-private fun UpdateSummary(
-    state: UpdateScreenState,
-    installed: String,
-    canUpdate: Boolean,
-    open: (String) -> Unit
-) {
+private fun UpdateSummary(state: UpdateScreenState, installed: String, canUpdate: Boolean) {
     when (state.status) {
         CheckStatus.CHECKING -> Unit
         CheckStatus.FAILED -> Text(stringResource(R.string.updates_failed))
@@ -207,10 +195,9 @@ private fun UpdateSummary(
         CheckStatus.IDLE -> state.snapshot?.let { snapshot ->
             ReleaseSummary(
                 snapshot.releases.firstOrNull(),
-                state.settings.channel,
+                state.settings,
                 installed,
-                canUpdate,
-                open
+                canUpdate
             )
         }
     }
@@ -219,10 +206,9 @@ private fun UpdateSummary(
 @Composable
 private fun ReleaseSummary(
     latest: AppRelease?,
-    channel: AppReleaseChannel,
+    settings: UpdatePreferences,
     installed: String,
-    canUpdate: Boolean,
-    open: (String) -> Unit
+    canUpdate: Boolean
 ) {
     if (latest == null) {
         Text(stringResource(R.string.updates_no_eligible))
@@ -240,23 +226,9 @@ private fun ReleaseSummary(
         style = MaterialTheme.typography.bodySmall
     )
     if (canUpdate && current != null && latest.version > current) {
-        if (channel == AppReleaseChannel.CUSTOM) {
-            Text(
-                stringResource(R.string.updates_custom_download_hint),
-                style = MaterialTheme.typography.bodySmall
-            )
-        }
         MiniDivider()
-        Button(
-            onClick = { open(latest.downloadUrl(channel)) },
-            modifier = Modifier.fillMaxWidth().testTag("update-install")
-        ) { Text(stringResource(R.string.updates_download)) }
+        UpdateDownloadControls(
+            UpdateDownloadTarget(settings.sourceRevision, settings.channel, latest)
+        )
     }
-}
-
-private fun openRelease(context: Context, url: String): Boolean = try {
-    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-    true
-} catch (_: ActivityNotFoundException) {
-    false
 }

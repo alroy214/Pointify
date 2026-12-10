@@ -13,7 +13,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.R
 
-internal enum class DesignerInput { NANO, GUIDED, DIRECT }
+internal enum class DesignerInput { NANO, FREE_TEXT, GUIDED, DIRECT }
 
 internal fun selectDesignerInput(
     available: List<DesignerInput>,
@@ -51,6 +51,7 @@ internal fun DesignerInputPicker(
 
 private fun DesignerInput.label() = when (this) {
     DesignerInput.NANO -> R.string.designer_input_nano
+    DesignerInput.FREE_TEXT -> R.string.designer_input_free_text
     DesignerInput.GUIDED -> R.string.designer_input_guided
     DesignerInput.DIRECT -> R.string.designer_input_direct
 }

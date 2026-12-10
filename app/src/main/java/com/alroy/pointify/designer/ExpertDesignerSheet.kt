@@ -59,14 +59,14 @@ internal fun ExpertDesignerContent(
     edit: (PointerDesign) -> Unit,
     dismiss: () -> Unit,
     switchToBasic: (() -> Unit)?,
-    nanoSession: DesignerSession? = null,
-    nanoFirst: Boolean = false,
+    captionSession: DesignerSession? = null,
+    captionFirst: Boolean = false,
     inputPicker: @Composable () -> Unit = {}
 ) {
     var description by remember(session) { mutableStateOf("") }
     var state by remember(session) { mutableStateOf(ExpertEditorState()) }
-    var approvedCaption by remember(session, nanoSession) { mutableStateOf<String?>(null) }
-    var captionRequested by remember(session, nanoSession) { mutableStateOf(false) }
+    var approvedCaption by remember(session, captionSession) { mutableStateOf<String?>(null) }
+    var captionRequested by remember(session, captionSession) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val setup = LocalExpertLabSetup.current
     ExpertDesignerSheet(
@@ -82,7 +82,7 @@ internal fun ExpertDesignerContent(
         },
         switchToBasic,
         generate = {
-            if (nanoFirst && nanoSession != null && approvedCaption != description) {
+            if (captionFirst && captionSession != null && approvedCaption != description) {
                 captionRequested = true
             } else if (!state.generating) {
                 val previous = state.draft
@@ -105,10 +105,10 @@ internal fun ExpertDesignerContent(
         setup = setup,
         inputPicker = inputPicker,
         captionHelp = {
-            if ((state.unsupported || captionRequested) && nanoSession != null) {
-                key(nanoSession, description, captionRequested) {
+            if ((state.unsupported || captionRequested) && captionSession != null) {
+                key(captionSession, description, captionRequested) {
                     ExpertCaptionHelp(
-                        nanoSession,
+                        captionSession,
                         description,
                         autoSuggest = captionRequested
                     ) { caption ->

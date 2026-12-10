@@ -83,7 +83,7 @@ internal class DesignerSession(private val provider: DesignerProvider) : AutoClo
     suspend fun suggestExpertCaption(description: String): String? {
         if (closed || mutable.value.phase != DesignerPhase.READY || !mutex.tryLock()) return null
         return try {
-            ExpertCaption.suggest(provider, description)
+            provider.expertCaption(description)
         } finally {
             mutex.unlock()
         }

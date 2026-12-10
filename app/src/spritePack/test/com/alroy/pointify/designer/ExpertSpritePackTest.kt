@@ -4,9 +4,40 @@ import java.io.EOFException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class ExpertSpritePackTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    @Test
+    fun verifiesCompletedSystemStageAgainstPinnedDigest() = runBlocking {
+        val stage = folder.newFile()
+        ExpertSpritePack.writeVerified(
+            stage,
+            "abc".byteInputStream(),
+            3,
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        )
+        assertEquals("abc", stage.readText())
+    }
+
+    @Test
+    fun rejectsDigestMismatchInCompletedSystemStage() {
+        assertThrows(IllegalStateException::class.java) {
+            runBlocking {
+                ExpertSpritePack.writeVerified(
+                    folder.newFile(),
+                    "xyz".byteInputStream(),
+                    3,
+                    "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+                )
+            }
+        }
+    }
+
     @Test
     fun derivesDigestAndTracksProgress() = runBlocking {
         val offsets = mutableListOf<Long>()

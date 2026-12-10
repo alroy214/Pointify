@@ -3,6 +3,7 @@ package com.alroy.pointify
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -20,15 +21,16 @@ import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
@@ -124,7 +126,7 @@ class StudioNavigationTest {
         compose.onNodeWithTag("studio-detail-scroll").assertExists()
     }
 
-    @Test fun cleanEditorExitsWithoutConfirmationAndReopensAtTop() {
+    @Test fun cleanEditorExitsWithoutConfirmationAndRestoresScroll() {
         mainList()
         select("Editor")
         val expand = compose.onNodeWithContentDescription("Expand Customize")
@@ -133,13 +135,14 @@ class StudioNavigationTest {
         expand.performClick()
         scrollToBottom("studio-detail-scroll")
         assertNaturalBottom("studio-detail-scroll", "studio-detail-end")
+        val editorPosition = scrollPosition("studio-detail-scroll")
         compose.onNodeWithTag("studio-back").performClick()
         compose.onNodeWithText("Leave Customize?").assertDoesNotExist()
         mainList()
         assertEquals(mainPosition, scrollPosition("studio-main-scroll"), 2f)
         expand.performClick()
         compose.waitForIdle()
-        assertEquals(0f, scrollPosition("studio-detail-scroll"), 2f)
+        assertEquals(editorPosition, scrollPosition("studio-detail-scroll"), 2f)
     }
 
     private fun changeSize() {
@@ -212,13 +215,58 @@ class StudioNavigationTest {
         assertSavedDesignActions()
     }
 
-    private fun chooseSuggestedDesign() {
+    @Test fun explicitSuggestedLinkReopensAtTopAfterScrolling() {
+        openSuggestedCollection()
+        assertEquals(0f, scrollPosition("studio-detail-scroll"), 2f)
+        scrollToBottom("studio-detail-scroll")
+        assertTrue(scrollPosition("studio-detail-scroll") > 0f)
+        compose.onNodeWithTag("studio-back").performClick()
+        mainList()
+        openSuggestedCollection()
+        assertEquals(0f, scrollPosition("studio-detail-scroll"), 2f)
+    }
+
+    private fun openSuggestedCollection() {
         select("Library")
-        compose.onNodeWithContentDescription("Expand Pointers").performScrollTo().performClick()
-        compose.onNode(hasText("Suggested") and hasClickAction()).performClick()
-        compose.onAllNodes(
-            hasContentDescription("Choose ", substring = true)
-        ).onFirst().performScrollTo().performClick()
+        val explore = hasText("Explore collections") and hasClickAction()
+        compose.onNode(explore).performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithText("All styles").assertIsDisplayed()
+        compose.waitForIdle()
+    }
+
+    private fun chooseSuggestedDesign() {
+        openSuggestedCollection()
+        val choice = hasContentDescription("Choose Classic white") and
+            hasAnyAncestor(hasTestTag("studio-detail-scroll"))
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(choice).fetchSemanticsNodes().isNotEmpty()
+        }
+        val target = compose.onNode(choice)
+        centerInViewport("studio-detail-scroll", target)
+        target.assertIsDisplayed().assertIsEnabled().performClick()
+        try {
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("save-new-design").fetchSemanticsNodes().isNotEmpty()
+            }
+        } catch (error: ComposeTimeoutException) {
+            throw AssertionError(
+                "Selecting Classic white did not open Customize:\n" +
+                    compose.onRoot().printToString(maxDepth = 5),
+                error
+            )
+        }
+    }
+
+    private fun centerInViewport(scrollTag: String, target: SemanticsNodeInteraction) {
+        target.performScrollTo()
+        compose.waitForIdle()
+        val scroll = compose.onNodeWithTag(scrollTag)
+        val viewport = scroll.fetchSemanticsNode()
+        val anchor = target.fetchSemanticsNode()
+        val delta = (anchor.positionInRoot.y + anchor.size.height / 2f) -
+            (viewport.positionInRoot.y + viewport.size.height / 2f)
+        scroll.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, delta) }
+        compose.waitForIdle()
     }
 
     private fun saveAndUpdateDesigns() {
@@ -254,16 +302,8 @@ class StudioNavigationTest {
         select("Library")
         compose.onNodeWithTag("import-design").performScrollTo().assertIsDisplayed()
         val actions = compose.onNodeWithContentDescription("Actions for Mouse Design 1")
-        actions.performScrollTo()
-        compose.waitForIdle()
-        // Bring the overflow anchor away from the viewport edge before opening
-        // the platform popup (older Android versions clip edge-anchored menus).
-        val viewport = mainList().fetchSemanticsNode()
-        val anchor = actions.fetchSemanticsNode()
-        val delta = (anchor.positionInRoot.y + anchor.size.height / 2f) -
-            (viewport.positionInRoot.y + viewport.size.height / 2f)
-        mainList().performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, delta) }
-        compose.waitForIdle()
+        // Older Android versions clip menus opened from the edge of the viewport.
+        centerInViewport("studio-main-scroll", actions)
         actions.assertIsDisplayed().performClick()
         compose.waitUntil(10_000) {
             compose.onAllNodesWithText("Export").fetchSemanticsNodes().isNotEmpty()

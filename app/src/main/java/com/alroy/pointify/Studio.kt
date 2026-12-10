@@ -616,7 +616,7 @@ private fun copyDisplayDiagnostics(
 /** A destination is data, not a captured UI callback. */
 private sealed interface StudioDestination {
     data class Home(val section: Screen?) : StudioDestination
-    data class Detail(val screen: Screen, val anchor: DetailAnchor = DetailAnchor.Top) :
+    data class Detail(val screen: Screen, val anchor: DetailAnchor? = null) :
         StudioDestination
 }
 
@@ -647,11 +647,11 @@ internal class StudioNavigationState(
         ?: Screen.Home
     val showExit: Boolean get() = pendingExit != null
 
-    fun openDetail(section: Screen, anchor: DetailAnchor = DetailAnchor.Top) {
+    fun openDetail(section: Screen, anchor: DetailAnchor? = null) {
         val previous = page
         if (previous == Screen.Editor && section != Screen.Editor) finishEditor()
         if (previous != Screen.Editor && section == Screen.Editor) editor.restoreFromHome()
-        detailAnchor.value = anchor.key
+        detailAnchor.value = anchor?.key
         screenName.value = section.name
     }
 
@@ -820,14 +820,14 @@ private class StudioEditorActions(
 
     fun select(profile: SavedPointer) {
         if (!enabled()) return
-        navigation.openDetail(Screen.Editor)
+        navigation.openDetail(Screen.Editor, DetailAnchor.Top)
         val id = profile.id.takeIf { candidate -> profiles().any { it.id == candidate } }
         editor.select(profile.design.validated(), id)
     }
 
     fun importImage(id: String) {
         // Import completion is delivered while file operations still own the busy flag.
-        navigation.openDetail(Screen.Editor)
+        navigation.openDetail(Screen.Editor, DetailAnchor.Top)
         editor.importImage(id)
     }
 
@@ -892,9 +892,16 @@ private class StudioLibraryState(
     private val suggestedState: MutableState<String?>
 ) {
     fun open(selected: LibraryFilter, navigation: StudioNavigationState) {
+        // Re-expanding All preserves scroll, but a collection link is an explicit
+        // destination. Never reopen it at a row from a previous visit or filter.
+        val anchor = if (selected == LibraryFilter.All && selected == filter) {
+            null
+        } else {
+            DetailAnchor.Top
+        }
         filter = selected
         if (selected == LibraryFilter.Suggested) suggestedFilter = null
-        navigation.openDetail(Screen.Library)
+        navigation.openDetail(Screen.Library, anchor)
     }
 
     var filter: LibraryFilter

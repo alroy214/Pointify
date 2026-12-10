@@ -48,7 +48,7 @@ internal fun StudioHomeScreen(
     scale: Float,
     apply: () -> Unit,
     edit: (PointerDesign) -> Unit,
-    openDetail: (Screen, DetailAnchor) -> Unit,
+    openDetail: (Screen, DetailAnchor?) -> Unit,
     openLibrary: (LibraryFilter) -> Unit,
     choose: (SavedPointer) -> Unit,
     favorite: (SavedPointer) -> Unit,
@@ -74,7 +74,7 @@ private fun HomePointerStage(
     busy: Boolean,
     canApply: Boolean,
     apply: () -> Unit,
-    openDetail: (Screen, DetailAnchor) -> Unit
+    openDetail: (Screen, DetailAnchor?) -> Unit
 ) {
     Column(
         modifier = Modifier.fillMaxWidth().testTag("stage-Home"),
@@ -122,7 +122,7 @@ private fun HomePointerStage(
             }
             OutlinedButton(
                 onClick = {
-                    openDetail(Screen.Editor, DetailAnchor.Top)
+                    openDetail(Screen.Editor, null)
                 },
                 modifier = Modifier.weight(
                     1f
@@ -268,7 +268,7 @@ private fun HomeEditorStage(
     tabletScale: Float,
     scale: Float,
     edit: (PointerDesign) -> Unit,
-    openDetail: (Screen, DetailAnchor) -> Unit
+    openDetail: (Screen, DetailAnchor?) -> Unit
 ) {
     Column(
         modifier = Modifier.fillMaxWidth().testTag("stage-Editor"),
@@ -280,7 +280,7 @@ private fun HomeEditorStage(
             ),
             stringResource(R.string.ui_make_the_pointer_yours),
             {
-                openDetail(Screen.Editor, DetailAnchor.Top)
+                openDetail(Screen.Editor, null)
             }
         ) {
             QuickPointerAdjustments(draft, edit)
@@ -367,7 +367,7 @@ private fun QuickPointerAdjustments(draft: PointerDesign, edit: (PointerDesign) 
 @Composable
 private fun HomeSettingsStage(
     state: StudioState,
-    openDetail: (Screen, DetailAnchor) -> Unit,
+    openDetail: (Screen, DetailAnchor?) -> Unit,
     setRemouse: (Boolean) -> Unit,
     showReset: () -> Unit
 ) {
@@ -381,7 +381,7 @@ private fun HomeSettingsStage(
             ),
             stringResource(R.string.ui_pointer_behavior_and_app_preferences),
             {
-                openDetail(Screen.Settings, DetailAnchor.Top)
+                openDetail(Screen.Settings, null)
             }
         ) {
             ToggleRow(

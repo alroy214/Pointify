@@ -5,8 +5,6 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -187,15 +185,14 @@ private fun EditorTransferMenu(
 ) {
     var open by remember(enabled) { mutableStateOf(false) }
     Box {
-        EditorSecondaryButton(
-            onClick = { open = true },
+        EditorToolButton(
+            label = stringResource(label),
+            glyph = glyph,
             enabled = enabled,
-            modifier = Modifier.testTag(tag)
-        ) {
-            ActionGlyph(glyph)
-            Spacer(Modifier.width(StudioDimensions.CompactIconGap))
-            Text(stringResource(label))
-        }
+            onClick = { open = true },
+            modifier = Modifier.testTag(tag),
+            menu = true
+        )
         DropdownMenu(expanded = open && enabled, onDismissRequest = { open = false }) {
             items { open = false }
         }

@@ -102,14 +102,22 @@ internal fun rememberStudioFileActions(
                 launchImageShare(context, uri)
             }
         },
-        exportImage = { design ->
-            executor.execute({ context.getString(R.string.status_export_failed) }) {
-                val uri = files.prepareImageShare(design)
-                withContext(Dispatchers.IO) { downloadSharedImage(context, uri) }
-                onMessage(context.getString(R.string.editor_download_saved))
-            }
-        }
+        exportImage = { design -> exportImage(context, files, executor, design, onMessage) }
     )
+}
+
+private fun exportImage(
+    context: android.content.Context,
+    files: StudioFileOperations,
+    executor: FileActionExecutor,
+    design: PointerDesign,
+    onMessage: (String) -> Unit
+) {
+    executor.execute({ context.getString(R.string.status_export_failed) }) {
+        val uri = files.prepareImageShare(design)
+        withContext(Dispatchers.IO) { downloadSharedImage(context, uri) }
+        onMessage(context.getString(R.string.editor_download_saved))
+    }
 }
 
 @Composable

@@ -51,20 +51,19 @@ internal fun StudioCustomizeScreen(
     }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         DesignSaveActions(hasSavedDesign, actions.enabled, save, saveNew, canApply, apply) {
-            EditorShareMenu(profile, actions, shareImage)
             EditorOverflowMenu(profile, hasSavedDesign, actions, saveNew)
         }
         EditorFileActions(
             actions.enabled,
-            canApply,
-            preview,
-            previewSeconds,
-            cancelPreview,
             importImage,
             importDesign,
             aiDesigner = { AiDesignerEntry(images, actions.enabled, edit) },
+            shareMenu = { EditorShareMenu(profile, actions, shareImage) },
             exportMenu = { EditorExportMenu(profile, actions, exportImage) }
         )
+    }
+    val tryAction: @Composable () -> Unit = {
+        EditorPreviewActions(canApply, preview, previewSeconds, cancelPreview)
     }
     if (wide) {
         Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
@@ -73,7 +72,8 @@ internal fun StudioCustomizeScreen(
                     draft,
                     images,
                     false,
-                    headerActions = historyActions
+                    headerActions = historyActions,
+                    tryAction = tryAction
                 )
                 Precision(draft, images, edit, anchor(DetailAnchor.Precision))
             }
@@ -86,11 +86,11 @@ internal fun StudioCustomizeScreen(
             draft,
             images,
             false,
-            headerActions = historyActions
+            headerActions = historyActions,
+                    tryAction = tryAction
         )
         EditorControls(draft, edit, anchor(DetailAnchor.Shape))
         Precision(draft, images, edit, anchor(DetailAnchor.Precision))
     }
     displayScaling()
 }
-

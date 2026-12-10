@@ -21,6 +21,7 @@ class CommunityTransferControllerTest {
     private var creates = 0
     private var resolves = 0
     private var failCreate = false
+    private var image: ByteArray? = null
     private var failRead = false
     private var items = listOf(OwnPublication("uid_1",1,"Existing",PublicationStatus.HIDDEN))
     private var nextReadGate: CompletableDeferred<Unit>? = null
@@ -28,7 +29,7 @@ class CommunityTransferControllerTest {
         override suspend fun listSources() = listOf(source)
         override suspend fun resolveReviewedSource(sourceId: String): CommunityDesignPayload {
             resolves++
-            return CommunityDesignPayload(pointer,null)
+            return CommunityDesignPayload(pointer,image)
         }
         override suspend fun openValidatedPreview(design: DownloadedDesign) = Unit
     }
@@ -118,6 +119,20 @@ class CommunityTransferControllerTest {
         controller.confirmPublication(2); runCurrent()
         assertEquals(0,creates)
         assertEquals(0,resolves)
+        controller.close(); gallery.close()
+    }
+
+    @Test fun localImageRejectionShowsSpecificErrorWithoutAmbiguousWrite() = runTest(dispatcher) {
+        image = byteArrayOf(1)
+        val gallery = gallery()
+        val controller = CommunityTransferController(gallery,studio,remote,remote)
+        controller.preparePublication(requireNotNull(publicationRequest(gallery.state.value.publication)))
+        runCurrent()
+        controller.confirmPublication(2); runCurrent()
+        assertEquals(1,resolves)
+        assertEquals(0,creates)
+        assertEquals(CommunityFailure.IMAGE_NOT_ALLOWED,controller.state.value.failure)
+        assertNull(controller.state.value.reviewRequired)
         controller.close(); gallery.close()
     }
 

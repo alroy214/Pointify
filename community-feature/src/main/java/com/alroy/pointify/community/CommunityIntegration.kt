@@ -22,9 +22,10 @@ interface CommunityStudioBridge {
     suspend fun openValidatedPreview(design: DownloadedDesign)
 }
 
-enum class TransferStage { RESOLVE, CREATE_DRAFT, UPLOAD_ICON, PUBLISH }
+enum class TransferStage { RESOLVE, CREATE_DRAFT, PUBLISH }
 sealed interface PublicationOutcome {
     data class Published(val id: String) : PublicationOutcome
+    data object ImageNotAllowed : PublicationOutcome
     /** A failed request may have committed. Refresh My designs before doing anything else. */
     data class NeedsReview(val slot: Int, val knownDraftId: String?, val stage: TransferStage) : PublicationOutcome
 }
@@ -41,14 +42,13 @@ class PublicationCoordinator(
         return try {
             val payload = studio.resolveReviewedSource(request.sourceId)
             currentCoroutineContext().ensureActive()
+            // The local editor and legacy downloads may still use images, but
+            // new Community publications must be vector-only.
+            if (payload.hasCustomImage) return PublicationOutcome.ImageNotAllowed
+            val publicMetadata = request.copy(title = "Pointer", description = "")
             stage = TransferStage.CREATE_DRAFT
-            val created = remote.createDraft(slot,request,payload)
+            val created = remote.createDraft(slot, publicMetadata, payload)
             id = created
-            currentCoroutineContext().ensureActive()
-            payload.imageCopy()?.let {
-                stage = TransferStage.UPLOAD_ICON
-                remote.uploadDraftIcon(created,it)
-            }
             currentCoroutineContext().ensureActive()
             stage = TransferStage.PUBLISH
             remote.publishDraft(created)
@@ -68,7 +68,7 @@ class PublicationCoordinator(
     }
 }
 
-enum class CommunityFailure { CONNECTION, ACCESS, CAPACITY, UNKNOWN }
+enum class CommunityFailure { CONNECTION, ACCESS, CAPACITY, IMAGE_NOT_ALLOWED, UNKNOWN }
 class CommunityOperationException(val failure: CommunityFailure, cause: Throwable) : Exception(cause)
 fun communityFailure(error: Exception): CommunityFailure =
     (error as? CommunityOperationException)?.failure ?: CommunityFailure.UNKNOWN

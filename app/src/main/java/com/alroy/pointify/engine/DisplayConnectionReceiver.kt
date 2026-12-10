@@ -21,9 +21,15 @@ class DisplayConnectionReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                // Display registration may trail the cable event.
-                delay(SETTLE_MS)
-                AdaptiveScalingService.startIfNeeded(app, StudioStore(app).states.first())
+                val store = StudioStore(app)
+                // Registering an external DeX display can take longer than the cable event.
+                for (waitMs in DISPLAY_SETTLE_STEPS_MS) {
+                    delay(waitMs)
+                    val result = AdaptiveScalingService.startIfNeeded(app, store.states.first())
+                    if (result != ScalingStartResult.AWAITING_DISPLAY) {
+                        break
+                    }
+                }
             } finally {
                 pending.finish()
             }
@@ -32,7 +38,7 @@ class DisplayConnectionReceiver : BroadcastReceiver() {
 
     private companion object {
         const val TAG = "PointifyScaling"
-        const val SETTLE_MS = 1_000L
+        val DISPLAY_SETTLE_STEPS_MS = listOf(250L, 750L, 1_250L, 1_750L)
         val ACTIONS = setOf(
             "android.intent.action.HDMI_PLUGGED",
             UsbManager.ACTION_USB_DEVICE_ATTACHED,

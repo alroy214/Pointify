@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -25,7 +26,9 @@ class StudioNavigationOverflowTest {
     @Test
     fun narrowBottomBarScrollsToSettingsAndKeepsIndicatorInsideTab() {
         val selected = mutableStateOf(Screen.Home)
+        var doubleTapTimeout = 0L
         compose.setContent {
+            doubleTapTimeout = LocalViewConfiguration.current.doubleTapTimeoutMillis
             MaterialTheme {
                 Box(Modifier.size(width = 260.dp, height = 150.dp)) {
                     StudioBottomBar(
@@ -40,7 +43,11 @@ class StudioNavigationOverflowTest {
 
         compose.onNodeWithTag("navigation-track").performTouchInput { swipeLeft() }
         val settings = compose.onNodeWithTag("nav-Settings")
-        settings.assertIsDisplayed().performClick().assertIsSelected()
+        settings.assertIsDisplayed().performClick()
+        // CombinedClickable waits out a possible second tap before it selects the destination.
+        compose.mainClock.advanceTimeBy(doubleTapTimeout)
+        compose.mainClock.advanceTimeByFrame()
+        settings.assertIsSelected()
         val tab = settings.fetchSemanticsNode().boundsInRoot
         val pill = compose.onNodeWithTag("navigation-indicator").fetchSemanticsNode().boundsInRoot
         assertTrue(pill.left > tab.left && pill.right < tab.right)
@@ -49,7 +56,9 @@ class StudioNavigationOverflowTest {
     @Test
     fun shortRailScrollsToLastTabWithoutCroppingItsSelectionPill() {
         val selected = mutableStateOf(Screen.Home)
+        var doubleTapTimeout = 0L
         compose.setContent {
+            doubleTapTimeout = LocalViewConfiguration.current.doubleTapTimeoutMillis
             MaterialTheme {
                 Box(Modifier.size(width = 360.dp, height = 220.dp)) {
                     StudioRail(selected.value.ordinal.toFloat(), selected.value, {
@@ -62,7 +71,11 @@ class StudioNavigationOverflowTest {
 
         compose.onNodeWithTag("navigation-rail-track").performTouchInput { swipeUp() }
         val settings = compose.onNodeWithTag("nav-Settings")
-        settings.assertIsDisplayed().performClick().assertIsSelected()
+        settings.assertIsDisplayed().performClick()
+        // CombinedClickable waits out a possible second tap before it selects the destination.
+        compose.mainClock.advanceTimeBy(doubleTapTimeout)
+        compose.mainClock.advanceTimeByFrame()
+        settings.assertIsSelected()
         val tab = settings.fetchSemanticsNode().boundsInRoot
         val pill = compose.onNodeWithTag(
             "navigation-rail-indicator"

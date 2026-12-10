@@ -56,11 +56,11 @@ PR Preview installs alongside Stable with its own signing certificate; it does n
 
 <p><a href="enabler/README.md"><img src="enabler/app/src/main/res/drawable-xxxhdpi/pointify_icon_artwork.webp" alt="Pointify Enabler icon" width="52"></a></p>
 
-**On a compatible Samsung Galaxy:** install Pointify only. It can change the mouse pointer system-wide, including outside the app, without root or Enabler.
+Use **Pointify Enabler** to apply and restore the system pointer on a supported device that needs the extra connection. You still design, save and apply your pointers in Pointify. Enabler requires a working **Vector (API 102)** setup and matching permanent release signatures; it does not work with Pointify Preview.
 
-**On a supported Google Pixel:** Pointify can design and save pointers on its own. If you already have a working **Vector (API 102)** setup, the separate Enabler APK lets Pointify apply and restore the system pointer. You still design and apply from Pointify; Enabler adds the system connection, not a second editor.
+**On a compatible Samsung Galaxy, install Pointify only.** It can change the system pointer without root or Enabler.
 
-Enabler works only on supported runtimes with a matching permanent release signature. It **does not work with Pointify Preview**. Enabler v1 was physically verified on a Pixel 9 Pro XL; that does not guarantee support for every Pixel, firmware, or Enabler version.
+*Compatibility note:* Current Enabler builds support eligible Google Pixels only. Enabler v1 was tested on a Pixel 9 Pro XL; root alone does not make other devices compatible.
 
 [Read Enabler compatibility and setup](enabler/README.md).
 

@@ -5,7 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -91,7 +92,6 @@ private class UpdateScreenState(context: Context) {
     }
 }
 
-
 @Composable
 private fun UpdateScreen() {
     val context = LocalContext.current
@@ -161,9 +161,10 @@ private fun UpdateScreen() {
     if (browserFailed) Text(stringResource(R.string.updates_browser_failed))
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ChannelControls(channel: AppReleaseChannel, select: (AppReleaseChannel) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         AppReleaseChannel.entries.forEach { choice ->
             val label = when (choice) {
                 AppReleaseChannel.STABLE -> R.string.updates_stable_channel
@@ -223,10 +224,15 @@ private fun UpdateSummary(
                 )
             }
         } else {
-            Text(stringResource(
-                if (latest.version == current) R.string.updates_latest
-                else R.string.updates_installed_newer
-            ))
+            Text(
+                stringResource(
+                    if (latest.version == current) {
+                        R.string.updates_latest
+                    } else {
+                        R.string.updates_installed_newer
+                    }
+                )
+            )
         }
     }
 }

@@ -56,7 +56,9 @@ PR Preview installs alongside Stable with its own signing certificate; it does n
 
 <p><a href="enabler/README.md"><img src="enabler/app/src/main/res/drawable-xxxhdpi/pointify_icon_artwork.webp" alt="Pointify Enabler icon" width="52"></a></p>
 
-**If Pointify can't change the system pointer on your device**, check the [Enabler compatibility and setup guide](enabler/README.md) before installing the companion APK. You'll need a working **Vector (API 102)** setup and matching signed releases of Pointify and Enabler, not Pointify Preview. You still design, save, apply and restore your cursor in Pointify.
+**Want to use Pointify on a non-Samsung device?** Pointify Enabler is an add-on for rooted devices that lets you change the system pointer on compatible setups.
+
+Already running **Vector (API 102)**? Use the matching signed releases of Pointify and Enabler, not Pointify Preview. [Check compatibility and get set up](enabler/README.md).
 
 **On a compatible Samsung Galaxy**, install Pointify only. No root or Enabler needed.
 

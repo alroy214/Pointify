@@ -12,10 +12,12 @@ data class GalleryDesign(
     val rating: Int,
     val pointer: CommunityPointer? = null,
     val hasImage: Boolean = false,
+    val expertMime: String? = null,
 ) {
     init {
         require(id.isNotBlank() && creatorId.isNotBlank())
         require(title.isNotBlank() && rating >= 0)
+        require(expertMime == null || (!hasImage && expertMime in setOf("image/png", "image/gif")))
     }
 }
 

@@ -20,10 +20,10 @@ class FirestoreCommunityRepository internal constructor(
     app: FirebaseApp,
     environment: FirebaseEnvironment?,
     private val db: FirebaseFirestore,
-    private val enableExpertMediaReads: Boolean = false,
+    private val expertCatalogSource: ExpertPublicCatalogSource? = null,
 ) : CommunityCatalogRepository, CommunitySocialRepository, CommunityReportsRepository, CommunityTransferRepository, OwnPublicationsRepository, CommunityProfileRepository {
-    constructor(app: FirebaseApp, environment: FirebaseEnvironment, enableExpertMediaReads: Boolean = false) :
-        this(app, environment, memoryFirestore(app, environment), enableExpertMediaReads)
+    constructor(app: FirebaseApp, environment: FirebaseEnvironment, expertCatalogSource: ExpertPublicCatalogSource? = null) :
+        this(app, environment, memoryFirestore(app, environment), expertCatalogSource)
     init {
         if (environment == null) CommunityBuildIsolation.requireDemo(app, db)
         else {
@@ -51,11 +51,37 @@ class FirestoreCommunityRepository internal constructor(
         val last: DocumentSnapshot,
     ) : CatalogCursor
 
+    private class ExpertCursor(
+        val owner: FirestoreCommunityRepository,
+        val uid: String?,
+        val query: CatalogQuery,
+        val token: String,
+    ) : CatalogCursor
+
     override suspend fun loadPage(query: CatalogQuery, cursor: CatalogCursor?): CatalogPage =
         catalogCall { loadPageInternal(query, cursor) }
 
     private suspend fun loadPageInternal(query: CatalogQuery, cursor: CatalogCursor?): CatalogPage {
         val viewer = viewer()
+        if (query.collection == CatalogCollection.EXPERT) {
+            val source = expertCatalogSource ?: throw CommunityOperationException(CommunityFailure.ACCESS, IllegalStateException("Missing Expert feed"))
+            val token = if (cursor == null) null else {
+                require(cursor is ExpertCursor && cursor.owner === this && cursor.uid == viewer && cursor.query == query)
+                cursor.token
+            }
+            val page = source.load(query, token)
+            sameSession(viewer)
+            require(page.designs.size <= PAGE_SIZE && page.designs.all { it.expertMime != null && !it.hasImage })
+            val names = mutableMapOf<String, String>()
+            val public = page.designs.map { design ->
+                val creator = design.creatorId
+                sameSession(viewer)
+                val name = names[creator] ?: displayName(creator, viewer).also { names[creator] = it }
+                design.copy(creatorName = name)
+            }
+            sameSession(viewer)
+            return CatalogPage(public, page.next?.let { ExpertCursor(this, viewer, query, it) })
+        }
         var q: Query = designs.whereEqualTo("status", "published")
         query.category?.let { q = q.whereEqualTo("category", it.name.lowercase(Locale.ROOT)) }
         if (query.order == CatalogOrder.POPULAR) q = q.orderBy("rating", Query.Direction.DESCENDING)
@@ -385,40 +411,37 @@ class FirestoreCommunityRepository internal constructor(
         val doc = ref.get(Source.SERVER).await()
         require(doc.getString("status") == "published" && doc.getLong("version") == 1L)
         val pointer = doc.communityPointer()
-        val hasLegacyImage = requireNotNull(doc.getBoolean("hasImage"))
-        val image = if (hasLegacyImage) {
+        val image = if (requireNotNull(doc.getBoolean("hasImage"))) {
             sameSession(viewer)
             requireNotNull(ref.collection("payload").document("icon").get(Source.SERVER).await().getBlob("png")).toBytes()
         } else null
         image?.let { withContext(Dispatchers.Default) { CommunityPng.validateDecoded(it) } }
-        val expert = if (enableExpertMediaReads && sessionVerified && !hasLegacyImage) {
-            sameSession(viewer)
-            readExpertMedia(ref)
-        } else null
-        // Recheck the current status after obtaining the payload.
         sameSession(viewer)
-        val current = ref.get(Source.SERVER).await()
-        require(current.getString("status") == "published")
-        if (expert != null) {
-            require(current.getString("ownerUid") == doc.getString("ownerUid"))
-            require(current.communityPointer() == pointer && current.getBoolean("hasImage") == false)
-        }
+        require(ref.get(Source.SERVER).await().getString("status") == "published")
         sameSession(viewer)
-        return DownloadedDesign(id, publicDesignTitle(requireNotNull(doc.getString("slot")).toInt()), requireNotNull(doc.getString("ownerUid")),
-            CommunityDesignPayload(pointer, image, expert))
+        return DownloadedDesign(id, publicDesignTitle(requireNotNull(doc.getString("slot")).toInt()),
+            requireNotNull(doc.getString("ownerUid")), CommunityDesignPayload(pointer, image))
     }
 
-    private suspend fun readExpertMedia(
-        ref: com.google.firebase.firestore.DocumentReference
-    ): CommunityExpertMedia? {
-        return try {
-            val doc = ref.collection("expertMedia").document("current").get(Source.SERVER).await()
-            if (doc.exists()) doc.safeExpertMedia() else null
-        } catch (e: com.google.firebase.firestore.FirebaseFirestoreException) {
-            // Older rules, a nonpilot viewer, or a vector with no adjunct all retain vector behavior.
-            if (e.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED) null
-            else throw e
-        }
+    override suspend fun downloadPublishedExpert(id: String): DownloadedDesign = catalogCall {
+        if (expertCatalogSource is SparkExpertBoard) return@catalogCall expertCatalogSource.open(id)
+        check(expertCatalogSource != null)
+        val viewer = viewer()
+        val ref = db.collection("expertPublications").document(pathSegment(id))
+        val doc = ref.get(Source.SERVER).await()
+        require(doc.getString("status") == "published" && doc.getLong("version") == 1L)
+        require(doc.getBoolean("hasImage") == false)
+        val owner = requireNotNull(doc.getString("ownerUid"))
+        val pointer = doc.communityPointer()
+        sameSession(viewer)
+        val media = ref.collection("media").document("current").get(Source.SERVER).await().safeExpertMedia()
+        val current = ref.get(Source.SERVER).await()
+        require(current.getString("status") == "published" && current.getLong("version") == 1L)
+        require(current.getString("ownerUid") == owner && current.communityPointer() == pointer)
+        require(current.getBoolean("hasImage") == false && current.getString("mime") == media.mime)
+        sameSession(viewer)
+        val title = if (media.mime == "image/gif") "Expert GIF" else "Expert PNG"
+        DownloadedDesign(id, title, owner, CommunityDesignPayload(pointer, null, media))
     }
 
     private fun DocumentSnapshot.galleryDesign(name: String) = GalleryDesign(

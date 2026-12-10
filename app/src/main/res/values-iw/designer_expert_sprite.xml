@@ -1,0 +1,4 @@
+<resources>
+    <string name="designer_expert_sprite_hint">פיקסל־ארט ללא אינטרנט. נסה תיאור קצר באנגלית, למשל red dragon או green ring.</string>
+    <string name="designer_expert_sprite_words">מודל הפיקסל־ארט לא מזהה את התיאור הזה. נסה ביטוי קצר באנגלית.</string>
+</resources>

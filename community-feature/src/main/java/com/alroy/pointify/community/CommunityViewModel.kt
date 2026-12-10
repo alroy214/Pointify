@@ -25,6 +25,7 @@ data class CommunityUiState(
     val homeStars: Map<String, Boolean> = emptyMap(),
     val homeStarBusy: Set<String> = emptySet(),
     val publicCatalog: Boolean = false,
+    val collection: CatalogCollection = CatalogCollection.DESIGNS,
 )
 
 fun mergeCatalog(current: List<GalleryDesign>, page: List<GalleryDesign>): List<GalleryDesign> =
@@ -37,11 +38,12 @@ class CommunityViewModel(
     private val catalog: CommunityCatalogRepository,
     private val socialRepository: CommunitySocialRepository,
     val canInteract: Boolean = true,
+    val canBrowseExpert: Boolean = false,
 ) : ViewModel() {
     private val mutable = MutableStateFlow(CommunityUiState())
     val state = mutable.asStateFlow()
     private var cursor: CatalogCursor? = null
-    // At most one first page per category/order, scoped to this authenticated host.
+    // At most one first page per collection/category/order, scoped to this authenticated host.
     private val recentPages = mutableMapOf<CatalogQuery, List<GalleryDesign>>()
     private var galleryJob: Job? = null
     private val homeStarJobs = mutableMapOf<String, Job>()
@@ -76,10 +78,10 @@ class CommunityViewModel(
         val generation = ++revision
         cursor = null
         val old = mutable.value
-        val query = CatalogQuery(old.gallery.filter.category, old.order)
+        val query = CatalogQuery(old.gallery.filter.category, old.order, old.collection)
         val hadReady = old.gallery.loadState == GalleryLoadState.Ready && recentPages.isNotEmpty()
         mutable.value = old.copy(screen = CommunityScreen.GALLERY, gallery = old.gallery.copy(
-            designs = if (hadReady) recentPages[query] ?: old.gallery.designs else emptyList(),
+            designs = if (hadReady) recentPages[query].orEmpty() else emptyList(),
             selectedDesignId = null,
             loadState = if (hadReady) GalleryLoadState.Ready else GalleryLoadState.Loading,
             refreshing = hadReady, failure = null),
@@ -108,13 +110,18 @@ class CommunityViewModel(
             catch (e: Exception) {
                 if (generation == revision) mutable.value = mutable.value.let {
                     val failure = communityFailure(e)
-                    val keepPublic = it.publicCatalog && failure == CommunityFailure.CONNECTION
-                    recentPages.clear()
-                    homeLoadedAt = null
-                    it.copy(homeCatalog = it.homeCatalog.takeIf { keepPublic }, homeFailure = failure,
-                        publicCatalog = keepPublic,
-                        gallery = it.gallery.copy(designs = emptyList(), refreshing = false,
-                        loadState = GalleryLoadState.Failed, failure = communityFailure(e)))
+                    val failedGallery = it.gallery.copy(designs = emptyList(), refreshing = false,
+                        loadState = GalleryLoadState.Failed, failure = failure)
+                    if (query.collection == CatalogCollection.EXPERT) {
+                        recentPages.keys.removeAll { key -> key.collection == CatalogCollection.EXPERT }
+                        it.copy(gallery = failedGallery)
+                    } else {
+                        val keepPublic = it.publicCatalog && failure == CommunityFailure.CONNECTION
+                        recentPages.clear()
+                        homeLoadedAt = null
+                        it.copy(homeCatalog = it.homeCatalog.takeIf { keepPublic }, homeFailure = failure,
+                            publicCatalog = keepPublic, gallery = failedGallery)
+                    }
                 }
             }
         }
@@ -172,7 +179,7 @@ class CommunityViewModel(
         mutable.value = old.copy(loadingMore = true, actionFailed = false)
         galleryJob = viewModelScope.launch {
             try {
-                val page = catalog.loadPage(CatalogQuery(old.gallery.filter.category, old.order), next)
+                val page = catalog.loadPage(CatalogQuery(old.gallery.filter.category, old.order, old.collection), next)
                 if (generation == revision) {
                     cursor = page.next
                     val now = mutable.value
@@ -184,6 +191,14 @@ class CommunityViewModel(
                 if (generation == revision) mutable.value = mutable.value.copy(loadingMore = false, actionFailed = true)
             }
         }
+    }
+
+    fun collection(value: CatalogCollection) {
+        val old = mutable.value
+        if (closed || old.collection == value || (value == CatalogCollection.EXPERT && !canBrowseExpert)) return
+        mutable.value = old.copy(collection = value, order = CatalogOrder.NEWEST,
+            gallery = old.gallery.copy(filter = old.gallery.filter.copy(category = null, search = "")))
+        refresh()
     }
 
     fun search(value: String) {
@@ -201,7 +216,7 @@ class CommunityViewModel(
     }
 
     fun order(value: CatalogOrder) {
-        if (closed || mutable.value.order == value) return
+        if (closed || mutable.value.order == value || mutable.value.collection == CatalogCollection.EXPERT) return
         mutable.value = mutable.value.copy(order = value)
         refresh()
     }
@@ -287,11 +302,11 @@ class CommunityViewModel(
         val old = mutable.value
         val home = old.homeCatalog ?: return
         if (home.none { it.id == id }) return
-        if (old.gallery.designs.none { it.id == id }) {
+        if (old.collection != CatalogCollection.DESIGNS || old.gallery.designs.none { it.id == id }) {
             galleryJob?.cancel()
             revision++
             cursor = null
-            mutable.value = old.copy(order = CatalogOrder.NEWEST, canLoadMore = false,
+            mutable.value = old.copy(collection = CatalogCollection.DESIGNS, order = CatalogOrder.NEWEST, canLoadMore = false,
                 loadingMore = false, gallery = old.gallery.copy(designs = home,
                     filter = old.gallery.filter.copy(category = null, search = "")))
         }
@@ -308,7 +323,7 @@ class CommunityViewModel(
         socialJob = null
         socialRevision++
         mutable.value = old.copy(screen = CommunityScreen.DETAILS, gallery = gallery, social = null, actionFailed = false)
-        socialAction { socialRepository.loadSocial(id) }
+        if (old.collection == CatalogCollection.DESIGNS) socialAction { socialRepository.loadSocial(id) }
     }
 
     fun retrySocial() = socialAction { socialRepository.loadSocial(it) }
@@ -328,7 +343,8 @@ class CommunityViewModel(
         if (closed) return
         val old = mutable.value
         val id = selectedDesign(old.gallery)?.id ?: return
-        if (old.screen != CommunityScreen.DETAILS || socialJob?.isActive == true) return
+        if (old.screen != CommunityScreen.DETAILS || old.collection != CatalogCollection.DESIGNS ||
+            socialJob?.isActive == true) return
         val generation = ++socialRevision
         cardStarVersions[id] = (cardStarVersions[id] ?: 0L) + 1
         mutable.value = old.copy(social = old.social?.copy(submitting = true), actionFailed = false)

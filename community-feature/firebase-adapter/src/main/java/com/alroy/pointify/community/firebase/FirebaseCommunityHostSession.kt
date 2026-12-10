@@ -18,13 +18,14 @@ class FirebaseCommunityHostSession(
     config: CommunityFirebaseConfig,
     webClientId: String?,
     enableCloudBackup: Boolean = false,
-    enableExpertMediaReads: Boolean = false,
+    expertCatalogSource: ExpertPublicCatalogSource? = null,
+    sparkAssetIds: List<String> = emptyList(),
     private val onSessionInvalidated: () -> Unit,
 ) {
     private val environment = FirebaseEnvironment.PREVIEW
     private val app = CommunityFirebaseBootstrap.initialize(activity, environment, config)
     private val auth = FirebaseAuth.getInstance(app)
-    private val session = FirebaseCommunitySession(app, environment, enableExpertMediaReads)
+    private val session = FirebaseCommunitySession(app, environment, expertCatalogSource, sparkAssetIds)
     private var closed = false
     private var observedIdentity: AccountIdentity? = null
     private val gateway = FirebaseAccountGateway(CommunityAuth(app, environment), { activity }, webClientId)

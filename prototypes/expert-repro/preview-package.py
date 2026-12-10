@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Stage only the pinned CPU runtime needed by #95 and verify its unsigned-for-distribution APK."""
 import argparse
-from hashlib import file_digest
+from hashlib import file_digest, sha256
 from pathlib import Path
 import re
+import runpy
 import shutil
 import subprocess
 import tempfile
@@ -12,6 +13,10 @@ import zipfile
 ORT_AAR_SHA = "82048d1f462218adae4ba76477089ab0ba76093d84f733540066db1a8ba6b827"
 ORT_NOTICE_DIR = "assets/licenses/pointify-expert"
 ORT_FILES = ("libonnxruntime.so", "libonnxruntime4j_jni.so")
+SPRITE_ORT_SO_SHA = {
+    "libonnxruntime.so": "e40f09d07dc53726b8bfbf48a7907673b8f86718a057655a62790a39874a7302",
+    "libonnxruntime4j_jni.so": "2cc3f16ab527959a81b572adebcfb71a25ea4b8547c9b92d705b423e9c822d39",
+}
 PROBE = "libpointify_expert_probe.so"
 ARM = "arm64-v8a"
 NO_MODELS = (".gguf", ".onnx", ".safetensors", ".tflite")
@@ -73,7 +78,51 @@ def verify_native(path):
         raise SystemExit(f"Unexpected native ABI or ELF alignment: {path.name}")
 
 
-def verify_apk(apk, baseline, tools, firebase_config=None):
+def sprite_entries():
+    stage = runpy.run_path(str(Path(__file__).with_name("stage-embedded-sprite.py")))
+    prefix = "assets/pointify-expert-sprites"
+    notice = "assets/licenses/pointify-expert-sprites"
+    files = stage["FILES"]
+    return {
+        f"{prefix}/model.onnx": files["m-p1/model.onnx"],
+        f"{prefix}/vocab.json": files["vocab.json"],
+        f"{prefix}/palette.bin": files["palette.bin"],
+        f"{notice}/mini-pixel-art-LICENSE.txt": files["LICENSE"],
+        f"{notice}/mini-pixel-art-NOTICE.txt": files["NOTICE"],
+        f"{notice}/onnxruntime-license.txt": stage["ORT_LICENSE"],
+        f"{notice}/onnxruntime-third-party.txt": stage["ORT_NOTICE"],
+    }
+
+
+def verify_sprite_assets(archive, names, downloadable=False):
+    entries = sprite_entries()
+    if downloadable:
+        entries = {name: pin for name, pin in entries.items() if "onnxruntime-" not in name and not name.endswith(".onnx")}
+    for entry, (size, digest) in entries.items():
+        if names.count(entry) != 1 or archive.getinfo(entry).file_size != size:
+            raise SystemExit(f"Missing or duplicated pinned sprite asset: {entry}")
+        with archive.open(entry) as stream:
+            if file_digest(stream, "sha256").hexdigest() != digest:
+                raise SystemExit(f"Incorrect pinned sprite checksum: {entry}")
+    if any(n.endswith(f"/{PROBE}") for n in names):
+        raise SystemExit("Old SD-Turbo native probe must not accompany the sprite engine")
+
+
+def verify_downloadable_native(archive, names, tmp):
+    lib = "lib/arm64-v8a/libpointify_sprite.so"
+    if [n for n in names if n.endswith("/libpointify_sprite.so")] != [lib]:
+        raise SystemExit("Expected the sole ARM64 native sprite runtime")
+    if any(n.endswith(f"/{old}") for n in names for old in ORT_FILES):
+        raise SystemExit("Optional sprite mode may not bring the full ONNX Runtime")
+    info = archive.getinfo(lib)
+    if info.compress_type != zipfile.ZIP_DEFLATED or info.file_size >= 250_000:
+        raise SystemExit("Native sprite runtime is not safely compressed or exceeded the narrow expected budget")
+    output = Path(tmp) / "libpointify_sprite.so"
+    output.write_bytes(archive.read(lib))
+    verify_native(output)
+
+
+def verify_apk(apk, baseline, tools, firebase_config=None, embedded_sprite=False, downloadable=False):
     subprocess.run([str(tools / "zipalign"), "-c", "-P", "16", "4", str(apk)], check=True)
     subprocess.run([str(tools / "apksigner"), "verify", str(apk)], check=True)
     badging = subprocess.check_output([str(tools / "aapt2"), "dump", "badging", str(apk)], text=True)
@@ -81,9 +130,12 @@ def verify_apk(apk, baseline, tools, firebase_config=None):
         raise SystemExit("Expected the ordinary, minified Pointify Preview package")
     if apk.stat().st_size >= baseline.stat().st_size:
         raise SystemExit("Optimized Preview exceeds the existing debug size gate")
+    if downloadable and apk.stat().st_size > 7_500_000:
+        raise SystemExit("Downloadable Expert Preview exceeds the hard 7.5 MB cap")
     with zipfile.ZipFile(apk) as archive, tempfile.TemporaryDirectory() as tmp:
         names = archive.namelist()
-        if any(n.lower().endswith(NO_MODELS) for n in names):
+        allowed_models = {"assets/pointify-expert-sprites/model.onnx"} if embedded_sprite else set()
+        if {n for n in names if n.lower().endswith(NO_MODELS)} != allowed_models:
             raise SystemExit("Model weights cannot be packaged")
         firebase_assets = [n for n in names if n.lower().endswith(NO_FIREBASE_CONFIG)]
         if firebase_config is None:
@@ -95,7 +147,11 @@ def verify_apk(apk, baseline, tools, firebase_config=None):
                 raise SystemExit("Expected exactly the verified Preview-only Android client configuration")
         if not any(n.startswith("lib/x86_64/") and n.endswith(".so") for n in names):
             raise SystemExit("Existing x86_64 emulator support is missing")
-        for lib in (*ORT_FILES, PROBE):
+        if embedded_sprite or downloadable:
+            verify_sprite_assets(archive, names, downloadable)
+        if downloadable:
+            verify_downloadable_native(archive, names, tmp)
+        for lib in () if downloadable else ORT_FILES if embedded_sprite else (*ORT_FILES, PROBE):
             entry = f"lib/{ARM}/{lib}"
             if [n for n in names if n.endswith(f"/{lib}")] != [entry]:
                 raise SystemExit(f"Expected only an ARM64 Expert library: {lib}")
@@ -104,7 +160,9 @@ def verify_apk(apk, baseline, tools, firebase_config=None):
             output = Path(tmp) / lib
             output.write_bytes(archive.read(entry))
             verify_native(output)
-        for notice in (
+            if embedded_sprite and sha256(output.read_bytes()).hexdigest() != SPRITE_ORT_SO_SHA[lib]:
+                raise SystemExit(f"Incorrect pinned Android ORT checksum: {lib}")
+        for notice in () if embedded_sprite or downloadable else (
             "onnxruntime-license.txt", "onnxruntime-third-party.txt", "stable-diffusion-license.txt",
             "ggml-license.txt", "oniguruma-license.txt", "utf8proc-license.txt", "darts-clone-license.txt",
             "json-license.txt", "zip-license.txt", "httplib-license.txt", "stb-license.txt", "miniz-license.txt",
@@ -124,11 +182,16 @@ def main():
     for name in ("apk", "baseline", "tools"):
         verification.add_argument(name, type=Path)
     verification.add_argument("--firebase-config", type=Path)
+    sprite = verification.add_mutually_exclusive_group()
+    sprite.add_argument("--embedded-sprite", action="store_true")
+    sprite.add_argument("--downloadable-sprite", action="store_true")
     args = parser.parse_args()
     if args.command == "stage":
         stage(args.products, args.output)
     else:
-        verify_apk(args.apk, args.baseline, args.tools, args.firebase_config)
+        verify_apk(
+            args.apk, args.baseline, args.tools, args.firebase_config, args.embedded_sprite, args.downloadable_sprite
+        )
 
 
 if __name__ == "__main__":

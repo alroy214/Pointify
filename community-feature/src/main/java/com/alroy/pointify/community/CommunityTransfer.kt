@@ -36,4 +36,6 @@ interface CommunityTransferRepository {
     suspend fun publishDraft(id: String)
     suspend fun hideOwnDesign(id: String)
     suspend fun downloadPublished(id: String): DownloadedDesign
+    suspend fun downloadPublishedExpert(id: String): DownloadedDesign =
+        throw CommunityOperationException(CommunityFailure.ACCESS, IllegalStateException("Expert catalog unavailable"))
 }

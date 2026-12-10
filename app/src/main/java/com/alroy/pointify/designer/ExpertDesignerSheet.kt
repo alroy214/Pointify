@@ -48,7 +48,8 @@ private const val CENTER_HOTSPOT = .5f
 private data class ExpertEditorState(
     val draft: ExpertRasterDraft? = null,
     val generating: Boolean = false,
-    val failed: Boolean = false
+    val failed: Boolean = false,
+    val unsupported: Boolean = false
 )
 
 @Composable
@@ -71,9 +72,10 @@ internal fun ExpertDesignerContent(
         switchToBasic,
         generate = {
             if (!state.generating) {
+                val previous = state.draft
                 state = ExpertEditorState(generating = true)
                 val prompt = description
-                scope.launch { state = generateExpertDraft(session, prompt) }
+                scope.launch { state = generateExpertDraft(session, prompt, previous) }
             }
         },
         use = { draft ->
@@ -93,10 +95,13 @@ internal fun ExpertDesignerContent(
 
 private suspend fun generateExpertDraft(
     session: ExpertRasterSession,
-    prompt: String
+    prompt: String,
+    previous: ExpertRasterDraft?
 ): ExpertEditorState = try {
     val draft = session.generate(prompt)
     ExpertEditorState(draft = draft, failed = draft == null)
+} catch (_: UnsupportedExpertPrompt) {
+    ExpertEditorState(draft = previous, unsupported = true)
 } catch (e: CancellationException) {
     throw e
 } catch (_: Exception) {
@@ -146,7 +151,7 @@ private fun ExpertDesignerSheet(
                         ExpertCommunityReviewButton(draft, animated = false)
                         key(draft) { ExpertGifPanel(draft) }
                     }
-                    if (state.failed) Text(stringResource(R.string.designer_failed))
+                    ExpertFailureText(state)
                     if (state.generating) LinearProgressIndicator(Modifier.fillMaxWidth())
                     OutlinedTextField(
                         description,
@@ -164,6 +169,17 @@ private fun ExpertDesignerSheet(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun ExpertFailureText(state: ExpertEditorState) {
+    when {
+        state.unsupported -> Text(
+            stringResource(R.string.designer_expert_sprite_words),
+            Modifier.testTag("designer-expert-unsupported")
+        )
+        state.failed -> Text(stringResource(R.string.designer_failed))
     }
 }
 

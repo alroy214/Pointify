@@ -86,6 +86,18 @@ class CommunityTransferController(
         }
         action {
             mutable.value = mutable.value.copy(reviewedRequest = null, freeSlots = emptyList())
+            if (gallery.state.value.publication.source?.expertReview != null &&
+                trustedExpert?.requiresFixedSlot == true) {
+                val fixed = trustedExpert.fixedSlot()
+                if (!closed && request == currentRequest()) {
+                    mutable.value = mutable.value.copy(
+                        reviewedRequest = request,
+                        freeSlots = listOfNotNull(fixed),
+                        failure = if (fixed == null) CommunityFailure.EXPERT_PUBLICATION_UNAVAILABLE else null,
+                    )
+                }
+                return@action
+            }
             val items = readPublications()
             if (!closed && request == currentRequest()) {
                 mutable.value = mutable.value.copy(reviewedRequest = request,
@@ -150,7 +162,8 @@ class CommunityTransferController(
     fun preview(id: String) {
         if (closed || gallery.state.value.screen != CommunityScreen.DETAILS ||
             selectedDesign(gallery.state.value.gallery)?.id != id) return
-        action { coordinator.preview(id) }
+        val expert = gallery.state.value.collection == CatalogCollection.EXPERT
+        action { coordinator.preview(id, expert) }
     }
 
     fun cancelSelection() {

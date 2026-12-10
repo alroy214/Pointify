@@ -7,6 +7,15 @@ import com.alroy.pointify.community.CommunityProfileController
 import com.alroy.pointify.community.CommunityStudioBridge
 import com.alroy.pointify.community.CommunityTransferController
 import com.alroy.pointify.community.CommunityModerationController
+import com.alroy.pointify.community.CommunityCategory
+import com.alroy.pointify.community.CommunityDesignPayload
+import com.alroy.pointify.community.CommunityExpertMedia
+import com.alroy.pointify.community.CommunityPointer
+import com.alroy.pointify.community.DownloadedDesign
+import com.alroy.pointify.community.LocalPublicationSource
+import com.alroy.pointify.community.TrustedExpertMediaPublication
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
 import com.alroy.pointify.community.OwnPublicationsController
 import com.google.firebase.FirebaseApp
 
@@ -14,12 +23,14 @@ import com.google.firebase.FirebaseApp
 class FirebaseCommunitySession(
     private val app: FirebaseApp,
     private val environment: FirebaseEnvironment,
-    private val enableExpertMediaReads: Boolean = false,
+    private val expertCatalogSource: ExpertPublicCatalogSource? = null,
+    private val sparkAssetIds: List<String> = emptyList(),
 ) {
     private var identity: AccountIdentity? = null
     private var repository: FirestoreCommunityRepository? = null
     private var viewModel: CommunityViewModel? = null
     private var host: CommunityHostControllers? = null
+    private var sparkBoard: SparkExpertBoard? = null
 
     fun identityChanged(next: AccountIdentity?) {
         if (next == identity) return
@@ -34,9 +45,15 @@ class FirebaseCommunitySession(
             "Community account changed"
         }
         viewModel?.let { return it }
-        val next = FirestoreCommunityRepository(app, environment, enableExpertMediaReads)
+        sparkBoard = sparkAssetIds.takeIf { it.isNotEmpty() && environment == FirebaseEnvironment.PREVIEW }?.let {
+            SparkExpertBoard(FirebaseFirestore.getInstance(app)) { FirebaseAuth.getInstance(app).currentUser?.uid }
+        }
+        val source = sparkBoard ?: expertCatalogSource
+        val next = FirestoreCommunityRepository(app, environment, source)
         repository = next
-        return CommunityViewModel(next, next, canInteract = identity?.verified == true).also { viewModel = it }
+        return CommunityViewModel(
+            next, next, canInteract = identity?.verified == true, canBrowseExpert = source != null,
+        ).also { viewModel = it }
     }
 
     /** Explicit host entry; all controllers share the same authenticated repository. */
@@ -45,9 +62,12 @@ class FirebaseCommunitySession(
         host?.let { return it }
         val remote = checkNotNull(repository)
         val own = OwnPublicationsController(remote)
+        val board = sparkBoard
+        val picker = board?.let { SparkPresetPicker(studio, it, sparkAssetIds) } ?: studio
+        val publisher = board?.let { SparkPresetPublication(it, sparkAssetIds.toSet()) }
         return CommunityHostControllers(
             gallery,
-            CommunityTransferController(gallery, studio, remote, remote, own::publicationsChanged),
+            CommunityTransferController(gallery, picker, remote, remote, own::publicationsChanged, publisher),
             own,
             CommunityModerationController(gallery, remote, remote, remote, identity?.uid.orEmpty()),
             if (identity?.verified == true) CommunityProfileController(remote, studio) else null,
@@ -63,8 +83,59 @@ class FirebaseCommunitySession(
         host = null
         viewModel?.close()
         repository = null
+        sparkBoard = null
         viewModel = null
         // Retain only the identity marker so an explicit re-entry can recreate the session.
         // open() verifies that it still matches Firebase Auth. identityChanged(null) clears it on logout.
+    }
+}
+
+
+private class SparkPresetPicker(
+    private val studio: CommunityStudioBridge,
+    private val board: SparkExpertBoard,
+    private val ids: List<String>,
+) : CommunityStudioBridge {
+    override suspend fun listSources(): List<LocalPublicationSource> {
+        // For a Spark-only pilot, only curated immutable references enter Expert review.
+        val vectors = studio.listSources().filter { it.expertReview == null }
+        if (board.entitledSlot() == null) return vectors
+        return vectors + ids.mapNotNull { id ->
+            val media = board.curatedAsset(id)?.expertMedia ?: return@mapNotNull null
+            val label = if (media.mime == "image/gif") "Expert GIF" else "Expert PNG"
+            LocalPublicationSource("expert-preset:$id", label, media)
+        }
+    }
+
+    override suspend fun resolveReviewedSource(sourceId: String): CommunityDesignPayload {
+        if (!sourceId.startsWith("expert-preset:")) return studio.resolveReviewedSource(sourceId).also {
+            require(it.expertMedia == null)
+        }
+        val id = sourceId.removePrefix("expert-preset:")
+        require(id in ids)
+        return checkNotNull(board.curatedAsset(id)) { "Approved preset is unavailable" }
+    }
+
+    override suspend fun openValidatedPreview(design: DownloadedDesign) = studio.openValidatedPreview(design)
+}
+
+private class SparkPresetPublication(
+    private val board: SparkExpertBoard,
+    private val ids: Set<String>,
+) : TrustedExpertMediaPublication {
+    override val requiresFixedSlot: Boolean get() = true
+
+    override suspend fun fixedSlot(): Int? = board.entitledSlot()?.drop(1)?.toIntOrNull()
+
+    override suspend fun publish(
+        slot: Int,
+        category: CommunityCategory,
+        pointer: CommunityPointer,
+        media: CommunityExpertMedia,
+    ): String {
+        require(media.sha256 in ids)
+        val canonical = checkNotNull(board.curatedAsset(media.sha256))
+        require(canonical.pointer == pointer && canonical.expertMedia?.matches(media) == true)
+        return board.publishReviewedReference(media.sha256, slot)
     }
 }

@@ -1,10 +1,13 @@
 package com.alroy.pointify.community
 
+enum class CatalogCollection { DESIGNS, EXPERT }
+
 enum class CatalogOrder { NEWEST, POPULAR }
 
 data class CatalogQuery(
     val category: CommunityCategory? = null,
     val order: CatalogOrder = CatalogOrder.NEWEST,
+    val collection: CatalogCollection = CatalogCollection.DESIGNS,
 )
 
 interface CatalogCursor

@@ -14,7 +14,7 @@ FIXED = {
 }
 
 
-def make_client_config(value):
+def make_client_config(value, spark_presets=None):
     if not value or len(value) > 4096:
         raise ValueError("Missing or oversized Preview Android client configuration")
     candidate = json.loads(value)
@@ -31,12 +31,25 @@ def make_client_config(value):
         or not re.fullmatch(r"124314541334-[A-Za-z0-9_-]+\.apps\.googleusercontent\.com", web_id)
     ):
         raise ValueError("Expected a Google sign-in client from the Preview project")
-    return {**candidate, "enableAccountBackup": True, "enableExpertMedia": False}
+    result = {**candidate, "enableAccountBackup": True, "enableExpertMedia": False}
+    if spark_presets:
+        if len(spark_presets) > 1024:
+            raise ValueError("Oversized Spark preset list")
+        refs = json.loads(spark_presets)
+        if type(refs) is not list or not 1 <= len(refs) <= 8 or any(
+            type(ref) is not str or not re.fullmatch(r"[0-9a-f]{64}", ref) for ref in refs
+        ) or len(set(refs)) != len(refs):
+            raise ValueError("Expected at most eight distinct preapproved digest references")
+        result.update(enableExpertMedia=True, sparkExpertAssetIds=refs)
+    return result
 
 
 def main():
     try:
-        staged = make_client_config(os.environ.get("POINTIFY_PREVIEW_FIREBASE_CLIENT_CONFIG"))
+        staged = make_client_config(
+            os.environ.get("POINTIFY_PREVIEW_FIREBASE_CLIENT_CONFIG"),
+            os.environ.get("POINTIFY_PREVIEW_SPARK_EXPERT_ASSET_IDS"),
+        )
     except (ValueError, TypeError):
         raise SystemExit("Invalid Preview Firebase client configuration; nothing staged") from None
     target = Path(sys.argv[1])

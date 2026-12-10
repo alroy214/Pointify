@@ -1,0 +1,6 @@
+<resources>
+    <string name="designer_expert_pack_description">Descarga una vez el modelo de pixel art de 18 MB. Luego, Experto funciona sin conexión. Tus instrucciones e imágenes se quedan en el dispositivo.</string>
+    <string name="designer_expert_pack_download">Descargar modelo</string>
+    <string name="designer_expert_pack_space">Libera al menos 19 MB para descargar el modelo.</string>
+    <string name="designer_expert_pack_failed">No se instaló el modelo. Comprueba tu conexión y vuelve a intentarlo.</string>
+</resources>

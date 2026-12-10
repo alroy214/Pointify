@@ -29,6 +29,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -65,7 +66,7 @@ internal fun AiDesignerEntry(images: LocalImages, enabled: Boolean, edit: (Point
     var session by remember { mutableStateOf<DesignerSession?>(null) }
     LaunchedEffect(started) {
         if (!started) return@LaunchedEffect
-        val provider = createProvider() ?: return@LaunchedEffect
+        val provider = BasicDesignerSelector(createNanoProvider())
         val next = DesignerSession(provider)
         try {
             // Resolve availability before adding the tool to the wrapping toolbar.
@@ -85,7 +86,7 @@ internal fun AiDesignerEntry(images: LocalImages, enabled: Boolean, edit: (Point
     }
 }
 
-private fun createProvider(): DesignerProvider? = try {
+private fun createNanoProvider(): DesignerProvider? = try {
     NanoDesignerProvider()
 } catch (_: Exception) {
     null
@@ -175,7 +176,10 @@ private fun BasicDesignerContent(
         state = state,
         images = images,
         description = description,
-        changeDescription = { description = it },
+        changeDescription = {
+            if (session.guided && description != it) session.clearCandidate()
+            description = it
+        },
         clear = {
             description = ""
             session.clearCandidate()
@@ -210,6 +214,7 @@ private fun DesignerSheet(
     dismiss: () -> Unit,
     use: (PointerDesign) -> Unit
 ) {
+    val fields = rememberSaveableStateHolder()
     BoxWithConstraints(
         Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(12.dp),
         contentAlignment = Alignment.Center
@@ -228,11 +233,7 @@ private fun DesignerSheet(
                         .padding(horizontal = 20.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    if (state.phase != DesignerPhase.READY &&
-                        openExpert != null
-                    ) {
-                        DesignerExpert(openExpert)
-                    }
+                    if (state.phase != DesignerPhase.READY) openExpert?.let { DesignerExpert(it) }
                     when (state.phase) {
                         DesignerPhase.DOWNLOAD_REQUIRED ->
                             DesignerModelSetup(dismiss) { launchAction { session.download() } }
@@ -241,14 +242,20 @@ private fun DesignerSheet(
                         DesignerPhase.CHECKING -> {
                             DesignerProgress(state, dismiss) { launchAction { session.check() } }
                         }
-                        DesignerPhase.READY -> DesignerPrompt(
-                            state.candidate,
-                            images,
-                            description,
-                            changeDescription,
-                            clear,
-                            openExpert
-                        )
+                        DesignerPhase.READY -> fields.SaveableStateProvider(
+                            "designer-fields"
+                        ) {
+                            DesignerPrompt(
+                                state.candidate,
+                                images,
+                                description,
+                                changeDescription,
+                                clear,
+                                openExpert,
+                                guided = session.guided,
+                                unsupportedGuidedInput = state.unsupportedGuidedInput
+                            )
+                        }
                         DesignerPhase.FAILED -> DesignerRetry { launchAction { session.check() } }
                         DesignerPhase.UNAVAILABLE -> Text(
                             stringResource(R.string.designer_unavailable)

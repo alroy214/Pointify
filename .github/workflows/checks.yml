@@ -39,20 +39,21 @@ jobs:
           echo "POINTIFY_VERSION_CODE=$((100000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
       - name: Build and validate production and debug variants
         run: gradle :app:lintDebug :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease
-      - name: Compile and stage optional ARM64 Expert runtime for PR 95
+      - name: Stage the compact ARM64 Expert runtime without model weights for PR 95
         if: github.event_name == 'pull_request' && github.event.pull_request.number == 95 && github.event.pull_request.head.repo.full_name == github.repository
         run: |
           set -euo pipefail
           sdkmanager 'ndk;28.2.13676358'
-          products="$RUNNER_TEMP/pointify-preview-expert-products"
-          staged="$RUNNER_TEMP/pointify-preview-expert"
-          bash prototypes/expert-repro/build-native.sh build "$ANDROID_HOME/ndk/28.2.13676358" "$products"
-          python3 prototypes/expert-repro/preview-package.py stage "$products" "$staged"
+          inputs="$RUNNER_TEMP/pointify-preview-sprite-inputs"
+          staged="$RUNNER_TEMP/pointify-preview-downloadable-sprite"
+          bash prototypes/expert-repro/fetch-downloadable-sprite-support.sh \
+            "$ANDROID_HOME/ndk/28.2.13676358" "$inputs" "$staged"
           printf 'POINTIFY_PREVIEW_EXPERT_DIR=%s\n' "$staged" >> "$GITHUB_ENV"
       - name: Stage Preview-only Firebase Android client configuration for PR 95
         if: github.event_name == 'pull_request' && github.event.pull_request.number == 95 && github.event.pull_request.head.repo.full_name == github.repository
         env:
           POINTIFY_PREVIEW_FIREBASE_CLIENT_CONFIG: ${{ vars.POINTIFY_PREVIEW_FIREBASE_CLIENT_CONFIG }}
+          POINTIFY_PREVIEW_SPARK_EXPERT_ASSET_IDS: ${{ vars.POINTIFY_PREVIEW_SPARK_EXPERT_ASSET_IDS }}
         run: |
           set -euo pipefail
           config_dir="$RUNNER_TEMP/pointify-preview-firebase"
@@ -67,7 +68,7 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             expert=()
             if [[ -n "${POINTIFY_PREVIEW_EXPERT_DIR:-}" ]]; then
-              expert+=("-PpointifyPreviewExpertPath=$POINTIFY_PREVIEW_EXPERT_DIR")
+              expert+=("-PpointifyDownloadableSpritePath=$POINTIFY_PREVIEW_EXPERT_DIR")
             fi
             firebase_build=()
             firebase_verify=()
@@ -78,10 +79,10 @@ jobs:
             gradle :app:lintRelease :app:assembleRelease -PpointifyPreview=true -PpointifyVersion="$POINTIFY_VERSION" -PpointifyVersionCode="$POINTIFY_VERSION_CODE" "${expert[@]}" "${firebase_build[@]}"
             if [[ ${#expert[@]} -ne 0 ]]; then
               python3 prototypes/expert-repro/preview-package.py verify \
-                app/build/outputs/apk/release/app-release.apk ci-apks/app-debug.apk "$ANDROID_HOME/build-tools/37.0.0" "${firebase_verify[@]}"
+                app/build/outputs/apk/release/app-release.apk ci-apks/app-debug.apk "$ANDROID_HOME/build-tools/37.0.0" --downloadable-sprite "${firebase_verify[@]}"
+              python3 scripts/check-pr95-package-budget.py app/build/outputs/apk/release/app-release.apk
               mapping=app/build/outputs/mapping/release/mapping.txt
-              grep -Fqx 'com.alroy.pointify.designer.offline.SdTurboCpu -> com.alroy.pointify.designer.offline.SdTurboCpu:' "$mapping"
-              grep -Fqx 'ai.onnxruntime.OrtSession -> ai.onnxruntime.OrtSession:' "$mapping"
+              grep -Fqx 'com.alroy.pointify.designer.SpriteNative -> com.alroy.pointify.designer.SpriteNative:' "$mapping"
             fi
           else
             gradle :app:lintRelease :app:assembleRelease -PpointifyPreview=true

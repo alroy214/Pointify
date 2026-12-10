@@ -30,7 +30,8 @@ internal class NativeCommunityPreview(
     val title: String,
     val design: PointerDesign,
     image: ByteArray?,
-    val animation: CursorGif.Clip? = null
+    val animation: CursorGif.Clip? = null,
+    val exactRaster: Boolean = false
 ) {
     private val imageBytes = image?.copyOf()
 
@@ -117,7 +118,8 @@ internal class NativeCommunityStudioBridge(
                 clip ==
                     null
             },
-            clip
+            clip,
+            exactRaster = clip == null
         )
     }
 

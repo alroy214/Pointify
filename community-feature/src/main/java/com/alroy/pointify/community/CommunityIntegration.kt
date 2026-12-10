@@ -74,8 +74,8 @@ class PublicationCoordinator(
             PublicationOutcome.NeedsReview(slot,id,stage)
         }
     }
-    suspend fun preview(id: String) {
-        val design = remote.downloadPublished(id)
+    suspend fun preview(id: String, expert: Boolean = false) {
+        val design = if (expert) remote.downloadPublishedExpert(id) else remote.downloadPublished(id)
         currentCoroutineContext().ensureActive()
         require(design.id == id)
         studio.openValidatedPreview(design)

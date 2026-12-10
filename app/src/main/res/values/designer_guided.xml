@@ -1,0 +1,13 @@
+<resources>
+    <string name="designer_guided_title">Guided Basic · On-device fallback</string>
+    <string name="designer_guided_invalid">No suggestion made. Use the supported fields and values, or edit it manually.</string>
+    <string name="designer_guided_help">Choose a preset shape and any optional values. Size is in logical units.</string>
+    <string name="designer_guided_shape">Shape, e.g. hollow ring</string>
+    <string name="designer_guided_fill">Fill name or #RRGGBB</string>
+    <string name="designer_guided_outline">Outline name, #RRGGBB or none</string>
+    <string name="designer_guided_advanced">Size, stroke and opacity</string>
+    <string name="designer_guided_size">Size (16–64)</string>
+    <string name="designer_guided_stroke">Stroke (0–4)</string>
+    <string name="designer_guided_opacity" formatted="false">Opacity (10–100%)</string>
+    <string name="designer_guided_choose">Choose shape</string>
+</resources>

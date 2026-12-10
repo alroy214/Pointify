@@ -76,9 +76,16 @@ internal fun DesignerPrompt(
     description: String,
     changeDescription: (String) -> Unit,
     clear: () -> Unit,
-    openExpert: (() -> Unit)?
+    openExpert: (() -> Unit)?,
+    guided: Boolean = false,
+    unsupportedGuidedInput: Boolean = false
 ) {
     if (candidate != null) DesignerCandidate(candidate, images)
+    if (guided) {
+        GuidedBasicFields(changeDescription, clear, unsupportedGuidedInput)
+        DesignerExpert(openExpert)
+        return
+    }
     OutlinedTextField(
         value = description,
         onValueChange = { changeDescription(it.take(DesignerCandidateParser.MAX_PROMPT)) },

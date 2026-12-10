@@ -27,8 +27,8 @@ import com.alroy.pointify.core.Shape
 /** Vector catalog thumbnails reuse the native renderer, without network reads or saving. */
 @Composable
 internal fun CommunityCatalogPreview(design: GalleryDesign, modifier: Modifier) {
-    val bitmap = remember(design.pointer, design.hasImage) {
-        if (design.hasImage) {
+    val bitmap = remember(design.pointer, design.hasImage, design.expertMime) {
+        if (design.hasImage || design.expertMime != null) {
             null
         } else {
             design.pointer?.let { pointer ->
@@ -45,7 +45,8 @@ internal fun CommunityCatalogPreview(design: GalleryDesign, modifier: Modifier) 
     Box(modifier, contentAlignment = Alignment.Center) {
         if (bitmap == null) {
             Text(
-                stringResource(R.string.ui_community_tab),
+                design.expertMime?.substringAfter('/')?.uppercase(java.util.Locale.ROOT)
+                    ?: stringResource(R.string.ui_community_tab),
                 style = MaterialTheme.typography.labelMedium
             )
         } else {
@@ -68,11 +69,15 @@ internal fun LocalCandidateImage(candidate: NativeCommunityPreview) {
     val rendered = remember(candidate) {
         val bytes = candidate.imageCopy()
         val bitmap = bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
-        try {
-            val design = candidate.design.copy(imageId = bitmap?.let { "local-preview" })
-            PointerRenderer.render(design, PointerLimits.PREVIEW_DENSITY, bitmap).bitmap
-        } finally {
-            bitmap?.recycle()
+        if (candidate.exactRaster) {
+            requireNotNull(bitmap)
+        } else {
+            try {
+                val design = candidate.design.copy(imageId = bitmap?.let { "local-preview" })
+                PointerRenderer.render(design, PointerLimits.PREVIEW_DENSITY, bitmap).bitmap
+            } finally {
+                bitmap?.recycle()
+            }
         }
     }
     DisposableEffect(rendered) {

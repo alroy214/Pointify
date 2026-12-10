@@ -30,6 +30,42 @@ class CommunityViewModelTest {
     @Before fun setup() { Dispatchers.setMain(dispatcher) }
     @After fun teardown() { Dispatchers.resetMain() }
 
+    @Test fun expertCatalogHasSeparatePagesAndNeverFeedsHome() = runTest(dispatcher) {
+        val expert = design.copy(id = "e", expertMime = "image/gif")
+        val expertPage = CompletableDeferred<CatalogPage>()
+        val queries = mutableListOf<CatalogQuery>()
+        val repo = object : CommunityCatalogRepository {
+            override suspend fun loadIgnoredCreators() = emptySet<String>()
+            override suspend fun loadPage(query: CatalogQuery, cursor: CatalogCursor?): CatalogPage {
+                queries += query
+                return if (query.collection == CatalogCollection.EXPERT) expertPage.await()
+                else CatalogPage(listOf(design), null)
+            }
+        }
+        val vm = CommunityViewModel(repo, social, canInteract = false, canBrowseExpert = true)
+        vm.refresh()
+        runCurrent()
+        vm.collection(CatalogCollection.EXPERT)
+        runCurrent()
+        assertTrue(vm.state.value.gallery.designs.isEmpty())
+        expertPage.complete(CatalogPage(listOf(expert), null))
+        runCurrent()
+        assertEquals(listOf(expert), vm.state.value.gallery.designs)
+        assertEquals(listOf(design), vm.state.value.homeCatalog)
+        vm.selectFromHome(design.id)
+        runCurrent()
+        assertEquals(CatalogCollection.DESIGNS, vm.state.value.collection)
+        assertEquals(design, selectedDesign(vm.state.value.gallery))
+        assertEquals(listOf(CatalogCollection.DESIGNS, CatalogCollection.EXPERT), queries.map { it.collection })
+    }
+
+    @Test fun absentExpertOptInDoesNotReadExpertCatalog() = runTest(dispatcher) {
+        val vm = CommunityViewModel(InMemoryGalleryRepository(listOf(design)), social)
+        vm.collection(CatalogCollection.EXPERT)
+        runCurrent()
+        assertEquals(CommunityUiState(), vm.state.value)
+    }
+
     @Test fun pagingAndSessionReset() = runTest(dispatcher) {
         val designs = (1..25).map { design.copy(id=it.toString(),rating=it) }
         val vm = CommunityViewModel(InMemoryGalleryRepository(designs),social)

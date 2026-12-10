@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
@@ -54,15 +55,30 @@ fun CommunityScreenHost(
         if (state.actionFailed) Text(stringResource(R.string.community_action_failed))
         when (state.screen) {
             CommunityScreen.GALLERY -> {
+                if (controller.canBrowseExpert) {
+                    Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = state.collection == CatalogCollection.DESIGNS,
+                            onClick = { controller.collection(CatalogCollection.DESIGNS) },
+                            label = { Text(stringResource(R.string.community_catalog_designs)) },
+                        )
+                        FilterChip(
+                            selected = state.collection == CatalogCollection.EXPERT,
+                            onClick = { controller.collection(CatalogCollection.EXPERT) },
+                            label = { Text(stringResource(R.string.community_catalog_expert)) },
+                        )
+                    }
+                }
                 CommunityGallery(state.gallery, controller::search, controller::category,
                     { controller.select(it.id) }, Modifier.weight(1f), controller::refresh, preview,
                     state.canLoadMore, state.loadingMore, controller::loadMore, galleryFooter,
-                    designActions = designActions,
+                    designActions = designActions.takeIf { state.collection == CatalogCollection.DESIGNS },
                     onPublishEmpty = if (allowPublish) controller::openPublish else null,
                     header = {
                         if (state.gallery.loadState == GalleryLoadState.Ready) {
                             GalleryActions(state.order, controller::order, controller::refresh,
-                                controller::openPublish, onMyDesigns, galleryFooter != null || !allowPublish)
+                                controller::openPublish, onMyDesigns, galleryFooter != null || !allowPublish,
+                                showSort = state.collection == CatalogCollection.DESIGNS)
                         } else {
                             Text(stringResource(R.string.community_discover),
                                 style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
@@ -72,7 +88,7 @@ fun CommunityScreenHost(
             CommunityScreen.DETAILS -> CommunityDesignDetails(
                 state.gallery, controller::back, onOpenLocalPreview, onReportDesign, preview,
                 onViewCreator = onViewCreator,
-                allowReport = allowPublish,
+                allowReport = allowPublish && state.collection == CatalogCollection.DESIGNS,
                 socialContent = { design ->
                     if (state.social == null && state.actionFailed) {
                         TextButton(onClick = controller::retrySocial) { Text(stringResource(R.string.community_retry)) }
@@ -99,6 +115,7 @@ private fun GalleryActions(
     onPublish: () -> Unit,
     onMyDesigns: (() -> Unit)?,
     embedded: Boolean,
+    showSort: Boolean,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -115,7 +132,7 @@ private fun GalleryActions(
         if (onMyDesigns != null) FilledTonalButton(onClick = onMyDesigns) {
             Text(stringResource(R.string.community_my_designs))
         }
-        Box {
+        if (showSort) Box {
             IconButton(onClick = { menuOpen = true }) {
                 Icon(painterResource(R.drawable.ic_community_sort),
                     contentDescription = stringResource(R.string.community_sort))

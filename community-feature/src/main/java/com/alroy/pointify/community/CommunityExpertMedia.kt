@@ -47,4 +47,9 @@ fun interface TrustedExpertMediaPublication {
         pointer: CommunityPointer,
         media: CommunityExpertMedia
     ): String
+
+    /** Null uses the existing vector slot selection unless a route explicitly fixes its own board slot. */
+    suspend fun fixedSlot(): Int? = null
+
+    val requiresFixedSlot: Boolean get() = false
 }

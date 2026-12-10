@@ -25,6 +25,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.alroy.pointify.community.CommunityHostRoute
 import com.alroy.pointify.community.firebase.FirebaseCommunityHostSession
+import com.alroy.pointify.community.firebase.HttpsExpertPublicCatalogSource
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.StudioStore
 import com.alroy.pointify.designer.ExpertCommunityShelf
@@ -103,7 +104,12 @@ private fun MountNativeCommunitySession(
                     activity,
                     config.firebase,
                     config.webClientId,
-                    enableExpertMediaReads = config.expertMediaEnabled,
+                    expertCatalogSource = config.expertCatalogEndpoint
+                        ?.takeIf { config.expertMediaEnabled }
+                        ?.let(::HttpsExpertPublicCatalogSource),
+                    sparkAssetIds = config.sparkExpertAssetIds.takeIf {
+                        config.expertMediaEnabled
+                    }.orEmpty(),
                     onSessionInvalidated = state::clearGallery
                 )
             }.getOrNull()

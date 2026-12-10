@@ -24,12 +24,14 @@ internal enum class DesignerPhase {
 internal data class DesignerState(
     val phase: DesignerPhase = DesignerPhase.CHECKING,
     val candidate: PointerDesign? = null,
-    val downloadedBytes: Long? = null
+    val downloadedBytes: Long? = null,
+    val unsupportedGuidedInput: Boolean = false
 )
 
 internal class DesignerSession(private val provider: DesignerProvider) : AutoCloseable {
     private val mutable = MutableStateFlow(DesignerState())
     val state = mutable.asStateFlow()
+    val guided: Boolean get() = provider.guided
     private val mutex = Mutex()
     private var closed = false
 
@@ -37,7 +39,11 @@ internal class DesignerSession(private val provider: DesignerProvider) : AutoClo
 
     fun clearCandidate() {
         val current = mutable.value
-        if (current.phase == DesignerPhase.READY) update(current.copy(candidate = null))
+        if (current.phase ==
+            DesignerPhase.READY
+        ) {
+            update(current.copy(candidate = null, unsupportedGuidedInput = false))
+        }
     }
 
     suspend fun download() = operation {
@@ -60,11 +66,15 @@ internal class DesignerSession(private val provider: DesignerProvider) : AutoClo
         if (withTimeout(STATUS_TIMEOUT) { provider.availability() } == DesignerAvailability.READY) {
             update(DesignerState(DesignerPhase.GENERATING))
             val response = withTimeout(GENERATION_TIMEOUT) {
-                provider.generate(designerPrompt(description))
+                provider.generateDescription(description)
             }
             currentCoroutineContext().ensureActive()
-            val candidate = requireNotNull(response?.let(DesignerCandidateParser::parse))
-            update(DesignerState(DesignerPhase.READY, candidate))
+            if (response == null && guided) {
+                update(DesignerState(DesignerPhase.READY, unsupportedGuidedInput = true))
+            } else {
+                val candidate = requireNotNull(response?.let(DesignerCandidateParser::parse))
+                update(DesignerState(DesignerPhase.READY, candidate))
+            }
         } else {
             refresh()
         }

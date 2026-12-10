@@ -10,7 +10,9 @@ internal class PreviewCommunityConfig(
     val firebase: CommunityFirebaseConfig,
     val webClientId: String?,
     val backupEnabled: Boolean,
-    val expertMediaEnabled: Boolean
+    val expertMediaEnabled: Boolean,
+    val expertCatalogEndpoint: String?,
+    val sparkExpertAssetIds: List<String>
 )
 
 /** Only the opt-in Preview ships client configuration. Missing or mismatched configuration fails closed. */
@@ -25,10 +27,18 @@ internal fun loadPreviewCommunityConfig(context: Context): PreviewCommunityConfi
         json.getString("apiKey")
     )
     require(FirebaseEnvironment.PREVIEW.accepts(context.packageName, config))
+    val approved = json.optJSONArray("sparkExpertAssetIds")?.let { ids ->
+        require(ids.length() in 1..8)
+        List(ids.length()) { ids.getString(it) }.also {
+            require(it.distinct() == it && it.all { id -> id.matches(Regex("[0-9a-f]{64}")) })
+        }
+    }.orEmpty()
     PreviewCommunityConfig(
         config,
         json.optString("webClientId").takeIf { it.isNotBlank() },
         json.opt("enableAccountBackup") == true,
-        json.opt("enableExpertMedia") == true
+        json.opt("enableExpertMedia") == true,
+        json.optString("expertCatalogEndpoint").takeIf { it.isNotBlank() },
+        approved
     )
 }.getOrNull()

@@ -7,6 +7,13 @@ val expertLabPath = providers.gradleProperty("pointifyPrivateExpertLabPath").orN
 val expertLab = expertLabPath?.let(::file)
 val previewExpert = providers.gradleProperty("pointifyPreviewExpertPath").orNull?.let(::file)
 val previewFirebase = providers.gradleProperty("pointifyPreviewFirebasePath").orNull?.let(::file)
+val embeddedSprite = providers.gradleProperty("pointifyEmbeddedSpritePath").orNull?.let(::file)
+val downloadedSprite = providers.gradleProperty(
+    "pointifyDownloadableSpritePath"
+).orNull?.let(::file)
+require(embeddedSprite == null || downloadedSprite == null)
+val spritePreview = embeddedSprite ?: downloadedSprite
+val spriteLocalLab = providers.gradleProperty("pointifyEmbeddedSpriteLocalLab").orNull == "true"
 val prPreview = providers.gradleProperty("pointifyPreview").orNull == "true"
 val pointifyVersion = providers.gradleProperty("pointifyVersion").orElse("0.2.0").get()
 val pointifyVersionCode = providers.gradleProperty("pointifyVersionCode").orElse("2").get().toInt()
@@ -38,6 +45,18 @@ require(
             previewFirebase.resolve("pointify-community-preview.json").isFile
         )
 ) { "Firebase Android client configuration is permitted only for the opt-in ordinary PR Preview." }
+require(!spriteLocalLab || (spritePreview != null && !prPreview))
+require(
+    spritePreview == null || (
+        previewExpert == null && expertLab == null &&
+            (!spriteLocalLab || previewFirebase == null) &&
+            (prPreview || spriteLocalLab) && !galaxyStore &&
+            System.getenv("POINTIFY_KEYSTORE_PATH") == null &&
+            providers.gradleProperty("pointifyCommunityOnline").orNull != "true"
+        )
+) {
+    "Embedded pixel-art inputs are permitted only in an offline Preview or isolated debug lab."
+}
 require(!galaxyStore || !prPreview) { "Galaxy Store and PR Preview are separate builds." }
 android {
     namespace = "com.alroy.pointify"
@@ -47,9 +66,7 @@ android {
     defaultConfig {
         applicationId = "com.alroy.pointify"
         manifestPlaceholders["pointifyLabel"] =
-            if (expertLab !=
-                null
-            ) {
+            if (expertLab != null || spriteLocalLab) {
                 "Pointify Expert Lab"
             } else if (prPreview) {
                 "Pointify Preview"
@@ -90,6 +107,8 @@ android {
             // CI-only signature for candidates and local instrumentation; never distributed as-is.
             if (prPreview) signingConfig = signingConfigs.getByName("debug")
             if (previewExpert != null) proguardFiles("src/expertPreview/expert-r8.pro")
+            if (downloadedSprite != null) proguardFiles("src/spritePack/sprite-r8.pro")
+            if (embeddedSprite != null) proguardFiles("src/spriteExpert/sprite-r8.pro")
         }
         if (prPreview) {
             getByName("debug") {
@@ -117,7 +136,25 @@ android {
         sourceSets.getByName("main").assets.srcDir("src/communityIntegration/assets")
     }
     if (previewFirebase != null) sourceSets.getByName("main").assets.srcDir(previewFirebase)
-    if (previewExpert != null) {
+    if (spritePreview != null) {
+        sourceSets.getByName("main").kotlin.directories += "src/spriteExpert/java"
+        if (downloadedSprite != null) {
+            sourceSets.getByName("main").kotlin.directories += "src/spritePack/java"
+            sourceSets.getByName("test").kotlin.directories += "src/spritePack/test"
+        } else {
+            sourceSets.getByName("main").kotlin.directories += "src/spriteOrt/java"
+            sourceSets.getByName("androidTest").kotlin.directories += "src/spriteExpert/androidTest"
+        }
+        sourceSets.getByName("main").jniLibs.directories += spritePreview.resolve("jniLibs").path
+        sourceSets.getByName("main").assets.directories += spritePreview.resolve("assets").path
+        packaging.jniLibs.useLegacyPackaging = true
+        if (spriteLocalLab) {
+            buildTypes.getByName("debug") {
+                applicationIdSuffix = ".preview.expertlab"
+                versionNameSuffix = "-spritelab"
+            }
+        }
+    } else if (previewExpert != null) {
         val expertSource = rootProject.file("private-expert-lab")
         sourceSets.getByName("main").kotlin.directories += expertSource.resolve("java").path
         sourceSets.getByName("main").res.directories += expertSource.resolve("res").path
@@ -147,11 +184,13 @@ android {
 }
 androidComponents {
     beforeVariants(selector().withBuildType("release")) { variant ->
-        if (expertLab != null) variant.enable = false
+        if (expertLab != null || spriteLocalLab) variant.enable = false
     }
 }
 dependencies {
-    if (previewExpert != null) {
+    if (embeddedSprite != null) {
+        implementation(files(embeddedSprite.resolve("onnxruntime-android.jar")))
+    } else if (previewExpert != null) {
         implementation(files(previewExpert.resolve("onnxruntime-android.jar")))
     } else if (expertLab != null) {
         debugImplementation(files(expertLab.resolve("dependencies/onnxruntime-android.aar")))

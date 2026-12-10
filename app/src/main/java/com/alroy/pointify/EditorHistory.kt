@@ -44,6 +44,11 @@ internal class EditorHistory {
         return future.removeAt(future.lastIndex)
     }
 
+    /** Saving establishes a new clean baseline without merging future edits into the previous group. */
+    fun checkpoint() {
+        lastFields = null
+    }
+
     fun clear() {
         past.clear()
         future.clear()

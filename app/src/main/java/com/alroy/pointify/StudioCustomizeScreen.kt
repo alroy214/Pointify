@@ -3,14 +3,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerDesign
@@ -66,14 +67,17 @@ internal fun StudioCustomizeScreen(
             aiDesigner = { AiDesignerEntry(images, actions.enabled, edit) }
         )
     }
-    val previewActions: @Composable () -> Unit = {
-        historyActions()
+    val previewShare: @Composable () -> Unit = {
         PreviewShareButton(actions.enabled, shareImage)
     }
     if (wide) {
         Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Hero(draft, images, false, headerActions = previewActions)
+                Hero(
+                    draft, images, false,
+                    headerActions = historyActions,
+                    footerActions = previewShare
+                )
                 Precision(draft, images, edit, anchor(DetailAnchor.Precision))
             }
             Column(Modifier.weight(1f)) {
@@ -81,7 +85,11 @@ internal fun StudioCustomizeScreen(
             }
         }
     } else {
-        Hero(draft, images, false, headerActions = previewActions)
+        Hero(
+            draft, images, false,
+            headerActions = historyActions,
+            footerActions = previewShare
+        )
         EditorControls(draft, edit, anchor(DetailAnchor.Shape))
         Precision(draft, images, edit, anchor(DetailAnchor.Precision))
     }
@@ -90,14 +98,13 @@ internal fun StudioCustomizeScreen(
 
 @Composable
 private fun PreviewShareButton(enabled: Boolean, shareImage: () -> Unit) {
-    val label = stringResource(R.string.editor_share_image)
-    androidx.compose.material3.IconButton(
+    EditorSecondaryButton(
         onClick = shareImage,
         enabled = enabled,
-        modifier = Modifier.testTag("editor-share-image").semantics {
-            contentDescription = label
-        }
+        modifier = Modifier.fillMaxWidth().testTag("editor-share-image")
     ) {
         ActionGlyph(StudioGlyph.Share)
+        Spacer(Modifier.width(StudioDimensions.CompactIconGap))
+        Text(stringResource(R.string.editor_share_image))
     }
 }

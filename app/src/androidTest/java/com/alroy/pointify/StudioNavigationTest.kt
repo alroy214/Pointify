@@ -126,6 +126,15 @@ class StudioNavigationTest {
         compose.onNodeWithTag("studio-detail-scroll").assertExists()
     }
 
+    @Test fun imageShareIsVisibleWithoutSavingADesign() {
+        enterEditor()
+        compose.onNodeWithTag("editor-share-image")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertIsEnabled()
+            .assertTextContains("Share Design as Image")
+    }
+
     @Test fun cleanEditorExitsWithoutConfirmationAndRestoresScroll() {
         mainList()
         select("Editor")

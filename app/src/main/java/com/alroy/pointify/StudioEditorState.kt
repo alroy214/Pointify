@@ -47,7 +47,7 @@ internal class StudioEditorState(initial: StudioState) {
     }
 
     fun markSaved(design: PointerDesign, profileId: String) {
-        history.clear()
+        history.checkpoint()
         savedDraft.value = design
         activeProfileId.value = profileId
     }

@@ -302,7 +302,7 @@
     <string name="updates_browser_failed">No browser is available to open the release.</string>
     <string name="editor_undo">Undo</string>
     <string name="editor_redo">Redo</string>
-    <string name="editor_share_image">Share PNG</string>
+    <string name="editor_share_image">Share Design as Image</string>
     <string name="editor_export_design">Save Design File</string>
     <string name="editor_share_design">Share Design File</string>
     <string name="editor_design_actions">More design actions</string>

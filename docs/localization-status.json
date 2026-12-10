@@ -1,0 +1,21 @@
+{
+  "app": {
+    "source": "en",
+    "locales": {}
+  },
+  "enabler/app": {
+    "source": "en",
+    "locales": {
+      "values-iw": "existing-review-pending"
+    }
+  },
+  "app-updater": {
+    "res": "app/src/githubUpdater/res",
+    "source": "en",
+    "locales": {}
+  },
+  "community-feature": {
+    "source": "en",
+    "locales": {}
+  }
+}

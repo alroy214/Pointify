@@ -12,8 +12,8 @@
     <string name="community_no_results">No matching designs</string>
     <string name="community_by_creator">By %1$s</string>
     <plurals name="community_stars">
-        <item quantity="one">%d star</item>
-        <item quantity="other">%d stars</item>
+        <item quantity="one">%1$d star</item>
+        <item quantity="other">%1$d stars</item>
     </plurals>
     <string name="community_load_failed">Could not load designs</string>
     <string name="community_retry">Retry</string>

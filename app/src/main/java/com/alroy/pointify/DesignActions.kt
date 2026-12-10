@@ -1,16 +1,19 @@
 package com.alroy.pointify
+
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -26,6 +29,30 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.core.SavedPointer
+
+internal val editorActionShape = RoundedCornerShape(StudioDimensions.SectionCornerRadius)
+
+@Composable
+internal fun EditorSecondaryButton(
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier,
+    content: @Composable RowScope.() -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier,
+        shape = editorActionShape,
+        border = BorderStroke(1.dp, scheme.outlineVariant),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = scheme.surfaceContainerLow,
+            contentColor = scheme.onSurface
+        ),
+        content = content
+    )
+}
 
 internal data class DesignActions(
     val ids: Set<String>,
@@ -43,57 +70,40 @@ internal fun DesignSaveActions(
     save: () -> Unit,
     saveNew: () -> Unit,
     canApply: Boolean,
-    apply: () -> Unit
+    apply: () -> Unit,
+    more: @Composable () -> Unit
 ) {
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(StudioDimensions.IconGap),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically
     ) {
-        FilledTonalButton(
+        val colors = MaterialTheme.colorScheme
+        OutlinedButton(
             onClick = apply,
             enabled = canApply,
-            modifier = Modifier.testTag("apply-design")
+            modifier = Modifier.testTag("apply-design"),
+            shape = editorActionShape,
+            border = BorderStroke(1.dp, if (canApply) colors.primary else colors.outlineVariant)
         ) {
-            ActionGlyph(StudioGlyph.Apply)
-            Spacer(Modifier.width(StudioDimensions.IconGap))
             Text(stringResource(R.string.ui_apply))
         }
-        if (hasSavedDesign) {
-            Button(onClick = save, enabled = enabled, modifier = Modifier.testTag("save-design")) {
-                DesignSaveIcon(false)
-                Spacer(Modifier.width(StudioDimensions.IconGap))
-                Text(stringResource(R.string.ui_save))
-            }
+        Button(
+            onClick = if (hasSavedDesign) save else saveNew,
+            enabled = enabled,
+            modifier = Modifier.testTag(if (hasSavedDesign) "save-design" else "save-new-design"),
+            shape = editorActionShape
+        ) {
+            Text(stringResource(if (hasSavedDesign) R.string.ui_save else R.string.ui_save_as_new))
         }
-        if (hasSavedDesign) {
-            OutlinedButton(
-                onClick = saveNew,
-                enabled = enabled,
-                modifier = Modifier.testTag("save-new-design")
-            ) {
-                DesignSaveIcon(true)
-                Spacer(Modifier.width(StudioDimensions.IconGap))
-                Text(stringResource(R.string.ui_save_as_new))
-            }
-        } else {
-            Button(
-                onClick = saveNew,
-                enabled = enabled,
-                modifier = Modifier.testTag("save-new-design")
-            ) {
-                DesignSaveIcon(true)
-                Spacer(Modifier.width(StudioDimensions.IconGap))
-                Text(stringResource(R.string.ui_save_as_new))
-            }
-        }
+        more()
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun EditorFileActions(
-    profile: SavedPointer?,
-    actions: DesignActions,
+    enabled: Boolean,
     canPreview: Boolean,
     preview: () -> Unit,
     previewSeconds: Int,
@@ -108,8 +118,7 @@ internal fun EditorFileActions(
     ) {
         EditorPreviewActions(canPreview, preview, previewSeconds, cancelPreview)
         aiDesigner()
-        EditorImportMenu(actions.enabled, importImage, importDesign)
-        SavedDesignActions(profile, actions)
+        EditorImportMenu(enabled, importImage, importDesign)
     }
 }
 
@@ -121,7 +130,7 @@ private fun EditorPreviewActions(
     cancelPreview: () -> Unit
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        TextButton(
+        EditorSecondaryButton(
             onClick = preview,
             enabled = canPreview,
             modifier = Modifier.testTag("preview-design")
@@ -155,7 +164,7 @@ private fun EditorPreviewActions(
 private fun EditorImportMenu(enabled: Boolean, importImage: () -> Unit, importDesign: () -> Unit) {
     var importMenu by remember { mutableStateOf(false) }
     Box {
-        TextButton(onClick = {
+        EditorSecondaryButton(onClick = {
             importMenu = true
         }, enabled = enabled, modifier = Modifier.testTag("editor-import")) {
             ActionGlyph(StudioGlyph.Import)
@@ -179,47 +188,6 @@ private fun EditorImportMenu(enabled: Boolean, importImage: () -> Unit, importDe
             })
         }
     }
-}
-
-@Composable
-private fun SavedDesignActions(profile: SavedPointer?, actions: DesignActions) {
-    if (actions.enabled && profile != null) {
-        TextButton(onClick = {
-            actions.export(profile)
-        }, modifier = Modifier.testTag("editor-export")) {
-            ActionGlyph(StudioGlyph.Export)
-            Spacer(Modifier.width(StudioDimensions.CompactIconGap))
-            Text(stringResource(R.string.ui_export))
-        }
-        TextButton(onClick = {
-            actions.share(profile)
-        }, modifier = Modifier.testTag("editor-share")) {
-            ActionGlyph(StudioGlyph.Share)
-            Spacer(Modifier.width(StudioDimensions.CompactIconGap))
-            Text(stringResource(R.string.ui_share))
-        }
-        TextButton(
-            onClick = {
-                actions.remove(profile)
-            },
-            modifier = Modifier.testTag("editor-remove"),
-            colors = ButtonDefaults.textButtonColors(
-                contentColor = MaterialTheme.colorScheme.error
-            )
-        ) {
-            ActionGlyph(StudioGlyph.Remove)
-            Spacer(Modifier.width(StudioDimensions.CompactIconGap))
-            Text(stringResource(R.string.ui_remove))
-        }
-    }
-}
-
-@Composable
-private fun DesignSaveIcon(isNew: Boolean) {
-    StudioVectorIcon(
-        if (isNew) R.drawable.ic_action_save_new else R.drawable.ic_action_save,
-        StudioDimensions.SaveIcon
-    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)

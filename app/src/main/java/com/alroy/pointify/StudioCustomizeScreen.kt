@@ -34,7 +34,8 @@ internal fun StudioCustomizeScreen(
     cancelPreview: () -> Unit,
     importImage: () -> Unit,
     importDesign: () -> Unit,
-    extraActions: @Composable () -> Unit = {},
+    historyActions: @Composable () -> Unit = {},
+    shareImage: () -> Unit,
     displayScaling: @Composable () -> Unit
 ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -48,10 +49,11 @@ internal fun StudioCustomizeScreen(
         ResetButton(stringResource(R.string.ui_design), reset)
     }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        DesignSaveActions(hasSavedDesign, actions.enabled, save, saveNew, canApply, apply)
+        DesignSaveActions(hasSavedDesign, actions.enabled, save, saveNew, canApply, apply) {
+            EditorOverflowMenu(profile, hasSavedDesign, actions, saveNew, shareImage)
+        }
         EditorFileActions(
-            profile,
-            actions,
+            actions.enabled,
             canApply,
             preview,
             previewSeconds,
@@ -61,11 +63,10 @@ internal fun StudioCustomizeScreen(
             aiDesigner = { AiDesignerEntry(images, actions.enabled, edit) }
         )
     }
-    extraActions()
     if (wide) {
         Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Hero(draft, images, false)
+                Hero(draft, images, false, headerActions = historyActions)
                 Precision(draft, images, edit, anchor(DetailAnchor.Precision))
             }
             Column(Modifier.weight(1f)) {
@@ -73,7 +74,7 @@ internal fun StudioCustomizeScreen(
             }
         }
     } else {
-        Hero(draft, images, false)
+        Hero(draft, images, false, headerActions = historyActions)
         EditorControls(draft, edit, anchor(DetailAnchor.Shape))
         Precision(draft, images, edit, anchor(DetailAnchor.Precision))
     }

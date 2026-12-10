@@ -168,12 +168,23 @@ internal object AppUpdates {
     fun installedName(context: Context): String =
         context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
 
+    fun installedChannel(context: Context): Int {
+        if (context.packageName != MAIN_PACKAGE) return R.string.updates_main_preview_channel
+        val info = context.packageManager.getApplicationInfo(
+            context.packageName,
+            PackageManager.GET_META_DATA
+        )
+        return when (info.metaData?.getString("com.alroy.pointify.RELEASE_CHANNEL")) {
+            "stable" -> R.string.updates_stable_channel
+            "preview" -> R.string.updates_main_preview_channel
+            "custom" -> R.string.updates_custom_channel
+            else -> R.string.updates_unknown_channel
+        }
+    }
+
     suspend fun check(context: Context, settings: UpdatePreferences): UpdateSnapshot =
         mutex.withLock {
             if (!enabled(context)) throw IOException("Updater disabled")
-            if (settings.channel == AppReleaseChannel.CUSTOM && !canUpdate(context)) {
-                throw IOException("Custom updates disabled for this distribution")
-            }
             val store = AppUpdateStore(context)
             store.ensureCurrentSource(settings)
             val releases = AppUpdateChecker.history(settings)

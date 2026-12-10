@@ -345,15 +345,15 @@ private class StudioContent(
             cancelPreview = { pointerActions.cancelPreview() },
             importImage = { fileActions.importImage() },
             importDesign = { fileActions.importDesign() },
-            extraActions = {
+            shareImage = { fileActions.shareImage(draft) },
+            historyActions = {
                 val editor = bindings.editor
-                EditorExtraActions(
+                EditorHistoryActions(
                     enabled = runtime.idle,
                     canUndo = editor.history.canUndo,
                     canRedo = editor.history.canRedo,
                     undo = editor::undo,
-                    redo = editor::redo,
-                    share = { fileActions.shareImage(draft) }
+                    redo = editor::redo
                 )
             }
         ) {

@@ -126,6 +126,15 @@ class StudioNavigationTest {
         compose.onNodeWithTag("studio-detail-scroll").assertExists()
     }
 
+    @Test fun imageShareIsVisibleWithoutSavingADesign() {
+        enterEditor()
+        compose.onNodeWithTag("editor-share-image")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertIsEnabled()
+            .assertTextContains("Share Design as Image")
+    }
+
     @Test fun cleanEditorExitsWithoutConfirmationAndRestoresScroll() {
         mainList()
         select("Editor")
@@ -281,16 +290,22 @@ class StudioNavigationTest {
             compose.onAllNodesWithText("Save your design").fetchSemanticsNodes().isEmpty()
         }
         compose.waitForIdle()
-        compose.onNodeWithTag("editor-export").assertIsEnabled()
-        compose.onNodeWithTag("editor-share").assertIsEnabled()
-        compose.onNodeWithTag("editor-remove").assertIsEnabled()
+        compose.onNodeWithTag("editor-export").assertDoesNotExist()
+        compose.onNodeWithTag("editor-share").assertDoesNotExist()
+        compose.onNodeWithTag("editor-remove").assertDoesNotExist()
+        compose.onNodeWithTag("save-new-design").assertDoesNotExist()
         changeSize()
         compose.onNodeWithTag("save-design").performScrollTo().performClick()
         compose.waitUntil(10_000) {
             compose.onAllNodesWithText("Design updated").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText("Save your design").assertDoesNotExist()
-        compose.onNodeWithTag("save-new-design").performScrollTo().performClick()
+        compose.onNodeWithTag("editor-share-image").performScrollTo().assertIsEnabled()
+        compose.onNodeWithTag("editor-overflow").performScrollTo().performClick()
+        compose.onNodeWithTag("editor-export").assertIsEnabled()
+        compose.onNodeWithTag("editor-share").assertIsEnabled()
+        compose.onNodeWithTag("editor-remove").assertIsEnabled()
+        compose.onNodeWithTag("save-new-design").performClick()
         compose.onNodeWithText("Mouse Design 1").assertExists()
         compose.onAllNodesWithText("Save").filterToOne(hasAnyAncestor(isDialog())).performClick()
         compose.waitUntil(10_000) {
@@ -426,11 +441,27 @@ class StudioNavigationTest {
         assertEquals(0f, scrollPosition("studio-main-scroll"), 2f)
     }
 
-    @Test fun settingsExpandAndReturnWithoutConfirmation() {
+    private fun openSettingsFromHome(): Float {
         mainList()
         select("Settings")
+        // Selecting Settings scrolls to the natural end. A short viewport may hide its header.
+        val expand = compose.onNode(
+            hasContentDescription("Expand Settings") and
+                hasAnyAncestor(hasTestTag("studio-main-scroll"))
+        )
+        expand.performScrollTo().assertIsDisplayed()
         val previous = scrollPosition("studio-main-scroll")
-        compose.onNodeWithContentDescription("Expand Settings").performClick()
+        expand.performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(
+                hasTestTag("studio-detail-scroll")
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
+        return previous
+    }
+
+    @Test fun settingsExpandAndReturnWithoutConfirmation() {
+        val previous = openSettingsFromHome()
         scrollToBottom("studio-detail-scroll")
         assertNaturalBottom("studio-detail-scroll", "studio-detail-end")
         compose.onNodeWithTag("studio-back").performClick()
@@ -448,9 +479,7 @@ class StudioNavigationTest {
     }
 
     @Test fun wallpaperColorsAreAvailableOnlyOnAndroid12AndLater() {
-        mainList()
-        select("Settings")
-        compose.onNodeWithContentDescription("Expand Settings").performClick()
+        openSettingsFromHome()
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
             compose.onNodeWithText("Wallpaper colors").assertExists()
             compose.onNodeWithText(

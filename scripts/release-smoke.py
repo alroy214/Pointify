@@ -47,10 +47,29 @@ def tap(root, label):
     x1, y1, x2, y2 = max(valid, key=lambda b: b[3])
     adb("shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2))
 
+def requested_permissions(package_dump):
+    for index, line in enumerate(package_dump.splitlines()):
+        if line.strip() == "requested permissions:":
+            section_indent = len(line) - len(line.lstrip())
+            permissions = set()
+            for item in package_dump.splitlines()[index + 1:]:
+                if not item.strip() or len(item) - len(item.lstrip()) <= section_indent:
+                    break
+                permissions.add(item.strip())
+            return permissions
+    return set()
+
 def launch():
     result = adb("shell", "am", "start", "-W", "-n", ACTIVITY)
     assert "Status: ok" in result, result
     return wait_for("Pointify", "Customize", "Settings")
+
+# Verify the installed optimized APK even on generic emulators that cannot
+# enter the firmware-gated Samsung scaling path. Check declaration, not grant.
+permissions = requested_permissions(adb("shell", "dumpsys", "package", PACKAGE))
+assert "android.permission.POST_NOTIFICATIONS" in permissions, (
+    "Optimized Preview APK lacks the DeX notification permission"
+)
 
 adb("logcat", "-c")
 root = launch()

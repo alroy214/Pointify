@@ -49,7 +49,14 @@ private val PREVIEW_LIGHT_LABEL = Color(0xff546175)
 private val PREVIEW_DARK_LABEL = Color(0xffc0c9da)
 
 @Composable
-internal fun Hero(d: PointerDesign, images: LocalImages, wide: Boolean, labelTag: String? = null) {
+internal fun Hero(
+    d: PointerDesign,
+    images: LocalImages,
+    wide: Boolean,
+    labelTag: String? = null,
+    headerActions: @Composable () -> Unit = {},
+    footerActions: @Composable () -> Unit = {}
+) {
     Card(
         shape = panelShape,
         colors = CardDefaults.cardColors(
@@ -71,6 +78,7 @@ internal fun Hero(d: PointerDesign, images: LocalImages, wide: Boolean, labelTag
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.weight(1f)
                 )
+                headerActions()
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(PREVIEW_LIGHT_BG, PREVIEW_DARK_BG).forEachIndexed { i, bg ->
@@ -103,6 +111,7 @@ internal fun Hero(d: PointerDesign, images: LocalImages, wide: Boolean, labelTag
                 ),
                 style = MaterialTheme.typography.labelLarge
             )
+            footerActions()
         }
     }
 }

@@ -70,12 +70,12 @@ internal fun StudioCustomizeScreen(
                 Precision(draft, images, edit, anchor(DetailAnchor.Precision))
             }
             Column(Modifier.weight(1f)) {
-                EditorControls(draft, edit, anchor(DetailAnchor.Shape), compactShapes = !wide)
+                EditorControls(draft, edit, anchor(DetailAnchor.Shape))
             }
         }
     } else {
         Hero(draft, images, false, headerActions = historyActions)
-        EditorControls(draft, edit, anchor(DetailAnchor.Shape), compactShapes = !wide)
+        EditorControls(draft, edit, anchor(DetailAnchor.Shape))
         Precision(draft, images, edit, anchor(DetailAnchor.Precision))
     }
     displayScaling()

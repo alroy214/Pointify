@@ -47,7 +47,7 @@
     <string name="ui_horizontal">Horizontal</string>
     <string name="ui_image_missing">Image missing</string>
     <string name="ui_import">Import</string>
-    <string name="ui_import_design">Import design</string>
+    <string name="ui_import_design">Import Design File</string>
     <string name="ui_import_image">Import image</string>
     <string name="about_implementation">Independent implementation informed by the CustomCursor and OpenMouse investigations. Launcher artwork from CustomCursor.</string>
     <string name="ui_interface_scale">Interface scale</string>
@@ -96,7 +96,7 @@
     <string name="ui_rounded_cards">Rounded cards</string>
     <string name="ui_save">Save</string>
     <string name="display_profile_explanation">Set the size for this design. Optionally customize the external display scale, even when disconnected.</string>
-    <string name="ui_save_as_new">Save as new</string>
+    <string name="ui_save_as_new">Save as New Design</string>
     <string name="ui_save_your_design">Save your design</string>
     <string name="display_profile_global_note">Apply uses the screen Pointify is open on. The native cursor is shared across screens; the external size is used when applying from an external screen. Automatic resizing during a mouse transition is not supported.</string>
     <string name="ui_settings">Settings</string>
@@ -303,7 +303,7 @@
     <string name="editor_undo">Undo</string>
     <string name="editor_redo">Redo</string>
     <string name="editor_share_image">Share PNG</string>
-    <string name="editor_export_design">Export design</string>
+    <string name="editor_export_design">Save Design File</string>
     <string name="editor_share_design">Share design</string>
     <string name="editor_design_actions">More design actions</string>
     <string name="editor_download_image">Download</string>

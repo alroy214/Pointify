@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -32,8 +34,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -51,22 +55,28 @@ private val HOTSPOT_MARKER = Color(0xffd23b57)
 internal fun EditorControls(
     d: PointerDesign,
     onEdit: (PointerDesign) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    compactShapes: Boolean = false
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Panel(stringResource(R.string.ui_shape), reset = {
             onEdit(d.withShape(StudioState().draft.shape))
         }) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PointerShape.entries.forEach { s ->
-                    FilterChip(
-                        selected =
-                        d.imageId == null && d.shape == s,
-                        onClick = {
-                            onEdit(d.withShape(s))
-                        },
-                        label = { Text(s.displayLabel()) }
-                    )
+            if (compactShapes) {
+                CompactEditorShapePicker(d, onEdit)
+            } else {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PointerShape.entries.forEach { s ->
+                        FilterChip(
+                            selected =
+                            d.imageId == null && d.shape == s,
+                            onClick = {
+                                onEdit(d.withShape(s))
+                            },
+                            modifier = Modifier.testTag("editor-shape-${s.name}"),
+                            label = { Text(s.displayLabel()) }
+                        )
+                    }
                 }
             }
         }
@@ -98,6 +108,41 @@ internal fun EditorControls(
             }
         }
         EditorSizeVisibility(d, onEdit)
+    }
+}
+
+@Composable
+private fun CompactEditorShapePicker(d: PointerDesign, onEdit: (PointerDesign) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val current = if (d.imageId ==
+        null
+    ) {
+        d.shape.displayLabel()
+    } else {
+        stringResource(R.string.ui_imported_image)
+    }
+    Box(Modifier.fillMaxWidth()) {
+        EditorSecondaryButton(
+            onClick = { open = true },
+            modifier = Modifier.fillMaxWidth().testTag("editor-shape-picker")
+        ) {
+            Text(current, Modifier.weight(1f))
+            StudioVectorIcon(R.drawable.ic_action_chevron_down, StudioDimensions.ActionIcon)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            PointerShape.entries.forEach { shape ->
+                DropdownMenuItem(
+                    text = { Text(shape.displayLabel()) },
+                    modifier = Modifier.testTag("editor-shape-${shape.name}").semantics {
+                        selected = d.imageId == null && d.shape == shape
+                    },
+                    onClick = {
+                        open = false
+                        onEdit(d.withShape(shape))
+                    }
+                )
+            }
+        }
     }
 }
 

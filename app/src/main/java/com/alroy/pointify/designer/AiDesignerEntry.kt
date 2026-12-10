@@ -13,7 +13,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -34,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.alroy.pointify.ActionGlyph
+import com.alroy.pointify.EditorSecondaryButton
 import com.alroy.pointify.R
 import com.alroy.pointify.StudioDimensions
 import com.alroy.pointify.StudioGlyph
@@ -92,7 +92,7 @@ private fun DesignerLauncher(
         open = false
     }
     if (state.phase == DesignerPhase.UNAVAILABLE) return
-    FilledTonalButton(onClick = { open = true }, enabled = enabled) {
+    EditorSecondaryButton(onClick = { open = true }, enabled = enabled) {
         ActionGlyph(StudioGlyph.Sparkles)
         Spacer(Modifier.width(StudioDimensions.CompactIconGap))
         Text(stringResource(R.string.designer_action))

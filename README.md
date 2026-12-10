@@ -53,9 +53,17 @@ Pointify is a mouse pointer design studio that uses Samsung's native pointer int
 
 Main and Preview can coexist and have separate permanent signing certificates. Install updates within the same channel. Releases include SHA-256 checksums. Legacy debug-signed installations may require a one-time migration; export important designs first.
 
-### Optional companion
+### Pointify Enabler: when do I need it?
 
-<p><a href="enabler/README.md"><img src="enabler/app/src/main/res/drawable-xxxhdpi/pointify_icon_artwork.webp" alt="Pointify Enabler icon" width="52" align="left"></a> <a href="enabler/README.md"><strong>Pointify Enabler</strong></a> is a separate extension for supported privileged setups. It is not needed for native Apply on compatible Samsung firmware.</p>
+<p><a href="enabler/README.md"><img src="enabler/app/src/main/res/drawable-xxxhdpi/pointify_icon_artwork.webp" alt="Pointify Enabler icon" width="52"></a></p>
+
+**On a compatible Samsung Galaxy:** install Pointify only. It can change the mouse pointer system-wide, including outside the app, without root or Enabler.
+
+**On a supported Google Pixel:** Pointify can design and save pointers on its own. If you already have a working **Vector (API 102)** setup, the separate Enabler APK lets Pointify apply and restore the system pointer. You still design and apply from Pointify; Enabler adds the system connection, not a second editor.
+
+Enabler works only on supported runtimes with a matching permanent release signature. It **does not work with Pointify Preview**. Enabler v1 was physically verified on a Pixel 9 Pro XL; that does not guarantee support for every Pixel, firmware, or Enabler version.
+
+[Read Enabler compatibility and setup](enabler/README.md).
 
 ## Compatibility
 
@@ -65,8 +73,8 @@ Main and Preview can coexist and have separate permanent signing certificates. I
 | Samsung Galaxy | Native Apply and Restore on firmware exposing the compatible OEM API |
 | Samsung DeX and external displays | Reference-display size settings |
 | Samsung Multi Control | Native system pointer where supported by firmware |
-| Non-Samsung Android | Design studio and local library; native system-wide Apply is Samsung-specific |
-| Root and Accessibility | Not required |
+| Non-Samsung Android | Design studio and local library; system-wide Apply is available only on supported Google Pixel setups using Enabler |
+| Root and Accessibility | Not required for the studio or the compatible Samsung native path; Enabler requires an existing working Vector setup |
 
 Wallpaper-derived colors require Android 12 or newer. Manual themes remain available on earlier Android versions.
 

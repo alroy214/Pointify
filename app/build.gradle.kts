@@ -187,8 +187,8 @@ android {
 }
 androidComponents {
     onVariants(selector().withBuildType("release")) { variant ->
-        if (prPreview && downloadedSprite != null) {
-            // Compress the same R8 output in the size-limited standalone Preview APK.
+        if (prPreview) {
+            // Keep the same R8 output compressed in Preview, with or without Expert assets.
             variant.packaging.dex.useLegacyPackaging.set(true)
         }
     }

@@ -56,7 +56,7 @@ PR Preview installs alongside Stable with its own signing certificate; it does n
 
 <p><a href="enabler/README.md"><img src="enabler/app/src/main/res/drawable-xxxhdpi/pointify_icon_artwork.webp" alt="Pointify Enabler icon" width="52"></a></p>
 
-**Want to use Pointify on a non-Samsung device?** Pointify Enabler is an add-on for rooted devices that lets you change the system pointer on compatible setups.
+**Want to use Pointify on a non-Samsung device?** Pointify Enabler is an add-on for rooted devices that lets you change the system pointer.
 
 Already running **Vector (API 102)**? Use the matching signed releases of Pointify and Enabler, not Pointify Preview. [Check compatibility and get set up](enabler/README.md).
 

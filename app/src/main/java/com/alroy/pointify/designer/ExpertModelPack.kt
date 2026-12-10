@@ -67,9 +67,9 @@ internal fun interface ExpertOfflineRuntime {
 /** No implicit setup or network path. Only a separately provisioned, app-private pack is accepted. */
 internal class PackedExpertRasterBackend(
     private val directory: File,
+    private val ownership: Mutex = Mutex(),
     private val runtime: ExpertOfflineRuntime
 ) : ExpertRasterBackend {
-    private val ownership = Mutex()
 
     override suspend fun generate(description: String): ByteArray? {
         if (!ownership.tryLock()) return null

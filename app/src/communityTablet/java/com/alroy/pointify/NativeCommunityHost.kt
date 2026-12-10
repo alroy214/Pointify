@@ -27,6 +27,8 @@ import com.alroy.pointify.community.CommunityHostRoute
 import com.alroy.pointify.community.firebase.FirebaseCommunityHostSession
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.StudioStore
+import com.alroy.pointify.designer.ExpertCommunityShelf
+import com.alroy.pointify.designer.LocalExpertCommunityReview
 
 internal val LocalNativeCommunityHost = compositionLocalOf<NativeHostState?> { null }
 
@@ -40,26 +42,20 @@ internal fun CommunityStudioScope(
     val activity = LocalActivity.current
     val context = LocalContext.current
     val config = remember(context) { loadPreviewCommunityConfig(context) }
-    val state = remember(store, images) { NativeHostState(store, images) }
-    // This source set exists only in the explicitly installed Community Preview.
-    if (activity != null && config != null) {
-        DisposableEffect(activity, config, state) {
-            state.owner = runCatching {
-                FirebaseCommunityHostSession(
-                    activity,
-                    config.firebase,
-                    config.webClientId,
-                    onSessionInvalidated = state::clearGallery
-                )
-            }.getOrNull()
-            state.failed = state.owner == null
-            onDispose {
-                state.owner?.close()
-                state.owner = null
-                state.clearGallery()
+    val state = remember(store, images, config) {
+        NativeHostState(
+            store,
+            images,
+            if (config?.expertMediaEnabled ==
+                true
+            ) {
+                ExpertCommunityShelf()
+            } else {
+                null
             }
-        }
+        )
     }
+    MountNativeCommunitySession(activity, config, state)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, state) {
         val observer = LifecycleEventObserver { _, event ->
@@ -88,8 +84,37 @@ internal fun CommunityStudioScope(
     }
     CompositionLocalProvider(
         LocalNativeCommunityHost provides state.takeIf { config != null && activity != null },
+        LocalExpertCommunityReview provides state.expertShelf,
         content = content
     )
+}
+
+@Composable
+private fun MountNativeCommunitySession(
+    activity: android.app.Activity?,
+    config: PreviewCommunityConfig?,
+    state: NativeHostState
+) {
+    // This source set exists only in the explicitly installed Community Preview.
+    if (activity != null && config != null) {
+        DisposableEffect(activity, config, state) {
+            state.owner = runCatching {
+                FirebaseCommunityHostSession(
+                    activity,
+                    config.firebase,
+                    config.webClientId,
+                    enableExpertMediaReads = config.expertMediaEnabled,
+                    onSessionInvalidated = state::clearGallery
+                )
+            }.getOrNull()
+            state.failed = state.owner == null
+            onDispose {
+                state.owner?.close()
+                state.owner = null
+                state.clearGallery()
+            }
+        }
+    }
 }
 
 @Composable

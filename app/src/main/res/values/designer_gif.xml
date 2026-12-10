@@ -1,0 +1,9 @@
+<resources>
+    <string name="designer_gif_generate">Create pulse animation</string>
+    <string name="designer_gif_preview">Generated animated cursor preview</string>
+    <string name="designer_gif_try">Try animated cursor</string>
+    <string name="designer_gif_unavailable">System cursor trial is unavailable on this firmware.</string>
+    <string name="designer_gif_preview_failed">This image could not be animated. You can still use the still design.</string>
+    <string name="designer_gif_trial_failed">The cursor trial could not start. Your design has not changed.</string>
+    <string name="designer_gif_requested">Cursor trial requested. It stops automatically.</string>
+</resources>

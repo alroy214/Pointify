@@ -13,9 +13,17 @@ data class CommunityPointer(
 }
 
 /** Transport only; the studio must decode/normalize and validate image contents before preview or export. */
-class CommunityDesignPayload(val pointer: CommunityPointer, image: ByteArray?) {
+class CommunityDesignPayload(
+    val pointer: CommunityPointer,
+    image: ByteArray?,
+    val expertMedia: CommunityExpertMedia? = null
+) {
     private val imageBytes = image?.copyOf()
     init { require(imageBytes == null || imageBytes.size in 1..51200) }
+    init {
+        require(expertMedia == null || (imageBytes == null &&
+            pointer.x == expertMedia.hotspotX && pointer.y == expertMedia.hotspotY))
+    }
     val hasCustomImage: Boolean get() = imageBytes != null
     fun imageCopy(): ByteArray? = imageBytes?.copyOf()
 }

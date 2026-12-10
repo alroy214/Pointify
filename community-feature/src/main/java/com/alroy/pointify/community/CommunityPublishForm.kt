@@ -30,7 +30,10 @@ fun CommunityPublishForm(
     modifier: Modifier = Modifier,
     submitting: Boolean = false,
 ) {
-    val request = publicationRequest(draft)
+    val media = draft.source?.expertReview
+    val preview = rememberExpertReviewDrawable(media)
+    val previewReady = media == null || preview != null
+    val request = publicationRequest(draft).takeIf { previewReady }
     Column(
         modifier = modifier.verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -39,6 +42,7 @@ fun CommunityPublishForm(
         FilledTonalButton(onClick = onChooseSource, enabled = !submitting, modifier = Modifier.fillMaxWidth()) {
             Text(draft.source?.title ?: stringResource(R.string.community_choose_design))
         }
+        if (media != null) ExpertPublicationReview(preview)
         Text(stringResource(R.string.community_generated_public_title),
             style = MaterialTheme.typography.bodyMedium)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -55,7 +59,7 @@ fun CommunityPublishForm(
             Checkbox(
                 checked = draft.confirmedPublic,
                 onCheckedChange = { onDraftChange(draft.copy(confirmedPublic = it)) },
-                enabled = !submitting,
+                enabled = !submitting && previewReady,
             )
             Text(stringResource(R.string.community_public_confirmation))
         }

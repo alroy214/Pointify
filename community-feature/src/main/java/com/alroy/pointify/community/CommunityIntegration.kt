@@ -22,10 +22,11 @@ interface CommunityStudioBridge {
     suspend fun openValidatedPreview(design: DownloadedDesign)
 }
 
-enum class TransferStage { RESOLVE, CREATE_DRAFT, PUBLISH }
+enum class TransferStage { RESOLVE, CREATE_DRAFT, PUBLISH, EXPERT_SUBMIT }
 sealed interface PublicationOutcome {
     data class Published(val id: String) : PublicationOutcome
     data object ImageNotAllowed : PublicationOutcome
+    data object ExpertPublicationUnavailable : PublicationOutcome
     /** A failed request may have committed. Refresh My designs before doing anything else. */
     data class NeedsReview(val slot: Int, val knownDraftId: String?, val stage: TransferStage) : PublicationOutcome
 }
@@ -33,6 +34,7 @@ sealed interface PublicationOutcome {
 class PublicationCoordinator(
     private val studio: CommunityStudioBridge,
     private val remote: CommunityTransferRepository,
+    private val trustedExpert: TrustedExpertMediaPublication? = null,
 ) {
     suspend fun publish(slot: Int, draft: PublicationDraft): PublicationOutcome {
         require(slot in 1..10)
@@ -42,10 +44,22 @@ class PublicationCoordinator(
         return try {
             val payload = studio.resolveReviewedSource(request.sourceId)
             currentCoroutineContext().ensureActive()
-            // The local editor and legacy downloads may still use images, but
-            // new Community publications must be vector-only.
+            // Legacy and imported image bytes never pass the publish boundary.
             if (payload.hasCustomImage) return PublicationOutcome.ImageNotAllowed
             val publicMetadata = request.copy(title = "Pointer", description = "")
+            val reviewed = draft.source?.expertReview
+            val media = payload.expertMedia
+            if (reviewed != null || media != null) {
+                if (reviewed == null || media == null || !reviewed.matches(media)) {
+                    return PublicationOutcome.NeedsReview(slot, null, TransferStage.RESOLVE)
+                }
+                val trusted = trustedExpert ?: return PublicationOutcome.ExpertPublicationUnavailable
+                stage = TransferStage.EXPERT_SUBMIT
+                val published = trusted.publish(slot, publicMetadata.category, payload.pointer, media)
+                currentCoroutineContext().ensureActive()
+                require(published.isNotBlank())
+                return PublicationOutcome.Published(published)
+            }
             stage = TransferStage.CREATE_DRAFT
             val created = remote.createDraft(slot, publicMetadata, payload)
             id = created
@@ -68,7 +82,7 @@ class PublicationCoordinator(
     }
 }
 
-enum class CommunityFailure { CONNECTION, ACCESS, CAPACITY, IMAGE_NOT_ALLOWED, UNKNOWN }
+enum class CommunityFailure { CONNECTION, ACCESS, CAPACITY, IMAGE_NOT_ALLOWED, EXPERT_PUBLICATION_UNAVAILABLE, UNKNOWN }
 class CommunityOperationException(val failure: CommunityFailure, cause: Throwable) : Exception(cause)
 fun communityFailure(error: Exception): CommunityFailure =
     (error as? CommunityOperationException)?.failure ?: CommunityFailure.UNKNOWN

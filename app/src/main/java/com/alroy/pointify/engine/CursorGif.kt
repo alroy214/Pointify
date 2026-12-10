@@ -41,7 +41,14 @@ internal object CursorGif {
     )
     private data class Rect(val left: Int, val top: Int, val width: Int, val height: Int)
     data class Frame(val pixels: IntArray, val delayMs: Long)
-    data class Clip(val width: Int, val height: Int, val frames: List<Frame>)
+    data class Clip(
+        val width: Int,
+        val height: Int,
+        val frames: List<Frame>,
+        val encodedFrameCount: Int,
+        val encodedCycleMs: Long,
+        val exactTiming: Boolean
+    )
 
     fun decode(input: InputStream): Clip {
         val buffer = ByteArray(MAX_BYTES + 1)
@@ -79,6 +86,8 @@ internal object CursorGif {
         private var control = Control()
         private var decodedCount = 0
         private var duration = 0L
+        private var encodedDuration = 0L
+        private var exactTiming = true
 
         fun decode(): Clip {
             while (true) {
@@ -87,7 +96,14 @@ internal object CursorGif {
                         require(reader.done() && frames.size >= 2) {
                             "GIF needs two distinct visible frames"
                         }
-                        return Clip(width, height, frames)
+                        return Clip(
+                            width,
+                            height,
+                            frames,
+                            decodedCount,
+                            encodedDuration,
+                            exactTiming
+                        )
                     }
                     EXTENSION -> readExtension()
                     IMAGE -> readImage()
@@ -146,6 +162,8 @@ internal object CursorGif {
         private fun append() {
             require(canvas.any { it ushr ALPHA_SHIFT != 0 }) { "Invisible cursor frame" }
             val delayMs = control.delay.coerceIn(MIN_DELAY_MS, MAX_DELAY_MS)
+            encodedDuration += control.delay
+            exactTiming = exactTiming && delayMs == control.delay
             duration += delayMs
             require(duration <= MAX_CYCLE_MS) { "GIF cycle exceeds 12 seconds" }
             val last = frames.lastOrNull()

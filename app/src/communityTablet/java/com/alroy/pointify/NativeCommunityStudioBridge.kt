@@ -2,6 +2,7 @@ package com.alroy.pointify
 
 import android.util.Base64
 import com.alroy.pointify.community.CommunityDesignPayload
+import com.alroy.pointify.community.CommunityExpertMedia
 import com.alroy.pointify.community.CommunityPointer
 import com.alroy.pointify.community.CommunityStudioBridge
 import com.alroy.pointify.community.DownloadedDesign
@@ -14,6 +15,10 @@ import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.core.Shape
 import com.alroy.pointify.core.StudioStore
 import com.alroy.pointify.core.validateProfileName
+import com.alroy.pointify.designer.ExpertCommunityCandidate
+import com.alroy.pointify.designer.ExpertCommunityShelf
+import com.alroy.pointify.designer.ExpertRasterDraft
+import com.alroy.pointify.engine.CursorGif
 import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -24,7 +29,8 @@ import org.json.JSONObject
 internal class NativeCommunityPreview(
     val title: String,
     val design: PointerDesign,
-    image: ByteArray?
+    image: ByteArray?,
+    val animation: CursorGif.Clip? = null
 ) {
     private val imageBytes = image?.copyOf()
 
@@ -35,16 +41,35 @@ internal class NativeCommunityPreview(
 internal class NativeCommunityStudioBridge(
     private val store: StudioStore,
     private val images: LocalImages,
+    private val shelf: ExpertCommunityShelf?,
     private val showPreview: (NativeCommunityPreview) -> Unit
 ) : CommunityStudioBridge {
     override suspend fun listSources(): List<LocalPublicationSource> = withContext(Dispatchers.IO) {
-        store.states.first().saved.map { profile ->
+        val vectors = store.states.first().saved.filter {
+            it.design.imageId == null
+        }.map { profile ->
             LocalPublicationSource(sourceRevision(profile), validateProfileName(profile.name))
+        }
+        vectors + shelf?.list().orEmpty().map { candidate ->
+            LocalPublicationSource(
+                candidate.sourceId,
+                expertPublicTitle(candidate.mime),
+                candidate.asCommunityMedia()
+            )
         }
     }
 
     override suspend fun resolveReviewedSource(sourceId: String): CommunityDesignPayload =
         withContext(Dispatchers.IO) {
+            if (sourceId.startsWith("expert:")) {
+                val candidate =
+                    requireNotNull(shelf?.find(sourceId)) { "Review the current Expert image" }
+                return@withContext CommunityDesignPayload(
+                    candidate.design.toCommunityPointer(),
+                    null,
+                    candidate.asCommunityMedia()
+                )
+            }
             val profile = requireNotNull(
                 store.states.first().saved.firstOrNull {
                     it.id == sourceId.substringBeforeLast(':')
@@ -68,6 +93,8 @@ internal class NativeCommunityStudioBridge(
     override suspend fun openValidatedPreview(design: DownloadedDesign) {
         val candidate = withContext(Dispatchers.IO) {
             val native = design.payload.pointer.toNativePointer()
+            val media = design.payload.expertMedia
+            if (media != null) return@withContext expertPreview(design.title, native, media)
             val image = design.payload.imageCopy()?.let(images::normalizedPng)
             // Recheck transport bounds after native image decoding/normalization.
             CommunityDesignPayload(design.payload.pointer, image)
@@ -76,9 +103,62 @@ internal class NativeCommunityStudioBridge(
         withContext(Dispatchers.Main) { showPreview(candidate) }
     }
 
+    private fun expertPreview(
+        title: String,
+        native: PointerDesign,
+        media: CommunityExpertMedia
+    ): NativeCommunityPreview {
+        val bytes = media.bytesCopy()
+        val clip = media.validateExpertAsset(bytes)
+        return NativeCommunityPreview(
+            validateProfileName(title),
+            native,
+            bytes.takeIf {
+                clip ==
+                    null
+            },
+            clip
+        )
+    }
+
     private fun sourceRevision(profile: SavedPointer): String =
         reviewedSourceId(profile.id, ProfileFiles.encode(profile, images))
 }
+
+/** Validate actual media; preserve the exact bytes and timing, never fall back on malformed data. */
+internal fun CommunityExpertMedia.validateExpertAsset(bytes: ByteArray): CursorGif.Clip? {
+    if (mime == "image/gif") {
+        return CursorGif.decode(bytes.inputStream()).also { gif ->
+            require(gif.width == canvasWidth && gif.height == canvasHeight)
+            require(gif.encodedFrameCount == frameCount && gif.encodedCycleMs == cycleMs)
+            require(gif.exactTiming && gif.frames.all { frame -> frame.pixels.any { it == 0 } })
+        }
+    }
+    require(ExpertRasterDraft.from(bytes) != null)
+    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    require(bounds.outWidth == canvasWidth && bounds.outHeight == canvasHeight)
+    return null
+}
+
+private fun expertPublicTitle(mime: String) = if (mime ==
+    "image/gif"
+) {
+    "Expert GIF"
+} else {
+    "Expert PNG"
+}
+
+private fun ExpertCommunityCandidate.asCommunityMedia() = CommunityExpertMedia(
+    mime,
+    canvasWidth,
+    canvasHeight,
+    design.hotspotX.toDouble(),
+    design.hotspotY.toDouble(),
+    frameCount,
+    cycleMs,
+    bytes()
+)
 
 /** Bind the displayed choice to all portable design fields and embedded image bytes. */
 internal fun reviewedSourceId(id: String, portableBytes: ByteArray): String {

@@ -60,6 +60,11 @@ internal fun CommunityCatalogPreview(design: GalleryDesign, modifier: Modifier) 
 
 @Composable
 internal fun LocalCandidateImage(candidate: NativeCommunityPreview) {
+    val animation = candidate.animation
+    if (animation != null) {
+        CommunityAnimationPreview(animation, candidate.title)
+        return
+    }
     val rendered = remember(candidate) {
         val bytes = candidate.imageCopy()
         val bitmap = bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }

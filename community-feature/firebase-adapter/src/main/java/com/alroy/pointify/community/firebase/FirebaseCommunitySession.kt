@@ -14,6 +14,7 @@ import com.google.firebase.FirebaseApp
 class FirebaseCommunitySession(
     private val app: FirebaseApp,
     private val environment: FirebaseEnvironment,
+    private val enableExpertMediaReads: Boolean = false,
 ) {
     private var identity: AccountIdentity? = null
     private var repository: FirestoreCommunityRepository? = null
@@ -33,7 +34,7 @@ class FirebaseCommunitySession(
             "Community account changed"
         }
         viewModel?.let { return it }
-        val next = FirestoreCommunityRepository(app, environment)
+        val next = FirestoreCommunityRepository(app, environment, enableExpertMediaReads)
         repository = next
         return CommunityViewModel(next, next, canInteract = identity?.verified == true).also { viewModel = it }
     }

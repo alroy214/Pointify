@@ -3,12 +3,22 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 val galaxyStore = providers.gradleProperty("pointifyStore").orNull == "true"
+val expertLabPath = providers.gradleProperty("pointifyPrivateExpertLabPath").orNull
+val expertLab = expertLabPath?.let(::file)
 val prPreview = providers.gradleProperty("pointifyPreview").orNull == "true"
 val pointifyVersion = providers.gradleProperty("pointifyVersion").orElse("0.2.0").get()
 val pointifyVersionCode = providers.gradleProperty("pointifyVersionCode").orElse("2").get().toInt()
 val pointifyReleaseChannel =
     providers.gradleProperty("pointifyReleaseChannel").orElse("unknown").get()
 require(pointifyReleaseChannel in setOf("stable", "preview", "custom", "unknown"))
+require(
+    expertLab == null || (
+        !galaxyStore && System.getenv("POINTIFY_KEYSTORE_PATH") == null &&
+            providers.gradleProperty("pointifyCommunityOnline").orNull != "true"
+        )
+) {
+    "The private Expert lab cannot use Store, live Community or release signing."
+}
 require(!galaxyStore || !prPreview) { "Galaxy Store and PR Preview are separate builds." }
 android {
     namespace = "com.alroy.pointify"
@@ -18,7 +28,15 @@ android {
     defaultConfig {
         applicationId = "com.alroy.pointify"
         manifestPlaceholders["pointifyLabel"] =
-            if (prPreview) "Pointify Preview" else "@string/app_name"
+            if (expertLab !=
+                null
+            ) {
+                "Pointify Expert Lab"
+            } else if (prPreview) {
+                "Pointify Preview"
+            } else {
+                "@string/app_name"
+            }
         manifestPlaceholders["pointifyReleaseChannel"] =
             if (prPreview) "preview" else pointifyReleaseChannel
         minSdk = 29
@@ -78,6 +96,18 @@ android {
     if (prPreview && providers.gradleProperty("pointifyCommunityOnline").orNull == "true") {
         sourceSets.getByName("main").assets.srcDir("src/communityIntegration/assets")
     }
+    if (expertLab != null) {
+        sourceSets.getByName("debug").kotlin.directories += expertLab.resolve("java").path
+        sourceSets.getByName("debug").jniLibs.srcDir(expertLab.resolve("jniLibs"))
+        sourceSets.getByName("debug").res.srcDir(expertLab.resolve("res"))
+        buildTypes.getByName("debug") {
+            applicationIdSuffix = ".preview.expertlab"
+            versionNameSuffix = "-expertlab"
+        }
+        defaultConfig.ndk.abiFilters.add("arm64-v8a")
+    } else {
+        sourceSets.getByName("main").kotlin.directories += "src/standardExpertMount/java"
+    }
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -85,7 +115,15 @@ android {
             JavaVersion.VERSION_17
     }
 }
+androidComponents {
+    beforeVariants(selector().withBuildType("release")) { variant ->
+        if (expertLab != null) variant.enable = false
+    }
+}
 dependencies {
+    if (expertLab != null) {
+        debugImplementation(files(expertLab.resolve("dependencies/onnxruntime-android.aar")))
+    }
     if (prPreview) {
         implementation(project(":community-feature"))
         implementation(project(":community-feature:firebase-adapter"))

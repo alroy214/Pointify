@@ -20,9 +20,10 @@ class FirestoreCommunityRepository internal constructor(
     app: FirebaseApp,
     environment: FirebaseEnvironment?,
     private val db: FirebaseFirestore,
+    private val enableExpertMediaReads: Boolean = false,
 ) : CommunityCatalogRepository, CommunitySocialRepository, CommunityReportsRepository, CommunityTransferRepository, OwnPublicationsRepository, CommunityProfileRepository {
-    constructor(app: FirebaseApp, environment: FirebaseEnvironment) :
-        this(app, environment, memoryFirestore(app, environment))
+    constructor(app: FirebaseApp, environment: FirebaseEnvironment, enableExpertMediaReads: Boolean = false) :
+        this(app, environment, memoryFirestore(app, environment), enableExpertMediaReads)
     init {
         if (environment == null) CommunityBuildIsolation.requireDemo(app, db)
         else {
@@ -308,7 +309,9 @@ class FirestoreCommunityRepository internal constructor(
     }
 
     override suspend fun createDraft(slot: Int, request: PublicationRequest, payload: CommunityDesignPayload): String {
-        require(!payload.hasCustomImage) { "Community publications are vector-only" }
+        require(!payload.hasCustomImage && payload.expertMedia == null) {
+            "Expert media requires the trusted publication gateway"
+        }
         val viewer = uid()
         require(slot in 1..10)
         require(request.sourceId.isNotBlank())
@@ -382,17 +385,40 @@ class FirestoreCommunityRepository internal constructor(
         val doc = ref.get(Source.SERVER).await()
         require(doc.getString("status") == "published" && doc.getLong("version") == 1L)
         val pointer = doc.communityPointer()
-        val image = if (requireNotNull(doc.getBoolean("hasImage"))) {
+        val hasLegacyImage = requireNotNull(doc.getBoolean("hasImage"))
+        val image = if (hasLegacyImage) {
             sameSession(viewer)
             requireNotNull(ref.collection("payload").document("icon").get(Source.SERVER).await().getBlob("png")).toBytes()
         } else null
         image?.let { withContext(Dispatchers.Default) { CommunityPng.validateDecoded(it) } }
+        val expert = if (enableExpertMediaReads && sessionVerified && !hasLegacyImage) {
+            sameSession(viewer)
+            readExpertMedia(ref)
+        } else null
         // Recheck the current status after obtaining the payload.
         sameSession(viewer)
-        require(ref.get(Source.SERVER).await().getString("status") == "published")
+        val current = ref.get(Source.SERVER).await()
+        require(current.getString("status") == "published")
+        if (expert != null) {
+            require(current.getString("ownerUid") == doc.getString("ownerUid"))
+            require(current.communityPointer() == pointer && current.getBoolean("hasImage") == false)
+        }
         sameSession(viewer)
         return DownloadedDesign(id, publicDesignTitle(requireNotNull(doc.getString("slot")).toInt()), requireNotNull(doc.getString("ownerUid")),
-            CommunityDesignPayload(pointer, image))
+            CommunityDesignPayload(pointer, image, expert))
+    }
+
+    private suspend fun readExpertMedia(
+        ref: com.google.firebase.firestore.DocumentReference
+    ): CommunityExpertMedia? {
+        return try {
+            val doc = ref.collection("expertMedia").document("current").get(Source.SERVER).await()
+            if (doc.exists()) doc.safeExpertMedia() else null
+        } catch (e: com.google.firebase.firestore.FirebaseFirestoreException) {
+            // Older rules, a nonpilot viewer, or a vector with no adjunct all retain vector behavior.
+            if (e.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED) null
+            else throw e
+        }
     }
 
     private fun DocumentSnapshot.galleryDesign(name: String) = GalleryDesign(

@@ -9,7 +9,8 @@ import org.json.JSONObject
 internal class PreviewCommunityConfig(
     val firebase: CommunityFirebaseConfig,
     val webClientId: String?,
-    val backupEnabled: Boolean
+    val backupEnabled: Boolean,
+    val expertMediaEnabled: Boolean
 )
 
 /** Only the opt-in Preview ships client configuration. Missing or mismatched configuration fails closed. */
@@ -27,6 +28,7 @@ internal fun loadPreviewCommunityConfig(context: Context): PreviewCommunityConfi
     PreviewCommunityConfig(
         config,
         json.optString("webClientId").takeIf { it.isNotBlank() },
-        json.opt("enableAccountBackup") == true
+        json.opt("enableAccountBackup") == true,
+        json.opt("enableExpertMedia") == true
     )
 }.getOrNull()

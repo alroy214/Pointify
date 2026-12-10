@@ -18,12 +18,13 @@ class FirebaseCommunityHostSession(
     config: CommunityFirebaseConfig,
     webClientId: String?,
     enableCloudBackup: Boolean = false,
+    enableExpertMediaReads: Boolean = false,
     private val onSessionInvalidated: () -> Unit,
 ) {
     private val environment = FirebaseEnvironment.PREVIEW
     private val app = CommunityFirebaseBootstrap.initialize(activity, environment, config)
     private val auth = FirebaseAuth.getInstance(app)
-    private val session = FirebaseCommunitySession(app, environment)
+    private val session = FirebaseCommunitySession(app, environment, enableExpertMediaReads)
     private var closed = false
     private var observedIdentity: AccountIdentity? = null
     private val gateway = FirebaseAccountGateway(CommunityAuth(app, environment), { activity }, webClientId)

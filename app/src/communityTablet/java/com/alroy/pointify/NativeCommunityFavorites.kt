@@ -33,11 +33,16 @@ internal class NativeCommunityFavorites(
 
     private suspend fun save(remote: DownloadedDesign, localId: String) {
         val pointer = remote.payload.pointer.toNativePointer()
+        val expert = remote.payload.expertMedia
+        // SavedPointer has no animated slot; do not silently save GIFs as a static/vector cursor.
+        require(expert?.mime != "image/gif") { "Use the animated preview to review this cursor" }
         var imageId: String? = null
         var retained = false
         try {
             withContext(Dispatchers.IO) {
-                imageId = remote.payload.imageCopy()?.let(images::importBytes)
+                val bytes = expert?.bytesCopy()?.also { expert.validateExpertAsset(it) }
+                    ?: remote.payload.imageCopy()
+                imageId = bytes?.let(images::importBytes)
             }
             withContext(NonCancellable) {
                 store.change { current ->

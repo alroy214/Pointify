@@ -1,0 +1,5 @@
+<resources>
+    <string name="expert_community_stage_png">סקירת PNG לפרסום בקהילה</string>
+    <string name="expert_community_stage_gif">סקירת GIF לפרסום בקהילה</string>
+    <string name="expert_community_staged">מוכן לסקירה. לא הועלה דבר.</string>
+</resources>

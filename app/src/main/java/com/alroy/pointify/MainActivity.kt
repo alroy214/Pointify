@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,11 +39,11 @@ import com.alroy.pointify.core.PointerRequest
 import com.alroy.pointify.core.StudioState
 import com.alroy.pointify.core.ThemeMode
 import com.alroy.pointify.core.recoverOperation
+import com.alroy.pointify.designer.LocalExpertGifActions
+import com.alroy.pointify.designer.PointifyExpertMount
 import com.alroy.pointify.engine.AdaptiveScalingService
 import com.alroy.pointify.engine.CursorGif
 import com.alroy.pointify.engine.PointerRequests
-import com.alroy.pointify.engine.SamsungEngine
-import com.alroy.pointify.engine.ScalingStartResult
 import com.alroy.pointify.notifications.BackupRestoreNotice
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -60,6 +61,7 @@ class MainActivity : ComponentActivity() {
         if (intent.action == BackupRestoreNotice.OPEN_BACKUP) backupRequested = true
     }
 
+    private val gifTrial = GifTrialController(this)
     private var gifImport: Job? = null
     private val gifPicker =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -115,10 +117,18 @@ class MainActivity : ComponentActivity() {
                     )
                 ) {
                     Surface(Modifier.fillMaxSize()) {
-                        StudioWithGifTrial(state, model)
+                        PrivateExpertContent(state, model)
                     }
                 }
             }
+        }
+    }
+
+    @Composable
+    private fun PrivateExpertContent(state: StudioState?, model: StudioViewModel) {
+        val action = remember(model) { gifTrial.expertActions(model) }
+        CompositionLocalProvider(LocalExpertGifActions provides action) {
+            PointifyExpertMount { StudioWithGifTrial(state, model) }
         }
     }
 
@@ -129,7 +139,7 @@ class MainActivity : ComponentActivity() {
                 CircularProgressIndicator(Modifier.align(Alignment.Center))
             } else {
                 Content(state, model)
-                if (canRunGifTrial()) GifTrialButton(Modifier.align(Alignment.TopEnd), model)
+                if (gifTrial.available()) GifTrialButton(Modifier.align(Alignment.TopEnd), model)
             }
         }
     }
@@ -157,11 +167,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun canRunGifTrial(): Boolean =
-        packageName == "com.alroy.pointify.preview" && AdaptiveScalingService.isSupported()
-
     private fun startGifTrial(uri: Uri) {
-        if (!canRunGifTrial()) return
+        if (!gifTrial.available()) return
         gifImport?.cancel()
         gifImport = lifecycleScope.launch {
             runGifOperation {
@@ -171,19 +178,8 @@ class MainActivity : ComponentActivity() {
                     requireNotNull(contentResolver.openInputStream(uri)).use(CursorGif::decode)
                 }
                 val request = PointerRequest(state.draft, resources.displayMetrics.density)
-                val session = PointerRequests.GifSession(
-                    clip,
-                    request,
-                    SamsungEngine()
-                )
-                check(PointerRequests.gifRequests.begin(session)) {
-                    "A GIF trial is already active"
-                }
-                if (AdaptiveScalingService.startGif(this@MainActivity) !=
-                    ScalingStartResult.REQUESTED
-                ) {
-                    PointerRequests.gifRequests.end(session, model.store, model.images)
-                    error("GIF foreground start blocked")
+                check(gifTrial.begin(clip, request, model, gifTrial::available)) {
+                    "GIF trial could not start"
                 }
             }
         }

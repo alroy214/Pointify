@@ -2,7 +2,11 @@ package com.alroy.pointify.community
 
 // An opaque local design identity; the studio adapter must resolve and validate
 // the current portable design before transferring any bytes.
-data class LocalPublicationSource(val id: String, val title: String)
+data class LocalPublicationSource(
+    val id: String,
+    val title: String,
+    val expertReview: CommunityExpertMedia? = null
+)
 
 data class PublicationDraft(
     val source: LocalPublicationSource? = null,

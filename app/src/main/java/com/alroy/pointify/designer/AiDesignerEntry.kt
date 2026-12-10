@@ -60,11 +60,15 @@ internal val LocalExpertRasterBackend = staticCompositionLocalOf<ExpertRasterBac
 internal fun AiDesignerEntry(images: LocalImages, enabled: Boolean, edit: (PointerDesign) -> Unit) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val lifecycleState by lifecycle.currentStateFlow.collectAsState()
-    if (!lifecycleState.isAtLeast(Lifecycle.State.STARTED)) return
+    val started = lifecycleState.isAtLeast(Lifecycle.State.STARTED)
+    val provisioning = LocalExpertLabSetup.current?.ready == false
+    // The system picker may stop the Activity. Keep its launcher mounted, not the Nano session.
+    if (!started && !provisioning) return
     val expertBackend = LocalExpertRasterBackend.current
     val expert = remember(expertBackend) { ExpertRasterSession(expertBackend) }
     var session by remember { mutableStateOf<DesignerSession?>(null) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(started) {
+        if (!started) return@LaunchedEffect
         val provider = createProvider() ?: return@LaunchedEffect
         val next = DesignerSession(provider)
         try {

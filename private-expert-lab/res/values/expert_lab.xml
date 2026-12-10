@@ -1,0 +1,12 @@
+<resources>
+    <string name="expert_lab_import_hint">Private lab: select the two exact model files from local storage. About 1.9 GB of free space is required. Pointify does not download models.</string>
+    <string name="expert_lab_pick_sd">Select SD‑Turbo Q4 model</string>
+    <string name="expert_lab_sd_selected">SD‑Turbo file selected</string>
+    <string name="expert_lab_pick_alpha">Select U²‑NetP model</string>
+    <string name="expert_lab_alpha_selected">U²‑NetP file selected</string>
+    <string name="expert_lab_import">Verify and import local models</string>
+    <string name="expert_lab_import_failed">Could not import the exact models. Check the selected files and available storage.</string>
+    <string name="expert_lab_remove">Remove local Expert models</string>
+    <string name="expert_lab_remove_note">This frees about 1.9 GB. Your saved cursor designs are kept.</string>
+    <string name="expert_lab_remove_failed">Models could not be removed. If Expert is generating, stop it and retry.</string>
+</resources>

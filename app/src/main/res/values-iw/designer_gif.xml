@@ -1,0 +1,9 @@
+<resources>
+    <string name="designer_gif_generate">יצירת אנימציית פעימה</string>
+    <string name="designer_gif_preview">תצוגה מקדימה של סמן מונפש</string>
+    <string name="designer_gif_try">ניסיון עם הסמן המונפש</string>
+    <string name="designer_gif_unavailable">אי אפשר לנסות סמן מערכת בגרסת הקושחה הזו.</string>
+    <string name="designer_gif_preview_failed">לא ניתן להנפיש את התמונה. עדיין אפשר להשתמש בעיצוב הסטטי.</string>
+    <string name="designer_gif_trial_failed">לא ניתן להתחיל את ניסיון הסמן. העיצוב שלך לא השתנה.</string>
+    <string name="designer_gif_requested">נשלחה בקשה לניסיון הסמן. הוא נעצר אוטומטית.</string>
+</resources>

@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -62,6 +63,7 @@ internal fun ExpertDesignerContent(
     var description by remember(session) { mutableStateOf("") }
     var state by remember(session) { mutableStateOf(ExpertEditorState()) }
     val scope = rememberCoroutineScope()
+    val setup = LocalExpertLabSetup.current
     ExpertDesignerSheet(
         state,
         description,
@@ -84,7 +86,8 @@ internal fun ExpertDesignerContent(
                 }
             }
         },
-        dismiss = dismiss
+        dismiss = dismiss,
+        setup = setup
     )
 }
 
@@ -108,7 +111,8 @@ private fun ExpertDesignerSheet(
     switchToBasic: (() -> Unit)?,
     generate: () -> Unit,
     use: (ExpertRasterDraft) -> Unit,
-    dismiss: () -> Unit
+    dismiss: () -> Unit,
+    setup: ExpertLabSetup?
 ) {
     BoxWithConstraints(
         Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(12.dp),
@@ -132,11 +136,16 @@ private fun ExpertDesignerSheet(
                             Text(stringResource(R.string.designer_expert_vector))
                         }
                     }
+                    setup?.content?.invoke()
                     Text(
                         stringResource(R.string.designer_expert),
                         style = MaterialTheme.typography.titleSmall
                     )
-                    state.draft?.let { ExpertPreview(it) }
+                    state.draft?.let { draft ->
+                        ExpertPreview(draft)
+                        ExpertCommunityReviewButton(draft, animated = false)
+                        key(draft) { ExpertGifPanel(draft) }
+                    }
                     if (state.failed) Text(stringResource(R.string.designer_failed))
                     if (state.generating) LinearProgressIndicator(Modifier.fillMaxWidth())
                     OutlinedTextField(
@@ -147,7 +156,12 @@ private fun ExpertDesignerSheet(
                         modifier = Modifier.fillMaxWidth().testTag("designer-expert-prompt")
                     )
                 }
-                ExpertFooter(state, description.isNotBlank(), generate, use)
+                ExpertFooter(
+                    state,
+                    description.isNotBlank() && setup?.ready != false,
+                    generate,
+                    use
+                )
             }
         }
     }

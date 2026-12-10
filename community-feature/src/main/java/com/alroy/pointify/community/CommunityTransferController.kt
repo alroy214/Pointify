@@ -26,8 +26,9 @@ class CommunityTransferController(
     private val remote: CommunityTransferRepository,
     private val own: OwnPublicationsRepository,
     private val onPublicationsChanged: () -> Unit = {},
+    private val trustedExpert: TrustedExpertMediaPublication? = null,
 ) : ViewModel() {
-    private val coordinator = PublicationCoordinator(studio, remote)
+    private val coordinator = PublicationCoordinator(studio, remote, trustedExpert)
     private val mutable = MutableStateFlow(CommunityTransferUi())
     val state = mutable.asStateFlow()
     private var job: Job? = null
@@ -79,6 +80,10 @@ class CommunityTransferController(
 
     fun preparePublication(request: PublicationRequest) {
         if (closed || request != currentRequest() || mutable.value.reviewRequired != null) return
+        if (gallery.state.value.publication.source?.expertReview != null && trustedExpert == null) {
+            mutable.value = mutable.value.copy(failure = CommunityFailure.EXPERT_PUBLICATION_UNAVAILABLE)
+            return
+        }
         action {
             mutable.value = mutable.value.copy(reviewedRequest = null, freeSlots = emptyList())
             val items = readPublications()
@@ -107,6 +112,10 @@ class CommunityTransferController(
                     }
                     PublicationOutcome.ImageNotAllowed -> {
                         mutable.value = mutable.value.copy(failure = CommunityFailure.IMAGE_NOT_ALLOWED)
+                    }
+                    PublicationOutcome.ExpertPublicationUnavailable -> {
+                        mutable.value = mutable.value.copy(
+                            failure = CommunityFailure.EXPERT_PUBLICATION_UNAVAILABLE)
                     }
                     is PublicationOutcome.NeedsReview -> {
                         mutable.value = mutable.value.copy(reviewRequired = outcome, publications = null)

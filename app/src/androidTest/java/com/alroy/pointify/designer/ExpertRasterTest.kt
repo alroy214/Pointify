@@ -64,6 +64,7 @@ class ExpertRasterTest {
         val images = LocalImages(InstrumentationRegistry.getInstrumentation().targetContext)
         val original = "דרקון כחול"
         val rendered = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val suggestions = java.util.concurrent.atomic.AtomicInteger()
         val provider = ExpertRasterSession { description ->
             rendered += description
             if (description == original) throw UnsupportedExpertPrompt()
@@ -72,7 +73,10 @@ class ExpertRasterTest {
         val nano = DesignerSession(object : DesignerProvider {
             override suspend fun availability() = DesignerAvailability.READY
             override suspend fun download(onProgress: (Long) -> Unit) = error("Must not download")
-            override suspend fun generate(prompt: String) = "blue dragon"
+            override suspend fun generate(prompt: String): String {
+                suggestions.incrementAndGet()
+                return "blue dragon"
+            }
             override fun close() = Unit
         })
         try {
@@ -85,17 +89,15 @@ class ExpertRasterTest {
             }
             compose.onNodeWithTag("designer-expert-prompt").performTextInput(original)
             compose.onNodeWithTag("designer-generate").performClick()
-            waitForTag("designer-expert-suggest-caption")
-            compose.onNodeWithTag(
-                "designer-expert-suggest-caption"
-            ).performScrollTo().performClick()
             waitForTag("designer-expert-accept-caption")
+            assertEquals(1, suggestions.get())
             assertTrue(rendered.isEmpty())
             compose.onNodeWithTag("designer-expert-accept-caption").performScrollTo().performClick()
             assertTrue(rendered.isEmpty())
             compose.onNodeWithTag("designer-generate").performClick()
             waitForTag("designer-use")
             assertEquals(listOf("blue dragon"), rendered.toList())
+            assertEquals(1, suggestions.get())
         } finally {
             nano.close()
         }

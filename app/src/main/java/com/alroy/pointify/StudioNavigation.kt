@@ -119,8 +119,21 @@ internal enum class Screen(@StringRes val titleRes: Int) {
     Home(R.string.ui_home),
     Library(R.string.ui_pointers),
     Editor(R.string.ui_customize),
-    Settings(R.string.ui_settings)
+    Settings(R.string.ui_settings),
+    Community(R.string.ui_community_tab)
 }
+
+internal val homeSections = listOf(Screen.Home, Screen.Library, Screen.Editor, Screen.Settings)
+
+internal fun glassNavigationOrder(communityEnabled: Boolean = COMMUNITY_TABLET_ENABLED) =
+    if (communityEnabled) {
+        homeSections.dropLast(1) + listOf(Screen.Community, Screen.Settings)
+    } else {
+        homeSections
+    }
+
+internal fun glassNavigationProgress(progress: Float, communityEnabled: Boolean) =
+    if (communityEnabled && progress > 2f) 2f + (progress - 2f) * 2f else progress
 
 /** Stable anchor keys are persisted and used for test tags; never localized. */
 internal enum class DetailAnchor(val key: String) {
@@ -189,7 +202,7 @@ private fun navigationMotion(
     val latestSelect by rememberUpdatedState(select)
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val scroll = rememberScrollState()
-    val tabs = Screen.entries
+    val tabs = glassNavigationOrder()
     var scrub by remember { mutableStateOf<Float?>(null) }
     val input = if (overflow) {
         if (vertical) Modifier.verticalScroll(scroll) else Modifier.horizontalScroll(scroll)
@@ -241,7 +254,7 @@ internal fun StudioBottomBar(
         label = "Navigation progress"
     )
     val minWidth = NavigationMinTabWidth * LocalDensity.current.fontScale.coerceAtLeast(1f)
-    val tabs = Screen.entries
+    val tabs = glassNavigationOrder()
     BoxWithConstraints(
         Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars)
             .padding(horizontal = 10.dp, vertical = 4.dp),
@@ -307,6 +320,7 @@ private fun NavGlyph(screen: Screen) {
         Screen.Library -> R.drawable.ic_action_nav_library
         Screen.Editor -> R.drawable.ic_action_nav_editor
         Screen.Settings -> R.drawable.ic_action_nav_settings
+        Screen.Community -> R.drawable.ic_action_nav_community
     }
     StudioVectorIcon(icon, NavigationIconSize)
 }
@@ -327,7 +341,7 @@ internal fun StudioRail(
         ),
         label = "Navigation progress"
     )
-    val tabs = Screen.entries
+    val tabs = glassNavigationOrder()
     val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     val step = NavigationRailStep * fontScale.coerceAtMost(1.6f)
     BoxWithConstraints(
@@ -388,7 +402,7 @@ private fun StudioNavigationTab(
     modifier: Modifier
 ) {
     val palette = MaterialTheme.colorScheme
-    val weight = (1f - abs(animated - tab.ordinal)).coerceIn(0f, 1f)
+    val weight = (1f - abs(animated - glassNavigationOrder().indexOf(tab))).coerceIn(0f, 1f)
     val color = lerp(palette.onSurfaceVariant, palette.onSurface, weight)
     val interaction = remember { MutableInteractionSource() }
     val feedback = navigationFeedback(interaction)

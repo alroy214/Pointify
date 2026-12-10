@@ -1,0 +1,4 @@
+<resources>
+    <string name="locale_demo_title">Language demo</string>
+    <string name="locale_demo_explanation">Sample strings only. This does not change the app language.</string>
+</resources>

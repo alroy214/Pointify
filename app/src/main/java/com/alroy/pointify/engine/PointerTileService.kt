@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -28,7 +29,9 @@ class PointerTileService : TileService() {
         super.onStartListening()
         listening?.cancel()
         listening = scope.launch {
-            store.states.collect { update(it) }
+            combine(store.states, PointerRequests.gifRequests.state) { state, _ ->
+                state
+            }.collect { update(it) }
         }
     }
 
@@ -69,7 +72,8 @@ class PointerTileService : TileService() {
     private suspend fun update(state: StudioState, failed: Boolean = false) {
         val available = engine.readAvailability()
         qsTile?.apply {
-            val active = state.lastPointerRequest != null
+            val active =
+                state.lastPointerRequest != null || PointerRequests.gifRequests.state.value != null
             label = getString(R.string.pointify_tile_label)
             this.state = when {
                 !available -> Tile.STATE_UNAVAILABLE

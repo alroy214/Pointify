@@ -1,0 +1,13 @@
+name: Pointify isolated tablet lab
+on:
+  push:
+    branches: [verification/tablet-lab-95]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  quality:
+    uses: ./.github/workflows/code-quality.yml
+  validate:
+    needs: quality
+    uses: ./.github/workflows/checks.yml

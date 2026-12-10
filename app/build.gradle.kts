@@ -31,6 +31,7 @@ android {
     require(!galaxyStore || signingPath == null) {
         "The Galaxy Store candidate must not use the GitHub signing key."
     }
+    if (prPreview) sourceSets.getByName("main").res.directories += "src/localeDemo/res"
     if (galaxyStore) {
         sourceSets.getByName("main").kotlin.directories += "src/galaxyStore/java"
     } else {
@@ -73,6 +74,8 @@ android {
         }
         buildTypes.getByName("release").signingConfig = signingConfigs.getByName("development")
     }
+    sourceSets.getByName("main").kotlin.directories +=
+        if (prPreview) "src/communityTablet/java" else "src/communityDisabled/java"
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -81,6 +84,7 @@ android {
     }
 }
 dependencies {
+    if (prPreview) implementation(project(":community-feature"))
     implementation(platform("androidx.compose:compose-bom:2025.05.01"))
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")

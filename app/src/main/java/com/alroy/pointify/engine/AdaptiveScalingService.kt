@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Handler
@@ -14,6 +15,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.Parcel
 import android.os.RemoteException
+import android.os.SystemClock
 import android.util.Log
 import android.view.Display
 import com.alroy.pointify.MainActivity
@@ -23,10 +25,12 @@ import com.alroy.pointify.core.PointerRenderer
 import com.alroy.pointify.core.PointerRequest
 import com.alroy.pointify.core.StudioState
 import com.alroy.pointify.core.StudioStore
+import com.alroy.pointify.core.recoverOperation
 import com.alroy.pointify.notifications.PointifyNotification
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.awaitClose
@@ -75,7 +79,13 @@ internal class AdaptiveScalingService : Service() {
                 }
             }
         }
-        return START_STICKY
+        return if (PointerRequests.gifRequests.state.value ==
+            null
+        ) {
+            START_STICKY
+        } else {
+            START_NOT_STICKY
+        }
     }
 
     private fun promoteToForeground(): Boolean = try {
@@ -100,6 +110,17 @@ internal class AdaptiveScalingService : Service() {
     }
 
     override fun onDestroy() {
+        val session = PointerRequests.gifRequests.state.value
+        if (session != null) {
+            val app = applicationContext
+            scope.launch(NonCancellable) {
+                recoverOperation<Unit>(propagateCancellation = false, onFailure = { error ->
+                    Log.w(TAG, "GIF shutdown rollback failed", error)
+                }) {
+                    PointerRequests.gifRequests.end(session, StudioStore(app), LocalImages(app))
+                }
+            }
+        }
         scope.cancel()
         super.onDestroy()
     }
@@ -113,8 +134,20 @@ internal class AdaptiveScalingService : Service() {
             store.states.distinctUntilChangedBy {
                 Triple(it.lastPointerRequest, it.adaptiveScalingEnabled, it.displayScaleOverrides)
             },
-            displayChanges(this)
-        ) { state, displays -> state to displays }.collectLatest { (state, displays) ->
+            displayChanges(this),
+            PointerRequests.gifRequests.state
+        ) { state, displays, gif ->
+            Triple(state, displays, gif)
+        }.collectLatest { (state, displays, gif) ->
+            if (gif != null) {
+                trackGif(
+                    gif,
+                    effectiveDensities(gif.request, displays, state.displayScaleOverrides),
+                    binder,
+                    engine
+                )
+                return@collectLatest
+            }
             val request = state.lastPointerRequest
             val densities = request?.let {
                 effectiveDensities(it, displays, state.displayScaleOverrides)
@@ -131,6 +164,60 @@ internal class AdaptiveScalingService : Service() {
                 trackDisplays(request, densities, binder, store, images, engine)
             }
         }
+    }
+
+    private suspend fun trackGif(
+        gif: PointerRequests.GifSession,
+        densities: Map<Int, Float>,
+        binder: IBinder,
+        engine: PointerEngine
+    ) {
+        val timeline = gif.timeline
+        var previousDisplay: Int? = null
+        while (PointerRequests.gifRequests.state.value === gif &&
+            SystemClock.elapsedRealtime() - gif.startedMs < GIF_TRIAL_MS
+        ) {
+            val id = withContext(Dispatchers.IO) { readPointerDisplay(binder) }
+            val density = if (id ==
+                Display.DEFAULT_DISPLAY
+            ) {
+                densities[id] ?: gif.request.density
+            } else {
+                densities[id]
+            }
+            val now = SystemClock.elapsedRealtime()
+            val settled = previousDisplay == id
+            previousDisplay = id.takeIf { density != null }
+            if (density != null && settled) {
+                val size = PointerRenderer.pixelSize(gif.request.design, density)
+                val index = timeline.next(now, size)
+                if (index != null) {
+                    val icon = withContext(Dispatchers.IO) {
+                        val frame = gif.frames[index]
+                        val image = Bitmap.createBitmap(
+                            frame.pixels,
+                            gif.width,
+                            gif.height,
+                            Bitmap.Config.ARGB_8888
+                        )
+                        try {
+                            PointerRenderer.render(
+                                gif.request.design.copy(imageId = "native-gif-trial"),
+                                density,
+                                image
+                            ).icon()
+                        } finally {
+                            image.recycle()
+                        }
+                    }
+                    if (PointerRequests.gifRequests.submit(gif, icon, engine)) {
+                        timeline.submitted(SystemClock.elapsedRealtime(), index, size)
+                    }
+                }
+            }
+            delay(POLL_MS)
+        }
+        PointerRequests.gifRequests.end(gif, StudioStore(this), LocalImages(this))
     }
 
     private suspend fun restoreReference(
@@ -217,6 +304,7 @@ internal class AdaptiveScalingService : Service() {
     companion object {
         private const val TAG = "PointifyScaling"
         private const val POLL_MS = 33L
+        private const val GIF_TRIAL_MS = 15_000L
         private const val RESTORE_TIMEOUT_MS = 1_000L
         private const val VERIFIED_API = 37
         private const val VERIFIED_TRANSACTION = 68
@@ -310,6 +398,12 @@ internal class AdaptiveScalingService : Service() {
             } else {
                 ScalingStartResult.AWAITING_DISPLAY
             }
+        }
+
+        fun startGif(context: Context): ScalingStartResult = if (isSupported()) {
+            requestForegroundStart(context)
+        } else {
+            ScalingStartResult.BLOCKED
         }
 
         private fun requestForegroundStart(context: Context): ScalingStartResult = try {

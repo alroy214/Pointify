@@ -94,6 +94,20 @@ class StudioNavigationTest {
         compose.waitForIdle()
     }
 
+    @Test fun communityDemoOnlyExistsInOptInAndOpensRealLocalCatalog() {
+        mainList()
+        val tab = compose.onNodeWithTag("nav-Community")
+        if (!COMMUNITY_TABLET_ENABLED) {
+            tab.assertDoesNotExist()
+            return
+        }
+        tab.performClick()
+        compose.onNodeWithTag("community-offline-demo").assertIsDisplayed()
+        val title = compose.activity.getString(R.string.ui_community_arrow)
+        compose.onNode(hasText(title) and hasClickAction()).performClick()
+        compose.onNode(isDialog()).assertIsDisplayed()
+    }
+
     @Test fun settingsNavigationReachesNaturalContentEnd() {
         mainList()
         select("Settings")

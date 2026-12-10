@@ -21,10 +21,33 @@ def matches(root, label):
     return [n for n in root.iter("node") if n.get("package") == PACKAGE and
             any(label in (n.get(k) or "").splitlines() for k in ("text", "content-desc"))]
 
+def dismiss_pixel_launcher_anr(root):
+    titles = list(root.iter("node"))
+    if not any(n.get("package") == "android"
+               and n.get("resource-id") == "android:id/alertTitle"
+               and n.get("text") == "Pixel Launcher isn't responding" for n in titles):
+        return False
+    close = next((n for n in titles if n.get("package") == "android"
+                  and n.get("resource-id") == "android:id/aerr_close"), None)
+    if close is None:
+        return False
+    bounds = tuple(map(int, re.findall(r"\d+", close.get("bounds", ""))))
+    if len(bounds) != 4 or bounds[2] <= bounds[0] or bounds[3] <= bounds[1]:
+        return False
+    print("Recovered one unrelated stock Pixel Launcher ANR; retrying normal Pointify checks")
+    adb("shell", "input", "tap", str((bounds[0] + bounds[2]) // 2),
+        str((bounds[1] + bounds[3]) // 2))
+    return True
+
 def wait_for(*labels):
+    recovered_launcher = False
     for _ in range(12):
         try:
             root = ui()
+            if not recovered_launcher and dismiss_pixel_launcher_anr(root):
+                recovered_launcher = True
+                adb("shell", "am", "start", "-W", "-n", ACTIVITY)
+                continue
             if all(matches(root, label) for label in labels):
                 return root
         except (ET.ParseError, subprocess.SubprocessError):

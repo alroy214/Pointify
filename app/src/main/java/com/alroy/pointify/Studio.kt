@@ -113,7 +113,8 @@ internal fun Studio(
             home = { content.Home(wide, problem) },
             library = { content.Library(wide) },
             editor = { anchor -> content.Editor(wide, anchor) },
-            settings = { anchor -> content.Settings(anchor) }
+            settings = { anchor -> content.Settings(anchor) },
+            community = { CommunityTabletPage() }
         )
     }
     content.Dialogs()
@@ -654,7 +655,7 @@ internal class StudioNavigationState(
     )
     private var pendingExit by mutableStateOf<StudioDestination?>(null)
 
-    val page: Screen get() = Screen.entries.firstOrNull { it.name == screenName.value }
+    val page: Screen get() = glassNavigationOrder().firstOrNull { it.name == screenName.value }
         ?: Screen.Home
     val showExit: Boolean get() = pendingExit != null
 
@@ -669,7 +670,9 @@ internal class StudioNavigationState(
     fun back() = requestExit(StudioDestination.Home(null))
 
     fun select(section: Screen) {
-        if (page == Screen.Home) {
+        if (section == Screen.Community) {
+            if (COMMUNITY_TABLET_ENABLED) expand(section)
+        } else if (page == Screen.Home) {
             sectionName.value = section.name
         } else if (section != page) {
             requestExit(StudioDestination.Home(section))
@@ -742,9 +745,9 @@ internal class StudioNavigationScroll(
         private set
 
     val pendingDetail: DetailAnchor? get() = DetailAnchor.fromKey(detailAnchor.value)
-    val pendingSection: Screen? get() = Screen.entries.firstOrNull { it.name == sectionName.value }
+    val pendingSection: Screen? get() = homeSections.firstOrNull { it.name == sectionName.value }
     val scrollProgress: Float get() = geometry.progress(homeScroll.value)
-    val visibleSection: Screen get() = Screen.entries[geometry.active(homeScroll.value)]
+    val visibleSection: Screen get() = homeSections[geometry.active(homeScroll.value)]
 
     fun updateGeometry(value: StageGeometry) {
         if (geometry != value) geometry = value

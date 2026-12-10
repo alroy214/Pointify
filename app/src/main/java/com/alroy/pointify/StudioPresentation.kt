@@ -42,7 +42,11 @@ internal fun StudioScaffold(
     onExpand: (Screen) -> Unit,
     content: @Composable (PaddingValues, Boolean, Boolean) -> Unit
 ) {
-    val progress = if (page == Screen.Home) scrollProgress else page.ordinal.toFloat()
+    val progress = if (page == Screen.Home) {
+        glassNavigationProgress(scrollProgress, COMMUNITY_TABLET_ENABLED)
+    } else {
+        glassNavigationOrder().indexOf(page).coerceAtLeast(0).toFloat()
+    }
     val selected = if (page == Screen.Home) visibleSection else page
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= StudioDimensions.WideLayoutBreakpoint
@@ -122,11 +126,14 @@ internal fun StudioScreenRouter(
     home: @Composable () -> Unit,
     library: @Composable () -> Unit,
     editor: @Composable ((DetailAnchor) -> Modifier) -> Unit,
-    settings: @Composable ((DetailAnchor) -> Modifier) -> Unit
+    settings: @Composable ((DetailAnchor) -> Modifier) -> Unit,
+    community: @Composable () -> Unit
 ) {
     val page = navigation.page
     if (page == Screen.Home) {
         StudioHomeViewport(modifier, navigation, wide, compact, home)
+    } else if (page == Screen.Community) {
+        Box(modifier) { community() }
     } else {
         key(page) {
             StudioDetailLayout(
@@ -141,7 +148,7 @@ internal fun StudioScreenRouter(
                     StudioProblemBanner(problem)
                 }
                 when (page) {
-                    Screen.Home -> Unit
+                    Screen.Home, Screen.Community -> Unit
                     Screen.Library -> library()
                     Screen.Editor -> editor(anchor)
                     Screen.Settings -> settings(anchor)

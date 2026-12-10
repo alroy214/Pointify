@@ -83,6 +83,7 @@ internal fun StudioSettingsScreen(
         style = MaterialTheme.typography.titleLarge
     )
     AppearanceControls(state, changeAppearance)
+    PreviewLanguageDemo()
     AppUpdateControls()
     SettingsAboutPanel(anchor(DetailAnchor.About), showAbout)
     backupPanel(anchor(DetailAnchor.Backup))

@@ -13,6 +13,14 @@ class NavigationIndexTest {
     }
 
     @Test
+    fun glassIndicatorFollowsContinuousScrubAndClampsAtEnds() {
+        assertEquals(0f, navigationPosition(-10f, 76f, 4), .001f)
+        assertEquals(.5f, navigationPosition(76f, 76f, 4), .001f)
+        assertEquals(2.5f, navigationPosition(76f, 76f, 4, mirrored = true), .001f)
+        assertEquals(3f, navigationPosition(400f, 76f, 4), .001f)
+    }
+
+    @Test
     fun rightToLeftInvertsHorizontalScrubOrder() {
         assertEquals(3, navigationIndex(0f, 76f, 4, mirrored = true))
         assertEquals(1, navigationIndex(152f, 76f, 4, mirrored = true))

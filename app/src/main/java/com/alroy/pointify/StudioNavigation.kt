@@ -65,7 +65,6 @@ import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
-import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private const val BOTTOM_INDICATOR_BLEND = .22f
@@ -102,6 +101,18 @@ internal fun navigationIndex(
     require(segment > 0f && count > 0)
     val cell = (offset / segment).toInt().coerceIn(0, count - 1)
     return if (mirrored) count - 1 - cell else cell
+}
+
+internal fun navigationPosition(
+    offset: Float,
+    segment: Float,
+    count: Int,
+    mirrored: Boolean = false
+): Float {
+    require(segment > 0f && count > 0)
+    val fraction = offset / segment
+    val logical = if (mirrored) count - fraction else fraction
+    return (logical - SEGMENT_CENTER).coerceIn(0f, (count - 1).toFloat())
 }
 
 internal enum class Screen(@StringRes val titleRes: Int) {
@@ -183,13 +194,15 @@ private fun navigationMotion(
         if (vertical) Modifier.verticalScroll(scroll) else Modifier.horizontalScroll(scroll)
     } else {
         Modifier.pointerInput(segment, rtl, vertical) {
+            var target = 0
             fun update(offset: Float) {
-                val fraction = offset / segment.toPx()
-                val logical = if (rtl && !vertical) tabs.size - fraction else fraction
-                scrub = (logical - SEGMENT_CENTER).coerceIn(0f, tabs.lastIndex.toFloat())
+                val pixels = segment.toPx()
+                val mirrored = rtl && !vertical
+                target = navigationIndex(offset, pixels, tabs.size, mirrored)
+                scrub = navigationPosition(offset, pixels, tabs.size, mirrored)
             }
             val finish = {
-                scrub?.let { latestSelect(tabs[it.roundToInt()]) }
+                if (scrub != null) latestSelect(tabs[target])
                 scrub = null
             }
             val cancel = { scrub = null }

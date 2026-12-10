@@ -12,7 +12,8 @@ internal data class ConnectedDisplay(
     val id: Int,
     val name: String,
     val density: Float,
-    val fingerprint: String?
+    val fingerprint: String?,
+    val active: Boolean
 )
 
 /** Device-scoped, best-effort display identity; not a monitor serial number. */
@@ -27,7 +28,8 @@ internal object ConnectedDisplays {
                     display.displayId,
                     display.name,
                     context.createDisplayContext(display).resources.displayMetrics.density,
-                    device?.let { fingerprint(it, display) }
+                    device?.let { fingerprint(it, display) },
+                    display.state == Display.STATE_ON
                 )
             }.getOrNull()
         }

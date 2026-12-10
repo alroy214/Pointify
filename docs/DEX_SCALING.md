@@ -98,3 +98,22 @@ Apply automatically uses the display containing Pointify, ignoring old manual
 reference preferences. It remains a global native submission, not a mouse
 transition listener. Independent automatic native resizing without a service
 is still unverified; do not close #13 on the basis of this UI change.
+
+## Conditional foreground prototype: reconnect and handoff
+
+The owner has approved the foreground prototype in #13, superseding the
+earlier no-service requirement for this experiment. The verified firmware
+allowlist and read-only display query are unchanged. Only an enabled, applied
+pointer and distinct sizes on active displays can start the tracker. A
+connection broadcast rechecks the registered displays for up to four seconds
+instead of assuming they are registered after exactly one second. If Android
+blocks a background foreground-service start, do not bypass it or retry the
+denial; a resumed app or a user-initiated tile click can request startup again.
+The tracker only swaps one global native cursor when two samples agree on the
+new display. Departing or unknown displays do not replace the last known size.
+
+Acceptance on the target firmware: move tablet → external → tablet while
+Pointify is not open, reconnect after process death, and repeat with the tile
+OFF. Confirm both sizes and clicks, no restart while OFF, and that logs show
+whether Android accepted the reconnect startup. Unit tests establish the
+handoff policy, not Samsung foreground-start or cursor behavior.

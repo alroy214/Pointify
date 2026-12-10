@@ -54,8 +54,7 @@ internal fun Hero(
     images: LocalImages,
     wide: Boolean,
     labelTag: String? = null,
-    headerActions: @Composable () -> Unit = {},
-    footerActions: @Composable () -> Unit = {}
+    headerActions: @Composable () -> Unit = {}
 ) {
     Card(
         shape = panelShape,
@@ -111,7 +110,6 @@ internal fun Hero(
                 ),
                 style = MaterialTheme.typography.labelLarge
             )
-            footerActions()
         }
     }
 }

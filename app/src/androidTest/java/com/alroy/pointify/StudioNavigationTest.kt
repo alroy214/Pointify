@@ -128,8 +128,8 @@ class StudioNavigationTest {
 
     @Test fun imageShareIsVisibleWithoutSavingADesign() {
         enterEditor()
+        compose.onNodeWithTag("editor-share-menu").performScrollTo().performClick()
         compose.onNodeWithTag("editor-share-image")
-            .performScrollTo()
             .assertIsDisplayed()
             .assertIsEnabled()
             .assertTextContains("Share Design as Image")
@@ -300,10 +300,15 @@ class StudioNavigationTest {
             compose.onAllNodesWithText("Design updated").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText("Save your design").assertDoesNotExist()
-        compose.onNodeWithTag("editor-share-image").performScrollTo().assertIsEnabled()
-        compose.onNodeWithTag("editor-overflow").performScrollTo().performClick()
-        compose.onNodeWithTag("editor-export").assertIsEnabled()
+        compose.onNodeWithTag("editor-share-menu").performScrollTo().performClick()
+        compose.onNodeWithTag("editor-share-image").assertIsEnabled()
         compose.onNodeWithTag("editor-share").assertIsEnabled()
+        androidx.test.espresso.Espresso.pressBack()
+        compose.onNodeWithTag("editor-export-menu").performScrollTo().performClick()
+        compose.onNodeWithTag("editor-export-image").assertIsEnabled()
+        compose.onNodeWithTag("editor-export").assertIsEnabled()
+        androidx.test.espresso.Espresso.pressBack()
+        compose.onNodeWithTag("editor-overflow").performScrollTo().performClick()
         compose.onNodeWithTag("editor-remove").assertIsEnabled()
         compose.onNodeWithTag("save-new-design").performClick()
         compose.onNodeWithText("Mouse Design 1").assertExists()

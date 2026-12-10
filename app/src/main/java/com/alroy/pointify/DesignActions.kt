@@ -94,7 +94,7 @@ internal fun DesignSaveActions(
             modifier = Modifier.testTag(if (hasSavedDesign) "save-design" else "save-new-design"),
             shape = editorActionShape
         ) {
-            Text(stringResource(if (hasSavedDesign) R.string.ui_save else R.string.ui_save_as_new))
+            Text(stringResource(R.string.ui_save))
         }
         more()
     }
@@ -110,7 +110,8 @@ internal fun EditorFileActions(
     cancelPreview: () -> Unit,
     importImage: () -> Unit,
     importDesign: () -> Unit,
-    aiDesigner: @Composable () -> Unit = {}
+    aiDesigner: @Composable () -> Unit = {},
+    exportMenu: @Composable () -> Unit = {}
 ) {
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -119,6 +120,7 @@ internal fun EditorFileActions(
         EditorPreviewActions(canPreview, preview, previewSeconds, cancelPreview)
         aiDesigner()
         EditorImportMenu(enabled, importImage, importDesign)
+        exportMenu()
     }
 }
 

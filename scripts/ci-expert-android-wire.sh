@@ -54,7 +54,7 @@ test_class=com.alroy.pointify.ExpertRecipePublicationWireTest
 timeout_test=com.alroy.pointify.designer.ExpertRasterTest
 gif_test=com.alroy.pointify.designer.ExpertGifPanelTest
 report=test-results/expert-android-wire/instrumentation.txt
-adb shell am instrument -w -r -e class "$test_class,$timeout_test#timedOutGenerationReturnsFailureAndAllowsRetry,$gif_test#supportedPreviewOnlyCallsInjectedTrialOnExplicitTry" -e pointifyExpertWire true \
+adb shell am instrument -w -r -e class "$test_class,$timeout_test#timedOutGenerationReturnsFailureAndAllowsRetry,$timeout_test#invalidPngNeverBecomesDraftAndNextValidPngWorks,$timeout_test#activeGenerationIsExclusiveAndParentCancellationReleasesIt,$gif_test#supportedPreviewOnlyCallsInjectedTrialOnExplicitTry" -e pointifyExpertWire true \
     -e fixtureCertificate "$cert" "$runner" \
     | tee "$report"
 python - "$report" "$test_class" "$timeout_test" "$gif_test" <<'PY'
@@ -69,6 +69,8 @@ cases, errors = module.parse_report(pathlib.Path(sys.argv[1]).read_text())
 expected = (sys.argv[2], "ownerReviewsAndPublishesThenGuestReadsExactGif")
 timeout = (sys.argv[3], "timedOutGenerationReturnsFailureAndAllowsRetry")
 gif = (sys.argv[4], "supportedPreviewOnlyCallsInjectedTrialOnExplicitTry")
-if errors or cases != {expected: 0, timeout: 0, gif: 0}:
+invalid = (sys.argv[3], "invalidPngNeverBecomesDraftAndNextValidPngWorks")
+cancelled = (sys.argv[3], "activeGenerationIsExclusiveAndParentCancellationReleasesIt")
+if errors or cases != {expected: 0, timeout: 0, invalid: 0, cancelled: 0, gif: 0}:
     raise SystemExit(f"Android wire test did not pass: {errors!r}; {cases!r}")
 PY

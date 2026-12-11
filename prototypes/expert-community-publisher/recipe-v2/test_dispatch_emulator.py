@@ -15,14 +15,15 @@ from publication_gateway import make_publication_wsgi
 from trusted_dispatch import make_dispatch_wsgi
 
 
-@unittest.skipUnless(os.getenv("POINTIFY_V2_EMULATOR_PORT") and os.getenv("POINTIFY_SPRITE_ASSETS"),
+@unittest.skipUnless(os.getenv("POINTIFY_V2_EMULATOR_PORT") and os.getenv("POINTIFY_SPRITE_ASSETS")
+                     and os.getenv("POINTIFY_SPRITE_NATIVE"),
                      "isolated Firestore and pre-verified native model required")
 class DispatchEmulatorTest(unittest.TestCase):
     def test_verified_android_entry_renders_original_receipt_on_independent_backup(self):
         port = int(os.environ["POINTIFY_V2_EMULATOR_PORT"])
         db = EmulatorFirestore(port, "demo-" + uuid4().hex)
         assets = Path(os.environ["POINTIFY_SPRITE_ASSETS"])
-        engine = PointifySpriteRenderer(assets, assets / "pointify-mp1.so")
+        engine = PointifySpriteRenderer(assets, Path(os.environ["POINTIFY_SPRITE_NATIVE"]))
         vocab = json.loads((assets / "vocab.json").read_text())
         uid, key = "local-owner", "test-only-key-" * 3
         now = datetime(2026, 12, 11, 0, 1, tzinfo=timezone.utc)

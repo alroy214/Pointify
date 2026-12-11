@@ -157,7 +157,8 @@ class ExpertGifPanelTest {
                     .fetchSemanticsNodes().size
             }.getOrDefault(-1)
             val failureCount = runCatching {
-                compose.onAllNodesWithText(context.getString(R.string.designer_failed), useUnmergedTree = true)
+                val failureMessage = context.getString(R.string.designer_failed)
+                compose.onAllNodesWithText(failureMessage, useUnmergedTree = true)
                     .fetchSemanticsNodes().size
             }.getOrDefault(-1)
             val gifCount = runCatching {

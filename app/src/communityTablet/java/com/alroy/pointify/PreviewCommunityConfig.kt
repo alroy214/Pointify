@@ -12,6 +12,7 @@ internal class PreviewCommunityConfig(
     val backupEnabled: Boolean,
     val expertMediaEnabled: Boolean,
     val expertCatalogEndpoint: String?,
+    val expertPublicationOrigin: String?,
     val sparkExpertAssetIds: List<String>
 )
 
@@ -39,6 +40,10 @@ internal fun loadPreviewCommunityConfig(context: Context): PreviewCommunityConfi
         json.opt("enableAccountBackup") == true,
         json.opt("enableExpertMedia") == true,
         json.optString("expertCatalogEndpoint").takeIf { it.isNotBlank() },
+        json.optString("expertPublicationOrigin").takeIf {
+            it.isNotBlank() &&
+                json.opt("enableExpertMedia") == true
+        },
         approved
     )
 }.getOrNull()

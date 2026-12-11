@@ -1,0 +1,15 @@
+<resources>
+    <string name="pointify_expert_publish_entry">Publish an AI cursor</string>
+    <string name="pointify_expert_publish_working">Preparing cursor…</string>
+    <string name="pointify_expert_publish_no_slot">There are no free publication slots.</string>
+    <string name="pointify_expert_publish_done">Cursor published</string>
+    <string name="pointify_expert_publish_error">Could not prepare or publish this cursor.</string>
+    <string name="pointify_expert_publish_confirm">Publish this cursor</string>
+    <string name="pointify_expert_publish_review_hint">Choose a subject and review the result before publishing.</string>
+    <string name="pointify_expert_subject_dragon">Dragon</string>
+    <string name="pointify_expert_subject_pencil">Pencil</string>
+    <string name="pointify_expert_subject_ring">Ring</string>
+    <string name="pointify_expert_subject_penguin">Penguin</string>
+    <string name="pointify_expert_prepare_png">Generate PNG</string>
+    <string name="pointify_expert_prepare_gif">Generate GIF</string>
+</resources>

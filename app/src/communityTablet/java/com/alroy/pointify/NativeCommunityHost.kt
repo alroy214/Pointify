@@ -110,6 +110,7 @@ private fun MountNativeCommunitySession(
                     sparkAssetIds = config.sparkExpertAssetIds.takeIf {
                         config.expertMediaEnabled
                     }.orEmpty(),
+                    expertPublicationOrigin = config.expertPublicationOrigin,
                     onSessionInvalidated = state::clearGallery
                 )
             }.getOrNull()
@@ -174,6 +175,11 @@ private fun NativeCommunityHostContent(
                 onExit = onExit,
                 preview = { design, modifier -> CommunityCatalogPreview(design, modifier) },
                 openFailed = state.failed,
+                expertPublisher = {
+                    val active = state.controllers
+                    val publisher = remember(owner, active) { owner.expertPreviewPublisher() }
+                    if (publisher != null) CanonicalExpertPublishPanel(publisher)
+                },
                 designActions = { design ->
                     state.controllers?.gallery?.let { gallery ->
                         val ui by gallery.state.collectAsState()

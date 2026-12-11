@@ -1,0 +1,15 @@
+<resources>
+    <string name="pointify_expert_publish_entry">פרסום סמן AI</string>
+    <string name="pointify_expert_publish_working">מכינה את הסמן…</string>
+    <string name="pointify_expert_publish_no_slot">אין מקומות פרסום פנויים.</string>
+    <string name="pointify_expert_publish_done">הסמן פורסם</string>
+    <string name="pointify_expert_publish_error">לא הצלחנו להכין או לפרסם את הסמן.</string>
+    <string name="pointify_expert_publish_confirm">פרסום הסמן הזה</string>
+    <string name="pointify_expert_publish_review_hint">בחר נושא ובדוק את התוצאה לפני הפרסום.</string>
+    <string name="pointify_expert_subject_dragon">דרקון</string>
+    <string name="pointify_expert_subject_pencil">עיפרון</string>
+    <string name="pointify_expert_subject_ring">טבעת</string>
+    <string name="pointify_expert_subject_penguin">פינגווין</string>
+    <string name="pointify_expert_prepare_png">יצירת PNG</string>
+    <string name="pointify_expert_prepare_gif">יצירת GIF</string>
+</resources>

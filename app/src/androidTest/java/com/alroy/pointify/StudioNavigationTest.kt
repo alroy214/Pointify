@@ -4,6 +4,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -43,6 +44,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
+@OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class StudioNavigationTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
@@ -357,6 +359,7 @@ class StudioNavigationTest {
         val slider = compose.onNodeWithContentDescription("Size").performScrollTo()
         val before = slider.fetchSemanticsNode()
             .config[SemanticsProperties.ProgressBarRangeInfo].current
+        compose.waitForIdle()
         compose.activityRule.scenario.recreate()
         compose.activityRule.scenario.onActivity { activity ->
             assertSame(originalModel, ViewModelProvider(activity)[StudioViewModel::class.java])
@@ -372,6 +375,7 @@ class StudioNavigationTest {
         )
         compose.onNodeWithTag("save-new-design").performScrollTo().performClick()
         compose.onNodeWithTag("design-name").performTextInput("Unsaved candidate")
+        compose.waitForIdle()
         compose.activityRule.scenario.recreate()
         compose.waitUntil(15_000) {
             compose.onAllNodesWithTag("design-name").fetchSemanticsNodes().isNotEmpty()

@@ -14,6 +14,11 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerDesign
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -139,6 +144,49 @@ class ExpertRasterTest {
         val session = ExpertRasterSession(null)
         assertFalse(session.available)
         assertNull(session.generate("Dragon"))
+    }
+
+    @Test
+    fun timedOutGenerationReturnsFailureAndAllowsRetry() = runBlocking {
+        val calls = AtomicInteger()
+        val session = ExpertRasterSession(1_000L) {
+            if (calls.incrementAndGet() == 1) awaitCancellation()
+            null
+        }
+        assertNull(session.generate("Dragon"))
+        assertNull(session.generate("Dragon"))
+        assertEquals(2, calls.get())
+    }
+
+    @Test
+    fun invalidPngNeverBecomesDraftAndNextValidPngWorks() = runBlocking {
+        val outputs = listOf(byteArrayOf(1, 2, 3), png(Color.TRANSPARENT)).iterator()
+        val session = ExpertRasterSession { outputs.next() }
+        assertNull(session.generate("Dragon"))
+        assertNotNull(session.generate("Dragon"))
+    }
+
+    @Test
+    fun activeGenerationIsExclusiveAndParentCancellationReleasesIt() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val calls = AtomicInteger()
+        val session = ExpertRasterSession {
+            if (calls.incrementAndGet() == 1) {
+                started.complete(Unit)
+                awaitCancellation()
+            }
+            png(Color.TRANSPARENT)
+        }
+        val first = launch {
+            session.generate("First dragon")
+            error("Parent cancellation must not become a normal generation result")
+        }
+        started.await()
+        assertNull(session.generate("Concurrent dragon"))
+        assertEquals(1, calls.get())
+        first.cancelAndJoin()
+        assertNotNull(session.generate("Retry dragon"))
+        assertEquals(2, calls.get())
     }
 
     private fun png(background: Int): ByteArray {

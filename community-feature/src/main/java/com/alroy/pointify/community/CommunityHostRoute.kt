@@ -26,7 +26,7 @@ data class CommunityHostControllers(
     val transfer: CommunityTransferController,
     val ownPublications: OwnPublicationsController,
     val moderation: CommunityModerationController,
-    val profile: CommunityProfileController? = null,
+    val profile: CommunityProfileController? = null
 )
 
 /** Explicitly entering the Community detail page is the opt-in to reading the catalog. */
@@ -41,6 +41,8 @@ fun CommunityHostRoute(
     modifier: Modifier = Modifier,
     openFailed: Boolean = false,
     designActions: (@Composable (GalleryDesign) -> Unit)? = null,
+    expertPublisher: (@Composable () -> Unit)? = null,
+    expertGuestCatalog: (@Composable () -> Unit)? = null
 ) {
     val state by account.state.collectAsState()
     // No background access: this effect is scoped to the explicitly opened tab.
@@ -51,25 +53,35 @@ fun CommunityHostRoute(
     Column(modifier.fillMaxSize().padding(top = 4.dp)) {
         when {
             session != null -> {
-                CommunityGalleryRoute(session, account, googleAvailable, onExit, preview, Modifier.weight(1f), designActions)
+                CommunityGalleryRoute(
+                    session,
+                    account,
+                    googleAvailable,
+                    onExit,
+                    preview,
+                    Modifier.weight(1f),
+                    designActions,
+                    expertPublisher,
+                    expertGuestCatalog
+                )
             }
             openFailed -> {
                 Column(
                     Modifier.weight(1f).fillMaxWidth()
                         .verticalScroll(rememberScrollState()).padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     CommunityStatusCard(
                         stringResource(R.string.community_load_failed),
                         stringResource(R.string.community_action_failed),
-                        onOpenGallery,
+                        onOpenGallery
                     )
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = MaterialTheme.shapes.extraLarge,
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                        ),
+                        )
                     ) {
                         CommunityAccountRoute(account, googleAvailable)
                     }
@@ -93,8 +105,11 @@ private fun CommunityGalleryRoute(
     preview: @Composable (GalleryDesign, Modifier) -> Unit,
     modifier: Modifier,
     designActions: (@Composable (GalleryDesign) -> Unit)?,
+    expertPublisher: (@Composable () -> Unit)?,
+    expertGuestCatalog: (@Composable () -> Unit)?
 ) {
     val canInteract = session.gallery.canInteract
+    val ui by session.gallery.state.collectAsState()
     CommunityTransferRoute(
         gallery = session.gallery,
         transfer = session.transfer,
@@ -106,7 +121,16 @@ private fun CommunityGalleryRoute(
         allowPublish = canInteract,
         designActions = designActions,
         galleryFooter = {
-            if (canInteract) OwnPublicationsSection(session.ownPublications, session.gallery::openPublish)
+            if (ui.collection == CatalogCollection.EXPERT) {
+                expertGuestCatalog?.invoke()
+                if (canInteract) expertPublisher?.invoke()
+            }
+            if (canInteract) {
+                OwnPublicationsSection(
+                    session.ownPublications,
+                    session.gallery::openPublish
+                )
+            }
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = MaterialTheme.shapes.extraLarge,
@@ -119,7 +143,7 @@ private fun CommunityGalleryRoute(
                     CommunityAccountRoute(account, googleAvailable)
                 }
             }
-        },
+        }
     )
     CommunityModerationDialogs(session.moderation, preview)
 }

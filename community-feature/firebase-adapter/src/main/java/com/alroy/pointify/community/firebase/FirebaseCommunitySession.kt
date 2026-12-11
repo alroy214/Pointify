@@ -48,7 +48,12 @@ class FirebaseCommunitySession(
         sparkBoard = sparkAssetIds.takeIf { it.isNotEmpty() && environment == FirebaseEnvironment.PREVIEW }?.let {
             SparkExpertBoard(FirebaseFirestore.getInstance(app)) { FirebaseAuth.getInstance(app).currentUser?.uid }
         }
-        val source = sparkBoard ?: expertCatalogSource
+        val presets = sparkBoard
+        val source = if (presets != null && expertCatalogSource != null) {
+            LayeredExpertCatalog(presets, expertCatalogSource)
+        } else {
+            presets ?: expertCatalogSource
+        }
         val next = FirestoreCommunityRepository(app, environment, source)
         repository = next
         return CommunityViewModel(
@@ -72,6 +77,21 @@ class FirebaseCommunitySession(
             CommunityModerationController(gallery, remote, remote, remote, identity?.uid.orEmpty()),
             if (identity?.verified == true) CommunityProfileController(remote, studio) else null,
         ).also { host = it }
+    }
+
+    internal fun expertPreviewPublisher(
+        service: CanonicalExpertPublication
+    ): ExpertPreviewPublisher? {
+        if (identity?.verified != true) return null
+        val activeHost = host ?: return null
+        val remote = repository ?: return null
+        val flow = CanonicalExpertPublishFlow(remote, service::requestReview, service::publish)
+        return ExpertPreviewPublisher(remote, flow) {
+            if (host === activeHost) {
+                activeHost.ownPublications.publicationsChanged()
+                activeHost.gallery.refresh()
+            }
+        }
     }
 
     fun close() {

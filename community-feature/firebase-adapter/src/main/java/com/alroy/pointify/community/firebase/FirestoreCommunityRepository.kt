@@ -425,6 +425,9 @@ class FirestoreCommunityRepository internal constructor(
 
     override suspend fun downloadPublishedExpert(id: String): DownloadedDesign = catalogCall {
         if (expertCatalogSource is SparkExpertBoard) return@catalogCall expertCatalogSource.open(id)
+        if (expertCatalogSource is LayeredExpertCatalog) {
+            expertCatalogSource.openPreset(id)?.let { return@catalogCall it }
+        }
         check(expertCatalogSource != null)
         val viewer = viewer()
         val ref = db.collection("expertPublications").document(pathSegment(id))

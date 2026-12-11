@@ -3,12 +3,15 @@ package com.alroy.pointify.designer
 import android.graphics.Bitmap
 import android.graphics.Color
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.test.espresso.Espresso.closeSoftKeyboard
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.alroy.pointify.core.LocalImages
@@ -45,7 +48,7 @@ class ExpertRasterTest {
             }
         }
         compose.onNodeWithTag("designer-expert-prompt").performTextInput("Dragon")
-        compose.onNodeWithTag("designer-generate").performClick()
+        clickGenerate()
         compose.waitUntil(10_000) {
             runCatching {
                 compose.onNodeWithTag("designer-use").fetchSemanticsNode()
@@ -93,19 +96,28 @@ class ExpertRasterTest {
                 }
             }
             compose.onNodeWithTag("designer-expert-prompt").performTextInput(original)
-            compose.onNodeWithTag("designer-generate").performClick()
+            clickGenerate()
             waitForTag("designer-expert-accept-caption")
             assertEquals(1, suggestions.get())
             assertTrue(rendered.isEmpty())
             compose.onNodeWithTag("designer-expert-accept-caption").performScrollTo().performClick()
             assertTrue(rendered.isEmpty())
-            compose.onNodeWithTag("designer-generate").performClick()
+            clickGenerate()
             waitForTag("designer-use")
             assertEquals(listOf("blue dragon"), rendered.toList())
             assertEquals(1, suggestions.get())
         } finally {
             nano.close()
         }
+    }
+
+    private fun clickGenerate() {
+        closeSoftKeyboard()
+        compose.waitForIdle()
+        compose.onNodeWithTag("designer-generate")
+            .assertIsDisplayed()
+            .assertIsEnabled()
+            .performClick()
     }
 
     private fun waitForTag(tag: String) {

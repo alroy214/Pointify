@@ -46,3 +46,23 @@ python verify-recipe-noise.py
 69,632 identical float32 samples between the Java and Python functions.
 This proves the seed expansion only, not identical rendered pixels across
 ARM64 Android and Linux. No Android or release behavior is changed here.
+
+## Pilot quotas and failover
+Account verification is Firebase email verification, not merely creation of an
+account. Target limits are 25 unique AI publication requests per verified
+account per UTC day, 250 actual new renders per UTC day across primary and
+backup together, and 100 simultaneous public profiles per account. Local
+generation, guest viewing and a retry of the same HTTP request do not count.
+An actual fallback render still spends global capacity. Hiding a published
+profile frees an active place, but does not restore today's allowance. Fill
+the active counter from the canonical catalog and reconcile existing vector
+profiles before enabling it; these helpers do not change the existing slots.
+
+`publication_limits.py` and `render_lease.py` are tested state transitions.
+The trusted dispatcher must store the new lease token and quota reservation
+together in a Firestore transaction before starting the expensive render.
+Finalize using the same generation token and the current owner/receipt in
+a transaction; never update public data from a stale worker. The two
+providers must run exactly the same manifest and emit matching pixels,
+animation timing and hotspot. The current prototype does not grant either
+provider Firebase permissions or expose any public upload route.

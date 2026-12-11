@@ -99,10 +99,7 @@ internal fun RemoteExpertRecipePanel(
     }
 }
 
-private suspend fun runExpertPanelAction(
-    onError: () -> Unit,
-    action: suspend () -> Unit
-) {
+private suspend fun runExpertPanelAction(onError: () -> Unit, action: suspend () -> Unit) {
     try {
         action()
     } catch (error: CancellationException) {

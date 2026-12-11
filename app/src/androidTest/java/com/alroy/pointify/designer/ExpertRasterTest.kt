@@ -115,7 +115,6 @@ class ExpertRasterTest {
         closeSoftKeyboard()
         compose.waitForIdle()
         compose.onNodeWithTag("designer-generate")
-            .performScrollTo()
             .assertIsDisplayed()
             .assertIsEnabled()
             .performClick()

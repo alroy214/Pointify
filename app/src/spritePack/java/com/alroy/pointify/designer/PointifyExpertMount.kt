@@ -16,11 +16,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.alroy.pointify.R
 import java.io.File
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 internal const val POINTIFY_EXPERT_MOUNTED = true
+private const val TRANSFER_POLL_MS = 750L
 
 @Composable
 internal fun PointifyExpertMount(content: @Composable () -> Unit) {
@@ -37,15 +37,23 @@ internal fun PointifyExpertMount(content: @Composable () -> Unit) {
             weights.readBytes()
         }
     }
+    val transfer = remember(context, privateDirectory) {
+        ExpertSpriteTransfer(AndroidExpertSpriteDownloads(context)) { input ->
+            ExpertSpritePack.install(privateDirectory, input)
+        }
+    }
     var ready by remember(backend) { mutableStateOf(false) }
-    LaunchedEffect(privateDirectory) {
-        ready = runCatching { ExpertSpritePack.available(privateDirectory) }.getOrDefault(false)
+    LaunchedEffect(privateDirectory, transfer) {
+        if (runCatching { ExpertSpritePack.available(privateDirectory) }.getOrDefault(false)) {
+            ready = true
+            transfer.cancel()
+        }
     }
     val setup = ExpertLabSetup(ready) {
         if (ready) {
             Text(stringResource(R.string.designer_expert_sprite_hint))
         } else {
-            DownloadSpriteSetup(privateDirectory) { ready = true }
+            DownloadSpriteSetup(transfer) { ready = true }
         }
     }
     CompositionLocalProvider(
@@ -56,38 +64,63 @@ internal fun PointifyExpertMount(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun DownloadSpriteSetup(directory: File, onReady: () -> Unit) {
+private fun DownloadSpriteSetup(transfer: ExpertSpriteTransfer, onReady: () -> Unit) {
     val scope = rememberCoroutineScope()
-    var progress by remember { mutableStateOf(0L) }
-    var message by remember { mutableStateOf<Int?>(null) }
-    var job by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    Text(stringResource(R.string.designer_expert_pack_description))
-    message?.let { Text(stringResource(it)) }
-    if (job != null) {
-        LinearProgressIndicator(progress = { progress.toFloat() / ExpertSpritePack.BYTES })
-        TextButton(onClick = { job?.cancel() }) { Text(stringResource(android.R.string.cancel)) }
-    } else {
-        TextButton(onClick = {
-            message = null
-            progress = 0L
-            job = scope.launch {
-                try {
-                    ExpertSpritePack.download(directory) { progress = it }
-                    onReady()
-                } catch (_: ExpertSpritePack.NoSpace) {
-                    message = R.string.designer_expert_pack_space
-                } catch (_: TimeoutCancellationException) {
-                    message = R.string.designer_expert_pack_failed
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (_: Exception) {
-                    message = R.string.designer_expert_pack_failed
-                } finally {
-                    job = null
-                }
+    var status by remember(transfer) {
+        mutableStateOf(ExpertTransferStatus(ExpertTransferState.IDLE))
+    }
+    var changing by remember(transfer) { mutableStateOf(false) }
+    LaunchedEffect(transfer) {
+        while (true) {
+            val next = transfer.refresh()
+            if (next.state == ExpertTransferState.READY) {
+                onReady()
+                break
             }
-        }) {
-            Text(stringResource(R.string.designer_expert_pack_download))
+            if (!changing && (next.state != ExpertTransferState.IDLE || status.state.isActive())) {
+                status = next
+            }
+            delay(TRANSFER_POLL_MS)
         }
     }
+    Text(stringResource(R.string.designer_expert_pack_description))
+    DownloadPackMessage(status.state)
+    if (status.state.isActive()) {
+        LinearProgressIndicator(progress = { status.bytes.toFloat() / ExpertSpritePack.BYTES })
+        TextButton(
+            enabled = !changing,
+            onClick = {
+                changing = true
+                scope.launch {
+                    status = transfer.cancel()
+                    changing = false
+                }
+            }
+        ) { Text(stringResource(android.R.string.cancel)) }
+    } else {
+        TextButton(
+            enabled = !changing,
+            onClick = {
+                changing = true
+                scope.launch {
+                    status = transfer.start()
+                    changing = false
+                }
+            }
+        ) { Text(stringResource(R.string.designer_expert_pack_download)) }
+    }
 }
+
+@Composable
+private fun DownloadPackMessage(state: ExpertTransferState) {
+    val message = when (state) {
+        ExpertTransferState.PAUSED -> R.string.designer_expert_pack_paused
+        ExpertTransferState.NO_SPACE -> R.string.designer_expert_pack_space
+        ExpertTransferState.FAILED -> R.string.designer_expert_pack_failed
+        else -> null
+    }
+    message?.let { Text(stringResource(it)) }
+}
+
+private fun ExpertTransferState.isActive() =
+    this == ExpertTransferState.ACTIVE || this == ExpertTransferState.PAUSED

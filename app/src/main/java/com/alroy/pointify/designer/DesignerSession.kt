@@ -80,6 +80,15 @@ internal class DesignerSession(private val provider: DesignerProvider) : AutoClo
         }
     }
 
+    suspend fun suggestExpertCaption(description: String): String? {
+        if (closed || mutable.value.phase != DesignerPhase.READY || !mutex.tryLock()) return null
+        return try {
+            provider.expertCaption(description)
+        } finally {
+            mutex.unlock()
+        }
+    }
+
     private suspend fun refresh() {
         val available = withTimeout(STATUS_TIMEOUT) { provider.availability() }
         val phase = when (available) {

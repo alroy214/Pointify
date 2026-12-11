@@ -57,4 +57,10 @@
     <string name="updates_installed_version_channel">Installed version: %1$s · %2$s</string>
     <string name="updates_latest_with_version">Up to date · %1$s</string>
     <string name="updates_installed_newer_with_version">Latest in channel: %1$s (installed version is newer)</string>
+    <string name="updates_transfer_failed">The update could not be downloaded or verified.</string>
+    <string name="updates_transfer_ready">Update verified. It will open in the Android installer.</string>
+    <string name="updates_install_apk">Install update</string>
+    <string name="updates_install_unavailable">Android installer unavailable.</string>
+    <string name="updates_transfer_paused">Waiting to resume the download…</string>
+    <string name="updates_transfer_running">Downloading update…</string>
 </resources>

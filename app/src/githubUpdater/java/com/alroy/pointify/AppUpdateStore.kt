@@ -91,7 +91,8 @@ internal class AppUpdateStore(private val context: Context) {
                     item.getString("published"),
                     item.getLong("bytes"),
                     item.optString("releaseUrl").takeIf { it.isNotBlank() },
-                    item.optString("downloadUrl").takeIf { it.isNotBlank() }
+                    item.optString("downloadUrl").takeIf { it.isNotBlank() },
+                    item.optString("sha256").takeIf { it.isNotBlank() }
                 )
             }
         }
@@ -119,6 +120,7 @@ internal class AppUpdateStore(private val context: Context) {
                     .put("published", release.published).put("bytes", release.bytes)
                     .put("releaseUrl", release.customReleaseUrl.orEmpty())
                     .put("downloadUrl", release.customDownloadUrl.orEmpty())
+                    .put("sha256", release.sha256.orEmpty())
             )
         }
         val json = JSONObject().put("checkedAt", snapshot.checkedAt).put("releases", releases)

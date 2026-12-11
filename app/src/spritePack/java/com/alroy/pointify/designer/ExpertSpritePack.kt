@@ -13,10 +13,7 @@ import javax.net.ssl.HttpsURLConnection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 
 /** Fixed data-only official checkpoint, not a general-purpose URL downloader or archive extractor. */
 internal object ExpertSpritePack {
@@ -28,11 +25,11 @@ internal object ExpertSpritePack {
     private const val CDN = "us.aws.cdn.hf.co"
     private const val HTTPS_PORT = 443
     private const val READ_TIMEOUT_MS = 8_000
-    private const val DOWNLOAD_TIMEOUT_MS = 120_000L
+    private const val STAGE_PREFIX = "sprite-model-"
+    private const val STAGE_SUFFIX = ".part"
     private const val SPACE_MARGIN = 1_000_000L
     private const val REDIRECT_MIN = 301
     private const val REDIRECT_MAX = 308
-    private val lock = Mutex()
 
     internal class NoSpace : Exception()
 
@@ -45,49 +42,49 @@ internal object ExpertSpritePack {
         }
     }
 
-    /** Invoke only after a person taps Download. Cancellation/failure always removes the stage. */
-    suspend fun download(privateDirectory: File, progress: (Long) -> Unit) {
-        withTimeout(DOWNLOAD_TIMEOUT_MS) {
-            withContext(Dispatchers.IO) {
-                lock.withLock {
-                    if (!available(privateDirectory)) {
-                        check(privateDirectory.mkdirs() || privateDirectory.isDirectory)
-                        if (privateDirectory.usableSpace < BYTES + SPACE_MARGIN) throw NoSpace()
-                        val stage = File.createTempFile("sprite-model-", ".part", privateDirectory)
-                        try {
-                            downloadExact(stage, progress)
-                            currentCoroutineContext().ensureActive()
-                            Files.move(
-                                stage.toPath(),
-                                file(privateDirectory).toPath(),
-                                ATOMIC_MOVE,
-                                REPLACE_EXISTING
-                            )
-                        } finally {
-                            Files.deleteIfExists(stage.toPath())
-                        }
-                    }
-                }
+    /** DownloadManager receives only the immutable source or its existing allowlisted TLS CDN. */
+    fun downloadSource(): URI {
+        val source = URI(SOURCE)
+        val connection = open(source)
+        return try {
+            when (val code = connection.responseCode) {
+                in REDIRECT_MIN..REDIRECT_MAX -> redirect(
+                    connection.getHeaderField("Location") ?: error("Missing redirect")
+                )
+                HttpsURLConnection.HTTP_OK -> source
+                else -> error("Model source response: $code")
             }
+        } finally {
+            connection.disconnect()
         }
     }
 
-    private suspend fun downloadExact(stage: File, progress: (Long) -> Unit) {
-        val start = open(URI(SOURCE))
+    /** A complete system transfer is still untrusted until the private file is verified. */
+    suspend fun install(privateDirectory: File, input: InputStream) {
+        check(privateDirectory.mkdirs() || privateDirectory.isDirectory)
+        privateDirectory.listFiles().orEmpty().filter {
+            it.name.startsWith(STAGE_PREFIX) && it.name.endsWith(STAGE_SUFFIX)
+        }.forEach { Files.deleteIfExists(it.toPath()) }
+        if (privateDirectory.usableSpace < BYTES + SPACE_MARGIN) throw NoSpace()
+        val stage = File.createTempFile(STAGE_PREFIX, STAGE_SUFFIX, privateDirectory)
         try {
-            if (start.responseCode in REDIRECT_MIN..REDIRECT_MAX) {
-                val uri = redirect(start.getHeaderField("Location") ?: error("Missing redirect"))
-                val payload = open(uri)
-                try {
-                    writePayload(payload, stage, progress)
-                } finally {
-                    payload.disconnect()
-                }
-            } else {
-                writePayload(start, stage, progress)
-            }
+            writeVerified(stage, input, BYTES, SHA)
+            currentCoroutineContext().ensureActive()
+            Files.move(
+                stage.toPath(),
+                file(privateDirectory).toPath(),
+                ATOMIC_MOVE,
+                REPLACE_EXISTING
+            )
         } finally {
-            start.disconnect()
+            Files.deleteIfExists(stage.toPath())
+        }
+    }
+
+    internal suspend fun writeVerified(stage: File, input: InputStream, bytes: Long, sha: String) {
+        FileOutputStream(stage).use { output ->
+            check(digestBytes(input, bytes, output) {} == sha)
+            output.fd.sync()
         }
     }
 
@@ -106,22 +103,6 @@ internal object ExpertSpritePack {
             (it.port == -1 || it.port == HTTPS_PORT) && it.fragment == null &&
                 it.path.startsWith("/")
         )
-    }
-
-    private suspend fun writePayload(
-        conn: HttpsURLConnection,
-        stage: File,
-        progress: (Long) -> Unit
-    ) {
-        check(conn.responseCode == HttpsURLConnection.HTTP_OK)
-        check(conn.contentLengthLong == -1L || conn.contentLengthLong == BYTES)
-        check(conn.contentEncoding == null || conn.contentEncoding == "identity")
-        conn.inputStream.use { stream ->
-            FileOutputStream(stage).use { output ->
-                check(digestBytes(stream, BYTES, output, progress) == SHA)
-                output.fd.sync()
-            }
-        }
     }
 
     internal suspend fun digestBytes(

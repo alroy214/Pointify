@@ -342,4 +342,13 @@
         <item quantity="other">%1$d עיצובים</item>
     </plurals>
     <string name="designer_expert_vector">מעבר למצב וקטורי</string>
+    <string name="designer_expert_caption_suggest">להציע ניסוח עם Nano</string>
+    <string name="designer_expert_caption_review">ניסוח מוצע: %1$s</string>
+    <string name="designer_expert_caption_use">להשתמש בניסוח הזה</string>
+    <string name="designer_expert_caption_failed">לא נמצאה הצעה. עדיין אפשר לערוך את התיאור.</string>
+    <string name="designer_input_choice">שיטת קלט</string>
+    <string name="designer_input_nano">Nano</string>
+    <string name="designer_input_guided">מודרך</string>
+    <string name="designer_input_direct">ישיר</string>
+    <string name="designer_input_free_text">טקסט חופשי (מקומי)</string>
 </resources>

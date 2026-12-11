@@ -15,7 +15,8 @@ internal data class AppRelease(
     val published: String,
     val bytes: Long,
     val customReleaseUrl: String? = null,
-    val customDownloadUrl: String? = null
+    val customDownloadUrl: String? = null,
+    val sha256: String? = null
 ) {
     fun releaseUrl(channel: AppReleaseChannel) =
         customReleaseUrl ?: "${AppUpdateChecker.RELEASES}/tag/${channel.tag(version)}"
@@ -128,6 +129,14 @@ internal object AppUpdateChecker {
                 matchesLocation && entry.optString("state") == "uploaded" &&
                     entry.optLong("size") > 0
             }
-        return asset?.let { candidate.copy(bytes = it.optLong("size")) }
+        return asset?.let {
+            val digest = it.optString("digest").takeUnless { value ->
+                value.isBlank() ||
+                    value == "null"
+            }
+            val sha = digest?.let(UpdateApkPolicy::sha256)
+            if (digest != null && sha == null) return null
+            candidate.copy(bytes = it.optLong("size"), sha256 = sha)
+        }
     }
 }

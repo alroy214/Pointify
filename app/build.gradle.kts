@@ -132,6 +132,9 @@ android {
     }
     sourceSets.getByName("main").kotlin.directories +=
         if (prPreview) "src/communityTablet/java" else "src/communityDisabled/java"
+    if (prPreview) {
+        sourceSets.getByName("main").assets.directories += "src/previewFreeText/assets"
+    }
     if (prPreview && providers.gradleProperty("pointifyCommunityOnline").orNull == "true") {
         sourceSets.getByName("main").assets.srcDir("src/communityIntegration/assets")
     }
@@ -184,8 +187,8 @@ android {
 }
 androidComponents {
     onVariants(selector().withBuildType("release")) { variant ->
-        if (prPreview && downloadedSprite != null) {
-            // Compress the same R8 output in the size-limited standalone Preview APK.
+        if (prPreview) {
+            // Keep the same R8 output compressed in Preview, with or without Expert assets.
             variant.packaging.dex.useLegacyPackaging.set(true)
         }
     }

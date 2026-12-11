@@ -1,7 +1,23 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.INSTALL_PACKAGE"/>
+            <data android:scheme="content"/>
+        </intent>
+    </queries>
     <application>
+        <provider
+            android:name=".UpdateInstallerFiles"
+            android:authorities="${applicationId}.update-installer"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/update_installer_paths"/>
+        </provider>
         <meta-data android:name="com.alroy.pointify.UPDATER_ENABLED" android:value="true"/>
         <meta-data android:name="com.alroy.pointify.RELEASE_CHANNEL" android:value="${pointifyReleaseChannel}"/>
         <service android:name=".AppUpdateJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true"/>

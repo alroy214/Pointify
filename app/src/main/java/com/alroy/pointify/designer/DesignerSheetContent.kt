@@ -1,12 +1,10 @@
 package com.alroy.pointify.designer
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -18,6 +16,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -29,9 +29,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.ActionGlyph
@@ -44,11 +44,8 @@ import com.alroy.pointify.core.PointerDesign
 
 @Composable
 internal fun DesignerHeader(dismiss: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().background(
-            Brush.horizontalGradient(listOf(colors.primaryContainer, colors.surfaceContainerLow))
-        ).padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+        Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -60,13 +57,18 @@ internal fun DesignerHeader(dismiss: () -> Unit) {
             )
             Text(
                 stringResource(R.string.designer_on_device),
-                style = MaterialTheme.typography.labelSmall
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        TextButton(onClick = dismiss, modifier = Modifier.testTag("designer-close")) {
-            Text(stringResource(R.string.designer_close))
+        IconButton(onClick = dismiss, modifier = Modifier.testTag("designer-close")) {
+            Icon(
+                painter = painterResource(R.drawable.ic_action_close_designer),
+                contentDescription = stringResource(R.string.designer_close)
+            )
         }
     }
+    HorizontalDivider()
 }
 
 @Composable
@@ -113,7 +115,9 @@ internal fun <T> DesignerFooter(
 ) {
     HorizontalDivider()
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().testTag(
+            "designer-footer"
+        ).padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -125,8 +129,6 @@ internal fun <T> DesignerFooter(
             ) {
                 Text(stringResource(R.string.designer_regenerate))
             }
-        } else {
-            Spacer(Modifier.weight(1f))
         }
         Button(
             onClick = { if (candidate != null) use(candidate) else generate() },

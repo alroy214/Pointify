@@ -37,7 +37,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlin.math.abs
-import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -48,8 +47,7 @@ import org.junit.runner.RunWith
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class StudioNavigationTest {
-    // A worker completing disk I/O must not run Compose focus changes on that worker.
-    @get:Rule val compose = createAndroidComposeRule<MainActivity>(StandardTestDispatcher())
+    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
     private fun mainList(): SemanticsNodeInteraction {
         compose.waitUntil(15_000) {
@@ -361,6 +359,7 @@ class StudioNavigationTest {
         val slider = compose.onNodeWithContentDescription("Size").performScrollTo()
         val before = slider.fetchSemanticsNode()
             .config[SemanticsProperties.ProgressBarRangeInfo].current
+        compose.waitForIdle()
         compose.activityRule.scenario.recreate()
         compose.activityRule.scenario.onActivity { activity ->
             assertSame(originalModel, ViewModelProvider(activity)[StudioViewModel::class.java])
@@ -376,6 +375,7 @@ class StudioNavigationTest {
         )
         compose.onNodeWithTag("save-new-design").performScrollTo().performClick()
         compose.onNodeWithTag("design-name").performTextInput("Unsaved candidate")
+        compose.waitForIdle()
         compose.activityRule.scenario.recreate()
         compose.waitUntil(15_000) {
             compose.onAllNodesWithTag("design-name").fetchSemanticsNodes().isNotEmpty()

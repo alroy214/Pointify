@@ -1,13 +1,17 @@
 """Preview recipe-publication policy; call within trusted Firestore transactions.
 
-No end-user code writes the counters. The renderer must claim a job separately
-and wait for the transaction to commit before running inference.
+No end-user code writes the counters. A provider budget is an independent
+trusted availability input, not an assertion from an Android client.
 """
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-MAX_ACCOUNT_DAY = 25
-MAX_GLOBAL_RENDER_DAY = 250
+from render_lease import Provider
+
+MAX_PRIMARY_ACCOUNT_DAY = 25
+MAX_PRIMARY_GLOBAL_DAY = 200
+MAX_ACCOUNT_DAY = 100
+MAX_GLOBAL_RENDER_DAY = 500
 MAX_ACTIVE = 100
 
 
@@ -30,37 +34,44 @@ def _count(value: int, limit: int) -> None:
 class RenderReservation:
     account_day: int
     render_day: int
-    run: bool
+    primary_day: int
+    provider: Provider | None
 
 
 def reserve_render(
     account_day: int,
     render_day: int,
+    primary_day: int,
     *,
     verified_email: bool,
     logical_request_already_charged: bool,
     attempt_already_started: bool,
+    primary_available: bool,
+    failover: bool = False,
 ) -> RenderReservation:
-    """Retries keep the user's daily count, but actual new renders use the global budget."""
+    """The first 25 requests per account prefer primary while both its budgets allow."""
     _count(account_day, MAX_ACCOUNT_DAY)
     _count(render_day, MAX_GLOBAL_RENDER_DAY)
+    _count(primary_day, min(MAX_PRIMARY_GLOBAL_DAY, render_day))
     if verified_email is not True:
         raise PermissionError("verified email required")
     if attempt_already_started:
-        return RenderReservation(account_day, render_day, False)
+        return RenderReservation(account_day, render_day, primary_day, None)
     if render_day >= MAX_GLOBAL_RENDER_DAY:
         raise LimitReached("community daily render limit")
     if not logical_request_already_charged and account_day >= MAX_ACCOUNT_DAY:
         raise LimitReached("account daily publication-request limit")
-    return RenderReservation(account_day + int(not logical_request_already_charged), render_day + 1, True)
+    primary = (not failover and primary_available and account_day < MAX_PRIMARY_ACCOUNT_DAY
+               and primary_day < MAX_PRIMARY_GLOBAL_DAY)
+    return RenderReservation(
+        account_day + int(not logical_request_already_charged),
+        render_day + 1,
+        primary_day + int(primary),
+        Provider.PRIMARY if primary else Provider.BACKUP,
+    )
 
 
-def change_active_count(
-    current: int,
-    *,
-    was_public: bool,
-    becomes_public: bool,
-) -> int:
+def change_active_count(current: int, *, was_public: bool, becomes_public: bool) -> int:
     """Apply once in the canonical publication/hide transaction, with exact previous visibility."""
     _count(current, MAX_ACTIVE)
     if was_public and current == 0:

@@ -22,8 +22,8 @@ those same pixels for public viewing; viewers need only the ready media.
   must enforce the same limits itself because Admin SDK calls bypass rules.
   The app reviews the actual rendition before the only publish action.
   Optional content classification would be independent of these controls.
-- The preferred no-new-host pilot to investigate is a bounded, trusted
-  repository worker with a narrowly scoped Preview identity. The current
+- The pilot design uses Vercel as primary and a separately hosted backup,
+  both with narrowly scoped Preview identities. The current
   draft service is a proof, not an activated hosted endpoint. Existing
   curated assets and vector posts remain. Keep queue gated off until owned
   worker, least-privilege identity, expiry cleanup/quotas, exact phone/worker
@@ -49,10 +49,13 @@ ARM64 Android and Linux. No Android or release behavior is changed here.
 
 ## Pilot quotas and failover
 Account verification is Firebase email verification, not merely creation of an
-account. Target limits are 25 unique AI publication requests per verified
-account per UTC day, 250 actual new renders per UTC day across primary and
-backup together, and 100 simultaneous public profiles per account. Local
-generation, guest viewing and a retry of the same HTTP request do not count.
+account. Up to 25 of the first daily requests per account prefer the primary
+provider, subject to a combined primary ceiling of 200 daily renders and its
+separate monthly plan allowance. The backup takes overflow up to **100 daily
+requests per account and 500 daily renders total**, not additional capacity
+on top of those totals. The cap of 100 simultaneous public profiles per
+verified account is distinct. Daily counters reset in UTC; local creation,
+guest viewing and a retry of the same HTTP request do not count.
 An actual fallback render still spends global capacity. Hiding a published
 profile frees an active place, but does not restore today's allowance. Fill
 the active counter from the canonical catalog and reconcile existing vector
@@ -66,3 +69,18 @@ a transaction; never update public data from a stale worker. The two
 providers must run exactly the same manifest and emit matching pixels,
 animation timing and hotspot. The current prototype does not grant either
 provider Firebase permissions or expose any public upload route.
+
+`backup_routing.py` separates a primary immediate render from admission to
+the backup-only queue. Once queued, a request never returns to the primary.
+An idle backup consumes no render start until a worker claims it. App status
+is derived from the durable server record: queued, ready for owner review,
+then published only after the publication transaction. These route decisions
+still need the actual Firestore transaction adapter and device UI.
+
+`firestore_claim.py` rehearses the first queue admission and worker claim
+against an isolated loopback Firestore emulator. It admits an owner's unique
+request once, counts a queued request toward the account cap, and charges
+global render capacity only when it persists the worker's claim. It uses
+the Firestore REST transaction methods (https://firebase.google.com/docs/firestore/reference/rest).
+The transport cannot target live projects. A production identity, retries,
+fenced expired-claim handoff and finalization are not wired by this file.

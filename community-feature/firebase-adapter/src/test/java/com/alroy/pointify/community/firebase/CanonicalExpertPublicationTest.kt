@@ -1,7 +1,14 @@
 package com.alroy.pointify.community.firebase
 
+import com.alroy.pointify.community.CommunityCategory
+import com.alroy.pointify.community.CommunityDesignPayload
+import com.alroy.pointify.community.CommunityPointer
+import com.alroy.pointify.community.CommunityTransferRepository
+import com.alroy.pointify.community.DownloadedDesign
+import com.alroy.pointify.community.PublicationRequest
 import java.security.MessageDigest
 import java.time.Instant
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -39,6 +46,41 @@ class CanonicalExpertPublicationTest {
         assertThrows(IllegalArgumentException::class.java) {
             ExpertPublishReview.parse(data, "person", 1, false, now)
         }
+    }
+
+    @Test
+    fun preparingAnAiCursorDoesNotPublishIt() = runBlocking {
+        val calls = mutableListOf<String>()
+        val draft = object : CommunityTransferRepository {
+            override suspend fun createDraft(slot: Int, request: PublicationRequest, payload: CommunityDesignPayload): String {
+                assertEquals(1, slot)
+                assertEquals("", request.description)
+                assertFalse(payload.hasCustomImage)
+                assertEquals(null, payload.expertMedia)
+                calls += "private draft"
+                return "person_1"
+            }
+
+            override suspend fun uploadDraftIcon(id: String, image: ByteArray) = error("No image uploads")
+            override suspend fun publishDraft(id: String) = error("No direct publishing")
+            override suspend fun hideOwnDesign(id: String) = error("No hide")
+            override suspend fun downloadPublished(id: String): DownloadedDesign = error("No download")
+        }
+        val review = ExpertPublishReview.parse(reply(), "person", 1, false, now)
+        val flow = CanonicalExpertPublishFlow(
+            draft,
+            requestReview = { _, _ -> review.also { calls += "generate" } },
+            publishReview = { confirmed, _ -> confirmed.designId.also { calls += "explicit publish" } },
+        )
+        val prepared = flow.generateForReview(
+            1,
+            CommunityCategory.OTHER,
+            CommunityPointer("Arrow", -1, -2, 32.0, 1.0, 1.0, 0.5, 0.5),
+            ExpertPublishRecipe(1, false, 42),
+        )
+        assertEquals(listOf("private draft", "generate"), calls)
+        assertEquals("person_1", flow.confirmPublication(prepared, prepared.media))
+        assertEquals(listOf("private draft", "generate", "explicit publish"), calls)
     }
 
     private fun reply() = JSONObject()

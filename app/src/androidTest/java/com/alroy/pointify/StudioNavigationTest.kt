@@ -142,13 +142,22 @@ class StudioNavigationTest {
         compose.onNodeWithTag("studio-detail-scroll").assertExists()
     }
 
-    @Test fun imageShareIsVisibleWithoutSavingADesign() {
+    @Test fun imageActionsStayAvailableAndSavedFileActionsStayHiddenWithoutAProfile() {
         enterEditor()
         compose.onNodeWithTag("editor-share-menu").performScrollTo().performClick()
         compose.onNodeWithTag("editor-share-image")
             .assertIsDisplayed()
             .assertIsEnabled()
             .assertTextContains("Share Image")
+            .assertTextContains("Current preview as PNG")
+        compose.onNodeWithTag("editor-share").assertDoesNotExist()
+        androidx.test.espresso.Espresso.pressBack()
+        compose.onNodeWithTag("editor-export-menu").performScrollTo().performClick()
+        compose.onNodeWithTag("editor-export-image")
+            .assertIsDisplayed()
+            .assertIsEnabled()
+            .assertTextContains("Current preview as PNG in Downloads")
+        compose.onNodeWithTag("editor-export").assertDoesNotExist()
     }
 
     @Test fun cleanEditorExitsWithoutConfirmationAndRestoresScroll() {
@@ -318,7 +327,10 @@ class StudioNavigationTest {
         compose.onNodeWithText("Save your design").assertDoesNotExist()
         compose.onNodeWithTag("editor-share-menu").performScrollTo().performClick()
         compose.onNodeWithTag("editor-share-image").assertIsEnabled()
-        compose.onNodeWithTag("editor-share").assertIsEnabled().assertTextContains("Share File")
+        compose.onNodeWithTag("editor-share")
+            .assertIsEnabled()
+            .assertTextContains("Share File")
+            .assertTextContains("Last saved design")
         androidx.test.espresso.Espresso.pressBack()
         compose.onNodeWithTag("editor-export-menu").performScrollTo().performClick()
         compose.onNodeWithTag("editor-export-image").assertIsEnabled()

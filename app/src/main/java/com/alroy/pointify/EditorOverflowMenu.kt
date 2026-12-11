@@ -4,6 +4,7 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -90,23 +91,31 @@ private fun EditorMenuItem(
     @DrawableRes icon: Int,
     tag: String,
     destructive: Boolean = false,
-    enabled: Boolean = true,
+    @StringRes detail: Int? = null,
     click: () -> Unit
 ) {
     DropdownMenuItem(
         text = {
-            Text(
-                stringResource(label),
-                color = if (destructive) {
-                    MaterialTheme.colorScheme.error
-                } else {
-                    MaterialTheme.colorScheme.onSurface
+            Column {
+                Text(
+                    stringResource(label),
+                    color = if (destructive) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    }
+                )
+                if (detail != null) {
+                    Text(
+                        stringResource(detail),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
-            )
+            }
         },
         leadingIcon = { StudioVectorIcon(icon, StudioDimensions.ActionIcon) },
         modifier = Modifier.testTag(tag),
-        enabled = enabled,
         onClick = click
     )
 }
@@ -121,24 +130,28 @@ internal fun EditorShareMenu(
         R.string.ui_share,
         StudioGlyph.Share,
         "editor-share-menu",
-        actions.enabled
+        actions.enabled,
+        profile?.id
     ) { close ->
-        EditorMenuItem(
-            R.string.editor_share_design,
-            StudioGlyph.Share.drawable,
-            "editor-share",
-            enabled = profile != null
-        ) {
-            close()
-            profile?.let(actions.share)
-        }
         EditorMenuItem(
             R.string.editor_share_image,
             StudioGlyph.Image.drawable,
-            "editor-share-image"
+            "editor-share-image",
+            detail = R.string.editor_transfer_current_preview
         ) {
             close()
             shareImage()
+        }
+        if (profile != null) {
+            EditorMenuItem(
+                R.string.editor_share_design,
+                StudioGlyph.Share.drawable,
+                "editor-share",
+                detail = R.string.editor_transfer_last_saved
+            ) {
+                close()
+                actions.share(profile)
+            }
         }
     }
 }
@@ -153,24 +166,28 @@ internal fun EditorExportMenu(
         R.string.ui_export,
         StudioGlyph.Export,
         "editor-export-menu",
-        actions.enabled
+        actions.enabled,
+        profile?.id
     ) { close ->
         EditorMenuItem(
             R.string.editor_download_image,
             StudioGlyph.Image.drawable,
-            "editor-export-image"
+            "editor-export-image",
+            detail = R.string.editor_transfer_png_downloads
         ) {
             close()
             exportImage()
         }
-        EditorMenuItem(
-            R.string.editor_export_design,
-            StudioGlyph.Export.drawable,
-            "editor-export",
-            enabled = profile != null
-        ) {
-            close()
-            profile?.let(actions.export)
+        if (profile != null) {
+            EditorMenuItem(
+                R.string.editor_export_design,
+                StudioGlyph.Export.drawable,
+                "editor-export",
+                detail = R.string.editor_transfer_last_saved
+            ) {
+                close()
+                actions.export(profile)
+            }
         }
     }
 }
@@ -181,9 +198,10 @@ private fun EditorTransferMenu(
     glyph: StudioGlyph,
     tag: String,
     enabled: Boolean,
+    profileId: String?,
     items: @Composable (() -> Unit) -> Unit
 ) {
-    var open by remember(enabled) { mutableStateOf(false) }
+    var open by remember(enabled, profileId) { mutableStateOf(false) }
     Box {
         EditorToolButton(
             label = stringResource(label),

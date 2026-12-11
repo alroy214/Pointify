@@ -86,9 +86,26 @@ class PointifySpriteRenderer:
                 (recipe.format, recipe.subject, recipe.style, recipe.palette, recipe.motion) in SPEC.allowed and
                 type(recipe.seed) is int and 0 <= recipe.seed < 2**32, "unsupported renderer recipe")
         tokens = self.tokens[recipe.subject]
-        ids = (c.c_int32 * 24)(*(tokens + [0] * (12 - len(tokens)) + [2] + [0] * 11))
         random_source = random.Random(recipe.seed)
-        z = (F * CHANNELS)(*(random_source.gauss(0.0, 1.0) for _ in range(CHANNELS)))
+        noise = [random_source.gauss(0.0, 1.0) for _ in range(CHANNELS)]
+        rgba, indexed = self.render_token_grid(tokens, noise)
+        binary = BytesIO()
+        if recipe.format == 0:
+            rgba.save(binary, format="PNG")
+        else:
+            frames = [pulse_frame(indexed, scale) for scale in SCALES]
+            require(any(frame.tobytes() != frames[0].tobytes() for frame in frames), "sprite cannot animate")
+            frames[0].save(binary, format="GIF", save_all=True, append_images=frames[1:],
+                           loop=0, duration=150, disposal=2, optimize=False, transparency=0)
+        return Rendered(binary.getvalue(), HOTSPOT, HOTSPOT)
+
+    def render_token_grid(self, tokens, noise):
+        require(1 <= len(tokens) <= 12 and all(
+            type(token) is int and 3 <= token <= 10946 for token in tokens
+        ), "invalid model token IDs")
+        require(len(noise) == CHANNELS, "invalid seed-expanded noise")
+        ids = (c.c_int32 * 24)(*(list(tokens) + [0] * (12 - len(tokens)) + [2] + [0] * 11))
+        z = (F * CHANNELS)(*noise)
         output = (F * (CHANNELS * 2))()
         for i in range(16):
             t = timestep(i)
@@ -113,12 +130,4 @@ class PointifySpriteRenderer:
                 rgba.putpixel(xy, (r, g, b, 255))
                 indexed.putpixel(xy, min((((r >> 5) << 5) | ((g >> 5) << 2) | (b >> 6)) + 1, 255))
         require(rgba.getbbox() is not None, "empty sprite")
-        binary = BytesIO()
-        if recipe.format == 0:
-            rgba.save(binary, format="PNG")
-        else:
-            frames = [pulse_frame(indexed, scale) for scale in SCALES]
-            require(any(frame.tobytes() != frames[0].tobytes() for frame in frames), "sprite cannot animate")
-            frames[0].save(binary, format="GIF", save_all=True, append_images=frames[1:],
-                           loop=0, duration=150, disposal=2, optimize=False, transparency=0)
-        return Rendered(binary.getvalue(), HOTSPOT, HOTSPOT)
+        return rgba, indexed

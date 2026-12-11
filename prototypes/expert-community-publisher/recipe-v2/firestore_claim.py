@@ -49,7 +49,7 @@ def _write(path, **fields):
 
 
 def claim_render(db, *, uid, job_id, raw_recipe, now, verified_email,
-                 primary_available, backup_ready):
+                 primary_available, backup_ready, receipt=None):
     """Atomically record a queue route, or charge and fence the first worker claim.
 
     UID and job ID are supplied by the trusted caller after authenticating the
@@ -72,7 +72,15 @@ def claim_render(db, *, uid, job_id, raw_recipe, now, verified_email,
     job = db.path(f"expertV2TrustedJobs/{key}-{job_id}")
     txn = db.request("beginTransaction", {})["transaction"]
     try:
-        rows = db.request("batchGet", {"documents": [acct, shared, job], "transaction": txn})
+        document_names = [acct, shared, job]
+        if receipt is not None:
+            document_names.append(receipt[0])
+        rows = db.request("batchGet", {"documents": document_names, "transaction": txn})
+        if receipt is not None:
+            current = next((r["found"].get("updateTime") for r in rows
+                            if r.get("found", {}).get("name") == receipt[0]), None)
+            if current != receipt[1]:
+                raise ValueError("recipe slot changed before admission")
         data = {x["found"]["name"]: x["found"].get("fields", {}) for x in rows if "found" in x}
         account = _int(data.get(acct, {}), "requests")
         renders = _int(data.get(shared, {}), "renders")

@@ -13,7 +13,7 @@ ID = r"[0-9a-f]{64}"
 UID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 MAX_BYTES = 262144
 BASE = "/v2/community/expert/"
-OWNER = re.compile(BASE + r"jobs/([0-9a-f]{64})(?:/(review|publish))?")
+OWNER = re.compile(BASE + r"jobs/([0-9a-f]{64})(?:/(review|publish|acceptance-receipt))?")
 SLOT = re.compile(BASE + r"slots/(10|[1-9])")
 GUEST = re.compile(BASE + f"public/({ID})")
 MIMES = {"image/png", "image/gif"}
@@ -138,6 +138,28 @@ def _status(db, uid, job, review, clock):
         except Unavailable:
             return {"status": "expired"}
     return {"status": {"queued": "queued", "claimed": "rendering", "ready": "ready_for_review"}[state]}
+
+
+def _acceptance_receipt(db, uid, job):
+    owner, identifier = _owner_id(uid, job)
+    c, pilot, state = _read(db, ("config/community", "config/expertRecipeQueue",
+                                 f"expertV2TrustedJobs/{identifier}"),
+                            mask=["enabled", "pilotName", "pilotUids", "owner", "status",
+                                  "provider", "generation", "reviewSha256"])
+    _policy(c, pilot, uid)
+    if (pilot.get("pilotName") != "synthetic-pointify-e2e"
+            or pilot.get("pilotUids") != [uid] or not state
+            or state.get("owner") != owner or state.get("status") not in ("ready", "published")):
+        raise Unavailable()
+    provider, generation, digest = (state.get(k) for k in ("provider", "generation", "reviewSha256"))
+    if (type(generation) is not int or (provider, generation) not in
+            (("primary", 1), ("backup", 1), ("backup", 2))
+            or type(digest) is not str or re.fullmatch(ID, digest) is None):
+        raise Unavailable()
+    # Generation 2 can only be committed after a persisted primary lease expires.
+    return {"jobId": job, "provider": provider, "renderer": {"primary":"vercel", "backup":"render"}[provider],
+            "generation": generation, "reviewSha256": digest,
+            "priorPrimaryOutcome": "lease_expired" if generation == 2 else None}
 
 
 def _publish(db, uid, job, reviewed, clock):
@@ -271,8 +293,12 @@ def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezo
                 body = json.dumps(_slot_status(db, actor, int(slot[1]), clock)).encode()
             elif owner and method == ("POST" if owner[2] == "publish" else "GET"):
                 actor = _principal(env, verify_firebase)
-                result = ({"status": "published", "id": _publish(db, actor, owner[1], _confirmation(env), clock)}
-                          if method == "POST" else _status(db, actor, owner[1], owner[2] == "review", clock))
+                if owner[2] == "acceptance-receipt":
+                    result = _acceptance_receipt(db, actor, owner[1])
+                elif method == "POST":
+                    result = {"status": "published", "id": _publish(db, actor, owner[1], _confirmation(env), clock)}
+                else:
+                    result = _status(db, actor, owner[1], owner[2] == "review", clock)
                 body = json.dumps(result).encode()
             else:
                 raise Unavailable()

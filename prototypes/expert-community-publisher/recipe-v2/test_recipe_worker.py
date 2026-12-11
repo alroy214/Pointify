@@ -37,7 +37,8 @@ class WorkerTest(unittest.TestCase):
         db.request("commit", {"writes": [
             {"update": {"name": db.path(name), "fields": fields(values)}} for name, values in (
                 ("config/community", {"enabled": True, "writesEnabled": True, "publicReadEnabled": True}),
-                ("config/expertRecipeQueue", {"enabled": True, "pilotUids": [uid]}),
+                ("config/expertRecipeQueue", {"enabled": True, "pilotUids": [uid],
+                                             "pilotName": "synthetic-pointify-e2e"}),
                 (f"expertRecipeRequests/{uid}/slots/1",
                  {"recipe": recipe, "ownerUid": uid, "createdAt": Timestamp(created)}),
             )
@@ -112,6 +113,17 @@ class WorkerTest(unittest.TestCase):
         self.assertEqual(request(f"public/{publication_id}")[0], 404)
         self.assertEqual(request(f"jobs/{job}/review", token="different")[0], 403)
         self.assertEqual(request(f"jobs/{job}/review", token="unverified")[0], 403)
+        attestation = f"jobs/{job}/acceptance-receipt"
+        self.assertEqual(request(attestation)[0], 403)
+        self.assertEqual(request(attestation, token="different")[0], 403)
+        code, proof = request(attestation, token="owner")
+        self.assertEqual(code, 200)
+        self.assertEqual(json.loads(proof), {
+            "jobId": job, "provider": "backup" if failover else "primary",
+            "renderer": "render" if failover else "vercel",
+            "generation": 2 if failover else 1, "reviewSha256": reply["sha256"],
+            "priorPrimaryOutcome": "lease_expired" if failover else None,
+        })
         status, slot = request("slots/1", token="owner")
         self.assertEqual((status, json.loads(slot)), (200, {"jobId": job, "status": "ready_for_review"}))
         status, preview = request(f"jobs/{job}/review", token="owner")

@@ -151,3 +151,7 @@ jobs:
           name: Pointify-optimized-emulator-test-results-api-${{ matrix.api }}-attempt-${{ github.run_attempt }}
           path: test-results/
           if-no-files-found: ignore
+
+  expert-v2-live-preview:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/test/pointify-expert-v2-server'
+    uses: ./.github/workflows/expert-v2-android-live-preview.yml

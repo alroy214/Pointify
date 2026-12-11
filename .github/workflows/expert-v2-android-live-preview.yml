@@ -1,0 +1,61 @@
+name: Pointify Expert V2 live Android Preview acceptance
+on:
+  workflow_call:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: pointify-expert-android-live-preview
+  cancel-in-progress: false
+jobs:
+  android-live-preview:
+    if: github.ref == 'refs/heads/test/pointify-expert-v2-server'
+    environment: pointify-expert-v2-live-preview
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '9.3.1'
+      - uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+      - name: Build a single Preview debug app and matching instrumentation
+        env:
+          POINTIFY_PREVIEW_FIREBASE_CLIENT_CONFIG: ${{ vars.POINTIFY_PREVIEW_FIREBASE_CLIENT_CONFIG }}
+          POINTIFY_PREVIEW_EXPERT_PUBLISH_ORIGIN: https://pointify-expert-preview-backup.onrender.com
+          POINTIFY_PREVIEW_EXPERT_RECIPE_QUEUE: 'true'
+        run: |
+          set -euo pipefail
+          client="$RUNNER_TEMP/pointify-live-preview-firebase"
+          python3 prototypes/expert-repro/preview-firebase-config.py "$client"
+          gradle :app:assembleDebug :app:assembleDebugAndroidTest \
+            -PpointifyPreview=true "-PpointifyPreviewFirebasePath=$client"
+          sha256sum app/build/outputs/apk/debug/app-debug.apk \
+            app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Prove real Firebase owner submission, review, confirmation and guest download
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        env:
+          POINTIFY_LIVE_PROOF_CANARY_JOB: ${{ vars.POINTIFY_LIVE_PROOF_CANARY_JOB }}
+          POINTIFY_LIVE_EXPECTED_ROUTE: ${{ vars.POINTIFY_LIVE_EXPECTED_ROUTE }}
+          POINTIFY_LIVE_ACCEPTANCE_UID: ${{ vars.POINTIFY_LIVE_ACCEPTANCE_UID }}
+          POINTIFY_LIVE_PREVIEW_ACCOUNT: ${{ secrets.POINTIFY_LIVE_PREVIEW_ACCOUNT }}
+        with:
+          api-level: '35'
+          arch: x86_64
+          target: google_apis
+          script: bash scripts/ci-expert-android-live-preview.sh

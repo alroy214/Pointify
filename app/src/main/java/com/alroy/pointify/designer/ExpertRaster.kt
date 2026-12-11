@@ -11,7 +11,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Optional local backend. It owns cancellation and must never make network requests. */
 internal fun interface ExpertRasterBackend {
@@ -109,7 +109,12 @@ internal class ExpertRasterDraft private constructor(
 }
 
 /** Keeps a failed Expert request independent from Basic mode and the existing editor. */
-internal class ExpertRasterSession(private val backend: ExpertRasterBackend?) {
+internal class ExpertRasterSession(
+    private val generationTimeoutMs: Long,
+    private val backend: ExpertRasterBackend?
+) {
+    constructor(backend: ExpertRasterBackend?) : this(GENERATION_TIMEOUT_MS, backend)
+
     private val lock = Mutex()
     val available: Boolean get() = backend != null
 
@@ -126,7 +131,7 @@ internal class ExpertRasterSession(private val backend: ExpertRasterBackend?) {
         val provider = backend
         if (provider == null || !lock.tryLock()) return null
         try {
-            return withTimeout(GENERATION_TIMEOUT_MS) {
+            return withTimeoutOrNull(generationTimeoutMs) {
                 withContext(Dispatchers.IO) {
                     val rendered = provider.generateWithRecipe(description)
                     val draft = if (rendered != null) {

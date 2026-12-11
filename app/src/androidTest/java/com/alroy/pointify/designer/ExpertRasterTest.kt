@@ -14,6 +14,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerDesign
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -139,6 +141,18 @@ class ExpertRasterTest {
         val session = ExpertRasterSession(null)
         assertFalse(session.available)
         assertNull(session.generate("Dragon"))
+    }
+
+    @Test
+    fun timedOutGenerationReturnsFailureAndAllowsRetry() = runBlocking {
+        val calls = AtomicInteger()
+        val session = ExpertRasterSession(1_000L) {
+            if (calls.incrementAndGet() == 1) awaitCancellation()
+            null
+        }
+        assertNull(session.generate("Dragon"))
+        assertNull(session.generate("Dragon"))
+        assertEquals(2, calls.get())
     }
 
     private fun png(background: Int): ByteArray {

@@ -5,8 +5,11 @@ import java.net.URI
 import java.security.MessageDigest
 import java.util.Base64
 import javax.net.ssl.HttpsURLConnection
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 private val expertReceipt = Regex("[0-9a-f]{64}")
@@ -96,6 +99,29 @@ class ExpertRecipePublicationClient(
         )
         val published = if (status == "published") receipt(data.getString("id")) else null
         return ExpertRecipeJob(job, status, published)
+    }
+
+    /** Follow one immutable job; the server alone decides if a retry may switch providers. */
+    suspend fun awaitReview(slot: Int, owner: String, initial: ExpertRecipeJob): ExpertRecipeJob {
+        var latest = initial
+        var attempts = 0
+        withTimeoutOrNull(270_000) {
+            while (latest.status in setOf("submitted", "queued", "rendering", "waiting_for_retry")) {
+                if (latest.status != "rendering" && attempts < 4) {
+                    attempts++
+                    try {
+                        dispatch(slot, owner)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (_: Exception) {
+                        // A transport failure can occur after admission. Read state before deciding.
+                    }
+                }
+                delay(if (latest.status == "rendering") 5_000 else 8_000)
+                latest = state(slot, owner).also { require(it.id == initial.id) }
+            }
+        }
+        return latest
     }
 
     suspend fun review(jobId: String): ExpertRecipeReview {

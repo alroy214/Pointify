@@ -54,7 +54,7 @@ printf '%s' "$account" | adb shell -T \
     "run-as $app sh -c 'umask 077; mkdir -p files; cat > $credential_path'"
 report="$(mktemp)"
 trap 'rm -f "$report"; cleanup' EXIT
-if ! timeout 360s adb shell am instrument -w -r -e class "$test_class" -e pointifyLivePreview true \
+if ! timeout 480s adb shell am instrument -w -r -e class "$test_class" -e pointifyLivePreview true \
     -e pointifyLivePreviewUid "$uid" "$runner" >"$report" 2>&1; then
     echo 'Live Preview Android runner transport failed or timed out' >&2
     exit 1

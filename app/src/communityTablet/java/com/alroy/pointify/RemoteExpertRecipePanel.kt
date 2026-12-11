@@ -10,6 +10,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -19,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.alroy.pointify.community.firebase.ExpertRecipeJob
 import com.alroy.pointify.community.firebase.ExpertRecipePublicationClient
 import com.alroy.pointify.community.firebase.ExpertRecipeReview
 import com.alroy.pointify.community.firebase.SubmittedExpertSlot
@@ -55,19 +57,9 @@ internal fun RemoteExpertRecipePanel(
             }
         }
     }
-    fun refresh() = action {
-        review = null
-        var state = client.state(slot.slot, slot.ownerUid)
-        if (state.status in setOf("submitted", "waiting_for_retry", "queued")) {
-            try {
-                client.dispatch(slot.slot, slot.ownerUid)
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
-                // GET remains authoritative; keep the pending receipt visible.
-            }
-            state = client.state(slot.slot, slot.ownerUid)
-        }
+    var pending by remember(client, slot) { mutableStateOf<ExpertRecipeJob?>(null) }
+    var refreshGeneration by remember(client, slot) { mutableStateOf(0) }
+    suspend fun show(state: ExpertRecipeJob) {
         stage = when (state.status) {
             "ready_for_review" -> {
                 review = client.review(state.id)
@@ -76,6 +68,24 @@ internal fun RemoteExpertRecipePanel(
             "published" -> RecipeReviewStage.DONE
             "expired" -> RecipeReviewStage.ERROR
             else -> RecipeReviewStage.PENDING
+        }
+    }
+    fun refresh() = action {
+        review = null
+        pending = null
+        refreshGeneration++
+        val state = client.state(slot.slot, slot.ownerUid)
+        show(state)
+        if (stage == RecipeReviewStage.PENDING) pending = state
+    }
+    LaunchedEffect(client, slot, pending, refreshGeneration) {
+        val original = pending ?: return@LaunchedEffect
+        try {
+            show(client.awaitReview(slot.slot, slot.ownerUid, original))
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            stage = RecipeReviewStage.ERROR
         }
     }
     TextButton(enabled = !busy, onClick = ::refresh) {
@@ -90,6 +100,7 @@ internal fun RemoteExpertRecipePanel(
                 review = null
             }
         }, close = {
+            pending = null
             stage = RecipeReviewStage.CLOSED
             review = null
         })

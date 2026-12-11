@@ -11,7 +11,6 @@ import com.alroy.pointify.community.firebase.FirebaseCommunityHostSession
 import java.io.File
 import java.net.URI
 import java.security.SecureRandom
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -97,19 +96,8 @@ class ExpertRecipeLivePreviewTest {
         val first = client.state(submitted.slot, owner)
         assertEquals("submitted", first.status)
         assertTrue(first.publicId == null)
-        client.dispatch(submitted.slot, owner)
-        val ready = withTimeout(110_000) {
-            var record = client.state(submitted.slot, owner)
-            while (record.status != "ready_for_review") {
-                check(
-                    record.id == first.id &&
-                        record.status in setOf("submitted", "queued", "rendering", "waiting_for_retry")
-                )
-                delay(2_000)
-                record = client.state(submitted.slot, owner)
-            }
-            record
-        }
+        val ready = client.awaitReview(submitted.slot, owner, first)
+        assertEquals("ready_for_review", ready.status)
         check(first.id == ready.id) { "Owner job changed before review" }
         assertTrue(ready.publicId == null)
         val review = client.review(ready.id)

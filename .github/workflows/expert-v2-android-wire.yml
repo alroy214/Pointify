@@ -1,0 +1,70 @@
+name: Pointify Expert V2 Android wire rehearsal
+on:
+  push:
+    branches: [test/pointify-expert-v2-server]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android-wire:
+    if: github.ref == 'refs/heads/test/pointify-expert-v2-server'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '9.3.1'
+      - uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Compile Preview debug APK and its instrumentation
+        run: gradle :app:assembleDebug :app:assembleDebugAndroidTest -PpointifyPreview=true
+      - name: Stage pinned renderer, loopback TLS relay and Firestore emulator
+        env:
+          EMULATOR_SHA: '9d43599ed6151199e8d604dc87fac51218e49e5f3a48519b1ae560bbe5e3382d'
+        run: |
+          set -euo pipefail
+          python -m pip install -r prototypes/expert-community-publisher/requirements.txt
+          if ! command -v socat >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends socat
+          fi
+          work="$RUNNER_TEMP/pointify-expert-android"
+          mkdir -p "$work"
+          cd "$work"
+          bash "$GITHUB_WORKSPACE/prototypes/expert-community-publisher/hosting/vercel/fetch-provider-assets.sh"
+          cc -std=c11 -O3 -ffp-contract=off -shared -fPIC \
+            "$GITHUB_WORKSPACE/app/src/spritePack/c/pointify-mp1.c" -lm -o pointify-mp1.so
+          curl --proto '=https' --proto-redir '=https' -fLsS --max-time 75 --max-filesize 100000000 \
+            'https://storage.googleapis.com/firebase-preview-drop/emulator/cloud-firestore-emulator-v1.19.8.jar' \
+            -o firestore.jar
+          printf '%s  firestore.jar\n' "$EMULATOR_SHA" | sha256sum -c
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: '35'
+          arch: x86_64
+          target: google_apis
+          script: bash scripts/ci-expert-android-wire.sh
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: Pointify-expert-android-wire-result
+          path: test-results/expert-android-wire/
+          if-no-files-found: ignore
+          retention-days: 3

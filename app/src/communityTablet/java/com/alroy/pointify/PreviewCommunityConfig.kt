@@ -13,7 +13,8 @@ internal class PreviewCommunityConfig(
     val expertMediaEnabled: Boolean,
     val expertCatalogEndpoint: String?,
     val expertPublicationOrigin: String?,
-    val sparkExpertAssetIds: List<String>
+    val sparkExpertAssetIds: List<String>,
+    val expertRecipeQueueEnabled: Boolean
 )
 
 /** Only the opt-in Preview ships client configuration. Missing or mismatched configuration fails closed. */
@@ -44,6 +45,7 @@ internal fun loadPreviewCommunityConfig(context: Context): PreviewCommunityConfi
             it.isNotBlank() &&
                 json.opt("enableExpertMedia") == true
         },
-        approved
+        approved,
+        json.opt("enableExpertMedia") == true && json.opt("enableExpertRecipeQueue") == true
     )
 }.getOrNull()

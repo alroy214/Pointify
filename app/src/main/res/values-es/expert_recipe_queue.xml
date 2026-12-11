@@ -1,0 +1,6 @@
+<resources>
+    <string name="expert_recipe_send_png">Enviar receta de PNG a revisión</string>
+    <string name="expert_recipe_send_gif">Enviar receta de GIF a revisión</string>
+    <string name="expert_recipe_queued">Tu cursor está en la cola. No se publicará hasta que lo revises.</string>
+    <string name="expert_recipe_check">Ver cursor en cola</string>
+</resources>

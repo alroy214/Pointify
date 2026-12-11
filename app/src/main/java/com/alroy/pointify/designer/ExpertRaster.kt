@@ -11,15 +11,23 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Optional local backend. It owns cancellation and must never make network requests. */
 internal fun interface ExpertRasterBackend {
     suspend fun generate(description: String): ByteArray?
+
+    suspend fun generateWithRecipe(description: String): ExpertRecipeRender? = null
 }
 
+/** Provenance comes from the rendering backend, never by parsing a file or a profile. */
+internal class ExpertRecipeRender(val recipe: SpriteRecipeV2, val png: ByteArray)
+
 /** Validated, ephemeral raster. Opening a preview does not persist it or apply a pointer. */
-internal class ExpertRasterDraft private constructor(private val png: ByteArray) {
+internal class ExpertRasterDraft private constructor(
+    private val png: ByteArray,
+    val recipe: SpriteRecipeV2?
+) {
     fun previewBytes(): ByteArray = png.copyOf()
 
     fun use(
@@ -44,10 +52,15 @@ internal class ExpertRasterDraft private constructor(private val png: ByteArray)
         private const val MIN_VISIBLE_ALPHA = 128
         private val pngSignature = byteArrayOf(-119, 80, 78, 71, 13, 10, 26, 10)
 
-        fun from(result: ByteArray): ExpertRasterDraft? {
+        fun from(result: ByteArray): ExpertRasterDraft? = validate(result, recipe = null)
+
+        fun fromRender(render: ExpertRecipeRender): ExpertRasterDraft? =
+            validate(render.png, render.recipe)
+
+        private fun validate(result: ByteArray, recipe: SpriteRecipeV2?): ExpertRasterDraft? {
             if (result.size !in pngSignature.size..MAX_PNG_BYTES) return null
             val bytes = result.copyOf()
-            return bytes.takeIf(::validatePng)?.let(::ExpertRasterDraft)
+            return bytes.takeIf(::validatePng)?.let { ExpertRasterDraft(it, recipe) }
         }
 
         private fun validatePng(bytes: ByteArray): Boolean {
@@ -96,23 +109,40 @@ internal class ExpertRasterDraft private constructor(private val png: ByteArray)
 }
 
 /** Keeps a failed Expert request independent from Basic mode and the existing editor. */
-internal class ExpertRasterSession(private val backend: ExpertRasterBackend?) {
+internal class ExpertRasterSession(
+    private val generationTimeoutMs: Long,
+    private val backend: ExpertRasterBackend?
+) {
+    constructor(backend: ExpertRasterBackend?) : this(GENERATION_TIMEOUT_MS, backend)
+
     private val lock = Mutex()
     val available: Boolean get() = backend != null
 
-    suspend fun generate(description: String): ExpertRasterDraft? {
+    suspend fun generate(description: String): ExpertRasterDraft? =
+        runGeneration(description, capture = false)
+
+    suspend fun generateForPublication(description: String): ExpertRasterDraft? =
+        runGeneration(description, capture = true)
+
+    private suspend fun runGeneration(description: String, capture: Boolean): ExpertRasterDraft? {
         require(
             description.isNotBlank() && description.length <= DesignerCandidateParser.MAX_PROMPT
         )
         val provider = backend
         if (provider == null || !lock.tryLock()) return null
         try {
-            return withTimeout(GENERATION_TIMEOUT_MS) {
+            return withTimeoutOrNull(generationTimeoutMs) {
                 withContext(Dispatchers.IO) {
-                    provider.generate(description)?.let { bytes ->
-                        currentCoroutineContext().ensureActive()
-                        ExpertRasterDraft.from(bytes)
+                    val rendered = provider.generateWithRecipe(description)
+                    val draft = if (rendered != null) {
+                        ExpertRasterDraft.fromRender(rendered)
+                    } else if (!capture) {
+                        provider.generate(description)?.let(ExpertRasterDraft::from)
+                    } else {
+                        null
                     }
+                    currentCoroutineContext().ensureActive()
+                    draft
                 }
             }
         } finally {

@@ -1,0 +1,6 @@
+<resources>
+    <string name="expert_recipe_send_png">שליחת מתכון ה־PNG לבדיקה</string>
+    <string name="expert_recipe_send_gif">שליחת מתכון ה־GIF לבדיקה</string>
+    <string name="expert_recipe_queued">הסמן שלך בתור. הוא לא יפורסם לפני שתאשר אותו.</string>
+    <string name="expert_recipe_check">בדיקת סמן בתור</string>
+</resources>

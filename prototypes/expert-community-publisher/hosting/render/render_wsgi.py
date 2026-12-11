@@ -1,0 +1,131 @@
+"""Render Free backup-only adapter for the shared Pointify Preview worker."""
+from threading import BoundedSemaphore
+
+from preview_mount import client_env, client_path, enabled, request_shape
+
+DISPATCH = "/v2/community/expert/worker"
+
+
+def create_render_wsgi(worker, client=None, *, check_worker_bearer=None):
+    active = BoundedSemaphore(value=1)
+
+    def reply(start, status, body):
+        headers = [("Content-Type", "application/json"), ("Cache-Control", "no-store"),
+                   ("Content-Length", str(len(body))), ("X-Content-Type-Options", "nosniff")]
+        if status.startswith("503"):
+            headers.append(("Retry-After", "10"))
+        start(status, headers)
+        return [body]
+
+    def app(environ, start_response):
+        path = environ.get("PATH_INFO")
+        method = environ.get("REQUEST_METHOD")
+        if type(path) is str and path.startswith("/api/expert/v2/"):
+            if client is None:
+                return reply(start_response, "404 Not Found", b'{"status":"not_found"}')
+            return public_request(environ, start_response, path, method)
+        if path not in ("/healthz", DISPATCH):
+            return reply(start_response, "404 Not Found", b'{"error":"not_found"}')
+        if (path, method) not in (("/healthz", "GET"), (DISPATCH, "POST")):
+            return reply(start_response, "405 Method Not Allowed", b'{"error":"method_not_allowed"}')
+        # Never derive this role from a header, JSON body, or query string.
+        scoped = dict(environ, **{"pointify.host_role": "backup"})
+        if path == "/healthz":
+            return worker(scoped, start_response)
+        if check_worker_bearer is not None and not check_worker_bearer(environ.get("HTTP_AUTHORIZATION")):
+            return reply(start_response, "403 Forbidden", b'{"status":"forbidden"}')
+        return bounded(worker, scoped, start_response)
+
+    def public_request(environ, start_response, path, method):
+        if environ.get("QUERY_STRING"):
+            return reply(start_response, "400 Bad Request", b'{"status":"invalid_request"}')
+        route = client_path(path)
+        length, content_type = environ.get("CONTENT_LENGTH"), environ.get("CONTENT_TYPE")
+        kind, error, count = request_shape(route, method,
+            [] if length in (None, "") else [length], [] if not content_type else [content_type],
+            transfer=environ.get("HTTP_TRANSFER_ENCODING"),
+            encoding=environ.get("HTTP_CONTENT_ENCODING"))
+        if error:
+            labels = {400: "400 Bad Request", 404: "404 Not Found", 405: "405 Method Not Allowed"}
+            return reply(start_response, labels[error], b'{"status":"invalid_request"}')
+        payload = environ["wsgi.input"].read(count) if count else b""
+        if len(payload) != count:
+            return reply(start_response, "400 Bad Request", b'{"status":"invalid_request"}')
+        scoped = client_env(method, route, payload, environ.get("HTTP_AUTHORIZATION", ""))
+        if kind == "dispatch":
+            return bounded(client, scoped, start_response)
+        return client(scoped, start_response)
+
+    def bounded(target, scoped, start_response):
+        def dispatch():
+            if not active.acquire(blocking=False):
+                yield from reply(start_response, "503 Service Unavailable", b'{"error":"busy"}')
+                return
+            body = None
+            try:
+                body = target(scoped, start_response)
+                yield from body
+            finally:
+                try:
+                    if body is not None and hasattr(body, "close"):
+                        body.close()
+                finally:
+                    active.release()
+
+        return dispatch()
+
+    return app
+
+
+def create_app():
+    import os
+    from functools import lru_cache
+    from preview_mount import adc_supplier, make_client_wsgi, trusted_worker_bearer
+
+    worker_enabled = os.getenv("POINTIFY_WORKER_ENABLED") == "1"
+    if worker_enabled:
+        from pointify_recipe_worker import create_wsgi
+        supplier = adc_supplier()
+        worker = create_wsgi(supplier)
+    else:
+        supplier = None
+        worker = staged_worker()
+
+    @lru_cache(maxsize=1)
+    def gateway():
+        return make_client_wsgi(supplier or adc_supplier(), "backup",
+                                worker=worker if worker_enabled else None)
+
+    def client(env, start):
+        # A missing ADC configuration doesn't break the staged health endpoint.
+        try:
+            return gateway()(env, start)
+        except Exception:
+            payload = b'{"status":"unavailable"}'
+            start("503 Service Unavailable", [("Content-Type", "application/json"),
+                  ("Cache-Control", "no-store"), ("Content-Length", str(len(payload)))])
+            return [payload]
+
+    return create_render_wsgi(worker, client if enabled() else None,
+            check_worker_bearer=trusted_worker_bearer if worker_enabled else None)
+
+
+def staged_worker():
+    """Keep Preview inactive until separate Render credentials are available."""
+    from pathlib import Path
+    from pointify_sprite_renderer import PointifySpriteRenderer
+
+    assets = Path(__file__).parent / "verified_assets"
+    PointifySpriteRenderer(assets, assets / "pointify-mp1.so")
+
+    def app(env, start):
+        if env["PATH_INFO"] == "/healthz":
+            status = "200 OK"
+            body = b'{"status":"staged","model_verified":true,"worker_enabled":false}'
+        else:
+            status = "503 Service Unavailable"
+            body = b'{"status":"worker_disabled"}'
+        start(status, [("Content-Type", "application/json"), ("Cache-Control", "no-store"),
+                       ("Content-Length", str(len(body)))])
+        return [body]
+    return app

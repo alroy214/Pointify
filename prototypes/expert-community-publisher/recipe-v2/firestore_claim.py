@@ -1,4 +1,5 @@
 """Firestore-backed V2 claim prototype. The transport supplied here is emulator-only."""
+from dataclasses import replace
 from datetime import timedelta
 from hashlib import sha256
 import json
@@ -49,7 +50,7 @@ def _write(path, **fields):
 
 
 def claim_render(db, *, uid, job_id, raw_recipe, now, verified_email,
-                 primary_available, backup_ready):
+                 primary_available, backup_ready, receipt=None):
     """Atomically record a queue route, or charge and fence the first worker claim.
 
     UID and job ID are supplied by the trusted caller after authenticating the
@@ -72,7 +73,15 @@ def claim_render(db, *, uid, job_id, raw_recipe, now, verified_email,
     job = db.path(f"expertV2TrustedJobs/{key}-{job_id}")
     txn = db.request("beginTransaction", {})["transaction"]
     try:
-        rows = db.request("batchGet", {"documents": [acct, shared, job], "transaction": txn})
+        document_names = [acct, shared, job]
+        if receipt is not None:
+            document_names.append(receipt[0])
+        rows = db.request("batchGet", {"documents": document_names, "transaction": txn})
+        if receipt is not None:
+            current = next((r["found"].get("updateTime") for r in rows
+                            if r.get("found", {}).get("name") == receipt[0]), None)
+            if current != receipt[1]:
+                raise ValueError("recipe slot changed before admission")
         data = {x["found"]["name"]: x["found"].get("fields", {}) for x in rows if "found" in x}
         account = _int(data.get(acct, {}), "requests")
         renders = _int(data.get(shared, {}), "renders")
@@ -81,15 +90,21 @@ def claim_render(db, *, uid, job_id, raw_recipe, now, verified_email,
         status = _str(previous, "status")
         if previous and _str(previous, "digest") != digest:
             raise ValueError("job recipe cannot change")
-        if status in ("claimed", "ready", "published"):
+        escaped_primary = (
+            status == "claimed" and _str(previous, "provider") == "primary"
+            and _int(previous, "generation") == 1
+            and 0 < _int(previous, "expiresAt") <= int(now.timestamp())
+            and not primary_available and backup_ready
+        )
+        if status in ("claimed", "ready", "published") and not escaped_primary:
             db.request("rollback", {"transaction": txn})
             return Dispatch(Route(_str(previous, "route")), None)
-        if status not in ("", "queued") or (previous and status == ""):
+        if (status not in ("", "queued") and not escaped_primary) or (previous and not status):
             raise ValueError("invalid trusted job state")
-        route = Route.BACKUP_QUEUED if status == "queued" else Route.NEW
+        route = Route.BACKUP_QUEUED if status == "queued" or escaped_primary else Route.NEW
         result = route_request(route, account, renders, primary, verified_email=True,
                                primary_available=primary_available, backup_ready=backup_ready,
-                               request_already_charged=status == "queued")
+                               request_already_charged=status == "queued" or escaped_primary)
         r = result.reservation
         job_fields = dict(owner=key, digest=digest, route=result.route.value)
         if r is None:
@@ -99,11 +114,13 @@ def claim_render(db, *, uid, job_id, raw_recipe, now, verified_email,
             writes = [_write(acct, requests=account + 1),
                       _write(job, status="queued", **job_fields)]
         else:
+            generation = 2 if escaped_primary else 1
+            result = replace(result, generation=generation)
             expires = int((now + timedelta(minutes=3)).timestamp())
             writes = [
                 _write(acct, requests=r.account_day),
                 _write(shared, renders=r.render_day, primary=r.primary_day),
-                _write(job, status="claimed", generation=1, provider=r.provider.value,
+                _write(job, status="claimed", generation=generation, provider=r.provider.value,
                        expiresAt=expires, **job_fields),
             ]
         db.request("commit", {"transaction": txn, "writes": writes})

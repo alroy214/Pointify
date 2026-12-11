@@ -1,0 +1,10 @@
+<resources>
+    <string name="expert_v2_recent">סמני Expert אחרונים</string>
+    <string name="expert_v2_empty">עדיין לא שותפו סמני Expert.</string>
+    <string name="expert_v2_unavailable">לא ניתן לטעון סמני Expert.</string>
+    <string name="expert_v2_retry">ניסיון נוסף</string>
+    <string name="expert_v2_card_png">סמן PNG מספר %1$d</string>
+    <string name="expert_v2_card_gif">סמן GIF מספר %1$d</string>
+    <string name="expert_v2_preview_png">תצוגה מקדימה של סמן PNG</string>
+    <string name="expert_v2_preview_gif">תצוגה מקדימה של סמן GIF</string>
+</resources>

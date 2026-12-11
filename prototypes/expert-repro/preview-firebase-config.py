@@ -14,7 +14,7 @@ FIXED = {
 }
 
 
-def make_client_config(value, spark_presets=None, publication_origin=None):
+def make_client_config(value, spark_presets=None, publication_origin=None, recipe_queue=None):
     if not value or len(value) > 4096:
         raise ValueError("Missing or oversized Preview Android client configuration")
     candidate = json.loads(value)
@@ -55,6 +55,12 @@ def make_client_config(value, spark_presets=None, publication_origin=None):
             expertPublicationOrigin=publication_origin,
             expertCatalogEndpoint=publication_origin + "/v1/community/expert/catalog",
         )
+    if recipe_queue not in (None, "", "false", "true"):
+        raise ValueError("Expected a boolean Preview recipe queue flag")
+    if recipe_queue == "true":
+        if not result["enableExpertMedia"]:
+            raise ValueError("Expert Community must be configured before the recipe queue")
+        result["enableExpertRecipeQueue"] = True
     return result
 
 
@@ -64,6 +70,7 @@ def main():
             os.environ.get("POINTIFY_PREVIEW_FIREBASE_CLIENT_CONFIG"),
             os.environ.get("POINTIFY_PREVIEW_SPARK_EXPERT_ASSET_IDS"),
             os.environ.get("POINTIFY_PREVIEW_EXPERT_PUBLISH_ORIGIN"),
+            os.environ.get("POINTIFY_PREVIEW_EXPERT_RECIPE_QUEUE"),
         )
     except (ValueError, TypeError):
         raise SystemExit("Invalid Preview Firebase client configuration; nothing staged") from None

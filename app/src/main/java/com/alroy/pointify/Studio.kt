@@ -77,6 +77,13 @@ internal fun Studio(
     val navigation = bindings.navigation
     val snack = remember { SnackbarHostState() }
     StudioStatusEffect(bindings.runtime, snack)
+    val keyboard = rememberEditorKeyboard(
+        active = navigation.page == Screen.Editor,
+        enabled = bindings.runtime.idle,
+        undo = bindings.editor::undo,
+        redo = bindings.editor::redo,
+        save = actions.editorActions::saveCurrent
+    )
     StudioScaffold(
         page = navigation.page,
         appearance = state.appearance,
@@ -90,7 +97,7 @@ internal fun Studio(
     ) { inset, wide, compact ->
         val problem = bindings.runtime.engineProblem(bindings.available)
         StudioScreenRouter(
-            modifier = Modifier.fillMaxSize().padding(inset),
+            modifier = Modifier.fillMaxSize().padding(inset).then(keyboard),
             navigation = navigation,
             wide = wide,
             compact = compact,
@@ -329,7 +336,18 @@ private class StudioContent(
             preview = pointerControls::preview,
             cancelPreview = { pointerActions.cancelPreview() },
             importImage = { fileActions.importImage() },
-            importDesign = { fileActions.importDesign() }
+            importDesign = { fileActions.importDesign() },
+            extraActions = {
+                val editor = bindings.editor
+                EditorExtraActions(
+                    enabled = runtime.idle,
+                    canUndo = editor.history.canUndo,
+                    canRedo = editor.history.canRedo,
+                    undo = editor::undo,
+                    redo = editor::redo,
+                    share = { fileActions.shareImage(draft) }
+                )
+            }
         ) {
             Scaling(anchor)
         }
@@ -810,7 +828,11 @@ private class StudioEditorActions(
     fun edit(design: PointerDesign) {
         if (!enabled()) return
         val snapshot = design.validated()
-        editor.draft.value = snapshot
+        if (navigation.page == Screen.Editor) {
+            editor.edit(snapshot)
+        } else {
+            editor.draft.value = snapshot
+        }
         if (navigation.page == Screen.Home) {
             editor.adjustHome(snapshot)
             val id = editor.homeProfileId.value

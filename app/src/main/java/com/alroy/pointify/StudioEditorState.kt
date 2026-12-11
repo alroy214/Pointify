@@ -14,6 +14,7 @@ import com.alroy.pointify.core.StudioState
  * Restoring the editor does not submit or preview a native pointer.
  */
 internal class StudioEditorState(initial: StudioState) {
+    val history = EditorHistory()
     val homeDraft = mutableStateOf(initial.draft)
     val homeProfileId = mutableStateOf(initial.activeProfileId)
     val draft = mutableStateOf(initial.draft)
@@ -28,6 +29,7 @@ internal class StudioEditorState(initial: StudioState) {
     }
 
     fun select(design: PointerDesign, profileId: String?) {
+        history.clear()
         draft.value = design
         savedDraft.value = design
         activeProfileId.value = profileId
@@ -39,11 +41,13 @@ internal class StudioEditorState(initial: StudioState) {
     }
 
     fun importImage(id: String) {
+        history.clear()
         activeProfileId.value = null
         draft.value = draft.value.copy(imageId = id, hotspotX = .5f, hotspotY = .5f).validated()
     }
 
     fun markSaved(design: PointerDesign, profileId: String) {
+        history.clear()
         savedDraft.value = design
         activeProfileId.value = profileId
     }
@@ -51,6 +55,19 @@ internal class StudioEditorState(initial: StudioState) {
     fun markApplied(design: PointerDesign, profileId: String?) {
         homeDraft.value = design
         homeProfileId.value = profileId
+    }
+
+    fun edit(design: PointerDesign) {
+        history.record(draft.value, design)
+        draft.value = design
+    }
+
+    fun undo() {
+        history.undo(draft.value)?.let { draft.value = it }
+    }
+
+    fun redo() {
+        history.redo(draft.value)?.let { draft.value = it }
     }
 
     fun removeProfile(profileId: String) {

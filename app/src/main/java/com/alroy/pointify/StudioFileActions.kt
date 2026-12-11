@@ -1,7 +1,12 @@
 package com.alroy.pointify
 
+import android.app.PendingIntent
 import android.content.ClipData
 import android.content.Intent
+import android.content.pm.LabeledIntent
+import android.graphics.drawable.Icon
+import android.os.Build
+import android.service.chooser.ChooserAction
 import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -12,6 +17,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import com.alroy.pointify.core.PointerDesign
 import com.alroy.pointify.core.ProfileFiles
 import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.core.recoverOperation
@@ -22,7 +28,8 @@ import kotlinx.coroutines.launch
 internal data class StudioFileActions(
     val designs: DesignActions,
     val importImage: () -> Unit,
-    val importDesign: () -> Unit
+    val importDesign: () -> Unit,
+    val shareImage: (PointerDesign) -> Unit
 )
 
 /**
@@ -90,7 +97,13 @@ internal fun rememberStudioFileActions(
     return StudioFileActions(
         designs = designs,
         importImage = { if (canStart()) importer.launch("image/*") },
-        importDesign = { if (canStart()) profileImporter.launch(arrayOf("*/*")) }
+        importDesign = { if (canStart()) profileImporter.launch(arrayOf("*/*")) },
+        shareImage = { design ->
+            executor.execute({ context.getString(R.string.status_share_failed) }) {
+                val uri = files.prepareImageShare(design)
+                launchImageShare(context, uri)
+            }
+        }
     )
 }
 
@@ -157,4 +170,51 @@ private fun launchProfileShare(
     context.startActivity(
         Intent.createChooser(intent, context.getString(R.string.share_chooser_title))
     )
+}
+
+private fun launchImageShare(context: android.content.Context, uri: android.net.Uri) {
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "image/png"
+        putExtra(Intent.EXTRA_STREAM, uri)
+        clipData = ClipData.newRawUri("Pointify", uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    val chooser = Intent.createChooser(intent, context.getString(R.string.editor_share_image))
+    val download = Intent(context, ImageDownloadActivity::class.java).setData(uri)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        addImageDownloadAction(context, chooser, download)
+    } else {
+        chooser.putExtra(
+            Intent.EXTRA_INITIAL_INTENTS,
+            arrayOf(
+                LabeledIntent(
+                    download,
+                    context.packageName,
+                    R.string.editor_download_image,
+                    R.drawable.ic_action_export
+                )
+            )
+        )
+    }
+    context.startActivity(chooser)
+}
+
+@androidx.annotation.RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+private fun addImageDownloadAction(
+    context: android.content.Context,
+    chooser: Intent,
+    download: Intent
+) {
+    val pending = PendingIntent.getActivity(
+        context,
+        0,
+        download,
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT
+    )
+    val action = ChooserAction.Builder(
+        Icon.createWithResource(context, R.drawable.ic_action_export),
+        context.getString(R.string.editor_download_image),
+        pending
+    ).build()
+    chooser.putExtra(Intent.EXTRA_CHOOSER_CUSTOM_ACTIONS, arrayOf(action))
 }

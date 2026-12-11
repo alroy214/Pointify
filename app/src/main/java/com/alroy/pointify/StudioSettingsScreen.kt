@@ -13,9 +13,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -23,6 +26,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.alroy.pointify.core.StudioState
 import com.alroy.pointify.engine.AdaptiveScalingService
 
@@ -94,8 +100,8 @@ private fun ScalingNotificationPermission() {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
     val context = LocalContext.current
     val permission = Manifest.permission.POST_NOTIFICATIONS
-    var granted by remember(context) {
-        mutableStateOf(context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED)
+    var granted by rememberPermissionOnResume {
+        context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
     }
     val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         granted = it
@@ -105,6 +111,22 @@ private fun ScalingNotificationPermission() {
             Text(stringResource(R.string.adaptive_scaling_allow_notification))
         }
     }
+}
+
+/** Refresh the permission state when returning from Android Settings. */
+@Composable
+internal fun rememberPermissionOnResume(checkPermission: () -> Boolean): MutableState<Boolean> {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val currentCheck by rememberUpdatedState(checkPermission)
+    val granted = remember(lifecycle) { mutableStateOf(checkPermission()) }
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) granted.value = currentCheck()
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    return granted
 }
 
 @Composable

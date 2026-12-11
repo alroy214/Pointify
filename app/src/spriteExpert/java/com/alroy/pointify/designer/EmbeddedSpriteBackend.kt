@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.security.MessageDigest
+import java.util.Random
 import org.json.JSONObject
 
 /** Only the signed APK's exact, local model assets are used. No downloader or writable model copy. */
@@ -27,6 +28,22 @@ internal class EmbeddedSpriteBackend(
         val prompt = EmbeddedSpriteSampler.caption(description, vocabulary)
         val result = EmbeddedSpriteSampler.sample(model, palette, prompt)
         return toPng(result)
+    }
+
+    /** Preview-only candidate path; the existing renderer is unchanged until parity is proven. */
+    override suspend fun generateWithRecipe(description: String): ExpertRecipeRender {
+        val seed = Random().nextInt().toLong() and 0xffff_ffffL
+        val recipe = SpriteRecipeV2.capture(
+            seed,
+            EmbeddedSpriteSampler.caption(description, vocabulary)
+        )
+        val result = EmbeddedSpriteSampler.sampleWithNoise(
+            model,
+            palette,
+            recipe.modelPrompt(),
+            recipe.noise()
+        )
+        return ExpertRecipeRender(recipe, toPng(result))
     }
 
     private fun readPinned(asset: Asset): ByteArray {

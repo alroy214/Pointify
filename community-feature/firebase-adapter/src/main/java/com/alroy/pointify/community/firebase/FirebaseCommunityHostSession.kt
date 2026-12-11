@@ -7,6 +7,7 @@ import com.alroy.pointify.community.CommunityHostControllers
 import com.alroy.pointify.community.CommunityStudioBridge
 import com.alroy.pointify.community.CommunityViewModel
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
 import java.net.URI
 import kotlinx.coroutines.tasks.await
 
@@ -33,8 +34,9 @@ class FirebaseCommunityHostSession(
     }
     private val session =
         FirebaseCommunitySession(app, environment, expertCatalogSource, sparkAssetIds)
-    private var closed = false
-    private var observedIdentity: AccountIdentity? = null
+    private val recipeQueue by lazy { FirebaseExpertRecipeQueue(FirebaseFirestore.getInstance(app)) }
+    @Volatile private var closed = false
+    @Volatile private var observedIdentity: AccountIdentity? = null
     private val gateway =
         FirebaseAccountGateway(CommunityAuth(app, environment), { activity }, webClientId)
 
@@ -81,6 +83,19 @@ class FirebaseCommunityHostSession(
     fun expertPreviewPublisher(): ExpertPreviewPublisher? {
         if (closed || observedIdentity?.verified != true) return null
         return expertService?.let { session.expertPreviewPublisher(it) }
+    }
+
+    fun recipePublicationClient(origin: String): ExpertRecipePublicationClient? =
+        if (canSubmitExpertRecipe()) ExpertRecipePublicationClient(URI(origin), ::publicationSession) else null
+
+    fun canSubmitExpertRecipe(): Boolean = !closed && observedIdentity?.verified == true
+
+    suspend fun submitExpertRecipe(recipe: ExpertRecipeSubmission): Int {
+        val (uid, _) = publicationSession()
+        return recipeQueue.submit(uid, recipe) {
+            !closed && observedIdentity?.uid == uid && auth.currentUser?.uid == uid &&
+                auth.currentUser?.isEmailVerified == true
+        }
     }
 
     private suspend fun publicationSession(): Pair<String, String> {

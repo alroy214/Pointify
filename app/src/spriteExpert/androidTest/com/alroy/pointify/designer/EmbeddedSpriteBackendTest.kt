@@ -7,6 +7,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.alroy.pointify.core.PointerDesign
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -27,6 +28,21 @@ class EmbeddedSpriteBackendTest {
         val recognized = EmbeddedSpriteSampler.caption("red dragon", dictionary)
         assertEquals(7L, recognized[0])
         assertEquals(13L, recognized[1])
+    }
+
+    @Test
+    fun publishableDraftCapturesItsSeedButReimportDoesNot() = runBlocking {
+        assumeTrue(EmbeddedSpriteBackend.supports(Build.SUPPORTED_ABIS))
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val session = ExpertRasterSession(EmbeddedSpriteBackend(context.assets))
+        val draft = requireNotNull(session.generateForPublication("red dragon"))
+        val recipe = requireNotNull(draft.recipe)
+        assertTrue(recipe.seed in 0..0xffff_ffffL)
+        assertEquals(2, recipe.tokens().count { it != 0L })
+        val reimported = requireNotNull(ExpertRasterDraft.from(draft.previewBytes()))
+        assertNull(reimported.recipe)
+        val offlineOnly = ExpertRasterSession(ExpertRasterBackend { draft.previewBytes() })
+        assertNull(offlineOnly.generateForPublication("red dragon"))
     }
 
     @Test

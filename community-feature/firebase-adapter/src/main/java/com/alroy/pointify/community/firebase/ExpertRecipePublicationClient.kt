@@ -1,0 +1,138 @@
+package com.alroy.pointify.community.firebase
+
+import java.io.ByteArrayOutputStream
+import java.net.URI
+import java.security.MessageDigest
+import java.util.Base64
+import javax.net.ssl.HttpsURLConnection
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+
+private val expertReceipt = Regex("[0-9a-f]{64}")
+
+data class ExpertRecipeJob(val id: String, val status: String, val publicId: String?)
+
+class ExpertRecipeReview internal constructor(
+    internal val jobId: String,
+    internal val owner: String,
+    val mime: String,
+    val digest: String,
+    val hotspotX: Double,
+    val hotspotY: Double,
+    private val contents: ByteArray,
+) {
+    fun bytes(): ByteArray = contents.copyOf()
+}
+
+/** A trusted Preview origin, never a link or a user setting. */
+class ExpertRecipePublicationClient(
+    origin: URI,
+    private val session: suspend () -> Pair<String, String>,
+) {
+    private val base = origin.also {
+        require(it.scheme == "https" && !it.host.isNullOrEmpty() && it.port in setOf(-1, 443))
+        require(it.rawPath in setOf("", "/") && it.rawUserInfo == null && it.rawQuery == null && it.rawFragment == null)
+    }
+
+    suspend fun state(slot: Int): ExpertRecipeJob {
+        require(slot in 1..10)
+        val data = authenticated("slots/$slot").second
+        val job = receipt(data.getString("jobId"))
+        val status = data.getString("status")
+        require(status in setOf("submitted", "queued", "rendering", "ready_for_review", "published", "waiting_for_retry", "expired"))
+        val published = if (status == "published") receipt(data.getString("id")) else null
+        return ExpertRecipeJob(job, status, published)
+    }
+
+    suspend fun review(jobId: String): ExpertRecipeReview {
+        val job = receipt(jobId)
+        val (owner, data) = authenticated("jobs/$job/review")
+        require(data.getString("status") == "ready_for_review")
+        val mime = data.getString("mime")
+        require(mime in setOf("image/png", "image/gif"))
+        val encoded = data.getString("payloadBase64")
+        require(encoded.length in 4..349_528)
+        val bytes = Base64.getDecoder().decode(encoded)
+        val digest = receipt(data.getString("sha256"))
+        require(bytes.size in 1..262_144 && Base64.getEncoder().encodeToString(bytes) == encoded)
+        require(hash(bytes) == digest)
+        val x = data.getDouble("hotspotX")
+        val y = data.getDouble("hotspotY")
+        require(x >= 0 && x < 1 && y >= 0 && y < 1)
+        return ExpertRecipeReview(job, owner, mime, digest, x, y, bytes)
+    }
+
+    suspend fun confirm(item: ExpertRecipeReview): String {
+        val (owner, data) = authenticated(
+            "jobs/${receipt(item.jobId)}/publish",
+            JSONObject().put("confirmed", true).put("reviewedSha256", item.digest),
+            ownerRequired = item.owner,
+        )
+        require(owner == item.owner && data.getString("status") == "published")
+        return receipt(data.getString("id"))
+    }
+
+    suspend fun recent(): List<String> {
+        val rows = JSONObject(read("catalog", null, null, "application/json").decodeToString()).getJSONArray("items")
+        require(rows.length() <= 20)
+        return List(rows.length()) { receipt(rows.getJSONObject(it).getString("id")) }
+    }
+
+    suspend fun guest(id: String, mime: String): ByteArray {
+        require(mime in setOf("image/png", "image/gif"))
+        return read("public/${receipt(id)}", null, null, mime)
+    }
+
+    private suspend fun authenticated(
+        path: String, body: JSONObject? = null, ownerRequired: String? = null,
+    ): Pair<String, JSONObject> {
+        val (owner, token) = session()
+        require(ownerRequired == null || ownerRequired == owner)
+        val response = read(path, token, body, "application/json")
+        require(session().first == owner)
+        return owner to JSONObject(response.decodeToString())
+    }
+
+    private suspend fun read(path: String, token: String?, body: JSONObject?, mime: String): ByteArray =
+        withContext(Dispatchers.IO) {
+            require(token == null || (token.length in 16..8192 && token.none(Char::isWhitespace)))
+            val conn = base.resolve("/api/expert/v2/$path").toURL().openConnection() as HttpsURLConnection
+            try {
+                conn.instanceFollowRedirects = false
+                conn.requestMethod = if (body == null) "GET" else "POST"
+                conn.connectTimeout = 8_000
+                conn.readTimeout = 20_000
+                conn.useCaches = false
+                conn.setRequestProperty("Accept", mime)
+                if (token != null) conn.setRequestProperty("Authorization", "Bearer $token")
+                if (body != null) {
+                    val data = body.toString().encodeToByteArray()
+                    conn.doOutput = true
+                    conn.setRequestProperty("Content-Type", "application/json")
+                    conn.setFixedLengthStreamingMode(data.size)
+                    conn.outputStream.use { it.write(data) }
+                }
+                require(conn.responseCode == 200 && conn.contentType?.substringBefore(';') == mime)
+                val cap = if (mime == "application/json") 360_000 else 262_144
+                ByteArrayOutputStream().use { result ->
+                    conn.inputStream.use { input ->
+                        val buffer = ByteArray(4096)
+                        while (true) {
+                            val size = input.read(buffer)
+                            if (size < 0) break
+                            require(size > 0 && result.size() + size <= cap)
+                            result.write(buffer, 0, size)
+                        }
+                    }
+                    result.toByteArray()
+                }
+            } finally {
+                conn.disconnect()
+            }
+        }
+
+    private fun receipt(value: String): String = value.also { require(expertReceipt.matches(it)) }
+    private fun hash(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes)
+        .joinToString("") { "%02x".format(it.toInt() and 255) }
+}

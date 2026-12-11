@@ -84,3 +84,30 @@ global render capacity only when it persists the worker's claim. It uses
 the Firestore REST transaction methods (https://firebase.google.com/docs/firestore/reference/rest).
 The transport cannot target live projects. A production identity, retries,
 fenced expired-claim handoff and finalization are not wired by this file.
+
+
+## Android submission checkpoint
+The opt-in Preview button queues the original numeric recipe in the
+verified account's Firestore slot. PNG/GIF bytes and captions are not
+part of the client request. The worker decodes and revalidates the slot
+and fences admission to that exact document revision. Repeated admission
+of the same receipt does not charge for another render.
+
+Leave POINTIFY_PREVIEW_EXPERT_RECIPE_QUEUE unset until a hosted worker,
+the live differential rules and the owner review/publish path are verified.
+A queue receipt alone means accepted for review, never published. Android
+instrumentation and a live Preview worker are still separate checks.
+
+### Provider verification matrix
+
+The isolated CI server rehearsal uses the exact model and the loopback Firestore
+emulator. Inject a 503 or timeout only for the specific synthetic job. The
+fallback sees the same job ID, while a completed primary result or valid lease
+blocks duplicate work. Do not disable the actual Vercel service for this test.
+
+A separate hosted gate will use the same exact Preview APK for three
+isolated requests: Vercel only, Render only, and a Vercel transport fault
+before checking the durable lease and routing to Render. Verify provider logs,
+owner-visible status and exact review digest, one explicit confirmed publication,
+guest-visible download after approval, and no duplicate count or result.
+Hosted acceptance is not implied by this emulator workflow.

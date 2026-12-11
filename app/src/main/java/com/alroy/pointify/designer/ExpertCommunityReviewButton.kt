@@ -19,7 +19,9 @@ private enum class ReviewStage { AVAILABLE, BUSY, READY, FAILED }
 
 @Composable
 internal fun ExpertCommunityReviewButton(draft: ExpertRasterDraft, animated: Boolean) {
-    val shelf = LocalExpertCommunityReview.current ?: return
+    val queue = LocalExpertRecipeQueue.current
+    val action = expertReviewAction(queue, LocalExpertCommunityReview.current, draft, animated)
+        ?: return
     val scope = rememberCoroutineScope()
     var stage by remember(draft, animated) { mutableStateOf(ReviewStage.AVAILABLE) }
     OutlinedButton(
@@ -27,7 +29,7 @@ internal fun ExpertCommunityReviewButton(draft: ExpertRasterDraft, animated: Boo
             stage = ReviewStage.BUSY
             scope.launch {
                 stage = try {
-                    shelf.stage(draft, animated)
+                    action()
                     ReviewStage.READY
                 } catch (error: CancellationException) {
                     throw error
@@ -41,16 +43,33 @@ internal fun ExpertCommunityReviewButton(draft: ExpertRasterDraft, animated: Boo
             if (animated) "expert-community-gif" else "expert-community-png"
         )
     ) {
-        Text(
-            stringResource(
-                if (animated) {
-                    R.string.expert_community_stage_gif
-                } else {
-                    R.string.expert_community_stage_png
-                }
-            )
-        )
+        Text(stringResource(expertReviewLabel(queue != null, animated)))
     }
-    if (stage == ReviewStage.READY) Text(stringResource(R.string.expert_community_staged))
+    if (stage == ReviewStage.READY) {
+        val message = if (queue == null) {
+            R.string.expert_community_staged
+        } else {
+            R.string.expert_recipe_queued
+        }
+        Text(stringResource(message))
+    }
     if (stage == ReviewStage.FAILED) Text(stringResource(R.string.designer_failed))
+}
+
+private fun expertReviewLabel(remote: Boolean, animated: Boolean): Int = when {
+    remote && animated -> R.string.expert_recipe_send_gif
+    remote -> R.string.expert_recipe_send_png
+    animated -> R.string.expert_community_stage_gif
+    else -> R.string.expert_community_stage_png
+}
+
+private fun expertReviewAction(
+    queue: ExpertRecipeQueueAction?,
+    shelf: ExpertCommunityShelf?,
+    draft: ExpertRasterDraft,
+    animated: Boolean
+): (suspend () -> Unit)? = if (queue != null) {
+    draft.recipe?.let { recipe -> { queue.submit(recipe, animated) } }
+} else {
+    shelf?.let { { it.stage(draft, animated) } }
 }

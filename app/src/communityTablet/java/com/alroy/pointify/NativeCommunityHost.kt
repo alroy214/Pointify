@@ -24,12 +24,15 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.alroy.pointify.community.CommunityHostRoute
+import com.alroy.pointify.community.firebase.ExpertRecipeSubmission
 import com.alroy.pointify.community.firebase.FirebaseCommunityHostSession
 import com.alroy.pointify.community.firebase.HttpsExpertPublicCatalogSource
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.StudioStore
 import com.alroy.pointify.designer.ExpertCommunityShelf
+import com.alroy.pointify.designer.ExpertRecipeQueueAction
 import com.alroy.pointify.designer.LocalExpertCommunityReview
+import com.alroy.pointify.designer.LocalExpertRecipeQueue
 
 internal val LocalNativeCommunityHost = compositionLocalOf<NativeHostState?> { null }
 
@@ -53,7 +56,8 @@ internal fun CommunityStudioScope(
                 ExpertCommunityShelf()
             } else {
                 null
-            }
+            },
+            config?.expertPublicationOrigin?.takeIf { config.expertRecipeQueueEnabled }
         )
     }
     MountNativeCommunitySession(activity, config, state)
@@ -86,8 +90,26 @@ internal fun CommunityStudioScope(
     CompositionLocalProvider(
         LocalNativeCommunityHost provides state.takeIf { config != null && activity != null },
         LocalExpertCommunityReview provides state.expertShelf,
+        LocalExpertRecipeQueue provides rememberRecipeQueue(config, owner, account?.status, state),
         content = content
     )
+}
+
+@Composable
+private fun rememberRecipeQueue(
+    config: PreviewCommunityConfig?,
+    owner: FirebaseCommunityHostSession?,
+    accountStatus: com.alroy.pointify.community.CommunityAccountStatus?,
+    state: NativeHostState
+): ExpertRecipeQueueAction? = remember(config, owner, accountStatus, state) {
+    if (config?.expertRecipeQueueEnabled != true || owner?.canSubmitExpertRecipe() != true) {
+        null
+    } else {
+        ExpertRecipeQueueAction { recipe, animated ->
+            owner.submitExpertRecipe(ExpertRecipeSubmission(recipe.tokens(), recipe.seed, animated))
+                .also { state.lastExpertSlot = it }
+        }
+    }
 }
 
 @Composable
@@ -110,7 +132,6 @@ private fun MountNativeCommunitySession(
                     sparkAssetIds = config.sparkExpertAssetIds.takeIf {
                         config.expertMediaEnabled
                     }.orEmpty(),
-                    expertPublicationOrigin = config.expertPublicationOrigin,
                     onSessionInvalidated = state::clearGallery
                 )
             }.getOrNull()
@@ -175,11 +196,7 @@ private fun NativeCommunityHostContent(
                 onExit = onExit,
                 preview = { design, modifier -> CommunityCatalogPreview(design, modifier) },
                 openFailed = state.failed,
-                expertPublisher = {
-                    val active = state.controllers
-                    val publisher = remember(owner, active) { owner.expertPreviewPublisher() }
-                    if (publisher != null) CanonicalExpertPublishPanel(publisher)
-                },
+                expertPublisher = { MountRecipeReview(state, owner) },
                 designActions = { design ->
                     state.controllers?.gallery?.let { gallery ->
                         val ui by gallery.state.collectAsState()
@@ -189,4 +206,13 @@ private fun NativeCommunityHostContent(
             )
         }
     }
+}
+
+@Composable
+private fun MountRecipeReview(state: NativeHostState, owner: FirebaseCommunityHostSession) {
+    val slot = state.lastExpertSlot ?: return
+    val origin = state.recipePublicationOrigin ?: return
+    val account by owner.account.state.collectAsState()
+    val client = remember(owner, origin, account.status) { owner.recipePublicationClient(origin) }
+    if (client != null) RemoteExpertRecipePanel(client, slot)
 }

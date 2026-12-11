@@ -1,0 +1,48 @@
+name: Pointify Expert V2 server rehearsal
+on:
+  push:
+    branches: [test/pointify-expert-v2-server]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  standalone-server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r prototypes/expert-community-publisher/requirements.txt
+      - name: Stage pinned renderer and local-only Firestore
+        env:
+          EMULATOR_SHA: '9d43599ed6151199e8d604dc87fac51218e49e5f3a48519b1ae560bbe5e3382d'
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/pointify-v2"
+          mkdir "$work"
+          cd "$work"
+          bash "$GITHUB_WORKSPACE/prototypes/expert-community-publisher/hosting/vercel/fetch-provider-assets.sh"
+          cc -std=c11 -O3 -ffp-contract=off -shared -fPIC             "$GITHUB_WORKSPACE/app/src/spritePack/c/pointify-mp1.c" -lm -o pointify-mp1.so
+          curl --proto '=https' --proto-redir '=https' -fLsS --max-time 75 --max-filesize 100000000             'https://storage.googleapis.com/firebase-preview-drop/emulator/cloud-firestore-emulator-v1.19.8.jar'             -o firestore.jar
+          printf '%s  firestore.jar\n' "$EMULATOR_SHA" | sha256sum -c
+      - name: Test PNG/GIF, private approval, guest read and routing faults
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/pointify-v2"
+          java -jar "$work/firestore.jar" --host 127.0.0.1 --port 19135 > "$work/firestore.log" 2>&1 &
+          trap 'kill "$!" 2>/dev/null || true' EXIT
+          for i in {1..30}; do
+            if curl -sS -o /dev/null 'http://127.0.0.1:19135/' 2>/dev/null; then break; fi
+            if [[ "$i" == 30 ]]; then cat "$work/firestore.log"; exit 1; fi
+            sleep 1
+          done
+          cd prototypes/expert-community-publisher
+          POINTIFY_V2_EMULATOR_PORT=19135 POINTIFY_SPRITE_ASSETS="$work/verified_assets"             POINTIFY_SPRITE_NATIVE="$work/pointify-mp1.so" PYTHONPATH="$PWD:$PWD/recipe-v2"             python -m unittest -v test_recipe_worker test_read_recipe_slot test_firestore_claim               test_validate_recipe test_publication_limits test_backup_routing test_render_lease               test_render_recipe test_provider_failover

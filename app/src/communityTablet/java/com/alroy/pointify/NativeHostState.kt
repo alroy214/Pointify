@@ -12,13 +12,15 @@ import com.alroy.pointify.designer.ExpertCommunityShelf
 internal class NativeHostState(
     val store: StudioStore,
     images: LocalImages,
-    val expertShelf: ExpertCommunityShelf?
+    val expertShelf: ExpertCommunityShelf?,
+    val recipePublicationOrigin: String?
 ) {
     val favorites = NativeCommunityFavorites(store, images)
     val bridge = NativeCommunityStudioBridge(store, images, expertShelf) { candidate = it }
     var owner by mutableStateOf<FirebaseCommunityHostSession?>(null)
     var controllers by mutableStateOf<CommunityHostControllers?>(null)
     var candidate by mutableStateOf<NativeCommunityPreview?>(null)
+    var lastExpertSlot by mutableStateOf<Int?>(null)
     var failed by mutableStateOf(false)
 
     fun clearGallery() {

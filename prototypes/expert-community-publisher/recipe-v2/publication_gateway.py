@@ -1,0 +1,275 @@
+"""V2 owner review and public read API. No endpoint accepts user media."""
+from base64 import b64encode
+from datetime import datetime, timedelta, timezone
+from hashlib import sha256
+from hmac import compare_digest
+import json
+import re
+
+from firestore_server import Timestamp, decode_fields, fields
+from read_recipe_slot import read_owned_recipe_slot
+
+ID = r"[0-9a-f]{64}"
+UID = re.compile(r"[A-Za-z0-9_-]{1,128}")
+MAX_BYTES = 262144
+BASE = "/v2/community/expert/"
+OWNER = re.compile(BASE + r"jobs/([0-9a-f]{64})(?:/(review|publish))?")
+SLOT = re.compile(BASE + r"slots/(10|[1-9])")
+GUEST = re.compile(BASE + f"public/({ID})")
+MIMES = {"image/png", "image/gif"}
+REVIEW_LIFETIME = timedelta(minutes=15)
+
+
+class Denied(Exception):
+    pass
+
+
+class Unavailable(Exception):
+    pass
+
+
+class Conflict(Exception):
+    pass
+
+
+def _read(db, paths, transaction=None):
+    names = [db.path(path) for path in paths]
+    body = {"documents": names}
+    if transaction is not None:
+        body["transaction"] = transaction
+    rows = db.request("batchGet", body)
+    observed = {
+        row["found"]["name"]: decode_fields(row["found"].get("fields", {}))
+        for row in rows if "found" in row
+    }
+    return [observed.get(name) for name in names]
+
+
+def _wire_image(record, *, binary=False):
+    value = record.get("payload")
+    digest = record.get("sha256")
+    mime = record.get("mime")
+    x, y = record.get("hotspotX"), record.get("hotspotY")
+    if (type(value) is not bytes or not 1 <= len(value) <= MAX_BYTES or mime not in MIMES
+            or type(digest) is not str or not compare_digest(sha256(value).hexdigest(), digest)
+            or type(x) not in (float, int) or type(y) not in (float, int)
+            or not 0 <= x < 1 or not 0 <= y < 1):
+        raise Unavailable()
+    if binary:
+        return mime, value
+    return {"mime": mime, "sha256": digest, "hotspotX": x, "hotspotY": y,
+            "payloadBase64": b64encode(value).decode("ascii")}
+
+
+def _recent_review(item, now):
+    ts = item.get("createdAt")
+    if not isinstance(ts, Timestamp):
+        raise Unavailable()
+    created = datetime.fromisoformat(ts.value.replace("Z", "+00:00"))
+    if not created <= now < created + REVIEW_LIFETIME:
+        raise Unavailable()
+
+
+def _policy(community, expert, uid=None, *, public=False, write=False):
+    community, expert = community or {}, expert or {}
+    if community.get("enabled") is not True or expert.get("enabled") is not True:
+        raise Unavailable()
+    if public and community.get("publicReadEnabled") is not True:
+        raise Unavailable()
+    if write and community.get("writesEnabled") is not True:
+        raise Denied()
+    if uid is not None:
+        pilot = expert.get("pilotUids")
+        if type(pilot) is not list or not 1 <= len(pilot) <= 10 or uid not in pilot:
+            raise Denied()
+
+
+def _owner_id(uid, job):
+    owner = sha256(uid.encode()).hexdigest()
+    return owner, f"{owner}-{job}"
+
+
+def _slot_status(db, uid, slot, clock):
+    c, e = _read(db, ("config/community", "config/expertRecipeQueue"))
+    _policy(c, e, uid)
+    try:
+        job, _, _ = read_owned_recipe_slot(db, uid, slot, clock())
+    except LookupError:
+        raise Unavailable() from None
+    try:
+        state = _status(db, uid, job, False, clock)
+    except Unavailable:
+        state = {"status": "submitted"}
+    return {"jobId": job, **state}
+
+
+def _status(db, uid, job, review, clock):
+    owner, identifier = _owner_id(uid, job)
+    c, e, trusted, item = _read(db, ("config/community", "config/expertRecipeQueue",
+                                   f"expertV2TrustedJobs/{identifier}", f"expertV2PrivateReviews/{identifier}"))
+    _policy(c, e, uid)
+    if not trusted or trusted.get("owner") != owner:
+        raise Unavailable()
+    state = trusted.get("status")
+    if review:
+        if state != "ready" or not item or item.get("ownerUid") != uid:
+            raise Unavailable()
+        _recent_review(item, clock())
+        return {"status": "ready_for_review", **_wire_image(item)}
+    if state == "published":
+        return {"status": "published", "id": trusted["publicationId"]}
+    if state == "claimed":
+        lease = trusted.get("expiresAt")
+        if type(lease) is not int or lease <= int(clock().timestamp()):
+            return {"status": "waiting_for_retry"}
+    if state not in ("queued", "claimed", "ready"):
+        raise Unavailable()
+    if state == "ready":
+        try:
+            _recent_review(item or {}, clock())
+        except Unavailable:
+            return {"status": "expired"}
+    return {"status": {"queued": "queued", "claimed": "rendering", "ready": "ready_for_review"}[state]}
+
+
+def _publish(db, uid, job, reviewed, clock):
+    owner, identifier = _owner_id(uid, job)
+    doc_id = sha256(identifier.encode()).hexdigest()
+    paths = ("config/community", "config/expertRecipeQueue", f"expertV2TrustedJobs/{identifier}",
+             f"expertV2PrivateReviews/{identifier}", f"expertV2PublicMedia/{doc_id}",
+             f"expertV2PublicationCounts/{owner}", "expertV2PublicFeed/recent")
+    txn = db.request("beginTransaction", {})["transaction"]
+    committed = False
+    try:
+        c, e, state, item, public, count, feed = _read(db, paths, txn)
+        _policy(c, e, uid, write=True)
+        if not state or state.get("owner") != owner:
+            raise Unavailable()
+        if state.get("status") == "published" and public:
+            if not compare_digest(public.get("sha256", ""), reviewed):
+                raise Conflict()
+            return doc_id
+        if state.get("status") != "ready" or not item or item.get("ownerUid") != uid or public:
+            raise Conflict()
+        _recent_review(item, clock())
+        if (not compare_digest(state.get("reviewSha256", ""), reviewed)
+                or not compare_digest(_wire_image(item)["sha256"], reviewed)):
+            raise Conflict()
+        # This is an Expert-only count. Existing vector publications are preserved;
+        # the combined owner count must be reconciled before applying a combined live cap.
+        total = (count or {}).get("active", 0)
+        if type(total) is not int or not 0 <= total < 100:
+            raise Conflict()
+        recent = (feed or {}).get("ids", [])
+        if type(recent) is not list or len(recent) > 20 or any(
+                type(x) is not str or re.fullmatch(ID, x) is None for x in recent):
+            raise Conflict()
+        reply = {key: item[key] for key in ("payload", "sha256", "mime", "hotspotX", "hotspotY")}
+        reply["status"] = "published"
+        def write(path, record, create=False):
+            result = {"update": {"name": db.path(path), "fields": fields(record)}}
+            if create:
+                result["currentDocument"] = {"exists": False}
+            return result
+        db.request("commit", {"transaction": txn, "writes": [
+            write(paths[2], state | {"status": "published", "publicationId": doc_id}),
+            write(paths[4], reply, True),
+            write(paths[5], {"active": total + 1}),
+            write(paths[6], {"ids": ([doc_id] + [x for x in recent if x != doc_id])[:20]}),
+        ]})
+        committed = True
+        return doc_id
+    finally:
+        if not committed:
+            try:
+                db.request("rollback", {"transaction": txn})
+            except Exception:
+                pass
+
+
+def _guest(db, identifier):
+    c, e, public = _read(db, ("config/community", "config/expertRecipeQueue",
+                              f"expertV2PublicMedia/{identifier}"))
+    _policy(c, e, public=True)
+    if not public or public.get("status") != "published":
+        raise Unavailable()
+    return _wire_image(public, binary=True)
+
+
+def _feed(db):
+    c, e, index = _read(db, ("config/community", "config/expertRecipeQueue", "expertV2PublicFeed/recent"))
+    _policy(c, e, public=True)
+    ids = (index or {}).get("ids", [])
+    if type(ids) is not list or len(ids) > 20:
+        raise Unavailable()
+    return {"items": [{"id": x} for x in ids if type(x) is str and re.fullmatch(ID, x)]}
+
+
+def _principal(env, verify):
+    auth = env.get("HTTP_AUTHORIZATION", "")
+    if type(auth) is not str or not auth.startswith("Bearer ") or not 1 <= len(auth) - 7 <= 8192:
+        raise Denied()
+    try:
+        claims = verify(auth[7:])
+    except Exception:
+        raise Denied() from None
+    uid = claims.get("uid") if type(claims) is dict else None
+    if type(uid) is not str or UID.fullmatch(uid) is None or claims.get("email_verified") is not True:
+        raise Denied()
+    return uid
+
+
+def _confirmation(env):
+    length = int(env.get("CONTENT_LENGTH", "0"))
+    if env.get("CONTENT_TYPE", "").split(";", 1)[0] != "application/json" or not 1 <= length <= 192:
+        raise ValueError()
+    def unique(pairs):
+        data = dict(pairs)
+        if len(data) != len(pairs):
+            raise ValueError()
+        return data
+    data = json.loads(env["wsgi.input"].read(length), object_pairs_hook=unique)
+    if (type(data) is not dict or data.keys() != {"confirmed", "reviewedSha256"}
+            or data["confirmed"] is not True or type(data["reviewedSha256"]) is not str
+            or re.fullmatch(ID, data["reviewedSha256"]) is None):
+        raise ValueError()
+    return data["reviewedSha256"]
+
+
+def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezone.utc)):
+    """verify_firebase must validate project, issuer, timestamp and signature, never decode-only."""
+    def app(env, start):
+        path, method = env.get("PATH_INFO", ""), env.get("REQUEST_METHOD")
+        status, mime = "200 OK", "application/json"
+        try:
+            owner = OWNER.fullmatch(path)
+            guest = GUEST.fullmatch(path)
+            slot = SLOT.fullmatch(path)
+            if guest and method == "GET":
+                mime, body = _guest(db, guest[1])
+            elif path == BASE + "catalog" and method == "GET":
+                body = json.dumps(_feed(db)).encode()
+            elif slot and method == "GET":
+                actor = _principal(env, verify_firebase)
+                body = json.dumps(_slot_status(db, actor, int(slot[1]), clock)).encode()
+            elif owner and method == ("POST" if owner[2] == "publish" else "GET"):
+                actor = _principal(env, verify_firebase)
+                result = ({"status": "published", "id": _publish(db, actor, owner[1], _confirmation(env), clock)}
+                          if method == "POST" else _status(db, actor, owner[1], owner[2] == "review", clock))
+                body = json.dumps(result).encode()
+            else:
+                raise Unavailable()
+        except Denied:
+            status, body = "403 Forbidden", b'{"status":"forbidden"}'
+        except Unavailable:
+            status, body = "404 Not Found", b'{"status":"not_found"}'
+        except Conflict:
+            status, body = "409 Conflict", b'{"status":"invalid_state"}'
+        except (ValueError, KeyError, TypeError):
+            status, body = "400 Bad Request", b'{"status":"invalid_request"}'
+        except Exception:
+            status, body = "503 Service Unavailable", b'{"status":"unavailable"}'
+        start(status, [("Content-Type", mime), ("Content-Length", str(len(body))),
+                       ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff")])
+        return [body]
+    return app

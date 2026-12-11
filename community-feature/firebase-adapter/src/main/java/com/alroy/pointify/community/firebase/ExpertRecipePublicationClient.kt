@@ -13,6 +13,15 @@ private val expertReceipt = Regex("[0-9a-f]{64}")
 
 data class ExpertRecipeJob(val id: String, val status: String, val publicId: String?)
 
+@ConsistentCopyVisibility
+data class ExpertGuestRecipe internal constructor(
+    val id: String,
+    val mime: String,
+    val digest: String,
+    val hotspotX: Double,
+    val hotspotY: Double
+)
+
 class ExpertRecipeReview internal constructor(
     internal val jobId: String,
     internal val owner: String,
@@ -117,17 +126,37 @@ class ExpertRecipePublicationClient(
         return receipt(data.getString("id"))
     }
 
-    suspend fun recent(): List<String> {
+    suspend fun recent(): List<ExpertGuestRecipe> {
         val rows = JSONObject(
             read("catalog", null, null, "application/json").decodeToString()
         ).getJSONArray("items")
         require(rows.length() <= 20)
-        return List(rows.length()) { receipt(rows.getJSONObject(it).getString("id")) }
+        return List(rows.length()) { index ->
+            val row = rows.getJSONObject(index)
+            require(
+                row.keys().asSequence().toSet() ==
+                    setOf("id", "mime", "sha256", "hotspotX", "hotspotY")
+            )
+            val mime = row.getString("mime")
+            require(mime in setOf("image/png", "image/gif"))
+            val x = row.getDouble("hotspotX")
+            val y = row.getDouble("hotspotY")
+            require(x >= 0 && x < 1 && y >= 0 && y < 1)
+            ExpertGuestRecipe(
+                receipt(row.getString("id")),
+                mime,
+                receipt(row.getString("sha256")),
+                x,
+                y
+            )
+        }.also { list -> require(list.distinctBy { it.id }.size == list.size) }
     }
 
-    suspend fun guest(id: String, mime: String): ByteArray {
-        require(mime in setOf("image/png", "image/gif"))
-        return read("public/${receipt(id)}", null, null, mime)
+    suspend fun guest(record: ExpertGuestRecipe): ByteArray {
+        require(record.mime in setOf("image/png", "image/gif"))
+        return read("public/${receipt(record.id)}", null, null, record.mime).also {
+            require(it.isNotEmpty() && hash(it) == record.digest)
+        }
     }
 
     private suspend fun authenticated(
@@ -184,14 +213,11 @@ class ExpertRecipePublicationClient(
             val code = conn.responseCode
             require(if (emptyPost) code in setOf(200, 202, 503) else code == 200)
             require(conn.contentType?.substringBefore(';') == mime)
-            val cap = if (emptyPost) {
-                1024
-            } else if (mime ==
-                "application/json"
-            ) {
-                360_000
-            } else {
-                262_144
+            val cap = when {
+                emptyPost -> 1024
+                path == "catalog" -> 8192
+                mime == "application/json" -> 360_000
+                else -> 262_144
             }
             ByteArrayOutputStream().use { result ->
                 val stream = if (code == 503) conn.errorStream else conn.inputStream

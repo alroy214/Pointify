@@ -199,6 +199,11 @@ private fun NativeCommunityHostContent(
                 preview = { design, modifier -> CommunityCatalogPreview(design, modifier) },
                 openFailed = state.failed,
                 expertPublisher = { MountRecipeReview(state, owner) },
+                expertGuestCatalog = {
+                    state.recipePublicationOrigin?.let {
+                        ExpertGuestGallery(it, state.guestExpertRevision)
+                    }
+                },
                 designActions = { design ->
                     state.controllers?.gallery?.let { gallery ->
                         val ui by gallery.state.collectAsState()
@@ -217,7 +222,7 @@ private fun MountRecipeReview(state: NativeHostState, owner: FirebaseCommunityHo
     val account by owner.account.state.collectAsState()
     val client = remember(owner, origin, account.status) { owner.recipePublicationClient(origin) }
     if (client != null && owner.ownsExpertSlot(slot.ownerUid)) {
-        RemoteExpertRecipePanel(client, slot)
+        RemoteExpertRecipePanel(client, slot) { state.guestExpertRevision += 1 }
     }
 }
 

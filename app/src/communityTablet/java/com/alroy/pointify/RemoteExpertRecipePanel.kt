@@ -33,7 +33,8 @@ private enum class RecipeReviewStage { CLOSED, PENDING, READY, ERROR, DONE }
 @Composable
 internal fun RemoteExpertRecipePanel(
     client: ExpertRecipePublicationClient,
-    slot: SubmittedExpertSlot
+    slot: SubmittedExpertSlot,
+    onPublished: () -> Unit
 ) {
     var stage by remember(client, slot) { mutableStateOf(RecipeReviewStage.CLOSED) }
     var review by remember(client, slot) { mutableStateOf<ExpertRecipeReview?>(null) }
@@ -84,6 +85,7 @@ internal fun RemoteExpertRecipePanel(
         RecipeReviewDialog(stage, review, busy, refresh = ::refresh, publish = { approved ->
             action {
                 client.confirm(approved)
+                onPublished()
                 stage = RecipeReviewStage.DONE
                 review = null
             }
@@ -116,7 +118,10 @@ private fun RecipeReviewDialog(
                 stage == RecipeReviewStage.DONE -> Text(
                     stringResource(R.string.pointify_expert_publish_done)
                 )
-                stage == RecipeReviewStage.READY && drawable != null -> RecipeDrawable(drawable)
+                stage == RecipeReviewStage.READY && drawable != null -> RecipeDrawable(
+                    drawable,
+                    stringResource(R.string.designer_candidate)
+                )
                 else -> Text(stringResource(R.string.pointify_expert_publish_error))
             }
         },
@@ -137,14 +142,17 @@ private fun RecipeReviewDialog(
     )
 }
 
-private fun decodeExpertRecipeReview(review: ExpertRecipeReview): Drawable? = runCatching {
-    ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(review.bytes()))) {
+private fun decodeExpertRecipeReview(review: ExpertRecipeReview): Drawable? =
+    decodeExpertCommunityMedia(review.bytes(), review.mime)
+
+internal fun decodeExpertCommunityMedia(bytes: ByteArray, mime: String): Drawable? = runCatching {
+    ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) {
             decoder,
             info,
             _
         ->
         require(
-            info.mimeType == review.mime && info.size.width == PUBLIC_CANDIDATE_EDGE &&
+            info.mimeType == mime && info.size.width == PUBLIC_CANDIDATE_EDGE &&
                 info.size.height == PUBLIC_CANDIDATE_EDGE
         )
         decoder.setOnPartialImageListener { false }
@@ -152,16 +160,15 @@ private fun decodeExpertRecipeReview(review: ExpertRecipeReview): Drawable? = ru
 }.getOrNull()
 
 @Composable
-private fun RecipeDrawable(drawable: Drawable) {
+internal fun RecipeDrawable(drawable: Drawable, label: String, modifier: Modifier = Modifier) {
     DisposableEffect(drawable) {
         onDispose { (drawable as? AnimatedImageDrawable)?.stop() }
     }
-    val label = stringResource(R.string.designer_candidate)
     AndroidView(
         factory = { context ->
             ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
         },
-        modifier = Modifier.size(128.dp),
+        modifier = modifier.size(128.dp),
         update = {
             it.contentDescription = label
             if (it.drawable !== drawable) {

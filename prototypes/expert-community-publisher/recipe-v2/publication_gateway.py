@@ -32,11 +32,13 @@ class Conflict(Exception):
     pass
 
 
-def _read(db, paths, transaction=None):
+def _read(db, paths, transaction=None, *, mask=None):
     names = [db.path(path) for path in paths]
     body = {"documents": names}
     if transaction is not None:
         body["transaction"] = transaction
+    if mask is not None:
+        body["mask"] = {"fieldPaths": mask}
     rows = db.request("batchGet", body)
     observed = {
         row["found"]["name"]: decode_fields(row["found"].get("fields", {}))
@@ -45,20 +47,26 @@ def _read(db, paths, transaction=None):
     return [observed.get(name) for name in names]
 
 
-def _wire_image(record, *, binary=False):
-    value = record.get("payload")
+def _public_image_metadata(record):
     digest = record.get("sha256")
     mime = record.get("mime")
     x, y = record.get("hotspotX"), record.get("hotspotY")
-    if (type(value) is not bytes or not 1 <= len(value) <= MAX_BYTES or mime not in MIMES
-            or type(digest) is not str or not compare_digest(sha256(value).hexdigest(), digest)
+    if (mime not in MIMES or type(digest) is not str or not re.fullmatch(ID, digest)
             or type(x) not in (float, int) or type(y) not in (float, int)
             or not 0 <= x < 1 or not 0 <= y < 1):
         raise Unavailable()
+    return {"mime": mime, "sha256": digest, "hotspotX": x, "hotspotY": y}
+
+
+def _wire_image(record, *, binary=False):
+    value = record.get("payload")
+    metadata = _public_image_metadata(record)
+    if (type(value) is not bytes or not 1 <= len(value) <= MAX_BYTES
+            or not compare_digest(sha256(value).hexdigest(), metadata["sha256"])):
+        raise Unavailable()
     if binary:
-        return mime, value
-    return {"mime": mime, "sha256": digest, "hotspotX": x, "hotspotY": y,
-            "payloadBase64": b64encode(value).decode("ascii")}
+        return metadata["mime"], value
+    return metadata | {"payloadBase64": b64encode(value).decode("ascii")}
 
 
 def _recent_review(item, now):
@@ -200,9 +208,18 @@ def _feed(db):
     c, e, index = _read(db, ("config/community", "config/expertRecipeQueue", "expertV2PublicFeed/recent"))
     _policy(c, e, public=True)
     ids = (index or {}).get("ids", [])
-    if type(ids) is not list or len(ids) > 20:
+    if (type(ids) is not list or len(ids) > 20 or any(
+            type(value) is not str or not re.fullmatch(ID, value) for value in ids)
+            or len(set(ids)) != len(ids)):
         raise Unavailable()
-    return {"items": [{"id": x} for x in ids if type(x) is str and re.fullmatch(ID, x)]}
+    if not ids:
+        return {"items": []}
+    # One bounded lookup. Do not pull or expose binary payloads, owner identity or prompts for browsing.
+    metadata = _read(db, tuple(f"expertV2PublicMedia/{identifier}" for identifier in ids),
+                     mask=["status", "mime", "sha256", "hotspotX", "hotspotY"])
+    return {"items": [{"id": identifier} | _public_image_metadata(record)
+                      for identifier, record in zip(ids, metadata, strict=True)
+                      if record and record.get("status") == "published"]}
 
 
 def _principal(env, verify):

@@ -4,6 +4,8 @@ from io import BytesIO
 import os
 import re
 
+from bridge_receipt import MAX_TRUSTED_REQUEST
+
 from preview_mount import (MAX_REPLY, client_env, client_path, enabled, make_client_wsgi,
                            request_shape, trusted_worker_bearer)
 
@@ -73,7 +75,7 @@ class handler(BaseHTTPRequestHandler):
         mime_types = self.headers.get_all("Content-Type", [])
         auth = self.headers.get_all("Authorization", [])
         if (len(lengths) != 1 or not re.fullmatch(r"[0-9]{1,3}", lengths[0])
-                or not 1 <= int(lengths[0]) <= 256 or mime_types != ["application/json"]
+                or not 1 <= int(lengths[0]) <= MAX_TRUSTED_REQUEST or mime_types != ["application/json"]
                 or self.headers.get("Transfer-Encoding") or self.headers.get("Content-Encoding")):
             return self.reply(400, b'{"status":"invalid_request"}')
         if len(auth) != 1 or not trusted_worker_bearer(auth[0]):

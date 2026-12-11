@@ -10,6 +10,7 @@ import re
 
 from PIL import Image
 
+from bridge_receipt import MAX_TRUSTED_REQUEST, receipt_digest
 from firestore_claim import _int, _str
 from firestore_server import Firestore
 from pointify_sprite_renderer import PointifySpriteRenderer
@@ -19,7 +20,7 @@ from render_recipe import render_recipe_v2
 
 PREVIEW_PROJECT = "pointify-community-preview"
 WORKER_PATH = "/v2/community/expert/worker"
-MAX_BODY = 256
+MAX_BODY = MAX_TRUSTED_REQUEST
 MAX_RESULT = 262_144
 
 
@@ -119,11 +120,14 @@ def make_wsgi(db, engine, dispatcher_key, *, clock=lambda: datetime.now(timezone
 
     def execute(env, start, role):
         try:
-            uid, slot = _request(env)
+            uid, slot, binding = _request(env)
             if not approved(db, uid):
                 return response(start, "403 Forbidden", {"status": "forbidden"})
             now = clock()
-            _, _, receipt = read_owned_recipe_slot(db, uid, slot, now)
+            observed_job, _, receipt = read_owned_recipe_slot(db, uid, slot, now)
+            if binding is not None and (role != "primary" or not compare_digest(binding[0], observed_job)
+                    or not compare_digest(binding[1], receipt_digest(receipt))):
+                raise ValueError("stale trusted provider receipt")
             expected_receipt = env.get("pointify.expected_receipt")
             if expected_receipt is not None and expected_receipt != receipt:
                 raise ValueError("recipe changed between dispatch and claim")
@@ -166,14 +170,21 @@ def _request(env):
             raise ValueError("repeated request key")
         return data
     request = json.loads(env["wsgi.input"].read(length), object_pairs_hook=strict_pairs)
-    if type(request) is not dict or request.keys() != {"uid", "slot"}:
+    if type(request) is not dict or request.keys() not in (
+            {"uid", "slot"}, {"uid", "slot", "jobId", "receiptDigest"}):
         raise ValueError("unexpected request fields")
     uid, slot = request["uid"], request["slot"]
     if type(uid) is not str or re.fullmatch(r"[A-Za-z0-9_-]{1,128}", uid) is None:
         raise ValueError("unexpected user identifier")
     if type(slot) is not int or not 1 <= slot <= 10:
         raise ValueError("unexpected slot identifier")
-    return uid, slot
+    binding = None
+    if "jobId" in request:
+        binding = request["jobId"], request["receiptDigest"]
+        if any(type(value) is not str or re.fullmatch(r"[0-9a-f]{64}", value) is None
+               for value in binding):
+            raise ValueError("invalid trusted receipt binding")
+    return uid, slot, binding
 
 
 def create_wsgi(oauth_token=None):

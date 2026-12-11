@@ -1,5 +1,11 @@
 package com.alroy.pointify
 
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.alroy.pointify.community.firebase.ExpertRecipePublicationClient
@@ -15,11 +21,15 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class ExpertRecipePublicationWireTest {
+    @get:Rule
+    val compose = createComposeRule()
+
     @Test
     fun ownerReviewsAndPublishesThenGuestReadsExactGif() = runBlocking {
         val args = InstrumentationRegistry.getArguments()
@@ -60,11 +70,31 @@ class ExpertRecipePublicationWireTest {
             val published = client.confirm(review)
             assertEquals(published, client.confirm(review))
             assertEquals(published, client.state(1).publicId)
-            assertEquals(listOf(published), guest.recent())
-            assertArrayEquals(review.bytes(), guest.guest(published, review.mime))
+            val public = guest.recent().single()
+            assertEquals(published, public.id)
+            assertEquals(review.mime, public.mime)
+            assertEquals(review.digest, public.digest)
+            assertEquals(review.hotspotX, public.hotspotX, 0.0)
+            assertEquals(review.hotspotY, public.hotspotY, 0.0)
+            assertArrayEquals(review.bytes(), guest.guest(public))
+            verifyGuestExpertCard()
         } finally {
             HttpsURLConnection.setDefaultSSLSocketFactory(oldFactory)
         }
+    }
+
+    private fun verifyGuestExpertCard() {
+        val card = "community-expert-v2-entry"
+        val media = "community-expert-v2-media"
+        compose.setContent { MaterialTheme { ExpertGuestGallery("https://10.0.2.2", 0) } }
+        compose.waitUntil(12_000) {
+            compose.onAllNodesWithTag(card).fetchSemanticsNodes().size == 1
+        }
+        compose.onNodeWithTag(card).assertIsDisplayed().performClick()
+        compose.waitUntil(12_000) {
+            compose.onAllNodesWithTag(media).fetchSemanticsNodes().size == 1
+        }
+        compose.onNodeWithTag(media).assertIsDisplayed()
     }
 
     private fun fixtureContext(certificate: ByteArray): SSLContext {

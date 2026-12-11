@@ -5,6 +5,7 @@ from io import BytesIO
 import json
 import re
 
+from protected_primary import PrimaryUnavailable
 from publication_gateway import BASE, Denied, Unavailable, _policy, _principal, _read
 from read_recipe_slot import read_owned_recipe_slot
 
@@ -42,7 +43,7 @@ def _decision(state, *, owner, role, paused, now):
 
 
 def make_dispatch_wsgi(db, verify_firebase, worker, *, role, dispatcher_key,
-                       clock=lambda: datetime.now(timezone.utc)):
+                       clock=lambda: datetime.now(timezone.utc), primary_bridge=None):
     """Bind to one host role. Only send an authenticated owner, slot and exact receipt."""
     if role not in ("primary", "backup"):
         raise ValueError("expected configured Preview host role")
@@ -70,9 +71,15 @@ def make_dispatch_wsgi(db, verify_firebase, worker, *, role, dispatcher_key,
             now, slot = clock(), int(match[1])
             job_id, _, receipt = read_owned_recipe_slot(db, uid, slot, now)
             owner = sha256(uid.encode()).hexdigest()
-            state, = _read(db, (f"expertV2TrustedJobs/{owner}-{job_id}",))
-            decision = _decision(state, owner=owner, role=role,
-                                 paused=e.get("primaryDispatchPaused") is True, now=now)
+            path = f"expertV2TrustedJobs/{owner}-{job_id}"
+            state, = _read(db, (path,))
+            paused = e.get("primaryDispatchPaused") is True
+            decision = _decision(state, owner=owner, role=role, paused=paused, now=now)
+            if decision == "wait_for_primary" and role == "backup" and primary_bridge is not None:
+                code, decision = _run_primary(
+                    db, primary_bridge, path, owner, uid, slot, job_id, receipt, clock)
+                if decision != "dispatch":
+                    return reply(start, code, {"jobId": job_id, "status": decision})
             if decision != "dispatch":
                 code = "503 Service Unavailable" if decision == "queued" else "202 Accepted"
                 return reply(start, code, {"jobId": job_id, "status": decision})
@@ -85,6 +92,24 @@ def make_dispatch_wsgi(db, verify_firebase, worker, *, role, dispatcher_key,
         except Exception:
             return reply(start, "503 Service Unavailable", {"status": "unavailable"})
     return app
+
+
+def _run_primary(db, primary, path, owner, uid, slot, job, receipt, clock):
+    try:
+        code, reported = primary(uid, slot, job, receipt)
+    except PrimaryUnavailable:
+        code, reported = "503 Service Unavailable", "unavailable"
+    if reported not in ("backup_queued", "unavailable"):
+        return code, "rendering" if reported == "new" else reported
+    # Response status is not failover authority. Re-read the trusted job and
+    # retain the original receipt asserted by the worker transaction.
+    observed, = _read(db, (path,))
+    decision = _decision(observed, owner=owner, role="backup", paused=False, now=clock())
+    if decision == "dispatch":
+        return "202 Accepted", decision
+    if decision == "wait_for_primary":
+        return "503 Service Unavailable", "unavailable"
+    return "202 Accepted", decision
 
 
 def _invoke(worker, key, role, uid, slot, receipt):

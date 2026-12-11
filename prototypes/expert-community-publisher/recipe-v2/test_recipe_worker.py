@@ -127,6 +127,17 @@ class WorkerTest(unittest.TestCase):
         status, result = request(uri, "POST", "owner", confirm)
         self.assertEqual((status, json.loads(result)), (200, {"status": "published", "id": publication_id}))
         self.assertEqual(request(uri, "POST", "owner", confirm), (status, result))
-        self.assertEqual(json.loads(request("catalog")[1]), {"items": [{"id": publication_id}]})
+        self.assertEqual(json.loads(request("catalog")[1]), {"items": [{
+            "id": publication_id, "mime": stored["mime"], "sha256": reply["sha256"],
+            "hotspotX": stored["hotspotX"], "hotspotY": stored["hotspotY"],
+        }]})
         self.assertEqual(request(f"public/{publication_id}"), (200, stored["payload"]))
+        # An index entry is not permission. Retired data must vanish from guest browsing.
+        db.request("commit", {"writes": [{
+            "update": {"name": db.path(f"expertV2PublicMedia/{publication_id}"),
+                       "fields": fields({"status": "hidden"})},
+            "updateMask": {"fieldPaths": ["status"]},
+        }]})
+        self.assertEqual(json.loads(request("catalog")[1]), {"items": []})
+        self.assertEqual(request(f"public/{publication_id}")[0], 404)
 

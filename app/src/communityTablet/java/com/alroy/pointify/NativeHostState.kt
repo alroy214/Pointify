@@ -1,6 +1,7 @@
 package com.alroy.pointify
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.alroy.pointify.community.CommunityHostControllers
@@ -22,6 +23,7 @@ internal class NativeHostState(
     var controllers by mutableStateOf<CommunityHostControllers?>(null)
     var candidate by mutableStateOf<NativeCommunityPreview?>(null)
     var lastExpertSlot by mutableStateOf<SubmittedExpertSlot?>(null)
+    var guestExpertRevision by mutableIntStateOf(0)
     var failed by mutableStateOf(false)
 
     fun clearGallery() {

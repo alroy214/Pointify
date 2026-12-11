@@ -41,7 +41,8 @@ fun CommunityHostRoute(
     modifier: Modifier = Modifier,
     openFailed: Boolean = false,
     designActions: (@Composable (GalleryDesign) -> Unit)? = null,
-    expertPublisher: (@Composable () -> Unit)? = null
+    expertPublisher: (@Composable () -> Unit)? = null,
+    expertGuestCatalog: (@Composable () -> Unit)? = null
 ) {
     val state by account.state.collectAsState()
     // No background access: this effect is scoped to the explicitly opened tab.
@@ -60,7 +61,8 @@ fun CommunityHostRoute(
                     preview,
                     Modifier.weight(1f),
                     designActions,
-                    expertPublisher
+                    expertPublisher,
+                    expertGuestCatalog
                 )
             }
             openFailed -> {
@@ -103,7 +105,8 @@ private fun CommunityGalleryRoute(
     preview: @Composable (GalleryDesign, Modifier) -> Unit,
     modifier: Modifier,
     designActions: (@Composable (GalleryDesign) -> Unit)?,
-    expertPublisher: (@Composable () -> Unit)?
+    expertPublisher: (@Composable () -> Unit)?,
+    expertGuestCatalog: (@Composable () -> Unit)?
 ) {
     val canInteract = session.gallery.canInteract
     val ui by session.gallery.state.collectAsState()
@@ -118,7 +121,10 @@ private fun CommunityGalleryRoute(
         allowPublish = canInteract,
         designActions = designActions,
         galleryFooter = {
-            if (canInteract && ui.collection == CatalogCollection.EXPERT) expertPublisher?.invoke()
+            if (ui.collection == CatalogCollection.EXPERT) {
+                expertGuestCatalog?.invoke()
+                if (canInteract) expertPublisher?.invoke()
+            }
             if (canInteract) {
                 OwnPublicationsSection(
                     session.ownPublications,

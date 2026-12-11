@@ -20,7 +20,7 @@ PINS
 mkdir -m 700 "$dest"
 cp -r "$root/hosting/$platform/." "$dest/"
 cp "$root"/{firestore_server,pointify_sprite_renderer,expert_staging,expert_media_ingest,expert_recipe}.py "$dest/"
-cp "$root/recipe-v2"/{pointify_recipe_worker,read_recipe_slot,firestore_claim,backup_routing,publication_limits,render_lease,recipe_noise,validate_recipe,render_recipe,publication_gateway,trusted_dispatch}.py "$dest/"
+cp "$root/recipe-v2"/{pointify_recipe_worker,read_recipe_slot,firestore_claim,backup_routing,publication_limits,render_lease,recipe_noise,validate_recipe,render_recipe,publication_gateway,trusted_dispatch,bridge_receipt,protected_primary}.py "$dest/"
 cp "$root/hosting/preview_mount.py" "$dest/"
 cp "$root/requirements.txt" "$dest/requirements.txt"
 printf 'google-auth==2.45.0\nrequests==2.32.5\n' >> "$dest/requirements.txt"

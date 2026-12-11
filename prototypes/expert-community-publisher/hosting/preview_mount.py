@@ -96,6 +96,7 @@ def trusted_worker_bearer(raw):
 
 def make_client_wsgi(oauth_token, role, *, worker=None):
     from pointify_recipe_worker import PreviewFirestore, create_wsgi
+    from protected_primary import preview_primary_bridge
     from publication_gateway import make_publication_wsgi
     from trusted_dispatch import DISPATCH, make_dispatch_wsgi
 
@@ -113,7 +114,8 @@ def make_client_wsgi(oauth_token, role, *, worker=None):
     @lru_cache(maxsize=1)
     def dispatcher():
         return make_dispatch_wsgi(db, project_token, dispatch_to_worker,
-                                  role=role, dispatcher_key=os.environ["POINTIFY_DISPATCHER_KEY"])
+                                  role=role, dispatcher_key=os.environ["POINTIFY_DISPATCHER_KEY"],
+                                  primary_bridge=preview_primary_bridge() if role == "backup" else None)
 
     def app(env, start):
         if DISPATCH.fullmatch(env.get("PATH_INFO", "")):

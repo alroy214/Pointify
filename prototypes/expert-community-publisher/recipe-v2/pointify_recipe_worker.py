@@ -47,7 +47,7 @@ def _check_pilot(db, uid):
             and {"stringValue": uid} in pilots)
 
 
-def _finish(db, uid, job_id, provider, receipt, rendered, kind, clock):
+def _finish(db, uid, job_id, provider, generation, receipt, rendered, kind, clock):
     """Commit exact review bytes to an admin-owned private record, fenced by lease and receipt."""
     owner = sha256(uid.encode()).hexdigest()
     ident = f"{owner}-{job_id}"
@@ -73,7 +73,7 @@ def _finish(db, uid, job_id, provider, receipt, rendered, kind, clock):
             "batchGet", {"documents": names, "transaction": txn}) if "found" in row}
         state = data.get(job, {}).get("fields", {})
         if (_str(state, "status") != "claimed" or _str(state, "provider") != provider
-                or _int(state, "generation") != 1
+                or _int(state, "generation") != generation
                 or _int(state, "expiresAt") <= int(clock().timestamp())
                 or data.get(receipt[0], {}).get("updateTime") != receipt[1]
                 or review in data):
@@ -133,8 +133,11 @@ def make_wsgi(db, engine, dispatcher_key, *, clock=lambda: datetime.now(timezone
                 return response(start, "202 Accepted", {"status": route.route.value})
             if route.reservation.provider.value != role:
                 raise ValueError("renderer did not receive its assigned provider")
+            if route.generation not in (1, 2):
+                raise ValueError("missing render lease")
             rendered = render_recipe_v2(engine, recipe)
-            digest = _finish(db, uid, job, role, receipt, rendered, recipe["format"], clock)
+            digest = _finish(db, uid, job, role, route.generation, receipt,
+                             rendered, recipe["format"], clock)
             return response(start, "200 OK", {"status": "ready_for_review", "sha256": digest})
         except PermissionError:
             return response(start, "403 Forbidden", {"status": "forbidden"})

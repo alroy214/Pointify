@@ -1,6 +1,6 @@
 import os
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 from backup_routing import Route
@@ -50,3 +50,19 @@ class ClaimTest(unittest.TestCase):
         with self.assertRaises(PermissionError):
             self.claim("unverified", verified_email=False)
         self.assertEqual(self.claim("fresh").reservation.render_day, 2)
+
+    def test_expired_primary_transfers_once_to_backup_with_new_fence(self):
+        t = datetime(2026, 12, 11, tzinfo=timezone.utc)
+        primary = self.claim(now=t)
+        self.assertEqual(primary.generation, 1)
+        self.assertIsNone(self.claim(now=t + timedelta(seconds=179),
+                                     primary_available=False, backup_ready=True).reservation)
+        self.assertIsNone(self.claim(now=t + timedelta(seconds=180)).reservation)
+        backup = self.claim(now=t + timedelta(seconds=180),
+                            primary_available=False, backup_ready=True)
+        self.assertEqual(backup.generation, 2)
+        self.assertIs(backup.reservation.provider, Provider.BACKUP)
+        self.assertEqual((backup.reservation.account_day, backup.reservation.render_day,
+                          backup.reservation.primary_day), (1, 2, 1))
+        self.assertIsNone(self.claim(now=t + timedelta(minutes=6),
+                                     primary_available=False, backup_ready=True).reservation)

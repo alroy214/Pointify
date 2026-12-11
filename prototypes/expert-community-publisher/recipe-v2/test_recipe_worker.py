@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from io import BytesIO
 import json
@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import unittest
 from uuid import uuid4
+from unittest.mock import patch
 
 from firestore_claim import EmulatorFirestore
 from publication_gateway import BASE, make_publication_wsgi
@@ -18,6 +19,12 @@ from pointify_sprite_renderer import PointifySpriteRenderer
                      "exact assets and the isolated Firestore emulator are required")
 class WorkerTest(unittest.TestCase):
     def test_original_gif_recipe_becomes_private_review_not_public(self):
+        self._verify_render_and_publication(failover=False)
+
+    def test_primary_failure_routes_once_to_backup_and_publishes_exact_gif(self):
+        self._verify_render_and_publication(failover=True)
+
+    def _verify_render_and_publication(self, *, failover):
         db = EmulatorFirestore(int(os.environ["POINTIFY_V2_EMULATOR_PORT"]), "demo-" + uuid4().hex)
         assets = Path(os.environ["POINTIFY_SPRITE_ASSETS"])
         engine = PointifySpriteRenderer(assets, Path(os.environ["POINTIFY_SPRITE_NATIVE"]))
@@ -37,17 +44,25 @@ class WorkerTest(unittest.TestCase):
         ]})
         key = "a" * 40
         app = make_wsgi(db, engine, key, clock=lambda: utc)
-        def send(payload, bearer=key):
+        def send(payload, bearer=key, role="primary"):
             raw = json.dumps(payload).encode()
             output = []
             env = dict(PATH_INFO=WORKER_PATH, REQUEST_METHOD="POST", CONTENT_LENGTH=str(len(raw)),
                        CONTENT_TYPE="application/json", HTTP_AUTHORIZATION="Bearer " + bearer)
-            env.update({"wsgi.input": BytesIO(raw), "pointify.host_role": "primary"})
+            env.update({"wsgi.input": BytesIO(raw), "pointify.host_role": role})
             reply = b"".join(app(env, lambda state, _: output.append(int(state.split()[0]))))
             return output[0], json.loads(reply)
         self.assertEqual(send(dict(uid=uid, slot=1), bearer="x")[0], 403)
         self.assertEqual(send(dict(uid=uid, slot=1, file="not-a-recipe"))[0], 400)
-        status, reply = send(dict(uid=uid, slot=1))
+        if failover:
+            with patch("pointify_recipe_worker.render_recipe_v2", side_effect=TimeoutError):
+                self.assertEqual(send(dict(uid=uid, slot=1))[0], 503)
+            self.assertEqual(send(dict(uid=uid, slot=1), role="backup")[0], 202)
+            utc += timedelta(minutes=3)
+            status, reply = send(dict(uid=uid, slot=1), role="backup")
+            self.assertEqual(send(dict(uid=uid, slot=1), role="backup")[0], 202)
+        else:
+            status, reply = send(dict(uid=uid, slot=1))
         self.assertEqual(status, 200)
         self.assertEqual(reply["status"], "ready_for_review")
         self.assertEqual(send(dict(uid=uid, slot=1))[0], 202)
@@ -55,6 +70,11 @@ class WorkerTest(unittest.TestCase):
         owner = sha256(uid.encode()).hexdigest()
         job = sha256(f"1:{created}".encode()).hexdigest()
         ident = f"{owner}-{job}"
+        if failover:
+            job_row, = db.request("batchGet", {"documents": [db.path(f"expertV2TrustedJobs/{ident}")]})
+            trusted = decode_fields(job_row["found"]["fields"])
+            self.assertEqual((trusted["provider"], trusted["generation"], trusted["status"]),
+                             ("backup", 2, "ready"))
         private = db.path(f"expertV2PrivateReviews/{ident}")
         public = db.path(f"expertCatalog/{ident}")
         rows = db.request("batchGet", {"documents": [private, public]})
@@ -99,7 +119,7 @@ class WorkerTest(unittest.TestCase):
         self.assertEqual(request(uri, "POST", "owner", confirm | {"confirmed": False})[0], 400)
         self.assertEqual(request(uri, "POST", "owner", confirm | {"reviewedSha256": "0"*64})[0], 409)
         self.assertEqual(request(uri, "POST", "owner", confirm | {"file": "import.gif"})[0], 400)
-        late = make_publication_wsgi(db, verify, clock=lambda: utc.replace(minute=16))
+        late = make_publication_wsgi(db, verify, clock=lambda: utc + timedelta(minutes=16))
         self.assertEqual(request(uri, "POST", "owner", confirm, late)[0], 404)
         status, result = request(uri, "POST", "owner", confirm)
         self.assertEqual((status, json.loads(result)), (200, {"status": "published", "id": publication_id}))

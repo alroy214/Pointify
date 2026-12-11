@@ -15,6 +15,7 @@ class Route(Enum):
 class Dispatch:
     route: Route
     reservation: RenderReservation | None
+    generation: int | None = None
 
 
 def route_request(

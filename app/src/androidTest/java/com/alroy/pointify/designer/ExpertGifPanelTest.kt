@@ -4,16 +4,22 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.alroy.pointify.R
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerDesign
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -26,6 +32,8 @@ import org.junit.runner.RunWith
 class ExpertGifPanelTest {
     @get:Rule
     val compose = createComposeRule()
+
+    private val pngStage = AtomicInteger()
 
     @Test
     fun previewNeverAppliesAndRejectedTrialPreservesStillDesign() {
@@ -123,7 +131,10 @@ class ExpertGifPanelTest {
         edit: (PointerDesign) -> Unit,
         actions: ExpertGifActions
     ) {
-        val provider = ExpertRasterSession { png(blockSide) }
+        val provider = ExpertRasterSession {
+            pngStage.set(1)
+            png(blockSide).also { pngStage.set(2) }
+        }
         compose.setContent {
             MaterialTheme {
                 CompositionLocalProvider(LocalExpertGifActions provides actions) {
@@ -136,7 +147,29 @@ class ExpertGifPanelTest {
     private fun makeStillAndAnimate() {
         compose.onNodeWithTag("designer-expert-prompt").performTextInput("One sprite")
         compose.onNodeWithTag("designer-generate").performClick()
-        waitForTag("designer-gif-generate")
+        try {
+            waitForTag("designer-gif-generate")
+        } catch (error: ComposeTimeoutException) {
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            val previewCount = runCatching {
+                val description = context.getString(R.string.designer_candidate)
+                compose.onAllNodesWithContentDescription(description, useUnmergedTree = true)
+                    .fetchSemanticsNodes().size
+            }.getOrDefault(-1)
+            val failureCount = runCatching {
+                compose.onAllNodesWithText(context.getString(R.string.designer_failed), useUnmergedTree = true)
+                    .fetchSemanticsNodes().size
+            }.getOrDefault(-1)
+            val gifCount = runCatching {
+                compose.onAllNodesWithTag("designer-gif-generate", useUnmergedTree = true)
+                    .fetchSemanticsNodes().size
+            }.getOrDefault(-1)
+            val stage = listOf("not_started", "fixture_started", "fixture_returned")[pngStage.get()]
+            throw AssertionError(
+                "Expert still state: $stage; previews=$previewCount; errors=$failureCount; gifButtons=$gifCount",
+                error
+            )
+        }
         compose.onNodeWithTag("designer-gif-generate").performScrollTo().performClick()
     }
 

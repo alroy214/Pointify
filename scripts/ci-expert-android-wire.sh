@@ -52,11 +52,12 @@ adb shell pm list instrumentation | tr -d '\r' | \
     grep -Fx "instrumentation:$runner (target=com.alroy.pointify.preview)"
 test_class=com.alroy.pointify.ExpertRecipePublicationWireTest
 timeout_test=com.alroy.pointify.designer.ExpertRasterTest
+gif_test=com.alroy.pointify.designer.ExpertGifPanelTest
 report=test-results/expert-android-wire/instrumentation.txt
-adb shell am instrument -w -r -e class "$test_class,$timeout_test#timedOutGenerationReturnsFailureAndAllowsRetry" -e pointifyExpertWire true \
+adb shell am instrument -w -r -e class "$test_class,$timeout_test#timedOutGenerationReturnsFailureAndAllowsRetry,$gif_test#supportedPreviewOnlyCallsInjectedTrialOnExplicitTry" -e pointifyExpertWire true \
     -e fixtureCertificate "$cert" "$runner" \
     | tee "$report"
-python - "$report" "$test_class" "$timeout_test" <<'PY'
+python - "$report" "$test_class" "$timeout_test" "$gif_test" <<'PY'
 import importlib.util
 import pathlib
 import sys
@@ -67,6 +68,7 @@ spec.loader.exec_module(module)
 cases, errors = module.parse_report(pathlib.Path(sys.argv[1]).read_text())
 expected = (sys.argv[2], "ownerReviewsAndPublishesThenGuestReadsExactGif")
 timeout = (sys.argv[3], "timedOutGenerationReturnsFailureAndAllowsRetry")
-if errors or cases != {expected: 0, timeout: 0}:
+gif = (sys.argv[4], "supportedPreviewOnlyCallsInjectedTrialOnExplicitTry")
+if errors or cases != {expected: 0, timeout: 0, gif: 0}:
     raise SystemExit(f"Android wire test did not pass: {errors!r}; {cases!r}")
 PY

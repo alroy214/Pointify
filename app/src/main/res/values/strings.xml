@@ -112,6 +112,7 @@
     <string name="ui_size_visibility">Size &amp; visibility</string>
     <string name="ui_stay_here">Stay here</string>
     <string name="ui_suggested">Suggested</string>
+    <string name="ui_browse_suggested">Browse suggested designs</string>
     <string name="ui_suggested_themes">Suggested themes</string>
     <string name="pointer_preview_explanation">Temporary pointer preview. The previous Pointify pointer or system default will be restored.</string>
     <string name="ui_text">Text</string>

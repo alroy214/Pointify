@@ -112,6 +112,7 @@
     <string name="ui_size_visibility">Tamaño y visibilidad</string>
     <string name="ui_stay_here">Quedarse aquí</string>
     <string name="ui_suggested">Sugerencias</string>
+    <string name="ui_browse_suggested">Ver diseños sugeridos</string>
     <string name="ui_suggested_themes">Temas sugeridos</string>
     <string name="pointer_preview_explanation">Vista previa temporal del puntero. Se restaurará el puntero anterior de Pointify o el predeterminado del sistema.</string>
     <string name="ui_text">Texto</string>

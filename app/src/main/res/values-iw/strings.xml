@@ -115,6 +115,7 @@
     <string name="ui_size_visibility">גודל ונראות</string>
     <string name="ui_stay_here">להישאר כאן</string>
     <string name="ui_suggested">מומלצים</string>
+    <string name="ui_browse_suggested">לעיצובים המומלצים</string>
     <string name="ui_suggested_themes">ערכות נושא מומלצות</string>
     <string name="pointer_preview_explanation">תצוגה זמנית של הסמן. בסיומה ישוחזר הסמן הקודם של Pointify או סמן ברירת המחדל של המערכת.</string>
     <string name="ui_text">טקסט</string>

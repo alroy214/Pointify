@@ -124,6 +124,9 @@ def make_wsgi(db, engine, dispatcher_key, *, clock=lambda: datetime.now(timezone
                 return response(start, "403 Forbidden", {"status": "forbidden"})
             now = clock()
             _, _, receipt = read_owned_recipe_slot(db, uid, slot, now)
+            expected_receipt = env.get("pointify.expected_receipt")
+            if expected_receipt is not None and expected_receipt != receipt:
+                raise ValueError("recipe changed between dispatch and claim")
             job, recipe, route = claim_owned_recipe_slot(
                 db, uid=uid, slot=slot, now=now, verified_email=True,
                 primary_available=role == "primary", backup_ready=role == "backup",

@@ -33,6 +33,7 @@ import com.alroy.pointify.designer.ExpertCommunityShelf
 import com.alroy.pointify.designer.ExpertRecipeQueueAction
 import com.alroy.pointify.designer.LocalExpertCommunityReview
 import com.alroy.pointify.designer.LocalExpertRecipeQueue
+import kotlinx.coroutines.CancellationException
 
 internal val LocalNativeCommunityHost = compositionLocalOf<NativeHostState?> { null }
 
@@ -87,6 +88,7 @@ internal fun CommunityStudioScope(
             state.failed = state.controllers == null
         }
     }
+    MountRecipeDispatch(state, owner)
     CompositionLocalProvider(
         LocalNativeCommunityHost provides state.takeIf { config != null && activity != null },
         LocalExpertCommunityReview provides state.expertShelf,
@@ -107,7 +109,7 @@ private fun rememberRecipeQueue(
     } else {
         ExpertRecipeQueueAction { recipe, animated ->
             owner.submitExpertRecipe(ExpertRecipeSubmission(recipe.tokens(), recipe.seed, animated))
-                .also { state.lastExpertSlot = it }
+                .also { state.lastExpertSlot = it }.slot
         }
     }
 }
@@ -214,5 +216,25 @@ private fun MountRecipeReview(state: NativeHostState, owner: FirebaseCommunityHo
     val origin = state.recipePublicationOrigin ?: return
     val account by owner.account.state.collectAsState()
     val client = remember(owner, origin, account.status) { owner.recipePublicationClient(origin) }
-    if (client != null) RemoteExpertRecipePanel(client, slot)
+    if (client != null && owner.ownsExpertSlot(slot.ownerUid)) {
+        RemoteExpertRecipePanel(client, slot)
+    }
+}
+
+/** Attempt once after the immutable Firestore receipt; never hide a submitted slot on failure. */
+@Composable
+private fun MountRecipeDispatch(state: NativeHostState, owner: FirebaseCommunityHostSession?) {
+    val slot = state.lastExpertSlot ?: return
+    val origin = state.recipePublicationOrigin ?: return
+    LaunchedEffect(owner, origin, slot) {
+        if (owner?.ownsExpertSlot(slot.ownerUid) == true) {
+            try {
+                owner.recipePublicationClient(origin)?.dispatch(slot.slot, slot.ownerUid)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                // Review refresh can safely retry this same slot.
+            }
+        }
+    }
 }

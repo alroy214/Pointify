@@ -23,13 +23,20 @@ class ExpertRecipeSubmission(tokenIds: LongArray, val seed: Long, val animated: 
         "format" to if (animated) 1L else 0L,
         "motion" to if (animated) 1L else 0L,
         "hotX" to 9L,
-        "hotY" to 9L,
+        "hotY" to 9L
     )
 }
 
+@ConsistentCopyVisibility
+data class SubmittedExpertSlot internal constructor(val slot: Int, val ownerUid: String)
+
 /** Submission is not publication; the worker controls render, review and public writes. */
 internal class FirebaseExpertRecipeQueue(private val db: FirebaseFirestore) {
-    suspend fun submit(uid: String, recipe: ExpertRecipeSubmission, stillOwner: () -> Boolean): Int {
+    suspend fun submit(
+        uid: String,
+        recipe: ExpertRecipeSubmission,
+        stillOwner: () -> Boolean
+    ): Int {
         requireLiveFirestore(db)
         val fields = recipe.fields()
         val slots = db.collection("expertRecipeRequests").document(uid).collection("slots")
@@ -43,7 +50,11 @@ internal class FirebaseExpertRecipeQueue(private val db: FirebaseFirestore) {
             check(stillOwner()) { "Community account changed" }
             tx.set(
                 existing[freeIndex].reference,
-                mapOf("ownerUid" to uid, "createdAt" to FieldValue.serverTimestamp(), "recipe" to fields),
+                mapOf(
+                    "ownerUid" to uid,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "recipe" to fields
+                )
             )
             freeIndex + 1
         }.await()

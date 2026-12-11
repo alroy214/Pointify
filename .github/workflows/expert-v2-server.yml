@@ -45,4 +45,4 @@ jobs:
             sleep 1
           done
           cd prototypes/expert-community-publisher
-          POINTIFY_V2_EMULATOR_PORT=19135 POINTIFY_SPRITE_ASSETS="$work/verified_assets"             POINTIFY_SPRITE_NATIVE="$work/pointify-mp1.so" PYTHONPATH="$PWD:$PWD/recipe-v2"             python -m unittest -v test_recipe_worker test_read_recipe_slot test_firestore_claim               test_validate_recipe test_publication_limits test_backup_routing test_render_lease               test_render_recipe test_provider_failover
+          POINTIFY_V2_EMULATOR_PORT=19135 POINTIFY_SPRITE_ASSETS="$work/verified_assets"             POINTIFY_SPRITE_NATIVE="$work/pointify-mp1.so" PYTHONPATH="$PWD:$PWD/recipe-v2:$PWD/hosting:$PWD/hosting/render:$PWD/hosting/vercel"             python -m unittest -v test_recipe_worker test_read_recipe_slot test_firestore_claim               test_validate_recipe test_publication_limits test_backup_routing test_render_lease               test_render_recipe test_provider_failover test_preview_mount test_render_adapter test_trusted_dispatch test_dispatch_emulator

@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.alroy.pointify.community.CommunityHostControllers
 import com.alroy.pointify.community.firebase.FirebaseCommunityHostSession
+import com.alroy.pointify.community.firebase.SubmittedExpertSlot
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.StudioStore
 import com.alroy.pointify.designer.ExpertCommunityShelf
@@ -20,7 +21,7 @@ internal class NativeHostState(
     var owner by mutableStateOf<FirebaseCommunityHostSession?>(null)
     var controllers by mutableStateOf<CommunityHostControllers?>(null)
     var candidate by mutableStateOf<NativeCommunityPreview?>(null)
-    var lastExpertSlot by mutableStateOf<Int?>(null)
+    var lastExpertSlot by mutableStateOf<SubmittedExpertSlot?>(null)
     var failed by mutableStateOf(false)
 
     fun clearGallery() {

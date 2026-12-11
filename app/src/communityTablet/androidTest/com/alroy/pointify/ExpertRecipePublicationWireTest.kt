@@ -25,17 +25,33 @@ class ExpertRecipePublicationWireTest {
         val args = InstrumentationRegistry.getArguments()
         // Ordinary Preview tests must not accidentally connect to a fixture or real server.
         assumeTrue(args.getString("pointifyExpertWire") == "true")
-        val fixtureCertificate = Base64.getDecoder().decode(requireNotNull(args.getString("fixtureCertificate")))
+        val fixtureCertificate = Base64.getDecoder().decode(
+            requireNotNull(args.getString("fixtureCertificate"))
+        )
         val oldFactory = HttpsURLConnection.getDefaultSSLSocketFactory()
-        HttpsURLConnection.setDefaultSSLSocketFactory(fixtureContext(fixtureCertificate).socketFactory)
+        HttpsURLConnection.setDefaultSSLSocketFactory(
+            fixtureContext(fixtureCertificate).socketFactory
+        )
         try {
             val origin = URI("https://10.0.2.2")
             val client = ExpertRecipePublicationClient(origin) { OWNER to OWNER_TOKEN }
-            val guest = ExpertRecipePublicationClient(origin) { error("Guest download must not authenticate.") }
-            val job = client.state(1)
+            val guest =
+                ExpertRecipePublicationClient(origin) {
+                    error("Guest download must not authenticate.")
+                }
+            val original = client.state(1, OWNER)
+            assertEquals("submitted", original.status)
+            assertTrue(runCatching { client.dispatch(1, "other-fixture-owner") }.isFailure)
+            client.dispatch(1, OWNER)
+            client.dispatch(1, OWNER)
+            val job = client.state(1, OWNER)
+            assertEquals(original.id, job.id)
             assertEquals("ready_for_review", job.status)
             assertTrue(guest.recent().isEmpty())
-            val stranger = ExpertRecipePublicationClient(origin) { "other-fixture-owner" to STRANGER_TOKEN }
+            val stranger = ExpertRecipePublicationClient(origin) {
+                "other-fixture-owner" to
+                    STRANGER_TOKEN
+            }
             assertTrue(runCatching { stranger.review(job.id) }.isFailure)
             val review = client.review(job.id)
             assertEquals("image/gif", review.mime)
@@ -52,7 +68,9 @@ class ExpertRecipePublicationWireTest {
     }
 
     private fun fixtureContext(certificate: ByteArray): SSLContext {
-        val cert = CertificateFactory.getInstance("X.509").generateCertificate(certificate.inputStream())
+        val cert = CertificateFactory.getInstance(
+            "X.509"
+        ).generateCertificate(certificate.inputStream())
         val trust = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
             load(null, null)
             setCertificateEntry("isolated-expert-wire", cert)

@@ -1,5 +1,6 @@
 from io import BytesIO
 import os
+from pathlib import Path
 import runpy
 import unittest
 from unittest.mock import patch
@@ -55,11 +56,11 @@ class TestRender(unittest.TestCase):
 
     def test_startup_rejects_invalid_port(self):
         with patch.dict(os.environ, {"PORT": "10000"}):
-            config = runpy.run_path("render-gunicorn.conf.py")
+            config = runpy.run_path(str(Path(__file__).with_name("render-gunicorn.conf.py")))
         self.assertEqual(config["bind"], "0.0.0.0:10000")
         self.assertEqual(config["workers"], 1)
         with patch.dict(os.environ, {"PORT": "18012"}), self.assertRaises(ValueError):
-            runpy.run_path("render-gunicorn.conf.py")
+            runpy.run_path(str(Path(__file__).with_name("render-gunicorn.conf.py")))
 
 
 if __name__ == "__main__":

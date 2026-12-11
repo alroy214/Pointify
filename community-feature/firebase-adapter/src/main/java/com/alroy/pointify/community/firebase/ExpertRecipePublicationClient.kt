@@ -20,7 +20,7 @@ class ExpertRecipeReview internal constructor(
     val digest: String,
     val hotspotX: Double,
     val hotspotY: Double,
-    private val contents: ByteArray,
+    private val contents: ByteArray
 ) {
     fun bytes(): ByteArray = contents.copyOf()
 }
@@ -28,19 +28,63 @@ class ExpertRecipeReview internal constructor(
 /** A trusted Preview origin, never a link or a user setting. */
 class ExpertRecipePublicationClient(
     origin: URI,
-    private val session: suspend () -> Pair<String, String>,
+    private val session: suspend () -> Pair<String, String>
 ) {
     private val base = origin.also {
         require(it.scheme == "https" && !it.host.isNullOrEmpty() && it.port in setOf(-1, 443))
-        require(it.rawPath in setOf("", "/") && it.rawUserInfo == null && it.rawQuery == null && it.rawFragment == null)
+        require(
+            it.rawPath in setOf("", "/") && it.rawUserInfo == null && it.rawQuery == null &&
+                it.rawFragment == null
+        )
     }
 
-    suspend fun state(slot: Int): ExpertRecipeJob {
+    /**
+     * Wake the trusted Preview dispatcher for the existing receipt. GET state remains authoritative.
+     * This command never supplies a provider, recipe, user ID or a confirmation.
+     */
+    suspend fun dispatch(slot: Int, ownerRequired: String? = null) {
         require(slot in 1..10)
-        val data = authenticated("slots/$slot").second
+        val (owner, token) = session()
+        require(ownerRequired == null || ownerRequired == owner)
+        val result =
+            exchange("slots/$slot/dispatch", token, null, "application/json", emptyPost = true)
+        require(session().first == owner)
+        val data = JSONObject(result.bytes.decodeToString())
+        val status = data.getString("status")
+        val expected = when (result.code) {
+            200 -> setOf("ready_for_review")
+            202 -> setOf(
+                "rendering",
+                "backup_queued",
+                "wait_for_primary",
+                "ready_for_review",
+                "published",
+                "expired"
+            )
+            503 -> setOf("queued")
+            else -> emptySet()
+        }
+        require(status in expected)
+        receipt(data.getString("jobId"))
+    }
+
+    suspend fun state(slot: Int, ownerRequired: String? = null): ExpertRecipeJob {
+        require(slot in 1..10)
+        val data = authenticated("slots/$slot", ownerRequired = ownerRequired).second
         val job = receipt(data.getString("jobId"))
         val status = data.getString("status")
-        require(status in setOf("submitted", "queued", "rendering", "ready_for_review", "published", "waiting_for_retry", "expired"))
+        require(
+            status in
+                setOf(
+                    "submitted",
+                    "queued",
+                    "rendering",
+                    "ready_for_review",
+                    "published",
+                    "waiting_for_retry",
+                    "expired"
+                )
+        )
         val published = if (status == "published") receipt(data.getString("id")) else null
         return ExpertRecipeJob(job, status, published)
     }
@@ -67,14 +111,16 @@ class ExpertRecipePublicationClient(
         val (owner, data) = authenticated(
             "jobs/${receipt(item.jobId)}/publish",
             JSONObject().put("confirmed", true).put("reviewedSha256", item.digest),
-            ownerRequired = item.owner,
+            ownerRequired = item.owner
         )
         require(owner == item.owner && data.getString("status") == "published")
         return receipt(data.getString("id"))
     }
 
     suspend fun recent(): List<String> {
-        val rows = JSONObject(read("catalog", null, null, "application/json").decodeToString()).getJSONArray("items")
+        val rows = JSONObject(
+            read("catalog", null, null, "application/json").decodeToString()
+        ).getJSONArray("items")
         require(rows.length() <= 20)
         return List(rows.length()) { receipt(rows.getJSONObject(it).getString("id")) }
     }
@@ -85,7 +131,9 @@ class ExpertRecipePublicationClient(
     }
 
     private suspend fun authenticated(
-        path: String, body: JSONObject? = null, ownerRequired: String? = null,
+        path: String,
+        body: JSONObject? = null,
+        ownerRequired: String? = null
     ): Pair<String, JSONObject> {
         val (owner, token) = session()
         require(ownerRequired == null || ownerRequired == owner)
@@ -94,43 +142,74 @@ class ExpertRecipePublicationClient(
         return owner to JSONObject(response.decodeToString())
     }
 
-    private suspend fun read(path: String, token: String?, body: JSONObject?, mime: String): ByteArray =
-        withContext(Dispatchers.IO) {
-            require(token == null || (token.length in 16..8192 && token.none(Char::isWhitespace)))
-            val conn = base.resolve("/api/expert/v2/$path").toURL().openConnection() as HttpsURLConnection
-            try {
-                conn.instanceFollowRedirects = false
-                conn.requestMethod = if (body == null) "GET" else "POST"
-                conn.connectTimeout = 8_000
-                conn.readTimeout = 20_000
-                conn.useCaches = false
-                conn.setRequestProperty("Accept", mime)
-                if (token != null) conn.setRequestProperty("Authorization", "Bearer $token")
-                if (body != null) {
-                    val data = body.toString().encodeToByteArray()
-                    conn.doOutput = true
-                    conn.setRequestProperty("Content-Type", "application/json")
-                    conn.setFixedLengthStreamingMode(data.size)
-                    conn.outputStream.use { it.write(data) }
-                }
-                require(conn.responseCode == 200 && conn.contentType?.substringBefore(';') == mime)
-                val cap = if (mime == "application/json") 360_000 else 262_144
-                ByteArrayOutputStream().use { result ->
-                    conn.inputStream.use { input ->
-                        val buffer = ByteArray(4096)
-                        while (true) {
-                            val size = input.read(buffer)
-                            if (size < 0) break
-                            require(size > 0 && result.size() + size <= cap)
-                            result.write(buffer, 0, size)
-                        }
-                    }
-                    result.toByteArray()
-                }
-            } finally {
-                conn.disconnect()
+    private data class WireResponse(val code: Int, val bytes: ByteArray)
+
+    private suspend fun read(
+        path: String,
+        token: String?,
+        body: JSONObject?,
+        mime: String
+    ): ByteArray {
+        val response = exchange(path, token, body, mime)
+        require(response.code == 200)
+        return response.bytes
+    }
+
+    private suspend fun exchange(
+        path: String,
+        token: String?,
+        body: JSONObject?,
+        mime: String,
+        emptyPost: Boolean = false
+    ): WireResponse = withContext(Dispatchers.IO) {
+        require(token == null || (token.length in 16..8192 && token.none(Char::isWhitespace)))
+        val conn = base.resolve(
+            "/api/expert/v2/$path"
+        ).toURL().openConnection() as HttpsURLConnection
+        try {
+            conn.instanceFollowRedirects = false
+            conn.requestMethod = if (body == null && !emptyPost) "GET" else "POST"
+            conn.connectTimeout = 8_000
+            conn.readTimeout = 20_000
+            conn.useCaches = false
+            conn.setRequestProperty("Accept", mime)
+            if (token != null) conn.setRequestProperty("Authorization", "Bearer $token")
+            if (body != null || emptyPost) {
+                val data = body?.toString()?.encodeToByteArray() ?: ByteArray(0)
+                conn.doOutput = true
+                if (body != null) conn.setRequestProperty("Content-Type", "application/json")
+                conn.setFixedLengthStreamingMode(data.size)
+                conn.outputStream.use { it.write(data) }
             }
+            val code = conn.responseCode
+            require(if (emptyPost) code in setOf(200, 202, 503) else code == 200)
+            require(conn.contentType?.substringBefore(';') == mime)
+            val cap = if (emptyPost) {
+                1024
+            } else if (mime ==
+                "application/json"
+            ) {
+                360_000
+            } else {
+                262_144
+            }
+            ByteArrayOutputStream().use { result ->
+                val stream = if (code == 503) conn.errorStream else conn.inputStream
+                requireNotNull(stream).use { input ->
+                    val buffer = ByteArray(4096)
+                    while (true) {
+                        val size = input.read(buffer)
+                        if (size < 0) break
+                        require(size > 0 && result.size() + size <= cap)
+                        result.write(buffer, 0, size)
+                    }
+                }
+                WireResponse(code, result.toByteArray())
+            }
+        } finally {
+            conn.disconnect()
         }
+    }
 
     private fun receipt(value: String): String = value.also { require(expertReceipt.matches(it)) }
     private fun hash(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes)

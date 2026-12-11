@@ -34,8 +34,12 @@ class FirebaseCommunityHostSession(
     }
     private val session =
         FirebaseCommunitySession(app, environment, expertCatalogSource, sparkAssetIds)
-    private val recipeQueue by lazy { FirebaseExpertRecipeQueue(FirebaseFirestore.getInstance(app)) }
+    private val recipeQueue by lazy {
+        FirebaseExpertRecipeQueue(FirebaseFirestore.getInstance(app))
+    }
+
     @Volatile private var closed = false
+
     @Volatile private var observedIdentity: AccountIdentity? = null
     private val gateway =
         FirebaseAccountGateway(CommunityAuth(app, environment), { activity }, webClientId)
@@ -86,17 +90,27 @@ class FirebaseCommunityHostSession(
     }
 
     fun recipePublicationClient(origin: String): ExpertRecipePublicationClient? =
-        if (canSubmitExpertRecipe()) ExpertRecipePublicationClient(URI(origin), ::publicationSession) else null
+        if (canSubmitExpertRecipe()) {
+            ExpertRecipePublicationClient(
+                URI(origin),
+                ::publicationSession
+            )
+        } else {
+            null
+        }
 
     fun canSubmitExpertRecipe(): Boolean = !closed && observedIdentity?.verified == true
 
-    suspend fun submitExpertRecipe(recipe: ExpertRecipeSubmission): Int {
+    suspend fun submitExpertRecipe(recipe: ExpertRecipeSubmission): SubmittedExpertSlot {
         val (uid, _) = publicationSession()
-        return recipeQueue.submit(uid, recipe) {
-            !closed && observedIdentity?.uid == uid && auth.currentUser?.uid == uid &&
-                auth.currentUser?.isEmailVerified == true
-        }
+        val slot = recipeQueue.submit(uid, recipe) { ownsExpertSlot(uid) }
+        check(ownsExpertSlot(uid))
+        return SubmittedExpertSlot(slot, uid)
     }
+
+    fun ownsExpertSlot(uid: String): Boolean =
+        !closed && observedIdentity?.uid == uid && auth.currentUser?.uid == uid &&
+            auth.currentUser?.isEmailVerified == true
 
     private suspend fun publicationSession(): Pair<String, String> {
         check(!closed)

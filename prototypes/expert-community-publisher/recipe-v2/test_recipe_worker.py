@@ -44,15 +44,18 @@ class WorkerTest(unittest.TestCase):
         ]})
         key = "a" * 40
         app = make_wsgi(db, engine, key, clock=lambda: utc)
-        def send(payload, bearer=key, role="primary"):
+        def send(payload, bearer=key, role="primary", receipt=None):
             raw = json.dumps(payload).encode()
             output = []
             env = dict(PATH_INFO=WORKER_PATH, REQUEST_METHOD="POST", CONTENT_LENGTH=str(len(raw)),
                        CONTENT_TYPE="application/json", HTTP_AUTHORIZATION="Bearer " + bearer)
             env.update({"wsgi.input": BytesIO(raw), "pointify.host_role": role})
+            if receipt is not None:
+                env["pointify.expected_receipt"] = receipt
             reply = b"".join(app(env, lambda state, _: output.append(int(state.split()[0]))))
             return output[0], json.loads(reply)
         self.assertEqual(send(dict(uid=uid, slot=1), bearer="x")[0], 403)
+        self.assertEqual(send(dict(uid=uid, slot=1), receipt=("stale-path", created))[0], 400)
         self.assertEqual(send(dict(uid=uid, slot=1, file="not-a-recipe"))[0], 400)
         if failover:
             with patch("pointify_recipe_worker.render_recipe_v2", side_effect=TimeoutError):

@@ -1,7 +1,6 @@
 """Hosted Android contract fixture. This process never connects to live Firebase."""
 import argparse
 from datetime import datetime, timedelta, timezone
-from io import BytesIO
 import json
 from pathlib import Path
 import ssl
@@ -9,9 +8,10 @@ from wsgiref.simple_server import WSGIRequestHandler, make_server
 
 from firestore_claim import EmulatorFirestore
 from firestore_server import Timestamp, fields
-from pointify_recipe_worker import WORKER_PATH, make_wsgi
+from pointify_recipe_worker import make_wsgi
 from pointify_sprite_renderer import PointifySpriteRenderer
 from publication_gateway import make_publication_wsgi
+from trusted_dispatch import DISPATCH, make_dispatch_wsgi
 
 OWNER = "android-wire-owner"
 STRANGER = "other-fixture-owner"
@@ -23,7 +23,7 @@ def timestamp(time):
     return Timestamp(time.isoformat().replace("+00:00", "Z"))
 
 
-def seed_review(db, assets, native, now):
+def seed_recipe(db, assets, now):
     vocab = json.loads((assets / "vocab.json").read_text())
     recipe = dict(version=2, model=1, tokenIds=[vocab["red"], vocab["dragon"]] + [0] * 10,
                   seed=42, format=1, motion=1, hotX=9, hotY=9)
@@ -35,17 +35,6 @@ def seed_review(db, assets, native, now):
              {"recipe": recipe, "ownerUid": OWNER, "createdAt": timestamp(now - timedelta(seconds=5))}),
         )
     ]})
-    worker = make_wsgi(db, PointifySpriteRenderer(assets, native), FIXTURE_DISPATCH, clock=lambda: now)
-    request = json.dumps({"uid": OWNER, "slot": 1}).encode()
-    statuses = []
-    payload = b"".join(worker({
-        "PATH_INFO": WORKER_PATH, "REQUEST_METHOD": "POST",
-        "CONTENT_TYPE": "application/json", "CONTENT_LENGTH": str(len(request)),
-        "HTTP_AUTHORIZATION": f"Bearer {FIXTURE_DISPATCH}", "wsgi.input": BytesIO(request),
-        "pointify.host_role": "primary",
-    }, lambda line, _: statuses.append(line)))
-    if statuses != ["200 OK"] or json.loads(payload)["status"] != "ready_for_review":
-        raise RuntimeError("isolated renderer did not generate review")
 
 
 def verify_fixture_token(token):
@@ -72,7 +61,11 @@ def main():
     args = parser.parse_args()
     db = EmulatorFirestore(args.firestore_port, "demo-pointify-android-wire")
     now = datetime.now(timezone.utc).replace(microsecond=0)
-    seed_review(db, args.assets, args.native, now)
+    seed_recipe(db, args.assets, now)
+    engine = PointifySpriteRenderer(args.assets, args.native)
+    worker = make_wsgi(db, engine, FIXTURE_DISPATCH, clock=lambda: now)
+    dispatch = make_dispatch_wsgi(db, verify_fixture_token, worker, role="primary",
+                                  dispatcher_key=FIXTURE_DISPATCH, clock=lambda: now)
     publish = make_publication_wsgi(db, verify_fixture_token, clock=lambda: now)
 
     def router(env, start):
@@ -83,7 +76,9 @@ def main():
         if not original.startswith(FIXTURE_PREFIX):
             start("404 Not Found", [("Content-Length", "0")])
             return [b""]
-        return publish(dict(env, PATH_INFO="/v2/community/expert/" + original[len(FIXTURE_PREFIX):]), start)
+        rewritten = dict(env, PATH_INFO="/v2/community/expert/" + original[len(FIXTURE_PREFIX):])
+        selected = dispatch if DISPATCH.fullmatch(rewritten["PATH_INFO"]) else publish
+        return selected(rewritten, start)
 
     with make_server("127.0.0.1", args.https_port, router, handler_class=SilentRequestHandler) as server:
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)

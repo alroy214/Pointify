@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.alroy.pointify.community.firebase.ExpertRecipePublicationClient
 import com.alroy.pointify.community.firebase.ExpertRecipeReview
+import com.alroy.pointify.community.firebase.SubmittedExpertSlot
 import java.nio.ByteBuffer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -30,7 +31,10 @@ private const val PUBLIC_CANDIDATE_EDGE = 18
 private enum class RecipeReviewStage { CLOSED, PENDING, READY, ERROR, DONE }
 
 @Composable
-internal fun RemoteExpertRecipePanel(client: ExpertRecipePublicationClient, slot: Int) {
+internal fun RemoteExpertRecipePanel(
+    client: ExpertRecipePublicationClient,
+    slot: SubmittedExpertSlot
+) {
     var stage by remember(client, slot) { mutableStateOf(RecipeReviewStage.CLOSED) }
     var review by remember(client, slot) { mutableStateOf<ExpertRecipeReview?>(null) }
     var busy by remember(client, slot) { mutableStateOf(false) }
@@ -52,7 +56,17 @@ internal fun RemoteExpertRecipePanel(client: ExpertRecipePublicationClient, slot
     }
     fun refresh() = action {
         review = null
-        val state = client.state(slot)
+        var state = client.state(slot.slot, slot.ownerUid)
+        if (state.status in setOf("submitted", "waiting_for_retry", "queued")) {
+            try {
+                client.dispatch(slot.slot, slot.ownerUid)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                // GET remains authoritative; keep the pending receipt visible.
+            }
+            state = client.state(slot.slot, slot.ownerUid)
+        }
         stage = when (state.status) {
             "ready_for_review" -> {
                 review = client.review(state.id)

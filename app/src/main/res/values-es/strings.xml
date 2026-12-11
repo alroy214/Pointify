@@ -297,6 +297,9 @@
     <string name="editor_share_design">Compartir archivo</string>
     <string name="editor_design_actions">Más acciones del diseño</string>
     <string name="editor_download_image">Exportar imagen</string>
+    <string name="editor_transfer_current_preview">Vista previa actual en PNG</string>
+    <string name="editor_transfer_last_saved">Último diseño guardado</string>
+    <string name="editor_transfer_png_downloads">Vista previa actual en PNG en Descargas</string>
     <string name="editor_download_saved">Imagen guardada en Descargas</string>
     <string name="designer_action">Sugerencia de IA</string>
     <string name="designer_title">Diseñador con IA</string>

@@ -297,6 +297,9 @@
     <string name="editor_share_design">Share File</string>
     <string name="editor_design_actions">More design actions</string>
     <string name="editor_download_image">Export Image</string>
+    <string name="editor_transfer_current_preview">Current preview as PNG</string>
+    <string name="editor_transfer_last_saved">Last saved design</string>
+    <string name="editor_transfer_png_downloads">Current preview as PNG in Downloads</string>
     <string name="editor_download_saved">Image saved to Downloads</string>
     <string name="designer_action">AI Suggestion</string>
     <string name="designer_title">AI Designer</string>

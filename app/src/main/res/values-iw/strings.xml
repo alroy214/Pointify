@@ -292,6 +292,9 @@
     <string name="editor_share_design">שיתוף קובץ</string>
     <string name="editor_design_actions">פעולות עיצוב נוספות</string>
     <string name="editor_download_image">ייצוא תמונה</string>
+    <string name="editor_transfer_current_preview">התצוגה הנוכחית כ־PNG</string>
+    <string name="editor_transfer_last_saved">העיצוב האחרון שנשמר</string>
+    <string name="editor_transfer_png_downloads">התצוגה הנוכחית כ־PNG בתיקיית ההורדות</string>
     <string name="editor_download_saved">התמונה נשמרה בתיקיית ההורדות</string>
     <string name="designer_action">הצעת AI</string>
     <string name="designer_title">מעצב AI</string>

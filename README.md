@@ -52,7 +52,7 @@ Start with a preset, customize the shape and click point, then save it to your l
 
 PR Preview installs alongside Stable with its own signing certificate; it does not update the stable app and does not work with Enabler. Export important designs before switching builds or replacing an old debug-signed installation.
 
-Verify each published APK against the SHA-256 file in its release. When updating an existing PR Preview, use a newer signed APK with the same application ID and certificate.
+Verify each published APK against the SHA-256 file in its release. When updating an existing PR Preview, use a newer signed APK with the same application ID and certificate. New Preview builds use a global build number across PRs; gaps are normal, and a higher build number does not imply a combined feature set.
 
 **CI candidates are not signed distribution releases.** A green PR check can produce a candidate APK or ZIP signed with the CI/debug key; do not install that over an existing permanently signed build. Use the published APK asset from the Releases page for manual testing.
 

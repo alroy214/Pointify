@@ -5,6 +5,11 @@ plugins {
 val prPreview = providers.gradleProperty("pointifyPreview").orNull == "true"
 val pointifyVersion = providers.gradleProperty("pointifyVersion").orElse("0.2.0").get()
 val pointifyVersionCode = providers.gradleProperty("pointifyVersionCode").orElse("2").get().toInt()
+val previewVersionSuffix = if (pointifyVersionCode > 100_000) {
+    "-preview-${pointifyVersionCode - 100_000}"
+} else {
+    "-preview"
+}
 android {
     namespace = "com.alroy.pointify"
     compileSdk {
@@ -35,11 +40,11 @@ android {
         if (prPreview) {
             getByName("debug") {
                 applicationIdSuffix = ".preview"
-                versionNameSuffix = "-preview"
+                versionNameSuffix = previewVersionSuffix
             }
             getByName("release") {
                 applicationIdSuffix = ".preview"
-                versionNameSuffix = "-preview"
+                versionNameSuffix = previewVersionSuffix
             }
         }
     }

@@ -151,11 +151,15 @@ private fun rememberFileImporter(
     val context = LocalContext.current
     return rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            executor.execute({
-                context.getString(
-                    R.string.error_import_design,
-                    it.message ?: context.getString(R.string.error_invalid_file)
-                )
+            executor.execute({ error ->
+                if (error is StudioStaticImageImportFailure) {
+                    context.getString(R.string.status_image_import_failed)
+                } else {
+                    context.getString(
+                        R.string.error_import_design,
+                        error.message ?: context.getString(R.string.error_invalid_file)
+                    )
+                }
             }) {
                 when (val result = files.importer.importFile(uri)) {
                     is StudioImportResult.Image -> {

@@ -45,6 +45,12 @@ class StudioImportFileTest {
             assertTrue(images.contains(image.id))
             assertEquals(initialIds, store.states.first().saved.map { it.id }.toSet())
 
+            input.writeBytes(input.readBytes().take(8).toByteArray())
+            val malformed = runCatching { operations.importer.importFile(uri) }.exceptionOrNull()
+            assertTrue(malformed is StudioStaticImageImportFailure)
+            assertTrue(images.contains(image.id))
+            assertEquals(initialIds, store.states.first().saved.map { it.id }.toSet())
+
             input.writeBytes(
                 ProfileFiles.encode(SavedPointer("tmp", profileName, PointerDesign()), images)
             )

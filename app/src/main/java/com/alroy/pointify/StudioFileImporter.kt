@@ -6,11 +6,14 @@ import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.ProfileFiles
 import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.core.StudioStore
+import java.io.IOException
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+
+internal class StudioStaticImageImportFailure(cause: Exception) : IOException(cause)
 
 internal class StudioFileImporter(
     private val app: Context,
@@ -22,15 +25,21 @@ internal class StudioFileImporter(
     suspend fun importFile(uri: Uri): StudioImportResult {
         val bytes = withContext(Dispatchers.IO) { ProfileFiles.readImportBytes(app, uri) }
         return when (studioImportKind(bytes)) {
-            StudioImportKind.Image -> StudioImportResult.Image(
-                importImageWith { images.importBytes(bytes) }
-            )
+            StudioImportKind.Image -> importStaticFile(bytes)
             StudioImportKind.Gif -> StudioImportResult.GifNotSupported
             StudioImportKind.Profile -> {
                 importDesign(bytes)
                 StudioImportResult.Profile
             }
         }
+    }
+
+    private suspend fun importStaticFile(bytes: ByteArray): StudioImportResult.Image = try {
+        StudioImportResult.Image(importImageWith { images.importBytes(bytes) })
+    } catch (error: IOException) {
+        throw StudioStaticImageImportFailure(error)
+    } catch (error: IllegalArgumentException) {
+        throw StudioStaticImageImportFailure(error)
     }
 
     private suspend fun importImageWith(read: () -> String): String {

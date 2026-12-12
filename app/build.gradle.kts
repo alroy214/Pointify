@@ -19,6 +19,11 @@ val spriteLocalLab = providers.gradleProperty("pointifyEmbeddedSpriteLocalLab").
 val prPreview = providers.gradleProperty("pointifyPreview").orNull == "true"
 val pointifyVersion = providers.gradleProperty("pointifyVersion").orElse("0.2.0").get()
 val pointifyVersionCode = providers.gradleProperty("pointifyVersionCode").orElse("2").get().toInt()
+val previewVersionSuffix = if (pointifyVersionCode > 100_000) {
+    "-preview-${pointifyVersionCode - 100_000}"
+} else {
+    "-preview"
+}
 val pointifyReleaseChannel =
     providers.gradleProperty("pointifyReleaseChannel").orElse("unknown").get()
 require(pointifyReleaseChannel in setOf("stable", "preview", "custom", "unknown"))
@@ -138,11 +143,11 @@ android {
         if (prPreview) {
             getByName("debug") {
                 applicationIdSuffix = ".preview"
-                versionNameSuffix = "-preview"
+                versionNameSuffix = previewVersionSuffix
             }
             getByName("release") {
                 applicationIdSuffix = ".preview"
-                versionNameSuffix = "-preview"
+                versionNameSuffix = previewVersionSuffix
             }
         }
     }

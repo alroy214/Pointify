@@ -1,0 +1,21 @@
+<resources>
+    <string name="backup_title">Copia de seguridad y restauración</string>
+    <string name="backup_description">Guarda los diseños, los favoritos y la apariencia en un archivo. La copia no está cifrada.</string>
+    <string name="backup_export">Exportar copia de seguridad</string>
+    <string name="backup_import">Elegir copia de seguridad</string>
+    <string name="backup_exported">Copia de seguridad guardada.</string>
+    <string name="backup_export_failed">No se pudo guardar la copia de seguridad. No uses el archivo incompleto.</string>
+    <string name="backup_invalid_file">Esta copia no es válida, es demasiado grande o no se puede leer.</string>
+    <string name="backup_restore_title">¿Restaurar desde una copia de seguridad?</string>
+    <plurals name="backup_restore_designs">
+        <item quantity="one">Añade %1$d diseño. Se conservarán los diseños existentes.</item>
+        <item quantity="other">Añade %1$d diseños. Se conservarán los diseños existentes.</item>
+    </plurals>
+    <string name="backup_restore_appearance">Restaurar también la apariencia y añadir los colores personales</string>
+    <string name="backup_restore_confirm">Restaurar</string>
+    <string name="backup_restored">Copia restaurada. No se aplicó ningún diseño.</string>
+    <string name="backup_restore_failed">No se pudo restaurar la copia. Los diseños existentes no cambiaron.</string>
+    <string name="backup_notice_option">Avisarme tras una restauración en segundo plano</string>
+    <string name="backup_notice_description">Solo si la app no está visible. Las exportaciones no generan avisos.</string>
+    <string name="backup_notice_result">Resultado de la restauración de Pointify</string>
+</resources>

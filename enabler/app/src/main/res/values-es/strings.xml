@@ -1,0 +1,24 @@
+<resources>
+    <string name="setup_title">Pointify Enabler</string>
+    <string name="setup_version">API de Android %1$d</string>
+    <string name="setup_checking">Comprobando la compatibilidad local…</string>
+    <string name="setup_refresh">Actualizar diagnóstico</string>
+    <string name="setup_unsupported">Esta API de Android está fuera del intervalo probado.</string>
+    <string name="setup_native">Se detectó la API de punteros de Samsung. Prueba Pointify sin Enabler primero.</string>
+    <string name="setup_host_missing">Pointify no está instalado. Instala primero la versión compatible de la app.</string>
+    <string name="setup_signature_mismatch">Pointify y Enabler tienen firmas distintas. Esta versión no puede conectarse a Pointify.</string>
+    <string name="setup_unsupported_runtime">Este entorno no cumple la política de activación. La compatibilidad con una API de Android no garantiza que el dispositivo sea compatible.</string>
+    <string name="setup_bridge_unavailable">No se detectó el puente del sistema. Es posible que Vector no esté instalado, esté desactivado, tenga un ámbito incorrecto o aún se esté iniciando. Este resultado no confirma su instalación ni su ámbito.</string>
+    <string name="setup_bridge_present">Se publicó el punto de conexión del sistema. Esto indica que hay un enlace con el sistema, pero no confirma la identidad de Vector, el ámbito de Pointify, su disponibilidad actual ni que el puntero se haya sustituido. Consulta Pointify → Acerca de.</string>
+    <string name="setup_instructions_title">Configuración</string>
+    <string name="setup_instructions">Usa una instalación de Vector compatible. Activa solo Pointify Enabler y selecciona System Framework (system, usuario 0) y Pointify (com.alroy.pointify, usuario 0) en su ámbito. Reinicia con el método habitual de tu dispositivo para conservar el acceso root, actualiza el diagnóstico y consulta el estado de Pointify. No cambies otros módulos.</string>
+    <string name="setup_restore_title">Restaurar y desactivar</string>
+    <string name="setup_restore">Restaura el puntero original en Pointify. Desactiva solo Pointify Enabler en Vector y, si es necesario, reinicia con tu método habitual para conservar el acceso root. Esta pantalla no solicita acceso root ni modifica módulos.</string>
+    <string name="setup_scope_title">Verificación del entorno y del ámbito</string>
+    <string name="setup_scope_limit">Esta app no puede leer la configuración privada de Vector sin permisos adicionales. Confirma ambos ámbitos y verifica que el módulo esté activado en Vector. Después, consulta el estado de solo lectura en Pointify. Tener el gestor instalado, una API compatible o un punto de conexión publicado no confirma que Pointify esté conectado.</string>
+    <string name="setup_show_icon">Mostrar icono de la app</string>
+    <string name="setup_icon_failed">No se pudo cambiar la visibilidad del icono en el lanzador.</string>
+    <string name="setup_check_failed">Error de diagnóstico: %1$s</string>
+    <string name="setup_host_confirmed">Puente del sistema conectado. Pointify verificó el punto de conexión por última vez hace %1$d segundos. Es el último resultado correcto, no una supervisión continua.</string>
+    <string name="setup_host_not_seen">El puente del sistema está conectado, pero Pointify aún no ha registrado ninguna comprobación correcta. En Vector, comprueba que estén seleccionados Pointify (com.alroy.pointify, usuario 0) y System Framework. Vuelve a abrir Pointify, consulta Acerca de y después actualiza el diagnóstico aquí.</string>
+</resources>

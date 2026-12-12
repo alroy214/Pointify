@@ -82,6 +82,7 @@ internal fun StudioSettingsScreen(
         modifier = anchor(DetailAnchor.Appearance),
         style = MaterialTheme.typography.titleLarge
     )
+    AppLanguageRow()
     AppearanceControls(state, changeAppearance)
     AppUpdateControls()
     SettingsAboutPanel(anchor(DetailAnchor.About), showAbout)

@@ -52,6 +52,22 @@ Start with a preset, customize the shape and click point, then save it to your l
 
 PR Preview installs alongside Stable with its own signing certificate; it does not update the stable app and does not work with Enabler. Export important designs before switching builds or replacing an old debug-signed installation.
 
+Verify each published APK against the SHA-256 file in its release. When updating an existing PR Preview, use a newer signed APK with the same application ID and certificate.
+
+**CI candidates are not signed distribution releases.** A green PR check can produce a candidate APK or ZIP signed with the CI/debug key; do not install that over an existing permanently signed build. Use the published APK asset from the Releases page for manual testing.
+
+### Planned in-app update channels
+
+The following describes the intended direct-distribution updater, not a promise that every channel is already live. After the update ships, **Settings → App updates** will offer:
+
+- **Stable:** the default; looks for signed `vX.Y.Z` releases.
+- **Main Preview:** development releases tagged `main-preview-vX.Y.Z`. This channel updates the same installation as Stable and uses the same signing certificate. Switching channels does not downgrade the installed app.
+- **Custom:** a user-selected public HTTPS release manifest for the direct build. It is a source, not another Pointify edition. Do not put private credentials in the URL.
+
+PR Preview remains separate from Main Preview. Main Preview is only announced as available once a signed release and its channel metadata have been verified. Switching channels or changing a custom source must refresh the release information before offering installation; an older version is never offered as an upgrade. Review the release notes, then choose Update now and confirm the Android installer. Canceling installation must not be treated as a successful update.
+
+The planned Galaxy Store build (`-gx`) has no GitHub or custom updater and uses the store for its updates. No channel installs an APK silently.
+
 ### Pointify Enabler: when do I need it?
 
 <p><a href="enabler/README.md"><img src="enabler/app/src/main/res/drawable-xxxhdpi/pointify_icon_artwork.webp" alt="Pointify Enabler icon" width="52"></a></p>

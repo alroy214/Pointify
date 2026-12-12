@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.dp
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerDesign
 import com.alroy.pointify.core.SavedPointer
+import com.alroy.pointify.designer.AiDesignerEntry
 
 @Composable
 internal fun StudioCustomizeScreen(
@@ -55,7 +56,8 @@ internal fun StudioCustomizeScreen(
             previewSeconds,
             cancelPreview,
             importImage,
-            importDesign
+            importDesign,
+            aiDesigner = { AiDesignerEntry(images, actions.enabled, edit) }
         )
     }
     if (wide) {

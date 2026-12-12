@@ -1,0 +1,81 @@
+package com.alroy.pointify
+
+import android.content.Context
+import android.net.Uri
+import com.alroy.pointify.core.LocalImages
+import com.alroy.pointify.core.ProfileFiles
+import com.alroy.pointify.core.SavedPointer
+import com.alroy.pointify.core.StudioStore
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+
+internal class StudioFileImporter(
+    private val app: Context,
+    private val store: StudioStore,
+    private val images: LocalImages
+) {
+    suspend fun importImage(uri: Uri): String = importImageWith { images.import(uri) }
+
+    suspend fun importFile(uri: Uri): StudioImportResult {
+        val bytes = withContext(Dispatchers.IO) { ProfileFiles.readImportBytes(app, uri) }
+        return when (studioImportKind(bytes)) {
+            StudioImportKind.Image -> StudioImportResult.Image(
+                importImageWith { images.importBytes(bytes) }
+            )
+            StudioImportKind.Gif -> StudioImportResult.GifNotSupported
+            StudioImportKind.Profile -> {
+                importDesign(bytes)
+                StudioImportResult.Profile
+            }
+        }
+    }
+
+    private suspend fun importImageWith(read: () -> String): String {
+        var importedId: String? = null
+        var completed = false
+        try {
+            withContext(Dispatchers.IO) { importedId = read() }
+            val id = requireNotNull(importedId)
+            completed = true
+            return id
+        } finally {
+            if (!completed) {
+                withContext(NonCancellable + Dispatchers.IO) { importedId?.let(images::remove) }
+            }
+        }
+    }
+
+    private suspend fun importDesign(bytes: ByteArray) {
+        var imported: SavedPointer? = null
+        var committed = false
+        try {
+            withContext(Dispatchers.IO) { imported = ProfileFiles.decode(bytes, images) }
+            val profile = requireNotNull(imported)
+            coroutineContext.ensureActive()
+            // Finish the bounded persistence transaction once started. Cancellation
+            // after a committed write must never delete the referenced image.
+            withContext(NonCancellable) {
+                store.change { current ->
+                    val name =
+                        uniqueImportedDesignName(
+                            profile.name,
+                            current.saved.map {
+                                it.name
+                            }.toSet()
+                        )
+                    current.copy(saved = current.saved + profile.copy(name = name))
+                }
+                committed = true
+            }
+        } finally {
+            if (!committed) {
+                withContext(NonCancellable + Dispatchers.IO) {
+                    imported?.design?.imageId?.let(images::remove)
+                }
+            }
+        }
+    }
+}

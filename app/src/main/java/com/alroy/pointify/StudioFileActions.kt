@@ -55,7 +55,7 @@ internal fun rememberStudioFileActions(
             executor.execute({
                 it.message ?: context.getString(R.string.status_image_import_failed)
             }) {
-                onImageImported(files.importImage(uri))
+                onImageImported(files.importer.importImage(uri))
                 onMessage(context.getString(R.string.status_image_imported))
             }
         }
@@ -73,7 +73,8 @@ internal fun rememberStudioFileActions(
         }
     }
     val imageExporter = rememberImageExporter(files, executor, canStart, onMessage)
-    val profileImporter = rememberProfileImporter(files, executor, onMessage, onDesignImported)
+    val profileImporter =
+        rememberFileImporter(files, executor, onMessage, onImageImported, onDesignImported)
     val designs = DesignActions(
         ids = profiles.map { it.id }.toSet(),
         enabled = enabled,
@@ -140,10 +141,11 @@ private fun rememberImageExporter(
 }
 
 @Composable
-private fun rememberProfileImporter(
+private fun rememberFileImporter(
     files: StudioFileOperations,
     executor: FileActionExecutor,
     onMessage: (String) -> Unit,
+    onImageImported: (String) -> Unit,
     onDesignImported: () -> Unit
 ): androidx.activity.compose.ManagedActivityResultLauncher<Array<String>, android.net.Uri?> {
     val context = LocalContext.current
@@ -155,9 +157,19 @@ private fun rememberProfileImporter(
                     it.message ?: context.getString(R.string.error_invalid_file)
                 )
             }) {
-                files.importDesign(uri)
-                onMessage(context.getString(R.string.status_design_imported))
-                onDesignImported()
+                when (val result = files.importer.importFile(uri)) {
+                    is StudioImportResult.Image -> {
+                        onImageImported(result.id)
+                        onMessage(context.getString(R.string.status_image_imported))
+                    }
+                    StudioImportResult.Profile -> {
+                        onMessage(context.getString(R.string.status_design_imported))
+                        onDesignImported()
+                    }
+                    StudioImportResult.GifNotSupported -> {
+                        onMessage(context.getString(R.string.status_gif_import_not_supported))
+                    }
+                }
             }
         }
     }

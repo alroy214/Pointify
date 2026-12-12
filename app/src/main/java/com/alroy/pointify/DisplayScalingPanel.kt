@@ -19,7 +19,9 @@ internal fun DisplayScalingPanel(
     draft: PointerDesign,
     reset: () -> Unit,
     edit: (PointerDesign) -> Unit,
-    copyDiagnostics: () -> Unit
+    copyDiagnostics: () -> Unit,
+    automaticEnabled: Boolean,
+    openScalingSettings: () -> Unit
 ) {
     Column(Modifier.fillMaxWidth().testTag("studio-detail-end")) {
         Panel(stringResource(R.string.ui_display_scaling), reset = reset, modifier = modifier) {
@@ -34,20 +36,37 @@ internal fun DisplayScalingPanel(
             ) {
                 edit(draft.withExternalMultiplier(it / PointerLimits.PERCENT))
             }
-            Text(
-                stringResource(
-                    if (AdaptiveScalingService.isSupported()) {
-                        R.string.adaptive_scaling_experimental_note
-                    } else {
-                        R.string.display_profile_global_note
-                    }
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+            DisplayScalingGuidance(
+                AdaptiveScalingService.isSupported(),
+                automaticEnabled,
+                openScalingSettings
             )
             TextButton(onClick = copyDiagnostics) {
                 Text(stringResource(R.string.ui_copy_display_diagnostics))
             }
+        }
+    }
+}
+
+@Composable
+internal fun DisplayScalingGuidance(
+    supported: Boolean,
+    automaticEnabled: Boolean,
+    openScalingSettings: () -> Unit
+) {
+    val message = when {
+        !supported -> R.string.display_profile_global_note
+        !automaticEnabled -> R.string.display_scaling_auto_off
+        else -> R.string.adaptive_scaling_experimental_note
+    }
+    Text(
+        stringResource(message),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    if (supported) {
+        TextButton(onClick = openScalingSettings) {
+            Text(stringResource(R.string.display_scaling_settings))
         }
     }
 }

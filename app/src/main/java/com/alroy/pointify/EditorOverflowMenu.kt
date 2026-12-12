@@ -31,9 +31,10 @@ internal fun EditorOverflowMenu(
     actions: DesignActions,
     saveNew: () -> Unit
 ) {
+    if (!hasSavedDesign && profile == null) return
     var open by remember(profile?.id, actions.enabled) { mutableStateOf(false) }
     Box {
-        EditorOverflowTrigger(actions.enabled && (hasSavedDesign || profile != null)) {
+        EditorOverflowTrigger(actions.enabled) {
             open = true
         }
         DropdownMenu(expanded = open && actions.enabled, onDismissRequest = { open = false }) {

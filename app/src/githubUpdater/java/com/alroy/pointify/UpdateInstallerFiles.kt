@@ -1,5 +1,6 @@
 package com.alroy.pointify
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
@@ -12,6 +13,10 @@ import java.io.IOException
 class UpdateInstallerFiles : FileProvider()
 
 internal object UpdateInstaller {
+    // Cancellation or installer rejection may be retried from the same verified temporary APK.
+    fun shouldDiscard(resultCode: Int, requestedKey: String?, currentKey: String): Boolean =
+        resultCode == Activity.RESULT_OK && requestedKey == currentKey
+
     @Suppress("DEPRECATION") // The system Activity provides confirmation and an explicit result.
     fun intent(context: Context, apk: File): Intent {
         val uri = FileProvider.getUriForFile(

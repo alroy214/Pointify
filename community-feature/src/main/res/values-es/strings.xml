@@ -46,6 +46,9 @@
     <string name="community_refresh">Actualizar</string>
     <string name="community_sign_in">Iniciar sesión</string>
     <string name="community_sign_in_google">Continuar con Google</string>
+    <string name="community_google_unavailable">El inicio de sesión con Google no está disponible aquí. Usa el correo electrónico y la contraseña.</string>
+    <string name="community_google_no_account">No hay ninguna cuenta de Google disponible. Añade una en los ajustes de Android o usa el correo electrónico y la contraseña.</string>
+    <string name="community_google_failed">No se pudo iniciar sesión con Google. Inténtalo de nuevo o usa el correo electrónico y la contraseña.</string>
     <string name="community_email">Correo electrónico</string>
     <string name="community_password">Contraseña</string>
     <string name="community_reset_password">Restablecer contraseña</string>

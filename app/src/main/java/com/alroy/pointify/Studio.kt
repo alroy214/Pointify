@@ -370,9 +370,14 @@ private class StudioContent(
             draft = draft,
             reset = resetActions::resetProfiles,
             edit = editorActions::edit,
+            automaticEnabled = state.adaptiveScalingEnabled,
+            openScalingSettings = {
+                navigation.expand(Screen.Settings, DetailAnchor.ScalingSettings)
+            },
             copyDiagnostics = {
-                copyDisplayDiagnostics(context, display, draft, engine)
-                runtime.status = context.getString(R.string.status_diagnostics_copied)
+                runtime.status = context.getString(
+                    copyDisplayDiagnostics(context, display, draft, engine)
+                )
             }
         )
     }
@@ -612,18 +617,6 @@ private class StudioPointerControls(
     fun restore() {
         if (enabled()) actions.restore()
     }
-}
-
-private fun copyDisplayDiagnostics(
-    context: android.content.Context,
-    display: StudioDisplay,
-    design: PointerDesign,
-    engine: PointerEngine
-) {
-    val report = display.diagnostics(design, engine)
-    context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(
-        android.content.ClipData.newPlainText("Pointify diagnostics", report)
-    )
 }
 
 /** A destination is data, not a captured UI callback. */

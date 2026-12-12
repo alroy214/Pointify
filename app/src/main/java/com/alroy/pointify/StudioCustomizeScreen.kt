@@ -76,6 +76,7 @@ internal fun StudioCustomizeScreen(
                     tryAction = tryAction
                 )
                 Precision(draft, images, edit, anchor(DetailAnchor.Precision))
+                displayScaling()
             }
             Column(Modifier.weight(1f)) {
                 EditorControls(draft, edit, anchor(DetailAnchor.Shape))
@@ -91,6 +92,6 @@ internal fun StudioCustomizeScreen(
         )
         EditorControls(draft, edit, anchor(DetailAnchor.Shape))
         Precision(draft, images, edit, anchor(DetailAnchor.Precision))
+        displayScaling()
     }
-    displayScaling()
 }

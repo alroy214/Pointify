@@ -85,9 +85,9 @@ class CommunityAccountController(
                         busy = false,
                         failed = !ok && !google,
                         requestSent = ok && sent,
-                        googleProblem = googleProblem.takeIf {
-                            mutable.value.status == CommunityAccountStatus.SIGNED_OUT
-                        },
+                        googleProblem = if (google && mutable.value.status == CommunityAccountStatus.SIGNED_OUT) {
+                            googleProblem ?: GoogleSignInProblem.FAILED
+                        } else null,
                     )
                 }
             }
@@ -108,12 +108,12 @@ class CommunityAccountController(
         if (email.isBlank() || password.isEmpty()) return
         action(CommunityAccountStatus.SIGNED_OUT) {
             gateway.emailSignIn(email.trim(), password)
-            true
+            gateway.currentIdentity() != null
         }
     }
     fun googleSignIn() = action(CommunityAccountStatus.SIGNED_OUT, google = true) {
         gateway.googleSignIn()
-        true
+        gateway.currentIdentity() != null
     }
     fun resetPassword(email: String) {
         if (email.isBlank()) return

@@ -354,5 +354,9 @@
     <string name="editor_transfer_current_preview">Vista previa actual en PNG</string>
     <string name="editor_transfer_last_saved">Último diseño guardado</string>
     <string name="editor_transfer_png_destination">Vista previa actual como PNG; elige dónde guardarla</string>
+    <string name="status_gif_import_too_large">El GIF es demasiado grande. Elige un archivo de hasta 256 KiB.</string>
+    <string name="status_image_import_too_large">La imagen es demasiado grande. Elige un archivo de hasta 8 MB.</string>
+    <string name="status_profile_import_too_large">El archivo de diseño es demasiado grande. Elige un archivo de hasta 12 MB.</string>
+    <string name="status_gif_import_not_supported">La importación de GIF aún no está disponible. Elige PNG, WebP o JPEG.</string>
     <string name="designer_refresh_suggestions">Actualizar</string>
 </resources>

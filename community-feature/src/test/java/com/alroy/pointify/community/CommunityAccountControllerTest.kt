@@ -23,16 +23,17 @@ class CommunityAccountControllerTest {
         var fail = false
         var cleanup = true
         var googleError: Exception? = null
+        var noSession = false
         override fun currentIdentity() = identity
         override suspend fun emailSignIn(email: String, password: String) {
             calls++
             gate?.await()
             if (fail) error("private provider message")
-            identity = AccountIdentity("viewer",false)
+            if (!noSession) identity = AccountIdentity("viewer",false)
         }
         override suspend fun googleSignIn() {
             googleError?.let { throw it }
-            identity = AccountIdentity("google", true)
+            if (!noSession) identity = AccountIdentity("google", true)
         }
         override suspend fun sendVerification() = Unit
         override suspend fun refreshVerification() { identity = identity?.copy(verified=true) }
@@ -130,6 +131,33 @@ class CommunityAccountControllerTest {
         runCurrent()
         assertTrue(vm.state.value.requestSent)
         assertNull(vm.state.value.googleProblem)
+    }
+
+    @Test fun successfulProviderReturnWithoutIdentityIsNotSilentSuccess() = runTest(dispatcher) {
+        val gateway = Gateway().also { it.noSession = true }
+        val changes = mutableListOf<AccountIdentity?>()
+        val vm = CommunityAccountController(gateway) { changes.add(it) }
+
+        vm.googleSignIn()
+        runCurrent()
+        assertEquals(CommunityAccountStatus.SIGNED_OUT, vm.state.value.status)
+        assertEquals(GoogleSignInProblem.FAILED, vm.state.value.googleProblem)
+        assertFalse(vm.state.value.busy)
+
+        vm.emailSignIn("a@example.invalid", "password")
+        runCurrent()
+        assertEquals(CommunityAccountStatus.SIGNED_OUT, vm.state.value.status)
+        assertTrue(vm.state.value.failed)
+        assertNull(vm.state.value.googleProblem)
+        assertTrue(changes.isEmpty())
+
+        gateway.noSession = false
+        vm.googleSignIn()
+        runCurrent()
+        assertEquals(CommunityAccountStatus.VERIFIED, vm.state.value.status)
+        assertNull(vm.state.value.googleProblem)
+        assertFalse(vm.state.value.failed)
+        assertEquals(listOf(AccountIdentity("google", true)), changes)
     }
 
     @Test fun failuresAndResetDoNotAdmitUser() = runTest(dispatcher) {

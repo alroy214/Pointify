@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -20,6 +21,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerDesign
@@ -78,20 +82,7 @@ private fun HomePointerStage(
         modifier = Modifier.fillMaxWidth().testTag("stage-Home"),
         verticalArrangement = Arrangement.spacedBy(StudioDimensions.ContentGap)
     ) {
-        if (problem != null) {
-            Surface(shape = panelShape, color = MaterialTheme.colorScheme.errorContainer) {
-                Text(
-                    problem,
-                    Modifier.fillMaxWidth().padding(StudioDimensions.PanelPadding),
-                    color = MaterialTheme.colorScheme.onErrorContainer
-                )
-            }
-        }
-        Text(
-            stringResource(R.string.ui_your_studio),
-            style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.SemiBold
-        )
+        HomePointerHeading(problem)
         Hero(homeDraft, images, wide, labelTag = "home-preview-label")
         Row(
             Modifier.fillMaxWidth(),
@@ -129,6 +120,35 @@ private fun HomePointerStage(
                 Text(stringResource(R.string.ui_customize))
             }
         }
+    }
+}
+
+@Composable
+internal fun HomePointerHeading(problem: String?) {
+    Column {
+        Column(
+            Modifier.fillMaxWidth().testTag(
+                "home-pointer-feedback"
+            ).semantics(mergeDescendants = true) {
+                liveRegion = LiveRegionMode.Polite
+            }
+        ) {
+            if (problem != null) {
+                Surface(shape = panelShape, color = MaterialTheme.colorScheme.errorContainer) {
+                    Text(
+                        problem,
+                        Modifier.fillMaxWidth().padding(StudioDimensions.PanelPadding),
+                        color = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                }
+                Spacer(Modifier.height(StudioDimensions.ContentGap))
+            }
+        }
+        Text(
+            stringResource(R.string.ui_your_studio),
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.SemiBold
+        )
     }
 }
 

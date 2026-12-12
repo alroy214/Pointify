@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Human review pending. Local demo only; not shipped. -->
+<resources>
+    <string name="ui_settings">Ajustes</string>
+    <string name="ui_cancel">Cancelar</string>
+    <string name="ui_save">Guardar</string>
+    <string name="ui_apply_pointer">Aplicar puntero</string>
+    <string name="a11y_save_color">Guardar el color seleccionado</string>
+    <string name="display_next_apply">Próxima aplicación: %1$d px · %2$s · densidad de pantalla %3$.2f · %4$s</string>
+    <plurals name="ui_design_count">
+        <item quantity="one">%1$d diseño</item>
+        <item quantity="other">%1$d diseños</item>
+    </plurals>
+</resources>

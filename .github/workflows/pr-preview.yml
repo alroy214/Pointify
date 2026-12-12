@@ -15,8 +15,60 @@ jobs:
   validate:
     needs: quality
     uses: ./.github/workflows/checks.yml
+  expert-publication-rehearsal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Build pinned Expert renderer for isolated rehearsal
+        run: |
+          set -euo pipefail
+          root="$GITHUB_WORKSPACE/prototypes/expert-community-publisher"
+          work="$RUNNER_TEMP/pointify-expert-rehearsal"
+          mkdir -p "$work"
+          (cd "$work"; bash "$root/hosting/vercel/fetch-provider-assets.sh")
+          bash "$root/hosting/stage-preview.sh" vercel "$work/verified_assets" "$work/worker"
+          python -m pip install -r "$root/requirements.txt"
+          echo "POINTIFY_SPRITE_ASSETS=$work/worker/verified_assets" >> "$GITHUB_ENV"
+          echo "POINTIFY_SPRITE_NATIVE=$work/worker/verified_assets/pointify-mp1.so" >> "$GITHUB_ENV"
+      - name: Run real PNG/GIF publication rehearsal without live credentials
+        env:
+          POINTIFY_V2_EMULATOR_PORT: '8080'
+        run: |
+          set -euo pipefail
+          root="$GITHUB_WORKSPACE/prototypes/expert-community-publisher"
+          export PYTHONPATH="$root:$root/recipe-v2"
+          work="$RUNNER_TEMP/pointify-expert-rehearsal"
+          # Open local emulator only for the trusted worker REST rehearsal.
+          # Client permission tests run separately in the canonical #92 rules suite.
+          cat > "$work/firestore.rules" <<'RULES'
+          rules_version = '2';
+          service cloud.firestore {
+            match /databases/{database}/documents {
+              match /{document=**} { allow read, write: if true; }
+            }
+          }
+          RULES
+          printf '%s\n' '{"firestore":{"rules":"firestore.rules"},"emulators":{"firestore":{"host":"127.0.0.1","port":8080},"ui":{"enabled":false},"singleProjectMode":false}}' > "$work/firebase.json"
+          cd "$work"
+          npx --yes firebase-tools@14.0.0 emulators:exec --only firestore --project demo-pointify-expert --config firebase.json 'python -m unittest -v test_dispatch_emulator test_protected_primary_emulator > expert-rehearsal.log 2>&1' || { cat expert-rehearsal.log; exit 1; }
+          cat expert-rehearsal.log
+          grep -q 'Ran 2 tests' expert-rehearsal.log
+          if grep -qi 'skipped' expert-rehearsal.log; then exit 1; fi
   validated-candidate:
-    needs: validate
+    needs: [validate, expert-publication-rehearsal]
     if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:

@@ -149,12 +149,20 @@ private fun rememberFileImporter(
     onDesignImported: () -> Unit
 ): androidx.activity.compose.ManagedActivityResultLauncher<Array<String>, android.net.Uri?> {
     val context = LocalContext.current
+    var importedGif by androidx.compose.runtime.remember {
+        mutableStateOf<com.alroy.pointify.engine.CursorGif.Clip?>(null)
+    }
+    importedGif?.let { clip ->
+        ImportedGifDialog(clip) { importedGif = null }
+    }
     return rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             executor.execute({ error ->
                 when {
                     error is StudioStaticImageImportFailure ->
                         context.getString(R.string.status_image_import_failed)
+                    error is StudioGifImportFailure ->
+                        context.getString(R.string.imported_gif_invalid)
                     error is StudioImportLimitFailure -> context.getString(
                         when (error.kind) {
                             StudioImportKind.Gif -> R.string.status_gif_import_too_large
@@ -177,9 +185,7 @@ private fun rememberFileImporter(
                         onMessage(context.getString(R.string.status_design_imported))
                         onDesignImported()
                     }
-                    StudioImportResult.GifNotSupported -> {
-                        onMessage(context.getString(R.string.status_gif_import_not_supported))
-                    }
+                    is StudioImportResult.Gif -> importedGif = result.clip
                 }
             }
         }

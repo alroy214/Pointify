@@ -190,7 +190,7 @@ internal fun DesignerSuggestions(description: String, changeDescription: (String
 }
 
 @Composable
-internal fun DesignerExpert(open: (() -> Unit)?) {
+internal fun DesignerExpert(open: (() -> Unit)?, checked: Boolean = false) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -201,7 +201,8 @@ internal fun DesignerExpert(open: (() -> Unit)?) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Checkbox(
-                checked = false,
+                checked = checked,
+                modifier = Modifier.testTag("designer-expert-toggle"),
                 onCheckedChange = open?.let { action ->
                     { action() }
                 },

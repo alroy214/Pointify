@@ -7,7 +7,7 @@ Main and Preview are separate Android applications and use separate existing sig
 | Main | com.alroy.pointify | pointify-signing |
 | Preview | com.alroy.pointify.preview | pointify-preview-signing |
 
-Never regenerate either key for routine updates. Preview uses the candidate workflow's global run number for both the displayed Preview number and Android version code (100000 + run number). New PRs do not reset the counter; failed runs may leave gaps and reruns retain their original number. CI-built APK versionName includes the same number (`0.2.x-preview-N`). Historical releases are preserved. Stable version numbering and both signing identities are unchanged.
+Never regenerate either key for routine updates. Preview uses the candidate workflow's global run number for the displayed Preview number and Android version code (100000 + run number). New PRs do not reset the counter; failed runs may leave gaps and reruns retain their number. CI APK versionName includes the same number (0.2.x-preview-N). Historical releases and both signing identities remain unchanged.
 
 ## Environment configuration
 

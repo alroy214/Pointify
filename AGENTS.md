@@ -14,6 +14,7 @@ These instructions apply to all production code, experimental modules, documenta
 - Inspect the current branch, issue, relevant code and active PRs before editing. Keep changes focused and avoid interfering with parallel work.
 - Preserve existing behavior, Android API 29+ installation support, application IDs, signing identity, saved profile compatibility and native pointer behavior unless an explicitly approved change requires otherwise.
 - Keep business logic separate from UI and Android/OEM integrations. Use typed state, resource strings, direction-aware UI, shared model limits and existing design tokens; follow the engineering standard instead of introducing duplicate conventions.
+- Follow the user-facing product-copy and delivery requirements in the engineering quality standard. Keep internal validation language out of ordinary product descriptions and UI; retain meaningful compatibility and safety information.
 - Prefer small, testable changes over speculative abstraction or arbitrary complexity targets. Add regression tests for changed behavior.
 - AI experiments must remain isolated from production until approved integration; follow the AI standard from the first implementation.
 - Never weaken checks, suppress findings broadly, bypass branch protection, expose credentials or private logs, or merge without owner approval. Do not change signing or publish a release without explicit authorization.

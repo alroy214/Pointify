@@ -5,9 +5,8 @@ plugins {
 val prPreview = providers.gradleProperty("pointifyPreview").orNull == "true"
 val pointifyVersion = providers.gradleProperty("pointifyVersion").orElse("0.2.0").get()
 val pointifyVersionCode = providers.gradleProperty("pointifyVersionCode").orElse("2").get().toInt()
-val previewVersionCodeBase = 100_000
-val previewVersionSuffix = if (pointifyVersionCode > previewVersionCodeBase) {
-    "-preview-${pointifyVersionCode - previewVersionCodeBase}"
+val previewVersionSuffix = if (pointifyVersionCode > 100_000) {
+    "-preview-${pointifyVersionCode - 100_000}"
 } else {
     "-preview"
 }

@@ -56,13 +56,13 @@ PR Preview installs alongside Stable with its own signing certificate; it does n
 
 <p><a href="enabler/README.md"><img src="enabler/app/src/main/res/drawable-xxxhdpi/pointify_icon_artwork.webp" alt="Pointify Enabler icon" width="52"></a></p>
 
-**On a compatible Samsung Galaxy:** install Pointify only. It can change the mouse pointer system-wide, including outside the app, without root or Enabler.
+**Want to use Pointify on a non-Samsung device?** Pointify Enabler is an add-on for rooted devices that lets you change the system pointer.
 
-**On a supported Google Pixel:** Pointify can design and save pointers on its own. If you already have a working **Vector (API 102)** setup, the separate Enabler APK lets Pointify apply and restore the system pointer. You still design and apply from Pointify; Enabler adds the system connection, not a second editor.
+Already running **Vector (API 102)**? Use the matching signed releases of Pointify and Enabler, not Pointify Preview. [Latest Enabler releases](https://github.com/alroy214/Pointify/releases?q=%22Independent+Enable+release%22&expanded=true) · [Compatibility and setup](enabler/README.md)
 
-Enabler works only on supported runtimes with a matching permanent release signature. It **does not work with Pointify Preview**. Enabler v1 was physically verified on a Pixel 9 Pro XL; that does not guarantee support for every Pixel, firmware, or Enabler version.
+**On a compatible Samsung Galaxy**, install Pointify only. No root or Enabler needed.
 
-[Read Enabler compatibility and setup](enabler/README.md).
+*tested only on Pixels*
 
 ## Compatibility
 
@@ -72,7 +72,7 @@ Enabler works only on supported runtimes with a matching permanent release signa
 | Samsung Galaxy | Native Apply and Restore on firmware exposing the compatible OEM API |
 | Samsung DeX and external displays | Reference-display size settings |
 | Samsung Multi Control | Native system pointer where supported by firmware |
-| Non-Samsung Android | Design studio and local library; system-wide Apply is available only on supported Google Pixel setups using Enabler |
+| Non-Samsung Android | Design studio and local library; for system-wide Apply, check [Enabler compatibility](enabler/README.md) |
 | Root and Accessibility | Not required for the studio or the compatible Samsung native path; Enabler requires an existing working Vector setup |
 
 Wallpaper-derived colors require Android 12 or newer. Manual themes remain available on earlier Android versions.

@@ -1,5 +1,6 @@
 package com.alroy.pointify.engine
 
+import android.util.Log
 import android.view.MotionEvent
 import android.view.PointerIcon
 import java.lang.reflect.InvocationTargetException
@@ -68,6 +69,7 @@ class SamsungEngine : PointerEngine {
             setter ?: return EngineResult.Failed("Native pointer API not found on this firmware.")
         return try {
             method.invoke(null, MotionEvent.TOOL_TYPE_MOUSE, icon)
+            Log.i("PointifyScaling", "OEM pointer submission: restore=${icon == null}")
             EngineResult.Submitted
         } catch (e: InvocationTargetException) {
             EngineResult.Failed(e.cause?.javaClass?.simpleName ?: e.javaClass.simpleName)

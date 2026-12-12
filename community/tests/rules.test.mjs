@@ -560,6 +560,41 @@ test('Expert recipe queue is opt-in; trusted reviews and catalog stay server-onl
     await assertFails(getDoc(slot(guest)));
     await assertFails(deleteDoc(slot(client)));
 
+    // A valid animated recipe is permitted; the uploaded file itself never is.
+    const gifSlot = doc(client,'expertRecipeRequests',uid,'slots','2');
+    const gifRecipe = {...recipe,format:1,motion:1};
+    const gifBytes = Bytes.fromUint8Array(new Uint8Array([71,73,70,56,57,97]));
+    await assertFails(setDoc(gifSlot,{...pending,recipe:gifRecipe,payload:gifBytes}));
+    await assertFails(setDoc(gifSlot,{...pending,recipe:{...gifRecipe,payloadBase64:'R0lGODlh'}}));
+    await assertSucceeds(setDoc(gifSlot,{...pending,recipe:gifRecipe}));
+
+    // Actual V2 gateway storage paths are not client endpoints, including
+    // a verified admitted owner and an otherwise open public catalog.
+    const receipt='a'.repeat(64);
+    const paths=[
+      ['expertV2TrustedJobs',receipt],
+      ['expertV2PrivateReviews',receipt],
+      ['expertV2PublicMedia',receipt],
+      ['expertV2PublicationCounts',receipt],
+      ['expertV2PublicFeed','recent'],
+    ];
+    const attempted={ownerUid:uid,mime:'image/gif',payload:gifBytes,status:'published'};
+    for (const [collection,id] of paths) {
+      await assertFails(setDoc(doc(client,collection,id),attempted));
+      await assertFails(setDoc(doc(other,collection,id),attempted));
+      if (collection !== 'expertV2PublicFeed') {
+        await env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(),collection,id),attempted));
+        try {
+          await assertFails(getDoc(doc(client,collection,id)));
+          await assertFails(getDoc(doc(guest,collection,id)));
+          await assertFails(updateDoc(doc(client,collection,id),{status:'hidden'}));
+          await assertFails(deleteDoc(doc(client,collection,id)));
+        } finally {
+          await env.withSecurityRulesDisabled(ctx => deleteDoc(doc(ctx.firestore(),collection,id)));
+        }
+      }
+    }
+
     const feed = clientDb => doc(clientDb,'expertV2PublicFeed','recent');
     await env.withSecurityRulesDisabled(ctx => setDoc(feed(ctx.firestore()),{items:[]}));
     await assertFails(getDoc(feed(guest))); // Catalog reads use the gateway, not Firestore.
@@ -569,6 +604,7 @@ test('Expert recipe queue is opt-in; trusted reviews and catalog stay server-onl
     await env.withSecurityRulesDisabled(async ctx => {
       const admin=ctx.firestore();
       await deleteDoc(slot(admin));
+      await deleteDoc(doc(admin,'expertRecipeRequests',uid,'slots','2'));
       await deleteDoc(doc(admin,'expertV2PublicFeed','recent'));
       await deleteDoc(doc(admin,'config/expertRecipeQueue'));
       await setDoc(doc(admin,'config/community'),{enabled:false,writesEnabled:false,publicReadEnabled:true});

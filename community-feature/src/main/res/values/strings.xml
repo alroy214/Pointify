@@ -122,5 +122,6 @@
         <item>Turquoise</item><item>Pink</item><item>Gold</item><item>Lilac</item>
     </string-array>
     <string name="community_handle_reroll">Randomize</string>
+    <string name="community_error_image_not_allowed">Only vector pointers can be published. Pick a design without a custom image.</string>
     <string name="community_generated_public_title">A public name is assigned automatically. Your local name is never uploaded.</string>
 </resources>

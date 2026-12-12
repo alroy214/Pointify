@@ -162,6 +162,7 @@ private fun CommunityFailure.messageResource(): Int = when (this) {
     CommunityFailure.CONNECTION -> R.string.community_error_connection
     CommunityFailure.ACCESS -> R.string.community_error_access
     CommunityFailure.CAPACITY -> R.string.community_error_capacity
+    CommunityFailure.IMAGE_NOT_ALLOWED -> R.string.community_error_image_not_allowed
     CommunityFailure.UNKNOWN -> R.string.community_action_failed
 }
 

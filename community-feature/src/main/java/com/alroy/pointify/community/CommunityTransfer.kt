@@ -16,6 +16,7 @@ data class CommunityPointer(
 class CommunityDesignPayload(val pointer: CommunityPointer, image: ByteArray?) {
     private val imageBytes = image?.copyOf()
     init { require(imageBytes == null || imageBytes.size in 1..51200) }
+    val hasCustomImage: Boolean get() = imageBytes != null
     fun imageCopy(): ByteArray? = imageBytes?.copyOf()
 }
 

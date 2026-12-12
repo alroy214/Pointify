@@ -105,6 +105,9 @@ class CommunityTransferController(
                         gallery.refresh()
                         mutable.value = mutable.value.copy(publications = null)
                     }
+                    PublicationOutcome.ImageNotAllowed -> {
+                        mutable.value = mutable.value.copy(failure = CommunityFailure.IMAGE_NOT_ALLOWED)
+                    }
                     is PublicationOutcome.NeedsReview -> {
                         mutable.value = mutable.value.copy(reviewRequired = outcome, publications = null)
                         // A fresh server read and a new confirmation are required before another write.

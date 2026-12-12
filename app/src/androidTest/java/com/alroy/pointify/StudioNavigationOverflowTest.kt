@@ -104,6 +104,8 @@ class StudioNavigationOverflowTest {
         }
         val target = compose.onNodeWithTag("navigation-transition-Settings", useUnmergedTree = true)
         target.assertDoesNotExist()
+        compose.onNodeWithTag("navigation-track").performTouchInput { swipeLeft() }
+        compose.onNodeWithTag("nav-Settings").assertIsDisplayed()
         compose.runOnIdle { transitioning.value = Screen.Settings }
         target.assertIsDisplayed()
         compose.onNodeWithTag("nav-Home").assertIsSelected()

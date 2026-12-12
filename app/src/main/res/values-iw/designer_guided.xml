@@ -1,0 +1,13 @@
+<resources>
+    <string name="designer_guided_title">מצב בסיסי מודרך · חלופה מקומית</string>
+    <string name="designer_guided_invalid">לא נוצרה הצעה. אפשר להשתמש בשדות ובערכים הנתמכים או לערוך ידנית.</string>
+    <string name="designer_guided_help">בחר צורה וערכים אופציונליים. הגודל ביחידות לוגיות.</string>
+    <string name="designer_guided_shape">צורה, למשל עיגול חלול</string>
+    <string name="designer_guided_fill">צבע מילוי או ‎#RRGGBB</string>
+    <string name="designer_guided_outline">צבע מסגרת, ‎#RRGGBB או ללא</string>
+    <string name="designer_guided_advanced">גודל, עובי ואטימות</string>
+    <string name="designer_guided_size">גודל (16–64)</string>
+    <string name="designer_guided_stroke">עובי (0–4)</string>
+    <string name="designer_guided_opacity" formatted="false">אטימות (10–100%)</string>
+    <string name="designer_guided_choose">בחירת צורה</string>
+</resources>

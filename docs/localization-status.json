@@ -1,0 +1,31 @@
+{
+  "app": {
+    "source": "en",
+    "locales": {
+      "values-iw": "ai-generated-review-pending",
+      "values-es": "ai-generated-review-pending"
+    }
+  },
+  "enabler/app": {
+    "source": "en",
+    "locales": {
+      "values-iw": "existing-review-pending",
+      "values-es": "ai-generated-review-pending"
+    }
+  },
+  "app-updater": {
+    "res": "app/src/githubUpdater/res",
+    "source": "en",
+    "locales": {
+      "values-iw": "ai-generated-review-pending",
+      "values-es": "ai-generated-review-pending"
+    }
+  },
+  "community-feature": {
+    "source": "en",
+    "locales": {
+      "values-iw": "ai-generated-review-pending",
+      "values-es": "ai-generated-review-pending"
+    }
+  }
+}

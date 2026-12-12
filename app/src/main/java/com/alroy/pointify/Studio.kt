@@ -113,7 +113,8 @@ internal fun Studio(
             home = { content.Home(wide, problem) },
             library = { content.Library(wide) },
             editor = { anchor -> content.Editor(wide, anchor) },
-            settings = { anchor -> content.Settings(anchor) }
+            settings = { anchor -> content.Settings(anchor) },
+            community = { CommunityTabletPage(store, images) }
         )
     }
     content.Dialogs()
@@ -345,15 +346,16 @@ private class StudioContent(
             cancelPreview = { pointerActions.cancelPreview() },
             importImage = { fileActions.importImage() },
             importDesign = { fileActions.importDesign() },
-            extraActions = {
+            shareImage = { fileActions.shareImage(draft) },
+            exportImage = { fileActions.exportImage(draft) },
+            historyActions = {
                 val editor = bindings.editor
-                EditorExtraActions(
+                EditorHistoryActions(
                     enabled = runtime.idle,
                     canUndo = editor.history.canUndo,
                     canRedo = editor.history.canRedo,
                     undo = editor::undo,
-                    redo = editor::redo,
-                    share = { fileActions.shareImage(draft) }
+                    redo = editor::redo
                 )
             }
         ) {
@@ -368,9 +370,14 @@ private class StudioContent(
             draft = draft,
             reset = resetActions::resetProfiles,
             edit = editorActions::edit,
+            automaticEnabled = state.adaptiveScalingEnabled,
+            openScalingSettings = {
+                navigation.expand(Screen.Settings, DetailAnchor.ScalingSettings)
+            },
             copyDiagnostics = {
-                copyDisplayDiagnostics(context, display, draft, engine)
-                runtime.status = context.getString(R.string.status_diagnostics_copied)
+                runtime.status = context.getString(
+                    copyDisplayDiagnostics(context, display, draft, engine)
+                )
             }
         )
     }
@@ -612,18 +619,6 @@ private class StudioPointerControls(
     }
 }
 
-private fun copyDisplayDiagnostics(
-    context: android.content.Context,
-    display: StudioDisplay,
-    design: PointerDesign,
-    engine: PointerEngine
-) {
-    val report = display.diagnostics(design, engine)
-    context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(
-        android.content.ClipData.newPlainText("Pointify diagnostics", report)
-    )
-}
-
 /** A destination is data, not a captured UI callback. */
 private sealed interface StudioDestination {
     data class Home(val section: Screen?) : StudioDestination
@@ -654,7 +649,7 @@ internal class StudioNavigationState(
     )
     private var pendingExit by mutableStateOf<StudioDestination?>(null)
 
-    val page: Screen get() = Screen.entries.firstOrNull { it.name == screenName.value }
+    val page: Screen get() = glassNavigationOrder().firstOrNull { it.name == screenName.value }
         ?: Screen.Home
     val showExit: Boolean get() = pendingExit != null
 
@@ -669,7 +664,9 @@ internal class StudioNavigationState(
     fun back() = requestExit(StudioDestination.Home(null))
 
     fun select(section: Screen) {
-        if (page == Screen.Home) {
+        if (section == Screen.Community) {
+            if (COMMUNITY_TABLET_ENABLED) expand(section)
+        } else if (page == Screen.Home) {
             sectionName.value = section.name
         } else if (section != page) {
             requestExit(StudioDestination.Home(section))
@@ -742,9 +739,9 @@ internal class StudioNavigationScroll(
         private set
 
     val pendingDetail: DetailAnchor? get() = DetailAnchor.fromKey(detailAnchor.value)
-    val pendingSection: Screen? get() = Screen.entries.firstOrNull { it.name == sectionName.value }
+    val pendingSection: Screen? get() = homeSections.firstOrNull { it.name == sectionName.value }
     val scrollProgress: Float get() = geometry.progress(homeScroll.value)
-    val visibleSection: Screen get() = Screen.entries[geometry.active(homeScroll.value)]
+    val visibleSection: Screen get() = homeSections[geometry.active(homeScroll.value)]
 
     fun updateGeometry(value: StageGeometry) {
         if (geometry != value) geometry = value

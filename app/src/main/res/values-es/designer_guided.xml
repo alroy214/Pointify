@@ -1,0 +1,13 @@
+<resources>
+    <string name="designer_guided_title">Básico guiado · Alternativa local</string>
+    <string name="designer_guided_invalid">No se creó ninguna sugerencia. Usa los campos y valores admitidos o edítalo manualmente.</string>
+    <string name="designer_guided_help">Elige una forma y los valores opcionales. El tamaño usa unidades lógicas.</string>
+    <string name="designer_guided_shape">Forma, p. ej., círculo hueco</string>
+    <string name="designer_guided_fill">Color de relleno o #RRGGBB</string>
+    <string name="designer_guided_outline">Contorno, #RRGGBB o ninguno</string>
+    <string name="designer_guided_advanced">Tamaño, grosor y opacidad</string>
+    <string name="designer_guided_size">Tamaño (16–64)</string>
+    <string name="designer_guided_stroke">Grosor (0–4)</string>
+    <string name="designer_guided_opacity" formatted="false">Opacidad (10–100%)</string>
+    <string name="designer_guided_choose">Elegir forma</string>
+</resources>

@@ -1,0 +1,9 @@
+<resources>
+    <string name="expert_lab_import_hint">Selecciona los dos archivos exactos del modelo en el almacenamiento local. Se necesitan unos 1,9 GB de espacio libre. Pointify no descarga los modelos.</string>
+    <string name="expert_lab_pick_sd">Seleccionar el modelo SD‑Turbo Q4</string>
+    <string name="expert_lab_sd_selected">Archivo SD‑Turbo seleccionado</string>
+    <string name="expert_lab_pick_alpha">Seleccionar el modelo U²‑NetP</string>
+    <string name="expert_lab_alpha_selected">Archivo U²‑NetP seleccionado</string>
+    <string name="expert_lab_import">Verificar e importar los modelos locales</string>
+    <string name="expert_lab_import_failed">No se pudieron importar los modelos exactos. Comprueba los archivos seleccionados y el espacio disponible.</string>
+</resources>

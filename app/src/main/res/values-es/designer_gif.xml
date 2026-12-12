@@ -1,0 +1,9 @@
+<resources>
+    <string name="designer_gif_generate">Crear animación de pulso</string>
+    <string name="designer_gif_preview">Vista previa del cursor animado</string>
+    <string name="designer_gif_try">Probar cursor animado</string>
+    <string name="designer_gif_unavailable">Este firmware no admite la prueba del cursor del sistema.</string>
+    <string name="designer_gif_preview_failed">No se pudo animar esta imagen. Puedes usar el diseño estático.</string>
+    <string name="designer_gif_trial_failed">No se pudo iniciar la prueba del cursor. Tu diseño no ha cambiado.</string>
+    <string name="designer_gif_requested">Prueba solicitada. Se detiene automáticamente.</string>
+</resources>

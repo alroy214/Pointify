@@ -3,6 +3,7 @@ package com.alroy.pointify.engine
 import android.content.Intent
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
+import android.util.Log
 import com.alroy.pointify.R
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.StudioState
@@ -13,12 +14,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class PointerTileService : TileService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val engine = SamsungEngine()
+    private val engine by lazy { SamsungEngine() }
     private val store by lazy { StudioStore(applicationContext) }
     private var listening: Job? = null
     private var toggling: Job? = null
@@ -27,7 +29,9 @@ class PointerTileService : TileService() {
         super.onStartListening()
         listening?.cancel()
         listening = scope.launch {
-            store.states.collect { update(it) }
+            combine(store.states, PointerRequests.gifRequests.state) { state, _ ->
+                state
+            }.collect { update(it) }
         }
     }
 
@@ -47,6 +51,10 @@ class PointerTileService : TileService() {
                     engine
                 )
                 val state = store.states.first()
+                Log.i(
+                    "Pointify",
+                    "Tile toggle result=$result active=${state.lastPointerRequest != null}"
+                )
                 if (result == EngineResult.Submitted) {
                     if (state.lastPointerRequest == null) {
                         stopService(
@@ -64,7 +72,8 @@ class PointerTileService : TileService() {
     private suspend fun update(state: StudioState, failed: Boolean = false) {
         val available = engine.readAvailability()
         qsTile?.apply {
-            val active = state.lastPointerRequest != null
+            val active =
+                state.lastPointerRequest != null || PointerRequests.gifRequests.state.value != null
             label = getString(R.string.pointify_tile_label)
             this.state = when {
                 !available -> Tile.STATE_UNAVAILABLE

@@ -34,7 +34,9 @@ internal fun StudioCustomizeScreen(
     cancelPreview: () -> Unit,
     importImage: () -> Unit,
     importDesign: () -> Unit,
-    extraActions: @Composable () -> Unit = {},
+    historyActions: @Composable () -> Unit = {},
+    shareImage: () -> Unit,
+    exportImage: () -> Unit,
     displayScaling: @Composable () -> Unit
 ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -48,34 +50,48 @@ internal fun StudioCustomizeScreen(
         ResetButton(stringResource(R.string.ui_design), reset)
     }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        DesignSaveActions(hasSavedDesign, actions.enabled, save, saveNew, canApply, apply)
+        DesignSaveActions(hasSavedDesign, actions.enabled, save, saveNew, canApply, apply) {
+            EditorOverflowMenu(profile, hasSavedDesign, actions, saveNew)
+        }
         EditorFileActions(
-            profile,
-            actions,
-            canApply,
-            preview,
-            previewSeconds,
-            cancelPreview,
+            actions.enabled,
             importImage,
             importDesign,
-            aiDesigner = { AiDesignerEntry(images, actions.enabled, edit) }
+            aiDesigner = { AiDesignerEntry(images, actions.enabled, edit) },
+            shareMenu = { EditorShareMenu(profile, actions, shareImage) },
+            exportMenu = { EditorExportMenu(profile, actions, exportImage) }
         )
     }
-    extraActions()
+    val tryAction: @Composable () -> Unit = {
+        EditorPreviewActions(canApply, preview, previewSeconds, cancelPreview)
+    }
     if (wide) {
         Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Hero(draft, images, false)
+                Hero(
+                    draft,
+                    images,
+                    false,
+                    headerActions = historyActions,
+                    tryAction = tryAction
+                )
                 Precision(draft, images, edit, anchor(DetailAnchor.Precision))
+                displayScaling()
             }
             Column(Modifier.weight(1f)) {
                 EditorControls(draft, edit, anchor(DetailAnchor.Shape))
             }
         }
     } else {
-        Hero(draft, images, false)
+        Hero(
+            draft,
+            images,
+            false,
+            headerActions = historyActions,
+            tryAction = tryAction
+        )
         EditorControls(draft, edit, anchor(DetailAnchor.Shape))
         Precision(draft, images, edit, anchor(DetailAnchor.Precision))
+        displayScaling()
     }
-    displayScaling()
 }

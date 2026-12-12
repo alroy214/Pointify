@@ -1,0 +1,5 @@
+<resources>
+    <string name="expert_community_stage_png">Review PNG for Community</string>
+    <string name="expert_community_stage_gif">Review GIF for Community</string>
+    <string name="expert_community_staged">Ready for review. Nothing has been uploaded.</string>
+</resources>

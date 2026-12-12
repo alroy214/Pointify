@@ -1,0 +1,10 @@
+diff --git a/src/name_conversion.cpp b/src/name_conversion.cpp
+index ea81c90..04268a0 100644
+--- a/src/name_conversion.cpp
++++ b/src/name_conversion.cpp
+@@ -1,4 +1,5 @@
+ #include <initializer_list>
+ #include <map>
++#include <set>
+ #include <unordered_map>
+ #include <unordered_set>

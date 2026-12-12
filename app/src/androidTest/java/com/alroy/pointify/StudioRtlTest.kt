@@ -75,14 +75,14 @@ class StudioRtlTest {
             doubleTapTimeout = LocalViewConfiguration.current.doubleTapTimeoutMillis
             MaterialTheme {
                 StudioBottomBar(
-                    active.value.ordinal.toFloat(),
+                    glassNavigationOrder().indexOf(active.value).toFloat(),
                     active.value,
                     { active.value = it },
                     { expanded.value = it }
                 )
             }
         }
-        Screen.entries.forEach { screen ->
+        glassNavigationOrder().forEach { screen ->
             val tab = compose.onNodeWithTag("nav-" + screen.name)
             tab.assertHeightIsAtLeast(StudioDimensions.MinTouchTarget)
             tab.assertWidthIsAtLeast(StudioDimensions.MinTouchTarget)

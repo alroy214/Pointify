@@ -14,3 +14,6 @@ dependencyResolutionManagement {
 }
 rootProject.name = "Pointify"
 include(":app")
+if (providers.gradleProperty("pointifyPreview").orNull == "true") {
+    include(":community-feature", ":community-feature:firebase-adapter")
+}

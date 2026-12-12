@@ -17,7 +17,7 @@
     <string name="updates_back">Back to settings</string>
     <string name="updates_channel">Release channel</string>
     <string name="updates_stable_hint">Official stable releases.</string>
-    <string name="updates_pr_isolation">This isolated PR Preview installation can browse Main release notes, but cannot install Main updates or enable automatic checks.</string>
+    <string name="updates_pr_isolation">PR Preview: checking Main releases only. Main APKs cannot update this separate installation.</string>
     <string name="updates_automatic_title">Automatic checks</string>
     <string name="updates_automatic">Automatically check for updates</string>
     <string name="updates_automatic_hint">Check in the background without automatically downloading or installing.</string>
@@ -51,4 +51,16 @@
     <string name="updates_custom_clear">Remove source</string>
     <string name="updates_custom_warning">Only use a source you trust. Saved sources may be contacted by automatic checks. Use public HTTPS links without embedded credentials, query parameters or fragments.</string>
     <string name="updates_custom_download_hint">Opens an APK link supplied by your custom source in the browser. Pointify does not inspect this APK. Verify the source and package before installing. Android enforces signing and downgrade rules for updates to an installed package.</string>
+    <string name="updates_installed_channel">Installed channel: %1$s</string>
+    <string name="updates_unknown_channel">Unknown</string>
+    <string name="updates_installed_newer">Installed version is newer. No downgrade offered.</string>
+    <string name="updates_installed_version_channel">Installed version: %1$s · %2$s</string>
+    <string name="updates_latest_with_version">Up to date · %1$s</string>
+    <string name="updates_installed_newer_with_version">Latest in channel: %1$s (installed version is newer)</string>
+    <string name="updates_transfer_failed">The update could not be downloaded or verified.</string>
+    <string name="updates_transfer_ready">Update verified. It will open in the Android installer.</string>
+    <string name="updates_install_apk">Install update</string>
+    <string name="updates_install_unavailable">Android installer unavailable.</string>
+    <string name="updates_transfer_paused">Waiting to resume the download…</string>
+    <string name="updates_transfer_running">Downloading update…</string>
 </resources>

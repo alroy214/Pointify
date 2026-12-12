@@ -1,0 +1,9 @@
+<resources>
+    <string name="ui_community_tab">Community</string>
+    <string name="ui_community_demo">Offline demo · Browse sample pointers. Sign-in, publishing and ratings are not connected.</string>
+    <string name="ui_community_arrow">Indigo arrow</string>
+    <string name="ui_community_diamond">Coral diamond</string>
+    <string name="ui_community_fixture_credit">Pointify demo</string>
+    <string name="ui_community_connect">Connect to Preview Community</string>
+    <string name="ui_community_before_connect">Offline samples · Connect to browse and sign in.</string>
+</resources>

@@ -1,0 +1,4 @@
+<resources>
+    <string name="designer_expert_sprite_hint">Pixel art sin conexión. Prueba una descripción breve en inglés, como red dragon o green ring.</string>
+    <string name="designer_expert_sprite_words">El modelo de pixel art no reconoce esta descripción. Escribe una frase breve en inglés.</string>
+</resources>

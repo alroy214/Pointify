@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AI-generated Hebrew translation proposal. Fluent human review pending. -->
+<resources>
+    <string name="community_host_title">קהילה</string>
+    <string name="community_host_closed">הקהילה המקוונת סגורה. העיצובים המקומיים עדיין זמינים.</string>
+    <string name="community_host_local_review">בדיקת עיצוב מקומי</string>
+    <string name="community_host_local_notice">בדיקה ללא חיבור בלבד. שום דבר לא מועלה, נשמר או מוחל.</string>
+    <string name="community_host_review_failed">לא ניתן לבדוק את העיצוב. אפשר לפתוח את מסך הבדיקה ולנסות שוב.</string>
+    <string name="community_host_no_designs">תחילה יש לשמור עיצוב בסטודיו שלך.</string>
+    <string name="community_host_account">חשבון קהילה</string>
+    <string name="community_host_preview_label">Preview</string>
+    <string name="community_host_pilot">התחברות ל-Preview הסגורה. נדרש אישור כדי לגשת לגלריה.</string>
+    <string name="community_home_subtitle">גילוי ושיתוף של עיצובי סמנים</string>
+    <string name="community_home_description">אפשר לגלות עיצובים מיוצרים אחרים ולשתף עם הקהילה את העיצובים האהובים עליך.</string>
+    <string name="community_home_open">עיון בקהילה</string>
+    <string name="community_home_empty">אפשר להיות הראשונים לשתף</string>
+    <string name="community_home_empty_message">אפשר לשתף עם הקהילה את עיצובי הסמנים האהובים עליך.</string>
+    <string name="community_home_offline">הקהילה אינה זמינה ללא חיבור לאינטרנט.</string>
+    <string name="community_home_unavailable">גלריית הקהילה אינה זמינה כרגע.</string>
+    <string name="community_home_guest">אפשר לגלות עיצובים מיוצרים אחרים.</string>
+    <string name="community_home_rating">★ %1$d</string>
+    <string name="community_host_unavailable">לא ניתן לפתוח את הקהילה. אפשר לחזור ולנסות שוב.</string>
+    <string name="community_home_favorite">שמירה במועדפים</string>
+    <string name="community_home_unfavorite">הסרה מהמועדפים</string>
+    <string name="community_home_save_failed">לא ניתן לשמור</string>
+    <string name="community_home_cached">ללא חיבור · הוצגו בעבר</string>
+    <string name="community_home_guest_browse">אפשר לעיין בעיצובים ציבוריים. כדי לפרסם או לדרג בכוכב, יש להתחבר.</string>
+</resources>

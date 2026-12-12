@@ -1,0 +1,4 @@
+<resources>
+    <string name="designer_expert_sprite_hint">Offline pixel art. Try a short English description, such as red dragon or green ring.</string>
+    <string name="designer_expert_sprite_words">The pixel-art model does not recognize this description. Try a short English phrase.</string>
+</resources>

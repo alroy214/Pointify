@@ -1,0 +1,262 @@
+package com.alroy.pointify.designer
+
+import android.graphics.Bitmap
+import android.graphics.Color
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.test.espresso.Espresso.closeSoftKeyboard
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.alroy.pointify.R
+import com.alroy.pointify.core.LocalImages
+import com.alroy.pointify.core.PointerDesign
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class ExpertRasterTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    @Test
+    fun useInExpertEditorIsExplicitAndSavesOnlyAfterConfirmation() {
+        val images = LocalImages(InstrumentationRegistry.getInstrumentation().targetContext)
+        var selected: PointerDesign? = null
+        val provider = ExpertRasterSession { png(Color.TRANSPARENT) }
+        compose.setContent {
+            MaterialTheme {
+                ExpertDesignerContent(provider, images, true, { selected = it }, {}, null)
+            }
+        }
+        compose.onNodeWithTag("designer-expert-prompt").performTextInput("Dragon")
+        clickGenerate()
+        compose.waitUntil(10_000) {
+            runCatching {
+                compose.onNodeWithTag("designer-use").fetchSemanticsNode()
+                true
+            }.getOrDefault(false)
+        }
+        compose.runOnIdle { assertNull(selected) }
+        compose.onNodeWithTag("designer-use").performClick()
+        compose.runOnIdle {
+            val id = requireNotNull(selected?.imageId)
+            try {
+                assertNotNull(images.get(id)?.also { it.recycle() })
+            } finally {
+                images.remove(id)
+            }
+        }
+    }
+
+    @Test
+    fun expertKeepsPromptReachableAndLabelsDismissSeparatelyFromGeneration() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val images = LocalImages(context)
+        var dismissals = 0
+        val provider = ExpertRasterSession { png(Color.TRANSPARENT) }
+        compose.setContent {
+            MaterialTheme {
+                ExpertDesignerContent(provider, images, true, {
+                }, { dismissals++ }, null)
+            }
+        }
+
+        val prompt = compose.onNodeWithTag("designer-expert-prompt")
+        val generate = compose.onNodeWithTag("designer-generate")
+        compose.onNodeWithTag("designer-banner").assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.designer_title)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.designer_on_device)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.designer_close)).assertDoesNotExist()
+        val close = hasTestTag("designer-close") and hasAnyAncestor(hasTestTag("designer-banner"))
+        compose.onNode(close).assertIsDisplayed()
+        prompt.assertIsDisplayed()
+        val actionWidth = generate.fetchSemanticsNode().boundsInRoot.width
+        val footerWidth = compose.onNodeWithTag(
+            "designer-footer"
+        ).fetchSemanticsNode().boundsInRoot.width
+        assertTrue(actionWidth > footerWidth * .75f)
+
+        prompt.performTextInput("Dragon")
+        clickGenerate()
+        waitForTag("designer-expert-preview")
+        prompt.assertIsDisplayed()
+        compose.onNodeWithTag("designer-use").assertIsDisplayed()
+        compose.onNodeWithTag("designer-regenerate").assertIsDisplayed()
+        compose.onNodeWithContentDescription(context.getString(R.string.designer_close))
+            .assertIsDisplayed()
+            .performClick()
+        compose.runOnIdle { assertEquals(1, dismissals) }
+    }
+
+    @Test
+    fun nanoWordingNeedsExplicitAcceptanceBeforeRendering() {
+        val images = LocalImages(InstrumentationRegistry.getInstrumentation().targetContext)
+        val original = "דרקון כחול"
+        val rendered = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val suggestions = java.util.concurrent.atomic.AtomicInteger()
+        val provider = ExpertRasterSession { description ->
+            rendered += description
+            if (description == original) throw UnsupportedExpertPrompt()
+            png(Color.TRANSPARENT)
+        }
+        val nano = DesignerSession(object : DesignerProvider {
+            override suspend fun availability() = DesignerAvailability.READY
+            override suspend fun download(onProgress: (Long) -> Unit) = error("Must not download")
+            override suspend fun generate(prompt: String): String {
+                suggestions.incrementAndGet()
+                return "blue dragon"
+            }
+            override fun close() = Unit
+        })
+        try {
+            runBlocking { nano.check() }
+            compose.setContent {
+                MaterialTheme {
+                    ExpertDesignerContent(provider, images, true, {
+                    }, {}, null, nano, captionFirst = true)
+                }
+            }
+            compose.onNodeWithTag("designer-expert-prompt").performTextInput(original)
+            clickGenerate()
+            waitForTag("designer-expert-accept-caption")
+            assertEquals(1, suggestions.get())
+            assertTrue(rendered.isEmpty())
+            compose.onNodeWithTag("designer-expert-accept-caption").performScrollTo().performClick()
+            assertTrue(rendered.isEmpty())
+            clickGenerate()
+            waitForTag("designer-use")
+            assertEquals(listOf("blue dragon"), rendered.toList())
+            assertEquals(1, suggestions.get())
+        } finally {
+            nano.close()
+        }
+    }
+
+    private fun clickGenerate() {
+        closeSoftKeyboard()
+        compose.waitForIdle()
+        compose.onNodeWithTag("designer-generate")
+            .assertIsDisplayed()
+            .assertIsEnabled()
+            .performClick()
+    }
+
+    private fun waitForTag(tag: String) {
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    fun transparentPreviewUsesExistingLocalImagePathOnlyOnAcceptance() = runBlocking {
+        val images = LocalImages(InstrumentationRegistry.getInstrumentation().targetContext)
+        val preview =
+            requireNotNull(ExpertRasterSession { png(Color.TRANSPARENT) }.generate("Dragon"))
+        val initial = PointerDesign(sizeDp = 42f)
+        assertNull(initial.imageId)
+        val design = preview.use(images, initial, .5f, .25f)
+        val id = requireNotNull(design.imageId)
+        try {
+            assertEquals(42f, design.sizeDp, 0f)
+            assertEquals(.25f, design.hotspotY, 0f)
+            assertNotNull(images.get(id)?.also { it.recycle() })
+            assertNull(initial.imageId)
+        } finally {
+            images.remove(id)
+        }
+    }
+
+    @Test
+    fun opaqueAndInvalidOutputCannotBecomeCursor() = runBlocking {
+        assertNull(ExpertRasterSession { png(Color.WHITE) }.generate("Dragon"))
+        assertNull(ExpertRasterSession { byteArrayOf(1, 2, 3) }.generate("Dragon"))
+    }
+
+    @Test
+    fun missingRuntimeDoesNotOfferGeneration() = runBlocking {
+        val session = ExpertRasterSession(null)
+        assertFalse(session.available)
+        assertNull(session.generate("Dragon"))
+    }
+
+    @Test
+    fun timedOutGenerationReturnsFailureAndAllowsRetry() = runBlocking {
+        val calls = AtomicInteger()
+        val session = ExpertRasterSession(1_000L) {
+            if (calls.incrementAndGet() == 1) awaitCancellation()
+            null
+        }
+        assertNull(session.generate("Dragon"))
+        assertNull(session.generate("Dragon"))
+        assertEquals(2, calls.get())
+    }
+
+    @Test
+    fun invalidPngNeverBecomesDraftAndNextValidPngWorks() = runBlocking {
+        val outputs = listOf(byteArrayOf(1, 2, 3), png(Color.TRANSPARENT)).iterator()
+        val session = ExpertRasterSession { outputs.next() }
+        assertNull(session.generate("Dragon"))
+        assertNotNull(session.generate("Dragon"))
+    }
+
+    @Test
+    fun activeGenerationIsExclusiveAndParentCancellationReleasesIt() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val calls = AtomicInteger()
+        val session = ExpertRasterSession {
+            if (calls.incrementAndGet() == 1) {
+                started.complete(Unit)
+                awaitCancellation()
+            }
+            png(Color.TRANSPARENT)
+        }
+        val first = launch {
+            session.generate("First dragon")
+            error("Parent cancellation must not become a normal generation result")
+        }
+        started.await()
+        assertNull(session.generate("Concurrent dragon"))
+        assertEquals(1, calls.get())
+        first.cancelAndJoin()
+        assertNotNull(session.generate("Retry dragon"))
+        assertEquals(2, calls.get())
+    }
+
+    private fun png(background: Int): ByteArray {
+        val bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
+        try {
+            bitmap.eraseColor(background)
+            val red = IntArray(16 * 16) { Color.RED }
+            bitmap.setPixels(red, 0, 16, 8, 8, 16, 16)
+            return ByteArrayOutputStream().use { stream ->
+                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream))
+                stream.toByteArray()
+            }
+        } finally {
+            bitmap.recycle()
+        }
+    }
+}

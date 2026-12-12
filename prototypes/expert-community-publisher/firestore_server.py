@@ -1,0 +1,168 @@
+"""Small Firestore v1 server transport; local magic bearer exists only on demo loopback."""
+from base64 import b64decode, b64encode
+from dataclasses import dataclass
+import json
+import os
+import re
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError
+
+from expert_media_ingest import require
+
+STAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z")
+
+
+@dataclass(frozen=True, slots=True)
+class Timestamp:
+    value: str
+
+
+@dataclass(frozen=True, slots=True)
+class Document:
+    version: str
+    fields: dict
+
+
+class FirestoreError(RuntimeError):
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
+
+
+def encode(value):
+    if type(value) is bool:
+        return {"booleanValue": value}
+    if type(value) is int:
+        return {"integerValue": str(value)}
+    if type(value) is float:
+        return {"doubleValue": value}
+    if type(value) is str:
+        return {"stringValue": value}
+    if type(value) is bytes:
+        return {"bytesValue": b64encode(value).decode("ascii")}
+    if type(value) is Timestamp:
+        require(bool(STAMP.fullmatch(value.value)), "invalid timestamp")
+        return {"timestampValue": value.value}
+    if type(value) is dict:
+        return {"mapValue": {"fields": fields(value)}}
+    if type(value) is list:
+        return {"arrayValue": {"values": [encode(v) for v in value]}}
+    if value is None:
+        return {"nullValue": None}
+    raise TypeError("unsupported document field type")
+
+
+def fields(data):
+    return {k: encode(v) for k, v in data.items()}
+
+
+def decode(encoded):
+    key, value = next(iter(encoded.items()))
+    if key == "integerValue":
+        return int(value)
+    if key == "bytesValue":
+        return b64decode(value, validate=True)
+    if key == "timestampValue":
+        return Timestamp(value)
+    if key == "mapValue":
+        return decode_fields(value.get("fields", {}))
+    if key == "arrayValue":
+        return [decode(item) for item in value.get("values", [])]
+    return value
+
+
+def decode_fields(data):
+    return {k: decode(v) for k, v in data.items()}
+
+
+class Firestore:
+    def __init__(self, project, *, oauth_token=None, emulator=False):
+        require(bool(re.fullmatch(r"[a-z][a-z0-9-]{4,29}", project)), "invalid Firestore project")
+        self.prefix = f"projects/{project}/databases/(default)/documents"
+        if emulator:
+            host = os.environ.get("FIRESTORE_EMULATOR_HOST", "")
+            require(project.startswith("demo-") and bool(re.fullmatch(r"127\.0\.0\.1:[1-9]\d{1,4}", host)),
+                    "admin test transport requires demo loopback")
+            self.url = f"http://{host}/v1/{self.prefix}"
+            self.token = lambda: "owner"
+        else:
+            require(callable(oauth_token), "server OAuth required")
+            self.url = f"https://firestore.googleapis.com/v1/{self.prefix}"
+            self.token = oauth_token
+
+    def request(self, method, suffix, body=None):
+        token = self.token()
+        require(isinstance(token, str) and token and (token != "owner" or self.url.startswith("http://127.0.0.1:")),
+                "invalid server bearer")
+        request = Request(self.url + suffix, method=method,
+                          headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"},
+                          data=None if body is None else json.dumps(body, allow_nan=False).encode())
+        try:
+            with urlopen(request, timeout=20) as reply:
+                return json.loads(reply.read(12_000_000))
+        except HTTPError as err:
+            # No request content, credentials, or upstream diagnostics in user-facing errors.
+            response = json.loads(err.read(8192))
+            raise FirestoreError(response.get("error", {}).get("status", str(err.code))) from None
+
+    def path(self, segments):
+        require(all(isinstance(s, str) and re.fullmatch(r"[^/\x00-\x1f\x7f]{1,200}", s)
+                    and s not in (".", "..") for s in segments), "invalid document identifier")
+        return self.prefix + "/" + "/".join(segments)
+
+    def read(self, transaction, *documents, mask=None):
+        if not documents:
+            return []
+        names = [self.path(path) for path in documents]
+        body = {"documents": names, "transaction": transaction}
+        if mask is not None:
+            body["mask"] = {"fieldPaths": mask}
+        result = self.request("POST", ":batchGet", body)
+        found = {}
+        for item in result:
+            if "found" in item:
+                doc = item["found"]
+                found[doc["name"]] = Document(doc["updateTime"], decode_fields(doc["fields"]))
+        return [found.get(name) for name in names]
+
+    def newest_expert(self, transaction, limit, after_at=None, after_id=None):
+        direction = "DESCENDING"
+        query = {"from": [{"collectionId": "expertCatalog"}], "limit": limit,
+                 "orderBy": [{"field": {"fieldPath": field}, "direction": direction}
+                             for field in ("createdAt", "__name__")]}
+        if after_at is not None:
+            query["startAt"] = {"values": [encode(after_at), {"referenceValue": self.path(("expertCatalog", after_id))}],
+                                "before": False}
+        entries = self.request("POST", ":runQuery", {"structuredQuery": query, "transaction": transaction})
+        return [(entry["document"]["name"].split("/")[-1],
+                 decode_fields(entry["document"]["fields"]))
+                for entry in entries if "document" in entry]
+
+    def write(self, path, values, *, exists=None, version=None):
+        result = {"update": {"name": self.path(path), "fields": fields(values)}}
+        if version is not None:
+            result["currentDocument"] = {"updateTime": version}
+        elif exists is not None:
+            result["currentDocument"] = {"exists": exists}
+        return result
+
+    def transact(self, callback, *, read_only=False):
+        options = {"readOnly": {}} if read_only else {"readWrite": {}}
+        for attempt in range(4):
+            tx = self.request("POST", ":beginTransaction", {"options": options})["transaction"]
+            try:
+                outcome, writes = callback(tx)
+                if writes:
+                    self.request("POST", ":commit", {"transaction": tx, "writes": writes})
+                else:
+                    self.request("POST", ":rollback", {"transaction": tx})
+                return outcome
+            except BaseException as error:
+                try:
+                    self.request("POST", ":rollback", {"transaction": tx})
+                except FirestoreError:
+                    pass
+                if isinstance(error, FirestoreError) and error.code == "ABORTED" and attempt != 3:
+                    continue
+                raise
+        raise AssertionError("unreachable")

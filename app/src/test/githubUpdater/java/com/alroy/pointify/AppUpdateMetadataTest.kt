@@ -77,6 +77,15 @@ class AppUpdateMetadataTest {
         assertEquals(123L, parsed.bytes)
     }
 
+    @Test
+    fun capturesSha256AndRejectsMalformedDigest() {
+        val sha = "a".repeat(64)
+        val valid = release("v0.2.28").withAssetField("digest", "sha256:$sha")
+        val invalid = release("v0.2.28").withAssetField("digest", "sha256:broken")
+        assertEquals(sha, AppUpdateChecker.parseRelease(valid, AppReleaseChannel.STABLE)?.sha256)
+        assertNull(AppUpdateChecker.parseRelease(invalid, AppReleaseChannel.STABLE))
+    }
+
     private fun release(tag: String, prerelease: Boolean = false): JSONObject = JSONObject()
         .put("tag_name", tag)
         .put("draft", false)

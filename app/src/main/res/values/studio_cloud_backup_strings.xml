@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cloud_backup_opt_in">Use account backup</string>
+    <string name="cloud_backup_needs_account">Sign in with a verified Community account to use account backup.</string>
+    <string name="cloud_backup_description">Save one private copy to your account. Nothing is uploaded automatically.</string>
+    <string name="cloud_backup_check">Check account backup</string>
+    <string name="cloud_backup_review">Review account backup</string>
+    <string name="cloud_backup_save">Save account backup</string>
+    <string name="cloud_backup_replace">Replace account backup</string>
+    <string name="cloud_backup_delete">Delete account backup</string>
+    <string name="cloud_backup_save_confirmation">Upload your saved designs, favorites and appearance to this account?</string>
+    <string name="cloud_backup_replace_confirmation">Replace the existing account copy? Your local designs stay unchanged.</string>
+    <string name="cloud_backup_delete_confirmation">Delete the account copy? Your local designs stay unchanged.</string>
+    <string name="cloud_backup_saved">Account backup saved.</string>
+    <string name="cloud_backup_deleted">Account backup deleted.</string>
+    <string name="cloud_backup_too_large">This backup is too large for your account. Export the full backup to a file instead.</string>
+    <string name="cloud_backup_failed">Couldn’t complete the account backup action. Check the current backup and try again.</string>
+    <string name="cloud_backup_connect">Connect backup account</string>
+    <string name="cloud_backup_disconnect">Disconnect backup session</string>
+</resources>

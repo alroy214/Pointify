@@ -1,5 +1,6 @@
 package com.alroy.pointify
 
+import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
@@ -23,7 +24,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -76,7 +80,13 @@ internal fun StudioBackupSection(
         message,
         export = { export.launch(StudioBackupFiles.FILENAME) },
         pick = { restorePicker.launch(arrayOf("*/*")) }
-    )
+    ) {
+        PreviewCloudBackup {
+            LocalCloudBackupGateway.current?.let {
+                StudioCloudBackupActions(it, executor, canStart, operations, { current })
+            }
+        }
+    }
     pending?.let { archive ->
         BackupRestoreReview(
             count = archive.metadata.saved.size,
@@ -86,14 +96,7 @@ internal fun StudioBackupSection(
                 executor.run(R.string.backup_restore_failed) {
                     pending = null
                     operations.restore(archive, appearance) { restored ->
-                        val foreground = lifecycle.currentStateFlow.value.isAtLeast(
-                            Lifecycle.State.STARTED
-                        )
-                        BackupRestoreNotice.completed(
-                            context.applicationContext,
-                            foreground,
-                            restored
-                        )
+                        notifyBackupResult(context, lifecycle, restored)
                     }
                     message = R.string.backup_restored
                 }
@@ -102,13 +105,19 @@ internal fun StudioBackupSection(
     }
 }
 
+private fun notifyBackupResult(context: Context, lifecycle: Lifecycle, restored: Boolean) {
+    val foreground = lifecycle.currentStateFlow.value.isAtLeast(Lifecycle.State.STARTED)
+    BackupRestoreNotice.completed(context.applicationContext, foreground, restored)
+}
+
 @Composable
 private fun BackupActions(
     modifier: Modifier,
     canStart: () -> Boolean,
     message: Int?,
     export: () -> Unit,
-    pick: () -> Unit
+    pick: () -> Unit,
+    accountActions: @Composable () -> Unit
 ) {
     Panel(stringResource(R.string.backup_title), modifier = modifier) {
         Text(stringResource(R.string.backup_description))
@@ -118,12 +127,20 @@ private fun BackupActions(
         OutlinedButton(enabled = canStart(), onClick = pick) {
             Text(stringResource(R.string.backup_import))
         }
+        BackupResultStatus(message)
         StudioBackupAlertSetting(canStart)
+        accountActions()
+    }
+}
+
+@Composable
+internal fun BackupResultStatus(message: Int?) {
+    Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
         message?.let { Text(stringResource(it)) }
     }
 }
 
-private class BackupActionRunner(
+internal class BackupActionRunner(
     private val scope: CoroutineScope,
     private val canStart: () -> Boolean,
     private val onBusy: (Boolean) -> Unit,
@@ -144,7 +161,7 @@ private class BackupActionRunner(
 }
 
 @Composable
-private fun BackupRestoreReview(
+internal fun BackupRestoreReview(
     count: Int,
     enabled: Boolean,
     dismiss: () -> Unit,

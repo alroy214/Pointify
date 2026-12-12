@@ -1,0 +1,9 @@
+<resources>
+    <string name="expert_lab_import_hint">יש לבחור את שני קובצי המודל המדויקים מהאחסון המקומי. נדרשים כ־1.9 GB של שטח פנוי. Pointify לא מורידה מודלים.</string>
+    <string name="expert_lab_pick_sd">בחירת מודל SD‑Turbo Q4</string>
+    <string name="expert_lab_sd_selected">קובץ SD‑Turbo נבחר</string>
+    <string name="expert_lab_pick_alpha">בחירת מודל U²‑NetP</string>
+    <string name="expert_lab_alpha_selected">קובץ U²‑NetP נבחר</string>
+    <string name="expert_lab_import">אימות וייבוא של מודלים מקומיים</string>
+    <string name="expert_lab_import_failed">לא ניתן לייבא את המודלים המדויקים. יש לבדוק את הקבצים שנבחרו ואת השטח הפנוי.</string>
+</resources>

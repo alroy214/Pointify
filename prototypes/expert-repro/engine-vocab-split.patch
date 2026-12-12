@@ -1,0 +1,178 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index a3a0100..5fc3ed2 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -297,10 +297,10 @@ file(GLOB SD_LIB_SOURCES CONFIGURE_DEPENDS
+
+ if(CMAKE_GENERATOR MATCHES "^Ninja")
+     # Compile the vocabulary data alongside PCH generation to shorten the build tail.
+-    set(SD_VOCAB_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/tokenizers/vocab/vocab.cpp")
+-    list(REMOVE_ITEM SD_LIB_SOURCES "${SD_VOCAB_SOURCE}")
+-    list(PREPEND SD_LIB_SOURCES "${SD_VOCAB_SOURCE}")
+-    set_source_files_properties("${SD_VOCAB_SOURCE}" PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
++    file(GLOB SD_VOCAB_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/tokenizers/vocab/vocab_*.cpp")
++    list(REMOVE_ITEM SD_LIB_SOURCES ${SD_VOCAB_SOURCES})
++    list(PREPEND SD_LIB_SOURCES ${SD_VOCAB_SOURCES})
++    set_source_files_properties(${SD_VOCAB_SOURCES} PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+ endif()
+
+ find_program(GIT_EXE NAMES git git.exe NO_CMAKE_FIND_ROOT_PATH)
+diff --git a/src/tokenizers/vocab/vocab.cpp b/src/tokenizers/vocab/vocab.cpp
+deleted file mode 100644
+index 49d4493..0000000
+--- a/src/tokenizers/vocab/vocab.cpp
++++ /dev/null
+@@ -1,49 +0,0 @@
+-#include "vocab.h"
+-#include "clip_merges.hpp"
+-#include "gemma_merges.hpp"
+-#include "gemma_vocab.hpp"
+-#include "mistral_merges.hpp"
+-#include "mistral_vocab.hpp"
+-#include "qwen_merges.hpp"
+-#include "t5.hpp"
+-#include "umt5.hpp"
+-
+-std::string load_clip_merges() {
+-    std::string merges_utf8_str(reinterpret_cast<const char*>(clip_merges_utf8_c_str), sizeof(clip_merges_utf8_c_str));
+-    return merges_utf8_str;
+-}
+-
+-std::string load_qwen2_merges() {
+-    std::string merges_utf8_str(reinterpret_cast<const char*>(qwen2_merges_utf8_c_str), sizeof(qwen2_merges_utf8_c_str));
+-    return merges_utf8_str;
+-}
+-
+-std::string load_mistral_merges() {
+-    std::string merges_utf8_str(reinterpret_cast<const char*>(mistral_merges_utf8_c_str), sizeof(mistral_merges_utf8_c_str));
+-    return merges_utf8_str;
+-}
+-
+-std::string load_mistral_vocab_json() {
+-    std::string json_str(reinterpret_cast<const char*>(mistral_vocab_json_utf8_c_str), sizeof(mistral_vocab_json_utf8_c_str));
+-    return json_str;
+-}
+-
+-std::string load_t5_tokenizer_json() {
+-    std::string json_str(reinterpret_cast<const char*>(t5_tokenizer_json_str), sizeof(t5_tokenizer_json_str));
+-    return json_str;
+-}
+-
+-std::string load_umt5_tokenizer_json() {
+-    std::string json_str(reinterpret_cast<const char*>(umt5_tokenizer_json_str), sizeof(umt5_tokenizer_json_str));
+-    return json_str;
+-}
+-
+-std::string load_gemma_merges() {
+-    std::string merges_utf8_str(reinterpret_cast<const char*>(gemma_merges_utf8_c_str), sizeof(gemma_merges_utf8_c_str));
+-    return merges_utf8_str;
+-}
+-
+-std::string load_gemma_vocab_json() {
+-    std::string json_str(reinterpret_cast<const char*>(gemma_vocab_json_utf8_c_str), sizeof(gemma_vocab_json_utf8_c_str));
+-    return json_str;
+-}
+diff --git a/src/tokenizers/vocab/vocab_clip_merges.cpp b/src/tokenizers/vocab/vocab_clip_merges.cpp
+new file mode 100644
+index 0000000..0689c61
+--- /dev/null
++++ b/src/tokenizers/vocab/vocab_clip_merges.cpp
+@@ -0,0 +1,7 @@
++#include "vocab.h"
++#include "clip_merges.hpp"
++
++std::string load_clip_merges() {
++    std::string merges_utf8_str(reinterpret_cast<const char*>(clip_merges_utf8_c_str), sizeof(clip_merges_utf8_c_str));
++    return merges_utf8_str;
++}
+diff --git a/src/tokenizers/vocab/vocab_gemma_merges.cpp b/src/tokenizers/vocab/vocab_gemma_merges.cpp
+new file mode 100644
+index 0000000..7c8ce00
+--- /dev/null
++++ b/src/tokenizers/vocab/vocab_gemma_merges.cpp
+@@ -0,0 +1,7 @@
++#include "vocab.h"
++#include "gemma_merges.hpp"
++
++std::string load_gemma_merges() {
++    std::string merges_utf8_str(reinterpret_cast<const char*>(gemma_merges_utf8_c_str), sizeof(gemma_merges_utf8_c_str));
++    return merges_utf8_str;
++}
+diff --git a/src/tokenizers/vocab/vocab_gemma_vocab_json.cpp b/src/tokenizers/vocab/vocab_gemma_vocab_json.cpp
+new file mode 100644
+index 0000000..33a8b8c
+--- /dev/null
++++ b/src/tokenizers/vocab/vocab_gemma_vocab_json.cpp
+@@ -0,0 +1,7 @@
++#include "vocab.h"
++#include "gemma_vocab.hpp"
++
++std::string load_gemma_vocab_json() {
++    std::string json_str(reinterpret_cast<const char*>(gemma_vocab_json_utf8_c_str), sizeof(gemma_vocab_json_utf8_c_str));
++    return json_str;
++}
+diff --git a/src/tokenizers/vocab/vocab_mistral_merges.cpp b/src/tokenizers/vocab/vocab_mistral_merges.cpp
+new file mode 100644
+index 0000000..1ab9351
+--- /dev/null
++++ b/src/tokenizers/vocab/vocab_mistral_merges.cpp
+@@ -0,0 +1,7 @@
++#include "vocab.h"
++#include "mistral_merges.hpp"
++
++std::string load_mistral_merges() {
++    std::string merges_utf8_str(reinterpret_cast<const char*>(mistral_merges_utf8_c_str), sizeof(mistral_merges_utf8_c_str));
++    return merges_utf8_str;
++}
+diff --git a/src/tokenizers/vocab/vocab_mistral_vocab_json.cpp b/src/tokenizers/vocab/vocab_mistral_vocab_json.cpp
+new file mode 100644
+index 0000000..8825a7b
+--- /dev/null
++++ b/src/tokenizers/vocab/vocab_mistral_vocab_json.cpp
+@@ -0,0 +1,7 @@
++#include "vocab.h"
++#include "mistral_vocab.hpp"
++
++std::string load_mistral_vocab_json() {
++    std::string json_str(reinterpret_cast<const char*>(mistral_vocab_json_utf8_c_str), sizeof(mistral_vocab_json_utf8_c_str));
++    return json_str;
++}
+diff --git a/src/tokenizers/vocab/vocab_qwen2_merges.cpp b/src/tokenizers/vocab/vocab_qwen2_merges.cpp
+new file mode 100644
+index 0000000..d95631d
+--- /dev/null
++++ b/src/tokenizers/vocab/vocab_qwen2_merges.cpp
+@@ -0,0 +1,7 @@
++#include "vocab.h"
++#include "qwen_merges.hpp"
++
++std::string load_qwen2_merges() {
++    std::string merges_utf8_str(reinterpret_cast<const char*>(qwen2_merges_utf8_c_str), sizeof(qwen2_merges_utf8_c_str));
++    return merges_utf8_str;
++}
+diff --git a/src/tokenizers/vocab/vocab_t5_tokenizer_json.cpp b/src/tokenizers/vocab/vocab_t5_tokenizer_json.cpp
+new file mode 100644
+index 0000000..951bc64
+--- /dev/null
++++ b/src/tokenizers/vocab/vocab_t5_tokenizer_json.cpp
+@@ -0,0 +1,7 @@
++#include "vocab.h"
++#include "t5.hpp"
++
++std::string load_t5_tokenizer_json() {
++    std::string json_str(reinterpret_cast<const char*>(t5_tokenizer_json_str), sizeof(t5_tokenizer_json_str));
++    return json_str;
++}
+diff --git a/src/tokenizers/vocab/vocab_umt5_tokenizer_json.cpp b/src/tokenizers/vocab/vocab_umt5_tokenizer_json.cpp
+new file mode 100644
+index 0000000..a9ce56e
+--- /dev/null
++++ b/src/tokenizers/vocab/vocab_umt5_tokenizer_json.cpp
+@@ -0,0 +1,7 @@
++#include "vocab.h"
++#include "umt5.hpp"
++
++std::string load_umt5_tokenizer_json() {
++    std::string json_str(reinterpret_cast<const char*>(umt5_tokenizer_json_str), sizeof(umt5_tokenizer_json_str));
++    return json_str;
++}

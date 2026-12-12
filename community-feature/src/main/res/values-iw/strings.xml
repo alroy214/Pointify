@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AI-generated Hebrew translation proposal. Fluent human review pending. -->
+<resources>
+    <string name="community_gallery_title">קהילה</string>
+    <string name="community_search_loaded">חיפוש עיצובים</string>
+    <string name="community_all">הכול</string>
+    <string name="community_category_classic">קלאסי</string>
+    <string name="community_category_minimal">מינימליסטי</string>
+    <string name="community_category_dex">DeX</string>
+    <string name="community_category_creative">יצירתי</string>
+    <string name="community_category_other">אחר</string>
+    <string name="community_checking_designs">מחפשים עיצובים</string>
+    <string name="community_refreshing_description">מרעננים את התצוגה.</string>
+    <string name="community_no_results">לא נמצאו עיצובים מתאימים</string>
+    <string name="community_by_creator">מאת %1$s</string>
+    <string name="community_load_failed">טעינת העיצובים נכשלה</string>
+    <string name="community_retry">ניסיון חוזר</string>
+    <string name="community_back">חזרה לגלריה</string>
+    <string name="community_design_unavailable">העיצוב הזה כבר לא זמין</string>
+    <string name="community_open_preview">פתיחת תצוגה מקדימה מקומית</string>
+    <string name="community_preview_notice">תצוגה מקדימה אינה מחילה או שומרת את העיצוב.</string>
+    <string name="community_report_design">דיווח על עיצוב</string>
+    <string name="community_publish_title">פרסום עיצוב</string>
+    <string name="community_choose_design">בחירת עיצוב מקומי</string>
+    <string name="community_public_title">כותרת ציבורית (עד 40 תווים)</string>
+    <string name="community_description">תיאור (עד 280 תווים)</string>
+    <string name="community_public_confirmation">אני רוצה לשתף את העיצוב ואת המידע הציבורי עליו עם חברי הקהילה.</string>
+    <string name="community_star">דירוג בכוכב</string>
+    <string name="community_unstar">הסרת כוכב</string>
+    <string name="community_comments">תגובות</string>
+    <string name="community_delete_comment">מחיקת התגובה שלי</string>
+    <string name="community_report_comment">דיווח על תגובה</string>
+    <string name="community_comment_hint">התגובה שלך (עד 500 תווים)</string>
+    <string name="community_save_comment">שמירת תגובה</string>
+    <string name="community_ignore_creator">הסתרת יוצר</string>
+    <string name="community_unignore_creator">הצגת יוצר</string>
+    <string name="community_view_creator">צפייה בפרופיל היוצר</string>
+    <string name="community_load_more">טעינת פריטים נוספים</string>
+    <string name="community_loading_more">בטעינה…</string>
+    <string name="community_newest">החדשים ביותר</string>
+    <string name="community_popular">פופולריים</string>
+    <string name="community_action_failed">לא ניתן להשלים את הפעולה. יש לרענן לפני ניסיון נוסף.</string>
+    <string name="community_choose_report_reason">בחירת סיבת דיווח</string>
+    <string name="community_refresh">רענון</string>
+    <string name="community_sign_in">התחברות</string>
+    <string name="community_sign_in_google">המשך עם Google</string>
+    <string name="community_google_unavailable">אי אפשר להתחבר באמצעות Google כאן. השתמש באימייל ובסיסמה.</string>
+    <string name="community_google_no_account">אין חשבון Google זמין. הוסף חשבון בהגדרות Android או השתמש באימייל ובסיסמה.</string>
+    <string name="community_google_failed">לא הצלחנו להשלים את ההתחברות באמצעות Google. נסה שוב או השתמש באימייל ובסיסמה.</string>
+    <string name="community_email">כתובת דוא״ל</string>
+    <string name="community_password">סיסמה</string>
+    <string name="community_reset_password">איפוס סיסמה</string>
+    <string name="community_verify_email">יש לאמת את כתובת הדוא״ל כדי לשתף עיצובים, לדרג בכוכב, להגיב או לערוך את הפרופיל.</string>
+    <string name="community_send_verification">שליחת הודעת אימות</string>
+    <string name="community_refresh_account">בדיקת אימות</string>
+    <string name="community_sign_out">התנתקות</string>
+    <string name="community_account_notice">יש להתחבר כדי לשתף עיצובים, לדרג בכוכב, להגיב או לערוך את הפרופיל.</string>
+    <string name="community_account_failed">הפעולה בחשבון נכשלה. יש לבדוק את החיבור ולנסות שוב.</string>
+    <string name="community_account_ready">החשבון מחובר</string>
+    <string name="community_account_request_sent">אם הבקשה אושרה, ההודעה תופיע בתיבת הדוא״ל שלך.</string>
+    <string name="community_my_designs">העיצובים שלי</string>
+    <string name="community_no_publications">עדיין אין עיצובים בקהילה.</string>
+    <string name="community_status_draft">טיוטה</string>
+    <string name="community_status_published">פורסם</string>
+    <string name="community_status_hidden">מוסתר</string>
+    <string name="community_hide_design">הסתרת עיצוב</string>
+    <string name="community_hide_confirmation">להסתיר את העיצוב? לא ניתן לפרסם אותו שוב בפיילוט הנוכחי. הורדות קודמות עשויות להישאר זמינות.</string>
+    <string name="community_cancel">ביטול</string>
+    <string name="community_error_connection">הקהילה אינה זמינה. יש לבדוק את החיבור לאינטרנט ולרענן.</string>
+    <string name="community_error_access">הפעולה בקהילה אינה זמינה כרגע. העיצובים המקומיים עדיין זמינים.</string>
+    <string name="community_error_capacity">הקהילה הגיעה למגבלת הקיבולת שלה. אפשר לנסות שוב בהמשך.</string>
+    <string name="community_transfer_working">מתבצעת פעולה…</string>
+    <string name="community_no_local_sources">תחילה יש לשמור עיצוב מקומי.</string>
+    <string name="community_choose_slot">בחירת משבצת לפרסום</string>
+    <string name="community_slot_notice">עיצובים שפורסמו, טיוטות ועיצובים מוסתרים תופסים משבצות. בחירה במשבצת פנויה מאשרת את הפרסום.</string>
+    <string name="community_no_free_slots">אין משבצות פרסום פנויות.</string>
+    <string name="community_publish_slot">פרסום במשבצת %1$d</string>
+    <string name="community_review_required">בדיקת מצב הפרסום</string>
+    <string name="community_review_notice">ייתכן שהפעולה הקודמת הושלמה. יש לרענן את ״העיצובים שלי״ ולבדוק את התוצאה לפני פרסום נוסף.</string>
+    <string name="community_review_item">%1$d: %2$s (%3$s)</string>
+    <string name="community_review_acknowledge">המצב נבדק</string>
+    <string name="community_leave">יציאה מהקהילה</string>
+    <string name="community_report_sent">הדיווח נשלח.</string>
+    <string name="community_close">סגירה</string>
+    <string name="community_report_details">פרטים נוספים (לא חובה, עד 280 תווים)</string>
+    <string name="community_report_notice">הדיווח יישלח לצוות ניהול התוכן. הוא אינו תגובה פומבית.</string>
+    <string name="community_send_report">שליחת דיווח</string>
+    <string name="community_report_spam">ספאם</string>
+    <string name="community_report_abuse">תוכן פוגעני</string>
+    <string name="community_report_copyright">זכויות יוצרים</string>
+    <string name="community_report_unsafe">עיצוב לא בטוח</string>
+    <string name="community_account">חשבון</string>
+    <string name="community_open_gallery">פתיחת גלריית הקהילה</string>
+    <string name="community_discover">גילוי עיצובים</string>
+    <string name="community_empty_description">עדיין אין עיצובים שמתאימים לתצוגה הזו.</string>
+    <string name="community_sort">מיון ורענון</string>
+    <string name="community_own_empty_title">יש כאן מקום ליצירתיות שלך</string>
+    <string name="community_own_empty_message">אפשר לשתף את הסמן הראשון שלך עם הקהילה.</string>
+    <string name="community_my_profile">הפרופיל שלי</string>
+    <string name="community_react">הוספת תגובת אימוג׳י</string>
+    <string name="community_remove_reaction">הסרת תגובת אימוג׳י</string>
+    <string name="community_avatar_choose">בחירת תמונת פרופיל</string>
+    <string name="community_avatar_pointer">בחירת עיצוב סמן</string>
+    <string name="community_display_name">שם תצוגה</string>
+    <string name="community_handle">שם משתמש</string>
+    <string name="community_save_profile">שמירת הפרופיל</string>
+    <string name="community_profile_failed">הפרופיל אינו זמין או ששם המשתמש כבר תפוס.</string>
+    <string name="community_catalog_empty">אפשר להיות הראשונים לשתף</string>
+    <string name="community_catalog_empty_message">כאן יופיעו עיצובים שפורסמו. העיצובים שלך זמינים תמיד בהמשך העמוד.</string>
+    <string name="community_profile_create">יצירת הפרופיל שלך</string>
+    <string name="community_profile_edit">עריכת פרופיל</string>
+    <string name="community_handle_format">יש להשתמש ב-3–20 אותיות לועזיות קטנות, ספרות או קווים תחתונים.</string>
+    <string name="community_avatar_apply">סיום</string>
+    <string name="community_avatar_background">צבע רקע</string>
+    <string name="community_avatar_background_reset">איפוס</string>
+    <string name="community_handle_reroll">בחירה אקראית</string>
+    <string name="community_error_image_not_allowed">אפשר לפרסם רק סמנים וקטוריים. יש לבחור עיצוב ללא תמונה מותאמת אישית.</string>
+    <string name="community_generated_public_title">שם ציבורי יוקצה אוטומטית. השם המקומי שלך לא יועלה.</string>
+    <plurals name="community_stars">
+        <item quantity="one">%1$d כוכב</item>
+        <item quantity="two">%1$d כוכבים</item>
+        <item quantity="other">%1$d כוכבים</item>
+    </plurals>
+    <string-array name="community_avatar_background_names">
+        <item>כחול</item>
+        <item>ירוק</item>
+        <item>אפרסק</item>
+        <item>סגול</item>
+        <item>טורקיז</item>
+        <item>ורוד</item>
+        <item>זהב</item>
+        <item>לילך</item>
+    </string-array>
+</resources>

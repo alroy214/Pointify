@@ -1,0 +1,10 @@
+<resources>
+    <string name="expert_v2_recent">Cursores Expert recientes</string>
+    <string name="expert_v2_empty">Todavía no se han compartido cursores Expert.</string>
+    <string name="expert_v2_unavailable">No se pudieron cargar los cursores Expert.</string>
+    <string name="expert_v2_retry">Volver a intentar</string>
+    <string name="expert_v2_card_png">Cursor PNG %1$d</string>
+    <string name="expert_v2_card_gif">Cursor GIF %1$d</string>
+    <string name="expert_v2_preview_png">Vista previa del cursor PNG</string>
+    <string name="expert_v2_preview_gif">Vista previa del cursor GIF</string>
+</resources>

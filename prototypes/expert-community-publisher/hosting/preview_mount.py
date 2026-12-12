@@ -1,0 +1,136 @@
+"""Exact Preview identity, route and HTTP framing shared by the two hosts."""
+from hmac import compare_digest
+from functools import lru_cache
+from io import BytesIO
+import os
+import re
+from threading import Lock
+from urllib.parse import parse_qsl, urlsplit
+
+PROJECT = "pointify-community-preview"
+ISSUER = "https://securetoken.google.com/" + PROJECT
+API_PREFIX = "/api/expert"
+BASE = "/v2/community/expert/"
+MAX_CONFIRM = 192
+MAX_REPLY = 360_000
+ROUTES = (
+    ("dispatch", "POST", re.compile(r"slots/(?:10|[1-9])/dispatch")),
+    ("confirm", "POST", re.compile(r"jobs/[0-9a-f]{64}/publish")),
+    ("get", "GET", re.compile(r"(?:catalog|slots/(?:10|[1-9])|jobs/[0-9a-f]{64}(?:/(?:review|acceptance-receipt))?|public/[0-9a-f]{64})")),
+)
+
+
+def enabled():
+    return (os.getenv("POINTIFY_V2_PUBLICATION_API") == "1"
+            and os.getenv("GOOGLE_CLOUD_PROJECT") == PROJECT
+            and not os.getenv("FIRESTORE_EMULATOR_HOST")
+            and not os.getenv("FIREBASE_AUTH_EMULATOR_HOST"))
+
+
+def project_token(bearer):
+    from google.auth.transport.requests import Request
+    from google.oauth2.id_token import verify_firebase_token
+
+    claims = verify_firebase_token(bearer, Request(), audience=PROJECT)
+    if claims.get("iss") != ISSUER or claims.get("aud") != PROJECT:
+        raise ValueError("unexpected Firebase Preview identity")
+    return {"uid": claims.get("sub"), "email_verified": claims.get("email_verified")}
+
+
+def adc_supplier():
+    import google.auth
+    from google.auth.transport.requests import Request
+
+    creds, _ = google.auth.default(scopes=("https://www.googleapis.com/auth/datastore",))
+    lock = Lock()
+    transport = Request()
+
+    def obtain():
+        with lock:
+            if not creds.valid:
+                creds.refresh(transport)
+            return creds.token
+
+    return obtain
+
+
+def client_path(raw, *, allow_rewrite=False):
+    if type(raw) is not str or len(raw) > 512 or not raw.startswith("/"):
+        return None
+    parsed = urlsplit(raw)
+    if parsed.scheme or parsed.netloc or parsed.fragment:
+        return None
+    if not parsed.query and parsed.path.startswith(API_PREFIX + "/v2/"):
+        return BASE + parsed.path[len(API_PREFIX + "/v2/"):]
+    if allow_rewrite and parsed.path == API_PREFIX and parsed.query:
+        pair = parse_qsl(parsed.query, strict_parsing=True, max_num_fields=1)
+        if len(pair) == 1 and pair[0][0] == "pointify_route":
+            return BASE + pair[0][1]
+    return None
+
+
+def request_shape(path, method, lengths, types, *, transfer=False, encoding=False):
+    matches = [(kind, expected) for kind, expected, suffix in ROUTES
+               if path is not None and path.startswith(BASE)
+               and suffix.fullmatch(path[len(BASE):])]
+    if not matches:
+        return None, 404, 0
+    kind, expected = matches[0]
+    if method != expected:
+        return kind, 405, 0
+    if transfer or encoding:
+        return kind, 400, 0
+    if kind != "confirm":
+        return kind, 0 if lengths in ([], ["0"]) else 400, 0
+    if (len(lengths) != 1 or re.fullmatch(r"[0-9]{1,3}", lengths[0]) is None
+            or not 1 <= int(lengths[0]) <= MAX_CONFIRM or types != ["application/json"]):
+        return kind, 400, 0
+    return kind, 0, int(lengths[0])
+
+
+def trusted_worker_bearer(raw):
+    key = os.getenv("POINTIFY_DISPATCHER_KEY", "")
+    return (type(raw) is str and raw.isascii() and 32 <= len(key) <= 256 and key.isascii()
+            and compare_digest(raw, "Bearer " + key))
+
+
+def make_client_wsgi(oauth_token, role, *, worker=None):
+    from pointify_recipe_worker import PreviewFirestore, create_wsgi
+    from protected_primary import preview_primary_bridge
+    from publication_gateway import make_publication_wsgi
+    from trusted_dispatch import DISPATCH, make_dispatch_wsgi
+
+    db = PreviewFirestore(oauth_token)
+    publication = make_publication_wsgi(db, project_token)
+    worker_enabled = os.getenv("POINTIFY_WORKER_ENABLED") == "1"
+
+    @lru_cache(maxsize=1)
+    def configured_worker():
+        return worker or create_wsgi(oauth_token)
+
+    def dispatch_to_worker(env, start):
+        return configured_worker()(env, start)
+
+    @lru_cache(maxsize=1)
+    def dispatcher():
+        return make_dispatch_wsgi(db, project_token, dispatch_to_worker,
+                                  role=role, dispatcher_key=os.environ["POINTIFY_DISPATCHER_KEY"],
+                                  primary_bridge=preview_primary_bridge() if role == "backup" else None)
+
+    def app(env, start):
+        if DISPATCH.fullmatch(env.get("PATH_INFO", "")):
+            if not worker_enabled:
+                body = b'{"status":"worker_disabled"}'
+                start("503 Service Unavailable", [("Content-Type", "application/json"),
+                       ("Cache-Control", "no-store"), ("Content-Length", str(len(body)))])
+                return [body]
+            return dispatcher()(env, start)
+        return publication(env, start)
+
+    return app
+
+
+def client_env(method, path, payload, bearer):
+    return {"REQUEST_METHOD": method, "PATH_INFO": path, "CONTENT_TYPE": "application/json",
+            "CONTENT_LENGTH": str(len(payload)), "HTTP_AUTHORIZATION": bearer,
+            "wsgi.input": BytesIO(payload)}

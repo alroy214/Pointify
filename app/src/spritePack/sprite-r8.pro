@@ -1,0 +1,1 @@
+-keep class com.alroy.pointify.designer.SpriteNative { *; }

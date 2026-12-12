@@ -1,0 +1,5 @@
+<resources>
+    <string name="expert_community_stage_png">Revisar PNG para la comunidad</string>
+    <string name="expert_community_stage_gif">Revisar GIF para la comunidad</string>
+    <string name="expert_community_staged">Listo para revisar. No se ha subido nada.</string>
+</resources>

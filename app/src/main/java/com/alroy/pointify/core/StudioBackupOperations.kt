@@ -2,6 +2,9 @@ package com.alroy.pointify.core
 
 import android.content.Context
 import android.net.Uri
+import com.alroy.pointify.CloudBackupTooLargeException
+import com.alroy.pointify.MAX_CLOUD_BACKUP_BYTES
+import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -23,9 +26,28 @@ internal class StudioBackupOperations(context: Context) {
         input.use(StudioBackupFiles::read)
     }
 
+    suspend fun exportForAccount(state: StudioState): ByteArray = withContext(Dispatchers.IO) {
+        val output = ByteArrayOutputStream()
+        StudioBackupFiles.write(
+            output,
+            StudioBackups.capture(state),
+            images::exportBytes,
+            maxBytes = MAX_CLOUD_BACKUP_BYTES,
+            tooLarge = { CloudBackupTooLargeException() }
+        )
+        output.toByteArray()
+    }
+
+    suspend fun inspectAccount(bytes: ByteArray): StudioBackupArchive =
+        withContext(Dispatchers.IO) {
+            require(bytes.size in 1..MAX_CLOUD_BACKUP_BYTES)
+            bytes.inputStream().use(StudioBackupFiles::read)
+        }
+
     suspend fun restore(
         archive: StudioBackupArchive,
         restoreAppearance: Boolean,
+        authorized: () -> Boolean = { true },
         onFinished: (restored: Boolean) -> Unit
     ) = withContext(Dispatchers.IO + NonCancellable) {
         var restored = false
@@ -35,7 +57,12 @@ internal class StudioBackupOperations(context: Context) {
                 restoreAppearance,
                 images::importBytes,
                 images::remove,
-                store::change
+                commit = { transform ->
+                    store.change { current ->
+                        check(authorized()) { "Backup account changed before commit" }
+                        transform(current)
+                    }
+                }
             )
             restored = true
         } finally {

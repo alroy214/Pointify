@@ -1,0 +1,26 @@
+<resources>
+    <string name="community_host_title">Comunidad</string>
+    <string name="community_host_closed">La comunidad en línea está cerrada. Tus diseños locales siguen disponibles.</string>
+    <string name="community_host_local_review">Revisar diseño local</string>
+    <string name="community_host_local_notice">Revisión sin conexión. No se subirá, guardará ni aplicará nada.</string>
+    <string name="community_host_review_failed">No se pudo revisar este diseño. Vuelve a abrir la revisión para reintentarlo.</string>
+    <string name="community_host_no_designs">Guarda primero un diseño en tu estudio.</string>
+    <string name="community_host_account">Cuenta de la comunidad</string>
+    <string name="community_host_preview_label">Vista previa</string>
+    <string name="community_host_pilot">Inicia sesión en la vista previa cerrada. El acceso a la galería requiere aprobación.</string>
+    <string name="community_home_subtitle">Explora y comparte diseños de punteros</string>
+    <string name="community_home_description">Descubre diseños de otras personas y comparte tus favoritos con la comunidad.</string>
+    <string name="community_home_open">Explorar la comunidad</string>
+    <string name="community_home_empty">Sé el primero en compartir</string>
+    <string name="community_home_empty_message">Comparte con la comunidad tus diseños de puntero favoritos.</string>
+    <string name="community_home_offline">La comunidad no está disponible sin conexión.</string>
+    <string name="community_home_unavailable">La galería de la comunidad no está disponible por el momento.</string>
+    <string name="community_home_guest">Descubre diseños de otras personas.</string>
+    <string name="community_home_rating">★ %1$d</string>
+    <string name="community_host_unavailable">No se pudo abrir la comunidad. Vuelve atrás e inténtalo de nuevo.</string>
+    <string name="community_home_favorite">Guardar en favoritos</string>
+    <string name="community_home_unfavorite">Quitar de favoritos</string>
+    <string name="community_home_save_failed">No se pudo guardar</string>
+    <string name="community_home_cached">Sin conexión · Visto anteriormente</string>
+    <string name="community_home_guest_browse">Explora diseños públicos. Inicia sesión para publicar o dar estrellas.</string>
+</resources>

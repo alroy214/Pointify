@@ -22,9 +22,21 @@ internal object StudioBackupFiles {
     private const val MAX_BYTES = 16 * 1024 * 1024
     private const val DIGEST_LENGTH = 32
 
-    fun write(output: OutputStream, metadata: StudioBackup, imageBytes: (String) -> ByteArray) {
+    fun write(output: OutputStream, metadata: StudioBackup, imageBytes: (String) -> ByteArray) =
+        write(output, metadata, imageBytes, MAX_BYTES) {
+            IllegalArgumentException("Backup exceeds 16 MiB")
+        }
+
+    fun write(
+        output: OutputStream,
+        metadata: StudioBackup,
+        imageBytes: (String) -> ByteArray,
+        maxBytes: Int,
+        tooLarge: () -> IllegalArgumentException
+    ) {
+        require(maxBytes in DIGEST_LENGTH + 1..MAX_BYTES)
         validate(metadata, metadata.linkedImageIds)
-        val body = BoundedBuffer(MAX_BYTES - DIGEST_LENGTH)
+        val body = BoundedBuffer(maxBytes - DIGEST_LENGTH, tooLarge)
         val data = DataOutputStream(body)
         data.writeUTF(MAGIC)
         data.writeInt(metadata.version)
@@ -83,14 +95,19 @@ internal object StudioBackupFiles {
 
     private fun sha256(): MessageDigest = MessageDigest.getInstance("SHA-256")
 
-    private class BoundedBuffer(private val limit: Int) : ByteArrayOutputStream() {
+    private class BoundedBuffer(
+        private val limit: Int,
+        private val tooLarge: () -> IllegalArgumentException = {
+            IllegalArgumentException("Backup exceeds 16 MiB")
+        }
+    ) : ByteArrayOutputStream() {
         override fun write(value: Int) {
-            require(size() < limit) { "Backup exceeds 16 MiB" }
+            if (size() >= limit) throw tooLarge()
             super.write(value)
         }
 
         override fun write(bytes: ByteArray, offset: Int, length: Int) {
-            require(length in 0..(limit - size())) { "Backup exceeds 16 MiB" }
+            if (length > limit - size()) throw tooLarge()
             super.write(bytes, offset, length)
         }
     }

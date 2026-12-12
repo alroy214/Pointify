@@ -1,12 +1,7 @@
 package com.alroy.pointify
 
-import android.app.PendingIntent
 import android.content.ClipData
 import android.content.Intent
-import android.content.pm.LabeledIntent
-import android.graphics.drawable.Icon
-import android.os.Build
-import android.service.chooser.ChooserAction
 import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -29,7 +24,8 @@ internal data class StudioFileActions(
     val designs: DesignActions,
     val importImage: () -> Unit,
     val importDesign: () -> Unit,
-    val shareImage: (PointerDesign) -> Unit
+    val shareImage: (PointerDesign) -> Unit,
+    val exportImage: (PointerDesign) -> Unit
 )
 
 /**
@@ -76,6 +72,7 @@ internal fun rememberStudioFileActions(
             }
         }
     }
+    val imageExporter = rememberImageExporter(files, executor, canStart, onMessage)
     val profileImporter = rememberProfileImporter(files, executor, onMessage, onDesignImported)
     val designs = DesignActions(
         ids = profiles.map { it.id }.toSet(),
@@ -103,8 +100,43 @@ internal fun rememberStudioFileActions(
                 val uri = files.prepareImageShare(design)
                 launchImageShare(context, uri)
             }
-        }
+        },
+        exportImage = imageExporter
     )
+}
+
+internal fun pngExportContract() = ActivityResultContracts.CreateDocument("image/png")
+
+@Composable
+private fun rememberImageExporter(
+    files: StudioFileOperations,
+    executor: FileActionExecutor,
+    canStart: () -> Boolean,
+    onMessage: (String) -> Unit
+): (PointerDesign) -> Unit {
+    val context = LocalContext.current
+    var pendingImage by rememberSaveable { mutableStateOf<String?>(null) }
+    val launcher = rememberLauncherForActivityResult(pngExportContract()) { uri ->
+        val snapshot = pendingImage
+        pendingImage = null
+        if (uri != null && snapshot != null) {
+            executor.execute({ context.getString(R.string.status_image_export_failed) }) {
+                files.exportImage(snapshot, uri)
+                onMessage(context.getString(R.string.editor_download_saved))
+            }
+        }
+    }
+    return { design ->
+        if (canStart() && pendingImage == null) {
+            pendingImage = files.snapshotForImageExport(design)
+            try {
+                launcher.launch("Pointify.png")
+            } catch (_: android.content.ActivityNotFoundException) {
+                pendingImage = null
+                onMessage(context.getString(R.string.status_image_export_failed))
+            }
+        }
+    }
 }
 
 @Composable
@@ -179,42 +211,7 @@ private fun launchImageShare(context: android.content.Context, uri: android.net.
         clipData = ClipData.newRawUri("Pointify", uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-    val chooser = Intent.createChooser(intent, context.getString(R.string.editor_share_image))
-    val download = Intent(context, ImageDownloadActivity::class.java).setData(uri)
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-        addImageDownloadAction(context, chooser, download)
-    } else {
-        chooser.putExtra(
-            Intent.EXTRA_INITIAL_INTENTS,
-            arrayOf(
-                LabeledIntent(
-                    download,
-                    context.packageName,
-                    R.string.editor_download_image,
-                    R.drawable.ic_action_export
-                )
-            )
-        )
-    }
-    context.startActivity(chooser)
-}
-
-@androidx.annotation.RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
-private fun addImageDownloadAction(
-    context: android.content.Context,
-    chooser: Intent,
-    download: Intent
-) {
-    val pending = PendingIntent.getActivity(
-        context,
-        0,
-        download,
-        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT
+    context.startActivity(
+        Intent.createChooser(intent, context.getString(R.string.editor_share_image))
     )
-    val action = ChooserAction.Builder(
-        Icon.createWithResource(context, R.drawable.ic_action_export),
-        context.getString(R.string.editor_download_image),
-        pending
-    ).build()
-    chooser.putExtra(Intent.EXTRA_CHOOSER_CUSTOM_ACTIONS, arrayOf(action))
 }

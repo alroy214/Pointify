@@ -16,7 +16,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -69,14 +68,30 @@ internal fun Studio(
     state: StudioState,
     store: StudioStore,
     images: LocalImages,
-    engine: PointerEngine
+    engine: PointerEngine,
+    backupRequested: Boolean = false,
+    onBackupRequestHandled: () -> Unit = {}
 ) {
     val bindings = rememberStudioBindings(state, store, images, engine)
     val actions = rememberStudioActions(bindings)
     val content = StudioContent(bindings, actions)
     val navigation = bindings.navigation
+    val canNavigate = bindings.runtime.canLeave(bindings.pointerActions.isPreviewing)
+    LaunchedEffect(backupRequested, canNavigate) {
+        if (backupRequested && canNavigate) {
+            navigation.expand(Screen.Settings, DetailAnchor.Backup)
+            onBackupRequestHandled()
+        }
+    }
     val snack = remember { SnackbarHostState() }
     StudioStatusEffect(bindings.runtime, snack)
+    val keyboard = rememberEditorKeyboard(
+        active = navigation.page == Screen.Editor,
+        enabled = bindings.runtime.idle,
+        undo = bindings.editor::undo,
+        redo = bindings.editor::redo,
+        save = actions.editorActions::saveCurrent
+    )
     StudioScaffold(
         page = navigation.page,
         appearance = state.appearance,
@@ -86,11 +101,11 @@ internal fun Studio(
         snackbar = snack,
         onBack = navigation::back,
         onSelect = navigation::select,
-        onExpand = navigation::expand
+        onExpand = { navigation.expand(it) }
     ) { inset, wide, compact ->
         val problem = bindings.runtime.engineProblem(bindings.available)
         StudioScreenRouter(
-            modifier = Modifier.fillMaxSize().padding(inset),
+            modifier = Modifier.fillMaxSize().padding(inset).then(keyboard),
             navigation = navigation,
             wide = wide,
             compact = compact,
@@ -118,7 +133,6 @@ private class StudioBindings(
     val navigation: StudioNavigationState,
     val lifecycle: Lifecycle,
     val transactions: StudioTransactions,
-    val scaling: StudioScalingState,
     val dialogs: StudioDialogState,
     val library: StudioLibraryState,
     val display: StudioDisplay
@@ -173,13 +187,12 @@ private fun rememberStudioBindings(
             runtime.status = feedback.resolve(context)
         }
     }
-    val scaling = remember { StudioScalingState(state) }
     val dialogs = rememberStudioDialogState()
     val library = rememberStudioLibraryState()
-    val display = rememberStudioDisplay(state.densityDisplay, scaling.tablet, scaling.external)
+    val display = rememberStudioDisplay()
     return StudioBindings(
         state, images, engine, available, context, operations, files, editor, runtime,
-        pointerActions, navigation, lifecycle, transactions, scaling, dialogs, library, display
+        pointerActions, navigation, lifecycle, transactions, dialogs, library, display
     )
 }
 
@@ -203,8 +216,14 @@ private fun rememberStudioActions(bindings: StudioBindings): StudioActions = wit
         showSaveDialog = { dialogs.save = it }
     )
     val resetActions = StudioResetActions(
-        runtime, scaling, editor, editorActions, dialogs, library, navigation,
-        operations, transactions, context
+        runtime,
+        editor,
+        editorActions,
+        dialogs,
+        library,
+        navigation,
+        transactions,
+        context
     )
     val pointerControls = StudioPointerControls(
         actions = pointerActions,
@@ -246,7 +265,6 @@ private class StudioContent(
     private val runtime get() = bindings.runtime
     private val pointerActions get() = bindings.pointerActions
     private val navigation get() = bindings.navigation
-    private val scaling get() = bindings.scaling
     private val dialogs get() = bindings.dialogs
     private val library get() = bindings.library
     private val display get() = bindings.display
@@ -258,7 +276,6 @@ private class StudioContent(
     private val draft get() = bindings.editor.draft.value
     private val activeProfileId get() = bindings.editor.activeProfileId.value
     private val previewSeconds get() = pointerActions.previewSeconds
-    private val pointerDensity get() = display.pointerDensity
     private val designActions get() = fileActions.designs
 
     private fun changePreference(action: suspend () -> Unit) =
@@ -276,8 +293,6 @@ private class StudioContent(
             busy = runtime.busy,
             canApply = available && !runtime.busy,
             actions = designActions,
-            tabletScale = scaling.tablet,
-            scale = scaling.external,
             apply = pointerControls::apply,
             edit = editorActions::edit,
             openDetail = navigation::openDetail,
@@ -329,7 +344,18 @@ private class StudioContent(
             preview = pointerControls::preview,
             cancelPreview = { pointerActions.cancelPreview() },
             importImage = { fileActions.importImage() },
-            importDesign = { fileActions.importDesign() }
+            importDesign = { fileActions.importDesign() },
+            extraActions = {
+                val editor = bindings.editor
+                EditorExtraActions(
+                    enabled = runtime.idle,
+                    canUndo = editor.history.canUndo,
+                    canRedo = editor.history.canRedo,
+                    undo = editor::undo,
+                    redo = editor::redo,
+                    share = { fileActions.shareImage(draft) }
+                )
+            }
         ) {
             Scaling(anchor)
         }
@@ -339,28 +365,9 @@ private class StudioContent(
     private fun Scaling(anchor: (DetailAnchor) -> Modifier) {
         DisplayScalingPanel(
             modifier = anchor(DetailAnchor.Scaling),
-            displays = display.displays,
-            target = display.target,
-            currentDisplayId = display.current?.displayId,
-            currentDisplayName = display.current?.name,
             draft = draft,
-            density = display.density,
-            pointerDensity = pointerDensity,
-            external = display.external,
-            tabletScale = scaling.tablet,
-            scale = scaling.external,
             reset = resetActions::resetProfiles,
-            selectDisplay = { id -> changePreference { operations.selectDisplay(id) } },
-            changeTabletScale = { scaling.tablet = it },
-            commitTabletScale = {
-                val selected = scaling.tablet
-                changePreference { operations.setTabletScale(selected) }
-            },
-            changeExternalScale = { scaling.external = it },
-            commitExternalScale = {
-                val selected = scaling.external
-                changePreference { operations.setExternalScale(selected) }
-            },
+            edit = editorActions::edit,
             copyDiagnostics = {
                 copyDisplayDiagnostics(context, display, draft, engine)
                 runtime.status = context.getString(R.string.status_diagnostics_copied)
@@ -381,7 +388,10 @@ private class StudioContent(
             },
             showAbout = { dialogs.about = true },
             resetSettings = { if (runtime.idle) dialogs.settingsReset = true },
-            factoryReset = { if (runtime.idle) dialogs.factoryReset = true }
+            factoryReset = { if (runtime.idle) dialogs.factoryReset = true },
+            backupPanel = { modifier ->
+                StudioBackupSection(state, modifier, { runtime.idle }) { runtime.busy = it }
+            }
         )
     }
 
@@ -581,7 +591,7 @@ private class StudioPointerControls(
         val design = if (home) editor.homeDraft.value else editor.draft.value
         val profileId = if (home) editor.homeProfileId.value else editor.activeProfileId.value
         display.logApply(design)
-        actions.apply(PointerRequest(design, display.pointerDensity), profileId) {
+        actions.apply(PointerRequest(design, display.pointerDensity(design)), profileId) {
             editor.markApplied(design, profileId)
             if (currentScreen() != Screen.Editor) editor.restoreFromHome()
         }
@@ -593,7 +603,8 @@ private class StudioPointerControls(
         ) {
             return
         }
-        actions.preview(PointerRequest(editor.draft.value, display.pointerDensity))
+        val design = editor.draft.value
+        actions.preview(PointerRequest(design, display.pointerDensity(design)))
     }
 
     fun restore() {
@@ -616,7 +627,7 @@ private fun copyDisplayDiagnostics(
 /** A destination is data, not a captured UI callback. */
 private sealed interface StudioDestination {
     data class Home(val section: Screen?) : StudioDestination
-    data class Detail(val screen: Screen, val anchor: DetailAnchor = DetailAnchor.Top) :
+    data class Detail(val screen: Screen, val anchor: DetailAnchor? = null) :
         StudioDestination
 }
 
@@ -647,11 +658,11 @@ internal class StudioNavigationState(
         ?: Screen.Home
     val showExit: Boolean get() = pendingExit != null
 
-    fun openDetail(section: Screen, anchor: DetailAnchor = DetailAnchor.Top) {
+    fun openDetail(section: Screen, anchor: DetailAnchor? = null) {
         val previous = page
         if (previous == Screen.Editor && section != Screen.Editor) finishEditor()
         if (previous != Screen.Editor && section == Screen.Editor) editor.restoreFromHome()
-        detailAnchor.value = anchor.key
+        detailAnchor.value = anchor?.key
         screenName.value = section.name
     }
 
@@ -665,11 +676,11 @@ internal class StudioNavigationState(
         }
     }
 
-    fun expand(section: Screen) {
+    fun expand(section: Screen, anchor: DetailAnchor? = null) {
         if (section == Screen.Home) {
             select(section)
-        } else if (section != page) {
-            requestExit(StudioDestination.Detail(section))
+        } else if (section != page || anchor != null) {
+            requestExit(StudioDestination.Detail(section, anchor))
         }
     }
 
@@ -810,7 +821,11 @@ private class StudioEditorActions(
     fun edit(design: PointerDesign) {
         if (!enabled()) return
         val snapshot = design.validated()
-        editor.draft.value = snapshot
+        if (navigation.page == Screen.Editor) {
+            editor.edit(snapshot)
+        } else {
+            editor.draft.value = snapshot
+        }
         if (navigation.page == Screen.Home) {
             editor.adjustHome(snapshot)
             val id = editor.homeProfileId.value
@@ -820,14 +835,14 @@ private class StudioEditorActions(
 
     fun select(profile: SavedPointer) {
         if (!enabled()) return
-        navigation.openDetail(Screen.Editor)
+        navigation.openDetail(Screen.Editor, DetailAnchor.Top)
         val id = profile.id.takeIf { candidate -> profiles().any { it.id == candidate } }
         editor.select(profile.design.validated(), id)
     }
 
     fun importImage(id: String) {
         // Import completion is delivered while file operations still own the busy flag.
-        navigation.openDetail(Screen.Editor)
+        navigation.openDetail(Screen.Editor, DetailAnchor.Top)
         editor.importImage(id)
     }
 
@@ -892,9 +907,16 @@ private class StudioLibraryState(
     private val suggestedState: MutableState<String?>
 ) {
     fun open(selected: LibraryFilter, navigation: StudioNavigationState) {
+        // Re-expanding All preserves scroll, but a collection link is an explicit
+        // destination. Never reopen it at a row from a previous visit or filter.
+        val anchor = if (selected == LibraryFilter.All && selected == filter) {
+            null
+        } else {
+            DetailAnchor.Top
+        }
         filter = selected
         if (selected == LibraryFilter.Suggested) suggestedFilter = null
-        navigation.openDetail(Screen.Library)
+        navigation.openDetail(Screen.Library, anchor)
     }
 
     var filter: LibraryFilter
@@ -942,37 +964,23 @@ private fun StudioStatusEffect(runtime: StudioRuntimeState, snackbar: SnackbarHo
     }
 }
 
-private class StudioScalingState(initial: StudioState) {
-    var external by mutableFloatStateOf(initial.externalScale)
-    var tablet by mutableFloatStateOf(initial.tabletScale)
-
-    fun reset(defaults: StudioState = StudioState()) {
-        external = defaults.externalScale
-        tablet = defaults.tabletScale
-    }
-}
-
 /** Owns reset orchestration across the independent editor, display and UI states. */
 private class StudioResetActions(
     private val runtime: StudioRuntimeState,
-    private val scaling: StudioScalingState,
     private val editor: StudioEditorState,
     private val editorActions: StudioEditorActions,
     private val dialogs: StudioDialogState,
     private val library: StudioLibraryState,
     private val navigation: StudioNavigationState,
-    private val operations: StudioPersistence,
     private val transactions: StudioTransactions,
     private val context: android.content.Context
 ) {
     fun resetProfiles() {
-        scaling.reset()
-        transactions.preference { operations.resetDisplayProfiles() }
+        editorActions.edit(editor.draft.value.withExternalMultiplier(1f))
     }
 
     fun resetDraft() {
         editorActions.edit(StudioState().draft)
-        resetProfiles()
     }
 
     fun resetSettings() {
@@ -993,7 +1001,6 @@ private class StudioResetActions(
             onReset = {
                 val defaults = StudioState()
                 editor.reset(defaults.draft)
-                scaling.reset(defaults)
                 library.filter = LibraryFilter.All
                 library.suggestedFilter = null
                 dialogs.removeId = null

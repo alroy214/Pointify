@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.dp
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerDesign
 import com.alroy.pointify.core.SavedPointer
+import com.alroy.pointify.designer.AiDesignerEntry
 
 @Composable
 internal fun StudioCustomizeScreen(
@@ -33,6 +34,7 @@ internal fun StudioCustomizeScreen(
     cancelPreview: () -> Unit,
     importImage: () -> Unit,
     importDesign: () -> Unit,
+    extraActions: @Composable () -> Unit = {},
     displayScaling: @Composable () -> Unit
 ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -55,9 +57,11 @@ internal fun StudioCustomizeScreen(
             previewSeconds,
             cancelPreview,
             importImage,
-            importDesign
+            importDesign,
+            aiDesigner = { AiDesignerEntry(images, actions.enabled, edit) }
         )
     }
+    extraActions()
     if (wide) {
         Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {

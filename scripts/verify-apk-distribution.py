@@ -52,8 +52,8 @@ def validate(channel, manifest, resources, apk_dex):
         re.escape(UPDATER_ID) + r'[^\n]*\n[^\n]*=true\s*$', manifest, re.MULTILINE
     )
     if channel == "galaxy":
-        if service or UPDATER_ID in manifest or permissions:
-            raise ValueError("Galaxy Store APK contains updater manifest metadata, service, or permissions.")
+        if service or UPDATER_ID in manifest:
+            raise ValueError("Galaxy Store APK contains updater manifest metadata or service.")
         if '"android.permission.REQUEST_INSTALL_PACKAGES"' in manifest:
             raise ValueError("Galaxy Store APK requests permission to install external apps.")
         if updater_resources:

@@ -1,0 +1,290 @@
+package com.alroy.pointify.engine
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.hardware.display.DisplayManager
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.Parcel
+import android.os.RemoteException
+import android.util.Log
+import android.view.Display
+import com.alroy.pointify.MainActivity
+import com.alroy.pointify.R
+import com.alroy.pointify.core.LocalImages
+import com.alroy.pointify.core.PointerRenderer
+import com.alroy.pointify.core.PointerRequest
+import com.alroy.pointify.core.StudioState
+import com.alroy.pointify.core.StudioStore
+import com.alroy.pointify.notifications.PointifyNotification
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** Experimental Samsung-only path. Never send a guessed transaction on another firmware. */
+internal class AdaptiveScalingService : Service() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var started = false
+    private var applied = false
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!isSupported()) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (!started) {
+            startForeground(PointifyNotification.ADAPTIVE_SCALING.notificationId, notification())
+            started = true
+            scope.launch {
+                try {
+                    track()
+                } catch (error: ReflectiveOperationException) {
+                    fail(error)
+                } catch (error: RemoteException) {
+                    fail(error)
+                } catch (error: IllegalStateException) {
+                    fail(error)
+                } catch (error: SecurityException) {
+                    fail(error)
+                }
+            }
+        }
+        return START_STICKY
+    }
+
+    private fun fail(error: Throwable) {
+        Log.w(TAG, "Adaptive scaling stopped", error)
+        stopSelf()
+    }
+
+    override fun onDestroy() {
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    private suspend fun track() {
+        val store = StudioStore(this)
+        val images = LocalImages(this)
+        val engine = SamsungEngine()
+        val binder = withContext(Dispatchers.IO) { openInputBinder() }
+        combine(
+            store.states.distinctUntilChangedBy {
+                Triple(it.lastPointerRequest, it.adaptiveScalingEnabled, it.displayScaleOverrides)
+            },
+            displayChanges(this)
+        ) { state, displays -> state to displays }.collectLatest { (state, displays) ->
+            val request = state.lastPointerRequest
+            val densities = request?.let {
+                effectiveDensities(it, displays, state.displayScaleOverrides)
+            }.orEmpty()
+            if (request == null || !state.adaptiveScalingEnabled ||
+                !needsTracking(request, densities)
+            ) {
+                if (applied && request != null) {
+                    restoreDefault(request, densities, store, images, engine)
+                }
+                applied = false
+                stopSelf()
+            } else {
+                trackDisplays(request, densities, binder, store, images, engine)
+            }
+        }
+    }
+
+    private suspend fun restoreDefault(
+        request: PointerRequest,
+        densities: Map<Int, Float>,
+        store: StudioStore,
+        images: LocalImages,
+        engine: PointerEngine
+    ) {
+        val density = densities[Display.DEFAULT_DISPLAY] ?: return
+        val icon = PointerRequests.renderIcon(request.copy(density = density), images)
+        while (PointerRequests.adaptiveSubmit(request, icon, store, engine) == null) {
+            delay(POLL_MS)
+        }
+    }
+
+    private suspend fun trackDisplays(
+        request: PointerRequest,
+        densities: Map<Int, Float>,
+        binder: IBinder,
+        store: StudioStore,
+        images: LocalImages,
+        engine: PointerEngine
+    ) {
+        val icons = densities.values.distinctBy {
+            PointerRenderer.pixelSize(request.design, it)
+        }
+            .associate { density ->
+                PointerRenderer.pixelSize(request.design, density) to
+                    PointerRequests.renderIcon(request.copy(density = density), images)
+            }
+        var lastSize: Int? = null
+        var lastRevision = -1L
+        while (true) {
+            val display = withContext(Dispatchers.IO) { readPointerDisplay(binder) }
+            val size = densities[display]?.let {
+                PointerRenderer.pixelSize(request.design, it)
+            }
+            if (size != null &&
+                (size != lastSize || lastRevision != PointerRequests.nativeRevision)
+            ) {
+                val revision = PointerRequests.adaptiveSubmit(
+                    request,
+                    icons.getValue(size),
+                    store,
+                    engine
+                )
+                if (revision != null) {
+                    applied = true
+                    lastSize = size
+                    lastRevision = revision
+                    Log.d(TAG, "Applied display=$display size=$size")
+                }
+            }
+            // Unknown display IDs (e.g. handoff) retain the last known cursor.
+            delay(POLL_MS)
+        }
+    }
+
+    private fun notification(): Notification {
+        val manager = requireNotNull(getSystemService(NotificationManager::class.java))
+        manager.createNotificationChannel(
+            NotificationChannel(
+                PointifyNotification.ADAPTIVE_SCALING.channelId,
+                getString(R.string.adaptive_scaling_channel),
+                NotificationManager.IMPORTANCE_LOW
+            )
+        )
+        val open = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        return Notification.Builder(this, PointifyNotification.ADAPTIVE_SCALING.channelId)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(getString(R.string.adaptive_scaling_notification))
+            .setContentIntent(open)
+            .setOngoing(true)
+            .build()
+    }
+
+    companion object {
+        private const val TAG = "PointifyScaling"
+        private const val POLL_MS = 33L
+        private const val VERIFIED_API = 37
+        private const val VERIFIED_TRANSACTION = 68
+        private const val DESCRIPTOR = "android.hardware.input.IInputManager"
+
+        fun isSupported(): Boolean =
+            Build.MODEL == "SM-X840" && Build.VERSION.SDK_INT == VERIFIED_API &&
+                (Build.DISPLAY + Build.FINGERPRINT + Build.VERSION.INCREMENTAL)
+                    .contains("X840XXU2AZJA")
+
+        private fun openInputBinder(): IBinder {
+            check(isSupported())
+            val binder = Class.forName("android.os.ServiceManager")
+                .getMethod("getService", String::class.java).invoke(null, "input") as IBinder
+            check(binder.interfaceDescriptor == DESCRIPTOR)
+            return binder
+        }
+
+        private fun readPointerDisplay(binder: IBinder): Int {
+            val data = Parcel.obtain()
+            val reply = Parcel.obtain()
+            try {
+                data.writeInterfaceToken(DESCRIPTOR)
+                check(binder.transact(VERIFIED_TRANSACTION, data, reply, 0))
+                reply.readException()
+                return reply.readInt()
+            } finally {
+                reply.recycle()
+                data.recycle()
+            }
+        }
+
+        fun displayChanges(context: Context) = callbackFlow {
+            val manager = requireNotNull(context.getSystemService(DisplayManager::class.java))
+            fun refresh() {
+                trySend(ConnectedDisplays.read(context))
+            }
+            val listener = object : DisplayManager.DisplayListener {
+                override fun onDisplayAdded(displayId: Int) = refresh()
+                override fun onDisplayRemoved(displayId: Int) = refresh()
+                override fun onDisplayChanged(displayId: Int) = refresh()
+            }
+            manager.registerDisplayListener(listener, Handler(Looper.getMainLooper()))
+            refresh()
+            awaitClose { manager.unregisterDisplayListener(listener) }
+        }.distinctUntilChanged()
+
+        private fun effectiveDensities(
+            request: PointerRequest,
+            displays: Map<Int, ConnectedDisplay>,
+            overrides: Map<String, Float>
+        ): Map<Int, Float> = displays.mapValues { (id, display) ->
+            val scale = display.fingerprint?.let(overrides::get)
+            val external = id != Display.DEFAULT_DISPLAY
+            PointerRenderer.profileDensity(
+                display.density,
+                external,
+                if (external) {
+                    request.design.defaultScale
+                } else {
+                    scale ?: request.design.defaultScale
+                },
+                if (external) {
+                    scale ?: request.design.externalScale
+                } else {
+                    request.design.externalScale
+                }
+            )
+        }
+
+        private fun needsTracking(request: PointerRequest, densities: Map<Int, Float>): Boolean =
+            Display.DEFAULT_DISPLAY in densities &&
+                densities.values.map {
+                    PointerRenderer.pixelSize(request.design, it)
+                }.distinct().size > 1
+
+        fun startIfNeeded(context: Context, state: StudioState) {
+            val request = state.lastPointerRequest
+            if (request == null || !isSupported() || !state.adaptiveScalingEnabled) return
+            val densities = effectiveDensities(
+                request,
+                ConnectedDisplays.read(context),
+                state.displayScaleOverrides
+            )
+            if (!needsTracking(request, densities)) return
+            try {
+                context.startForegroundService(Intent(context, AdaptiveScalingService::class.java))
+                Log.i(TAG, "Foreground start requested")
+            } catch (error: IllegalStateException) {
+                Log.w(TAG, "Foreground start not allowed", error)
+            } catch (error: SecurityException) {
+                Log.w(TAG, "Foreground start denied", error)
+            }
+        }
+    }
+}

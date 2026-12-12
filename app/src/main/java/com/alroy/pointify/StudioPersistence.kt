@@ -35,14 +35,12 @@ internal class StudioPersistence(private val store: StudioStore) {
         return checkNotNull(committed)
     }
 
-    suspend fun resetDisplayProfiles() {
-        store.change { it.copy(externalScale = 1f, tabletScale = 1f, densityDisplay = null) }
-    }
-
     suspend fun resetSettings() {
         store.change {
             it.copy(
                 remouseOnBoot = false,
+                adaptiveScalingEnabled = true,
+                displayScaleOverrides = emptyMap(),
                 theme = ThemeMode.System,
                 dynamic = false,
                 appearance = Appearance()
@@ -76,18 +74,6 @@ internal class StudioPersistence(private val store: StudioStore) {
 
     suspend fun setRemouse(enabled: Boolean) {
         store.change { it.copy(remouseOnBoot = enabled) }
-    }
-
-    suspend fun selectDisplay(id: Int?) {
-        store.change { it.copy(densityDisplay = id) }
-    }
-
-    suspend fun setTabletScale(scale: Float) {
-        store.change { it.copy(tabletScale = scale) }
-    }
-
-    suspend fun setExternalScale(scale: Float) {
-        store.change { it.copy(externalScale = scale) }
     }
 
     suspend fun updatePreferences(transform: (StudioState) -> StudioState) {

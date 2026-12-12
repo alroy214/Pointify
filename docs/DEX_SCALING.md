@@ -66,3 +66,35 @@ Do not invoke the forced setter, modify system settings, or ship privileged
 workarounds on the basis of this audit. Next blocker is exact firmware evidence
 from the read-only diagnostic included in PR #9, or an authorized local
 firmware inspection. Ordinary app permissions remain unchanged.
+
+## Display reference filtering (Issue #13)
+
+Use public Display flags and state to restrict alternate sizing references to the
+primary screen and active, public presentation displays; the actual current
+screen remains a fallback. Public presentation displays can also be virtual,
+so this is a conservative candidate filter, not a guarantee of physical input
+routing. Do not infer an independent native cursor registration from it.
+Each saved design stores a default scale and optional external override. The explicit Customize action is available even when disconnected; only Apply references depend on connected displays. Legacy global scale values are migrated into existing local designs. Diagnostics
+include firmware, density, flags, state, and eligibility of all visible displays.
+
+For device verification, capture `adb shell dumpsys display` and
+`adb shell dumpsys input` before connecting DeX, after connecting, during Multi
+Control handoff, and after disconnect. Compare stock pointer settings read-only
+before and after changing them through Samsung Settings; restore the original
+setting through the same UI. No system configuration changes are automated.
+Record whether native Apply and Restore work on each screen, whether irrelevant
+controls disappear, and whether moving the pointer changes its size. Physical
+verification remains pending.
+
+## Simplified editor and actual hardware evidence
+
+The owner measured display 0 density 2.0 and HDMI display 9 density 1.0 on
+SM-X840 API 37. Requested bitmaps were 42 px and 18 px for two explicit
+references. The owner also confirmed the stock Samsung size control enlarges
+the custom cursor on both screens. This does not prove an independent scale.
+The UI now has two size controls: effective base size and external multiplier.
+Legacy default-scale values are retained internally to preserve saved designs.
+Apply automatically uses the display containing Pointify, ignoring old manual
+reference preferences. It remains a global native submission, not a mouse
+transition listener. Independent automatic native resizing without a service
+is still unverified; do not close #13 on the basis of this UI change.

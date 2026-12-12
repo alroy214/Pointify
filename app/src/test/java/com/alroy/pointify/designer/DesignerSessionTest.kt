@@ -5,6 +5,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -48,6 +49,26 @@ class DesignerSessionTest {
         session.generate("Green arrow")
         assertEquals(DesignerPhase.READY, session.state.value.phase)
         assertNotNull(session.state.value.candidate)
+        session.close()
+    }
+
+    @Test
+    fun callerDeadlinePreservesPreviousCandidateAndAllowsRetry() = runBlocking {
+        val provider = FakeProvider(DesignerAvailability.READY)
+        val session = DesignerSession(provider)
+        session.generate("Blue arrow")
+        val previous = session.state.value
+        assertNotNull(previous.candidate)
+        provider.block = true
+
+        assertNull(withTimeoutOrNull(500L) { session.generate("Green arrow") })
+        assertEquals(2, provider.generated)
+        assertEquals(previous, session.state.value)
+
+        provider.block = false
+        session.generate("Green arrow")
+        assertEquals(3, provider.generated)
+        assertEquals(DesignerPhase.READY, session.state.value.phase)
         session.close()
     }
 

@@ -183,6 +183,7 @@
     <string name="status_image_imported">Image imported. Adjust the click point before applying.</string>
     <string name="status_image_import_failed">Unable to import image</string>
     <string name="status_design_exported">Design exported</string>
+    <string name="status_image_export_failed">Could not export image</string>
     <string name="status_export_failed">Could not export design</string>
     <string name="status_design_imported">Design imported</string>
     <string name="status_share_failed">Could not share design</string>
@@ -309,7 +310,7 @@
     <string name="editor_share_design">Share File</string>
     <string name="editor_design_actions">More design actions</string>
     <string name="editor_download_image">Export Image</string>
-    <string name="editor_download_saved">Image saved to Downloads</string>
+    <string name="editor_download_saved">Image exported</string>
     <string name="designer_action">AI Suggestion</string>
     <string name="designer_title">AI Designer</string>
     <string name="designer_close">Close designer</string>

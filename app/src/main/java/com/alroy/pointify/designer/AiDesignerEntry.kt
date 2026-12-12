@@ -107,7 +107,8 @@ internal fun BasicDesignerContent(
     openExpert: (() -> Unit)?,
     inputPicker: @Composable () -> Unit
 ) {
-    var description by rememberSaveable { mutableStateOf("") }
+    val localPrompt = rememberSaveable { mutableStateOf("") }
+    var description by (LocalDesignerPrompt.current ?: localPrompt)
     val scope = rememberCoroutineScope()
     var generation by remember { mutableStateOf<Job?>(null) }
     DesignerSheet(

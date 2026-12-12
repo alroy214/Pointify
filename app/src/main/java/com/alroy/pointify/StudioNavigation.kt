@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -34,6 +35,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -70,6 +72,7 @@ import kotlin.math.sin
 private const val BOTTOM_INDICATOR_BLEND = .22f
 private const val RAIL_INDICATOR_BLEND = .25f
 private const val NAVIGATION_SCALE_GAIN = .06f
+private const val NAVIGATION_TRANSITION_TINT = .12f
 private const val NAVIGATION_STRETCH = .42f
 private const val BOTTOM_MORPH_FRACTION = .12f
 private const val BOTTOM_SPRING_DAMPING = 1f
@@ -80,6 +83,7 @@ private const val SEGMENT_CENTER = .5f
 private const val MAX_RAIL_WIDTH_SCALE = 1.5f
 private val NavigationTrackInset = 6.dp
 private val NavigationIndicatorInset = 12.dp
+private val RailIndicatorSideInset = NavigationIndicatorInset / 2
 private val BottomMorphHeight = 2.dp
 private val RailMorphHeight = 4.dp
 private val NavigationIconSize = 22.dp
@@ -140,9 +144,9 @@ internal enum class DetailAnchor(val key: String) {
     Top("top"),
     Shape("shape"),
     Scaling("scaling"),
-    ScalingSettings("scaling_settings"),
     Precision("precision"),
     Appearance("appearance"),
+    ScalingSettings("scaling_settings"),
     About("about"),
     Backup("backup");
 
@@ -243,7 +247,8 @@ internal fun StudioBottomBar(
     progress: Float,
     activeSection: Screen,
     select: (Screen) -> Unit,
-    expand: (Screen) -> Unit
+    expand: (Screen) -> Unit,
+    transitioningSection: Screen? = null
 ) {
     val animated by animateFloatAsState(
         progress,
@@ -284,7 +289,8 @@ internal fun StudioBottomBar(
                             activeSection,
                             select,
                             expand,
-                            Modifier.width(tabWidth).height(tabHeight)
+                            Modifier.width(tabWidth).height(tabHeight),
+                            transitioning = transitioningSection == tab
                         )
                     }
                 }
@@ -331,7 +337,8 @@ internal fun StudioRail(
     progress: Float,
     activeSection: Screen,
     select: (Screen) -> Unit,
-    expand: (Screen) -> Unit
+    expand: (Screen) -> Unit,
+    transitioningSection: Screen? = null
 ) {
     val animated by animateFloatAsState(
         progress,
@@ -358,7 +365,7 @@ internal fun StudioRail(
             Modifier.fillMaxWidth().height(available)
                 .shadow(3.dp, RailTrackShape)
                 .studioGlassSurface(RailTrackShape).clip(RailTrackShape)
-                .padding(NavigationTrackInset)
+                .testTag("navigation-rail-glass").padding(NavigationTrackInset)
         ) {
             Box(Modifier.fillMaxWidth().testTag("navigation-rail-track").then(motion.input)) {
                 val position = motion.position
@@ -371,8 +378,7 @@ internal fun StudioRail(
                 val pillHeight = step - NavigationIndicatorInset + RailMorphHeight * morph
                 Box(
                     Modifier.offset(y = step * position + (step - pillHeight) / 2)
-                        .fillMaxWidth().padding(horizontal = NavigationTrackInset)
-                        .height(pillHeight)
+                        .railIndicatorFrame(pillHeight)
                         .testTag("navigation-rail-indicator")
                         .studioGlassIndicator(RailIndicatorShape, color)
                 )
@@ -384,7 +390,8 @@ internal fun StudioRail(
                             activeSection,
                             select,
                             expand,
-                            Modifier.fillMaxWidth().height(step)
+                            Modifier.fillMaxWidth().height(step),
+                            transitioning = transitioningSection == tab
                         )
                     }
                 }
@@ -392,6 +399,9 @@ internal fun StudioRail(
         }
     }
 }
+
+private fun Modifier.railIndicatorFrame(height: Dp): Modifier =
+    padding(horizontal = RailIndicatorSideInset).fillMaxWidth().height(height)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -401,18 +411,36 @@ private fun StudioNavigationTab(
     activeSection: Screen,
     select: (Screen) -> Unit,
     expand: (Screen) -> Unit,
-    modifier: Modifier
+    modifier: Modifier,
+    transitioning: Boolean
 ) {
     val palette = MaterialTheme.colorScheme
     val weight = (1f - abs(animated - glassNavigationOrder().indexOf(tab))).coerceIn(0f, 1f)
-    val color = lerp(palette.onSurfaceVariant, palette.onSurface, weight)
+    val color = if (transitioning) {
+        palette.primary
+    } else {
+        lerp(
+            palette.onSurfaceVariant,
+            palette.onSurface,
+            weight
+        )
+    }
+    val transitionMark = if (transitioning) {
+        Modifier.background(
+            palette.primary.copy(alpha = NAVIGATION_TRANSITION_TINT),
+            NavigationTabShape
+        )
+            .testTag("navigation-transition-" + tab.name)
+    } else {
+        Modifier
+    }
     val interaction = remember { MutableInteractionSource() }
     val feedback = navigationFeedback(interaction)
     Column(
         modifier.clip(NavigationTabShape)
             .combinedClickable(
                 interactionSource = interaction,
-                indication = null,
+                indication = ripple(),
                 role = Role.Tab,
                 onClick = { select(tab) },
                 onDoubleClick = { expand(tab) },
@@ -426,7 +454,7 @@ private fun StudioNavigationTab(
         verticalArrangement = Arrangement.Center
     ) {
         Box(
-            Modifier.graphicsLayer {
+            transitionMark.graphicsLayer {
                 scaleX = (1f + NAVIGATION_SCALE_GAIN * weight) * feedback
                 scaleY = scaleX
                 translationY = -(0.5.dp.toPx() * weight)

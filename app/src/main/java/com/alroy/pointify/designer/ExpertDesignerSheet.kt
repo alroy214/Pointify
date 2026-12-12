@@ -22,6 +22,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -62,7 +63,7 @@ internal fun ExpertDesignerContent(
     captionFirst: Boolean = false,
     inputPicker: @Composable () -> Unit = {}
 ) {
-    var description by (LocalDesignerPrompt.current ?: remember(session) { mutableStateOf("") })
+    var description by rememberExpertPrompt(session)
     var state by remember(session) { mutableStateOf(ExpertEditorState()) }
     var approvedCaption by remember(session, captionSession) { mutableStateOf<String?>(null) }
     var captionRequested by remember(session, captionSession) { mutableStateOf(false) }
@@ -120,6 +121,12 @@ internal fun ExpertDesignerContent(
             }
         }
     )
+}
+
+@Composable
+private fun rememberExpertPrompt(session: ExpertRasterSession): MutableState<String> {
+    val fallback = remember(session) { mutableStateOf("") }
+    return LocalDesignerPrompt.current ?: fallback
 }
 
 private suspend fun generateExpertDraft(

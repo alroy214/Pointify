@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -29,7 +30,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 
 enum class CommunityAccountStatus { SIGNED_OUT, UNVERIFIED, VERIFIED }
@@ -57,6 +60,11 @@ fun CommunityAccountPanel(
     // Never save a password to SavedStateHandle, persistent preferences or rememberSaveable.
     var email by remember(state.status) { mutableStateOf("") }
     var password by remember(state.status) { mutableStateOf("") }
+    var passwordVisible by remember(state.status) { mutableStateOf(false) }
+    fun clearPassword() {
+        passwordVisible = false
+        password = ""
+    }
     Column(modifier.widthIn(max = 440.dp).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (state.status != CommunityAccountStatus.VERIFIED) {
             Text(stringResource(if (state.status == CommunityAccountStatus.SIGNED_OUT)
@@ -86,23 +94,39 @@ fun CommunityAccountPanel(
             CommunityAccountStatus.SIGNED_OUT -> {
                 OutlinedTextField(
                     email, { email = it }, label = { Text(stringResource(R.string.community_email)) },
-                    enabled = !state.busy, singleLine = true, modifier = Modifier.fillMaxWidth()
+                    enabled = !state.busy, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                    modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     password, { password = it },
                     label = { Text(stringResource(R.string.community_password)) },
                     enabled = !state.busy, singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    visualTransformation = if (passwordVisible) {
+                        VisualTransformation.None
+                    } else {
+                        PasswordVisualTransformation()
+                    },
+                    trailingIcon = {
+                        TextButton(enabled = !state.busy, onClick = { passwordVisible = !passwordVisible }) {
+                            Text(stringResource(if (passwordVisible) {
+                                R.string.community_hide_password
+                            } else {
+                                R.string.community_show_password
+                            }))
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth()
                 )
                 Button(modifier = Modifier.fillMaxWidth(), onClick = {
                     val submitted = password
-                    password = ""
+                    clearPassword()
                     onEmailSignIn(email.trim(), submitted)
                 }, enabled = !state.busy && email.isNotBlank() && password.isNotEmpty()) {
                     Text(stringResource(R.string.community_sign_in))
                 }
-                TextButton(onClick = { password = ""; onResetPassword(email.trim()) },
+                TextButton(onClick = { clearPassword(); onResetPassword(email.trim()) },
                     enabled = !state.busy && email.isNotBlank()) {
                     Text(stringResource(R.string.community_reset_password))
                 }
@@ -110,7 +134,7 @@ fun CommunityAccountPanel(
                     HorizontalDivider()
                     Button(modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(
                         containerColor = Color.White, contentColor = Color(0xFF1F1F1F)), onClick = {
-                        password = ""
+                        clearPassword()
                         onGoogleSignIn()
                     }, enabled = !state.busy) {
                         Icon(painterResource(R.drawable.ic_google_g), contentDescription = null,

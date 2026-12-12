@@ -58,6 +58,9 @@ class NativeCommunityAccountDeviceTest {
         compose.onNodeWithText("Continue with Google").assertIsDisplayed()
         compose.onNodeWithText("Email").assertIsDisplayed()
         compose.onNodeWithText("Password").assertIsDisplayed()
+        compose.onNodeWithText("Show password").performScrollTo().performClick()
+        compose.onNodeWithText("Hide password").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Show password").assertIsDisplayed()
         compose.runOnIdle { assertEquals(1, opens) }
     }
 

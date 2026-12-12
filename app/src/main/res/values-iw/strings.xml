@@ -36,7 +36,7 @@
     <string name="ui_design">עיצוב</string>
     <string name="ui_design_name">שם העיצוב</string>
     <string name="ui_developer_eitan_alroy">מפתח: איתן אלרואי</string>
-    <string name="ui_display_scaling">קנה מידה לתצוגה</string>
+    <string name="ui_display_scaling">התאמת גודל הסמן למסך</string>
     <string name="ui_done">סיום</string>
     <string name="ui_expand">הרחבה</string>
     <string name="ui_explore_collections">עיון באוספים</string>
@@ -145,7 +145,7 @@
     <string name="shape_cross">צלב</string>
     <string name="shape_triangle">משולש</string>
     <string name="shape_moderndex">DeX מודרני</string>
-    <string name="theme_system">מערכת</string>
+    <string name="theme_system">לפי המערכת</string>
     <string name="theme_light">בהיר</string>
     <string name="theme_dark">כהה</string>
     <string name="ui_all">הכול</string>
@@ -157,7 +157,7 @@
     <string name="ui_percent_label">%1$s %2$d%%</string>
     <string name="ui_find_favorite">בחירת מועדף</string>
     <string name="ui_make_personal">עיצוב אישי</string>
-    <string name="ui_favorite_hint">לחיצה על הלב ליד סמן תשמור אותו כאן.</string>
+    <string name="ui_favorite_hint">אפשר לשמור כאן כל סמן באמצעות לחיצה על הלב לידו.</string>
     <string name="ui_save_design_hint">אפשר לשמור סמן ממסך ההתאמה האישית או לייבא עיצוב.</string>
     <string name="status_save_preferences_failed">לא ניתן לשמור את השינויים. אפשר לנסות שוב.</string>
     <string name="status_design_updated">העיצוב עודכן</string>
@@ -295,7 +295,7 @@
     <string name="designer_title">מעצב AI</string>
     <string name="designer_close">סגירת המעצב</string>
     <string name="designer_subtitle">אפשר לתאר סמן וליצור נקודת פתיחה לעיצוב.</string>
-    <string name="designer_on_device">במכשיר</string>
+    <string name="designer_on_device">פועל במכשיר</string>
     <string name="designer_privacy">פרטי</string>
     <string name="designer_experimental">ניסיוני</string>
     <string name="designer_clear">מחיקת התיאור והתוצאה</string>
@@ -307,16 +307,16 @@
     <string name="designer_suggestion_dex">סמן בסגנון DeX</string>
     <string name="designer_expert">מצב מומחה</string>
     <string name="designer_expert_description">יצירת תמונות מקוריות לפי התיאור שלך. נדרש מודל תמונה נוסף במכשיר, שעדיין אינו זמין.</string>
-    <string name="designer_candidate">הצעת העיצוב</string>
+    <string name="designer_candidate">עיצוב שנוצר</string>
     <string name="designer_candidate_description">אפשר להתחיל מהעיצוב הזה ולשפר אותו בעורך.</string>
     <string name="designer_regenerate">יצירה מחדש</string>
     <string name="designer_keep_editing">המשך עריכה</string>
-    <string name="designer_tagline">מדמיינים. מעצבים. הופכים אותו לשלך.</string>
-    <string name="designer_private">יצירת סמנים ייחודיים עם AI שפועל באופן פרטי במכשיר.</string>
-    <string name="designer_download_notice">התקנה חד-פעמית דרך Wi-Fi. ייתכן שיידרשו כמה ג׳יגה-בייט באחסון המכשיר.</string>
+    <string name="designer_tagline">לדמיין. לעצב. להפוך אותו לשלך.</string>
+    <string name="designer_private">יצירת סמנים ייחודיים בעזרת בינה מלאכותית שפועלת במכשיר ושומרת על הפרטיות.</string>
+    <string name="designer_download_notice">הגדרה חד-פעמית דרך Wi-Fi. ייתכן שיידרשו כמה ג׳יגה-בייט באחסון המכשיר.</string>
     <string name="designer_enable">הפעלת המעצב במכשיר</string>
     <string name="designer_wifi_required">יש להתחבר ל-Wi-Fi כדי להפעיל את המעצב.</string>
-    <string name="designer_prompt">תיאור הסמן שלך</string>
+    <string name="designer_prompt">איך ייראה הסמן שלך?</string>
     <string name="designer_generate">יצירה</string>
     <string name="designer_use">שימוש בעיצוב</string>
     <string name="designer_generating">יוצרים עיצוב…</string>

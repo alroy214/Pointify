@@ -29,12 +29,9 @@ internal class FreeTextDesignerProvider(private val assets: AssetManager) : Desi
     }
 
     override suspend fun availability(): DesignerAvailability = withContext(Dispatchers.IO) {
-        val ready = try {
-            assets.open(MODEL_PATH).use { it.read() >= 0 }
-        } catch (_: IOException) {
-            false
-        }
-        if (ready) DesignerAvailability.READY else DesignerAvailability.UNAVAILABLE
+        // A non-empty asset is not enough: validate length, digest and model structure
+        // before advertising this input method to the editor.
+        if (model != null) DesignerAvailability.READY else DesignerAvailability.UNAVAILABLE
     }
 
     override suspend fun download(onProgress: (Long) -> Unit) = Unit

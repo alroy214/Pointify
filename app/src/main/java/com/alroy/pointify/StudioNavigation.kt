@@ -358,7 +358,7 @@ internal fun StudioRail(
             Modifier.fillMaxWidth().height(available)
                 .shadow(3.dp, RailTrackShape)
                 .studioGlassSurface(RailTrackShape).clip(RailTrackShape)
-                .padding(NavigationTrackInset)
+                .testTag("navigation-rail-glass").padding(NavigationTrackInset)
         ) {
             Box(Modifier.fillMaxWidth().testTag("navigation-rail-track").then(motion.input)) {
                 val position = motion.position

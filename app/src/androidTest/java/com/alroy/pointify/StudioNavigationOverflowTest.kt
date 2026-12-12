@@ -15,6 +15,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -81,5 +82,34 @@ class StudioNavigationOverflowTest {
             "navigation-rail-indicator"
         ).fetchSemanticsNode().boundsInRoot
         assertTrue(pill.top > tab.top && pill.bottom < tab.bottom)
+    }
+
+    @Test
+    fun restingRailIndicatorUsesTheSameMarginAtItsSidesAndEnd() {
+        val selected = mutableStateOf(Screen.Home)
+        compose.setContent {
+            MaterialTheme {
+                Box(Modifier.size(width = 360.dp, height = 450.dp)) {
+                    val progress = glassNavigationOrder().indexOf(selected.value).toFloat()
+                    StudioRail(progress, selected.value, {}, {})
+                }
+            }
+        }
+
+        val rail = compose.onNodeWithTag("navigation-rail-glass")
+        val indicator = compose.onNodeWithTag("navigation-rail-indicator")
+        val expectedInset = with(compose.density) { 12.dp.toPx() }
+        val initial = rail.fetchSemanticsNode().boundsInRoot
+        val first = indicator.fetchSemanticsNode().boundsInRoot
+        assertEquals(expectedInset, first.left - initial.left, 2f)
+        assertEquals(expectedInset, initial.right - first.right, 2f)
+        assertEquals(expectedInset, first.top - initial.top, 2f)
+
+        compose.runOnIdle { selected.value = Screen.Settings }
+        compose.waitForIdle()
+        val last = indicator.fetchSemanticsNode().boundsInRoot
+        assertEquals(expectedInset, last.left - initial.left, 2f)
+        assertEquals(expectedInset, initial.right - last.right, 2f)
+        assertEquals(expectedInset, initial.bottom - last.bottom, 2f)
     }
 }

@@ -85,6 +85,37 @@ class StudioNavigationOverflowTest {
     }
 
     @Test
+    fun transitionEmphasizesOnlyTheDestinationAndClearsWhenReady() {
+        val selected = mutableStateOf(Screen.Home)
+        val transitioning = mutableStateOf<Screen?>(null)
+        compose.setContent {
+            MaterialTheme {
+                Box(Modifier.size(width = 400.dp, height = 150.dp)) {
+                    StudioBottomBar(
+                        selected.value.ordinal.toFloat(),
+                        selected.value,
+                        {
+                        },
+                        {},
+                        transitioning.value
+                    )
+                }
+            }
+        }
+        val target = compose.onNodeWithTag("navigation-transition-Settings", useUnmergedTree = true)
+        target.assertDoesNotExist()
+        compose.runOnIdle { transitioning.value = Screen.Settings }
+        target.assertIsDisplayed()
+        compose.onNodeWithTag("nav-Home").assertIsSelected()
+        compose.runOnIdle {
+            selected.value = Screen.Settings
+            transitioning.value = null
+        }
+        target.assertDoesNotExist()
+        compose.onNodeWithTag("nav-Settings").assertIsSelected()
+    }
+
+    @Test
     fun restingRailIndicatorUsesTheSameMarginAtItsSidesAndEnd() {
         val selected = mutableStateOf(Screen.Home)
         compose.setContent {

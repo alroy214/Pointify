@@ -35,6 +35,7 @@ internal fun StudioScaffold(
     appearance: Appearance,
     scrollProgress: Float,
     visibleSection: Screen,
+    transitioningSection: Screen?,
     previewSeconds: Int,
     snackbar: SnackbarHostState,
     onBack: () -> Unit,
@@ -48,7 +49,16 @@ internal fun StudioScaffold(
         val wide = maxWidth >= StudioDimensions.WideLayoutBreakpoint
         val rail = wide && !appearance.bottomNavigation
         Row(Modifier.fillMaxSize()) {
-            if (rail) StudioRail(progress, selected, select = onSelect, expand = onExpand)
+            val transition = transitioningSection.takeIf { page == Screen.Home }
+            if (rail) {
+                StudioRail(
+                    progress,
+                    selected,
+                    onSelect,
+                    onExpand,
+                    transitioningSection = transition
+                )
+            }
             Scaffold(
                 modifier = Modifier.weight(1f),
                 snackbarHost = { StudioSnackbar(previewSeconds, snackbar) },
@@ -59,7 +69,8 @@ internal fun StudioScaffold(
                             progress,
                             selected,
                             select = onSelect,
-                            expand = onExpand
+                            expand = onExpand,
+                            transitioningSection = transition
                         )
                     }
                 }

@@ -88,6 +88,7 @@ internal fun Studio(
         appearance = state.appearance,
         scrollProgress = navigation.scroll.scrollProgress,
         visibleSection = navigation.scroll.visibleSection,
+        transitioningSection = navigation.scroll.transitioningSection,
         previewSeconds = bindings.pointerActions.previewSeconds,
         snackbar = snack,
         onBack = navigation::back,
@@ -728,6 +729,8 @@ internal class StudioNavigationScroll(
 ) {
     var geometry by mutableStateOf(StageGeometry())
         private set
+    var transitioningSection by mutableStateOf<Screen?>(null)
+        private set
 
     val pendingDetail: DetailAnchor? get() = DetailAnchor.fromKey(detailAnchor.value)
     val pendingSection: Screen? get() = Screen.entries.firstOrNull { it.name == sectionName.value }
@@ -748,7 +751,21 @@ internal class StudioNavigationScroll(
         detailAnchor.value = null
     }
 
-    fun completeHomeSection(section: Screen) {
+    suspend fun animateToHomeSection(section: Screen, offset: Int) {
+        if (homeScroll.value == offset) {
+            completeHomeSection(section)
+            return
+        }
+        transitioningSection = section
+        try {
+            homeScroll.animateScrollTo(offset)
+            completeHomeSection(section)
+        } finally {
+            transitioningSection = null
+        }
+    }
+
+    private fun completeHomeSection(section: Screen) {
         if (pendingSection == section) sectionName.value = null
     }
 }
@@ -789,8 +806,7 @@ private fun BindHomeSectionScroll(navigation: StudioNavigationState) {
         // Wait for the scroll modifier to publish the same natural extent.
         val extentReady = geometry.ready && extent != Int.MAX_VALUE && extent == geometry.maxScroll
         if (page == Screen.Home && target != null && extentReady) {
-            navigation.scroll.homeScroll.animateScrollTo(geometry.targets[target.ordinal])
-            navigation.scroll.completeHomeSection(target)
+            navigation.scroll.animateToHomeSection(target, geometry.targets[target.ordinal])
         }
     }
 }

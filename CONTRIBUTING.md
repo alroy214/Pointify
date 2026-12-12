@@ -11,3 +11,7 @@ See [architecture](docs/ARCHITECTURE.md), [verification](docs/VERIFICATION.md), 
 Before implementing changes, follow the [engineering quality standard](docs/CODE_QUALITY.md) and, for AI features or experiments, the [AI module standard](docs/AI_STANDARD.md). Repository-wide agent instructions are in [AGENTS.md](AGENTS.md). Follow the [development and verification procedure](docs/DEVELOPMENT_WORKFLOW.md), including the mandatory static-quality gate and exact-candidate delivery. Record any missing or pending verification.
 
 A project-wide license has not been specified. Public visibility does not grant general redistribution rights.
+
+## Translations
+
+Help translate Pointify or review existing languages using the [localization contribution guide](docs/LOCALIZATION.md).

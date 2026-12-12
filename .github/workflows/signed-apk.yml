@@ -8,6 +8,8 @@ on:
       - 'enabler/**'
       - '.github/workflows/signed-enabler.yml'
       - '.github/workflows/signed-apk.yml'
+      - '.github/workflows/pr-preview.yml'
+      - '.github/workflows/publish-pr-preview.yml'
 permissions:
   contents: read
 jobs:

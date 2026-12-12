@@ -4,15 +4,12 @@
 
 **Make the system pointer your own.**
 
-Native mouse pointer customization for Samsung Galaxy, built with Kotlin and Material 3.
+Design your mouse pointer on Android. Apply it system-wide on compatible Samsung Galaxy devices, with no root or overlay needed.
 
-[![Download APK](https://img.shields.io/badge/Download-APK-7454C7?style=for-the-badge&logo=android&logoColor=white)](https://github.com/alroy214/Pointify/releases/latest)
-[![PR Preview test builds](https://img.shields.io/badge/PR%20Preview-Test%20builds-316B79?style=for-the-badge&logo=github&logoColor=white)](https://github.com/alroy214/Pointify/releases?q=pointify-pr-&expanded=true)
+**[Get the latest stable release](https://github.com/alroy214/Pointify/releases/latest)** · [Find a test APK](#downloads)
 
-[![Release](https://img.shields.io/github/v/release/alroy214/Pointify?style=flat-square&label=Stable&color=7454C7)](https://github.com/alroy214/Pointify/releases/latest)
 [![Android](https://img.shields.io/badge/Android-10%2B-3DDC84?style=flat-square&logo=android&logoColor=white)](#compatibility)
-[![Kotlin](https://img.shields.io/badge/Kotlin-Android-7F52FF?style=flat-square&logo=kotlin)](#development)
-[![Root](https://img.shields.io/badge/Root-not%20required-6582A0?style=flat-square)](#compatibility)
+[![Root](https://img.shields.io/badge/Galaxy-root%20not%20required-6582A0?style=flat-square)](#compatibility)
 
 [Features](#features) · [Downloads](#downloads) · [Compatibility](#compatibility) · [Development](#development)
 
@@ -20,7 +17,9 @@ Native mouse pointer customization for Samsung Galaxy, built with Kotlin and Mat
 
 ## Meet Pointify
 
-Pointify is a mouse pointer design studio that uses Samsung's native pointer interface. Instead of drawing a second cursor over other apps, it lets Android render the actual pointer.
+Start with a preset, customize the shape and click point, then save it to your library. Pointify changes the actual system pointer on supported setups; it does not draw a second pointer over your apps.
+
+**Just want to design?** The studio and local library also work on other Android devices. For system-wide Apply, check [compatibility](#compatibility) before installing a companion.
 
 ## Features
 
@@ -31,7 +30,7 @@ Pointify is a mouse pointer design studio that uses Samsung's native pointer int
 | Personal library | Create, edit and favorite saved pointers. Save updates the selected design; Save as new creates a separate design. |
 | Portable designs | Import, export and share validated `.pointify` designs, including custom images. |
 | Adaptive interface | Material 3 layouts for phones, tablets and wide windows, with configurable themes, colors and layout. |
-| Display sizing | Separate tablet and external-display size preferences, applied using a selected reference display. |
+| Display sizing | Set tablet and external-display size preferences. The stable app uses one system pointer; it does not keep independently sized pointers on both displays at once. |
 | Native control | Apply, temporarily preview for five seconds, or restore the system pointer; optionally reapply the last request after reboot. |
 | Local controls | Reset app preferences without deleting designs, or factory-reset Pointify with confirmation. |
 
@@ -46,12 +45,14 @@ Pointify is a mouse pointer design studio that uses Samsung's native pointer int
 
 ## Downloads
 
-| Available builds | Application ID | APK |
+| Build | Who should install it | Where to get it |
 | :--- | :--- | :--- |
-| Stable | `com.alroy.pointify` | [Latest signed stable release](https://github.com/alroy214/Pointify/releases/latest) |
-| PR Preview | `com.alroy.pointify.preview` | [PR test builds](https://github.com/alroy214/Pointify/releases?q=pointify-pr-&expanded=true) |
+| **Stable** (`com.alroy.pointify`) | Most users, including supported Enabler setups. | [Open the latest signed release](https://github.com/alroy214/Pointify/releases/latest) and choose the `.apk` under **Assets**. |
+| **PR Preview** (`com.alroy.pointify.preview`) | Testers verifying a specific change. | Use the **Download signed APK** link on that [pull request](https://github.com/alroy214/Pointify/pulls). Check the PR number; a higher number does not mean it contains the changes from another PR. |
 
-PR Preview is a separate installation with its own certificate. It can sit alongside Stable, but does not update it. To update an existing PR Preview, use a newer published signed PR Preview APK with the same application ID and certificate. Export designs before testing. Verify each APK against its release's SHA-256 file.
+PR Preview installs alongside Stable with its own signing certificate; it does not update the stable app and does not work with Enabler. Export important designs before switching builds or replacing an old debug-signed installation.
+
+Verify each published APK against the SHA-256 file in its release. When updating an existing PR Preview, use a newer signed APK with the same application ID and certificate.
 
 **CI candidates are not signed distribution releases.** A green PR check can produce a candidate APK or ZIP signed with the CI/debug key; do not install that over an existing permanently signed build. Use the published APK asset from the Releases page for manual testing.
 
@@ -67,9 +68,17 @@ PR Preview remains separate from Main Preview. Main Preview is only announced as
 
 The planned Galaxy Store build (`-gx`) has no GitHub or custom updater and uses the store for its updates. No channel installs an APK silently.
 
-### Optional companion
+### Pointify Enabler: when do I need it?
 
-<p><a href="enabler/README.md"><img src="enabler/app/src/main/res/drawable-xxxhdpi/pointify_icon_artwork.webp" alt="Pointify Enabler icon" width="52" align="left"></a> <a href="enabler/README.md"><strong>Pointify Enabler</strong></a> is a separate extension for supported privileged setups. It is not needed for native Apply on compatible Samsung firmware.</p>
+<p><a href="enabler/README.md"><img src="enabler/app/src/main/res/drawable-xxxhdpi/pointify_icon_artwork.webp" alt="Pointify Enabler icon" width="52"></a></p>
+
+**Want to use Pointify on a non-Samsung device?** Pointify Enabler is an add-on for rooted devices that lets you change the system pointer.
+
+Already running **Vector (API 102)**? Use the matching signed releases of Pointify and Enabler, not Pointify Preview. [Latest Enabler releases](https://github.com/alroy214/Pointify/releases?q=%22Independent+Enable+release%22&expanded=true) · [Compatibility and setup](enabler/README.md)
+
+**On a compatible Samsung Galaxy**, install Pointify only. No root or Enabler needed.
+
+*tested only on Pixels*
 
 ## Compatibility
 
@@ -79,8 +88,8 @@ The planned Galaxy Store build (`-gx`) has no GitHub or custom updater and uses 
 | Samsung Galaxy | Native Apply and Restore on firmware exposing the compatible OEM API |
 | Samsung DeX and external displays | Reference-display size settings |
 | Samsung Multi Control | Native system pointer where supported by firmware |
-| Non-Samsung Android | Design studio and local library; native system-wide Apply is Samsung-specific |
-| Root and Accessibility | Not required |
+| Non-Samsung Android | Design studio and local library; for system-wide Apply, check [Enabler compatibility](enabler/README.md) |
+| Root and Accessibility | Not required for the studio or the compatible Samsung native path; Enabler requires an existing working Vector setup |
 
 Wallpaper-derived colors require Android 12 or newer. Manual themes remain available on earlier Android versions.
 
@@ -88,9 +97,9 @@ The native engine applies one system-wide pointer. Separate size preferences do 
 
 ## Privacy
 
-The current native studio has no internet permission, analytics, accessibility service, pointer overlay or persistent background service. Designs and imported images stay in private app storage. Files leave the app only when the user chooses to export or share them.
+In the current stable release, the studio has no internet permission, analytics, accessibility service, pointer overlay or persistent background service. Designs and imported images stay in private app storage unless you choose to export or share them. This describes the stable release, not experimental Preview work.
 
-See the [privacy policy](PRIVACY.md). Community is not part of the current main release. The optional Enabler is distributed separately.
+Community is not in the stable release. See the [privacy policy](PRIVACY.md).
 
 ## Development
 

@@ -26,10 +26,13 @@ private fun legacyAppLanguageTag(context: Context): String =
 internal fun legacyAppLanguageContext(context: Context): Context {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return context
     val tag = legacyAppLanguageTag(context)
-    if (tag.isEmpty()) return context
-    val config = Configuration(context.resources.configuration)
-    config.setLocales(LocaleList.forLanguageTags(tag))
-    return context.createConfigurationContext(config)
+    return if (tag.isEmpty()) {
+        context
+    } else {
+        val config = Configuration()
+        config.setLocales(LocaleList.forLanguageTags(tag))
+        context.createConfigurationContext(config)
+    }
 }
 
 internal fun currentAppLanguageTag(context: Context): String =

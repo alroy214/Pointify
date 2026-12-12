@@ -30,7 +30,8 @@ android {
         // Use only the languages shipped by this app, not dependency resource locales.
         resourceConfigurations.addAll(bundledAppLanguages.map { it.second })
         resValue(
-            "string", "pointify_bundled_language_tags",
+            "string",
+            "pointify_bundled_language_tags",
             bundledAppLanguages.joinToString(",") { it.first }
         )
         if (pendingAppLanguages.isNotEmpty()) {

@@ -370,7 +370,7 @@ internal fun StudioRail(
                 val pillHeight = step - NavigationIndicatorInset + RailMorphHeight * morph
                 Box(
                     Modifier.offset(y = step * position + (step - pillHeight) / 2)
-                        .fillMaxWidth().height(pillHeight)
+                        .fillMaxWidth().padding(horizontal = NavigationTrackInset).height(pillHeight)
                         .testTag("navigation-rail-indicator")
                         .studioGlassIndicator(RailIndicatorShape, color)
                 )

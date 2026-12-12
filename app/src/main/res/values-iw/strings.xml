@@ -182,6 +182,7 @@
     <string name="status_design_imported">העיצוב יובא</string>
     <string name="status_share_failed">לא ניתן לשתף את העיצוב</string>
     <string name="share_chooser_title">שיתוף עיצוב</string>
+    <string name="status_diagnostics_copy_failed">לא הצלחנו להעתיק את אבחון התצוגה. אפשר לנסות שוב.</string>
     <string name="status_diagnostics_copied">אבחון התצוגה הועתק</string>
     <string name="status_design_removed">העיצוב הוסר</string>
     <string name="status_remove_failed">לא ניתן להסיר את העיצוב</string>

@@ -187,6 +187,7 @@
     <string name="status_design_imported">Diseño importado</string>
     <string name="status_share_failed">No se pudo compartir el diseño</string>
     <string name="share_chooser_title">Compartir diseño</string>
+    <string name="status_diagnostics_copy_failed">No se pudo copiar el diagnóstico de pantalla. Inténtalo de nuevo.</string>
     <string name="status_diagnostics_copied">Diagnóstico de pantalla copiado</string>
     <string name="status_design_removed">Diseño eliminado</string>
     <string name="status_remove_failed">No se pudo eliminar el diseño</string>

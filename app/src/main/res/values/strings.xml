@@ -187,6 +187,7 @@
     <string name="status_design_imported">Design imported</string>
     <string name="status_share_failed">Could not share design</string>
     <string name="share_chooser_title">Share design</string>
+    <string name="status_diagnostics_copy_failed">Couldn’t copy display diagnostics. Try again.</string>
     <string name="status_diagnostics_copied">Display diagnostics copied</string>
     <string name="status_design_removed">Design removed</string>
     <string name="status_remove_failed">Could not remove design</string>

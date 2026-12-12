@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import math
 import pathlib
 import subprocess
 import time
@@ -29,7 +30,14 @@ def assess(raw, parser, expected):
     if not parsed:
         return False, False, None
     actual = json.loads(parsed)
-    return True, all(actual.get(k) == v for k, v in expected.items()), actual
+    if not isinstance(actual, dict):
+        return False, False, None
+    def matches(value, target):
+        if isinstance(target, (int, float)) and not isinstance(target, bool):
+            return (isinstance(value, (int, float)) and not isinstance(value, bool)
+                    and math.isclose(value, target, rel_tol=0, abs_tol=1e-6))
+        return value == target
+    return True, all(matches(actual.get(k), v) for k, v in expected.items()), actual
 
 
 def main():
@@ -43,7 +51,8 @@ def main():
     p.add_argument("--timeout", type=int, default=60)
     p.add_argument("--threads", type=int, default=4)
     args = p.parse_args()
-    assert args.timeout > 0 and args.threads > 0
+    if args.timeout <= 0 or args.threads <= 0:
+        p.error("timeout and threads must be positive")
     for path, digest in [(args.model, args.model_sha256),
                          (args.runtime, args.runtime_sha256)]:
         if sha256(path) != digest.lower():
@@ -75,7 +84,8 @@ def main():
                     result.stdout, parser, case["expected"])
             else:
                 row["error"] = result.stderr[-2000:]
-        except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as error:
+        except (subprocess.TimeoutExpired, subprocess.CalledProcessError,
+                json.JSONDecodeError, UnicodeError, OSError) as error:
             row["error"] = type(error).__name__
             row.setdefault("cold_seconds", round(time.monotonic() - start, 3))
         results.append(row)

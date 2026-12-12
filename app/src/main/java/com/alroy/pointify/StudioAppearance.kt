@@ -192,26 +192,7 @@ private fun SuggestedThemeStrip(
     wallpaperSupported: Boolean
 ) {
     var preview by remember { mutableStateOf<SuggestedTheme?>(null) }
-    val applied = suggestedThemes.firstOrNull { it.matches(state) }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            stringResource(R.string.ui_suggested_themes),
-            Modifier.weight(1f),
-            style = MaterialTheme.typography.titleSmall
-        )
-        val selectedLabel = if (state.dynamic) {
-            stringResource(R.string.ui_wallpaper_colors)
-        } else {
-            applied?.displayLabel()
-        }
-        selectedLabel?.let {
-            Text(
-                it,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary
-            )
-        }
-    }
+    SuggestedPaletteTitle(state)
     Row(
         Modifier.fillMaxWidth().testTag(
             "suggested-themes-strip"
@@ -547,7 +528,7 @@ private fun AppearanceScale(
 }
 
 @Composable
-private fun SuggestedTheme.displayLabel(): String = stringResource(
+internal fun SuggestedTheme.displayLabel(): String = stringResource(
     when (name) {
         "Wallpaper" -> R.string.ui_wallpaper_colors
         "Glacier" -> R.string.palette_glacier

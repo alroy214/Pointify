@@ -51,17 +51,21 @@ Pointify is a mouse pointer design studio that uses Samsung's native pointer int
 | Stable | `com.alroy.pointify` | [Latest signed stable release](https://github.com/alroy214/Pointify/releases/latest) |
 | PR Preview | `com.alroy.pointify.preview` | [PR test builds](https://github.com/alroy214/Pointify/releases?q=pointify-pr-&expanded=true) |
 
-PR Preview is a separate installation with its own certificate. It can sit alongside Stable, but does not update it. Export designs before installing a test build over an older PR Preview. Verify each APK against its release's SHA-256 file.
+PR Preview is a separate installation with its own certificate. It can sit alongside Stable, but does not update it. To update an existing PR Preview, use a newer published signed PR Preview APK with the same application ID and certificate. Export designs before testing. Verify each APK against its release's SHA-256 file.
+
+**CI candidates are not signed distribution releases.** A green PR check can produce a candidate APK or ZIP signed with the CI/debug key; do not install that over an existing permanently signed build. Use the published APK asset from the Releases page for manual testing.
 
 ### Planned in-app update channels
 
-These are not extra downloads available today. After the update ships, **Settings → App updates** in the direct-distribution build will offer:
+The following describes the intended direct-distribution updater, not a promise that every channel is already live. After the update ships, **Settings → App updates** will offer:
 
 - **Stable:** the default; looks for signed `vX.Y.Z` releases.
 - **Main Preview:** development releases tagged `main-preview-vX.Y.Z`. This channel updates the same installation as Stable and uses the same signing certificate. Switching channels does not downgrade the installed app.
 - **Custom:** a user-selected public HTTPS release manifest for the direct build. It is a source, not another Pointify edition. Do not put private credentials in the URL.
 
-PR Preview remains separate from Main Preview. The planned Galaxy Store build (`-gx`) has no GitHub or custom updater and uses the store for its updates. No channel installs an APK silently.
+PR Preview remains separate from Main Preview. Main Preview is only announced as available once a signed release and its channel metadata have been verified. Switching channels or changing a custom source must refresh the release information before offering installation; an older version is never offered as an upgrade. Review the release notes, then choose Update now and confirm the Android installer. Canceling installation must not be treated as a successful update.
+
+The planned Galaxy Store build (`-gx`) has no GitHub or custom updater and uses the store for its updates. No channel installs an APK silently.
 
 ### Optional companion
 

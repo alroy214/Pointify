@@ -307,6 +307,7 @@
     <string name="designer_experimental">Experimental</string>
     <string name="designer_clear">Clear prompt and result</string>
     <string name="designer_suggestions">Need inspiration?</string>
+    <string name="designer_refresh_suggestions">Refresh</string>
     <string name="designer_suggestion_minimal">Minimal white arrow</string>
     <string name="designer_suggestion_glass">Glassy purple pointer</string>
     <string name="designer_suggestion_retro">Retro neon cursor</string>

@@ -60,6 +60,7 @@ require(
     "Embedded pixel-art inputs are permitted only in an offline Preview or isolated debug lab."
 }
 require(!galaxyStore || !prPreview) { "Galaxy Store and PR Preview are separate builds." }
+val supportedAppLanguages = listOf("en" to "en", "he" to "iw", "es" to "es")
 val bundledAppLanguages = supportedAppLanguages.filter { (tag, qualifier) ->
     tag == "en" || file("src/main/res/values-$qualifier/strings.xml").isFile
 }

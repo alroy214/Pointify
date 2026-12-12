@@ -16,6 +16,9 @@ class FirebaseAccountGateway(
     override suspend fun emailSignIn(email: String, password: String) {
         auth.signInWithEmail(email, password)
     }
+    override suspend fun createAccount(email: String, password: String) {
+        auth.createAccount(email, password)
+    }
     override suspend fun googleSignIn() {
         auth.signInWithGoogle(activity(), requireNotNull(webClientId))
     }

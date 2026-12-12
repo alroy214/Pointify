@@ -122,4 +122,8 @@
     <string name="community_handle_reroll">Elegir al azar</string>
     <string name="community_error_image_not_allowed">Solo puedes publicar punteros vectoriales. Elige un diseño que no tenga una imagen personalizada.</string>
     <string name="community_generated_public_title">El nombre público se asigna automáticamente. Tu nombre local nunca se sube.</string>
+    <string name="community_show_password">Mostrar contraseña</string>
+    <string name="community_hide_password">Ocultar contraseña</string>
+    <string name="community_forgot_password">¿Olvidaste la contraseña?</string>
+    <string name="community_create_account">Crear cuenta</string>
 </resources>

@@ -20,6 +20,9 @@ class CommunityGoogleSignInException(val problem: GoogleSignInProblem) : Excepti
 interface CommunityAccountGateway {
     fun currentIdentity(): AccountIdentity?
     suspend fun emailSignIn(email: String, password: String)
+    suspend fun createAccount(email: String, password: String) {
+        throw UnsupportedOperationException("Account creation unavailable")
+    }
     suspend fun googleSignIn()
     suspend fun sendVerification()
     suspend fun refreshVerification()
@@ -108,6 +111,13 @@ class CommunityAccountController(
         if (email.isBlank() || password.isEmpty()) return
         action(CommunityAccountStatus.SIGNED_OUT) {
             gateway.emailSignIn(email.trim(), password)
+            gateway.currentIdentity() != null
+        }
+    }
+    fun createAccount(email: String, password: String) {
+        if (email.isBlank() || password.isEmpty()) return
+        action(CommunityAccountStatus.SIGNED_OUT) {
+            gateway.createAccount(email.trim(), password)
             gateway.currentIdentity() != null
         }
     }

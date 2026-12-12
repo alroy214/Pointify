@@ -51,12 +51,11 @@ fun CommunityHostRoute(
         if (!state.busy && session == null && !openFailed) onOpenGallery()
     }
     Column(modifier.fillMaxSize().padding(top = 4.dp)) {
+        CommunityAccountEntry(account, googleAvailable, Modifier.align(Alignment.End))
         when {
             session != null -> {
                 CommunityGalleryRoute(
                     session,
-                    account,
-                    googleAvailable,
                     onExit,
                     preview,
                     Modifier.weight(1f),
@@ -76,15 +75,6 @@ fun CommunityHostRoute(
                         stringResource(R.string.community_action_failed),
                         onOpenGallery
                     )
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = MaterialTheme.shapes.extraLarge,
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                        )
-                    ) {
-                        CommunityAccountRoute(account, googleAvailable)
-                    }
                 }
             }
             else -> {
@@ -99,8 +89,6 @@ fun CommunityHostRoute(
 @Composable
 private fun CommunityGalleryRoute(
     session: CommunityHostControllers,
-    account: CommunityAccountController,
-    googleAvailable: Boolean,
     onExit: () -> Unit,
     preview: @Composable (GalleryDesign, Modifier) -> Unit,
     modifier: Modifier,
@@ -131,16 +119,17 @@ private fun CommunityGalleryRoute(
                     session.gallery::openPublish
                 )
             }
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.extraLarge,
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                )
-            ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    session.profile?.let { CommunityProfilePanel(it, preview) }
-                    CommunityAccountRoute(account, googleAvailable)
+            session.profile?.let { profile ->
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.extraLarge,
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                    )
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CommunityProfilePanel(profile, preview)
+                    }
                 }
             }
         }

@@ -31,6 +31,11 @@ class CommunityAccountControllerTest {
             if (fail) error("private provider message")
             if (!noSession) identity = AccountIdentity("viewer",false)
         }
+        override suspend fun createAccount(email: String, password: String) {
+            calls++
+            if (fail) error("private provider message")
+            if (!noSession) identity = AccountIdentity("new-account", false)
+        }
         override suspend fun googleSignIn() {
             googleError?.let { throw it }
             if (!noSession) identity = AccountIdentity("google", true)
@@ -158,6 +163,24 @@ class CommunityAccountControllerTest {
         assertNull(vm.state.value.googleProblem)
         assertFalse(vm.state.value.failed)
         assertEquals(listOf(AccountIdentity("google", true)), changes)
+    }
+
+    @Test fun registrationRequiresIdentityAndDoesNotGrantVerification() = runTest(dispatcher) {
+        val gateway = Gateway().also { it.noSession = true }
+        val vm = CommunityAccountController(gateway) {}
+        vm.createAccount("new@example.invalid", "password")
+        runCurrent()
+        assertTrue(vm.state.value.failed)
+        assertEquals(CommunityAccountStatus.SIGNED_OUT, vm.state.value.status)
+
+        gateway.noSession = false
+        vm.createAccount("new@example.invalid", "password")
+        runCurrent()
+        assertEquals(CommunityAccountStatus.UNVERIFIED, vm.state.value.status)
+        assertFalse(vm.state.value.failed)
+        vm.createAccount("second@example.invalid", "password")
+        runCurrent()
+        assertEquals(2, gateway.calls)
     }
 
     @Test fun failuresAndResetDoNotAdmitUser() = runTest(dispatcher) {

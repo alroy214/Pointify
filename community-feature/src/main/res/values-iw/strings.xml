@@ -131,4 +131,8 @@
         <item>זהב</item>
         <item>לילך</item>
     </string-array>
+    <string name="community_show_password">הצגת סיסמה</string>
+    <string name="community_hide_password">הסתרת סיסמה</string>
+    <string name="community_forgot_password">שכחת את הסיסמה?</string>
+    <string name="community_create_account">יצירת חשבון</string>
 </resources>

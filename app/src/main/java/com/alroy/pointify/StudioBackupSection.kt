@@ -23,7 +23,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -118,7 +121,14 @@ private fun BackupActions(
         OutlinedButton(enabled = canStart(), onClick = pick) {
             Text(stringResource(R.string.backup_import))
         }
+        BackupResultStatus(message)
         StudioBackupAlertSetting(canStart)
+    }
+}
+
+@Composable
+internal fun BackupResultStatus(message: Int?) {
+    Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
         message?.let { Text(stringResource(it)) }
     }
 }

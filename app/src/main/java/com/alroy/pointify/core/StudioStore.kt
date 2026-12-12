@@ -122,6 +122,11 @@ class StudioStore(context: Context) {
                 encode(transform(decode(p[key])))
         }
     }
+    internal fun encodeDraftSnapshot(draft: PointerDesign): String =
+        design(draft.validated()).toString()
+
+    internal fun decodeDraftSnapshot(snapshot: String): PointerDesign = parse(JSONObject(snapshot))
+
     private fun design(d: PointerDesign) =
         JSONObject().put("shape", d.shape.name).put("fill", d.fill).put("outline", d.outline)
             .put(

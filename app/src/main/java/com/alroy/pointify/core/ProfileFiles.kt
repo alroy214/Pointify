@@ -1,11 +1,8 @@
 package com.alroy.pointify.core
 
-import android.content.Context
-import android.net.Uri
 import android.util.Base64
 import android.util.JsonReader
 import android.util.JsonToken
-import java.io.ByteArrayOutputStream
 import java.io.StringReader
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
@@ -14,7 +11,7 @@ import org.json.JSONObject
 
 /** A profile is portable design data only, never an application-state snapshot. */
 internal object ProfileFiles {
-    private const val LIMIT = 12 * 1024 * 1024
+    const val MAX_BYTES = 12 * 1024 * 1024
     private const val IMAGE_BASE64_LIMIT = ((MAX_POINTER_IMAGE_BYTES + 2) / 3) * 4
     private val versionOneFields = setOf(
         "format", "version", "name", "shape", "fill", "outline", "size",
@@ -53,28 +50,11 @@ internal object ProfileFiles {
                         d.externalScaleOverride?.toDouble() ?: JSONObject.NULL
                     )
                 }
-            }.toString().toByteArray(Charsets.UTF_8).also { require(it.size <= LIMIT) }
-    }
-
-    fun read(context: Context, uri: Uri, images: LocalImages): SavedPointer {
-        val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
-            val out = ByteArrayOutputStream()
-            val buffer = ByteArray(PointerLimits.IO_BUFFER_BYTES)
-            while (true) {
-                val n = input.read(buffer)
-                if (n < 0) break
-                require(n > 0 && out.size() + n <= LIMIT) {
-                    "Profile exceeds 12 MB or cannot be read"
-                }
-                out.write(buffer, 0, n)
-            }
-            out.toByteArray()
-        } ?: error("File unavailable")
-        return decode(bytes, images)
+            }.toString().toByteArray(Charsets.UTF_8).also { require(it.size <= MAX_BYTES) }
     }
 
     fun decode(bytes: ByteArray, images: LocalImages): SavedPointer {
-        require(bytes.isNotEmpty() && bytes.size <= LIMIT) {
+        require(bytes.isNotEmpty() && bytes.size <= MAX_BYTES) {
             "Invalid profile size (maximum 12 MB)"
         }
         val json = Charsets.UTF_8.newDecoder()

@@ -29,12 +29,14 @@ internal fun EditorOverflowMenu(
     profile: SavedPointer?,
     hasSavedDesign: Boolean,
     actions: DesignActions,
-    saveNew: () -> Unit,
-    shareImage: () -> Unit
+    saveNew: () -> Unit
 ) {
+    if (!hasSavedDesign && profile == null) return
     var open by remember(profile?.id, actions.enabled) { mutableStateOf(false) }
     Box {
-        EditorOverflowTrigger(actions.enabled) { open = true }
+        EditorOverflowTrigger(actions.enabled) {
+            open = true
+        }
         DropdownMenu(expanded = open && actions.enabled, onDismissRequest = { open = false }) {
             if (hasSavedDesign) {
                 EditorMenuItem(
@@ -47,33 +49,6 @@ internal fun EditorOverflowMenu(
                 }
             }
             if (profile != null) {
-                EditorMenuItem(
-                    R.string.editor_export_design,
-                    StudioGlyph.Export.drawable,
-                    "editor-export"
-                ) {
-                    open = false
-                    actions.export(profile)
-                }
-                EditorMenuItem(
-                    R.string.editor_share_design,
-                    StudioGlyph.Share.drawable,
-                    "editor-share"
-                ) {
-                    open = false
-                    actions.share(profile)
-                }
-            }
-            EditorMenuItem(
-                R.string.editor_share_image,
-                StudioGlyph.Image.drawable,
-                "editor-share-image"
-            ) {
-                open = false
-                shareImage()
-            }
-            if (profile != null) {
-                MiniDivider()
                 EditorMenuItem(
                     R.string.ui_remove,
                     StudioGlyph.Remove.drawable,
@@ -116,6 +91,7 @@ private fun EditorMenuItem(
     @DrawableRes icon: Int,
     tag: String,
     destructive: Boolean = false,
+    enabled: Boolean = true,
     click: () -> Unit
 ) {
     DropdownMenuItem(
@@ -131,6 +107,95 @@ private fun EditorMenuItem(
         },
         leadingIcon = { StudioVectorIcon(icon, StudioDimensions.ActionIcon) },
         modifier = Modifier.testTag(tag),
+        enabled = enabled,
         onClick = click
     )
+}
+
+@Composable
+internal fun EditorShareMenu(
+    profile: SavedPointer?,
+    actions: DesignActions,
+    shareImage: () -> Unit
+) {
+    EditorTransferMenu(
+        R.string.ui_share,
+        StudioGlyph.Share,
+        "editor-share-menu",
+        actions.enabled
+    ) { close ->
+        EditorMenuItem(
+            R.string.editor_share_design,
+            StudioGlyph.Share.drawable,
+            "editor-share",
+            enabled = profile != null
+        ) {
+            close()
+            profile?.let(actions.share)
+        }
+        EditorMenuItem(
+            R.string.editor_share_image,
+            StudioGlyph.Image.drawable,
+            "editor-share-image"
+        ) {
+            close()
+            shareImage()
+        }
+    }
+}
+
+@Composable
+internal fun EditorExportMenu(
+    profile: SavedPointer?,
+    actions: DesignActions,
+    exportImage: () -> Unit
+) {
+    EditorTransferMenu(
+        R.string.ui_export,
+        StudioGlyph.Export,
+        "editor-export-menu",
+        actions.enabled
+    ) { close ->
+        EditorMenuItem(
+            R.string.editor_download_image,
+            StudioGlyph.Image.drawable,
+            "editor-export-image"
+        ) {
+            close()
+            exportImage()
+        }
+        EditorMenuItem(
+            R.string.editor_export_design,
+            StudioGlyph.Export.drawable,
+            "editor-export",
+            enabled = profile != null
+        ) {
+            close()
+            profile?.let(actions.export)
+        }
+    }
+}
+
+@Composable
+private fun EditorTransferMenu(
+    @StringRes label: Int,
+    glyph: StudioGlyph,
+    tag: String,
+    enabled: Boolean,
+    items: @Composable (() -> Unit) -> Unit
+) {
+    var open by remember(enabled) { mutableStateOf(false) }
+    Box {
+        EditorToolButton(
+            label = stringResource(label),
+            glyph = glyph,
+            enabled = enabled,
+            onClick = { open = true },
+            modifier = Modifier.testTag(tag),
+            menu = true
+        )
+        DropdownMenu(expanded = open && enabled, onDismissRequest = { open = false }) {
+            items { open = false }
+        }
+    }
 }

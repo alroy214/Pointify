@@ -13,11 +13,9 @@ import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.core.StudioStore
 import com.alroy.pointify.core.validateProfileName
 import java.io.File
+import java.io.OutputStream
 import java.util.UUID
-import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /** File and persistence transactions. Activity launchers and feedback belong to the UI. */
@@ -29,51 +27,7 @@ internal class StudioFileOperations(
     private val app = context.applicationContext
     private val shareFolder = File(app.cacheDir, "shared-profiles")
 
-    suspend fun importImage(uri: Uri): String {
-        var importedId: String? = null
-        var completed = false
-        try {
-            withContext(Dispatchers.IO) { importedId = images.import(uri) }
-            val id = requireNotNull(importedId)
-            completed = true
-            return id
-        } finally {
-            if (!completed) {
-                withContext(NonCancellable + Dispatchers.IO) { importedId?.let(images::remove) }
-            }
-        }
-    }
-
-    suspend fun importDesign(uri: Uri) {
-        var imported: SavedPointer? = null
-        var committed = false
-        try {
-            withContext(Dispatchers.IO) { imported = ProfileFiles.read(app, uri, images) }
-            val profile = requireNotNull(imported)
-            coroutineContext.ensureActive()
-            // Finish the bounded persistence transaction once started. Cancellation
-            // after a committed write must never delete the referenced image.
-            withContext(NonCancellable) {
-                store.change { current ->
-                    val name =
-                        uniqueImportedDesignName(
-                            profile.name,
-                            current.saved.map {
-                                it.name
-                            }.toSet()
-                        )
-                    current.copy(saved = current.saved + profile.copy(name = name))
-                }
-                committed = true
-            }
-        } finally {
-            if (!committed) {
-                withContext(NonCancellable + Dispatchers.IO) {
-                    imported?.design?.imageId?.let(images::remove)
-                }
-            }
-        }
-    }
+    val importer = StudioFileImporter(app, store, images)
 
     suspend fun export(profile: SavedPointer, uri: Uri) = withContext(Dispatchers.IO) {
         val bytes = ProfileFiles.encode(profile, images)
@@ -111,7 +65,7 @@ internal class StudioFileOperations(
         var completed = false
         try {
             val file = File(folder, "Pointify.png")
-            writeImage(design, file)
+            file.outputStream().use { writeImage(design, it) }
             val uri = FileProvider.getUriForFile(app, "${app.packageName}.profiles", file)
             completed = true
             uri
@@ -120,15 +74,22 @@ internal class StudioFileOperations(
         }
     }
 
-    private fun writeImage(design: PointerDesign, file: File) {
+    fun snapshotForImageExport(design: PointerDesign): String = store.encodeDraftSnapshot(design)
+
+    suspend fun exportImage(snapshot: String, destination: Uri) = withContext(Dispatchers.IO) {
+        val design = store.decodeDraftSnapshot(snapshot)
+        requireNotNull(app.contentResolver.openOutputStream(destination)).use {
+            writeImage(design, it)
+        }
+    }
+
+    private fun writeImage(design: PointerDesign, output: OutputStream) {
         val source = images.get(design.imageId)
         try {
             val density = PointerLimits.MAX_BITMAP_PX.toFloat() / design.validated().sizeDp
             val rendered = PointerRenderer.render(design, density, source)
             try {
-                file.outputStream().use {
-                    check(rendered.bitmap.compress(Bitmap.CompressFormat.PNG, PNG_QUALITY, it))
-                }
+                check(rendered.bitmap.compress(Bitmap.CompressFormat.PNG, PNG_QUALITY, output))
             } finally {
                 rendered.bitmap.recycle()
             }

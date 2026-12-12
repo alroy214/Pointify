@@ -1,12 +1,7 @@
 package com.alroy.pointify
 
-import android.app.PendingIntent
 import android.content.ClipData
 import android.content.Intent
-import android.content.pm.LabeledIntent
-import android.graphics.drawable.Icon
-import android.os.Build
-import android.service.chooser.ChooserAction
 import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -29,7 +24,8 @@ internal data class StudioFileActions(
     val designs: DesignActions,
     val importImage: () -> Unit,
     val importDesign: () -> Unit,
-    val shareImage: (PointerDesign) -> Unit
+    val shareImage: (PointerDesign) -> Unit,
+    val exportImage: (PointerDesign) -> Unit
 )
 
 /**
@@ -59,7 +55,7 @@ internal fun rememberStudioFileActions(
             executor.execute({
                 it.message ?: context.getString(R.string.status_image_import_failed)
             }) {
-                onImageImported(files.importImage(uri))
+                onImageImported(files.importer.importImage(uri))
                 onMessage(context.getString(R.string.status_image_imported))
             }
         }
@@ -76,7 +72,9 @@ internal fun rememberStudioFileActions(
             }
         }
     }
-    val profileImporter = rememberProfileImporter(files, executor, onMessage, onDesignImported)
+    val imageExporter = rememberImageExporter(files, executor, canStart, onMessage)
+    val profileImporter =
+        rememberFileImporter(files, executor, onMessage, onImageImported, onDesignImported)
     val designs = DesignActions(
         ids = profiles.map { it.id }.toSet(),
         enabled = enabled,
@@ -103,29 +101,86 @@ internal fun rememberStudioFileActions(
                 val uri = files.prepareImageShare(design)
                 launchImageShare(context, uri)
             }
-        }
+        },
+        exportImage = imageExporter
     )
 }
 
+internal fun pngExportContract() = ActivityResultContracts.CreateDocument("image/png")
+
 @Composable
-private fun rememberProfileImporter(
+private fun rememberImageExporter(
+    files: StudioFileOperations,
+    executor: FileActionExecutor,
+    canStart: () -> Boolean,
+    onMessage: (String) -> Unit
+): (PointerDesign) -> Unit {
+    val context = LocalContext.current
+    var pendingImage by rememberSaveable { mutableStateOf<String?>(null) }
+    val launcher = rememberLauncherForActivityResult(pngExportContract()) { uri ->
+        val snapshot = pendingImage
+        pendingImage = null
+        if (uri != null && snapshot != null) {
+            executor.execute({ context.getString(R.string.status_image_export_failed) }) {
+                files.exportImage(snapshot, uri)
+                onMessage(context.getString(R.string.editor_download_saved))
+            }
+        }
+    }
+    return { design ->
+        if (canStart() && pendingImage == null) {
+            pendingImage = files.snapshotForImageExport(design)
+            try {
+                launcher.launch("Pointify.png")
+            } catch (_: android.content.ActivityNotFoundException) {
+                pendingImage = null
+                onMessage(context.getString(R.string.status_image_export_failed))
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberFileImporter(
     files: StudioFileOperations,
     executor: FileActionExecutor,
     onMessage: (String) -> Unit,
+    onImageImported: (String) -> Unit,
     onDesignImported: () -> Unit
 ): androidx.activity.compose.ManagedActivityResultLauncher<Array<String>, android.net.Uri?> {
     val context = LocalContext.current
     return rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            executor.execute({
-                context.getString(
-                    R.string.error_import_design,
-                    it.message ?: context.getString(R.string.error_invalid_file)
-                )
+            executor.execute({ error ->
+                when {
+                    error is StudioStaticImageImportFailure ->
+                        context.getString(R.string.status_image_import_failed)
+                    error is StudioImportLimitFailure -> context.getString(
+                        when (error.kind) {
+                            StudioImportKind.Gif -> R.string.status_gif_import_too_large
+                            StudioImportKind.Image -> R.string.status_image_import_too_large
+                            StudioImportKind.Profile -> R.string.status_profile_import_too_large
+                        }
+                    )
+                    else -> context.getString(
+                        R.string.error_import_design,
+                        error.message ?: context.getString(R.string.error_invalid_file)
+                    )
+                }
             }) {
-                files.importDesign(uri)
-                onMessage(context.getString(R.string.status_design_imported))
-                onDesignImported()
+                when (val result = files.importer.importFile(uri)) {
+                    is StudioImportResult.Image -> {
+                        onImageImported(result.id)
+                        onMessage(context.getString(R.string.status_image_imported))
+                    }
+                    StudioImportResult.Profile -> {
+                        onMessage(context.getString(R.string.status_design_imported))
+                        onDesignImported()
+                    }
+                    StudioImportResult.GifNotSupported -> {
+                        onMessage(context.getString(R.string.status_gif_import_not_supported))
+                    }
+                }
             }
         }
     }
@@ -179,42 +234,7 @@ private fun launchImageShare(context: android.content.Context, uri: android.net.
         clipData = ClipData.newRawUri("Pointify", uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-    val chooser = Intent.createChooser(intent, context.getString(R.string.editor_share_image))
-    val download = Intent(context, ImageDownloadActivity::class.java).setData(uri)
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-        addImageDownloadAction(context, chooser, download)
-    } else {
-        chooser.putExtra(
-            Intent.EXTRA_INITIAL_INTENTS,
-            arrayOf(
-                LabeledIntent(
-                    download,
-                    context.packageName,
-                    R.string.editor_download_image,
-                    R.drawable.ic_action_export
-                )
-            )
-        )
-    }
-    context.startActivity(chooser)
-}
-
-@androidx.annotation.RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
-private fun addImageDownloadAction(
-    context: android.content.Context,
-    chooser: Intent,
-    download: Intent
-) {
-    val pending = PendingIntent.getActivity(
-        context,
-        0,
-        download,
-        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT
+    context.startActivity(
+        Intent.createChooser(intent, context.getString(R.string.editor_share_image))
     )
-    val action = ChooserAction.Builder(
-        Icon.createWithResource(context, R.drawable.ic_action_export),
-        context.getString(R.string.editor_download_image),
-        pending
-    ).build()
-    chooser.putExtra(Intent.EXTRA_CHOOSER_CUSTOM_ACTIONS, arrayOf(action))
 }

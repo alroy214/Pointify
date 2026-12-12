@@ -1,11 +1,10 @@
 package com.alroy.pointify.designer
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,10 +12,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -30,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.ActionGlyph
@@ -40,52 +42,30 @@ import com.alroy.pointify.core.DesignerCandidateParser
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerDesign
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DesignerHeader(dismiss: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Column(
-        Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(
-                Brush.linearGradient(
-                    listOf(colors.primaryContainer, colors.surfaceContainerLow)
-                )
-            )
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+    Row(
+        Modifier.fillMaxWidth().background(
+            Brush.horizontalGradient(listOf(colors.primaryContainer, colors.surfaceContainerLow))
+        ).padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        ActionGlyph(StudioGlyph.Sparkles)
+        Column(Modifier.weight(1f)) {
             Text(
                 stringResource(R.string.designer_title),
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.headlineSmall
+                style = MaterialTheme.typography.titleMedium
             )
-            TextButton(onClick = dismiss) { Text(stringResource(R.string.designer_close)) }
+            Text(
+                stringResource(R.string.designer_on_device),
+                style = MaterialTheme.typography.labelSmall
+            )
         }
-        Text(
-            stringResource(R.string.designer_subtitle),
-            style = MaterialTheme.typography.bodyMedium
-        )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            DesignerPill(R.string.designer_on_device)
-            DesignerPill(R.string.designer_privacy)
-            DesignerPill(R.string.designer_experimental)
+        TextButton(onClick = dismiss, modifier = Modifier.testTag("designer-close")) {
+            Text(stringResource(R.string.designer_close))
         }
-    }
-}
-
-@Composable
-private fun DesignerPill(label: Int) {
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh
-    ) {
-        Text(
-            stringResource(label),
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            style = MaterialTheme.typography.labelMedium
-        )
     }
 }
 
@@ -95,57 +75,67 @@ internal fun DesignerPrompt(
     images: LocalImages,
     description: String,
     changeDescription: (String) -> Unit,
-    expert: Boolean,
-    changeExpert: (Boolean) -> Unit,
-    use: (PointerDesign) -> Unit,
-    dismiss: () -> Unit,
-    generate: (String, Boolean) -> Unit
+    clear: () -> Unit
 ) {
+    if (candidate != null) DesignerCandidate(candidate, images)
     OutlinedTextField(
         value = description,
         onValueChange = { changeDescription(it.take(DesignerCandidateParser.MAX_PROMPT)) },
         label = { Text(stringResource(R.string.designer_prompt)) },
-        trailingIcon = {
-            if (description.isNotEmpty()) {
-                TextButton(onClick = { changeDescription("") }) {
-                    Text(stringResource(R.string.designer_clear))
-                }
-            }
-        },
         shape = RoundedCornerShape(16.dp),
         minLines = 2,
         maxLines = 4,
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier.fillMaxWidth().testTag("designer-prompt")
     )
-    DesignerSuggestions(description, changeDescription)
-    DesignerExpert(expert, changeExpert)
-    if (candidate != null) {
-        DesignerCandidate(candidate, images, description.isNotBlank(), use, dismiss) {
-            generate(description, expert)
+    if (description.isNotEmpty() || candidate != null) {
+        TextButton(onClick = clear, modifier = Modifier.testTag("designer-clear")) {
+            Text(stringResource(R.string.designer_clear))
         }
-    } else {
-        DesignerGenerateButton(description, expert, generate)
     }
+    DesignerSuggestions(description, changeDescription)
+    DesignerExpert()
 }
 
 @Composable
-private fun DesignerGenerateButton(
-    description: String,
-    expert: Boolean,
-    generate: (String, Boolean) -> Unit
+internal fun DesignerFooter(
+    candidate: PointerDesign?,
+    canGenerate: Boolean,
+    use: (PointerDesign) -> Unit,
+    generate: () -> Unit
 ) {
-    Button(
-        onClick = { generate(description, expert) },
-        enabled = description.isNotBlank(),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+    HorizontalDivider()
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        ActionGlyph(StudioGlyph.Sparkles)
-        Spacer(Modifier.width(8.dp))
-        Text(stringResource(R.string.designer_generate))
+        if (candidate != null) {
+            OutlinedButton(
+                onClick = generate,
+                enabled = canGenerate,
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("designer-regenerate")
+            ) {
+                Text(stringResource(R.string.designer_regenerate))
+            }
+        } else {
+            Spacer(Modifier.weight(1f))
+        }
+        Button(
+            onClick = { if (candidate != null) use(candidate) else generate() },
+            enabled = candidate != null || canGenerate,
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag(
+                if (candidate != null) "designer-use" else "designer-generate"
+            )
+        ) {
+            Text(
+                stringResource(
+                    if (candidate != null) R.string.designer_use else R.string.designer_generate
+                )
+            )
+        }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DesignerSuggestions(description: String, changeDescription: (String) -> Unit) {
     Text(stringResource(R.string.designer_suggestions), style = MaterialTheme.typography.titleSmall)
@@ -156,7 +146,10 @@ private fun DesignerSuggestions(description: String, changeDescription: (String)
         R.string.designer_suggestion_cute,
         R.string.designer_suggestion_dex
     )
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
         suggestions.forEach { label ->
             val value = stringResource(label)
             FilterChip(
@@ -169,7 +162,7 @@ private fun DesignerSuggestions(description: String, changeDescription: (String)
 }
 
 @Composable
-private fun DesignerExpert(expert: Boolean, changeExpert: (Boolean) -> Unit) {
+private fun DesignerExpert() {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -179,7 +172,7 @@ private fun DesignerExpert(expert: Boolean, changeExpert: (Boolean) -> Unit) {
             Modifier.padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Checkbox(checked = expert, onCheckedChange = changeExpert)
+            Checkbox(checked = false, onCheckedChange = null, enabled = false)
             Column(Modifier.weight(1f)) {
                 Text(
                     stringResource(R.string.designer_expert),
@@ -194,16 +187,8 @@ private fun DesignerExpert(expert: Boolean, changeExpert: (Boolean) -> Unit) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DesignerCandidate(
-    candidate: PointerDesign,
-    images: LocalImages,
-    canRegenerate: Boolean,
-    use: (PointerDesign) -> Unit,
-    dismiss: () -> Unit,
-    regenerate: () -> Unit
-) {
+private fun DesignerCandidate(candidate: PointerDesign, images: LocalImages) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
@@ -220,7 +205,14 @@ private fun DesignerCandidate(
                 Box(
                     Modifier.size(112.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    MaterialTheme.colorScheme.primaryContainer,
+                                    MaterialTheme.colorScheme.surfaceContainerHighest
+                                )
+                            )
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     PointerPreview(candidate, images, Modifier.size(96.dp))
@@ -234,17 +226,6 @@ private fun DesignerCandidate(
                         stringResource(R.string.designer_candidate_description),
                         style = MaterialTheme.typography.bodySmall
                     )
-                }
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { use(candidate) }) {
-                    Text(stringResource(R.string.designer_use))
-                }
-                OutlinedButton(onClick = regenerate, enabled = canRegenerate) {
-                    Text(stringResource(R.string.designer_regenerate))
-                }
-                TextButton(onClick = dismiss) {
-                    Text(stringResource(R.string.designer_keep_editing))
                 }
             }
         }

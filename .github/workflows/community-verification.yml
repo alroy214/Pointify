@@ -1,7 +1,7 @@
 name: Pointify Community verification
 on:
   push:
-    branches: [feature/community-foundation, feature/community-social-final]
+    branches: [feature/community-foundation, feature/community-social-final, fix/community-vector-rules]
     paths:
       - '.github/workflows/community-verification.yml'
       - 'community/src/preview-deploy-plan.mjs'

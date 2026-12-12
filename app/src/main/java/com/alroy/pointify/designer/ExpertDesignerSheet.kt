@@ -179,14 +179,6 @@ private fun ExpertDesignerSheet(
                         stringResource(R.string.designer_expert),
                         style = MaterialTheme.typography.titleSmall
                     )
-                    state.draft?.let { draft ->
-                        ExpertPreview(draft)
-                        ExpertCommunityReviewButton(draft, animated = false)
-                        key(draft) { ExpertGifPanel(draft) }
-                    }
-                    ExpertFailureText(state)
-                    captionHelp()
-                    if (state.generating) LinearProgressIndicator(Modifier.fillMaxWidth())
                     OutlinedTextField(
                         description,
                         { changeDescription(it.take(DesignerCandidateParser.MAX_PROMPT)) },
@@ -194,6 +186,14 @@ private fun ExpertDesignerSheet(
                         enabled = !state.generating,
                         modifier = Modifier.fillMaxWidth().testTag("designer-expert-prompt")
                     )
+                    ExpertFailureText(state)
+                    captionHelp()
+                    if (state.generating) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    state.draft?.let { draft ->
+                        ExpertPreview(draft)
+                        ExpertCommunityReviewButton(draft, animated = false)
+                        key(draft) { ExpertGifPanel(draft) }
+                    }
                 }
                 ExpertFooter(
                     state,
@@ -224,7 +224,11 @@ private fun ExpertPreview(draft: ExpertRasterDraft) {
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
     }
     if (bitmap != null) {
-        Image(bitmap, stringResource(R.string.designer_candidate), Modifier.size(112.dp))
+        Image(
+            bitmap,
+            stringResource(R.string.designer_candidate),
+            Modifier.size(112.dp).testTag("designer-expert-preview")
+        )
     }
 }
 

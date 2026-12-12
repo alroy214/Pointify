@@ -1,5 +1,6 @@
 package com.alroy.pointify
 
+import android.content.Context
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -25,6 +26,10 @@ import com.alroy.pointify.core.Appearance
 import com.alroy.pointify.core.ThemeMode
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(legacyAppLanguageContext(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -61,7 +66,8 @@ class MainActivity : ComponentActivity() {
                         density.fontScale * appearance.textScale
                     ),
                 LocalAppearance provides appearance,
-                LocalPersonalPalette provides palette
+                LocalPersonalPalette provides palette,
+                LocalAppLanguageHost provides this
             ) {
                 MaterialTheme(
                     colorScheme = customizedColors(

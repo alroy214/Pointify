@@ -55,6 +55,7 @@ internal fun StudioSettingsScreen(
         modifier = anchor(DetailAnchor.Appearance),
         style = MaterialTheme.typography.titleLarge
     )
+    AppLanguageRow()
     AppearanceControls(state, changeAppearance)
     SettingsAboutPanel(anchor(DetailAnchor.About), showAbout)
     Column(Modifier.fillMaxWidth().testTag("studio-detail-end")) {

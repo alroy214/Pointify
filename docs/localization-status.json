@@ -1,0 +1,12 @@
+{
+  "app": {
+    "source": "en",
+    "locales": {}
+  },
+  "enabler/app": {
+    "source": "en",
+    "locales": {
+      "values-iw": "existing-review-pending"
+    }
+  }
+}

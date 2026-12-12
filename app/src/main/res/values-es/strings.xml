@@ -307,6 +307,7 @@
     <string name="designer_experimental">Experimental</string>
     <string name="designer_clear">Borrar descripción y resultado</string>
     <string name="designer_suggestions">¿Necesitas inspiración?</string>
+    <string name="designer_refresh_suggestions">Actualizar</string>
     <string name="designer_suggestion_minimal">Flecha blanca minimalista</string>
     <string name="designer_suggestion_glass">Puntero morado con efecto cristal</string>
     <string name="designer_suggestion_retro">Puntero retro de neón</string>

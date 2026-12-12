@@ -1,14 +1,18 @@
 package com.alroy.pointify.designer
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.platform.app.InstrumentationRegistry
@@ -52,16 +56,29 @@ class DesignerSharedPromptTest {
             }
             compose.onNodeWithText(context.getString(R.string.designer_action)).performClick()
             compose.onNodeWithTag("designer-prompt").performTextInput("Blue dragon")
+            // Exercise the visible checkbox's action without racing a touch against the IME resize.
             compose.onNodeWithTag("designer-expert-toggle")
-                .performScrollTo().assertIsOff().performClick()
-            compose.onNodeWithTag("designer-expert-prompt").assertTextContains("Blue dragon")
+                .performScrollTo().assertIsDisplayed().assertIsOff()
+                .performSemanticsAction(SemanticsActions.OnClick)
+            val expertPrompt = awaitPrompt("designer-expert-prompt").performScrollTo()
+            expertPrompt.assertTextContains("Blue dragon")
             compose.onNodeWithTag("designer-expert-toggle").assertIsOn()
-            compose.onNodeWithTag("designer-expert-prompt").performTextReplacement("Green dragon")
-            compose.onNodeWithTag("designer-expert-toggle").performScrollTo().performClick()
-            compose.onNodeWithTag("designer-prompt").assertTextContains("Green dragon")
+            expertPrompt.performTextReplacement("Green dragon")
+            compose.onNodeWithTag("designer-expert-toggle")
+                .performScrollTo().assertIsDisplayed()
+                .performSemanticsAction(SemanticsActions.OnClick)
+            awaitPrompt("designer-prompt").performScrollTo()
+                .assertTextContains("Green dragon")
             compose.runOnIdle { assertEquals(0, calls.get()) }
         } finally {
             basic.close()
         }
+    }
+
+    private fun awaitPrompt(tag: String): androidx.compose.ui.test.SemanticsNodeInteraction {
+        compose.waitUntil(timeoutMillis = 5_000) {
+            compose.onAllNodesWithTag(tag).fetchSemanticsNodes().size == 1
+        }
+        return compose.onNodeWithTag(tag)
     }
 }

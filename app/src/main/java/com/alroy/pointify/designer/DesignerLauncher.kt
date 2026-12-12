@@ -13,6 +13,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -87,11 +89,18 @@ internal fun DesignerLauncher(
             )
         ) {
             val sharedPrompt = rememberSaveable { mutableStateOf("") }
+            val focus = LocalFocusManager.current
+            val keyboard = LocalSoftwareKeyboardController.current
+            val switchMode: (Boolean) -> Unit = { useExpert ->
+                focus.clearFocus(force = true)
+                keyboard?.hide()
+                expertMode = useExpert
+            }
             CompositionLocalProvider(LocalDesignerPrompt provides sharedPrompt) {
                 if (expert.available && (expertMode || !basic.available)) {
                     ExpertRoute(
                         expert, images, enabled, edit, dismiss, basic, expertChoice,
-                        { expertChoice = it }, { expertMode = false }
+                        { expertChoice = it }, { switchMode(false) }
                     )
                 } else {
                     BasicRoute(
@@ -102,7 +111,7 @@ internal fun DesignerLauncher(
                         dismiss,
                         expert.available,
                         { basicChoice = it },
-                        { expertMode = true }
+                        { switchMode(true) }
                     )
                 }
             }

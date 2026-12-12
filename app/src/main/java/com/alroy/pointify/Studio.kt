@@ -370,6 +370,10 @@ private class StudioContent(
             draft = draft,
             reset = resetActions::resetProfiles,
             edit = editorActions::edit,
+            automaticEnabled = state.adaptiveScalingEnabled,
+            openScalingSettings = {
+                navigation.expand(Screen.Settings, DetailAnchor.ScalingSettings)
+            },
             copyDiagnostics = {
                 copyDisplayDiagnostics(context, display, draft, engine)
                 runtime.status = context.getString(R.string.status_diagnostics_copied)

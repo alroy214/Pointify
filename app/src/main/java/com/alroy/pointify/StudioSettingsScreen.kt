@@ -44,7 +44,11 @@ internal fun StudioSettingsScreen(
         style = MaterialTheme.typography.headlineMedium,
         fontWeight = FontWeight.SemiBold
     )
-    Panel(stringResource(R.string.ui_pointer_behavior), reset = { setRemouse(false) }) {
+    Panel(
+        stringResource(R.string.ui_pointer_behavior),
+        reset = { setRemouse(false) },
+        modifier = anchor(DetailAnchor.ScalingSettings)
+    ) {
         ToggleRow(
             stringResource(R.string.ui_remouse_on_boot),
             stringResource(R.string.ui_reapply_the_last_pointer_after_restart),

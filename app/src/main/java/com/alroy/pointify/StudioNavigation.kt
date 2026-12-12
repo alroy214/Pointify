@@ -140,6 +140,7 @@ internal enum class DetailAnchor(val key: String) {
     Top("top"),
     Shape("shape"),
     Scaling("scaling"),
+    ScalingSettings("scaling_settings"),
     Precision("precision"),
     Appearance("appearance"),
     About("about"),

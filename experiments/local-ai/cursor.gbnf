@@ -1,0 +1,6 @@
+root ::= "{" ws "\"shape\"" ws ":" ws shape ws "," ws "\"fillRgb\"" ws ":" ws rgb ws "," ws "\"outlineRgb\"" ws ":" ws rgb ws "," ws "\"sizeDp\"" ws ":" ws num ws "," ws "\"strokeDp\"" ws ":" ws num ws "," ws "\"opacity\"" ws ":" ws num ws "}"
+shape ::= "\"" ("Arrow" | "ClassicArrow" | "SlimArrow" | "LinkHand" | "TextBeam" | "Dot" | "Diamond" | "Ring" | "Cross" | "Triangle" | "ModernDex") "\""
+rgb ::= "\"" hex hex hex hex hex hex "\""
+hex ::= [0-9a-fA-F]
+num ::= "-"? ("0" | [1-9] [0-9]*) ("." [0-9]+)?
+ws ::= [ \t\n\r]*

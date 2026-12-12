@@ -112,6 +112,22 @@ class ExpertRasterTest {
     }
 
     @Test
+    fun refreshingInspirationDoesNotChangeTypedPrompt() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val typed = "My own pointer"
+        val changes = mutableListOf<String>()
+        compose.setContent {
+            MaterialTheme { DesignerSuggestions(typed) { changes += it } }
+        }
+        val first = context.getString(R.string.designer_suggestion_minimal)
+        val retro = context.getString(R.string.designer_suggestion_retro)
+        compose.onNodeWithText(first).assertIsDisplayed()
+        compose.onNodeWithTag("designer-refresh-suggestions").performClick()
+        compose.onNodeWithText(retro).assertDoesNotExist()
+        compose.runOnIdle { assertTrue(changes.isEmpty()) }
+    }
+
+    @Test
     fun nanoWordingNeedsExplicitAcceptanceBeforeRendering() {
         val images = LocalImages(InstrumentationRegistry.getInstrumentation().targetContext)
         val original = "דרקון כחול"

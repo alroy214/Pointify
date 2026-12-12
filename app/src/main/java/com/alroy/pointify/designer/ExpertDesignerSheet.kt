@@ -21,7 +21,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -63,7 +62,7 @@ internal fun ExpertDesignerContent(
     captionFirst: Boolean = false,
     inputPicker: @Composable () -> Unit = {}
 ) {
-    var description by remember(session) { mutableStateOf("") }
+    var description by (LocalDesignerPrompt.current ?: remember(session) { mutableStateOf("") })
     var state by remember(session) { mutableStateOf(ExpertEditorState()) }
     var approvedCaption by remember(session, captionSession) { mutableStateOf<String?>(null) }
     var captionRequested by remember(session, captionSession) { mutableStateOf(false) }
@@ -168,17 +167,9 @@ private fun ExpertDesignerSheet(
                         .padding(horizontal = 20.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    if (switchToBasic != null) {
-                        TextButton(onClick = switchToBasic) {
-                            Text(stringResource(R.string.designer_expert_vector))
-                        }
-                    }
+                    DesignerExpert(switchToBasic.takeUnless { state.generating }, checked = true)
                     inputPicker()
                     setup?.content?.invoke()
-                    Text(
-                        stringResource(R.string.designer_expert),
-                        style = MaterialTheme.typography.titleSmall
-                    )
                     OutlinedTextField(
                         description,
                         { changeDescription(it.take(DesignerCandidateParser.MAX_PROMPT)) },

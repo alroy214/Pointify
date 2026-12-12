@@ -307,6 +307,7 @@
     <string name="designer_experimental">ניסיוני</string>
     <string name="designer_clear">מחיקת התיאור והתוצאה</string>
     <string name="designer_suggestions">צריך השראה?</string>
+    <string name="designer_refresh_suggestions">רענון</string>
     <string name="designer_suggestion_minimal">חץ לבן מינימליסטי</string>
     <string name="designer_suggestion_glass">סמן סגול דמוי זכוכית</string>
     <string name="designer_suggestion_retro">סמן ניאון בסגנון רטרו</string>

@@ -27,6 +27,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -149,9 +153,11 @@ internal fun <T> DesignerFooter(
     }
 }
 
+private const val SUGGESTION_BATCH_SIZE = 3
+
 @Composable
-private fun DesignerSuggestions(description: String, changeDescription: (String) -> Unit) {
-    Text(stringResource(R.string.designer_suggestions), style = MaterialTheme.typography.titleSmall)
+internal fun DesignerSuggestions(description: String, changeDescription: (String) -> Unit) {
+    var start by remember { mutableIntStateOf(0) }
     val suggestions = listOf(
         R.string.designer_suggestion_minimal,
         R.string.designer_suggestion_glass,
@@ -159,11 +165,22 @@ private fun DesignerSuggestions(description: String, changeDescription: (String)
         R.string.designer_suggestion_cute,
         R.string.designer_suggestion_dex
     )
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            stringResource(R.string.designer_suggestions),
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.titleSmall
+        )
+        TextButton(
+            onClick = { start = (start + SUGGESTION_BATCH_SIZE) % suggestions.size },
+            modifier = Modifier.testTag("designer-refresh-suggestions")
+        ) { Text(stringResource(R.string.designer_refresh_suggestions)) }
+    }
     Row(
         Modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        suggestions.forEach { label ->
+        List(SUGGESTION_BATCH_SIZE) { suggestions[(start + it) % suggestions.size] }.forEach { label ->
             val value = stringResource(label)
             FilterChip(
                 selected = description == value,
@@ -175,7 +192,7 @@ private fun DesignerSuggestions(description: String, changeDescription: (String)
 }
 
 @Composable
-internal fun DesignerExpert(open: (() -> Unit)?) {
+internal fun DesignerExpert(open: (() -> Unit)?, checked: Boolean = false) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -186,7 +203,8 @@ internal fun DesignerExpert(open: (() -> Unit)?) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Checkbox(
-                checked = false,
+                checked = checked,
+                modifier = Modifier.testTag("designer-expert-toggle"),
                 onCheckedChange = open?.let { action ->
                     { action() }
                 },

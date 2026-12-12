@@ -49,6 +49,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.alroy.pointify.community.CommunityAccountEntry
 import com.alroy.pointify.community.CommunityFailure
 import com.alroy.pointify.community.CommunityUiState
 import com.alroy.pointify.community.CommunityViewModel
@@ -87,6 +88,13 @@ internal fun CommunityHomeShowcase(open: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             ShowcaseHeader(open)
+            host?.owner?.let { owner ->
+                CommunityAccountEntry(
+                    owner.account,
+                    owner.googleAvailable,
+                    Modifier.align(Alignment.End)
+                )
+            }
             ShowcaseBody(host, controller, ui, open)
         }
     }

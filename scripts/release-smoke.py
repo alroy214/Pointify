@@ -77,6 +77,10 @@ if "--community" in sys.argv:
         return (x1 + x2) / 2
     assert nav_center("Customize") < nav_center("Community") < nav_center("Settings"), "Community tab order"
     tap(root, "Community")
+    root = wait_for("Pointify", "Explore community", "Expand Community", "Sign in")
+    tap(root, "Sign in")
+    root = wait_for("Email", "Password", "Continue with Google")
+    tap(root, "Close")
     root = wait_for("Pointify", "Explore community", "Expand Community")
     tap(root, "Explore community")
     # A guest can browse without opening the account dialog.

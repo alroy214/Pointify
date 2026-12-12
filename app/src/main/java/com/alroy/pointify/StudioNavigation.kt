@@ -80,6 +80,7 @@ private const val SEGMENT_CENTER = .5f
 private const val MAX_RAIL_WIDTH_SCALE = 1.5f
 private val NavigationTrackInset = 6.dp
 private val NavigationIndicatorInset = 12.dp
+private val RailIndicatorSideInset = NavigationIndicatorInset / 2
 private val BottomMorphHeight = 2.dp
 private val RailMorphHeight = 4.dp
 private val NavigationIconSize = 22.dp
@@ -342,7 +343,7 @@ internal fun StudioRail(
             Modifier.fillMaxWidth().height(available)
                 .shadow(3.dp, RailTrackShape)
                 .studioGlassSurface(RailTrackShape).clip(RailTrackShape)
-                .padding(NavigationTrackInset)
+                .testTag("navigation-rail-glass").padding(NavigationTrackInset)
         ) {
             Box(Modifier.fillMaxWidth().testTag("navigation-rail-track").then(motion.input)) {
                 val position = motion.position
@@ -355,7 +356,7 @@ internal fun StudioRail(
                 val pillHeight = step - NavigationIndicatorInset + RailMorphHeight * morph
                 Box(
                     Modifier.offset(y = step * position + (step - pillHeight) / 2)
-                        .fillMaxWidth().height(pillHeight)
+                        .railIndicatorFrame(pillHeight)
                         .testTag("navigation-rail-indicator")
                         .studioGlassIndicator(RailIndicatorShape, color)
                 )
@@ -375,6 +376,9 @@ internal fun StudioRail(
         }
     }
 }
+
+private fun Modifier.railIndicatorFrame(height: Dp): Modifier =
+    padding(horizontal = RailIndicatorSideInset).fillMaxWidth().height(height)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable

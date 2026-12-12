@@ -128,6 +128,7 @@ private fun MountNativeCommunitySession(
                     activity,
                     config.firebase,
                     config.webClientId,
+                    enableCloudBackup = config.backupEnabled,
                     expertCatalogSource = config.expertCatalogEndpoint
                         ?.takeIf { config.expertMediaEnabled }
                         ?.let(::HttpsExpertPublicCatalogSource),

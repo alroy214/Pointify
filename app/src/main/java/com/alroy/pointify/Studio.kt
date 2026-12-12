@@ -72,6 +72,21 @@ internal fun Studio(
     backupRequested: Boolean = false,
     onBackupRequestHandled: () -> Unit = {}
 ) {
+    CommunityStudioScope(store, images) {
+        StudioSessionContent(state, store, images, engine, backupRequested, onBackupRequestHandled)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun StudioSessionContent(
+    state: StudioState,
+    store: StudioStore,
+    images: LocalImages,
+    engine: PointerEngine,
+    backupRequested: Boolean,
+    onBackupRequestHandled: () -> Unit
+) {
     val bindings = rememberStudioBindings(state, store, images, engine)
     val actions = rememberStudioActions(bindings)
     val content = StudioContent(bindings, actions)
@@ -115,7 +130,7 @@ internal fun Studio(
             library = { content.Library(wide) },
             editor = { anchor -> content.Editor(wide, anchor) },
             settings = { anchor -> content.Settings(anchor) },
-            community = { CommunityTabletPage(store, images) }
+            community = { CommunityTabletPage(navigation::back) }
         )
     }
     content.Dialogs()

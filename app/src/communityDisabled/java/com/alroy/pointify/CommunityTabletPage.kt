@@ -8,7 +8,19 @@ internal const val COMMUNITY_TABLET_ENABLED = false
 
 @Composable
 @Suppress("UNUSED_PARAMETER") // Common Preview route; absent outside Preview.
-internal fun CommunityTabletPage(store: StudioStore, images: LocalImages) = Unit
+internal fun CommunityTabletPage(onExit: () -> Unit) = Unit
+
+@Composable
+@Suppress("UNUSED_PARAMETER")
+internal fun CommunityHomeShowcase(open: () -> Unit) = Unit
+
+@Composable
+@Suppress("UNUSED_PARAMETER")
+internal fun CommunityStudioScope(
+    store: StudioStore,
+    images: LocalImages,
+    content: @Composable () -> Unit
+) = content()
 
 @Composable
 internal fun PreviewCloudBackup(content: @Composable () -> Unit) = content()

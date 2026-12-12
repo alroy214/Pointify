@@ -61,7 +61,8 @@ internal fun StudioHomeScreen(
 ) {
     HomePointerStage(images, wide, homeDraft, problem, busy, canApply, apply, openDetail)
     HomeLibraryStage(
-        state, images, wide, actions, openLibrary, choose, favorite, importImage, importDesign
+        state, images, wide, actions, openLibrary, choose, favorite, importImage, importDesign,
+        openCommunity = { openDetail(Screen.Community, null) }
     )
     HomeEditorStage(draft, edit, openDetail)
     HomeSettingsStage(state, openDetail, setRemouse, showReset)
@@ -162,7 +163,8 @@ private fun HomeLibraryStage(
     choose: (SavedPointer) -> Unit,
     favorite: (SavedPointer) -> Unit,
     importImage: () -> Unit,
-    importDesign: () -> Unit
+    importDesign: () -> Unit,
+    openCommunity: () -> Unit
 ) {
     Column(
         modifier = Modifier.fillMaxWidth().testTag("stage-Library"),
@@ -208,6 +210,7 @@ private fun HomeLibraryStage(
             MiniDivider()
             HomeSuggestedDesigns(state, columns, images, openLibrary, choose, favorite)
         }
+        CommunityHomeShowcase(openCommunity)
     }
 }
 

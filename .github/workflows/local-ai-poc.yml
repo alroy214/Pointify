@@ -1,0 +1,41 @@
+name: Pointify local AI POC checks
+on:
+  push:
+    branches: [experiment/local-ai]
+    paths:
+      - 'experiments/local-ai/**'
+      - '.github/workflows/local-ai-poc.yml'
+  pull_request:
+    paths:
+      - 'experiments/local-ai/**'
+      - '.github/workflows/local-ai-poc.yml'
+permissions:
+  contents: read
+jobs:
+  benchmark-harness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Check offline benchmark harness
+        run: python3 -m unittest discover -s experiments/local-ai -p 'test_*.py' -v
+      - name: Compile and exercise the production parser bridge
+        run: |
+          set -euo pipefail
+          kotlinc app/src/main/java/com/alroy/pointify/core/PointerDesign.kt \
+            app/src/main/java/com/alroy/pointify/core/PointerLimits.kt \
+            app/src/main/java/com/alroy/pointify/core/DesignerCandidateParser.kt \
+            experiments/local-ai/ParserMain.kt -include-runtime -d /tmp/pointify-parser.jar
+          valid='{"shape":"Arrow","fillRgb":"FFFFFF","outlineRgb":"000000","sizeDp":24,"strokeDp":1,"opacity":0.1}'
+          printf '%s' "$valid" | java -jar /tmp/pointify-parser.jar | python3 -c 'import json,sys; result=json.load(sys.stdin); assert result["shape"]=="Arrow"; assert result["opacity"]==0.1'
+          invalid='{"shape":"Arrow","fillRgb":"FFFFFF","outlineRgb":"000000","sizeDp":1000,"strokeDp":1,"opacity":0.1}'
+          test -z "$(printf '%s' "$invalid" | java -jar /tmp/pointify-parser.jar)"
+      - name: Scope of checks
+        run: echo 'Harness and parser only; no model download or inference quality claim.'

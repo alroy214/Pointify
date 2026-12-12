@@ -351,4 +351,7 @@
     <string name="designer_input_guided">Guiado</string>
     <string name="designer_input_direct">Directo</string>
     <string name="designer_input_free_text">Texto libre (local)</string>
+    <string name="editor_transfer_current_preview">Vista previa actual en PNG</string>
+    <string name="editor_transfer_last_saved">Último diseño guardado</string>
+    <string name="editor_transfer_png_destination">Vista previa actual como PNG; elige dónde guardarla</string>
 </resources>

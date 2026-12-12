@@ -356,4 +356,7 @@
     <string name="designer_input_guided">מודרך</string>
     <string name="designer_input_direct">ישיר</string>
     <string name="designer_input_free_text">טקסט חופשי (מקומי)</string>
+    <string name="editor_transfer_current_preview">התצוגה הנוכחית כ־PNG</string>
+    <string name="editor_transfer_last_saved">העיצוב האחרון שנשמר</string>
+    <string name="editor_transfer_png_destination">התצוגה הנוכחית כ-PNG; אפשר לבחור היכן לשמור</string>
 </resources>

@@ -349,5 +349,8 @@
     <string name="designer_continue_hint">Feel free to keep customizing in the meantime.</string>
     <string name="designer_downloaded">%1$s downloaded</string>
     <string name="designer_cancel_generation">Cancel generation</string>
+    <string name="status_gif_import_too_large">GIF is too large. Choose a file up to 256 KiB.</string>
+    <string name="status_image_import_too_large">Image is too large. Choose a file up to 8 MB.</string>
+    <string name="status_profile_import_too_large">Design file is too large. Choose a file up to 12 MB.</string>
     <string name="status_gif_import_not_supported">GIF import is not yet supported. Choose PNG, WebP or JPEG instead.</string>
 </resources>

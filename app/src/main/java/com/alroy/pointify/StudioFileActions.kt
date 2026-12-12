@@ -152,10 +152,17 @@ private fun rememberFileImporter(
     return rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             executor.execute({ error ->
-                if (error is StudioStaticImageImportFailure) {
-                    context.getString(R.string.status_image_import_failed)
-                } else {
-                    context.getString(
+                when {
+                    error is StudioStaticImageImportFailure ->
+                        context.getString(R.string.status_image_import_failed)
+                    error is StudioImportLimitFailure -> context.getString(
+                        when (error.kind) {
+                            StudioImportKind.Gif -> R.string.status_gif_import_too_large
+                            StudioImportKind.Image -> R.string.status_image_import_too_large
+                            StudioImportKind.Profile -> R.string.status_profile_import_too_large
+                        }
+                    )
+                    else -> context.getString(
                         R.string.error_import_design,
                         error.message ?: context.getString(R.string.error_invalid_file)
                     )

@@ -23,12 +23,15 @@ internal class StudioFileImporter(
     suspend fun importImage(uri: Uri): String = importImageWith { images.import(uri) }
 
     suspend fun importFile(uri: Uri): StudioImportResult {
-        val bytes = withContext(Dispatchers.IO) { ProfileFiles.readImportBytes(app, uri) }
-        return when (studioImportKind(bytes)) {
-            StudioImportKind.Image -> importStaticFile(bytes)
+        val input = withContext(Dispatchers.IO) {
+            app.contentResolver.openInputStream(uri)?.use { it.readStudioImportInput() }
+                ?: throw IOException("File unavailable")
+        }
+        return when (input.kind) {
+            StudioImportKind.Image -> importStaticFile(input.bytes)
             StudioImportKind.Gif -> StudioImportResult.GifNotSupported
             StudioImportKind.Profile -> {
-                importDesign(bytes)
+                importDesign(input.bytes)
                 StudioImportResult.Profile
             }
         }

@@ -1,5 +1,12 @@
 package com.alroy.pointify
 
+import com.alroy.pointify.core.MAX_POINTER_IMAGE_BYTES
+import com.alroy.pointify.core.PointerLimits
+import com.alroy.pointify.core.ProfileFiles
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.InputStream
+
 internal sealed interface StudioImportResult {
     data class Image(val id: String) : StudioImportResult
     data object Profile : StudioImportResult
@@ -30,3 +37,47 @@ internal fun studioImportKind(bytes: ByteArray): StudioImportKind = when {
 
 private fun ByteArray.matchesHeader(header: ByteArray, offset: Int = 0): Boolean =
     size >= offset + header.size && header.indices.all { this[it + offset] == header[it] }
+
+private const val IMPORT_HEADER_BYTES = 12
+
+// Matches the existing cursor GIF decoder's transfer limit on the integration line.
+internal const val STUDIO_GIF_IMPORT_MAX_BYTES = 256 * 1024
+
+internal data class StudioImportInput(val kind: StudioImportKind, val bytes: ByteArray)
+
+internal class StudioImportLimitFailure(val kind: StudioImportKind) : IOException()
+
+/** Classify by bytes before reading a provider stream up to the matching format ceiling. */
+internal fun InputStream.readStudioImportInput(): StudioImportInput {
+    val header = ByteArray(IMPORT_HEADER_BYTES)
+    var headerSize = 0
+    while (headerSize < header.size) {
+        val count = readImportChunk(header, headerSize, header.size - headerSize)
+        if (count < 0) break
+        headerSize += count
+    }
+    val kind = studioImportKind(header.copyOf(headerSize))
+    val limit = when (kind) {
+        StudioImportKind.Gif -> STUDIO_GIF_IMPORT_MAX_BYTES
+        StudioImportKind.Image -> MAX_POINTER_IMAGE_BYTES
+        StudioImportKind.Profile -> ProfileFiles.MAX_BYTES
+    }
+    val out = ByteArrayOutputStream()
+    out.write(header, 0, headerSize)
+    val buffer = ByteArray(PointerLimits.IO_BUFFER_BYTES)
+    var size = headerSize
+    while (true) {
+        // Read no more than one extra byte to distinguish exact limit from overflow.
+        val count = readImportChunk(buffer, 0, minOf(buffer.size, limit - size + 1))
+        if (count < 0) break
+        if (count > limit - size) throw StudioImportLimitFailure(kind)
+        out.write(buffer, 0, count)
+        size += count
+    }
+    return StudioImportInput(kind, out.toByteArray())
+}
+
+private fun InputStream.readImportChunk(buffer: ByteArray, offset: Int, size: Int): Int =
+    read(buffer, offset, size).also {
+        if (it == 0) throw IOException("File stream stalled")
+    }

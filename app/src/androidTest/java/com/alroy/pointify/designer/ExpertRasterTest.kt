@@ -2,6 +2,7 @@ package com.alroy.pointify.designer
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -117,13 +118,19 @@ class ExpertRasterTest {
         val typed = "My own pointer"
         val changes = mutableListOf<String>()
         compose.setContent {
-            MaterialTheme { DesignerSuggestions(typed) { changes += it } }
+            MaterialTheme {
+                Column { DesignerSuggestions(typed) { changes += it } }
+            }
         }
         val first = context.getString(R.string.designer_suggestion_minimal)
         val retro = context.getString(R.string.designer_suggestion_retro)
+        val cute = context.getString(R.string.designer_suggestion_cute)
         compose.onNodeWithText(first).assertIsDisplayed()
-        compose.onNodeWithTag("designer-refresh-suggestions").performClick()
+        compose.onNodeWithText(retro).assertExists()
+        compose.onNodeWithText(cute).assertDoesNotExist()
+        compose.onNodeWithTag("designer-refresh-suggestions").assertIsDisplayed().performClick()
         compose.onNodeWithText(retro).assertDoesNotExist()
+        compose.onNodeWithText(cute).assertIsDisplayed()
         compose.runOnIdle { assertTrue(changes.isEmpty()) }
     }
 

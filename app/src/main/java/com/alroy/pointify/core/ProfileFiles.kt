@@ -14,7 +14,7 @@ import org.json.JSONObject
 
 /** A profile is portable design data only, never an application-state snapshot. */
 internal object ProfileFiles {
-    private const val LIMIT = 12 * 1024 * 1024
+    const val MAX_BYTES = 12 * 1024 * 1024
     private const val IMAGE_BASE64_LIMIT = ((MAX_POINTER_IMAGE_BYTES + 2) / 3) * 4
     private val versionOneFields = setOf(
         "format", "version", "name", "shape", "fill", "outline", "size",
@@ -53,7 +53,7 @@ internal object ProfileFiles {
                         d.externalScaleOverride?.toDouble() ?: JSONObject.NULL
                     )
                 }
-            }.toString().toByteArray(Charsets.UTF_8).also { require(it.size <= LIMIT) }
+            }.toString().toByteArray(Charsets.UTF_8).also { require(it.size <= MAX_BYTES) }
     }
 
     fun read(context: Context, uri: Uri, images: LocalImages): SavedPointer {
@@ -63,7 +63,7 @@ internal object ProfileFiles {
             while (true) {
                 val n = input.read(buffer)
                 if (n < 0) break
-                require(n > 0 && out.size() + n <= LIMIT) {
+                require(n > 0 && out.size() + n <= MAX_BYTES) {
                     "Profile exceeds 12 MB or cannot be read"
                 }
                 out.write(buffer, 0, n)
@@ -74,7 +74,7 @@ internal object ProfileFiles {
     }
 
     fun decode(bytes: ByteArray, images: LocalImages): SavedPointer {
-        require(bytes.isNotEmpty() && bytes.size <= LIMIT) {
+        require(bytes.isNotEmpty() && bytes.size <= MAX_BYTES) {
             "Invalid profile size (maximum 12 MB)"
         }
         val json = Charsets.UTF_8.newDecoder()

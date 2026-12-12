@@ -354,4 +354,8 @@
     <string name="editor_transfer_current_preview">Current preview as PNG</string>
     <string name="editor_transfer_last_saved">Last saved design</string>
     <string name="editor_transfer_png_destination">Current preview as PNG; choose where to save</string>
+    <string name="status_gif_import_too_large">GIF is too large. Choose a file up to 256 KiB.</string>
+    <string name="status_image_import_too_large">Image is too large. Choose a file up to 8 MB.</string>
+    <string name="status_profile_import_too_large">Design file is too large. Choose a file up to 12 MB.</string>
+    <string name="status_gif_import_not_supported">GIF import is not yet supported. Choose PNG, WebP or JPEG instead.</string>
 </resources>

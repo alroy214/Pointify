@@ -180,7 +180,9 @@ internal fun DesignerSuggestions(description: String, changeDescription: (String
         Modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        List(SUGGESTION_BATCH_SIZE) { suggestions[(start + it) % suggestions.size] }.forEach { label ->
+        List(SUGGESTION_BATCH_SIZE) {
+            suggestions[(start + it) % suggestions.size]
+        }.forEach { label ->
             val value = stringResource(label)
             FilterChip(
                 selected = description == value,

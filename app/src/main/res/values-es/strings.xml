@@ -183,6 +183,7 @@
     <string name="status_image_imported">Imagen importada. Ajusta el punto de clic antes de aplicarla.</string>
     <string name="status_image_import_failed">No se pudo importar la imagen</string>
     <string name="status_design_exported">Diseño exportado</string>
+    <string name="status_image_export_failed">No se pudo exportar la imagen</string>
     <string name="status_export_failed">No se pudo exportar el diseño</string>
     <string name="status_design_imported">Diseño importado</string>
     <string name="status_share_failed">No se pudo compartir el diseño</string>
@@ -297,7 +298,7 @@
     <string name="editor_share_design">Compartir archivo</string>
     <string name="editor_design_actions">Más acciones del diseño</string>
     <string name="editor_download_image">Exportar imagen</string>
-    <string name="editor_download_saved">Imagen guardada en Descargas</string>
+    <string name="editor_download_saved">Imagen exportada</string>
     <string name="designer_action">Sugerencia de IA</string>
     <string name="designer_title">Diseñador con IA</string>
     <string name="designer_close">Cerrar diseñador</string>

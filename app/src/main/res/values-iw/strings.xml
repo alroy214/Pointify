@@ -178,6 +178,7 @@
     <string name="status_image_imported">התמונה יובאה. יש להתאים את נקודת הלחיצה לפני ההחלה.</string>
     <string name="status_image_import_failed">לא ניתן לייבא את התמונה</string>
     <string name="status_design_exported">ייצוא העיצוב הושלם</string>
+    <string name="status_image_export_failed">לא ניתן לייצא את התמונה</string>
     <string name="status_export_failed">לא ניתן לייצא את העיצוב</string>
     <string name="status_design_imported">העיצוב יובא</string>
     <string name="status_share_failed">לא ניתן לשתף את העיצוב</string>
@@ -292,7 +293,7 @@
     <string name="editor_share_design">שיתוף קובץ</string>
     <string name="editor_design_actions">פעולות עיצוב נוספות</string>
     <string name="editor_download_image">ייצוא תמונה</string>
-    <string name="editor_download_saved">התמונה נשמרה בתיקיית ההורדות</string>
+    <string name="editor_download_saved">התמונה יוצאה</string>
     <string name="designer_action">הצעת AI</string>
     <string name="designer_title">מעצב AI</string>
     <string name="designer_close">סגירת המעצב</string>

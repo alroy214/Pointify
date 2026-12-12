@@ -92,6 +92,23 @@ class StudioNavigationTest {
         compose.waitForIdle()
     }
 
+    @Test fun navigationCanScrubToLastDestination() {
+        mainList()
+        val rail = compose.onAllNodesWithTag("navigation-rail-track").fetchSemanticsNodes()
+        val tag = if (rail.isNotEmpty()) "navigation-rail-track" else "navigation-track"
+        compose.onNodeWithTag(tag).performTouchInput {
+            if (rail.isNotEmpty()) {
+                swipe(Offset(width / 2f, height * .10f), Offset(width / 2f, height * .96f))
+            } else {
+                swipe(Offset(width * .10f, height / 2f), Offset(width * .96f, height / 2f))
+            }
+        }
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(hasTestTag("nav-Settings") and isSelected())
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
     @Test fun settingsNavigationReachesNaturalContentEnd() {
         mainList()
         select("Settings")

@@ -4,6 +4,7 @@ These instructions apply to all production code, experimental modules, documenta
 
 ## Required references
 
+- [Mandatory Community and navigation UI acceptance brief](docs/UI_ACCEPTANCE.md): read before any Community, Home showcase, navigation, profile/avatar or Customize reset change; acknowledge section IDs and supply visual acceptance evidence in PR #43.
 - [Development and verification procedure](docs/DEVELOPMENT_WORKFLOW.md): mandatory sequence for preflight, CI gates, delivery and completion.
 - [Engineering quality standard](docs/CODE_QUALITY.md): normative baseline for Kotlin, Android, UI, architecture and verification.
 - [AI module standard](docs/AI_STANDARD.md): additional mandatory requirements for model-backed features and experiments.

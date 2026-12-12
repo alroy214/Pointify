@@ -85,6 +85,19 @@ class LocalImages(private val context: Context) {
         }
     }
 
+    /** Normalize untrusted bytes in memory; never create a saved pointer or image file. */
+    internal fun normalizedPng(bytes: ByteArray): ByteArray {
+        val bitmap = decodeImage(bytes)
+        try {
+            return ByteArrayOutputStream().use {
+                check(bitmap.compress(Bitmap.CompressFormat.PNG, PointerLimits.PERCENT, it))
+                it.toByteArray()
+            }
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
     private fun decodeImage(bytes: ByteArray): Bitmap {
         require(bytes.size in 1..MAX_POINTER_IMAGE_BYTES) { "Invalid image size (maximum 8 MB)" }
         val source = ImageDecoder.createSource(ByteBuffer.wrap(bytes))

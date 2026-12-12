@@ -1,11 +1,19 @@
 package com.alroy.pointify
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
@@ -17,8 +25,12 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -26,6 +38,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.core.Appearance
+
+private const val PAGE_ENTRANCE_DURATION_MS = 180
+private const val PAGE_START_ALPHA = .88f
+private val NavigationRailTabHeight = 72.dp
+private val NavigationRailTrackInset = 12.dp
 
 /** Responsive presentation shell; it does not own editor or navigation transitions. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -42,11 +59,19 @@ internal fun StudioScaffold(
     onExpand: (Screen) -> Unit,
     content: @Composable (PaddingValues, Boolean, Boolean) -> Unit
 ) {
-    val progress = if (page == Screen.Home) scrollProgress else page.ordinal.toFloat()
+    val progress = if (page == Screen.Home) {
+        scrollProgress
+    } else {
+        navigationScreens.indexOf(page).toFloat()
+    }
     val selected = if (page == Screen.Home) visibleSection else page
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= StudioDimensions.WideLayoutBreakpoint
-        val rail = wide && !appearance.bottomNavigation
+        val safeInsets = WindowInsets.safeDrawing.asPaddingValues()
+        val railHeight =
+            NavigationRailTabHeight * navigationScreens.size + NavigationRailTrackInset +
+                safeInsets.calculateTopPadding() + safeInsets.calculateBottomPadding()
+        val rail = wide && !appearance.bottomNavigation && maxHeight >= railHeight
         Row(Modifier.fillMaxSize()) {
             if (rail) StudioRail(progress, selected, select = onSelect, expand = onExpand)
             Scaffold(
@@ -97,7 +122,7 @@ private fun StudioTopBar(page: Screen, onBack: () -> Unit) {
             )
         },
         navigationIcon = {
-            if (page != Screen.Home) {
+            if (page != Screen.Home && page != Screen.Community) {
                 IconButton(
                     onClick = onBack,
                     modifier = Modifier.testTag("studio-back").semantics {
@@ -122,15 +147,21 @@ internal fun StudioScreenRouter(
     home: @Composable () -> Unit,
     library: @Composable () -> Unit,
     editor: @Composable ((DetailAnchor) -> Modifier) -> Unit,
-    settings: @Composable ((DetailAnchor) -> Modifier) -> Unit
+    settings: @Composable ((DetailAnchor) -> Modifier) -> Unit,
+    community: @Composable () -> Unit
 ) {
     val page = navigation.page
+    val entrance = remember(page) { Animatable(PAGE_START_ALPHA) }
+    LaunchedEffect(page) { entrance.animateTo(1f, tween(PAGE_ENTRANCE_DURATION_MS)) }
+    val animatedModifier = modifier.graphicsLayer { alpha = entrance.value }
     if (page == Screen.Home) {
-        StudioHomeViewport(modifier, navigation, wide, compact, home)
+        StudioHomeViewport(animatedModifier, navigation, wide, compact, home)
+    } else if (page == Screen.Community) {
+        Box(animatedModifier) { community() }
     } else {
         key(page) {
             StudioDetailLayout(
-                modifier = modifier,
+                modifier = animatedModifier,
                 scroll = navigation.scroll.detailScroll(page),
                 requestedAnchor = navigation.scroll.pendingDetail,
                 onAnchorReached = navigation.scroll::completeDetailAnchor,
@@ -145,6 +176,7 @@ internal fun StudioScreenRouter(
                     Screen.Library -> library()
                     Screen.Editor -> editor(anchor)
                     Screen.Settings -> settings(anchor)
+                    Screen.Community -> Unit
                 }
             }
         }
@@ -172,6 +204,15 @@ private fun StudioHomeViewport(
             navigation.scroll::updateGeometry,
             content
         )
+        if (navigation.scroll.homeScroll.value > 0) {
+            // Soften the cut edge of the scrolled content, without changing its geometry.
+            val surface = MaterialTheme.colorScheme.surface
+            Box(
+                Modifier.fillMaxWidth().height(10.dp).background(
+                    Brush.verticalGradient(listOf(surface, surface.copy(alpha = 0f)))
+                )
+            )
+        }
     }
 }
 

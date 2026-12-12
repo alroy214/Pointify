@@ -30,7 +30,7 @@ import com.alroy.pointify.core.StudioState
 import kotlin.math.roundToInt
 
 /**
- * Emit the four natural stage children directly into StudioStageLayout.
+ * Emit the natural stage children directly into StudioStageLayout.
  * Do not wrap them in a Column: the stage geometry measures each separately.
  */
 @Composable
@@ -62,6 +62,7 @@ internal fun StudioHomeScreen(
         state, images, wide, actions, openLibrary, choose, favorite, importImage, importDesign
     )
     HomeEditorStage(draft, tabletScale, scale, edit, openDetail)
+    communityHomePage?.invoke { openDetail(Screen.Community, DetailAnchor.Top) }
     HomeSettingsStage(state, openDetail, setRemouse, showReset)
 }
 

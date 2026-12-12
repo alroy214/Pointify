@@ -4,6 +4,7 @@ Run only against the disposable CI emulator.
 """
 import re
 import subprocess
+import sys
 import time
 import xml.etree.ElementTree as ET
 
@@ -64,6 +65,45 @@ root = wait_for("Pointify", "App appearance", "Expand Settings")
 tap(root, "Expand Settings")
 # Expand is deliberately different: it must reopen at the beginning.
 wait_for("Settings", "Pointer behavior")
+if "--community" in sys.argv:
+    root = wait_for("Settings", "Community", "Pointer behavior")
+    assert not matches(root, "Review local design"), "Obsolete Settings diagnostic is visible"
+    def nav_center(label):
+        nodes = matches(root, label)
+        bounds = [tuple(map(int, re.findall(r"\d+", n.get("bounds", "")))) for n in nodes]
+        valid = [b for b in bounds if len(b) == 4 and b[2] > b[0] and b[3] > b[1]]
+        assert valid, label
+        x1, y1, x2, y2 = max(valid, key=lambda b: b[3])
+        return (x1 + x2) / 2
+    assert nav_center("Customize") < nav_center("Community") < nav_center("Settings"), "Community tab order"
+    tap(root, "Community")
+    root = wait_for("Pointify", "Explore community", "Expand Community", "Sign in")
+    tap(root, "Sign in")
+    root = wait_for("Email", "Password", "Continue with Google")
+    tap(root, "Close")
+    root = wait_for("Pointify", "Explore community", "Expand Community")
+    tap(root, "Explore community")
+    # A guest can browse without opening the account dialog.
+    root = wait_for("Discover", "Search designs", "Sign in")
+    assert not matches(root, "Email"), "Guest catalog should not expose account fields"
+    tap(root, "Sign in")
+    root = wait_for("Email", "Password", "Continue with Google")
+    assert not matches(root, "Open community gallery"), "Redundant gallery gate is visible"
+    assert not matches(root, "Leave community"), "Redundant exit action is visible"
+    assert not matches(root, "Back"), "Community top-level header should not have a back button"
+    def top(label):
+        bounds = [tuple(map(int, re.findall(r"\d+", node.get("bounds", ""))))
+                  for node in matches(root, label)]
+        return min(b[1] for b in bounds if len(b) == 4 and b[3] > b[1])
+    assert top("Email") < top("Password") < top("Continue with Google"), "Email must precede Google"
+    tap(root, "Close")
+    wait_for("Discover", "Search designs", "Sign in")
+    adb("shell", "input", "keyevent", "4")
+    root = wait_for("Pointify", "Explore community")
+    tap(root, "Settings")
+    root = wait_for("Pointify", "App appearance", "Expand Settings")
+    assert not matches(root, "Review local design"), "Obsolete Settings diagnostic is visible"
+    print("Optimized Community Home stage, account entry, order and clean Settings passed.")
 adb("shell", "am", "force-stop", PACKAGE)
 launch()
 assert adb("shell", "pidof", PACKAGE).strip()

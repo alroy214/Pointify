@@ -531,7 +531,30 @@ test('Expert recipe queue is opt-in; trusted reviews and catalog stay server-onl
     await configure(true);
     await assertFails(setDoc(slot(guest),pending));
     await assertFails(setDoc(slot(other),pending));
+    const invalidRecipes = [
+      {...recipe, version:1},
+      {...recipe, model:2},
+      {...recipe, tokenIds:[0,...Array(11).fill(0)]},
+      {...recipe, tokenIds:[3,0,4,...Array(9).fill(0)]},
+      {...recipe, tokenIds:[10947,...Array(11).fill(0)]},
+      {...recipe, tokenIds:[3, ...Array(10).fill(0)]},
+      {...recipe, tokenIds:[3.5,...Array(11).fill(0)]},
+      {...recipe, seed:-1},
+      {...recipe, seed:4294967296},
+      {...recipe, format:1,motion:0},
+      {...recipe, hotX:18},
+      {...recipe, hotY:-1},
+      {...recipe, prompt:'external content'},
+      {...recipe, image:Bytes.fromUint8Array(new Uint8Array([1,2,3]))},
+    ];
+    for (const invalid of invalidRecipes) {
+      await assertFails(setDoc(slot(client),{...pending,recipe:invalid}));
+    }
+    await assertFails(setDoc(slot(client),{...pending,ownerUid:'recipe_other'}));
+    await assertFails(setDoc(slot(client),{...pending,unexpected:true}));
+    await assertFails(setDoc(doc(client,'expertRecipeRequests',uid,'slots','11'),pending));
     await assertSucceeds(setDoc(slot(client),pending));
+    await assertFails(updateDoc(slot(client),{recipe:{...recipe,seed:43}}));
     await assertSucceeds(getDoc(slot(client)));
     await assertFails(getDoc(slot(other)));
     await assertFails(getDoc(slot(guest)));

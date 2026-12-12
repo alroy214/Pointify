@@ -5,15 +5,19 @@ import android.graphics.Color
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.espresso.Espresso.closeSoftKeyboard
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.alroy.pointify.R
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerDesign
 import java.io.ByteArrayOutputStream
@@ -65,6 +69,46 @@ class ExpertRasterTest {
                 images.remove(id)
             }
         }
+    }
+
+    @Test
+    fun expertKeepsPromptReachableAndLabelsDismissSeparatelyFromGeneration() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val images = LocalImages(context)
+        var dismissals = 0
+        val provider = ExpertRasterSession { png(Color.TRANSPARENT) }
+        compose.setContent {
+            MaterialTheme {
+                ExpertDesignerContent(provider, images, true, {
+                }, { dismissals++ }, null)
+            }
+        }
+
+        val prompt = compose.onNodeWithTag("designer-expert-prompt")
+        val generate = compose.onNodeWithTag("designer-generate")
+        compose.onNodeWithTag("designer-banner").assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.designer_title)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.designer_on_device)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.designer_close)).assertDoesNotExist()
+        val close = hasTestTag("designer-close") and hasAnyAncestor(hasTestTag("designer-banner"))
+        compose.onNode(close).assertIsDisplayed()
+        prompt.assertIsDisplayed()
+        val actionWidth = generate.fetchSemanticsNode().boundsInRoot.width
+        val footerWidth = compose.onNodeWithTag(
+            "designer-footer"
+        ).fetchSemanticsNode().boundsInRoot.width
+        assertTrue(actionWidth > footerWidth * .75f)
+
+        prompt.performTextInput("Dragon")
+        clickGenerate()
+        waitForTag("designer-expert-preview")
+        prompt.assertIsDisplayed()
+        compose.onNodeWithTag("designer-use").assertIsDisplayed()
+        compose.onNodeWithTag("designer-regenerate").assertIsDisplayed()
+        compose.onNodeWithContentDescription(context.getString(R.string.designer_close))
+            .assertIsDisplayed()
+            .performClick()
+        compose.runOnIdle { assertEquals(1, dismissals) }
     }
 
     @Test

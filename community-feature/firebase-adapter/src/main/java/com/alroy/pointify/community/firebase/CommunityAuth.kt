@@ -6,6 +6,12 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.ClearCredentialException
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
+import androidx.credentials.exceptions.GetCredentialUnsupportedException
+import androidx.credentials.exceptions.NoCredentialException
+import com.alroy.pointify.community.CommunityGoogleSignInException
+import com.alroy.pointify.community.GoogleSignInProblem
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.FirebaseApp
@@ -35,13 +41,23 @@ class CommunityAuth(app: FirebaseApp, private val environment: FirebaseEnvironme
     }
 
     suspend fun signInWithGoogle(activity: Activity, webClientId: String): CommunityIdentity {
-        require(CommunityAuthPolicy.acceptsGoogleClient(environment, webClientId)) {
-            "Google sign-in is not configured for this environment"
+        if (!CommunityAuthPolicy.acceptsGoogleClient(environment, webClientId)) {
+            throw CommunityGoogleSignInException(GoogleSignInProblem.UNAVAILABLE)
         }
         require(auth.currentUser == null) { "Sign out before changing account" }
         val option = GetSignInWithGoogleOption.Builder(webClientId).build()
         val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
-        val credential = CredentialManager.create(activity).getCredential(activity, request).credential
+        val credential = try {
+            CredentialManager.create(activity).getCredential(activity, request).credential
+        } catch (_: GetCredentialCancellationException) {
+            throw CommunityGoogleSignInException(GoogleSignInProblem.CANCELED)
+        } catch (_: GetCredentialProviderConfigurationException) {
+            throw CommunityGoogleSignInException(GoogleSignInProblem.UNAVAILABLE)
+        } catch (_: GetCredentialUnsupportedException) {
+            throw CommunityGoogleSignInException(GoogleSignInProblem.UNAVAILABLE)
+        } catch (_: NoCredentialException) {
+            throw CommunityGoogleSignInException(GoogleSignInProblem.ACCOUNT_NOT_AVAILABLE)
+        }
         require(credential is CustomCredential &&
             credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
             "Unsupported credential"

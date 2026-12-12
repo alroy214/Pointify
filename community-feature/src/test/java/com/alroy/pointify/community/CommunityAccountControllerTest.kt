@@ -22,6 +22,7 @@ class CommunityAccountControllerTest {
         var gate: CompletableDeferred<Unit>? = null
         var fail = false
         var cleanup = true
+        var googleError: Exception? = null
         override fun currentIdentity() = identity
         override suspend fun emailSignIn(email: String, password: String) {
             calls++
@@ -29,7 +30,10 @@ class CommunityAccountControllerTest {
             if (fail) error("private provider message")
             identity = AccountIdentity("viewer",false)
         }
-        override suspend fun googleSignIn() { identity = AccountIdentity("google",true) }
+        override suspend fun googleSignIn() {
+            googleError?.let { throw it }
+            identity = AccountIdentity("google", true)
+        }
         override suspend fun sendVerification() = Unit
         override suspend fun refreshVerification() { identity = identity?.copy(verified=true) }
         override suspend fun resetPassword(email: String) = Unit
@@ -83,6 +87,51 @@ class CommunityAccountControllerTest {
         assertEquals(CommunityAccountUi(),vm.state.value)
         assertEquals(1,gateway.calls)
     }
+    @Test fun googleCancellationIsNotAnAccountFailureAndAllowsRetry() = runTest(dispatcher) {
+        val gateway = Gateway().also {
+            it.googleError = CommunityGoogleSignInException(GoogleSignInProblem.CANCELED)
+        }
+        val changes = mutableListOf<AccountIdentity?>()
+        val vm = CommunityAccountController(gateway) { changes.add(it) }
+        vm.googleSignIn()
+        runCurrent()
+        assertEquals(GoogleSignInProblem.CANCELED, vm.state.value.googleProblem)
+        assertEquals(CommunityAccountStatus.SIGNED_OUT, vm.state.value.status)
+        assertFalse(vm.state.value.failed)
+        assertFalse(vm.state.value.busy)
+        assertTrue(changes.isEmpty())
+
+        gateway.googleError = null
+        vm.googleSignIn()
+        runCurrent()
+        assertNull(vm.state.value.googleProblem)
+        assertEquals(CommunityAccountStatus.VERIFIED, vm.state.value.status)
+        assertEquals(listOf(AccountIdentity("google", true)), changes)
+    }
+
+    @Test fun googleProblemsAreTypedWithoutProviderDetailsAndClearOnNewAction() = runTest(dispatcher) {
+        val gateway = Gateway()
+        val vm = CommunityAccountController(gateway) {}
+        val cases = listOf(
+            CommunityGoogleSignInException(GoogleSignInProblem.UNAVAILABLE) to GoogleSignInProblem.UNAVAILABLE,
+            CommunityGoogleSignInException(GoogleSignInProblem.ACCOUNT_NOT_AVAILABLE) to
+                GoogleSignInProblem.ACCOUNT_NOT_AVAILABLE,
+            IllegalStateException("raw private provider error") to GoogleSignInProblem.FAILED,
+        )
+        for ((error, expected) in cases) {
+            gateway.googleError = error
+            vm.googleSignIn()
+            runCurrent()
+            assertEquals(expected, vm.state.value.googleProblem)
+            assertEquals(CommunityAccountStatus.SIGNED_OUT, vm.state.value.status)
+            assertFalse(vm.state.value.failed)
+        }
+        vm.resetPassword("a@example.invalid")
+        runCurrent()
+        assertTrue(vm.state.value.requestSent)
+        assertNull(vm.state.value.googleProblem)
+    }
+
     @Test fun failuresAndResetDoNotAdmitUser() = runTest(dispatcher) {
         val gateway = Gateway().also { it.fail=true }
         val vm = CommunityAccountController(gateway) {}

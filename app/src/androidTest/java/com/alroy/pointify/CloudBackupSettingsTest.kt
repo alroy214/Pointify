@@ -10,6 +10,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -49,6 +52,24 @@ class CloudBackupSettingsTest {
         compose.onNodeWithText(text(R.string.cloud_backup_opt_in)).assertExists()
         compose.onNodeWithText(text(R.string.cloud_backup_save)).assertDoesNotExist()
         compose.runOnIdle { assertEquals(0, fixture.writes) }
+    }
+
+    @Test
+    fun backupResultReusesPoliteStatusAndClearsOldFeedback() {
+        val result = mutableStateOf<Int?>(null)
+        compose.setContent { MaterialTheme { BackupResultStatus(result.value) } }
+        val status = compose.onNode(
+            SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+        )
+        status.assertExists()
+        compose.runOnIdle { result.value = R.string.backup_invalid_file }
+        compose.onNodeWithText(text(R.string.backup_invalid_file)).assertExists()
+        status.assertExists()
+        compose.runOnIdle { result.value = null }
+        compose.onNodeWithText(text(R.string.backup_invalid_file)).assertDoesNotExist()
+        compose.runOnIdle { result.value = R.string.backup_restored }
+        compose.onNodeWithText(text(R.string.backup_restored)).assertExists()
+        status.assertExists()
     }
 
     private fun render(gateway: CloudBackupGateway?) {

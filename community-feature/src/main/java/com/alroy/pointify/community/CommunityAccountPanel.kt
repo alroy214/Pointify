@@ -26,6 +26,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 
@@ -35,6 +38,7 @@ data class CommunityAccountUi(
     val busy: Boolean = false,
     val failed: Boolean = false,
     val requestSent: Boolean = false,
+    val googleProblem: GoogleSignInProblem? = null,
 )
 
 /** UI only: caller serializes auth actions, clears session state and supplies account status. */
@@ -64,6 +68,19 @@ fun CommunityAccountPanel(
         }
         if (state.busy) CircularProgressIndicator()
         if (state.failed) Text(stringResource(R.string.community_account_failed))
+        val googleMessage = when (state.googleProblem) {
+            GoogleSignInProblem.UNAVAILABLE -> R.string.community_google_unavailable
+            GoogleSignInProblem.ACCOUNT_NOT_AVAILABLE -> R.string.community_google_no_account
+            GoogleSignInProblem.FAILED -> R.string.community_google_failed
+            GoogleSignInProblem.CANCELED, null -> null
+        }
+        if (state.status == CommunityAccountStatus.SIGNED_OUT && googleMessage != null) {
+            Text(
+                stringResource(googleMessage),
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
         if (state.requestSent) Text(stringResource(R.string.community_account_request_sent))
         when (state.status) {
             CommunityAccountStatus.SIGNED_OUT -> {

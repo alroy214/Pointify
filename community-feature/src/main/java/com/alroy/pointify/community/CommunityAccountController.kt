@@ -12,6 +12,11 @@ data class AccountIdentity(val uid: String, val verified: Boolean) {
     init { require(uid.isNotBlank()) }
 }
 
+/** Safe cross-module status with no provider payload or identifying details. */
+enum class GoogleSignInProblem { CANCELED, UNAVAILABLE, ACCOUNT_NOT_AVAILABLE, FAILED }
+
+class CommunityGoogleSignInException(val problem: GoogleSignInProblem) : Exception()
+
 interface CommunityAccountGateway {
     fun currentIdentity(): AccountIdentity?
     suspend fun emailSignIn(email: String, password: String)
@@ -56,22 +61,34 @@ class CommunityAccountController(
     private fun action(
         required: CommunityAccountStatus? = null,
         sent: Boolean = false,
+        google: Boolean = false,
         operation: suspend () -> Boolean,
     ) {
         if (closed || mutable.value.busy || (required != null && mutable.value.status != required)) return
-        mutable.value = mutable.value.copy(busy = true, failed = false, requestSent = false)
+        mutable.value = mutable.value.copy(busy = true, failed = false, requestSent = false, googleProblem = null)
         viewModelScope.launch {
             var ok = false
+            var googleProblem: GoogleSignInProblem? = null
             try {
                 ok = operation()
             } catch (e: CancellationException) {
                 throw e
+            } catch (error: CommunityGoogleSignInException) {
+                if (google) googleProblem = error.problem
             } catch (_: Exception) {
+                if (google) googleProblem = GoogleSignInProblem.FAILED
                 // Do not expose raw provider errors or personal details.
             } finally {
                 if (!closed) {
                     reconcile()
-                    mutable.value = mutable.value.copy(busy = false, failed = !ok, requestSent = ok && sent)
+                    mutable.value = mutable.value.copy(
+                        busy = false,
+                        failed = !ok && !google,
+                        requestSent = ok && sent,
+                        googleProblem = googleProblem.takeIf {
+                            mutable.value.status == CommunityAccountStatus.SIGNED_OUT
+                        },
+                    )
                 }
             }
         }
@@ -94,7 +111,10 @@ class CommunityAccountController(
             true
         }
     }
-    fun googleSignIn() = action(CommunityAccountStatus.SIGNED_OUT) { gateway.googleSignIn(); true }
+    fun googleSignIn() = action(CommunityAccountStatus.SIGNED_OUT, google = true) {
+        gateway.googleSignIn()
+        true
+    }
     fun resetPassword(email: String) {
         if (email.isBlank()) return
         action(CommunityAccountStatus.SIGNED_OUT, sent = true) { gateway.resetPassword(email.trim()); true }

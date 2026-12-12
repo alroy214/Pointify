@@ -17,10 +17,8 @@ import com.alroy.pointify.core.ProfileFiles
 import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.core.recoverOperation
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 internal data class StudioFileActions(
     val designs: DesignActions,
@@ -74,6 +72,7 @@ internal fun rememberStudioFileActions(
             }
         }
     }
+    val imageExporter = rememberImageExporter(files, executor, canStart, onMessage)
     val profileImporter = rememberProfileImporter(files, executor, onMessage, onDesignImported)
     val designs = DesignActions(
         ids = profiles.map { it.id }.toSet(),
@@ -102,21 +101,41 @@ internal fun rememberStudioFileActions(
                 launchImageShare(context, uri)
             }
         },
-        exportImage = { design -> exportImage(context, files, executor, design, onMessage) }
+        exportImage = imageExporter
     )
 }
 
-private fun exportImage(
-    context: android.content.Context,
+internal fun pngExportContract() = ActivityResultContracts.CreateDocument("image/png")
+
+@Composable
+private fun rememberImageExporter(
     files: StudioFileOperations,
     executor: FileActionExecutor,
-    design: PointerDesign,
+    canStart: () -> Boolean,
     onMessage: (String) -> Unit
-) {
-    executor.execute({ context.getString(R.string.status_export_failed) }) {
-        val uri = files.prepareImageShare(design)
-        withContext(Dispatchers.IO) { downloadSharedImage(context, uri) }
-        onMessage(context.getString(R.string.editor_download_saved))
+): (PointerDesign) -> Unit {
+    val context = LocalContext.current
+    var pendingImage by rememberSaveable { mutableStateOf<String?>(null) }
+    val launcher = rememberLauncherForActivityResult(pngExportContract()) { uri ->
+        val snapshot = pendingImage
+        pendingImage = null
+        if (uri != null && snapshot != null) {
+            executor.execute({ context.getString(R.string.status_image_export_failed) }) {
+                files.exportImage(snapshot, uri)
+                onMessage(context.getString(R.string.editor_download_saved))
+            }
+        }
+    }
+    return { design ->
+        if (canStart() && pendingImage == null) {
+            pendingImage = files.snapshotForImageExport(design)
+            try {
+                launcher.launch("Pointify.png")
+            } catch (_: android.content.ActivityNotFoundException) {
+                pendingImage = null
+                onMessage(context.getString(R.string.status_image_export_failed))
+            }
+        }
     }
 }
 

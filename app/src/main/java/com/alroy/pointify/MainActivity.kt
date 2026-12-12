@@ -1,5 +1,6 @@
 package com.alroy.pointify
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -54,6 +55,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(legacyAppLanguageContext(newBase))
+    }
+
     private var backupRequested by mutableStateOf(false)
 
     override fun onNewIntent(intent: Intent) {
@@ -107,7 +112,8 @@ class MainActivity : ComponentActivity() {
                         density.fontScale * appearance.textScale
                     ),
                 LocalAppearance provides appearance,
-                LocalPersonalPalette provides palette
+                LocalPersonalPalette provides palette,
+                LocalAppLanguageHost provides this
             ) {
                 MaterialTheme(
                     colorScheme = customizedColors(

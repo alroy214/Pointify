@@ -32,9 +32,10 @@ internal fun EditorOverflowMenu(
     actions: DesignActions,
     saveNew: () -> Unit
 ) {
+    if (!hasSavedDesign && profile == null) return
     var open by remember(profile?.id, actions.enabled) { mutableStateOf(false) }
     Box {
-        EditorOverflowTrigger(actions.enabled && (hasSavedDesign || profile != null)) {
+        EditorOverflowTrigger(actions.enabled) {
             open = true
         }
         DropdownMenu(expanded = open && actions.enabled, onDismissRequest = { open = false }) {
@@ -173,7 +174,7 @@ internal fun EditorExportMenu(
             R.string.editor_download_image,
             StudioGlyph.Image.drawable,
             "editor-export-image",
-            detail = R.string.editor_transfer_png_downloads
+            detail = R.string.editor_transfer_png_destination
         ) {
             close()
             exportImage()

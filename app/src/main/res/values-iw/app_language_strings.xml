@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ui_app_language">שפה</string>
+    <string name="ui_app_language_system">ברירת המחדל של המערכת</string>
+    <string name="ui_app_language_review_pending">חלק מהתרגומים עדיין ממתינים לבדיקה של דוברי השפה.</string>
+</resources>

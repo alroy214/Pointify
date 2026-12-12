@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ui_app_language">Language</string>
+    <string name="ui_app_language_system">System default</string>
+    <string name="ui_app_language_review_pending">Some translations are awaiting fluent review.</string>
+    <string name="ui_app_language_english" translatable="false">English</string>
+    <string name="ui_app_language_hebrew" translatable="false">עברית</string>
+    <string name="ui_app_language_spanish" translatable="false">Español</string>
+</resources>

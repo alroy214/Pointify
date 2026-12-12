@@ -13,6 +13,7 @@ import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.core.StudioStore
 import com.alroy.pointify.core.validateProfileName
 import java.io.File
+import java.io.OutputStream
 import java.util.UUID
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Dispatchers
@@ -111,7 +112,7 @@ internal class StudioFileOperations(
         var completed = false
         try {
             val file = File(folder, "Pointify.png")
-            writeImage(design, file)
+            file.outputStream().use { writeImage(design, it) }
             val uri = FileProvider.getUriForFile(app, "${app.packageName}.profiles", file)
             completed = true
             uri
@@ -120,15 +121,22 @@ internal class StudioFileOperations(
         }
     }
 
-    private fun writeImage(design: PointerDesign, file: File) {
+    fun snapshotForImageExport(design: PointerDesign): String = store.encodeDraftSnapshot(design)
+
+    suspend fun exportImage(snapshot: String, destination: Uri) = withContext(Dispatchers.IO) {
+        val design = store.decodeDraftSnapshot(snapshot)
+        requireNotNull(app.contentResolver.openOutputStream(destination)).use {
+            writeImage(design, it)
+        }
+    }
+
+    private fun writeImage(design: PointerDesign, output: OutputStream) {
         val source = images.get(design.imageId)
         try {
             val density = PointerLimits.MAX_BITMAP_PX.toFloat() / design.validated().sizeDp
             val rendered = PointerRenderer.render(design, density, source)
             try {
-                file.outputStream().use {
-                    check(rendered.bitmap.compress(Bitmap.CompressFormat.PNG, PNG_QUALITY, it))
-                }
+                check(rendered.bitmap.compress(Bitmap.CompressFormat.PNG, PNG_QUALITY, output))
             } finally {
                 rendered.bitmap.recycle()
             }

@@ -46,6 +46,9 @@
     <string name="community_refresh">Refresh</string>
     <string name="community_sign_in">Sign in</string>
     <string name="community_sign_in_google">Continue with Google</string>
+    <string name="community_google_unavailable">Google sign-in is unavailable here. Use email and password.</string>
+    <string name="community_google_no_account">No Google account was available. Add one in Android settings or use email and password.</string>
+    <string name="community_google_failed">Google sign-in could not be completed. Try again or use email and password.</string>
     <string name="community_email">Email</string>
     <string name="community_password">Password</string>
     <string name="community_reset_password">Reset password</string>

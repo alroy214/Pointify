@@ -90,10 +90,12 @@ private fun InstallUpdateButton(
     var launchFailed by remember(target) { mutableStateOf(false) }
     val installer = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
-    ) {
-        val matches = installingKey == target.key
+    ) { result ->
+        val requestedKey = installingKey
         installingKey = null
-        if (matches) scope.launch { safely { discard() } }
+        if (UpdateInstaller.shouldDiscard(result.resultCode, requestedKey, target.key)) {
+            scope.launch { safely { discard() } }
+        }
     }
     Text(stringResource(R.string.updates_transfer_ready))
     Button(

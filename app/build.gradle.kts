@@ -7,6 +7,11 @@ plugins {
 val prPreview = providers.gradleProperty("pointifyPreview").orNull == "true"
 val pointifyVersion = providers.gradleProperty("pointifyVersion").orElse("0.2.0").get()
 val pointifyVersionCode = providers.gradleProperty("pointifyVersionCode").orElse("2").get().toInt()
+val previewVersionSuffix = if (pointifyVersionCode > 100_000) {
+    "-preview-${pointifyVersionCode - 100_000}"
+} else {
+    "-preview"
+}
 val supportedAppLanguages = listOf("en" to "en", "he" to "iw", "es" to "es")
 val bundledAppLanguages = supportedAppLanguages.filter { (tag, qualifier) ->
     tag == "en" || file("src/main/res/values-$qualifier/strings.xml").isFile
@@ -60,11 +65,11 @@ android {
         if (prPreview) {
             getByName("debug") {
                 applicationIdSuffix = ".preview"
-                versionNameSuffix = "-preview"
+                versionNameSuffix = previewVersionSuffix
             }
             getByName("release") {
                 applicationIdSuffix = ".preview"
-                versionNameSuffix = "-preview"
+                versionNameSuffix = previewVersionSuffix
             }
         }
     }

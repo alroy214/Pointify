@@ -7,12 +7,39 @@ permissions:
   actions: read
   contents: read
 jobs:
-  publish:
+  route:
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.pull_requests[0].number != null
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      publish: ${{ steps.candidate.outputs.publish }}
+    steps:
+      - name: Check whether this attempt produced a validated APK
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN" =~ ^[0-9]+$ && "$ATTEMPT" =~ ^[0-9]+$ ]]
+          jobs=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" | jq -ce '[.[].jobs[]]')
+          if jq -e '[.[] | select(.name == "validated-candidate")] | length == 1 and .[0].conclusion == "success"' <<< "$jobs" >/dev/null; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          elif jq -e 'def result($n; $r): [.[] | select(.name == $n)] | length == 1 and .[0].conclusion == $r; result("scope"; "success") and result("required-validation"; "success") and result("validated-candidate"; "skipped")' <<< "$jobs" >/dev/null; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "Documentation-only run: no APK publication." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error::Unexpected candidate validation state."
+            exit 1
+          fi
+  publish:
+    needs: route
+    if: needs.route.outputs.publish == 'true'
     runs-on: ubuntu-latest
     environment: pointify-preview-signing
     permissions:
@@ -131,7 +158,6 @@ jobs:
           RUN_ID: ${{ github.event.workflow_run.id }}
           ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           BUILD: ${{ github.event.workflow_run.run_number }}
-          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
           SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
@@ -144,22 +170,8 @@ jobs:
           [[ "$filename" =~ ^Pointify\ ([A-Za-z0-9][A-Za-z0-9._-]*)\ Preview\ ${BUILD}\.apk$ ]]
           version=${BASH_REMATCH[1]}
           TAG="pointify-pr-$PR-$RUN_ID-$ATTEMPT"
-          # Preserve already-open PRs' numbering. Count distinct build runs, not
-          # attempts or successful publications; retries retain their number.
+          # Global build number is also the public Preview number.
           preview_number="$BUILD"
-          if (( PR >= 11 )); then
-            numbers=$(gh api --paginate -X GET "repos/$GH_REPO/actions/workflows/pr-preview.yml/runs" \
-              -f event=pull_request -f branch="$HEAD_BRANCH" -f per_page=100 \
-              --jq ".workflow_runs[] | select(.run_number <= $BUILD and any(.pull_requests[]?; .number == $PR)) | .run_number")
-            grep -Fxq "$BUILD" <<< "$numbers"
-            preview_number=$(printf '%s\n' "$numbers" | sort -nu | grep -c '^[0-9][0-9]*$')
-            [[ "$preview_number" =~ ^[1-9][0-9]*$ ]]
-          fi
-          new_filename="Pointify $version Preview $preview_number.apk"
-          if [[ "$filename" != "$new_filename" ]]; then
-            mv -- "${apks[0]}" "preview/$new_filename"
-          fi
-          filename="$new_filename"
           current=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq 'if .state == "open" then .head.sha else "" end')
           [[ "$current" == "$SHA" ]]
           latest=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID" --jq 'if .status == "completed" and .conclusion == "success" then .run_attempt else 0 end')

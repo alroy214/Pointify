@@ -1,6 +1,8 @@
 package com.alroy.pointify.designer
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -9,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.window.Dialog
@@ -19,6 +22,8 @@ import com.alroy.pointify.StudioGlyph
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerDesign
 import kotlinx.coroutines.awaitCancellation
+
+internal val LocalDesignerPrompt = staticCompositionLocalOf<MutableState<String>?> { null }
 
 private data class BasicInputState(
     val active: DesignerSession?,
@@ -81,22 +86,25 @@ internal fun DesignerLauncher(
                 decorFitsSystemWindows = false
             )
         ) {
-            if (expert.available && (expertMode || !basic.available)) {
-                ExpertRoute(
-                    expert, images, enabled, edit, dismiss, basic, expertChoice,
-                    { expertChoice = it }, { expertMode = false }
-                )
-            } else {
-                BasicRoute(
-                    basic,
-                    images,
-                    enabled,
-                    edit,
-                    dismiss,
-                    expert.available,
-                    { basicChoice = it },
-                    { expertMode = true }
-                )
+            val sharedPrompt = rememberSaveable { mutableStateOf("") }
+            CompositionLocalProvider(LocalDesignerPrompt provides sharedPrompt) {
+                if (expert.available && (expertMode || !basic.available)) {
+                    ExpertRoute(
+                        expert, images, enabled, edit, dismiss, basic, expertChoice,
+                        { expertChoice = it }, { expertMode = false }
+                    )
+                } else {
+                    BasicRoute(
+                        basic,
+                        images,
+                        enabled,
+                        edit,
+                        dismiss,
+                        expert.available,
+                        { basicChoice = it },
+                        { expertMode = true }
+                    )
+                }
             }
         }
     }

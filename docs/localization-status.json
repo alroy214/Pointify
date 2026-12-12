@@ -1,7 +1,9 @@
 {
   "app": {
     "source": "en",
-    "locales": {}
+    "locales": {
+      "values-iw": "ai-generated-review-pending"
+    }
   },
   "enabler/app": {
     "source": "en",
@@ -12,10 +14,14 @@
   "app-updater": {
     "res": "app/src/githubUpdater/res",
     "source": "en",
-    "locales": {}
+    "locales": {
+      "values-iw": "ai-generated-review-pending"
+    }
   },
   "community-feature": {
     "source": "en",
-    "locales": {}
+    "locales": {
+      "values-iw": "ai-generated-review-pending"
+    }
   }
 }

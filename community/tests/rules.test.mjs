@@ -508,3 +508,47 @@ test('legacy image-bearing drafts cannot publish; published icons remain readabl
       setDoc(doc(ctx.firestore(),'config/community'),{enabled:false,writesEnabled:false,publicReadEnabled:true}));
   }
 });
+
+// The Preview app writes only generation recipes. The authenticated publication
+// gateway owns reviews, metadata, and final bytes; its documents are not a client API.
+test('Expert recipe queue is opt-in; trusted reviews and catalog stay server-only', async () => {
+  const uid='recipe_owner', client=db(uid), other=db('recipe_other');
+  const guest=env.unauthenticatedContext().firestore();
+  const slot=dbRef => doc(dbRef,'expertRecipeRequests',uid,'slots','1');
+  const recipe={version:2,model:1,tokenIds:[3,...Array(11).fill(0)],seed:42,format:0,motion:0,hotX:0,hotY:0};
+  const pending={ownerUid:uid,createdAt:serverTimestamp(),recipe};
+  const configure=async enabled => env.withSecurityRulesDisabled(async ctx => {
+    const admin=ctx.firestore();
+    await setDoc(doc(admin,'config/community'),{enabled:true,writesEnabled:true,publicReadEnabled:true});
+    if (enabled === null) await deleteDoc(doc(admin,'config/expertRecipeQueue'));
+    else await setDoc(doc(admin,'config/expertRecipeQueue'),{enabled,pilotUids:[uid]});
+  });
+  try {
+    await configure(null);
+    await assertFails(setDoc(slot(client),pending));
+    await configure(false);
+    await assertFails(setDoc(slot(client),pending));
+    await configure(true);
+    await assertFails(setDoc(slot(guest),pending));
+    await assertFails(setDoc(slot(other),pending));
+    await assertSucceeds(setDoc(slot(client),pending));
+    await assertSucceeds(getDoc(slot(client)));
+    await assertFails(getDoc(slot(other)));
+    await assertFails(getDoc(slot(guest)));
+    await assertFails(deleteDoc(slot(client)));
+
+    const feed = clientDb => doc(clientDb,'expertV2PublicFeed','recent');
+    await env.withSecurityRulesDisabled(ctx => setDoc(feed(ctx.firestore()),{items:[]}));
+    await assertFails(getDoc(feed(guest))); // Catalog reads use the gateway, not Firestore.
+    await assertFails(getDoc(feed(client)));
+    await assertFails(updateDoc(feed(client),{items:[]}));
+  } finally {
+    await env.withSecurityRulesDisabled(async ctx => {
+      const admin=ctx.firestore();
+      await deleteDoc(slot(admin));
+      await deleteDoc(doc(admin,'expertV2PublicFeed','recent'));
+      await deleteDoc(doc(admin,'config/expertRecipeQueue'));
+      await setDoc(doc(admin,'config/community'),{enabled:false,writesEnabled:false,publicReadEnabled:true});
+    });
+  }
+});

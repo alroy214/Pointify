@@ -5,6 +5,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -82,8 +83,9 @@ internal fun customizedColors(
     wallpaperColors: Boolean = false
 ): ColorScheme {
     if (wallpaperColors) return base
+    val palette = appearanceForMode(settings, base.surface.luminance() <= READABLE_LUMINANCE)
     var scheme = base
-    settings.surface?.let { argb ->
+    palette.surface?.let { argb ->
         val surface = Color(argb)
         val text = readableOn(surface)
         fun layer(fraction: Float) = lerp(surface, text, fraction)
@@ -104,7 +106,7 @@ internal fun customizedColors(
             outline = layer(OUTLINE_BLEND), outlineVariant = layer(OUTLINE_VARIANT_BLEND)
         )
     }
-    settings.accent?.let { argb ->
+    palette.accent?.let { argb ->
         val accent = Color(argb)
         val container = lerp(scheme.surface, accent, ACCENT_CONTAINER_BLEND)
         val surface = scheme.surface.luminance()
@@ -121,42 +123,17 @@ internal fun customizedColors(
             tertiaryContainer = container, onTertiaryContainer = readableOn(container)
         )
     }
-    settings.foreground?.let {
+    palette.foreground?.let {
         val text = Color(it)
         scheme = scheme.copy(onBackground = text, onSurface = text, onSurfaceVariant = text)
     }
     return scheme
 }
 
-internal data class SuggestedTheme(
-    val name: String,
-    val mode: ThemeMode,
-    val accent: Int,
-    val surface: Int
-) {
-    fun applyTo(state: StudioState) = state.copy(
-        theme = mode,
-        dynamic = false,
-        appearance = state.appearance.copy(accent = accent, surface = surface, foreground = null)
-    )
-    fun matches(state: StudioState) = !state.dynamic && state.theme == mode &&
-        state.appearance.accent == accent && state.appearance.surface == surface &&
-        state.appearance.foreground == null
-}
-
-internal val suggestedThemes = listOf(
-    SuggestedTheme("Glacier", ThemeMode.Light, 0xff245da4.toInt(), 0xfff2f7ff.toInt()),
-    SuggestedTheme("Lavender", ThemeMode.Light, 0xff7048a8.toInt(), 0xfffbf6ff.toInt()),
-    SuggestedTheme("Matcha", ThemeMode.Light, 0xff376644.toInt(), 0xfff2f7ec.toInt()),
-    SuggestedTheme("Midnight", ThemeMode.Dark, 0xffa6baff.toInt(), 0xff141a29.toInt()),
-    SuggestedTheme("Obsidian", ThemeMode.Dark, 0xfff0c78c.toInt(), 0xff161616.toInt()),
-    SuggestedTheme("Deep ocean", ThemeMode.Dark, 0xff78d9d0.toInt(), 0xff10282e.toInt())
-)
-
 @Composable
-private fun ThemeSample(theme: SuggestedTheme, modifier: Modifier = Modifier) {
+private fun ThemeSample(theme: SuggestedTheme, dark: Boolean, modifier: Modifier = Modifier) {
     val colors = customizedColors(
-        if (theme.mode == ThemeMode.Dark) darkColorScheme() else lightColorScheme(),
+        if (dark) darkColorScheme() else lightColorScheme(),
         Appearance(accent = theme.accent, surface = theme.surface)
     )
     Column(
@@ -210,32 +187,23 @@ private fun ThemeSample(theme: SuggestedTheme, modifier: Modifier = Modifier) {
 @Composable
 private fun SuggestedThemeStrip(
     state: StudioState,
-    change: ((StudioState) -> StudioState) -> Unit
+    change: ((StudioState) -> StudioState) -> Unit,
+    dark: Boolean,
+    wallpaperSupported: Boolean
 ) {
     var preview by remember { mutableStateOf<SuggestedTheme?>(null) }
-    val applied = suggestedThemes.firstOrNull { it.matches(state) }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            stringResource(R.string.ui_suggested_themes),
-            Modifier.weight(1f),
-            style = MaterialTheme.typography.titleSmall
-        )
-        applied?.let {
-            Text(
-                it.displayLabel(),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary
-            )
-        }
-    }
+    SuggestedPaletteTitle(state)
     Row(
         Modifier.fillMaxWidth().testTag(
             "suggested-themes-strip"
         ).horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && wallpaperSupported) {
+            WallpaperPaletteTile(state, dark, change)
+        }
         suggestedThemes.forEach { theme ->
-            SuggestedThemeTile(theme, theme.matches(state)) { preview = theme }
+            SuggestedThemeTile(theme, theme.matches(state), dark) { preview = theme }
         }
     }
     preview?.let { theme ->
@@ -244,7 +212,7 @@ private fun SuggestedThemeStrip(
             title = { Text(theme.displayLabel()) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ThemeSample(theme, Modifier.fillMaxWidth())
+                    ThemeSample(theme, dark, Modifier.fillMaxWidth())
                     val message = if (state.dynamic) {
                         R.string.theme_apply_replace_wallpaper
                     } else {
@@ -269,9 +237,15 @@ private fun SuggestedThemeStrip(
 }
 
 @Composable
-private fun SuggestedThemeTile(theme: SuggestedTheme, selected: Boolean, open: () -> Unit) {
-    val accent = Color(theme.accent)
-    val surface = Color(theme.surface)
+internal fun SuggestedThemeTile(
+    theme: SuggestedTheme,
+    selected: Boolean,
+    dark: Boolean,
+    open: () -> Unit
+) {
+    val colors = theme.colorsForMode(dark)
+    val accent = Color(requireNotNull(colors.accent))
+    val surface = Color(requireNotNull(colors.surface))
     val foreground = readableOn(surface)
     Column(
         Modifier.width(76.dp).clip(RoundedCornerShape(12.dp))
@@ -332,11 +306,19 @@ internal fun AppearanceControls(
     state: StudioState,
     change: ((StudioState) -> StudioState) -> Unit
 ) {
-    val appearance = state.appearance
+    val dark = when (state.theme) {
+        ThemeMode.Light -> false
+        ThemeMode.Dark -> true
+        ThemeMode.System -> isSystemInDarkTheme()
+    }
+    val appearance = appearanceForMode(state.appearance, dark)
     val wallpaperSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val wallpaperActive = wallpaperSupported && state.dynamic
     fun update(transform: (Appearance) -> Appearance) {
         change { it.copy(appearance = transform(it.appearance)) }
+    }
+    fun updateColors(transform: (Appearance) -> Appearance) {
+        change { it.copy(appearance = transform(appearanceForMode(it.appearance, dark))) }
     }
     Panel(stringResource(R.string.ui_theme), reset = {
         change {
@@ -354,15 +336,7 @@ internal fun AppearanceControls(
                 }, label = { Text(mode.displayLabel()) })
             }
         }
-        if (wallpaperSupported) {
-            ToggleRow(
-                stringResource(R.string.ui_wallpaper_colors),
-                stringResource(R.string.ui_override_custom_app_colors_with_the_system_palette),
-                state.dynamic
-            ) { value ->
-                change { it.copy(dynamic = value) }
-            }
-        } else {
+        if (!wallpaperSupported) {
             Text(
                 stringResource(R.string.ui_wallpaper_colors_require_android_12_or_later),
                 style = MaterialTheme.typography.bodySmall,
@@ -370,9 +344,14 @@ internal fun AppearanceControls(
             )
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        SuggestedThemeStrip(if (wallpaperSupported) state else state.copy(dynamic = false), change)
+        SuggestedThemeStrip(
+            if (wallpaperSupported) state else state.copy(dynamic = false),
+            change,
+            dark,
+            wallpaperSupported
+        )
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        AppearanceCustomColors(appearance, wallpaperActive, ::update)
+        AppearanceCustomColors(appearance, wallpaperActive, ::updateColors)
     }
     AppearanceLayoutPanel(appearance, ::update)
     var confirmAppearanceReset by remember { mutableStateOf(false) }
@@ -549,8 +528,9 @@ private fun AppearanceScale(
 }
 
 @Composable
-private fun SuggestedTheme.displayLabel(): String = stringResource(
+internal fun SuggestedTheme.displayLabel(): String = stringResource(
     when (name) {
+        "Wallpaper" -> R.string.ui_wallpaper_colors
         "Glacier" -> R.string.palette_glacier
         "Lavender" -> R.string.palette_lavender
         "Matcha" -> R.string.palette_matcha

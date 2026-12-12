@@ -62,10 +62,17 @@ class StudioNavigationOverflowTest {
             doubleTapTimeout = LocalViewConfiguration.current.doubleTapTimeoutMillis
             MaterialTheme {
                 Box(Modifier.size(width = 360.dp, height = 220.dp)) {
-                    StudioRail(glassNavigationOrder().indexOf(selected.value).toFloat(), selected.value, {
-                        selected.value =
-                            it
-                    }, {})
+                    StudioRail(
+                        glassNavigationOrder().indexOf(
+                            selected.value
+                        ).toFloat(),
+                        selected.value,
+                        {
+                            selected.value =
+                                it
+                        },
+                        {}
+                    )
                 }
             }
         }
@@ -123,7 +130,15 @@ class StudioNavigationOverflowTest {
         compose.setContent {
             MaterialTheme {
                 Box(Modifier.size(width = 360.dp, height = 450.dp)) {
-                    StudioRail(glassNavigationOrder().indexOf(selected.value).toFloat(), selected.value, {}, {})
+                    StudioRail(
+                        glassNavigationOrder().indexOf(
+                            selected.value
+                        ).toFloat(),
+                        selected.value,
+                        {
+                        },
+                        {}
+                    )
                 }
             }
         }

@@ -15,6 +15,7 @@ import com.alroy.pointify.community.CommunityAccountController
 import com.alroy.pointify.community.CommunityAccountGateway
 import com.alroy.pointify.community.CommunityHostRoute
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -58,6 +59,9 @@ class NativeCommunityAccountDeviceTest {
         compose.onNodeWithText("Continue with Google").assertIsDisplayed()
         compose.onNodeWithText("Email").assertIsDisplayed()
         compose.onNodeWithText("Password").assertIsDisplayed()
+        val google = compose.onNodeWithText("Continue with Google").fetchSemanticsNode()
+        val email = compose.onNodeWithText("Email").fetchSemanticsNode()
+        assertTrue(google.boundsInRoot.bottom <= email.boundsInRoot.top)
         compose.runOnIdle { assertEquals(1, opens) }
     }
 

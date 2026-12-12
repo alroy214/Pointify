@@ -84,6 +84,19 @@ fun CommunityAccountPanel(
         if (state.requestSent) Text(stringResource(R.string.community_account_request_sent))
         when (state.status) {
             CommunityAccountStatus.SIGNED_OUT -> {
+                if (googleAvailable) {
+                    Button(modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(
+                        containerColor = Color.White, contentColor = Color(0xFF1F1F1F)), onClick = {
+                        password = ""
+                        onGoogleSignIn()
+                    }, enabled = !state.busy) {
+                        Icon(painterResource(R.drawable.ic_google_g), contentDescription = null,
+                            modifier = Modifier.size(18.dp), tint = Color.Unspecified)
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.community_sign_in_google))
+                    }
+                    HorizontalDivider()
+                }
                 OutlinedTextField(
                     email, { email = it }, label = { Text(stringResource(R.string.community_email)) },
                     enabled = !state.busy, singleLine = true, modifier = Modifier.fillMaxWidth()
@@ -105,19 +118,6 @@ fun CommunityAccountPanel(
                 TextButton(onClick = { password = ""; onResetPassword(email.trim()) },
                     enabled = !state.busy && email.isNotBlank()) {
                     Text(stringResource(R.string.community_reset_password))
-                }
-                if (googleAvailable) {
-                    HorizontalDivider()
-                    Button(modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(
-                        containerColor = Color.White, contentColor = Color(0xFF1F1F1F)), onClick = {
-                        password = ""
-                        onGoogleSignIn()
-                    }, enabled = !state.busy) {
-                        Icon(painterResource(R.drawable.ic_google_g), contentDescription = null,
-                            modifier = Modifier.size(18.dp), tint = Color.Unspecified)
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.community_sign_in_google))
-                    }
                 }
             }
             CommunityAccountStatus.UNVERIFIED -> {

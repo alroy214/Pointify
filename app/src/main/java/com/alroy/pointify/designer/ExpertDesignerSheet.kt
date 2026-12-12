@@ -18,7 +18,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,7 +35,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.R
-import com.alroy.pointify.core.DesignerCandidateParser
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerDesign
 import kotlinx.coroutines.CancellationException
@@ -174,16 +172,16 @@ private fun ExpertDesignerSheet(
                         .padding(horizontal = 20.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    DesignerExpert(switchToBasic.takeUnless { state.generating }, checked = true)
                     inputPicker()
-                    setup?.content?.invoke()
-                    OutlinedTextField(
+                    DesignerExpert(switchToBasic.takeUnless { state.generating }, checked = true)
+                    DesignerPromptField(
                         description,
-                        { changeDescription(it.take(DesignerCandidateParser.MAX_PROMPT)) },
-                        label = { Text(stringResource(R.string.designer_prompt)) },
+                        changeDescription,
                         enabled = !state.generating,
-                        modifier = Modifier.fillMaxWidth().testTag("designer-expert-prompt")
+                        tag = "designer-expert-prompt"
                     )
+                    DesignerSuggestions(description, changeDescription, enabled = !state.generating)
+                    setup?.content?.invoke()
                     ExpertFailureText(state)
                     captionHelp()
                     if (state.generating) LinearProgressIndicator(Modifier.fillMaxWidth())

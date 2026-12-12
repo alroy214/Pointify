@@ -22,7 +22,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -44,7 +43,6 @@ import com.alroy.pointify.ActionGlyph
 import com.alroy.pointify.PointerPreview
 import com.alroy.pointify.R
 import com.alroy.pointify.StudioGlyph
-import com.alroy.pointify.core.DesignerCandidateParser
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerDesign
 
@@ -89,28 +87,20 @@ internal fun DesignerPrompt(
     guided: Boolean = false,
     unsupportedGuidedInput: Boolean = false
 ) {
-    if (candidate != null) DesignerCandidate(candidate, images)
+    DesignerExpert(openExpert)
     if (guided) {
+        if (candidate != null) DesignerCandidate(candidate, images)
         GuidedBasicFields(changeDescription, clear, unsupportedGuidedInput)
-        DesignerExpert(openExpert)
         return
     }
-    OutlinedTextField(
-        value = description,
-        onValueChange = { changeDescription(it.take(DesignerCandidateParser.MAX_PROMPT)) },
-        label = { Text(stringResource(R.string.designer_prompt)) },
-        shape = RoundedCornerShape(16.dp),
-        minLines = 2,
-        maxLines = 4,
-        modifier = Modifier.fillMaxWidth().testTag("designer-prompt")
-    )
+    DesignerPromptField(description, changeDescription)
+    if (candidate != null) DesignerCandidate(candidate, images)
     if (description.isNotEmpty() || candidate != null) {
         TextButton(onClick = clear, modifier = Modifier.testTag("designer-clear")) {
             Text(stringResource(R.string.designer_clear))
         }
     }
     DesignerSuggestions(description, changeDescription)
-    DesignerExpert(openExpert)
 }
 
 @Composable
@@ -156,7 +146,11 @@ internal fun <T> DesignerFooter(
 private const val SUGGESTION_BATCH_SIZE = 3
 
 @Composable
-internal fun DesignerSuggestions(description: String, changeDescription: (String) -> Unit) {
+internal fun DesignerSuggestions(
+    description: String,
+    changeDescription: (String) -> Unit,
+    enabled: Boolean = true
+) {
     var start by remember { mutableIntStateOf(0) }
     val suggestions = listOf(
         R.string.designer_suggestion_minimal,
@@ -173,6 +167,7 @@ internal fun DesignerSuggestions(description: String, changeDescription: (String
         )
         TextButton(
             onClick = { start = (start + SUGGESTION_BATCH_SIZE) % suggestions.size },
+            enabled = enabled,
             modifier = Modifier.testTag("designer-refresh-suggestions")
         ) { Text(stringResource(R.string.designer_refresh_suggestions)) }
     }
@@ -187,6 +182,7 @@ internal fun DesignerSuggestions(description: String, changeDescription: (String
             FilterChip(
                 selected = description == value,
                 onClick = { changeDescription(value) },
+                enabled = enabled,
                 label = { Text(value) }
             )
         }

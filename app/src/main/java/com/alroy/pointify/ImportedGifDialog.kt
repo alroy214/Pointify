@@ -85,7 +85,10 @@ private fun ImportedGifPlayback(clip: CursorGif.Clip) {
     val frames = remember(clip) {
         clip.frames.map { frame ->
             Bitmap.createBitmap(
-                frame.pixels, clip.width, clip.height, Bitmap.Config.ARGB_8888
+                frame.pixels,
+                clip.width,
+                clip.height,
+                Bitmap.Config.ARGB_8888
             ).asImageBitmap()
         }
     }

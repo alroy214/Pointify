@@ -56,11 +56,16 @@ class DesignerSharedPromptTest {
             }
             compose.onNodeWithText(context.getString(R.string.designer_action)).performClick()
             compose.onNodeWithTag("designer-prompt").performTextInput("Blue dragon")
+            compose.onNodeWithTag("designer-refresh-suggestions").performScrollTo().performClick()
+            compose.onNodeWithTag("designer-prompt").assertTextContains("Blue dragon")
             // Exercise the visible checkbox's action without racing a touch against the IME resize.
             compose.onNodeWithTag("designer-expert-toggle")
                 .performScrollTo().assertIsDisplayed().assertIsOff()
                 .performSemanticsAction(SemanticsActions.OnClick)
             val expertPrompt = awaitPrompt("designer-expert-prompt").performScrollTo()
+            expertPrompt.assertTextContains("Blue dragon")
+            compose.onNodeWithTag("designer-prompt").assertDoesNotExist()
+            compose.onNodeWithTag("designer-refresh-suggestions").performScrollTo().performClick()
             expertPrompt.assertTextContains("Blue dragon")
             compose.onNodeWithTag("designer-expert-toggle").assertIsOn()
             expertPrompt.performTextReplacement("Green dragon")
@@ -69,6 +74,7 @@ class DesignerSharedPromptTest {
                 .performSemanticsAction(SemanticsActions.OnClick)
             awaitPrompt("designer-prompt").performScrollTo()
                 .assertTextContains("Green dragon")
+            compose.onNodeWithTag("designer-expert-prompt").assertDoesNotExist()
             compose.runOnIdle { assertEquals(0, calls.get()) }
         } finally {
             basic.close()

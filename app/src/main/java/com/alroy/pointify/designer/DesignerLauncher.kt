@@ -7,6 +7,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -89,6 +90,9 @@ internal fun DesignerLauncher(
             )
         ) {
             val sharedPrompt = rememberSaveable { mutableStateOf("") }
+            val sharedField = remember {
+                movableContentOf<DesignerPromptFieldState> { DesignerPromptFieldBody(it) }
+            }
             val focus = LocalFocusManager.current
             val keyboard = LocalSoftwareKeyboardController.current
             val switchMode: (Boolean) -> Unit = { useExpert ->
@@ -96,7 +100,10 @@ internal fun DesignerLauncher(
                 keyboard?.hide()
                 expertMode = useExpert
             }
-            CompositionLocalProvider(LocalDesignerPrompt provides sharedPrompt) {
+            CompositionLocalProvider(
+                LocalDesignerPrompt provides sharedPrompt,
+                LocalDesignerPromptField provides sharedField
+            ) {
                 if (expert.available && (expertMode || !basic.available)) {
                     ExpertRoute(
                         expert, images, enabled, edit, dismiss, basic, expertChoice,

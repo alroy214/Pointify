@@ -90,8 +90,8 @@ class ExpertRasterTest {
         compose.onNodeWithText(context.getString(R.string.designer_title)).assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.designer_on_device)).assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.designer_close)).assertDoesNotExist()
-        compose.onNode(hasTestTag("designer-close") and hasAnyAncestor(hasTestTag("designer-banner")))
-            .assertIsDisplayed()
+        val close = hasTestTag("designer-close") and hasAnyAncestor(hasTestTag("designer-banner"))
+        compose.onNode(close).assertIsDisplayed()
         prompt.assertIsDisplayed()
         val actionWidth = generate.fetchSemanticsNode().boundsInRoot.width
         val footerWidth = compose.onNodeWithTag(

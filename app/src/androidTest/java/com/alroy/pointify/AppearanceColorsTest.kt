@@ -1,6 +1,7 @@
 package com.alroy.pointify
 
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -29,27 +30,31 @@ class AppearanceColorsTest {
                 )
             )
         assertEquals(6, suggestedThemes.size)
-        for (theme in suggestedThemes) {
-            val applied = theme.applyTo(original)
-            assertTrue(theme.matches(applied))
-            assertFalse(applied.dynamic)
-            assertEquals(
-                original.copy(
-                    theme = theme.mode,
-                    dynamic = false,
-                    appearance = original.appearance.copy(
-                        accent = theme.accent,
-                        surface = theme.surface,
-                        foreground = null
-                    )
-                ),
-                applied
-            )
-            val scheme = customizedColors(darkColorScheme(), applied.appearance)
-            val a = scheme.primary.luminance()
-            val b = scheme.surface.luminance()
-            assertTrue((maxOf(a, b) + .05f) / (minOf(a, b) + .05f) >= 4.5f)
-            assertFalse(theme.matches(applied.copy(dynamic = true)))
+        for (mode in ThemeMode.entries) {
+            val initial = original.copy(theme = mode)
+            for (theme in suggestedThemes) {
+                val applied = theme.applyTo(initial)
+                assertTrue(theme.matches(applied))
+                assertFalse(applied.dynamic)
+                assertEquals(
+                    initial.copy(
+                        dynamic = false,
+                        appearance = initial.appearance.copy(
+                            accent = theme.accent,
+                            surface = theme.surface,
+                            foreground = null
+                        )
+                    ),
+                    applied
+                )
+                for (base in listOf(lightColorScheme(), darkColorScheme())) {
+                    val scheme = customizedColors(base, applied.appearance)
+                    val a = scheme.primary.luminance()
+                    val b = scheme.surface.luminance()
+                    assertTrue((maxOf(a, b) + .05f) / (minOf(a, b) + .05f) >= 4.5f)
+                }
+                assertFalse(theme.matches(applied.copy(dynamic = true)))
+            }
         }
     }
 

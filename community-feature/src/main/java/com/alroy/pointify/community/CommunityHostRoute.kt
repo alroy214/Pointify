@@ -26,7 +26,7 @@ data class CommunityHostControllers(
     val transfer: CommunityTransferController,
     val ownPublications: OwnPublicationsController,
     val moderation: CommunityModerationController,
-    val profile: CommunityProfileController? = null,
+    val profile: CommunityProfileController? = null
 )
 
 /** Explicitly entering the Community detail page is the opt-in to reading the catalog. */
@@ -40,7 +40,7 @@ fun CommunityHostRoute(
     preview: @Composable (GalleryDesign, Modifier) -> Unit,
     modifier: Modifier = Modifier,
     openFailed: Boolean = false,
-    designActions: (@Composable (GalleryDesign) -> Unit)? = null,
+    designActions: (@Composable (GalleryDesign) -> Unit)? = null
 ) {
     val state by account.state.collectAsState()
     // No background access: this effect is scoped to the explicitly opened tab.
@@ -49,30 +49,26 @@ fun CommunityHostRoute(
         if (!state.busy && session == null && !openFailed) onOpenGallery()
     }
     Column(modifier.fillMaxSize().padding(top = 4.dp)) {
+        CommunityAccountEntry(
+            account,
+            googleAvailable,
+            Modifier.align(Alignment.End).padding(end = 12.dp)
+        )
         when {
             session != null -> {
-                CommunityGalleryRoute(session, account, googleAvailable, onExit, preview, Modifier.weight(1f), designActions)
+                CommunityGalleryRoute(session, onExit, preview, Modifier.weight(1f), designActions)
             }
             openFailed -> {
                 Column(
                     Modifier.weight(1f).fillMaxWidth()
                         .verticalScroll(rememberScrollState()).padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     CommunityStatusCard(
                         stringResource(R.string.community_load_failed),
                         stringResource(R.string.community_action_failed),
-                        onOpenGallery,
+                        onOpenGallery
                     )
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = MaterialTheme.shapes.extraLarge,
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                        ),
-                    ) {
-                        CommunityAccountRoute(account, googleAvailable)
-                    }
                 }
             }
             else -> {
@@ -87,12 +83,10 @@ fun CommunityHostRoute(
 @Composable
 private fun CommunityGalleryRoute(
     session: CommunityHostControllers,
-    account: CommunityAccountController,
-    googleAvailable: Boolean,
     onExit: () -> Unit,
     preview: @Composable (GalleryDesign, Modifier) -> Unit,
     modifier: Modifier,
-    designActions: (@Composable (GalleryDesign) -> Unit)?,
+    designActions: (@Composable (GalleryDesign) -> Unit)?
 ) {
     val canInteract = session.gallery.canInteract
     CommunityTransferRoute(
@@ -106,20 +100,29 @@ private fun CommunityGalleryRoute(
         allowPublish = canInteract,
         designActions = designActions,
         galleryFooter = {
-            if (canInteract) OwnPublicationsSection(session.ownPublications, session.gallery::openPublish)
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.extraLarge,
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+            if (canInteract) {
+                OwnPublicationsSection(
+                    session.ownPublications,
+                    session.gallery::openPublish
                 )
-            ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    session.profile?.let { CommunityProfilePanel(it, preview) }
-                    CommunityAccountRoute(account, googleAvailable)
+            }
+            if (session.profile != null) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.extraLarge,
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                    )
+                ) {
+                    Column(
+                        Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        session.profile?.let { CommunityProfilePanel(it, preview) }
+                    }
                 }
             }
-        },
+        }
     )
     CommunityModerationDialogs(session.moderation, preview)
 }

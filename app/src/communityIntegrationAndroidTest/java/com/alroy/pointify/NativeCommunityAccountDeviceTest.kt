@@ -6,6 +6,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -51,6 +52,7 @@ class NativeCommunityAccountDeviceTest {
         compose.onNodeWithText("Open community gallery").assertDoesNotExist()
         compose.onNodeWithText("Continue with Google").assertDoesNotExist()
         compose.runOnIdle { assertEquals(1, opens) }
+        compose.onNodeWithText("My profile").performClick()
         compose.onNodeWithText("Sign out").performScrollTo().assertIsDisplayed().performClick()
         compose.waitUntil(SIGN_OUT_TIMEOUT_MS) {
             compose.onAllNodesWithText("Continue with Google").fetchSemanticsNodes().isNotEmpty()
@@ -60,6 +62,10 @@ class NativeCommunityAccountDeviceTest {
         compose.onNodeWithText("Password").assertIsDisplayed()
         compose.onNodeWithText("Show password").performScrollTo().performClick()
         compose.onNodeWithText("Hide password").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Show password").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.onNodeWithText("Email").assertDoesNotExist()
+        compose.onNodeWithText("Sign in").assertIsDisplayed().performClick()
         compose.onNodeWithText("Show password").assertIsDisplayed()
         compose.runOnIdle { assertEquals(1, opens) }
     }
@@ -85,6 +91,7 @@ class NativeCommunityAccountDeviceTest {
                 )
             }
         }
+        compose.onNodeWithText("My profile").performClick()
         compose.onNodeWithText("Send verification email").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Continue with Google").assertDoesNotExist()
         compose.onNodeWithText("Sign in", substring = true).assertDoesNotExist()

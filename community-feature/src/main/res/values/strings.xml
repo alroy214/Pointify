@@ -123,4 +123,6 @@
     </string-array>
     <string name="community_handle_reroll">Randomize</string>
     <string name="community_generated_public_title">A public name is assigned automatically. Your local name is never uploaded.</string>
+    <string name="community_forgot_password">Forgot password?</string>
+    <string name="community_create_account">Create account</string>
 </resources>

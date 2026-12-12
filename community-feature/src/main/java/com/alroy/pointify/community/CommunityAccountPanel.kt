@@ -2,6 +2,7 @@ package com.alroy.pointify.community
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -14,6 +15,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -23,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
@@ -56,6 +59,7 @@ fun CommunityAccountPanel(
     onRefreshVerification: () -> Unit,
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
+    onCreateAccount: ((String, String) -> Unit)? = null,
 ) {
     // Never save a password to SavedStateHandle, persistent preferences or rememberSaveable.
     var email by remember(state.status) { mutableStateOf("") }
@@ -109,16 +113,25 @@ fun CommunityAccountPanel(
                         PasswordVisualTransformation()
                     },
                     trailingIcon = {
-                        TextButton(enabled = !state.busy, onClick = { passwordVisible = !passwordVisible }) {
-                            Text(stringResource(if (passwordVisible) {
-                                R.string.community_hide_password
-                            } else {
-                                R.string.community_show_password
-                            }))
+                        IconButton(enabled = !state.busy, onClick = { passwordVisible = !passwordVisible }) {
+                            Icon(
+                                painterResource(if (passwordVisible) R.drawable.ic_password_hide else R.drawable.ic_password_show),
+                                contentDescription = stringResource(if (passwordVisible) {
+                                    R.string.community_hide_password
+                                } else {
+                                    R.string.community_show_password
+                                })
+                            )
                         }
                     },
                     modifier = Modifier.fillMaxWidth()
                 )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = { clearPassword(); onResetPassword(email.trim()) },
+                        enabled = !state.busy && email.isNotBlank()) {
+                        Text(stringResource(R.string.community_forgot_password))
+                    }
+                }
                 Button(modifier = Modifier.fillMaxWidth(), onClick = {
                     val submitted = password
                     clearPassword()
@@ -126,9 +139,18 @@ fun CommunityAccountPanel(
                 }, enabled = !state.busy && email.isNotBlank() && password.isNotEmpty()) {
                     Text(stringResource(R.string.community_sign_in))
                 }
-                TextButton(onClick = { clearPassword(); onResetPassword(email.trim()) },
-                    enabled = !state.busy && email.isNotBlank()) {
-                    Text(stringResource(R.string.community_reset_password))
+                if (onCreateAccount != null) {
+                    TextButton(
+                        modifier = Modifier.align(Alignment.CenterHorizontally),
+                        enabled = !state.busy && email.isNotBlank() && password.isNotEmpty(),
+                        onClick = {
+                            val submitted = password
+                            clearPassword()
+                            onCreateAccount(email.trim(), submitted)
+                        }
+                    ) {
+                        Text(stringResource(R.string.community_create_account))
+                    }
                 }
                 if (googleAvailable) {
                     HorizontalDivider()

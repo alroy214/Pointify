@@ -60,13 +60,15 @@ class NativeCommunityAccountDeviceTest {
         compose.onNodeWithText("Continue with Google").assertIsDisplayed()
         compose.onNodeWithText("Email").assertIsDisplayed()
         compose.onNodeWithText("Password").assertIsDisplayed()
-        compose.onNodeWithText("Show password").performScrollTo().performClick()
-        compose.onNodeWithText("Hide password").assertIsDisplayed().performClick()
-        compose.onNodeWithText("Show password").assertIsDisplayed()
+        compose.onNodeWithText("Forgot password?").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Create account").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Show password").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Hide password").assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription("Show password").assertIsDisplayed()
         compose.onNodeWithContentDescription("Close").performClick()
         compose.onNodeWithText("Email").assertDoesNotExist()
         compose.onNodeWithText("Sign in").assertIsDisplayed().performClick()
-        compose.onNodeWithText("Show password").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Show password").assertIsDisplayed()
         compose.runOnIdle { assertEquals(1, opens) }
     }
 

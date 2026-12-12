@@ -40,6 +40,13 @@ class CommunityAuth(app: FirebaseApp, private val environment: FirebaseEnvironme
         return requireNotNull(result.user).identity()
     }
 
+    suspend fun createAccount(email: String, password: String): CommunityIdentity {
+        require(email.isNotBlank() && password.isNotEmpty())
+        require(auth.currentUser == null) { "Sign out before changing account" }
+        val result = auth.createUserWithEmailAndPassword(email.trim(), password).await()
+        return requireNotNull(result.user).identity()
+    }
+
     suspend fun signInWithGoogle(activity: Activity, webClientId: String): CommunityIdentity {
         if (!CommunityAuthPolicy.acceptsGoogleClient(environment, webClientId)) {
             throw CommunityGoogleSignInException(GoogleSignInProblem.UNAVAILABLE)

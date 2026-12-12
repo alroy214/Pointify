@@ -34,7 +34,8 @@ fun CommunityAccountRoute(
     CommunityAccountPanel(
         state, googleAvailable,
         controller::emailSignIn, controller::googleSignIn, controller::resetPassword,
-        controller::sendVerification, controller::refreshVerification, controller::signOut, modifier
+        controller::sendVerification, controller::refreshVerification, controller::signOut, modifier,
+        onCreateAccount = controller::createAccount
     )
 }
 

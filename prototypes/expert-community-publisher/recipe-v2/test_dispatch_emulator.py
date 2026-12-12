@@ -1,3 +1,5 @@
+from base64 import b64decode
+from io import BytesIO
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 import json
@@ -49,12 +51,16 @@ class DispatchEmulatorTest(unittest.TestCase):
         primary, backup = (make_dispatch_wsgi(db, verify, handler, role=r, dispatcher_key=key,
                          clock=lambda: now) for r in ("primary", "backup"))
         review = make_publication_wsgi(db, verify, clock=lambda: now)
-        def call(app, uri="slots/1/dispatch", method="POST"):
+        def call(app, uri="slots/1/dispatch", method="POST", *, data=None,
+                 bearer="local-verified", binary=False):
             status = []
+            payload = b"" if data is None else json.dumps(data).encode()
             raw = b"".join(app({"PATH_INFO": "/v2/community/expert/" + uri,
-                "REQUEST_METHOD": method, "HTTP_AUTHORIZATION": "Bearer local-verified",
-                "CONTENT_LENGTH": "0"}, lambda code, headers: status.append(int(code.split()[0]))))
-            return status[0], json.loads(raw)
+                "REQUEST_METHOD": method, "HTTP_AUTHORIZATION": "Bearer " + bearer if bearer else "",
+                "CONTENT_LENGTH": str(len(payload)), "CONTENT_TYPE": "application/json",
+                "wsgi.input": BytesIO(payload)}, lambda code, headers: status.append(
+                    (int(code.split()[0]), dict(headers)["Content-Type"]))))
+            return (status[0][0], status[0][1], raw) if binary else (status[0][0], json.loads(raw))
         self.assertEqual(call(backup), (202, {"jobId": job, "status": "wait_for_primary"}))
         with patch("pointify_recipe_worker.render_recipe_v2", side_effect=TimeoutError):
             self.assertEqual(call(primary), (503, {"jobId": job, "status": "unavailable"}))
@@ -78,3 +84,39 @@ class DispatchEmulatorTest(unittest.TestCase):
         self.assertEqual(rows[paths[1]]["requests"], 1)
         self.assertEqual((rows[paths[2]]["renders"], rows[paths[2]]["primary"]), (2, 1))
         self.assertEqual(call(review, "catalog", method="GET"), (200, {"items": []}))
+        # The guest cannot retrieve a candidate before explicit approval.
+        public_id = sha256(f"{owner}-{job}".encode()).hexdigest()
+        public_path = f"public/{public_id}"
+        publish_path = f"jobs/{job}/publish"
+        self.assertEqual(call(review, public_path, method="GET", bearer="")[0], 404)
+        self.assertEqual(call(review, f"jobs/{job}/review", method="GET", bearer="")[0], 403)
+        reviewed_bytes = b64decode(image["payloadBase64"], validate=True)
+        self.assertTrue(reviewed_bytes.startswith((b"GIF87a", b"GIF89a")))
+        self.assertEqual(sha256(reviewed_bytes).hexdigest(), image["sha256"])
+
+        # Even the verified owner cannot send media or substitute a digest.
+        confirmation = {"confirmed": True, "reviewedSha256": image["sha256"]}
+        self.assertEqual(call(review, publish_path, data=confirmation | {"payload": "R0lGODlh"})[0], 400)
+        self.assertEqual(call(review, publish_path, data=confirmation | {"reviewedSha256": "0"*64})[0], 409)
+        self.assertEqual(call(review, "catalog", method="GET", bearer=""), (200, {"items": []}))
+
+        expected_publication = (200, {"status": "published", "id": public_id})
+        self.assertEqual(call(review, publish_path, data=confirmation), expected_publication)
+        # A lost response/retry cannot add another catalog entry or increment the count.
+        self.assertEqual(call(review, publish_path, data=confirmation), expected_publication)
+        code, catalog = call(review, "catalog", method="GET", bearer="")
+        self.assertEqual(code, 200)
+        self.assertEqual(catalog["items"], [{"id": public_id, **{
+            k: image[k] for k in ("mime", "sha256", "hotspotX", "hotspotY")}}])
+        code, mime, downloaded = call(review, public_path, method="GET", bearer="", binary=True)
+        self.assertEqual((code, mime), (200, "image/gif"))
+        self.assertEqual(downloaded, reviewed_bytes)
+        row = db.request("batchGet", {"documents": [db.path(f"expertV2PublicationCounts/{owner}")]})[0]
+        self.assertEqual(decode_fields(row["found"]["fields"])["active"], 1)
+
+        # Closing the Expert pilot immediately denies both public routes.
+        db.request("commit", {"writes": [{"update": {
+            "name": db.path("config/expertRecipeQueue"),
+            "fields": fields({"enabled": False, "pilotUids": [uid]})}}]})
+        self.assertEqual(call(review, "catalog", method="GET", bearer="")[0], 404)
+        self.assertEqual(call(review, public_path, method="GET", bearer="")[0], 404)

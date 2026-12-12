@@ -6,6 +6,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
@@ -110,7 +111,12 @@ internal class DesignerSession(private val provider: DesignerProvider) : AutoClo
         val previous = mutable.value
         try {
             block()
-        } catch (_: TimeoutCancellationException) {
+        } catch (e: TimeoutCancellationException) {
+            // An enclosing deadline cancels this session operation, not just the provider call.
+            if (!currentCoroutineContext().isActive) {
+                update(previous)
+                throw e
+            }
             update(DesignerState(DesignerPhase.FAILED))
         } catch (e: CancellationException) {
             update(previous)

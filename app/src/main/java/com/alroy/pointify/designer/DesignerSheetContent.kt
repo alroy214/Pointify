@@ -153,6 +153,8 @@ internal fun <T> DesignerFooter(
     }
 }
 
+private const val SUGGESTION_BATCH_SIZE = 3
+
 @Composable
 internal fun DesignerSuggestions(description: String, changeDescription: (String) -> Unit) {
     var start by remember { mutableIntStateOf(0) }
@@ -170,7 +172,7 @@ internal fun DesignerSuggestions(description: String, changeDescription: (String
             style = MaterialTheme.typography.titleSmall
         )
         TextButton(
-            onClick = { start = (start + 3) % suggestions.size },
+            onClick = { start = (start + SUGGESTION_BATCH_SIZE) % suggestions.size },
             modifier = Modifier.testTag("designer-refresh-suggestions")
         ) { Text(stringResource(R.string.designer_refresh_suggestions)) }
     }
@@ -178,7 +180,7 @@ internal fun DesignerSuggestions(description: String, changeDescription: (String
         Modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        List(3) { suggestions[(start + it) % suggestions.size] }.forEach { label ->
+        List(SUGGESTION_BATCH_SIZE) { suggestions[(start + it) % suggestions.size] }.forEach { label ->
             val value = stringResource(label)
             FilterChip(
                 selected = description == value,

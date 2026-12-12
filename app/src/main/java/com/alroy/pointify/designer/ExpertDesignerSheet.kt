@@ -62,8 +62,7 @@ internal fun ExpertDesignerContent(
     captionFirst: Boolean = false,
     inputPicker: @Composable () -> Unit = {}
 ) {
-    val localPrompt = remember(session) { mutableStateOf("") }
-    var description by (LocalDesignerPrompt.current ?: localPrompt)
+    var description by (LocalDesignerPrompt.current ?: remember(session) { mutableStateOf("") })
     var state by remember(session) { mutableStateOf(ExpertEditorState()) }
     var approvedCaption by remember(session, captionSession) { mutableStateOf<String?>(null) }
     var captionRequested by remember(session, captionSession) { mutableStateOf(false) }

@@ -44,8 +44,6 @@ internal fun StudioHomeScreen(
     busy: Boolean,
     canApply: Boolean,
     actions: DesignActions,
-    tabletScale: Float,
-    scale: Float,
     apply: () -> Unit,
     edit: (PointerDesign) -> Unit,
     openDetail: (Screen, DetailAnchor) -> Unit,
@@ -61,7 +59,7 @@ internal fun StudioHomeScreen(
     HomeLibraryStage(
         state, images, wide, actions, openLibrary, choose, favorite, importImage, importDesign
     )
-    HomeEditorStage(draft, tabletScale, scale, edit, openDetail)
+    HomeEditorStage(draft, edit, openDetail)
     HomeSettingsStage(state, openDetail, setRemouse, showReset)
 }
 
@@ -265,8 +263,6 @@ private fun HomeSavedDesigns(
 @Composable
 private fun HomeEditorStage(
     draft: PointerDesign,
-    tabletScale: Float,
-    scale: Float,
     edit: (PointerDesign) -> Unit,
     openDetail: (Screen, DetailAnchor) -> Unit
 ) {
@@ -300,14 +296,7 @@ private fun HomeEditorStage(
             MiniDivider()
             SectionLink(
                 stringResource(R.string.ui_display_scaling),
-                stringResource(
-                    R.string.ui_display_scale_summary,
-                    (
-                        tabletScale *
-                            PointerLimits.PERCENT
-                        ).roundToInt(),
-                    (scale * PointerLimits.PERCENT).roundToInt()
-                ),
+                displayScaleSummary(draft),
                 {
                     openDetail(Screen.Editor, DetailAnchor.Scaling)
                 },
@@ -329,6 +318,12 @@ private fun HomeEditorStage(
 }
 
 @Composable
+private fun displayScaleSummary(draft: PointerDesign): String = stringResource(
+    R.string.display_external_size,
+    (draft.externalMultiplier * PointerLimits.PERCENT).roundToInt()
+)
+
+@Composable
 private fun QuickPointerAdjustments(draft: PointerDesign, edit: (PointerDesign) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(
@@ -338,16 +333,16 @@ private fun QuickPointerAdjustments(draft: PointerDesign, edit: (PointerDesign) 
         )
         ResetButton(stringResource(R.string.ui_quick_adjustments)) {
             val defaults = StudioState().draft
-            edit(draft.copy(sizeDp = defaults.sizeDp, opacity = defaults.opacity))
+            edit(draft.withBaseSizeDp(defaults.sizeDp).copy(opacity = defaults.opacity))
         }
     }
     ValueSlider(
         stringResource(R.string.ui_size),
-        draft.sizeDp,
-        PointerLimits.SIZE,
+        draft.baseSizeDp,
+        draft.baseSizeRange,
         SliderValueFormat.SizeDp
     ) {
-        edit(draft.copy(sizeDp = it))
+        edit(draft.withBaseSizeDp(it))
     }
     ValueSlider(
         stringResource(R.string.ui_transparency),

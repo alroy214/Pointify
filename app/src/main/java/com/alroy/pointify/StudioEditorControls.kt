@@ -105,16 +105,18 @@ internal fun EditorControls(
 private fun EditorSizeVisibility(d: PointerDesign, onEdit: (PointerDesign) -> Unit) {
     Panel(stringResource(R.string.ui_size_visibility), reset = {
         onEdit(
-            d.copy(sizeDp = PointerLimits.DEFAULT_SIZE_DP, opacity = PointerLimits.MAX_OPACITY)
+            d.withBaseSizeDp(PointerLimits.DEFAULT_SIZE_DP).copy(
+                opacity = PointerLimits.MAX_OPACITY
+            )
         )
     }) {
         ValueSlider(
             stringResource(R.string.ui_size),
-            d.sizeDp,
-            PointerLimits.SIZE,
+            d.baseSizeDp,
+            d.baseSizeRange,
             SliderValueFormat.SizeDp
         ) {
-            onEdit(d.copy(sizeDp = it))
+            onEdit(d.withBaseSizeDp(it))
         }
         ValueSlider(
             stringResource(R.string.ui_transparency),

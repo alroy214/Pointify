@@ -28,6 +28,33 @@ internal object PointerRequests {
     private const val SECOND_MS = 1_000L
     private val lock = Mutex()
 
+    @Volatile
+    var nativeRevision = 0L
+        private set
+
+    // Do not interfere with an Apply, Restore or temporary Preview.
+    suspend fun adaptiveSubmit(
+        expected: PointerRequest,
+        icon: android.view.PointerIcon,
+        store: StudioStore,
+        engine: PointerEngine
+    ): Long? {
+        if (!lock.tryLock()) return null
+        try {
+            return if (store.states.first().lastPointerRequest != expected) {
+                null
+            } else {
+                val result = withContext(engine.requestDispatcher) { engine.apply(icon) }
+                when (result) {
+                    EngineResult.Submitted -> nativeRevision
+                    is EngineResult.Failed -> error(result.reason)
+                }
+            }
+        } finally {
+            lock.unlock()
+        }
+    }
+
     suspend fun apply(
         request: PointerRequest,
         store: StudioStore,
@@ -41,6 +68,7 @@ internal object PointerRequests {
         withContext(NonCancellable) {
             withContext(engine.requestDispatcher) { engine.apply(icon) }.also { result ->
                 if (result == EngineResult.Submitted) {
+                    nativeRevision++
                     store.change { current ->
                         current.copy(
                             lastPointerRequest = request,
@@ -137,13 +165,14 @@ internal object PointerRequests {
                             }
                         }
                     }
+                    nativeRevision++
                     onRollback(result)
                 }
             }
         }
     }
 
-    private suspend fun renderIcon(request: PointerRequest, images: LocalImages) =
+    suspend fun renderIcon(request: PointerRequest, images: LocalImages) =
         withContext(Dispatchers.IO) {
             val image = images.get(request.design.imageId)
             try {
@@ -195,6 +224,9 @@ class RemouseOnBootReceiver : BroadcastReceiver() {
                 }) {
                     val result = withTimeout(BOOT_TIMEOUT_MS) {
                         PointerRequests.onBoot(StudioStore(app), LocalImages(app), SamsungEngine())
+                    }
+                    if (result == EngineResult.Submitted) {
+                        AdaptiveScalingService.startIfNeeded(app, StudioStore(app).states.first())
                     }
                     if (result is EngineResult.Failed) {
                         Log.w(

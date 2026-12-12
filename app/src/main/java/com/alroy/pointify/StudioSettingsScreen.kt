@@ -13,6 +13,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.core.StudioState
+import com.alroy.pointify.engine.AdaptiveScalingService
 
 @Composable
 internal fun StudioSettingsScreen(
@@ -39,6 +40,16 @@ internal fun StudioSettingsScreen(
         ) { enabled ->
             setRemouse(enabled)
         }
+        if (AdaptiveScalingService.isSupported()) {
+            MiniDivider()
+            ToggleRow(
+                stringResource(R.string.adaptive_scaling_title),
+                stringResource(R.string.adaptive_scaling_description),
+                state.adaptiveScalingEnabled
+            ) { enabled ->
+                changeAppearance { it.copy(adaptiveScalingEnabled = enabled) }
+            }
+        }
         MiniDivider()
         OutlinedButton(
             onClick = restore,
@@ -50,6 +61,9 @@ internal fun StudioSettingsScreen(
             Text(stringResource(R.string.ui_restore_system_pointer_3455a13e))
         }
     }
+    if (AdaptiveScalingService.isSupported()) {
+        ConnectedDisplayScales(state, changeAppearance)
+    }
     Text(
         stringResource(R.string.ui_app_appearance),
         modifier = anchor(DetailAnchor.Appearance),
@@ -57,6 +71,11 @@ internal fun StudioSettingsScreen(
     )
     AppearanceControls(state, changeAppearance)
     SettingsAboutPanel(anchor(DetailAnchor.About), showAbout)
+    SettingsResetPanel(resetSettings, factoryReset)
+}
+
+@Composable
+private fun SettingsResetPanel(resetSettings: () -> Unit, factoryReset: () -> Unit) {
     Column(Modifier.fillMaxWidth().testTag("studio-detail-end")) {
         Panel(stringResource(R.string.ui_reset)) {
             SectionLink(

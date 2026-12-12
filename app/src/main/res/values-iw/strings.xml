@@ -115,6 +115,7 @@
     <string name="ui_size_visibility">גודל ונראות</string>
     <string name="ui_stay_here">להישאר כאן</string>
     <string name="ui_suggested">מומלצים</string>
+    <string name="ui_browse_suggested">לעיצובים המומלצים</string>
     <string name="ui_suggested_themes">ערכות נושא מומלצות</string>
     <string name="pointer_preview_explanation">תצוגה זמנית של הסמן. בסיומה ישוחזר הסמן הקודם של Pointify או סמן ברירת המחדל של המערכת.</string>
     <string name="ui_text">טקסט</string>
@@ -183,6 +184,7 @@
     <string name="status_design_imported">העיצוב יובא</string>
     <string name="status_share_failed">לא ניתן לשתף את העיצוב</string>
     <string name="share_chooser_title">שיתוף עיצוב</string>
+    <string name="status_diagnostics_copy_failed">לא הצלחנו להעתיק את אבחון התצוגה. אפשר לנסות שוב.</string>
     <string name="status_diagnostics_copied">אבחון התצוגה הועתק</string>
     <string name="status_design_removed">העיצוב הוסר</string>
     <string name="status_remove_failed">לא ניתן להסיר את העיצוב</string>
@@ -272,10 +274,12 @@
     <string name="enabler_status_checking">Pointify Enabler: בודק מצב…</string>
     <string name="adaptive_scaling_allow_notification">אישור התראות על שינוי גודל</string>
     <string name="adaptive_scaling_title">התאמת גודל אוטומטית למסך</string>
-    <string name="adaptive_scaling_description">בקושחת Samsung נתמכת, שירות קל פועל רק כשמסכים מחוברים זקוקים לגדלים שונים של הסמן.</string>
+    <string name="adaptive_scaling_description">מתאים את גודל הסמן במעבר בין מסכים מחוברים שצריכים גדלים שונים. התראות הן אופציונליות ומציגות מתי שינוי הגודל האוטומטי פועל.</string>
     <string name="adaptive_scaling_notification">גודל הסמן מותאם למסכים</string>
     <string name="adaptive_scaling_channel">התאמת גודל למסך</string>
-    <string name="adaptive_scaling_experimental_note">שינוי גודל אוטומטי הוא ניסיוני בקושחת Samsung נתמכת. אחרת, ההחלה מתבצעת לפי המסך שבו Pointify פתוחה.</string>
+    <string name="adaptive_scaling_experimental_note">החלה משתמשת בגדלים שבחרת. בקושחת Samsung נתמכת, שינוי גודל אוטומטי יכול להתאים את הסמן כשהוא עובר בין מסכים.</string>
+    <string name="display_scaling_auto_off">שינוי גודל אוטומטי כבוי. החלה משתמשת במסך שבו Pointify פתוחה. כדי שהגודל ישתנה במעבר בין מסכים, אפשר להפעיל שינוי גודל אוטומטי בהגדרות.</string>
+    <string name="display_scaling_settings">הגדרות שינוי גודל לפי מסך</string>
     <string name="connected_display_scales">גדלים למסכים מחוברים</string>
     <string name="display_identity_ambiguous">%1$s: המסך לא זוהה באופן חד-משמעי. הגודל יישאר ברירת המחדל.</string>
     <string name="display_use_default">שימוש בגודל ברירת המחדל</string>

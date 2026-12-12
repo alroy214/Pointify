@@ -112,6 +112,7 @@
     <string name="ui_size_visibility">Size &amp; visibility</string>
     <string name="ui_stay_here">Stay here</string>
     <string name="ui_suggested">Suggested</string>
+    <string name="ui_browse_suggested">Browse suggested designs</string>
     <string name="ui_suggested_themes">Suggested themes</string>
     <string name="pointer_preview_explanation">Temporary pointer preview. The previous Pointify pointer or system default will be restored.</string>
     <string name="ui_text">Text</string>
@@ -188,6 +189,7 @@
     <string name="status_design_imported">Design imported</string>
     <string name="status_share_failed">Could not share design</string>
     <string name="share_chooser_title">Share design</string>
+    <string name="status_diagnostics_copy_failed">Couldn’t copy display diagnostics. Try again.</string>
     <string name="status_diagnostics_copied">Display diagnostics copied</string>
     <string name="status_design_removed">Design removed</string>
     <string name="status_remove_failed">Could not remove design</string>
@@ -277,10 +279,12 @@
     <string name="enabler_status_checking">Pointify Enabler: checking status…</string>
     <string name="adaptive_scaling_allow_notification">Allow scaling notification</string>
     <string name="adaptive_scaling_title">Automatic display scaling</string>
-    <string name="adaptive_scaling_description">On supported Samsung firmware, keep a lightweight service running only while connected displays need different pointer sizes.</string>
+    <string name="adaptive_scaling_description">Changes pointer size as it moves between connected screens that need different sizes. Notifications are optional and show when automatic scaling is running.</string>
     <string name="adaptive_scaling_notification">Adapting pointer size across displays</string>
     <string name="adaptive_scaling_channel">Display scaling</string>
-    <string name="adaptive_scaling_experimental_note">Automatic resizing is experimental on supported Samsung firmware. Otherwise Apply uses the screen Pointify is open on.</string>
+    <string name="adaptive_scaling_experimental_note">Apply uses the sizes you chose. On supported Samsung firmware, automatic scaling can change the pointer size when it moves between displays.</string>
+    <string name="display_scaling_auto_off">Automatic scaling is off. Apply uses the screen Pointify is open on. Turn on automatic scaling in Settings to switch sizes as the pointer moves between screens.</string>
+    <string name="display_scaling_settings">Display scaling settings</string>
     <string name="connected_display_scales">Connected display sizes</string>
     <string name="display_identity_ambiguous">%1$s: identity is ambiguous; using the default size.</string>
     <string name="display_use_default">Use default size</string>

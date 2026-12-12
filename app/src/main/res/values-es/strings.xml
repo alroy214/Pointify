@@ -112,6 +112,7 @@
     <string name="ui_size_visibility">Tamaño y visibilidad</string>
     <string name="ui_stay_here">Quedarse aquí</string>
     <string name="ui_suggested">Sugerencias</string>
+    <string name="ui_browse_suggested">Ver diseños sugeridos</string>
     <string name="ui_suggested_themes">Temas sugeridos</string>
     <string name="pointer_preview_explanation">Vista previa temporal del puntero. Se restaurará el puntero anterior de Pointify o el predeterminado del sistema.</string>
     <string name="ui_text">Texto</string>
@@ -188,6 +189,7 @@
     <string name="status_design_imported">Diseño importado</string>
     <string name="status_share_failed">No se pudo compartir el diseño</string>
     <string name="share_chooser_title">Compartir diseño</string>
+    <string name="status_diagnostics_copy_failed">No se pudo copiar el diagnóstico de pantalla. Inténtalo de nuevo.</string>
     <string name="status_diagnostics_copied">Diagnóstico de pantalla copiado</string>
     <string name="status_design_removed">Diseño eliminado</string>
     <string name="status_remove_failed">No se pudo eliminar el diseño</string>
@@ -277,10 +279,12 @@
     <string name="enabler_status_checking">Pointify Enabler: comprobando estado…</string>
     <string name="adaptive_scaling_allow_notification">Permitir avisos de escala</string>
     <string name="adaptive_scaling_title">Ajuste automático de escala</string>
-    <string name="adaptive_scaling_description">En firmware de Samsung compatible, mantiene activo un servicio ligero solo cuando las pantallas conectadas requieren tamaños de puntero distintos.</string>
+    <string name="adaptive_scaling_description">Ajusta el tamaño del puntero al pasar entre pantallas conectadas que necesitan tamaños distintos. Las notificaciones son opcionales e indican cuándo está activo el ajuste automático.</string>
     <string name="adaptive_scaling_notification">Ajustando el tamaño del puntero entre pantallas</string>
     <string name="adaptive_scaling_channel">Escala de pantalla</string>
-    <string name="adaptive_scaling_experimental_note">El cambio automático de tamaño es experimental en firmware de Samsung compatible. De lo contrario, al aplicar el diseño se usa la pantalla donde está abierto Pointify.</string>
+    <string name="adaptive_scaling_experimental_note">Al aplicar el diseño se usan los tamaños elegidos. En firmware de Samsung compatible, el ajuste automático puede cambiar el tamaño del puntero al pasar de una pantalla a otra.</string>
+    <string name="display_scaling_auto_off">El ajuste automático está desactivado. Al aplicar se usa la pantalla donde está abierto Pointify. Activa el ajuste automático en Ajustes para cambiar de tamaño al pasar de una pantalla a otra.</string>
+    <string name="display_scaling_settings">Ajustes de tamaño por pantalla</string>
     <string name="connected_display_scales">Tamaños de las pantallas conectadas</string>
     <string name="display_identity_ambiguous">%1$s: no se pudo identificar de forma inequívoca. Se usa el tamaño predeterminado.</string>
     <string name="display_use_default">Usar tamaño predeterminado</string>

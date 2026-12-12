@@ -1,0 +1,7 @@
+<resources>
+    <string name="ui_community_tab">Comunidad</string>
+    <string name="ui_community_demo">Demostración sin conexión · Explora punteros de muestra. El inicio de sesión, las publicaciones y las valoraciones no están conectados.</string>
+    <string name="ui_community_arrow">Flecha índigo</string>
+    <string name="ui_community_diamond">Rombo coral</string>
+    <string name="ui_community_fixture_credit">Demostración de Pointify</string>
+</resources>

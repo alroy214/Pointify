@@ -133,7 +133,20 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun PrivateExpertContent(state: StudioState?, model: StudioViewModel) {
         val action = remember(model) { gifTrial.expertActions(model) }
-        CompositionLocalProvider(LocalExpertGifActions provides action) {
+        val importedTrial: (suspend (CursorGif.Clip) -> Boolean)? =
+            if (gifTrial.available()) {
+                { clip ->
+                    val current = model.store.states.first()
+                    val request = PointerRequest(current.draft, resources.displayMetrics.density)
+                    gifTrial.begin(clip, request, model, gifTrial::available)
+                }
+            } else {
+                null
+            }
+        CompositionLocalProvider(
+            LocalExpertGifActions provides action,
+            LocalImportedGifTrial provides importedTrial
+        ) {
             PointifyExpertMount { StudioWithGifTrial(state, model) }
         }
     }

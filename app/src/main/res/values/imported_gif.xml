@@ -1,0 +1,7 @@
+<resources>
+    <string name="imported_gif_title">Imported GIF</string>
+    <string name="imported_gif_local">Local animation preview. Imported GIFs cannot be published as Expert creations.</string>
+    <string name="imported_gif_invalid">Invalid or unsupported cursor GIF. Choose a visible animation within the cursor limits.</string>
+    <string name="imported_gif_try">Try animated cursor</string>
+    <string name="imported_gif_failed">The animated cursor could not start.</string>
+</resources>

@@ -58,7 +58,15 @@ class StudioImportFileTest {
             val saved = store.states.first().saved.single { it.name == profileName }
 
             input.writeText("GIF89a")
-            assertEquals(StudioImportResult.GifNotSupported, operations.importer.importFile(uri))
+            val invalidGif = runCatching { operations.importer.importFile(uri) }.exceptionOrNull()
+            assertTrue(invalidGif is StudioGifImportFailure)
+
+            input.writeBytes(validGif())
+            val gif = operations.importer.importFile(uri) as StudioImportResult.Gif
+            assertEquals(24, gif.clip.width)
+            assertEquals(listOf(130L, 150L, 250L), gif.clip.frames.map { it.delayMs })
+            assertTrue(gif.clip.frames.first().pixels.any { it == 0 })
+            assertTrue(images.contains(image.id))
             assertEquals(initialIds + saved.id, store.states.first().saved.map { it.id }.toSet())
         } finally {
             imageId?.let(images::remove)
@@ -74,4 +82,14 @@ class StudioImportFileTest {
         }
         Unit
     }
+
+    private fun validGif(): ByteArray = android.util.Base64.decode(
+        "R0lGODlhGAAWAIEAAAAAAP8AAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQJDQAAACwA" +
+        "AAAAGAAWAAAIPQABCBxIsKDBgwgTDgzAsCFDhQYdOoRYUGJDigQtPsQoUGMAjh01ggTgcWTJ" +
+        "kShTqlzJsqXLlzBjypyJMiAAIfkECQ8AAAAsAAAAABgAFgCBAAAAAIAAAAAAAAAACD0AAQgc" +
+        "SLCgwYMIEyoUGKChw4YLCz58GJHgRIcVB16EmBHAxgAdPW4M+ZHkyJAoU6pcybKly5cwY8qc" +
+        "iTAgACH5BAkZAAAALAAAAAAYABYAgQAAAAAA/wAAAAAAAAg9AAEIHEiwoMGDCBMqRBigocOG" +
+        "Cws+fBiR4ESHFQdehJgRwMYAHT1uDPmR5MiQKFOqXMmypcuXMGPKnCkwIAA7",
+        android.util.Base64.DEFAULT
+    )
 }

@@ -3,6 +3,7 @@ package com.alroy.pointify
 import com.alroy.pointify.core.MAX_POINTER_IMAGE_BYTES
 import com.alroy.pointify.core.PointerLimits
 import com.alroy.pointify.core.ProfileFiles
+import com.alroy.pointify.engine.CursorGif
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -10,7 +11,7 @@ import java.io.InputStream
 internal sealed interface StudioImportResult {
     data class Image(val id: String) : StudioImportResult
     data object Profile : StudioImportResult
-    data object GifNotSupported : StudioImportResult
+    data class Gif(val clip: CursorGif.Clip) : StudioImportResult
 }
 
 internal enum class StudioImportKind { Image, Profile, Gif }

@@ -6,6 +6,7 @@ import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.ProfileFiles
 import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.core.StudioStore
+import com.alroy.pointify.engine.CursorGif
 import java.io.IOException
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Dispatchers
@@ -14,6 +15,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 internal class StudioStaticImageImportFailure(cause: Exception) : IOException(cause)
+internal class StudioGifImportFailure(cause: Exception) : IOException(cause)
 
 internal class StudioFileImporter(
     private val app: Context,
@@ -29,13 +31,24 @@ internal class StudioFileImporter(
         }
         return when (input.kind) {
             StudioImportKind.Image -> importStaticFile(input.bytes)
-            StudioImportKind.Gif -> StudioImportResult.GifNotSupported
+            StudioImportKind.Gif -> importGif(input.bytes)
             StudioImportKind.Profile -> {
                 importDesign(input.bytes)
                 StudioImportResult.Profile
             }
         }
     }
+
+    private suspend fun importGif(bytes: ByteArray): StudioImportResult.Gif =
+        withContext(Dispatchers.Default) {
+            try {
+                StudioImportResult.Gif(CursorGif.decode(bytes.inputStream()))
+            } catch (error: IllegalArgumentException) {
+                throw StudioGifImportFailure(error)
+            } catch (error: IllegalStateException) {
+                throw StudioGifImportFailure(error)
+            }
+        }
 
     private suspend fun importStaticFile(bytes: ByteArray): StudioImportResult.Image = try {
         StudioImportResult.Image(importImageWith { images.importBytes(bytes) })

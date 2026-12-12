@@ -46,8 +46,11 @@ import com.alroy.pointify.core.PointerDesign
 
 @Composable
 internal fun DesignerHeader(dismiss: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+        Modifier.fillMaxWidth().testTag("designer-banner").background(
+            Brush.horizontalGradient(listOf(colors.primaryContainer, colors.surfaceContainerLow))
+        ).padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -59,8 +62,7 @@ internal fun DesignerHeader(dismiss: () -> Unit) {
             )
             Text(
                 stringResource(R.string.designer_on_device),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                style = MaterialTheme.typography.labelSmall
             )
         }
         IconButton(onClick = dismiss, modifier = Modifier.testTag("designer-close")) {
@@ -70,7 +72,6 @@ internal fun DesignerHeader(dismiss: () -> Unit) {
             )
         }
     }
-    HorizontalDivider()
 }
 
 @Composable

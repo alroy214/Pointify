@@ -5,9 +5,11 @@ import android.graphics.Color
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -84,6 +86,12 @@ class ExpertRasterTest {
 
         val prompt = compose.onNodeWithTag("designer-expert-prompt")
         val generate = compose.onNodeWithTag("designer-generate")
+        compose.onNodeWithTag("designer-banner").assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.designer_title)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.designer_on_device)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.designer_close)).assertDoesNotExist()
+        compose.onNode(hasTestTag("designer-close") and hasAnyAncestor(hasTestTag("designer-banner")))
+            .assertIsDisplayed()
         prompt.assertIsDisplayed()
         val actionWidth = generate.fetchSemanticsNode().boundsInRoot.width
         val footerWidth = compose.onNodeWithTag(

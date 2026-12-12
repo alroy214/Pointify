@@ -21,7 +21,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -38,7 +37,6 @@ import com.alroy.pointify.ActionGlyph
 import com.alroy.pointify.PointerPreview
 import com.alroy.pointify.R
 import com.alroy.pointify.StudioGlyph
-import com.alroy.pointify.core.DesignerCandidateParser
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerDesign
 
@@ -78,15 +76,7 @@ internal fun DesignerPrompt(
     clear: () -> Unit
 ) {
     if (candidate != null) DesignerCandidate(candidate, images)
-    OutlinedTextField(
-        value = description,
-        onValueChange = { changeDescription(it.take(DesignerCandidateParser.MAX_PROMPT)) },
-        label = { Text(stringResource(R.string.designer_prompt)) },
-        shape = RoundedCornerShape(16.dp),
-        minLines = 2,
-        maxLines = 4,
-        modifier = Modifier.fillMaxWidth().testTag("designer-prompt")
-    )
+    DesignerPromptField(description, changeDescription)
     if (description.isNotEmpty() || candidate != null) {
         TextButton(onClick = clear, modifier = Modifier.testTag("designer-clear")) {
             Text(stringResource(R.string.designer_clear))

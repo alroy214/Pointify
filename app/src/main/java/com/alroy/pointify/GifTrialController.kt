@@ -11,6 +11,7 @@ import com.alroy.pointify.engine.CursorGif
 import com.alroy.pointify.engine.PointerRequests
 import com.alroy.pointify.engine.SamsungEngine
 import com.alroy.pointify.engine.ScalingStartResult
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -47,6 +48,17 @@ internal class GifTrialController(private val activity: ComponentActivity) {
         val request = PointerRequest(design, activity.resources.displayMetrics.density)
         return begin(animated.clip, request, model, ::expertForeground)
     }
+
+    suspend fun startImported(bytes: ByteArray, model: StudioViewModel): Boolean {
+        if (!importForeground()) return false
+        val clip = withContext(Dispatchers.IO) { CursorGif.decode(bytes.inputStream()) }
+        val state = model.store.states.first()
+        val request = PointerRequest(state.draft, activity.resources.displayMetrics.density)
+        return begin(clip, request, model, ::importForeground)
+    }
+
+    private fun importForeground(): Boolean =
+        available() && activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
 
     private fun expertForeground(): Boolean = isExpertPreview() && available() &&
         activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)

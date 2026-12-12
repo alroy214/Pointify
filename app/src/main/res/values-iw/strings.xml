@@ -356,4 +356,9 @@
     <string name="designer_input_guided">מודרך</string>
     <string name="designer_input_direct">ישיר</string>
     <string name="designer_input_free_text">טקסט חופשי (מקומי)</string>
+    <string name="status_gif_import_not_supported">ייבוא GIF עדיין לא נתמך. אפשר לבחור PNG, WebP או JPEG.</string>
+    <string name="gif_import_trial_title">לנסות GIF כסמן?</string>
+    <string name="gif_import_trial_description">הניסוי משנה זמנית את סמן המערכת. הוא לא שומר ולא מפרסם את ה־GIF.</string>
+    <string name="gif_import_trial_confirm">לנסות GIF</string>
+    <string name="status_gif_trial_failed">לא ניתן להפעיל את הניסוי. יש לבחור GIF תקין שנתמך בגרסת הבדיקה.</string>
 </resources>

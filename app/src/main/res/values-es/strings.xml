@@ -351,4 +351,9 @@
     <string name="designer_input_guided">Guiado</string>
     <string name="designer_input_direct">Directo</string>
     <string name="designer_input_free_text">Texto libre (local)</string>
+    <string name="status_gif_import_not_supported">Aún no se pueden importar GIF. Elige PNG, WebP o JPEG.</string>
+    <string name="gif_import_trial_title">¿Probar GIF como cursor?</string>
+    <string name="gif_import_trial_description">La prueba cambia temporalmente el cursor del sistema. No guarda ni publica este GIF.</string>
+    <string name="gif_import_trial_confirm">Probar GIF</string>
+    <string name="status_gif_trial_failed">No se pudo iniciar la prueba. Elige un GIF válido compatible con esta versión Preview.</string>
 </resources>

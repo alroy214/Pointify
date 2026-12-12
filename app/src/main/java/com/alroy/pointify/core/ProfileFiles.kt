@@ -56,7 +56,7 @@ internal object ProfileFiles {
             }.toString().toByteArray(Charsets.UTF_8).also { require(it.size <= LIMIT) }
     }
 
-    fun read(context: Context, uri: Uri, images: LocalImages): SavedPointer {
+    fun readImportBytes(context: Context, uri: Uri): ByteArray {
         val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
             val out = ByteArrayOutputStream()
             val buffer = ByteArray(PointerLimits.IO_BUFFER_BYTES)
@@ -70,7 +70,7 @@ internal object ProfileFiles {
             }
             out.toByteArray()
         } ?: error("File unavailable")
-        return decode(bytes, images)
+        return bytes
     }
 
     fun decode(bytes: ByteArray, images: LocalImages): SavedPointer {

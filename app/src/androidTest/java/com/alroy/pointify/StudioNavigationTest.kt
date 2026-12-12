@@ -63,10 +63,16 @@ class StudioNavigationTest {
     private fun scrollPosition(tag: String) = range(tag).value()
 
     private fun select(stage: String) {
-        compose.onNodeWithTag("nav-" + stage).performClick()
+        val tag = "nav-" + stage
+        // The main list can reappear before the Glass navigation bar after leaving a detail.
+        // Wait for the actual action target rather than injecting into a transitional tree.
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithTag(tag).fetchSemanticsNodes().size == 1
+        }
+        compose.onNodeWithTag(tag).assertIsDisplayed().performClick()
         compose.waitUntil(10_000) {
             compose.onAllNodes(
-                hasTestTag("nav-" + stage) and isSelected()
+                hasTestTag(tag) and isSelected()
             ).fetchSemanticsNodes().isNotEmpty()
         }
         compose.waitForIdle()

@@ -66,8 +66,8 @@ jobs:
           echo "ARM64 bridge bytes: base $before, including local flame $after"
           test "$after" -le "$((before + 8192))"
           if find "$staged" -name 'model.onnx' | grep -q .; then exit 1; fi
-          gradle :app:assembleRelease -PpointifyEmbeddedSpriteLocalLab=true "-PpointifyDownloadableSpritePath=$staged"
-          find app/build/outputs/apk/release -name '*.apk' -printf 'Unsigned isolated APK bytes: %s\n'
+          gradle :app:assembleDebug -PpointifyEmbeddedSpriteLocalLab=true "-PpointifyDownloadableSpritePath=$staged"
+          find app/build/outputs/apk/debug -name '*.apk' -printf 'Isolated debug lab APK bytes: %s\n'
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

@@ -60,43 +60,7 @@ jobs:
             "$ndk" "$RUNNER_TEMP/fire-support" "$staged"
           bridge="$staged/jniLibs/arm64-v8a/libpointify_sprite.so"
           "$tools/llvm-readelf" --file-header "$bridge" | grep AArch64
-          "$tools/llvm-nm" -D "$bridge" | grep 'Java_com_alroy_pointify_designer_SpriteNative_flameMotion
-          before=$(wc -c < "$baseline")
-          after=$(wc -c < "$bridge")
-          echo "ARM64 bridge bytes: base $before, including local flame $after"
-          test "$after" -le "$((before + 8192))"
-          if find "$staged" -name 'model.onnx' | grep -q .; then exit 1; fi
-          gradle :app:assembleRelease -PpointifyEmbeddedSpriteLocalLab=true "-PpointifyDownloadableSpritePath=$staged"
-          find app/build/outputs/apk/release -name '*.apk' -printf 'Unsigned isolated APK bytes: %s\n'
-      - name: Enable KVM
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: '35'
-          arch: x86_64
-          target: google_apis
-          script: gradle :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.alroy.pointify.designer.ExpertFlamePanelTest
-      - name: Require both local-only and no-fallback UI cases to execute
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          import xml.etree.ElementTree as ET
-          expected = {
-              "flamePreviewCannotUseLegacyCommunityActionButCanSwitchBackToPulse",
-              "unavailableFlameKeepsOriginalAndDoesNotOpenPulseOrPublishing",
-          }
-          passed = {
-              case.get("name")
-              for path in Path("app/build/outputs/androidTest-results").rglob("*.xml")
-              for case in ET.parse(path).iter("testcase")
-              if case.get("classname", "").endswith(".ExpertFlamePanelTest") and len(case) == 0
-          }
-          assert passed == expected, (expected, passed)
-          PY
-
+          "$tools/llvm-nm" -D "$bridge" | grep -F 'Java_com_alroy_pointify_designer_SpriteNative_flameMotion'
           before=$(wc -c < "$baseline")
           after=$(wc -c < "$bridge")
           echo "ARM64 bridge bytes: base $before, including local flame $after"

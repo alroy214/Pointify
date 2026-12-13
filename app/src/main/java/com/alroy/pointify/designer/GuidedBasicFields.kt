@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -31,11 +30,7 @@ internal fun GuidedBasicFields(
     var shape by rememberSaveable { mutableStateOf("") }
     var fill by rememberSaveable { mutableStateOf("") }
     var outline by rememberSaveable { mutableStateOf("") }
-    var size by rememberSaveable { mutableStateOf("") }
-    var stroke by rememberSaveable { mutableStateOf("") }
-    var opacity by rememberSaveable { mutableStateOf("") }
-    var advanced by rememberSaveable { mutableStateOf(false) }
-    val request = guidedBasicFieldRequest(shape, fill, outline, size, stroke, opacity)
+    val request = guidedBasicFieldRequest(shape, fill, outline, "", "", "")
     LaunchedEffect(request) { onRequest(request) }
     Text(
         stringResource(R.string.designer_guided_title),
@@ -49,25 +44,14 @@ internal fun GuidedBasicFields(
         )
     }
     GuidedShapePicker(shape) { shape = it }
-    GuidedField(fill, { fill = it }, R.string.designer_guided_fill, "fill")
-    GuidedField(outline, { outline = it }, R.string.designer_guided_outline, "outline")
-    TextButton(onClick = { advanced = !advanced }) {
-        Text(stringResource(R.string.designer_guided_advanced))
-    }
-    if (advanced) {
-        GuidedField(size, { size = it }, R.string.designer_guided_size, "size")
-        GuidedField(stroke, { stroke = it }, R.string.designer_guided_stroke, "stroke")
-        GuidedField(opacity, { opacity = it }, R.string.designer_guided_opacity, "opacity")
-    }
+    GuidedColorPicker(fill, { fill = it }, R.string.designer_guided_fill, "fill", allowNone = false)
+    GuidedColorPicker(outline, { outline = it }, R.string.designer_guided_outline, "outline", allowNone = true)
     if (request.isNotEmpty()) {
         TextButton(
             onClick = {
                 shape = ""
                 fill = ""
                 outline = ""
-                size = ""
-                stroke = ""
-                opacity = ""
                 clear()
             },
             modifier = Modifier.testTag("designer-clear")
@@ -102,15 +86,40 @@ internal fun guidedBasicFieldRequest(
     }
 }
 
+private val manualColors = mapOf(
+    "" to R.string.designer_guided_color_default,
+    "black" to R.string.designer_guided_color_black,
+    "white" to R.string.designer_guided_color_white,
+    "blue" to R.string.designer_guided_color_blue,
+    "red" to R.string.designer_guided_color_red,
+    "green" to R.string.designer_guided_color_green,
+    "purple" to R.string.designer_guided_color_purple,
+    "none" to R.string.designer_guided_color_none
+)
+
 @Composable
-private fun GuidedField(value: String, set: (String) -> Unit, label: Int, tag: String) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = { set(it.take(MAX_GUIDED_FIELD_LENGTH)) },
-        label = { Text(stringResource(label)) },
-        singleLine = true,
-        modifier = Modifier.fillMaxWidth().testTag("designer-guided-$tag")
-    )
+private fun GuidedColorPicker(value: String, set: (String) -> Unit, label: Int, tag: String, allowNone: Boolean) {
+    var selecting by remember { mutableStateOf(false) }
+    Text(stringResource(label))
+    Box {
+        TextButton(
+            onClick = { selecting = true },
+            modifier = Modifier.fillMaxWidth().testTag("designer-guided-$tag")
+        ) { Text(stringResource(manualColors.getValue(value))) }
+        DropdownMenu(expanded = selecting, onDismissRequest = { selecting = false }) {
+            manualColors.forEach { (key, name) ->
+                if (key != "none" || allowNone) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(name)) },
+                        onClick = {
+                            set(key)
+                            selecting = false
+                        }
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -144,7 +153,4 @@ private fun GuidedShapePicker(shape: String, setShape: (String) -> Unit) {
             }
         }
     }
-    GuidedField(shape, setShape, R.string.designer_guided_shape, "shape")
 }
-
-private const val MAX_GUIDED_FIELD_LENGTH = 64

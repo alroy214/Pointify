@@ -2,10 +2,12 @@
 No app instrumentation dependencies are linked into this test.
 Run only against the disposable CI emulator.
 """
+import hashlib
 import re
 import subprocess
 import time
 import xml.etree.ElementTree as ET
+from zipfile import ZipFile
 
 PACKAGE = "com.alroy.pointify.preview"
 ACTIVITY = PACKAGE + "/com.alroy.pointify.MainActivity"
@@ -119,6 +121,13 @@ assert "android.permission.POST_NOTIFICATIONS" in permissions, (
     "Optimized Preview APK lacks the DeX notification permission"
 )
 
+# Check the same optimized build that is already installed by ci-emulator.sh.
+with ZipFile("ci-apks/preview-release.apk") as apk:
+    model = apk.read("assets/designer/free-text-v1.p95.gz")
+    assert len(model) == 1_558_746
+    assert hashlib.sha256(model).hexdigest() == (
+        "7f55206b963ff78160ed84204fa180f8671cb52198ec8b5bc4f0c59042552b0f"
+    ), "Preview bundled the wrong offline cursor model"
 adb("logcat", "-c")
 root = launch()
 tap(root, "Settings")
@@ -145,8 +154,20 @@ for _ in range(4):
     root = ui()
 wait_for("Settings", "Pointer behavior")
 adb("shell", "am", "force-stop", PACKAGE)
-launch()
+root = launch()
+tap(root, "Customize")
+root = wait_for("AI Suggestion")
+tap(root, "AI Suggestion")
+root = wait_for("Describe your cursor", "Generate")
+assert not matches(root, "Choose shape"), "Preview opened manual tools instead of Basic text"
+tap(root, "Describe your cursor")
+adb("shell", "input", "text", "thin%sblue%sarrow%swith%swhite%soutline")
+# Close the keyboard explicitly before requiring the visible Generate control.
+adb("shell", "input", "keyevent", "KEYCODE_BACK")
+root = wait_for("Generate")
+tap(root, "Generate")
+wait_for("Use design")
 assert adb("shell", "pidof", PACKAGE).strip()
 crashes = adb("logcat", "-d", "-s", "AndroidRuntime:E")
 assert not ("FATAL EXCEPTION" in crashes and PACKAGE in crashes), crashes
-print("Optimized Preview smoke test passed: launch, navigation, settings and cold relaunch.")
+print("Optimized Preview smoke test passed: launch, navigation, settings, cold relaunch, and local Basic generation.")

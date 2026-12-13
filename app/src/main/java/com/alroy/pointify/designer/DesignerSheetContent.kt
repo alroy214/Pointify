@@ -85,15 +85,16 @@ internal fun DesignerPrompt(
     clear: () -> Unit,
     openExpert: (() -> Unit)?,
     guided: Boolean = false,
-    unsupportedGuidedInput: Boolean = false
+    noCandidate: Boolean = false
 ) {
-    DesignerExpert(openExpert)
     if (guided) {
         if (candidate != null) DesignerCandidate(candidate, images)
-        GuidedBasicFields(changeDescription, clear, unsupportedGuidedInput)
+        GuidedBasicFields(changeDescription, clear, noCandidate)
+        DesignerExpert(openExpert)
         return
     }
     DesignerPromptField(description, changeDescription)
+    if (noCandidate) Text(stringResource(R.string.designer_text_try_description))
     if (candidate != null) DesignerCandidate(candidate, images)
     if (description.isNotEmpty() || candidate != null) {
         TextButton(onClick = clear, modifier = Modifier.testTag("designer-clear")) {
@@ -101,6 +102,7 @@ internal fun DesignerPrompt(
         }
     }
     DesignerSuggestions(description, changeDescription)
+    DesignerExpert(openExpert)
 }
 
 @Composable
@@ -216,13 +218,8 @@ internal fun DesignerExpert(open: (() -> Unit)?, checked: Boolean = false) {
                 )
                 Text(
                     stringResource(
-                        if (open ==
-                            null
-                        ) {
-                            R.string.designer_expert_description
-                        } else {
-                            R.string.designer_on_device
-                        }
+                        if (open == null && !checked) R.string.designer_expert_description
+                        else R.string.designer_expert_mode_note
                     ),
                     style = MaterialTheme.typography.bodySmall
                 )

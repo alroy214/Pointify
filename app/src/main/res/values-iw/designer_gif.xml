@@ -1,5 +1,5 @@
 <resources>
-    <string name="designer_gif_generate">יצירת אנימציית פעימה</string>
+    <string name="designer_gif_generate">יצירת GIF</string>
     <string name="designer_gif_preview">תצוגה מקדימה של סמן מונפש</string>
     <string name="designer_gif_try">ניסיון עם הסמן המונפש</string>
     <string name="designer_gif_unavailable">אי אפשר לנסות סמן מערכת בגרסת הקושחה הזו.</string>

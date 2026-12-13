@@ -5,6 +5,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -55,6 +56,7 @@ class DesignerSharedPromptTest {
                 }
             }
             compose.onNodeWithText(context.getString(R.string.designer_action)).performClick()
+            compose.onNodeWithTag("designer-input-NANO").assertIsSelected()
             compose.onNodeWithTag("designer-prompt").performTextInput("Blue dragon")
             compose.onNodeWithTag("designer-refresh-suggestions").performScrollTo().performClick()
             compose.onNodeWithTag("designer-prompt").assertTextContains("Blue dragon")

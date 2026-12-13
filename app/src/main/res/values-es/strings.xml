@@ -346,11 +346,11 @@
     <string name="designer_expert_caption_review">Descripción sugerida: %1$s</string>
     <string name="designer_expert_caption_use">Usar esta descripción</string>
     <string name="designer_expert_caption_failed">No hay sugerencias. Puedes editar la descripción.</string>
-    <string name="designer_input_choice">Método de entrada</string>
+    <string name="designer_input_choice">Modelo</string>
     <string name="designer_input_nano">Nano</string>
-    <string name="designer_input_guided">Guiado</string>
+    <string name="designer_input_guided">Manual</string>
     <string name="designer_input_direct">Directo</string>
-    <string name="designer_input_free_text">Texto libre (local)</string>
+    <string name="designer_input_free_text">Texto libre</string>
     <string name="editor_transfer_current_preview">Vista previa actual en PNG</string>
     <string name="editor_transfer_last_saved">Último diseño guardado</string>
     <string name="editor_transfer_png_destination">Vista previa actual como PNG; elige dónde guardarla</string>
@@ -359,4 +359,7 @@
     <string name="status_profile_import_too_large">El archivo de diseño es demasiado grande. Elige un archivo de hasta 12 MB.</string>
     <string name="status_gif_import_not_supported">La importación de GIF aún no está disponible. Elige PNG, WebP o JPEG.</string>
     <string name="designer_refresh_suggestions">Actualizar</string>
+    <string name="designer_expert_mode_note">Crea un PNG o un GIF animado.</string>
+    <string name="designer_text_not_available">El diseño por texto no está disponible en este dispositivo. Puedes elegir el modo manual.</string>
+    <string name="designer_text_try_description">Describe una forma y un color sencillos, como una flecha azul fina.</string>
 </resources>

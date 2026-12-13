@@ -9,8 +9,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
+internal const val FREE_TEXT_MODEL_FILE = "free-text-v1.p95.gz"
+
 /** Signed APK asset; all input processing is local and returns only an editable proposal. */
 internal class FreeTextDesignerProvider(private val assets: AssetManager) : DesignerProvider {
+    override val allowsNoCandidate: Boolean get() = true
+
     private val model: WordPieceCursorHead? by lazy {
         try {
             val bytes = ByteArray(MODEL_BYTES)
@@ -62,7 +66,7 @@ internal class FreeTextDesignerProvider(private val assets: AssetManager) : Desi
     override fun close() = Unit
 
     private companion object {
-        const val MODEL_PATH = "designer/free-text-v1.p95.gz"
+        const val MODEL_PATH = "designer/$FREE_TEXT_MODEL_FILE"
         const val MODEL_BYTES = 1_558_746
         const val MODEL_SHA256 = "7f55206b963ff78160ed84204fa180f8671cb52198ec8b5bc4f0c59042552b0f"
     }

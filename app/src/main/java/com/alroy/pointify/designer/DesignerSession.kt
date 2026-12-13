@@ -26,7 +26,7 @@ internal data class DesignerState(
     val phase: DesignerPhase = DesignerPhase.CHECKING,
     val candidate: PointerDesign? = null,
     val downloadedBytes: Long? = null,
-    val unsupportedGuidedInput: Boolean = false
+    val noCandidate: Boolean = false
 )
 
 internal class DesignerSession(private val provider: DesignerProvider) : AutoCloseable {
@@ -43,7 +43,7 @@ internal class DesignerSession(private val provider: DesignerProvider) : AutoClo
         if (current.phase ==
             DesignerPhase.READY
         ) {
-            update(current.copy(candidate = null, unsupportedGuidedInput = false))
+            update(current.copy(candidate = null, noCandidate = false))
         }
     }
 
@@ -70,8 +70,8 @@ internal class DesignerSession(private val provider: DesignerProvider) : AutoClo
                 provider.generateDescription(description)
             }
             currentCoroutineContext().ensureActive()
-            if (response == null && guided) {
-                update(DesignerState(DesignerPhase.READY, unsupportedGuidedInput = true))
+            if (response == null && provider.allowsNoCandidate) {
+                update(DesignerState(DesignerPhase.READY, noCandidate = true))
             } else {
                 val candidate = requireNotNull(response?.let(DesignerCandidateParser::parse))
                 update(DesignerState(DesignerPhase.READY, candidate))

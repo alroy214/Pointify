@@ -4,6 +4,7 @@ internal enum class DesignerAvailability { READY, DOWNLOADABLE, DOWNLOADING, UNA
 
 internal interface DesignerProvider : AutoCloseable {
     val guided: Boolean get() = false
+    val allowsNoCandidate: Boolean get() = guided
 
     suspend fun availability(): DesignerAvailability
     suspend fun download(onProgress: (Long) -> Unit)

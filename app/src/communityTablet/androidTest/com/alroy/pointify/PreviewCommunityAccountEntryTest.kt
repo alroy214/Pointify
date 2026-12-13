@@ -171,7 +171,6 @@ class PreviewCommunityAccountEntryTest {
             appearance = Appearance(),
             scrollProgress = 0f,
             visibleSection = Screen.Home,
-            requestedSection = null,
             transitioningSection = null,
             previewSeconds = 0,
             snackbar = remember { SnackbarHostState() },
@@ -257,6 +256,7 @@ class PreviewCommunityAccountEntryTest {
         override suspend fun loadMyProfile() =
             ProfileDraft("cosmic_otter_0042", "cosmic_otter_0042")
         override suspend fun saveMyProfile(profile: ProfileDraft) = profile
+        override suspend fun hideOwnDesign(id: String) = Unit
     }
 
     private class ProfileTransferFixture :

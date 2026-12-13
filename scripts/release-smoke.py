@@ -122,7 +122,7 @@ assert "android.permission.POST_NOTIFICATIONS" in permissions, (
 adb("logcat", "-c")
 root = launch()
 tap(root, "Settings")
-root = wait_for("App appearance", "Remouse on boot")
+root = wait_for("App appearance", "Keep my pointer after restart")
 tap(root, "App appearance")
 # The overview link now opens Settings at the appearance section, not its top.
 root = wait_for("Settings", "Theme")

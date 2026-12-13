@@ -359,4 +359,7 @@
     <string name="status_profile_import_too_large">El archivo de diseño es demasiado grande. Elige un archivo de hasta 12 MB.</string>
     <string name="status_gif_import_not_supported">La importación de GIF aún no está disponible. Elige PNG, WebP o JPEG.</string>
     <string name="designer_refresh_suggestions">Actualizar</string>
+    <string name="community_home_load_problem">No se pudieron cargar los diseños de la comunidad.</string>
+    <string name="community_home_retry_catalog">Volver a intentar</string>
+    <string name="community_home_showing_previous">Se muestran los diseños cargados anteriormente.</string>
 </resources>

@@ -4,7 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -18,7 +17,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -87,7 +85,6 @@ fun CommunityHostRoute(
                     session = session,
                     account = state,
                     preview = preview,
-                    onBack = backFromProfile,
                     onPublish = {
                         profileOpen = false
                         session.gallery.openPublish()
@@ -202,7 +199,6 @@ private fun CommunityProfilePage(
     session: CommunityHostControllers,
     account: CommunityAccountUi,
     preview: @Composable (GalleryDesign, Modifier) -> Unit,
-    onBack: () -> Unit,
     onPublish: () -> Unit,
     onSignOut: () -> Unit,
 ) {
@@ -212,14 +208,7 @@ private fun CommunityProfilePage(
                 .verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                TextButton(onClick = onBack) { Text(stringResource(R.string.community_back)) }
-                Text(stringResource(R.string.community_my_profile), style = MaterialTheme.typography.headlineSmall)
-            }
+            Text(stringResource(R.string.community_my_profile), style = MaterialTheme.typography.headlineSmall)
             session.profile?.let { profile ->
                 Card(
                     modifier = Modifier.fillMaxWidth(),

@@ -12,6 +12,9 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -39,22 +42,25 @@ class WallpaperAppearancePickerTest {
     @Test
     fun wallpaperKeepsRtlPickersAvailableAndOnlyApplyChangesTheMode() {
         val base = InstrumentationRegistry.getInstrumentation().targetContext
-        val configuration = Configuration(base.resources.configuration).apply {
-            val hebrew = Locale.forLanguageTag("he")
-            setLocale(hebrew)
-            setLayoutDirection(hebrew)
-        }
+        val configuration =
+            Configuration(base.resources.configuration).apply {
+                val hebrew = Locale.forLanguageTag("he")
+                setLocale(hebrew)
+                setLayoutDirection(hebrew)
+            }
         val rtl = base.createConfigurationContext(configuration)
-        val initial = StudioState(
-            theme = ThemeMode.Dark,
-            dynamic = true,
-            appearance = Appearance(
-                accent = 0xff123456.toInt(),
-                surface = 0xff202123.toInt(),
-                foreground = 0xffeeeedd.toInt(),
-                compact = true
+        val initial =
+            StudioState(
+                theme = ThemeMode.Dark,
+                dynamic = true,
+                appearance =
+                Appearance(
+                    accent = 0xff123456.toInt(),
+                    surface = 0xff202123.toInt(),
+                    foreground = 0xffeeeedd.toInt(),
+                    compact = true
+                )
             )
-        )
         val state = mutableStateOf(initial)
         compose.setContent {
             CompositionLocalProvider(
@@ -77,18 +83,27 @@ class WallpaperAppearancePickerTest {
         }
 
         val accent = compose.onNodeWithText(rtl.getString(R.string.ui_accent))
-        val swatch = compose.onNodeWithContentDescription(
-            rtl.getString(R.string.a11y_color_hex, "3B82F6")
-        )
+        // A platform dialog may resolve text in the activity configuration.
+        val swatch = compose.onNodeWithContentDescription("3B82F6", substring = true)
+        val apply =
+            (
+                hasText(rtl.getString(R.string.ui_apply_color)) or
+                    hasText(base.getString(R.string.ui_apply_color))
+                ) and hasAnyAncestor(isDialog())
+        val cancel =
+            (
+                hasText(rtl.getString(R.string.ui_cancel)) or
+                    hasText(base.getString(R.string.ui_cancel))
+                ) and hasAnyAncestor(isDialog())
         accent.performScrollTo().performClick()
         compose.runOnIdle { assertEquals(initial, state.value) }
         swatch.performScrollTo().performClick()
-        compose.onNodeWithText(rtl.getString(R.string.ui_cancel)).performClick()
+        compose.onNode(cancel).performClick()
         compose.runOnIdle { assertEquals(initial, state.value) }
 
         accent.performScrollTo().performClick()
         swatch.performScrollTo().performClick()
-        compose.onNodeWithText(rtl.getString(R.string.ui_apply_color)).performClick()
+        compose.onNode(apply).performClick()
         compose.runOnIdle {
             assertEquals(
                 initial.copy(

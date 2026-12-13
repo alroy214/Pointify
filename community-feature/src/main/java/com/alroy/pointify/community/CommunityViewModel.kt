@@ -229,15 +229,22 @@ class CommunityViewModel(
         social = social?.let { if (it.designId == id) it.copy(starred = starred, rating = rating) else it },
     )
 
-    private fun hasCard(id: String) =
-        (mutable.value.homeCatalog.orEmpty() + mutable.value.gallery.designs).any { it.id == id }
+    private fun hasCard(id: String, inGallery: Boolean): Boolean {
+        val current = mutable.value
+        if (inGallery) {
+            return current.collection == CatalogCollection.DESIGNS &&
+                current.gallery.loadState == GalleryLoadState.Ready &&
+                current.gallery.designs.any { it.id == id }
+        }
+        return current.homeFailure == null &&
+            (current.homeCatalog.orEmpty() + current.gallery.designs).any { it.id == id }
+    }
 
     /** Hydrate only visible cards; deduplicate requests within this authenticated session. */
-    fun ensureCardStar(id: String) {
+    fun ensureCardStar(id: String, inGallery: Boolean = false) {
         val old = mutable.value
-        if (closed || !canInteract || old.homeFailure != null || old.gallery.refreshing ||
-            id in old.homeStars || id in old.homeStarBusy || homeStarJobs[id]?.isActive == true ||
-            !hasCard(id)) return
+        if (closed || !canInteract || old.gallery.refreshing || id in old.homeStars ||
+            id in old.homeStarBusy || homeStarJobs[id]?.isActive == true || !hasCard(id, inGallery)) return
         val generation = homeRevision
         val version = cardStarVersions[id] ?: 0L
         homeStarJobs[id] = viewModelScope.launch {
@@ -252,10 +259,14 @@ class CommunityViewModel(
         }
     }
 
-    fun toggleHomeStar(id: String) {
+    fun toggleHomeStar(id: String) = toggleCardStar(id, inGallery = false)
+
+    fun toggleGalleryStar(id: String) = toggleCardStar(id, inGallery = true)
+
+    private fun toggleCardStar(id: String, inGallery: Boolean) {
         val old = mutable.value
-        if (closed || !canInteract || old.homeFailure != null || old.gallery.refreshing ||
-            !hasCard(id) || id in old.homeStarBusy ||
+        if (closed || !canInteract || old.gallery.refreshing ||
+            !hasCard(id, inGallery) || id in old.homeStarBusy ||
             (old.screen == CommunityScreen.DETAILS && old.gallery.selectedDesignId == id)) return
         homeStarJobs[id]?.cancel()
         val generation = homeRevision

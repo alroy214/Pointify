@@ -34,6 +34,28 @@ def active(member, now):
     hold = value(member).get("accountDeletionHold", False)
     return hold is False or (type(hold) is Timestamp and date(hold) <= now)
 
+def erasure_allows_legacy_write(db, tx, uid):
+    # Exact #159 trusted account marker, read inside each Admin transaction.
+    # A precisely reported missing marker preserves pre-fence compatibility;
+    # an omitted/malformed response must not masquerade as absence.
+    name = db.path(("communityAccountVisibility", sha256(uid.encode("utf-8")).hexdigest()))
+    rows = db.request("POST", ":batchGet", {
+        "documents": [name], "transaction": tx, "mask": {"fieldPaths": ["state"]},
+    })
+    if type(rows) is not list or len(rows) != 1 or type(rows[0]) is not dict:
+        raise FirestoreError("ERASURE_FENCE_UNAVAILABLE")
+    row = rows[0]
+    if row.get("missing") == name and "found" not in row:
+        return True
+    found = row.get("found")
+    if "missing" in row or type(found) is not dict or found.get("name") != name:
+        raise FirestoreError("ERASURE_FENCE_UNAVAILABLE")
+    typed = found.get("fields")
+    state = typed.get("state") if type(typed) is dict else None
+    # Reversible Hide behavior is unchanged here; no additional public route.
+    return state in ({"stringValue": "visible"}, {"stringValue": "hidden"})
+
+
 def ranged(value, low, high):
     return type(value) in (int, float) and low <= value <= high
 
@@ -122,6 +144,7 @@ class DurableExpertPublisher:
         ticket = ("expertStages", self.receipt_id(receipt))
 
         def draft_snapshot(tx):
+            require(erasure_allows_legacy_write(self.db, tx, uid), "account cleanup pending")
             c, e, membership, draft, old, image, entry, media, row = self.db.read(
                 tx, *gates, design, lock, legacy, publication, child, catalog)
             now = self.clock()
@@ -146,6 +169,7 @@ class DurableExpertPublisher:
         version = self.db.transact(draft_snapshot)
 
         def stage(tx):
+            require(erasure_allows_legacy_write(self.db, tx, uid), "account cleanup pending")
             c, e, membership, draft, old, image, entry, published_media, row = self.db.read(
                 tx, *gates, design, lock, legacy, publication, child, catalog)
             now = self.clock()
@@ -171,6 +195,8 @@ class DurableExpertPublisher:
             return self.db.transact(stage)
         except Exception:
             def release(tx):
+                if not erasure_allows_legacy_write(self.db, tx, uid):
+                    return None, []  # Account cleanup owns the lock after its fence.
                 [old] = self.db.read(tx, lock)
                 item = value(old)
                 writes = ([{"delete": self.db.path(lock), "currentDocument": {"updateTime": old.version}}]
@@ -204,6 +230,7 @@ class DurableExpertPublisher:
         ticket, lock = ("expertStages", receipt_id), ("expertStageLocks", uid)
 
         def consume(tx):
+            require(erasure_allows_legacy_write(self.db, tx, uid), "account cleanup pending")
             c, e, membership, staged, current_lock = self.db.read(tx, *self.gates(uid), ticket, lock)
             now = self.clock()
             require(active(membership, now), "receipt unavailable")
@@ -250,6 +277,7 @@ class DurableExpertPublisher:
         design_id, _, _, publication, child, catalog = self.paths(uid, slot)
 
         def retract(tx):
+            require(erasure_allows_legacy_write(self.db, tx, uid), "account cleanup pending")
             parent, media, row = self.db.read(tx, publication, child, catalog)
             item = value(parent)
             require(item.get("ownerUid") == uid and item.get("slot") == str(slot), "publication unavailable")
@@ -273,6 +301,7 @@ class DurableExpertPublisher:
         ticket, lock = ("expertStages", receipt_id), ("expertStageLocks", uid)
 
         def remove(tx):
+            require(erasure_allows_legacy_write(self.db, tx, uid), "account cleanup pending")
             staged, current_lock = self.db.read(tx, ticket, lock)
             item = value(staged)
             require(item.get("ownerUid") == uid and item.get("state") == "pending", "receipt unavailable")

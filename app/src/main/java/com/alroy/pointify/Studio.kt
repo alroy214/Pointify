@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -41,6 +42,7 @@ import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.core.StudioState
 import com.alroy.pointify.core.StudioStore
 import com.alroy.pointify.core.recoverOperation
+import com.alroy.pointify.designer.LocalOpenCommunityForExpert
 import com.alroy.pointify.engine.EngineResult
 import com.alroy.pointify.engine.PointerEngine
 import com.alroy.pointify.engine.PointerRequests
@@ -130,7 +132,13 @@ private fun StudioSessionContent(
             problem = problem,
             home = { content.Home(wide, problem) },
             library = { content.Library(wide) },
-            editor = { anchor -> content.Editor(wide, anchor) },
+            editor = { anchor ->
+                CompositionLocalProvider(
+                    LocalOpenCommunityForExpert provides { navigation.expand(Screen.Community) }
+                ) {
+                    content.Editor(wide, anchor)
+                }
+            },
             settings = { anchor -> content.Settings(anchor) },
             community = { CommunityTabletPage(navigation::back) }
         )

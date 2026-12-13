@@ -130,15 +130,13 @@ private fun ShowcaseLoadedBody(
 ) {
     val ignored = ui.gallery.filter.ignoredCreators
     val designs = ui.homeCatalog?.filterNot { it.creatorId in ignored }?.take(SHOWCASE_LIMIT)
-    val failure = ui.homeFailure ?: ui.gallery.failure
+    val failure = ui.homeFailure
     val hasPublicCache = !designs.isNullOrEmpty() && ui.publicCatalog
     when {
+        ui.homeLoading && !hasPublicCache -> ShowcaseSkeleton()
         failure != null && !hasPublicCache -> ShowcaseNotice(
-            if (failure == CommunityFailure.CONNECTION) {
-                R.string.community_home_offline
-            } else {
-                R.string.community_home_unavailable
-            }
+            message = R.string.community_home_load_problem,
+            retry = controller::retryHome
         )
         !designs.isNullOrEmpty() -> ShowcaseCatalog(designs, host, controller, ui, failure, open)
         designs != null -> ShowcaseNotice(R.string.community_home_empty, open)
@@ -158,7 +156,10 @@ private fun ShowcaseCatalog(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (failure == CommunityFailure.CONNECTION) {
-            ShowcaseNotice(R.string.community_home_cached)
+            ShowcaseNotice(
+                message = R.string.community_home_showing_previous,
+                retry = if (ui?.homeLoading == true) null else controller::retryHome
+            )
         } else if (!controller.canInteract) {
             ShowcaseNotice(R.string.community_home_guest_browse)
         }
@@ -171,7 +172,7 @@ private fun ShowcaseCatalog(
 }
 
 @Composable
-private fun ShowcaseNotice(message: Int, open: (() -> Unit)? = null) {
+private fun ShowcaseNotice(message: Int, open: (() -> Unit)? = null, retry: (() -> Unit)? = null) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
@@ -198,6 +199,11 @@ private fun ShowcaseNotice(message: Int, open: (() -> Unit)? = null) {
                         MaterialTheme.typography.bodyMedium
                     }
                 )
+                if (retry != null) {
+                    FilledTonalButton(onClick = retry) {
+                        Text(stringResource(R.string.community_home_retry_catalog))
+                    }
+                }
                 if (open != null) {
                     Text(
                         stringResource(R.string.community_home_empty_message),

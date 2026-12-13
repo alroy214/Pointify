@@ -11,6 +11,7 @@ import re
 from PIL import Image
 
 from bridge_receipt import MAX_TRUSTED_REQUEST, receipt_digest
+from expert_writer_fence import owner_marker_path, require_private_writes
 from firestore_claim import _int, _str
 from firestore_server import Firestore
 from pointify_sprite_renderer import PointifySpriteRenderer
@@ -51,6 +52,7 @@ def _check_pilot(db, uid):
 def _finish(db, uid, job_id, provider, generation, receipt, rendered, kind, clock):
     """Commit exact review bytes to an admin-owned private record, fenced by lease and receipt."""
     owner = sha256(uid.encode()).hexdigest()
+    marker = owner_marker_path(db, owner)
     ident = f"{owner}-{job_id}"
     job = db.path(f"expertV2TrustedJobs/{ident}")
     review = db.path(f"expertV2PrivateReviews/{ident}")
@@ -69,9 +71,10 @@ def _finish(db, uid, job_id, provider, generation, receipt, rendered, kind, cloc
     txn = db.request("beginTransaction", {})["transaction"]
     committed = False
     try:
-        names = [job, receipt[0], review]
-        data = {row["found"]["name"]: row["found"] for row in db.request(
-            "batchGet", {"documents": names, "transaction": txn}) if "found" in row}
+        names = [job, receipt[0], review, marker]
+        rows = db.request("batchGet", {"documents": names, "transaction": txn})
+        require_private_writes(rows, marker)
+        data = {row["found"]["name"]: row["found"] for row in rows if "found" in row}
         state = data.get(job, {}).get("fields", {})
         if (_str(state, "status") != "claimed" or _str(state, "provider") != provider
                 or _int(state, "generation") != generation

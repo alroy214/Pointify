@@ -52,7 +52,8 @@ jobs:
           script: |
             cd prototypes/expert-source-motion-v1 && adb push fire-android fire-input.bin /data/local/tmp/
             adb shell chmod 700 /data/local/tmp/fire-android
-            adb exec-out /data/local/tmp/fire-android '<' /data/local/tmp/fire-input.bin > "$GITHUB_WORKSPACE/prototypes/expert-source-motion-v1/fire-android.bin"
+            timeout 30s adb shell '/data/local/tmp/fire-android < /data/local/tmp/fire-input.bin > /data/local/tmp/fire-android.bin'
+            timeout 30s adb pull /data/local/tmp/fire-android.bin "$GITHUB_WORKSPACE/prototypes/expert-source-motion-v1/fire-android.bin"
       - name: Require native Android bytes to match Linux bytes exactly
         run: |
           test -s fire-android.bin

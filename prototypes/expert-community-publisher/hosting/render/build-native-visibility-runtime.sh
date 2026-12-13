@@ -6,7 +6,14 @@ dest="$(realpath "$1")"
 test -d "$dest"
 test ! -e "$dest/native-visibility-runtime"
 test "$(uname -m)" = x86_64
-python -c 'import sys; assert sys.version_info[:2] == (3,12)'
+abi="$(python -I -c 'import sys,sysconfig; assert sys.implementation.name == "cpython" and sys.platform == "linux" and sysconfig.get_config_var("Py_GIL_DISABLED") in (None, 0, "0"); print("cp%d%d" % sys.version_info[:2])')"
+case "$abi" in
+  cp312) wheel='https://files.pythonhosted.org/packages/45/ab/03fd68084e1ccc45fe9df1c61b4fd1b10020d256b4ae62d3e1d609086cac/jpype1-1.8.1-cp312-cp312-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl'
+         wheel_sha='31007cadaed1296e945920bc9a7d2bc4b109be5a231078878a3eb2e7cd3740a1' ;;
+  cp314) wheel='https://files.pythonhosted.org/packages/17/60/a62f47c1f40efc72743ef3dcf57f752a4d42952da1221797e3e3bd9d56b1/jpype1-1.8.1-cp314-cp314-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl'
+         wheel_sha='5fd3eff757e30d8060ffa83ccae48cdcd134cca7ddb907db574a3539d1de3953' ;;
+  *) echo 'Unsupported native visibility CPython ABI' >&2; exit 1 ;;
+esac
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd -P)"
 p="$repo/prototypes/preview-keystore"
 tmp="$(mktemp -d "$dest/.native-runtime.XXXXXX")"
@@ -104,8 +111,8 @@ archive="$project/jre.tar.gz"
 curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --max-time 60 "$uri" -o "$archive"
 printf '%s  %s\n' a535a1df9c6284d9618872984e026ae0352d1f7e9e0605425c0e6114f47351dd "$archive" | sha256sum -c -
 tar xzf "$archive" -C "$context/jre" --strip-components=1
-cat > "$tmp/requirements.txt" <<'REQ'
-JPype1 @ https://files.pythonhosted.org/packages/45/ab/03fd68084e1ccc45fe9df1c61b4fd1b10020d256b4ae62d3e1d609086cac/jpype1-1.8.1-cp312-cp312-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl --hash=sha256:31007cadaed1296e945920bc9a7d2bc4b109be5a231078878a3eb2e7cd3740a1
+printf 'JPype1 @ %s --hash=sha256:%s\n' "$wheel" "$wheel_sha" > "$tmp/requirements.txt"
+cat >> "$tmp/requirements.txt" <<'REQ'
 packaging @ https://files.pythonhosted.org/packages/ba/7b/5504f91c9c2733f693d7759e50ede5d27119d4da7e5836c46d3b5ff81d56/packaging-26.4-py3-none-any.whl --hash=sha256:81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2
 REQ
 python -m pip --isolated install --no-deps --only-binary=:all: --require-hashes --no-cache-dir --retries 0 --timeout 20 --target "$context/python" -r "$tmp/requirements.txt"

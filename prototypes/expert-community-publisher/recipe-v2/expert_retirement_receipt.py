@@ -31,7 +31,7 @@ def verify_retired(db, operations, lease, *, original_generation, preflight):
     return _observe(db, operations, lease, original_generation, preflight)
 
 
-def _observe(db, operations, lease, original_generation, preflight, *, demo_seal=None):
+def _observe(db, operations, lease, original_generation, preflight, *, demo_seal=None, read_after=None):
     host = os.getenv("FIRESTORE_EMULATOR_HOST", "")
     if (not re.fullmatch(r"127\.0\.0\.1:[1-9]\d{1,4}", host)
             or getattr(db, "url", None) != f"http://{host}/v1/projects/{_PROJECT}/databases/(default)/documents"
@@ -50,8 +50,11 @@ def _observe(db, operations, lease, original_generation, preflight, *, demo_seal
 
     def inspect(tx):
         status, source_version = check(tx)
-        if status == "typed_retirement_evidence" and demo_seal is not None:
-            return demo_seal(tx, source_version)
+        if status == "typed_retirement_evidence":
+            if demo_seal is not None:
+                return demo_seal(tx, source_version)
+            if read_after is not None:
+                return read_after(tx, source_version), []
         return status, []
 
     def check(tx):

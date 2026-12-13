@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -113,10 +114,11 @@ class PreviewCommunityAccountEntryTest {
 
     @Test
     fun verifiedMemberHasOneProfileAndBackRestoresDiscovery() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
         val gateway = StubGateway(AtomicInteger(), AccountIdentity("fixture-owner", true))
         val account = CommunityAccountController(gateway) {}
-        val data = ProfileFixture()
+        val data = ProfileTransferFixture()
+        val profile = ProfileRepositoryFixture()
+        val social = ProfileSocialFixture()
         val catalog: CommunityCatalogRepository = InMemoryGalleryRepository(
             (1..20).map { index ->
                 GalleryDesign(
@@ -130,88 +132,20 @@ class PreviewCommunityAccountEntryTest {
                 )
             }
         )
-        val gallery = CommunityViewModel(catalog, data)
+        val gallery = CommunityViewModel(catalog, social)
         val session = CommunityHostControllers(
             gallery,
-            CommunityTransferController(gallery, data, data, data),
-            OwnPublicationsController(data),
-            CommunityModerationController(gallery, data, catalog, data, "fixture-owner"),
-            CommunityProfileController(data, data)
+            CommunityTransferController(gallery, data, data, profile),
+            OwnPublicationsController(profile),
+            CommunityModerationController(gallery, social, catalog, social, "fixture-owner"),
+            CommunityProfileController(profile, data)
         )
         try {
             compose.setContent {
-                MaterialTheme {
-                    var page by remember { mutableStateOf(Screen.Community) }
-                    val leave: () -> Unit = { page = Screen.Home }
-                    BackHandler(enabled = page == Screen.Community, onBack = leave)
-                    StudioScaffold(
-                        page = page,
-                        appearance = Appearance(),
-                        scrollProgress = 0f,
-                        visibleSection = Screen.Home,
-                        requestedSection = null,
-                        transitioningSection = null,
-                        previewSeconds = 0,
-                        snackbar = remember { SnackbarHostState() },
-                        onBack = leave,
-                        onSelect = {},
-                        onExpand = {}
-                    ) { insets, _, _ ->
-                        if (page == Screen.Community) {
-                            CommunityHostRoute(
-                                account = account,
-                                googleAvailable = false,
-                                session = session,
-                                onOpenGallery = {},
-                                onExit = leave,
-                                preview = { _, _ -> Unit },
-                                modifier = Modifier.padding(insets)
-                            )
-                        } else {
-                            Text("Original Home", Modifier.padding(insets))
-                        }
-                    }
-                }
+                MaterialTheme { ProfileTestScaffold(account, session) }
             }
-            val profile = context.getString(CommunityR.string.community_my_profile)
-            val search = context.getString(CommunityR.string.community_search_loaded)
-            val signOut = context.getString(CommunityR.string.community_sign_out)
-            val myDesigns = context.getString(CommunityR.string.community_my_designs)
-            compose.onNodeWithText(search).performTextReplacement("Fixture")
-            compose.onNode(hasScrollToIndexAction()).performScrollToIndex(10)
-            compose.onNodeWithText("Fixture pointer 9").assertIsDisplayed()
-            compose.onNodeWithText(myDesigns).assertDoesNotExist()
-            compose.onNodeWithContentDescription(profile).performClick()
-            compose.onNodeWithText(myDesigns).performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText("My fixture publication").performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText(
-                context.getString(CommunityR.string.community_profile_edit)
-            ).performScrollTo().performClick()
-            compose.onNodeWithText(
-                context.getString(CommunityR.string.community_save_profile)
-            ).performScrollTo().assertIsEnabled()
-            compose.onNodeWithText(signOut).performScrollTo().assertIsEnabled()
-
-            compose.onNodeWithTag("studio-back").performClick()
-            compose.onNodeWithText(context.getString(CommunityR.string.community_profile_edit))
-                .performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText(
-                context.getString(CommunityR.string.community_save_profile)
-            ).assertDoesNotExist()
-            pressBack()
-            compose.onNodeWithContentDescription(profile).assertIsDisplayed()
-            compose.onNodeWithText(myDesigns).assertDoesNotExist()
-            assertEquals("Fixture", gallery.state.value.gallery.filter.search)
-            compose.onNodeWithText("Fixture pointer 9").assertIsDisplayed()
-
-            compose.onNodeWithContentDescription(profile).performClick()
-            compose.onNodeWithText(signOut).performScrollTo().performClick()
-            compose.onNodeWithText(
-                context.getString(CommunityR.string.community_sign_in)
-            ).assertIsDisplayed()
-            compose.onNodeWithText(myDesigns).assertDoesNotExist()
-            compose.onNodeWithTag("studio-back").performClick()
-            compose.onNodeWithText("Original Home").assertIsDisplayed()
+            verifyProfileAndBack(gallery)
+            verifySignOutAndExit()
         } finally {
             compose.runOnIdle {
                 account.close()
@@ -224,11 +158,97 @@ class PreviewCommunityAccountEntryTest {
         }
     }
 
-    private class ProfileFixture :
-        CommunityStudioBridge,
-        CommunityTransferRepository,
-        CommunitySocialRepository,
-        CommunityReportsRepository,
+    @Composable
+    private fun ProfileTestScaffold(
+        account: CommunityAccountController,
+        session: CommunityHostControllers
+    ) {
+        var page by remember { mutableStateOf(Screen.Community) }
+        val leave: () -> Unit = { page = Screen.Home }
+        BackHandler(enabled = page == Screen.Community, onBack = leave)
+        StudioScaffold(
+            page = page,
+            appearance = Appearance(),
+            scrollProgress = 0f,
+            visibleSection = Screen.Home,
+            requestedSection = null,
+            transitioningSection = null,
+            previewSeconds = 0,
+            snackbar = remember { SnackbarHostState() },
+            onBack = leave,
+            onSelect = {},
+            onExpand = {}
+        ) { insets, _, _ ->
+            if (page == Screen.Community) {
+                CommunityHostRoute(
+                    account = account,
+                    googleAvailable = false,
+                    session = session,
+                    onOpenGallery = {},
+                    onExit = leave,
+                    preview = { _, _ -> Unit },
+                    modifier = Modifier.padding(insets)
+                )
+            } else {
+                Text("Original Home", Modifier.padding(insets))
+            }
+        }
+    }
+
+    private fun verifyProfileAndBack(gallery: CommunityViewModel) {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val profile = context.getString(CommunityR.string.community_my_profile)
+        val search = context.getString(CommunityR.string.community_search_loaded)
+        val signOut = context.getString(CommunityR.string.community_sign_out)
+        val myDesigns = context.getString(CommunityR.string.community_my_designs)
+        compose.onNodeWithText(search).performTextReplacement("Fixture")
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(RESTORED_GRID_INDEX)
+        compose.onNodeWithText("Fixture pointer 9").assertIsDisplayed()
+        compose.onNodeWithText(myDesigns).assertDoesNotExist()
+        compose.onNodeWithContentDescription(profile).performClick()
+        compose.onNodeWithText(myDesigns).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("My fixture publication").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(
+            context.getString(CommunityR.string.community_profile_edit)
+        ).performScrollTo().performClick()
+        compose.onNodeWithText(
+            context.getString(CommunityR.string.community_save_profile)
+        ).performScrollTo().assertIsEnabled()
+        compose.onNodeWithText(signOut).performScrollTo().assertIsEnabled()
+
+        compose.onNodeWithTag("studio-back").performClick()
+        compose.onNodeWithText(context.getString(CommunityR.string.community_profile_edit))
+            .performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(
+            context.getString(CommunityR.string.community_save_profile)
+        ).assertDoesNotExist()
+        pressBack()
+        compose.onNodeWithContentDescription(profile).assertIsDisplayed()
+        compose.onNodeWithText(myDesigns).assertDoesNotExist()
+        assertEquals("Fixture", gallery.state.value.gallery.filter.search)
+        compose.onNodeWithText("Fixture pointer 9").assertIsDisplayed()
+    }
+
+    private fun verifySignOutAndExit() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val profile = context.getString(CommunityR.string.community_my_profile)
+        val signOut = context.getString(CommunityR.string.community_sign_out)
+        val myDesigns = context.getString(CommunityR.string.community_my_designs)
+        compose.onNodeWithContentDescription(profile).performClick()
+        compose.onNodeWithText(signOut).performScrollTo().performClick()
+        compose.onNodeWithText(
+            context.getString(CommunityR.string.community_sign_in)
+        ).assertIsDisplayed()
+        compose.onNodeWithText(myDesigns).assertDoesNotExist()
+        compose.onNodeWithTag("studio-back").performClick()
+        compose.onNodeWithText("Original Home").assertIsDisplayed()
+    }
+
+    private companion object {
+        const val RESTORED_GRID_INDEX = 10
+    }
+
+    private class ProfileRepositoryFixture :
         CommunityProfileRepository,
         OwnPublicationsRepository {
         override suspend fun loadOwnPublications(): List<OwnPublication> = listOf(
@@ -237,6 +257,11 @@ class PreviewCommunityAccountEntryTest {
         override suspend fun loadMyProfile() =
             ProfileDraft("cosmic_otter_0042", "cosmic_otter_0042")
         override suspend fun saveMyProfile(profile: ProfileDraft) = profile
+    }
+
+    private class ProfileTransferFixture :
+        CommunityStudioBridge,
+        CommunityTransferRepository {
         override suspend fun listSources() = emptyList<LocalPublicationSource>()
         override suspend fun resolveReviewedSource(sourceId: String) = error("Unused")
         override suspend fun openValidatedPreview(design: DownloadedDesign) = Unit
@@ -249,6 +274,11 @@ class PreviewCommunityAccountEntryTest {
         override suspend fun publishDraft(id: String) = Unit
         override suspend fun hideOwnDesign(id: String) = Unit
         override suspend fun downloadPublished(id: String) = error("Unused")
+    }
+
+    private class ProfileSocialFixture :
+        CommunitySocialRepository,
+        CommunityReportsRepository {
         override suspend fun loadSocial(designId: String) =
             DesignSocialState(designId, "fixture-owner", "fixture-owner", 0, false)
         override suspend fun setStar(designId: String, starred: Boolean) = error("Unused")

@@ -67,6 +67,10 @@ def plan(db, operations, lease, *, original_generation, previous_digest=None):
     original_generation is the internally pinned identity generation (not
     request input). A previous digest is a check, never an authorization.
     """
+    return _run_plan(db, operations, lease, original_generation, previous_digest)
+
+
+def _run_plan(db, operations, lease, original_generation, previous_digest, *, demo_transition=None):
     host = os.getenv("FIRESTORE_EMULATOR_HOST", "")
     if (not re.fullmatch(r"127\.0\.0\.1:[1-9]\d{1,4}", host)
             or getattr(db, "url", None) != f"http://{host}/v1/projects/{_PROJECT}/databases/(default)/documents"
@@ -127,17 +131,20 @@ def plan(db, operations, lease, *, original_generation, previous_digest=None):
         published = sorted((key, job.version, snapshots[_REVIEWS][key].version)
                            for key, job in snapshots[_JOBS].items()
                            if job.fields.get("status") == "published")
-        return DryExpertPlan("dry_plan_only", digest, len(evidence.jobs), len(evidence.reviews),
+        result = DryExpertPlan("dry_plan_only", digest, len(evidence.jobs), len(evidence.reviews),
                              len(evidence.media), len(evidence.recent), evidence.count_present,
                              len(survivors), successor,
                              ("writer_quiescence_unproved", "no_atomic_retirement_receipt"),
-                             _attribution_digest(digest, published)), []
+                             _attribution_digest(digest, published))
+        if demo_transition is not None:
+            return demo_transition(tx, result, owner, evidence, snapshots, survivors, published)
+        return result, []
 
     # #159 deliberately refuses invalid/expired leases. Import locally so this
     # source leaf does not need to copy that sibling branch's implementation.
     from account_erasure import Rejected
     try:
-        return db.transact(inspect, read_only=True)
+        return db.transact(inspect, read_only=demo_transition is None)
     except Rejected:
         return DryExpertPlan("lease_rejected")
     except (RuntimeError, OSError, ValueError, KeyError, TypeError):

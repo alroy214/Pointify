@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -40,7 +39,6 @@ import androidx.compose.ui.unit.dp
 fun CommunityDesignDetails(
     state: GalleryState,
     onBack: () -> Unit,
-    onOpenLocalPreview: (String) -> Unit,
     onReport: (String) -> Unit,
     preview: @Composable (GalleryDesign, Modifier) -> Unit,
     modifier: Modifier = Modifier,
@@ -59,12 +57,16 @@ fun CommunityDesignDetails(
         if (design == null || state.loadState != GalleryLoadState.Ready) {
             Text(stringResource(R.string.community_design_unavailable))
         } else {
+            val trial = LocalCommunityCursorTrial.current?.invoke(design)
             Card(
                 modifier = Modifier.fillMaxWidth().height(200.dp),
                 shape = MaterialTheme.shapes.extraLarge,
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
             ) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.fillMaxSize().then(trial?.hoverModifier ?: Modifier),
+                    contentAlignment = Alignment.Center,
+                ) {
                     preview(design, Modifier.fillMaxSize())
                 }
             }
@@ -80,10 +82,7 @@ fun CommunityDesignDetails(
                 Text(pluralStringResource(R.plurals.community_stars, design.rating, design.rating))
             }
             if (design.description.isNotBlank()) Text(design.description)
-            Button(onClick = { onOpenLocalPreview(design.id) }, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.community_preview_design))
-            }
-            Text(stringResource(R.string.community_preview_notice))
+            trial?.controls?.invoke()
             socialContent(design)
         }
     }

@@ -15,7 +15,12 @@ private const val PALETTE_LIMIT = 255
 private const val MS_PER_CS = 10
 private const val PIXELS = EXPERT_FLAME_SIDE * EXPERT_FLAME_SIDE
 private const val FRAME_BYTES = PIXELS * CHANNELS
-private val delays = intArrayOf(11, 8, 10, 12, 8, 10)
+private const val NATIVE_SAFE_SLOWDOWN = 2
+private val nativeDelaysCs = intArrayOf(11, 8, 10, 12, 8, 10)
+
+// Preserve relative phase timing while respecting CursorGif's eight-submissions-per-second cap.
+private val playbackDelaysCs =
+    IntArray(FRAME_COUNT) { nativeDelaysCs[it] * NATIVE_SAFE_SLOWDOWN }
 
 /** Present only on a draft issued by the verified native Expert model. */
 internal fun interface ExpertFlameMotion {
@@ -56,7 +61,7 @@ internal fun ExpertFlameMotion.encode(
         EXPERT_FLAME_SIDE,
         indexed,
         palette.toIntArray(),
-        delays
+        playbackDelaysCs
     )
     val clip = CursorGif.decode(gif.inputStream())
     if (!matchesExactTimeline(clip, frames)) return null
@@ -65,7 +70,7 @@ internal fun ExpertFlameMotion.encode(
 
 private fun matchesExactTimeline(clip: CursorGif.Clip, frames: List<IntArray>): Boolean =
     clip.frames.size == FRAME_COUNT && clip.frames.withIndex().all { (index, frame) ->
-        frame.delayMs == (delays[index] * MS_PER_CS).toLong() &&
+        frame.delayMs == (playbackDelaysCs[index] * MS_PER_CS).toLong() &&
             frame.pixels.indices.all { i ->
                 val expected = frames[index][i]
                 if (expected ushr ALPHA_SHIFT == 0) {
@@ -79,7 +84,7 @@ private fun matchesExactTimeline(clip: CursorGif.Clip, frames: List<IntArray>): 
 @Suppress("ReturnCount") // An invalid header or pixel aborts without a partial timeline.
 private fun decodeTimeline(packet: ByteArray): List<IntArray>? {
     if (packet.size != FRAME_COUNT + FRAME_COUNT * FRAME_BYTES ||
-        delays.indices.any { packet[it].toInt() != delays[it] }
+        nativeDelaysCs.indices.any { packet[it].toInt() != nativeDelaysCs[it] }
     ) {
         return null
     }

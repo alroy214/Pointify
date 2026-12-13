@@ -11,7 +11,7 @@ import org.junit.Test
 
 class ExpertFlameMotionTest {
     @Test
-    fun realNativeFixtureKeepsExactColorsHotspotAndCentisecondTimeline() {
+    fun realNativeFixtureKeepsExactColorsHotspotAndSafePlaybackTiming() {
         val (source, packet) = fixture()
         var routedHotspot: Pair<Int, Int>? = null
         val motion = ExpertFlameMotion { rgba, x, y ->
@@ -24,10 +24,10 @@ class ExpertFlameMotionTest {
         assertEquals(9 to 9, routedHotspot)
         assertEquals(9, art.anchorX)
         assertEquals(9, art.anchorY)
-        assertEquals(listOf(110L, 80L, 100L, 120L, 80L, 100L), clip.frames.map { it.delayMs })
+        assertEquals(listOf(220L, 160L, 200L, 240L, 160L, 200L), clip.frames.map { it.delayMs })
         assertArrayEquals(source, clip.frames.first().pixels)
         assertEquals(6, clip.encodedFrameCount)
-        assertEquals(590L, clip.encodedCycleMs)
+        assertEquals(1180L, clip.encodedCycleMs)
     }
 
     @Test

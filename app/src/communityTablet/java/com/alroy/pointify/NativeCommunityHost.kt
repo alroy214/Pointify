@@ -208,7 +208,7 @@ private fun NativeCommunityHostContent(
                 designActions = { design ->
                     state.controllers?.gallery?.let { gallery ->
                         val ui by gallery.state.collectAsState()
-                        ShowcaseActions(design, state, gallery, ui)
+                        ShowcaseActions(design, state, gallery, ui, inGallery = true)
                     }
                 }
             )

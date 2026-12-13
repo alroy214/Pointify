@@ -295,7 +295,7 @@ class FirestoreCommunityRepository internal constructor(
         db.runTransaction { tx ->
             sameSession(viewer)
             val parent = tx.get(design)
-            require(parent.getString("status") == "published" && parent.getString("ownerUid") != viewer)
+            require(parent.getString("status") == "published")
             val current = tx.get(star).exists()
             if (current != starred) {
                 if (starred) tx.set(star, mapOf("createdAt" to FieldValue.serverTimestamp()))

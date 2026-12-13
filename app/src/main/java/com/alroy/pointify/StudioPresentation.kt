@@ -20,8 +20,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -142,10 +144,21 @@ internal fun StudioScreenRouter(
     community: @Composable () -> Unit
 ) {
     val page = navigation.page
-    if (page == Screen.Home) {
-        StudioHomeViewport(modifier, navigation, wide, compact, home)
-    } else if (page == Screen.Community) {
-        Box(modifier) { community() }
+    if (page == Screen.Home || page == Screen.Community) {
+        // Keep Community visible while Home measures and jumps to the selected anchor.
+        Box(modifier) {
+            if (page == Screen.Home) {
+                val hiddenHome = if (navigation.scroll.isPositioningHomeSection) {
+                    Modifier.testTag("studio-home-positioning")
+                        .clearAndSetSemantics { }
+                        .drawWithContent { }
+                } else {
+                    Modifier
+                }
+                StudioHomeViewport(hiddenHome, navigation, wide, compact, home)
+            }
+            if (navigation.presentationPage == Screen.Community) community()
+        }
     } else {
         key(page) {
             StudioDetailLayout(

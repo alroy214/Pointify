@@ -13,6 +13,7 @@ _PREVIEW_PREFIX = f"https://firestore.googleapis.com/v1/projects/{PROJECT}/datab
 _UID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 _BEARER = re.compile(r"Bearer ([A-Za-z0-9._-]{1,8192})")
 _QUOTA = "nativePreviewVisibilityProofLimits"
+LIVE_RECEIPTS = "nativePreviewVisibilityProofReceipts"
 _TICKET = re.compile(r"[A-Za-z0-9_-]{43}")
 
 
@@ -41,6 +42,10 @@ class _TrustedPreviewProofs(DurableVisibilityProofDemo):
     def _valid_owner(self, uid):
         # Demo can never process a live principal.
         return super()._valid_owner(uid) if self._demo else _text(uid, _UID)
+
+    def _path(self, kind, token):
+        fixture_path = super()._path(kind, token)
+        return fixture_path if self._demo else (LIVE_RECEIPTS, fixture_path[1])
 
     def _owner_key(self, uid):
         return sha256(uid.encode("ascii")).hexdigest()

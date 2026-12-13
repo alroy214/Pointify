@@ -1,17 +1,24 @@
 // Trusted local operator tool, never bundled with Android. No live operation in CI.
-import {initializeApp, applicationDefault, deleteApp} from 'firebase-admin/app';
-import {getFirestore, FieldValue, Timestamp} from 'firebase-admin/firestore';
-import {getAuth} from 'firebase-admin/auth';
 import {planAccountDeletion} from '../src/account-cleanup-plan.mjs';
 
 export const PREVIEW='pointify-community-preview';
 const DEMO='demo-pointify-community';
 const segment = x => typeof x==='string' && x.length>0 && x.length<=128 && !x.includes('/') && x!=='.' && x!=='..';
 const validatedPlans = new WeakSet();
+
+export class LegacyPreviewDeletionDisabled extends Error {
+  constructor() {
+    super('Legacy Preview account deletion is disabled. Use the full account-erasure workflow when available.');
+  }
+}
+function rejectLegacyPreviewDelete(project, command) {
+  if(project===PREVIEW && command==='delete-account') throw new LegacyPreviewDeletionDisabled();
+}
 export function parseAdminArgs(args, env=process.env) {
   const [project,command,uid,confirmation,...rest]=args;
   if(rest.length || ![PREVIEW,DEMO].includes(project) || !['inspect','delete-account'].includes(command) || !segment(uid))
     throw Error('Usage: <preview-or-demo-project> inspect <uid> OR <project> delete-account <uid> CONFIRM:<project>:<uid>');
+  rejectLegacyPreviewDelete(project,command);
   const emulator=project===DEMO;
   if(emulator && (env.FIRESTORE_EMULATOR_HOST!=='127.0.0.1:8080' || env.FIREBASE_AUTH_EMULATOR_HOST!=='127.0.0.1:9099'))
     throw Error('Both local emulator endpoints required');
@@ -36,18 +43,29 @@ async function snapshot(db) {
   }
   return result;
 }
-export async function runAdmin(plan) {
+async function loadAdminSdk(needsAuth) {
+  const app = await import('firebase-admin/app');
+  const firestore = await import('firebase-admin/firestore');
+  const auth = needsAuth ? await import('firebase-admin/auth') : {};
+  return {...app,...firestore,...auth};
+}
+export async function runAdmin(plan, {loadSdk=loadAdminSdk}={}) {
+  rejectLegacyPreviewDelete(plan?.project,plan?.command);
   if (!validatedPlans.has(plan)) throw Error('Unvalidated admin plan');
   // Recheck current environment at execution, not just when the plan was parsed.
   parseAdminArgs([plan.project,plan.command,plan.uid,...(plan.command==='delete-account'?['CONFIRM:'+plan.project+':'+plan.uid]:[])]);
+  const needsAuth=plan.command==='delete-account';
+  const {initializeApp, applicationDefault, deleteApp, getFirestore, FieldValue, Timestamp, getAuth} =
+    await loadSdk(needsAuth);
   const app=initializeApp(plan.emulator?{projectId:plan.project}:{projectId:plan.project,credential:applicationDefault()},'pointify-admin');
-  const db=getFirestore(app),auth=getAuth(app);
+  const db=getFirestore(app);
   try {
-    const config=db.doc('config/community');
     if(plan.command==='inspect') {
       const result=planAccountDeletion(await snapshot(db),plan.uid);
       return {ownedDesigns:result.hideDesigns.length,ratings:result.ratingChanges.length,deletePaths:result.deletePaths.length,executed:false};
     }
+    const auth=getAuth(app);
+    const config=db.doc('config/community');
     // Only a deliberate maintenance window. Never toggle the entire service on the user's behalf.
     const requireClosed=async()=>{
       const data=(await config.get()).data();

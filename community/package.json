@@ -5,7 +5,7 @@
   "scripts": {
     "test": "firebase emulators:exec --only firestore --project demo-pointify-community \"node --test tests/rules.test.mjs\"",
     "test:contract": "node --test tests/profile-contract.test.mjs",
-    "test:offline": "node --test tests/profile-contract.test.mjs tests/account-cleanup-plan.test.mjs tests/moderation-plan.test.mjs tests/preview-deploy.test.mjs",
+    "test:offline": "node --test tests/profile-contract.test.mjs tests/account-cleanup-plan.test.mjs tests/moderation-plan.test.mjs tests/preview-deploy.test.mjs tests/admin-legacy-preview-block.test.mjs",
     "deploy:preview": "node scripts/deploy-preview.mjs",
     "admin:local": "node scripts/admin-local.mjs",
     "test:admin": "firebase emulators:exec --only auth,firestore --project demo-pointify-community \"node --test tests/admin-local.test.mjs\""

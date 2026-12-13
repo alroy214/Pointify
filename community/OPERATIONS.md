@@ -51,7 +51,7 @@ Only administrators can change `config/community`. Set `writesEnabled` false to 
 
 ## Local Preview account administration
 
-`npm run admin:local -- pointify-community-preview inspect UID` scans known data without writes. `npm run admin:local -- pointify-community-preview delete-account UID CONFIRM:pointify-community-preview:UID` requires a verified deletion request, authorized local ADC/IAM, and `enabled` and `writesEnabled` both false. It preserves other configuration and records the temporary deletion hold in the existing admin-only UID record. Use a single authorized operator and retry incomplete operations. The scan cap is 5000 documents. `npm run test:admin` uses disposable emulators.
+`npm run admin:local -- pointify-community-preview inspect UID` remains a read-only scan of known Community data, not an erasure audit. The legacy Preview `delete-account` command is disabled: its old scope excludes private cloud backups and Expert data, so it could remove Firebase Auth while leaving account data. Do not run a previous checkout or copied script as a substitute. Keep taking deletion requests through the normal privacy/support process; use the separate verified erasure workflow only once it is authorized and ready. The old cleanup is available solely for the explicitly confirmed disposable emulator rehearsal (`npm run test:admin`). No change to ordinary sign-in, moderation or inspection.
 
 
 ## Activation and rollback

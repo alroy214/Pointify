@@ -23,10 +23,10 @@
     <string name="community_preview_notice">Previewing does not apply or save a design.</string>
     <string name="community_report_design">Report design</string>
     <string name="community_publish_title">Publish design</string>
-    <string name="community_choose_design">Choose a local design</string>
+    <string name="community_choose_design">Choose a saved design</string>
     <string name="community_public_title">Public title (up to 40 characters)</string>
     <string name="community_description">Description (up to 280 characters)</string>
-    <string name="community_public_confirmation">I want to share this design and its public metadata with community members.</string>
+    <string name="community_public_confirmation">I want to share this design and its category with anyone browsing the community.</string>
     <string name="community_star">Star</string>
     <string name="community_unstar">Remove star</string>
     <string name="community_comments">Comments</string>
@@ -72,7 +72,7 @@
     <string name="community_error_access">This community action is currently unavailable. Your local designs are still available.</string>
     <string name="community_error_capacity">Community capacity is temporarily exhausted. Try again later.</string>
     <string name="community_transfer_working">Working…</string>
-    <string name="community_no_local_sources">Save a local design first.</string>
+    <string name="community_no_local_sources">Save a design before sharing it.</string>
     <string name="community_choose_slot">Choose a publication slot</string>
     <string name="community_slot_notice">Published, draft and hidden designs occupy slots. Choosing a free slot confirms publication.</string>
     <string name="community_no_free_slots">No free publication slots.</string>
@@ -121,7 +121,7 @@
     </string-array>
     <string name="community_handle_reroll">Randomize</string>
     <string name="community_error_image_not_allowed">Only vector pointers can be published. Pick a design without a custom image.</string>
-    <string name="community_generated_public_title">A public name is assigned automatically. Your local name is never uploaded.</string>
+    <string name="community_generated_public_title">Pointify gives your design a name for the community. The name you saved is not sent when you publish.</string>
     <string name="community_show_password">Show password</string>
     <string name="community_hide_password">Hide password</string>
     <string name="community_forgot_password">Forgot password?</string>

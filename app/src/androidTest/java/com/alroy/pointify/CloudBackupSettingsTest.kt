@@ -15,6 +15,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -131,7 +132,7 @@ class CloudBackupSettingsTest {
     }
 
     private fun dialogText(label: Int) =
-        compose.onNode(hasText(text(label)) and hasAnyAncestor(isDialog()))
+        compose.onNode(hasText(text(label)) and hasClickAction() and hasAnyAncestor(isDialog()))
 
     private fun clickAccount(tag: String) {
         compose.onNodeWithTag(tag).performScrollTo().performClick()

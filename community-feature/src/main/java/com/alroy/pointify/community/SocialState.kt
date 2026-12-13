@@ -28,7 +28,7 @@ data class DesignSocialState(
     }
 
     val canStar: Boolean
-        get() = viewerId != null && viewerId != creatorId && !submitting
+        get() = viewerId != null && !submitting
 
     val canReact: Boolean
         get() = reactionsAvailable && viewerId != null && !submitting

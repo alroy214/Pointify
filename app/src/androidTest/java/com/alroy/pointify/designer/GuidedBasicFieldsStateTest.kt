@@ -5,7 +5,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -32,8 +33,10 @@ class GuidedBasicFieldsStateTest {
                 }
             }
         }
-        compose.onNodeWithTag("designer-guided-shape").performTextInput("hollow ring")
-        compose.onNodeWithTag("designer-guided-fill").performTextInput("#00AAE0")
+        compose.onNodeWithTag("designer-guided-shape-select").performClick()
+        compose.onNodeWithText("Ring", substring = true).performClick()
+        compose.onNodeWithTag("designer-guided-fill").performClick()
+        compose.onNodeWithText("Blue").performClick()
         lateinit var before: String
         compose.runOnIdle {
             before = request

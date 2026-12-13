@@ -1,37 +1,32 @@
-# Lease-bound Expert V2 dry plan
 
-This source leaf uses #167 evidence and the real #159 store's
-`assert_current_in_transaction` hook. It runs only on loopback
-`demo-pointify-erasure` with the bound demo store and accepts only a current
-Expert phase lease with no partial cursor. Reconciliation and version reads
-are in the same read-only transaction as the lease checks. It compares the
-server-pinned original identity generation supplied by a trusted caller,
-not a request-body field, and checks lease validity again after reconciliation.
-Real Firebase Auth generation/revocation checks are not implemented here.
+## Public projection transition proof
 
-The result contains only aggregate counts and a digest for this lease's exact
-versions. Refresh the digest if any candidate or shared feed version changes;
-an expired or reacquired lease cannot use the previous digest. This dry plan
-does not expose paths, identities, other owners' content, an executable delete
-list or a mutation interface. Unknown legacy ownership, unexpected scope,
-more than 25 rows in any bounded collection, an invalid feed or unreconciled
-counts block the plan. Evidence must be obtained before deleting any jobs or
-reviews needed to attribute public media.
+The dry proof additionally reconciles each targeted publication with its
+owner's published job and untouched same-key private review. Its successor
+digest commits to the ordered feed after subtracting only the subject's
+verified media references, including the no-reference case. The proof checks
+the exact current owner count and does not change the feed, count, job, review
+or media. The two new synthetic tests exercise multiple surviving entries in
+their original order, out-of-feed subject media, duplicate feed entries and
+wrong owner count. Five total plan tests pass on the exact #159 demo store.
 
-A future mutation would have to reacquire complete evidence under the same
-write transaction, enforce per-document versions, take only proved owner V2
-rows, preserve the ordering and values of all other feed entries, and remove
-the reconciled owner-only counter with the owner media. Separate phased deletes
-cannot destroy the very receipts used to attribute remaining public content.
-No proof here covers slots, quotas, V1, curated paths, live write fences,
-cleanup checkpoints, historical unknown schema, or real account erasure.
+Two gates block even this demo from planning executable deletes:
 
-For local tests use both #167 and the #159 branch at `905ba065668c89ce155f100d1f6bdef84d90b2c0`
-(including #154 and the generation identity module). Put #159's recipe-v2
-directory and this library's package parent on `PYTHONPATH`. Run Firestore
-emulator 1.19.8 with `--host 127.0.0.1 --port 8948 --project_id demo-pointify-erasure --single_project_mode true`,
-then `FIRESTORE_EMULATOR_HOST=127.0.0.1:8948 python -m unittest -v test_expert_erasure_plan_emulator`.
-Three unskipped real store/inventory tests cover exact ownership/neighbor
-preservation, generation mismatch, stale changed feed, lease expiry and
-renewal, wrong phase, and blocking on missing legacy attribution. Only test
-fixture setup writes, solely to the disposable demo project.
+1. **Writer quiescence is not established.** The #152 publication transaction
+   checks the erasing marker, but `firestore_claim.py` and the worker's
+   `pointify_recipe_worker.py::_finish` do not yet consume the same owner
+   marker inside their write transactions. The store's erasure-worker lease
+   is not a writer-quiescence receipt. A complete fence must cover all enabled
+   writers and their in-flight retries, with independent transactional proof.
+2. **No atomic retirement receipt.** The #167 coverage invariant intentionally
+   treats a published job whose media is missing as incomplete evidence.
+   Removing media now and retaining jobs/reviews would leave later verification
+   or a run after an ambiguous response unable to distinguish committed
+   retirement from pre-existing missing media. A durable typed retirement
+   checkpoint must be bound to the lease/generation, exact attribution and
+   versions, and written atomically with owner-only public changes. Original
+   trusted jobs/reviews must survive until the later cleanup phase. The
+   checkpoint also needs its own retention and absence checks.
+
+No Boolean/assertion supplied by a caller substitutes for either gate.
+The proof reports both blockers unconditionally and exposes no mutation API.

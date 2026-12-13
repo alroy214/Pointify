@@ -29,6 +29,31 @@ class DryExpertPlan:
     media: int = 0
     recent_removals: int = 0
     owner_count_removal: bool = False
+    survivor_count: int = 0
+    successor_digest: str | None = None
+    delete_blockers: tuple[str, ...] = ()
+
+
+def _public_successor(evidence, feed, count, jobs, reviews):
+    """Validate the exact transition projection; never construct write commands."""
+    ids = [] if feed is None else feed.fields.get("ids")
+    removed = set(evidence.media)
+    if (type(ids) is not list
+            or tuple(x for x in ids if x in removed) != evidence.recent
+            or (count is not None and (type(count.fields.get("active")) is not int
+                                      or count.fields["active"] != len(removed)))
+            or ((count is not None) != evidence.count_present)
+            or (removed and count is None)):
+        return None
+    # Prove public retirement applies only to already-attributed media whose
+    # original published job and private review must remain exactly intact.
+    expected = {sha256(key.encode()).hexdigest(): key for key, job in jobs
+                if job.fields.get("status") == "published"
+                and job.fields.get("publicationId") == sha256(key.encode()).hexdigest()}
+    if set(expected) != removed or not set(expected.values()) <= set(reviews):
+        return None
+    survivors = [key for key in ids if key not in removed]
+    return survivors
 
 
 def plan(db, operations, lease, *, original_generation, previous_digest=None):
@@ -67,15 +92,23 @@ def plan(db, operations, lease, *, original_generation, previous_digest=None):
             _COUNTS: (owner,), _FEED: ("recent",),
         }
         versions = []
+        snapshots = {}
         for collection, identifiers in target_groups.items():
             paths = tuple((collection, key) for key in identifiers)
             records = db.read(tx, *paths, mask=_READ_MASKS[collection])
-            for key, row in zip(identifiers, records, strict=True):
+            snapshots[collection] = dict(zip(identifiers, records, strict=True))
+            for key, row in snapshots[collection].items():
                 if row is None and (collection not in {_FEED, _COUNTS}
                                     or (collection == _COUNTS and evidence.count_present)
                                     or (collection == _FEED and evidence.recent)):
                     return DryExpertPlan("inconsistent_snapshot"), []
                 versions.append((collection, key, None if row is None else row.version))
+        survivors = _public_successor(
+            evidence, snapshots[_FEED]["recent"], snapshots[_COUNTS][owner],
+            snapshots[_JOBS].items(), snapshots[_REVIEWS],
+        )
+        if survivors is None:
+            return DryExpertPlan("unreconciled_public_transition"), []
         # No paths, identities, generation, or neighbor IDs escape the dry plan.
         if operations.assert_current_in_transaction(tx, lease) != generation:
             return DryExpertPlan("generation_mismatch"), []
@@ -85,8 +118,11 @@ def plan(db, operations, lease, *, original_generation, previous_digest=None):
         ).encode()).hexdigest()
         if previous_digest is not None and previous_digest != digest:
             return DryExpertPlan("stale_snapshot"), []
+        successor = sha256(json.dumps([digest, survivors], separators=(",", ":")).encode()).hexdigest()
         return DryExpertPlan("dry_plan_only", digest, len(evidence.jobs), len(evidence.reviews),
-                             len(evidence.media), len(evidence.recent), evidence.count_present), []
+                             len(evidence.media), len(evidence.recent), evidence.count_present,
+                             len(survivors), successor,
+                             ("writer_quiescence_unproved", "no_atomic_retirement_receipt")), []
 
     # #159 deliberately refuses invalid/expired leases. Import locally so this
     # source leaf does not need to copy that sibling branch's implementation.

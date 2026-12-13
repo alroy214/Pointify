@@ -1,5 +1,7 @@
 """Requires exact #159 dependencies on PYTHONPATH for the real lease proof."""
 from dataclasses import replace
+from hashlib import sha256
+import json
 import os
 import unittest
 from uuid import uuid4
@@ -81,6 +83,35 @@ class ExpertDryPlanTests(unittest.TestCase):
                                      ("expertV2PublicMedia", self.b)), []), read_only=True)
         self.assertEqual(feed.fields["ids"], [self.b, self.a])
         self.assertEqual(neighbor.fields["status"], "published")
+
+    def test_exact_feed_transition_preserves_neighbor_order_and_does_not_mutate_receipts(self):
+        c, _, _ = self.seed("second_unrelated_fixture")
+        self.put(("expertV2PublicFeed", "recent"), {"ids": [c, self.a, self.b]})
+        p = self.run_plan()
+        self.assertEqual(p.status, "dry_plan_only")
+        self.assertEqual((p.survivor_count, p.recent_removals, p.owner_count_removal), (2, 1, True))
+        expected = sha256(json.dumps([p.digest, [c, self.b]], separators=(",", ":")).encode()).hexdigest()
+        self.assertEqual(p.successor_digest, expected)
+        self.assertEqual(p.delete_blockers,
+                         ("writer_quiescence_unproved", "no_atomic_retirement_receipt"))
+        job, review, feed, count = self.db.transact(
+            lambda tx: (self.db.read(tx, ("expertV2TrustedJobs", self.job),
+                                     ("expertV2PrivateReviews", self.job), ("expertV2PublicFeed", "recent"),
+                                     ("expertV2PublicationCounts", self.owner)), []), read_only=True)
+        self.assertEqual(job.fields["publicationId"], self.a)
+        self.assertEqual(review.fields["ownerUid"], self.uid)
+        self.assertEqual(feed.fields["ids"], [c, self.a, self.b])
+        self.assertEqual(count.fields["active"], 1)
+
+    def test_reconciles_outside_recent_and_rejects_duplicate_or_bad_count(self):
+        self.put(("expertV2PublicFeed", "recent"), {"ids": [self.b]})
+        p = self.run_plan()
+        self.assertEqual((p.media, p.recent_removals, p.survivor_count), (1, 0, 1))
+        self.put(("expertV2PublicFeed", "recent"), {"ids": [self.b, self.b]})
+        self.assertEqual(self.run_plan().status, "unsupported_feed_schema")
+        self.put(("expertV2PublicFeed", "recent"), {"ids": [self.b]})
+        self.put(("expertV2PublicationCounts", self.owner), {"active": 2})
+        self.assertEqual(self.run_plan().status, "unreconciled_owner_count")
 
     def test_new_lease_generation_and_stale_feed_snapshot(self):
         p = self.run_plan()

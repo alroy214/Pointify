@@ -52,6 +52,7 @@ fun validCreatorProfile(profile: CreatorProfile): Boolean =
 // Setting desired star state is idempotent; never expose a client-set rating.
 interface CommunitySocialRepository {
     suspend fun loadSocial(designId: String): DesignSocialState
+    suspend fun loadStar(designId: String): DesignSocialState = loadSocial(designId)
     suspend fun setStar(designId: String, starred: Boolean): DesignSocialState
     suspend fun setReaction(designId: String, emoji: String?): DesignSocialState =
         error("Reactions unavailable")

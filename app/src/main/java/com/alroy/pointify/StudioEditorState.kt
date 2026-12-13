@@ -20,15 +20,25 @@ internal class StudioEditorState(initial: StudioState) {
     val draft = mutableStateOf(initial.draft)
     val savedDraft = mutableStateOf(initial.draft)
     val activeProfileId = mutableStateOf(initial.activeProfileId)
+    private val homeLocalAuthoring = mutableStateOf(
+        if (initial.activeProfileId == null) {
+            initial.draft == StudioState().draft
+        } else {
+            initial.saved.any { it.id == initial.activeProfileId && it.canPublishFromStudio }
+        }
+    )
+    var localAuthoring = homeLocalAuthoring.value
+        private set
 
     val isDirty: Boolean
         get() = draft.value != savedDraft.value
 
     fun restoreFromHome() {
-        select(homeDraft.value, homeProfileId.value)
+        select(homeDraft.value, homeProfileId.value, homeLocalAuthoring.value)
     }
 
-    fun select(design: PointerDesign, profileId: String?) {
+    fun select(design: PointerDesign, profileId: String?, local: Boolean = false) {
+        localAuthoring = local
         history.clear()
         draft.value = design
         savedDraft.value = design
@@ -41,6 +51,7 @@ internal class StudioEditorState(initial: StudioState) {
     }
 
     fun importImage(id: String) {
+        localAuthoring = false
         history.clear()
         activeProfileId.value = null
         draft.value = draft.value.copy(imageId = id, hotspotX = .5f, hotspotY = .5f).validated()
@@ -55,6 +66,7 @@ internal class StudioEditorState(initial: StudioState) {
     fun markApplied(design: PointerDesign, profileId: String?) {
         homeDraft.value = design
         homeProfileId.value = profileId
+        homeLocalAuthoring.value = localAuthoring && design.imageId == null
     }
 
     fun edit(design: PointerDesign) {
@@ -76,14 +88,18 @@ internal class StudioEditorState(initial: StudioState) {
     }
 
     fun reset(defaultDesign: PointerDesign) {
+        localAuthoring = true
         markApplied(defaultDesign, null)
         restoreFromHome()
     }
 
     companion object {
-        private const val SCHEMA_VERSION = 2
+        private const val SCHEMA_VERSION = 3
         private const val DESIGN_FIELDS = 9
-        private const val BASE_FIELDS = 1 + 3 * DESIGN_FIELDS + 2
+        private const val PROFILE_FIELDS = 1 + 3 * DESIGN_FIELDS
+        private const val BASE_FIELDS = PROFILE_FIELDS + 4
+        private const val HOME_AUTHORING_FIELD = PROFILE_FIELDS + 2
+        private const val DRAFT_AUTHORING_FIELD = PROFILE_FIELDS + 3
         private const val MAX_ID_LENGTH = 128
 
         private fun encode(design: PointerDesign): List<Any> = listOf(
@@ -113,7 +129,9 @@ internal class StudioEditorState(initial: StudioState) {
                         encode(editor.savedDraft.value) +
                         listOf(
                             editor.homeProfileId.value.orEmpty(),
-                            editor.activeProfileId.value.orEmpty()
+                            editor.activeProfileId.value.orEmpty(),
+                            editor.homeLocalAuthoring.value,
+                            editor.localAuthoring
                         ) +
                         // Keep the persisted library revision independent of the editor's clean baseline.
                         persisted.saved.firstOrNull { it.id == editor.activeProfileId.value }
@@ -176,6 +194,8 @@ internal class StudioEditorState(initial: StudioState) {
                         draft.value = candidate
                         savedDraft.value = saved
                         activeProfileId.value = activeId
+                        homeLocalAuthoring.value = values[HOME_AUTHORING_FIELD] as Boolean
+                        localAuthoring = values[DRAFT_AUTHORING_FIELD] as Boolean
                     }
                 }.getOrNull()
             }

@@ -59,7 +59,8 @@ internal fun StudioCustomizeScreen(
             importDesign,
             aiDesigner = { AiDesignerEntry(images, actions.enabled, edit) },
             shareMenu = { EditorShareMenu(profile, actions, shareImage) },
-            exportMenu = { EditorExportMenu(profile, actions, exportImage) }
+            exportMenu = { EditorExportMenu(profile, actions, exportImage) },
+            publish = profile?.takeIf { it.design == draft }?.let(actions::publishAction)
         )
     }
     val tryAction: @Composable () -> Unit = {

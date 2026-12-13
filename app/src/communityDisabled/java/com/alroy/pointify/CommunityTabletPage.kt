@@ -2,13 +2,21 @@ package com.alroy.pointify
 
 import androidx.compose.runtime.Composable
 import com.alroy.pointify.core.LocalImages
+import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.core.StudioStore
 
 internal const val COMMUNITY_TABLET_ENABLED = false
 
 @Composable
 @Suppress("UNUSED_PARAMETER") // Common Preview route; absent outside Preview.
-internal fun CommunityTabletPage(onExit: () -> Unit) = Unit
+internal fun CommunityTabletPage(
+    onExit: () -> Unit,
+    publication: SavedPointer?,
+    onPublicationHandled: () -> Unit
+) = Unit
+
+internal val communityPublishShortcutAvailable: Boolean
+    @Composable get() = false
 
 @Composable
 @Suppress("UNUSED_PARAMETER")

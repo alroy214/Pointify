@@ -8,4 +8,5 @@
     <string name="ui_community_fixture_credit">הדגמת Pointify</string>
     <string name="ui_community_connect">התחברות לקהילת Preview</string>
     <string name="ui_community_before_connect">דוגמאות ללא חיבור · אפשר להתחבר כדי לעיין ולהיכנס לחשבון.</string>
+    <string name="editor_publish">פרסם</string>
 </resources>

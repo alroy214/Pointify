@@ -25,10 +25,15 @@ internal class StudioPersistence(private val store: StudioStore) {
         }
     }
 
-    suspend fun saveDesign(id: String, name: String?, design: PointerDesign): SavedPointer {
+    suspend fun saveDesign(
+        id: String,
+        name: String?,
+        design: PointerDesign,
+        localAuthoring: Boolean = false
+    ): SavedPointer {
         var committed: SavedPointer? = null
         store.change { current ->
-            current.saveProfile(id, name, design).also { next ->
+            current.saveProfile(id, name, design, localAuthoring).also { next ->
                 committed = next.saved.single { it.id == id }
             }
         }

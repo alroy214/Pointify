@@ -21,6 +21,7 @@ internal enum class StudioGlyph(@DrawableRes val drawable: Int) {
     Target(R.drawable.ic_action_target),
     Info(R.drawable.ic_action_info),
     Share(R.drawable.ic_action_share),
+    Community(R.drawable.ic_action_nav_community),
     Remove(R.drawable.ic_action_remove),
     Image(R.drawable.ic_action_image),
     Import(R.drawable.ic_action_import),

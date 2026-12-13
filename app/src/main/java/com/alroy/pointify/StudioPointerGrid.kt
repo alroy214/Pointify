@@ -219,6 +219,7 @@ private fun PointerTileMenu(
                 setMenuOpen(false)
                 actions.share(p)
             })
+            PublishTileMenuItem(actions.publishAction(p), onDismiss = { setMenuOpen(false) })
             MiniDivider()
             DropdownMenuItem(text = {
                 Text(
@@ -237,4 +238,18 @@ private fun PointerTileMenu(
             })
         }
     }
+}
+
+@Composable
+private fun PublishTileMenuItem(publish: (() -> Unit)?, onDismiss: () -> Unit) {
+    if (publish == null) return
+    DropdownMenuItem(
+        text = { Text(stringResource(R.string.editor_publish)) },
+        leadingIcon = { ActionGlyph(StudioGlyph.Community) },
+        onClick = {
+            onDismiss()
+            publish()
+        },
+        modifier = Modifier.testTag("publish-library-design")
+    )
 }

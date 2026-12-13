@@ -1,0 +1,7 @@
+# Account-erasure terminal guard expiry (closed emulator only, #212)
+
+The durable lineage CAS now writes a short-lived generation-and-deadline binding when it deletes the six evidence rows and handoff. The binding has no raw UID, raw generation, media IDs or version strings, but is pseudonymous and linkable until expiry. The existing completed receipt and the two retained erasure markers are otherwise unchanged.
+
+A restarted runner verifies independent absence of the original synthetic Auth generation, exact same expiration for the completed receipt and both guards, elapsed retention, no retained lineage/checkpoint or nested legacy children, and the exact generation binding. It then CAS-deletes the four linked terminal rows in one transaction. A retry with no records says only that terminal records are absent; it does not infer historic successful deletion. No adjacent account data changes.
+
+Run `python test_joined_terminal_guard_expiry_demo.py` and `python test_joined_durable_terminal_handoff_demo.py` with disposable loopback Firestore. Four expiry tests and four durable handoff regressions passed. The terminal status remains explicitly seeded and no Auth delete is invoked. This does not replace or mount the #159 expiry path. Production integration must prevent the older generic receipt purger from bypassing the new lineage gate, establish the legitimate retention horizon against all live trusted writers, then exercise original-generation Auth-last, expiry and recovery with an approved sandbox account.

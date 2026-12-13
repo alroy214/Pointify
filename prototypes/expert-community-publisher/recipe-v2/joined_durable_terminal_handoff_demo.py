@@ -7,6 +7,7 @@ from account_erasure import Rejected
 from erasure_store import _RECEIPT_SECONDS, _job_key
 from expert_retirement_sequence_demo import _PENDING
 from firestore_server import STAMP
+from joined_terminal_guard_expiry_demo import _matches,expiry_body,expiry_path
 from joined_terminal_lineage_demo import (
     _check_no_lineage_descendants, _context, _manifest_rows, _paths_for, _terminal_receipt,
     capture_known_scope_manifest,
@@ -73,35 +74,37 @@ def resume_known_scope_terminal(store,uid,*,expected_generation,absent_synthetic
     db,key=store._db,_job_key(uid)
     path=_path(key)
     paths=_paths_for(key)
+    expiry=expiry_path(key)
 
     def inspect(tx):
-        _terminal_receipt(store,uid,key,expected_generation,absent_synthetic,tx)
-        row,=db.read(tx,path)
+        until=_terminal_receipt(store,uid,key,expected_generation,absent_synthetic,tx)
+        row,marker=db.read(tx,path,expiry)
         versions=_manifest_rows(db,tx,key,expected_generation)
         if row is None:
-            if versions:
-                raise Rejected("durable handoff missing while evidence remains")
-            return None,()
-        if (not _valid(row,key,expected_generation)
+            if versions or not _matches(marker,key,expected_generation,until):
+                raise Rejected("durable handoff missing or expiry binding unavailable")
+            return None,(),until
+        if (marker is not None or not _valid(row,key,expected_generation)
                 or not 0 < row.fields["expiresAt"]-store._now() <= _RECEIPT_SECONDS
                 or not versions
                 or not compare_digest(row.fields["versionDigest"],_fingerprint(key,expected_generation,versions))):
             raise Rejected("durable handoff stale or invalid")
-        return row.version,versions
+        return row.version,versions,until
 
     captured=db.transact(lambda tx:(inspect(tx),[]),read_only=True)
-    _check_no_lineage_descendants(db,(*paths,path))
+    _check_no_lineage_descendants(db,(*paths,path,expiry))
 
     def apply(tx):
         if inspect(tx)!=captured:
             raise Rejected("handoff or evidence changed")
-        checkpoint,versions=captured
+        checkpoint,versions,until=captured
         if checkpoint is None:
             return "terminal_lineage_already_absent",[]
         writes=[
             {"delete":db.path(p),"currentDocument":{"updateTime":v}}
             for p,v in zip((*paths,path),(*versions,checkpoint),strict=True)
         ]
+        writes.append(db.write(expiry,expiry_body(key,expected_generation,until),exists=False))
         return "durable_terminal_lineage_retired",writes
 
     return db.transact(apply)

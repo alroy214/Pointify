@@ -66,16 +66,10 @@ internal fun CommunityStudioScope(
     }
     MountNativeCommunitySession(activity, config, state)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(lifecycle, state) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) state.owner?.closeGallery()
-        }
-        lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer) }
-    }
     val owner = state.owner
     val account = owner?.account?.state?.collectAsState()?.value
     val lifecycleState by lifecycle.currentStateFlow.collectAsState()
+    MountCommunityHostLifecycle(lifecycle, lifecycleState, state)
     LaunchedEffect(
         owner,
         account?.status,
@@ -102,6 +96,28 @@ internal fun CommunityStudioScope(
             ),
         content = content
     )
+}
+
+@Composable
+private fun MountCommunityHostLifecycle(
+    lifecycle: Lifecycle,
+    lifecycleState: Lifecycle.State,
+    state: NativeHostState
+) {
+    val owner = state.owner
+    DisposableEffect(lifecycle, state) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                state.owner?.setAccountVisibilityForeground(false)
+                state.owner?.closeGallery()
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(owner, lifecycleState) {
+        owner?.setAccountVisibilityForeground(lifecycleState.isAtLeast(Lifecycle.State.STARTED))
+    }
 }
 
 @Composable

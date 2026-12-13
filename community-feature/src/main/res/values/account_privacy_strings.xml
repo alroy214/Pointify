@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="account_privacy_hide">Hide from Community</string>
+    <string name="account_privacy_restore">Show again in Community</string>
+    <string name="account_privacy_delete">Delete Pointify account</string>
+    <string name="account_privacy_reauth">Verify it’s you</string>
+    <string name="account_privacy_hide_body">Your profile and published pointers will be hidden from Community. Your account, cloud backup and local files stay. You can show your profile and eligible publications again.</string>
+    <string name="account_privacy_restore_body">Your profile and eligible publications that you hid with your account will be visible again. Designs you hid individually stay hidden.</string>
+    <string name="account_privacy_reauth_body">Deleting your Pointify account removes your account and associated server data, including public creations and cloud backup. Local files stay on this device. Verify it’s you before you can confirm.</string>
+    <string name="account_privacy_delete_body">Permanently delete your account and associated server data? This can’t be undone. Your local files stay on this device.</string>
+    <string name="account_privacy_received">Deletion requested. It hasn’t been confirmed complete.</string>
+    <string name="account_privacy_failure">This action wasn’t confirmed. Check the current status before trying again.</string>
+    <string name="account_privacy_check">Check Community privacy</string>
+</resources>

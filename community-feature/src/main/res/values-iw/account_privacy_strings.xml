@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="account_privacy_hide">הסתרה מהקהילה</string>
+    <string name="account_privacy_restore">הצגה מחדש בקהילה</string>
+    <string name="account_privacy_delete">מחיקת חשבון Pointify</string>
+    <string name="account_privacy_reauth">אימות זהות</string>
+    <string name="account_privacy_hide_body">הפרופיל והסמנים שפרסמת יוסתרו מהקהילה. החשבון, הגיבוי בענן והקבצים המקומיים יישארו. אפשר להציג שוב את הפרופיל והפרסומים המתאימים.</string>
+    <string name="account_privacy_restore_body">הפרופיל והפרסומים המתאימים שהוסתרו עם החשבון יופיעו שוב בקהילה. עיצובים שהסתרת בנפרד יישארו מוסתרים.</string>
+    <string name="account_privacy_reauth_body">מחיקת חשבון Pointify מסירה את החשבון והנתונים שלו מהשרת, כולל יצירות שפורסמו וגיבוי בענן. הקבצים המקומיים נשארים במכשיר. צריך לאמת את הזהות לפני האישור.</string>
+    <string name="account_privacy_delete_body">למחוק לצמיתות את החשבון והנתונים שלו מהשרת? אי אפשר לבטל את הפעולה. הקבצים המקומיים יישארו במכשיר.</string>
+    <string name="account_privacy_received">בקשת המחיקה התקבלה. עדיין לא התקבל אישור שהמחיקה הסתיימה.</string>
+    <string name="account_privacy_failure">הפעולה לא אושרה. כדאי לבדוק את המצב לפני ניסיון נוסף.</string>
+    <string name="account_privacy_check">בדיקת הגדרות הפרטיות בקהילה</string>
+</resources>

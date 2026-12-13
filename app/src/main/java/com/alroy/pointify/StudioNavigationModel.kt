@@ -46,3 +46,14 @@ internal fun glassNavigationOrder(communityEnabled: Boolean = COMMUNITY_TABLET_E
 
 internal fun glassNavigationProgress(progress: Float, communityEnabled: Boolean) =
     if (communityEnabled && progress > 2f) 2f + (progress - 2f) * 2f else progress
+
+private const val SECTION_SCROLL_MIN_MILLIS = 240
+private const val SECTION_SCROLL_DISTANCE_BUDGET_MILLIS = 100
+
+/** Distance is relative to this measured viewport's scroll range, not device pixels. */
+internal fun sectionScrollDurationMillis(start: Int, target: Int, maxScroll: Int): Int {
+    val distance = kotlin.math.abs(target.toLong() - start)
+    val range = maxScroll.coerceAtLeast(1).toLong()
+    return SECTION_SCROLL_MIN_MILLIS +
+        (distance.coerceAtMost(range) * SECTION_SCROLL_DISTANCE_BUDGET_MILLIS / range).toInt()
+}

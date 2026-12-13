@@ -1,11 +1,11 @@
 package com.alroy.pointify.community.firebase
 
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.net.URI
 import java.security.MessageDigest
 import java.util.Base64
 import javax.net.ssl.HttpsURLConnection
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -15,6 +15,26 @@ import org.json.JSONObject
 private val expertReceipt = Regex("[0-9a-f]{64}")
 
 data class ExpertRecipeJob(val id: String, val status: String, val publicId: String?)
+
+private val awaitingExpertReceipt = setOf("submitted", "queued", "rendering", "waiting_for_retry")
+
+internal class ExpertExactDispatchRejected(val httpCode: Int) : IllegalStateException("Exact Expert dispatch rejected")
+
+internal suspend fun refreshPinnedExpertReceipt(
+    pinnedId: String,
+    current: ExpertRecipeJob,
+    dispatch: suspend (String) -> Unit,
+    read: suspend () -> ExpertRecipeJob
+): ExpertRecipeJob {
+    require(current.id == pinnedId)
+    if (current.status !in setOf("submitted", "queued", "waiting_for_retry")) return current
+    try {
+        dispatch(pinnedId)
+    } catch (_: IOException) {
+        // The request may already have been admitted. Do not send another POST.
+    }
+    return read().also { require(it.id == pinnedId) }
+}
 
 @ConsistentCopyVisibility
 data class ExpertGuestRecipe internal constructor(
@@ -54,13 +74,17 @@ class ExpertRecipePublicationClient(
      * Wake the trusted Preview dispatcher for the existing receipt. GET state remains authoritative.
      * This command never supplies a provider, recipe, user ID or a confirmation.
      */
-    suspend fun dispatch(slot: Int, ownerRequired: String? = null) {
+    private suspend fun dispatchExact(slot: Int, ownerRequired: String, expectedId: String) {
         require(slot in 1..10)
         val (owner, token) = session()
-        require(ownerRequired == null || ownerRequired == owner)
-        val result =
-            exchange("slots/$slot/dispatch", token, null, "application/json", emptyPost = true)
+        require(ownerRequired == owner)
+        val job = receipt(expectedId)
+        val result = exchange(
+            "slots/$slot/dispatch-exact-v1", token, null, "application/json",
+            emptyPost = true, expectedDispatchId = job
+        )
         require(session().first == owner)
+        if (result.code !in setOf(200, 202, 503)) throw ExpertExactDispatchRejected(result.code)
         val data = JSONObject(result.bytes.decodeToString())
         val status = data.getString("status")
         val expected = when (result.code) {
@@ -77,8 +101,11 @@ class ExpertRecipePublicationClient(
             else -> emptySet()
         }
         require(status in expected)
-        receipt(data.getString("jobId"))
+        require(receipt(data.getString("jobId")) == job)
     }
+
+    suspend fun refreshReceipt(slot: Int, owner: String, pinnedId: String, current: ExpertRecipeJob): ExpertRecipeJob =
+        refreshPinnedExpertReceipt(pinnedId, current, { dispatchExact(slot, owner, it) }, { state(slot, owner) })
 
     suspend fun state(slot: Int, ownerRequired: String? = null): ExpertRecipeJob {
         require(slot in 1..10)
@@ -101,22 +128,11 @@ class ExpertRecipePublicationClient(
         return ExpertRecipeJob(job, status, published)
     }
 
-    /** Follow one immutable job; the server alone decides if a retry may switch providers. */
+    /** Follow one immutable job without dispatching again after the explicit check. */
     suspend fun awaitReview(slot: Int, owner: String, initial: ExpertRecipeJob): ExpertRecipeJob {
         var latest = initial
-        var attempts = 0
         withTimeoutOrNull(270_000) {
-            while (latest.status in setOf("submitted", "queued", "rendering", "waiting_for_retry")) {
-                if (latest.status != "rendering" && attempts < 4) {
-                    attempts++
-                    try {
-                        dispatch(slot, owner)
-                    } catch (error: CancellationException) {
-                        throw error
-                    } catch (_: Exception) {
-                        // A transport failure can occur after admission. Read state before deciding.
-                    }
-                }
+            while (latest.status in awaitingExpertReceipt) {
                 delay(if (latest.status == "rendering") 5_000 else 8_000)
                 latest = state(slot, owner).also { require(it.id == initial.id) }
             }
@@ -124,9 +140,9 @@ class ExpertRecipePublicationClient(
         return latest
     }
 
-    suspend fun review(jobId: String): ExpertRecipeReview {
+    suspend fun review(jobId: String, ownerRequired: String? = null): ExpertRecipeReview {
         val job = receipt(jobId)
-        val (owner, data) = authenticated("jobs/$job/review")
+        val (owner, data) = authenticated("jobs/$job/review", ownerRequired = ownerRequired)
         require(data.getString("status") == "ready_for_review")
         val mime = data.getString("mime")
         require(mime in setOf("image/png", "image/gif"))
@@ -215,7 +231,8 @@ class ExpertRecipePublicationClient(
         token: String?,
         body: JSONObject?,
         mime: String,
-        emptyPost: Boolean = false
+        emptyPost: Boolean = false,
+        expectedDispatchId: String? = null
     ): WireResponse = withContext(Dispatchers.IO) {
         require(token == null || (token.length in 16..8192 && token.none(Char::isWhitespace)))
         val conn = base.resolve(
@@ -229,6 +246,11 @@ class ExpertRecipePublicationClient(
             conn.useCaches = false
             conn.setRequestProperty("Accept", mime)
             if (token != null) conn.setRequestProperty("Authorization", "Bearer $token")
+            if (expectedDispatchId != null) {
+                check(base.toString() == "https://pointify-expert-preview-backup.onrender.com")
+                check(path.matches(Regex("slots/(10|[1-9])/dispatch-exact-v1")) && emptyPost && token != null)
+                conn.setRequestProperty("X-Pointify-Expected-Job", expectedDispatchId)
+            }
             if (body != null || emptyPost) {
                 val data = body?.toString()?.encodeToByteArray() ?: ByteArray(0)
                 conn.doOutput = true
@@ -237,6 +259,9 @@ class ExpertRecipePublicationClient(
                 conn.outputStream.use { it.write(data) }
             }
             val code = conn.responseCode
+            if (expectedDispatchId != null && code !in setOf(200, 202, 503)) {
+                return@withContext WireResponse(code, ByteArray(0))
+            }
             require(if (emptyPost) code in setOf(200, 202, 503) else code == 200)
             require(conn.contentType?.substringBefore(';') == mime)
             val cap = when {

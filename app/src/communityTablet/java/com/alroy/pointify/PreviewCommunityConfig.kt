@@ -36,18 +36,20 @@ internal fun loadPreviewCommunityConfig(context: Context): PreviewCommunityConfi
             require(it.distinct() == it && it.all { id -> id.matches(Regex("[0-9a-f]{64}")) })
         }
     }.orEmpty()
+    val publicationOrigin = json.optString("expertPublicationOrigin")
     PreviewCommunityConfig(
         config,
         json.optString("webClientId").takeIf { it.isNotBlank() },
         json.opt("enableAccountBackup") == true,
         json.opt("enableExpertMedia") == true,
         json.optString("expertCatalogEndpoint").takeIf { it.isNotBlank() },
-        json.optString("expertPublicationOrigin").takeIf {
+        publicationOrigin.takeIf {
             it.isNotBlank() &&
                 json.opt("enableExpertMedia") == true
         },
         approved,
-        json.opt("enableExpertMedia") == true && json.opt("enableExpertRecipeQueue") == true,
+        json.opt("enableExpertMedia") == true && json.opt("enableExpertRecipeQueue") == true &&
+            publicationOrigin == "https://pointify-expert-preview-backup.onrender.com",
         (json.opt("nativeVisibilityOrigin") as? String).takeIf {
             json.opt("enableNativeVisibility") ==
                 true

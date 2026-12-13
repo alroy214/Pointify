@@ -53,12 +53,13 @@ internal fun RemoteExpertRecipePanel(
             }
         }
     }
+    var pinnedId by remember(client, slot) { mutableStateOf<String?>(null) }
     var pending by remember(client, slot) { mutableStateOf<ExpertRecipeJob?>(null) }
     var refreshGeneration by remember(client, slot) { mutableStateOf(0) }
     suspend fun show(state: ExpertRecipeJob) {
         stage = when (state.status) {
             "ready_for_review" -> {
-                review = client.review(state.id)
+                review = client.review(state.id, slot.ownerUid)
                 RecipeReviewStage.READY
             }
             "published" -> RecipeReviewStage.DONE
@@ -71,12 +72,8 @@ internal fun RemoteExpertRecipePanel(
         pending = null
         refreshGeneration++
         val before = client.state(slot.slot, slot.ownerUid)
-        val state = if (before.status == "submitted" || before.status == "waiting_for_retry") {
-            client.dispatch(slot.slot, slot.ownerUid)
-            client.state(slot.slot, slot.ownerUid)
-        } else {
-            before
-        }
+        val pinned = pinnedId ?: before.id.also { pinnedId = it }
+        val state = client.refreshReceipt(slot.slot, slot.ownerUid, pinned, before)
         show(state)
         if (stage == RecipeReviewStage.PENDING) pending = state
     }

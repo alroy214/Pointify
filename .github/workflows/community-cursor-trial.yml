@@ -1,0 +1,67 @@
+name: Pointify Community cursor trial
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - 'app/src/communityTablet/**'
+      - 'community-feature/src/main/**'
+      - '.github/workflows/community-cursor-trial.yml'
+permissions:
+  contents: read
+concurrency:
+  group: pointify-community-cursor-trial-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  hover-trial:
+    if: github.event.pull_request.head.ref == 'fix/community-cursor-hover-trial'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '9.3.1'
+      - uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: '35'
+          arch: x86_64
+          target: google_apis
+          script: |
+            adb shell wm size 1920x1200
+            adb shell wm density 240
+            gradle :app:connectedDebugAndroidTest -PpointifyPreview=true -Pandroid.testInstrumentationRunnerArguments.class=com.alroy.pointify.PreviewCommunityCursorTrialTest
+      - name: Prove all three non-skipped enabled Preview tests executed
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          wanted = {
+              "mouseHoverUsesNativeIconUntilTimeoutAndCanRestartAndStop",
+              "leavingAndBackgroundingCancelWithoutRestartingTrial",
+              "noMouseHidesTrialButKeepsDesignVisible",
+          }
+          passed = set()
+          for path in Path("app/build/outputs/androidTest-results").rglob("*.xml"):
+              for case in ET.parse(path).iter("testcase"):
+                  if case.get("classname") != "com.alroy.pointify.PreviewCommunityCursorTrialTest":
+                      continue
+                  if len(case) == 0:
+                      passed.add(case.get("name"))
+          assert passed == wanted, (sorted(passed), sorted(wanted))
+          PY

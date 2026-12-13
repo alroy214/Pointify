@@ -83,7 +83,6 @@ service cloud.firestore {
       let after = request.resource.data;
       let star = myStarPath(id);
       return writesAllowed() && before.status == 'published'
-        && before.ownerUid != request.auth.uid
         && after.diff(before).affectedKeys().hasOnly(['rating'])
         && after.rating is int && after.rating >= 0
         && ((!exists(star) && existsAfter(star) && after.rating == before.rating + 1)
@@ -93,7 +92,6 @@ service cloud.firestore {
       let before = design(id);
       let after = getAfter(/databases/$(database)/documents/designs/$(id)).data;
       return before.status == 'published' && after.status == 'published'
-        && before.ownerUid != request.auth.uid
         && after.diff(before).affectedKeys().hasOnly(['rating'])
         && after.rating is int && after.rating >= 0
         && after.rating == before.rating + delta;

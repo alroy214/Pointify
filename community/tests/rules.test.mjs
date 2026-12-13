@@ -65,7 +65,12 @@ test('ownership, bounded schema, publication and interactions', async () => {
   };
   await assertFails(setDoc(star,{createdAt:serverTimestamp()}));
   await assertFails(updateDoc(doc(b,path),{rating:1}));
+  await assertSucceeds(vote(a,'alice',1));
+  assert.equal((await getDoc(doc(a,path))).data().rating,1);
   await assertFails(vote(a,'alice',1));
+  await assertSucceeds(vote(a,'alice',-1));
+  assert.equal((await getDoc(doc(a,path))).data().rating,0);
+  await assertFails(vote(a,'alice',-1));
   await assertFails(vote(b,'alice',1));
   await assertSucceeds(vote(b,'bob',1));
   assert.equal((await getDoc(doc(b,path))).data().rating,1);

@@ -14,6 +14,9 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -59,10 +62,10 @@ class CloudBackupSettingsTest {
             assertEquals(1, fixture.reviews)
             assertEquals(0, fixture.writes)
         }
-        compose.onNodeWithText(text(R.string.cloud_backup_save)).assertExists()
+        dialogText(R.string.cloud_backup_save).assertExists()
         compose.runOnIdle { fixture.session.value = CloudBackupSession() }
         compose.onNodeWithText(text(R.string.cloud_backup_opt_in)).assertExists()
-        compose.onNodeWithText(text(R.string.cloud_backup_save)).assertDoesNotExist()
+        dialogText(R.string.cloud_backup_save).assertDoesNotExist()
         compose.runOnIdle { assertEquals(0, fixture.writes) }
     }
 
@@ -77,10 +80,10 @@ class CloudBackupSettingsTest {
         click(R.string.cloud_backup_opt_in)
         compose.onNodeWithText(text(R.string.backup_account_copy_available)).assertDoesNotExist()
         clickAccount("account-backup-restore")
-        compose.onNodeWithText(text(R.string.backup_restore_confirm)).assertExists()
-        compose.onNodeWithText(text(android.R.string.cancel)).performClick()
+        dialogText(R.string.backup_restore_confirm).assertExists()
+        dialogText(android.R.string.cancel).performClick()
         compose.onNodeWithText(text(R.string.backup_account_copy_available)).assertExists()
-        compose.onNodeWithText(text(R.string.backup_restore_confirm)).assertDoesNotExist()
+        dialogText(R.string.backup_restore_confirm).assertDoesNotExist()
         compose.runOnIdle {
             assertEquals(1, fixture.reviews)
             assertEquals(0, fixture.writes)
@@ -126,6 +129,9 @@ class CloudBackupSettingsTest {
             }
         }
     }
+
+    private fun dialogText(label: Int) =
+        compose.onNode(hasText(text(label)) and hasAnyAncestor(isDialog()))
 
     private fun clickAccount(tag: String) {
         compose.onNodeWithTag(tag).performScrollTo().performClick()

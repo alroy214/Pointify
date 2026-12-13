@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="designer_gif_flame">להנפיש את הלהבה</string>
+    <string name="designer_gif_pulse">פעימה</string>
+    <string name="designer_choose_motion">בחירת הנפשה</string>
+    <string name="designer_flame_local_only">הנפשת הלהבה זמינה רק במכשיר הזה.</string>
+    <string name="designer_flame_unavailable">לא ניתן להנפיש את הלהבה הזו. העיצוב המקורי לא השתנה.</string>
+</resources>
+
+

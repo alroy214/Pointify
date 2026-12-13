@@ -55,7 +55,7 @@ jobs:
           script: |
             adb shell wm size 1920x1200
             adb shell wm density 240
-            bash -euc 'classes=com.alroy.pointify.PreviewCommunityAccountEntryTest; for case in PreviewCommunityCardActionsTest PreviewExpertPublicationHandoffTest CreatorPortfolioPreviewTest PreviewCommunityRefreshTest PreviewOwnPublicationsGalleryTest PreviewCommunityCursorTrialTest PreviewCommunityMotionTest; do if [[ -f "app/src/communityTablet/androidTest/com/alroy/pointify/$case.kt" ]]; then classes="$classes,com.alroy.pointify.$case"; fi; done; classes="$classes,com.alroy.pointify.StudioPublishShortcutTest,com.alroy.pointify.CloudBackupSettingsTest,com.alroy.pointify.designer.DesignerSharedPromptTest#expertInputSurvivesStopWithoutSubmitting,com.alroy.pointify.StudioRestorePointerTest,com.alroy.pointify.StudioRestorePointerConfirmationTest,com.alroy.pointify.StudioNavigationTest#settingsDetailToPointersSettlesAtTheSameAnchor,com.alroy.pointify.StudioNavigationOverflowTest#railDragKeepsTheReleaseOriginWhileTheDestinationPositions"; gradle :community-feature:testDebugUnitTest :community-feature:firebase-adapter:testDebugUnitTest :app:connectedDebugAndroidTest -PpointifyPreview=true "-Pandroid.testInstrumentationRunnerArguments.class=$classes"'
+            bash -euc 'classes=com.alroy.pointify.PreviewCommunityAccountEntryTest; for case in PreviewCommunityCardActionsTest PreviewExpertPublicationHandoffTest CreatorPortfolioPreviewTest PreviewCommunityRefreshTest PreviewOwnPublicationsGalleryTest PreviewCommunityCursorTrialTest PreviewCommunityMotionTest; do if [[ -f "app/src/communityTablet/androidTest/com/alroy/pointify/$case.kt" ]]; then classes="$classes,com.alroy.pointify.$case"; fi; done; classes="$classes,com.alroy.pointify.StudioPublishShortcutTest,com.alroy.pointify.CloudBackupSettingsTest,com.alroy.pointify.designer.DesignerSharedPromptTest#expertInputSurvivesStopWithoutSubmitting,com.alroy.pointify.designer.ExpertFlamePanelTest,com.alroy.pointify.StudioRestorePointerTest,com.alroy.pointify.StudioRestorePointerConfirmationTest,com.alroy.pointify.StudioNavigationTest#settingsDetailToPointersSettlesAtTheSameAnchor,com.alroy.pointify.StudioNavigationOverflowTest#railDragKeepsTheReleaseOriginWhileTheDestinationPositions"; gradle :community-feature:testDebugUnitTest :community-feature:firebase-adapter:testDebugUnitTest :app:connectedDebugAndroidTest -PpointifyPreview=true "-Pandroid.testInstrumentationRunnerArguments.class=$classes"'
       - name: Verify all selected enabled Preview Community tests ran
         run: |
           python3 - <<'PY'
@@ -86,6 +86,10 @@ jobs:
               "CloudBackupSettingsTest": {
                   "explicitOptInDoesNotReadAndAccountChangeDiscardsReview",
                   "directRestoreReviewsRealArchiveAndCanBeCanceledInRtl",
+              },
+              "designer.ExpertFlamePanelTest": {
+                  "flamePreviewCannotUseLegacyCommunityActionButCanSwitchBackToPulse",
+                  "unavailableFlameKeepsOriginalAndDoesNotOpenPulseOrPublishing",
               },
               "designer.DesignerSharedPromptTest": {
                   "expertInputSurvivesStopWithoutSubmitting",

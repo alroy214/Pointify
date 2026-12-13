@@ -21,4 +21,9 @@ mkdir -p -- "$output/jniLibs/arm64-v8a" "$output/assets/pointify-expert-sprites"
 cp -- "$assets/pointify-expert-sprites/"{vocab.json,palette.bin} "$output/assets/pointify-expert-sprites/"
 cp -- "$assets/licenses/pointify-expert-sprites/"mini-pixel-art-{LICENSE,NOTICE}.txt "$output/assets/licenses/pointify-expert-sprites/"
 "$cc" -O3 -ffp-contract=fast -fPIC -shared -fvisibility=hidden -Wl,-z,max-page-size=16384 -Wl,--strip-all \
-  "$base/app/src/spritePack/c/pointify-mp1.c" -o "$output/jniLibs/arm64-v8a/libpointify_sprite.so" -lm
+  "$base/app/src/spritePack/c/pointify-mp1.c" \
+  "$base/app/src/spritePack/c/fire-motion-jni.c" \
+  "$base/prototypes/expert-source-motion-v1/fire_motion_v1.c" \
+  -o "$output/jniLibs/arm64-v8a/libpointify_sprite.so" -lm
+
+

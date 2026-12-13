@@ -1,10 +1,13 @@
 package com.alroy.pointify.designer
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -23,7 +26,15 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class Outcome { NONE, GENERATING, PREVIEW_FAILED, REQUESTING, REQUESTED, TRIAL_FAILED }
+private enum class Outcome {
+    NONE,
+    GENERATING,
+    PREVIEW_FAILED,
+    FLAME_UNAVAILABLE,
+    REQUESTING,
+    REQUESTED,
+    TRIAL_FAILED
+}
 
 @Composable
 internal fun ExpertGifPanel(draft: ExpertRasterDraft, dismiss: () -> Unit) {
@@ -32,22 +43,35 @@ internal fun ExpertGifPanel(draft: ExpertRasterDraft, dismiss: () -> Unit) {
     var preview by remember(draft) { mutableStateOf<ExpertGifPreview?>(null) }
     var status by remember(draft) { mutableStateOf(Outcome.NONE) }
     val busy = status == Outcome.GENERATING || status == Outcome.REQUESTING
+    val generate: (Boolean) -> Unit = { flame ->
+        status = Outcome.GENERATING
+        scope.launch {
+            preview = attempt {
+                if (flame) ExpertGifPreview.fromFlame(draft) else ExpertGifPreview.from(draft)
+            }
+            status = when {
+                preview != null -> Outcome.NONE
+                flame -> Outcome.FLAME_UNAVAILABLE
+                else -> Outcome.PREVIEW_FAILED
+            }
+        }
+    }
     val candidate = preview
     if (candidate == null) {
-        OutlinedButton(
-            enabled = !busy,
-            onClick = {
-                status = Outcome.GENERATING
-                scope.launch {
-                    preview = attempt { ExpertGifPreview.from(draft) }
-                    status = if (preview == null) Outcome.PREVIEW_FAILED else Outcome.NONE
-                }
-            },
-            modifier = Modifier.testTag("designer-gif-generate")
-        ) { Text(stringResource(R.string.designer_gif_generate)) }
+        ExpertGifChoices(busy, draft.flameMotion != null, generate)
     } else {
         ExpertGifPlayback(candidate)
-        ExpertCommunityReviewButton(draft, animated = true, dismiss = dismiss)
+        ExpertGifSourceLabel(draft, candidate.localFlameOnly, dismiss)
+        if (draft.flameMotion != null) {
+            TextButton(
+                enabled = !busy,
+                onClick = {
+                    preview = null
+                    status = Outcome.NONE
+                },
+                modifier = Modifier.testTag("designer-gif-choose-motion")
+            ) { Text(stringResource(R.string.designer_choose_motion)) }
+        }
         val trial = actions.trial
         if (trial == null) {
             Text(stringResource(R.string.designer_gif_unavailable))
@@ -66,6 +90,48 @@ internal fun ExpertGifPanel(draft: ExpertRasterDraft, dismiss: () -> Unit) {
         }
     }
     ExpertGifOutcome(status)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ExpertGifChoices(busy: Boolean, canTryFlame: Boolean, generate: (Boolean) -> Unit) {
+    FlowRow {
+        if (canTryFlame) {
+            OutlinedButton(
+                enabled = !busy,
+                onClick = { generate(true) },
+                modifier = Modifier.testTag("designer-gif-generate-flame")
+            ) { Text(stringResource(R.string.designer_gif_flame)) }
+        }
+        OutlinedButton(
+            enabled = !busy,
+            onClick = { generate(false) },
+            modifier = Modifier.testTag("designer-gif-generate")
+        ) {
+            val label = if (canTryFlame) {
+                R.string.designer_gif_pulse
+            } else {
+                R.string.designer_gif_generate
+            }
+            Text(stringResource(label))
+        }
+    }
+}
+
+@Composable
+private fun ExpertGifSourceLabel(
+    draft: ExpertRasterDraft,
+    localFlameOnly: Boolean,
+    dismiss: () -> Unit
+) {
+    if (localFlameOnly) {
+        Text(
+            stringResource(R.string.designer_flame_local_only),
+            Modifier.testTag("designer-gif-flame-local")
+        )
+    } else {
+        ExpertCommunityReviewButton(draft, animated = true, dismiss = dismiss)
+    }
 }
 
 @Composable
@@ -94,6 +160,10 @@ private fun ExpertGifOutcome(status: Outcome) {
         Outcome.PREVIEW_FAILED -> Text(
             stringResource(R.string.designer_gif_preview_failed),
             Modifier.testTag("designer-gif-preview-failed")
+        )
+        Outcome.FLAME_UNAVAILABLE -> Text(
+            stringResource(R.string.designer_flame_unavailable),
+            Modifier.testTag("designer-gif-flame-unavailable")
         )
         Outcome.TRIAL_FAILED -> Text(
             stringResource(R.string.designer_gif_trial_failed),

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="designer_gif_flame">Animar la llama</string>
+    <string name="designer_gif_pulse">Pulso</string>
+    <string name="designer_choose_motion">Elegir animación</string>
+    <string name="designer_flame_local_only">La animación de la llama solo está disponible en este dispositivo.</string>
+    <string name="designer_flame_unavailable">No se puede animar esta llama. El diseño original no ha cambiado.</string>
+</resources>
+
+

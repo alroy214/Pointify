@@ -43,7 +43,12 @@ internal class EmbeddedSpriteBackend(
             recipe.modelPrompt(),
             recipe.noise()
         )
-        return ExpertRecipeRender(recipe, toPng(result))
+        val token = vocabulary[description]?.toLong()
+        val subject = description.takeIf {
+            (it == "fire" || it == "flame") &&
+                token != null && recipe.tokens().filter { id -> id != 0L } == listOf(token)
+        }
+        return ExpertRecipeRender(recipe, toPng(result), subject?.let(::spriteFlameMotion))
     }
 
     private fun readPinned(asset: Asset): ByteArray {

@@ -1,0 +1,7 @@
+# Vector VERIFY preflight (disposable emulator only)
+
+This composes the exact-owner profile/handle and vector inventory, exact vector leaf verifier, names-only social queries and missing-star-parent census on the same synthetic Firestore database as the pinned VERIFY lease. It takes no external cursor, limits each sweep to eight pages, and rejects lease expiry, changed synthetic Auth generation or loss of simulated writer quiescence before returning. It performs no Firestore commits or deletions. A separate observation type prevents accidental substitution for the coordinator's global verification.
+
+The known scope includes direct subject profile and its descendant probe, UID-attributed handle claims, canonical subject vector roots and reverse owner lookup, present subject-authored stars/reactions, and exact subject star/reaction descendant probes below known vector paths (including observable missing parents). It does not read neighboring account stars/reaction contents. Pagination exhaustion, unknown records/paths and observable ghosts are not a clean result. A clean observation means only no findings in that bounded known scope.
+
+This does not prove ownership of a missing handle root, coverage of unidentified legacy top-level collections, live writer quiescence, or atomicity of list and transactional reads. Any live completion gate requires independently reconciled schema and writer inventory. Expert, backups, Auth, local data, deployment and Android are outside this proof.

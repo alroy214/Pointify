@@ -9,7 +9,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
-internal const val FREE_TEXT_MODEL_FILE = "free-text-v1.p95.gz"
+// Android's asset packager expands .gz entries; keep the pinned compressed bytes opaque.
+internal const val FREE_TEXT_MODEL_FILE = "free-text-v1.p95pack"
 
 /** Signed APK asset; all input processing is local and returns only an editable proposal. */
 internal class FreeTextDesignerProvider(private val assets: AssetManager) : DesignerProvider {

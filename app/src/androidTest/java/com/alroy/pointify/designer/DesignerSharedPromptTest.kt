@@ -5,6 +5,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -19,7 +20,9 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.test.platform.app.InstrumentationRegistry
 import com.alroy.pointify.R
 import com.alroy.pointify.core.LocalImages
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -80,6 +83,34 @@ class DesignerSharedPromptTest {
             compose.runOnIdle { assertEquals(0, calls.get()) }
         } finally {
             basic.close()
+        }
+    }
+
+    @Test
+    fun generatingExpertDoesNotClaimModelIsMissing() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val generation = CompletableDeferred<ByteArray?>()
+        val started = AtomicBoolean(false)
+        val expert = ExpertRasterSession {
+            started.set(true)
+            generation.await()
+        }
+        try {
+            val images = LocalImages(context)
+            compose.setContent {
+                MaterialTheme {
+                    ExpertDesignerContent(expert, images, true, {}, {}, {})
+                }
+            }
+            compose.onNodeWithTag("designer-expert-prompt").performTextInput("Red ring")
+            compose.onNodeWithTag("designer-generate")
+                .performSemanticsAction(SemanticsActions.OnClick)
+            compose.waitUntil(5_000) { started.get() }
+            compose.onNodeWithTag("designer-expert-toggle").assertIsOn().assertIsNotEnabled()
+            compose.onNodeWithText(context.getString(R.string.designer_expert_description)).assertDoesNotExist()
+            compose.onNodeWithText(context.getString(R.string.designer_expert_mode_note)).assertExists()
+        } finally {
+            generation.complete(null)
         }
     }
 

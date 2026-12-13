@@ -123,7 +123,10 @@ assert "android.permission.POST_NOTIFICATIONS" in permissions, (
 
 # Check the same optimized build that is already installed by ci-emulator.sh.
 with ZipFile("ci-apks/preview-release.apk") as apk:
-    model = apk.read("assets/designer/free-text-v1.p95.gz")
+    assert [n for n in apk.namelist() if n.startswith("assets/designer/free-text-v1.")] == [
+        "assets/designer/free-text-v1.p95pack"
+    ], "Preview has a missing, duplicate or Android-transformed local model asset"
+    model = apk.read("assets/designer/free-text-v1.p95pack")
     assert len(model) == 1_558_746
     assert hashlib.sha256(model).hexdigest() == (
         "7f55206b963ff78160ed84204fa180f8671cb52198ec8b5bc4f0c59042552b0f"

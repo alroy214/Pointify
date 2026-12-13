@@ -52,7 +52,7 @@
     <string name="community_email">Email</string>
     <string name="community_password">Password</string>
     <string name="community_reset_password">Reset password</string>
-    <string name="community_verify_email">Verify your email to share designs, star and react, or edit your profile.</string>
+    <string name="community_verify_email">Verify your email to share designs, star and react, or edit your profile. Did not get the email? Check your spam folder or send it again.</string>
     <string name="community_send_verification">Send verification email</string>
     <string name="community_refresh_account">Check verification</string>
     <string name="community_sign_out">Sign out</string>

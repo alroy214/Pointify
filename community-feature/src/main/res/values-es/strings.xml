@@ -52,7 +52,7 @@
     <string name="community_email">Correo electrónico</string>
     <string name="community_password">Contraseña</string>
     <string name="community_reset_password">Restablecer contraseña</string>
-    <string name="community_verify_email">Verifica tu correo para compartir diseños, dar estrellas, reaccionar o editar tu perfil.</string>
+    <string name="community_verify_email">Verifica tu correo para compartir diseños, dar estrellas, reaccionar o editar tu perfil. ¿No recibiste el correo? Revisa la carpeta de correo no deseado o vuelve a enviarlo.</string>
     <string name="community_send_verification">Enviar correo de verificación</string>
     <string name="community_refresh_account">Comprobar verificación</string>
     <string name="community_sign_out">Cerrar sesión</string>

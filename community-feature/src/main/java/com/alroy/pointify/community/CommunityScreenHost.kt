@@ -37,7 +37,6 @@ fun CommunityScreenHost(
     controller: CommunityViewModel,
     onChooseSource: () -> Unit,
     onPublish: (PublicationRequest) -> Unit,
-    onOpenLocalPreview: (String) -> Unit,
     onReportDesign: (String) -> Unit,
     @Suppress("UNUSED_PARAMETER") onReportComment: (String, String) -> Unit = { _, _ -> },
     preview: @Composable (GalleryDesign, Modifier) -> Unit,
@@ -96,7 +95,7 @@ fun CommunityScreenHost(
                     if (design != null && creatorAction != null) value = controller.detailCreator(design)
                 }
                 CommunityDesignDetails(
-                    state.gallery, controller::back, onOpenLocalPreview, onReportDesign, preview,
+                    state.gallery, controller::back, onReportDesign, preview,
                     onViewCreator = creatorAction,
                     creator = creator,
                     hasRatingAction = state.social?.designId == design?.id && design != null,

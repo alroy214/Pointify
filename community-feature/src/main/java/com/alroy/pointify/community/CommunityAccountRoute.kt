@@ -57,24 +57,31 @@ fun CommunityAccountEntry(
         }
         Text(stringResource(label))
     }
-    if (open) {
-        Dialog(onDismissRequest = { open = false }) {
-            Surface(shape = MaterialTheme.shapes.extraLarge) {
-                Column(Modifier.fillMaxWidth()) {
-                    val close = stringResource(R.string.community_close)
-                    IconButton(
-                        onClick = { open = false },
-                        modifier = Modifier.align(Alignment.End).padding(end = 4.dp)
-                            .semantics { contentDescription = close }
-                    ) {
-                        Text("×", style = MaterialTheme.typography.headlineSmall)
-                    }
-                    CommunityAccountRoute(
-                        controller,
-                        googleAvailable,
-                        Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
-                    )
+    if (open) CommunityAccountDialog(controller, googleAvailable) { open = false }
+}
+
+@Composable
+fun CommunityAccountDialog(
+    controller: CommunityAccountController,
+    googleAvailable: Boolean,
+    dismiss: () -> Unit,
+) {
+    Dialog(onDismissRequest = dismiss) {
+        Surface(shape = MaterialTheme.shapes.extraLarge) {
+            Column(Modifier.fillMaxWidth()) {
+                val close = stringResource(R.string.community_close)
+                IconButton(
+                    onClick = dismiss,
+                    modifier = Modifier.align(Alignment.End).padding(end = 4.dp)
+                        .semantics { contentDescription = close }
+                ) {
+                    Text("×", style = MaterialTheme.typography.headlineSmall)
                 }
+                CommunityAccountRoute(
+                    controller,
+                    googleAvailable,
+                    Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
+                )
             }
         }
     }

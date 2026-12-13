@@ -12,6 +12,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -24,7 +25,9 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -40,7 +43,9 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.alroy.pointify.community.AccountIdentity
 import com.alroy.pointify.community.CommunityAccountController
 import com.alroy.pointify.community.CommunityAccountDestination
+import com.alroy.pointify.community.CommunityAccountDialog
 import com.alroy.pointify.community.CommunityAccountGateway
+import com.alroy.pointify.community.CommunityAccountStatus
 import com.alroy.pointify.community.CommunityCatalogRepository
 import com.alroy.pointify.community.CommunityCategory
 import com.alroy.pointify.community.CommunityDesignPayload
@@ -248,31 +253,77 @@ class PreviewCommunityAccountEntryTest {
         settings.assertIsSelected()
         account.performClick()
         compose.onNodeWithText(signOut).performClick()
-        compose.onNodeWithText(
-            context.getString(CommunityR.string.community_email)
-        ).performScrollTo().assertIsDisplayed()
+        settings.assertIsSelected()
+        compose.onNodeWithText(context.getString(CommunityR.string.community_email))
+            .assertDoesNotExist()
+    }
+
+    @Test
+    fun signedOutAccountTabOpensLoginOverDiscoveryAndOnlyNavigatesAfterSignIn() {
+        val account = CommunityAccountController(StubGateway(AtomicInteger())) {}
+        try {
+            compose.setContent {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    MaterialTheme { OfflineAccountFixture(account) }
+                }
+            }
+            verifyGuestAccountJourney()
+        } finally {
+            compose.runOnIdle { account.close() }
+        }
+    }
+
+    private fun verifyGuestAccountJourney() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val expand = context.getString(
+            R.string.a11y_expand_section,
+            context.getString(R.string.community_host_title)
+        )
+        compose.onNodeWithContentDescription(expand).performClick()
+        compose.onNodeWithTag("nav-Community").assertIsSelected()
+        val account = compose.onNodeWithTag("nav-Account")
+        account.performClick()
+        val email = compose.onNodeWithText(context.getString(CommunityR.string.community_email))
+        email.performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription(context.getString(CommunityR.string.community_close))
+            .performClick()
+        email.assertDoesNotExist()
+        compose.onNodeWithTag("nav-Community").assertIsSelected()
+        account.performClick()
+        email.performScrollTo().performTextInput("test@example.invalid")
+        compose.onNodeWithText(context.getString(CommunityR.string.community_password))
+            .performScrollTo().performTextInput("fixture-password")
+        val signIn = context.getString(CommunityR.string.community_sign_in)
+        compose.onNode(hasClickAction() and hasText(signIn)).performScrollTo().performClick()
+        account.assertIsSelected()
+        compose.onNodeWithText(context.getString(CommunityR.string.community_sign_out))
+            .assertIsDisplayed()
+        email.assertDoesNotExist()
+        compose.onNodeWithTag("studio-back").performClick()
+        compose.onNodeWithTag("nav-Community").assertIsSelected()
     }
 
     @Composable
     private fun OfflineAccountFixture(account: CommunityAccountController) {
         var screen by remember { mutableStateOf(Screen.Home) }
-        var accountOpen by remember { mutableStateOf(false) }
+        val status by account.state.collectAsState()
+        val entry = rememberStudioAccountEntry(status.status == CommunityAccountStatus.SIGNED_OUT)
         val select: (Screen) -> Unit = {
             if (it == Screen.Account) {
-                accountOpen = true
+                entry.request()
             } else {
-                accountOpen = false
+                entry.close()
                 screen = it
             }
         }
-        val accountContent: (@Composable () -> Unit)? = if (accountOpen) {
+        val accountContent: (@Composable () -> Unit)? = if (entry.showsAccount) {
             {
                 CommunityAccountDestination(
                     account,
                     false,
                     null,
                     preview = { _, _ -> },
-                    close = { accountOpen = false },
+                    close = { entry.close() },
                     settingsLabel = stringResource(R.string.ui_settings),
                     onSettings = { select(Screen.Settings) }
                 )
@@ -281,7 +332,7 @@ class PreviewCommunityAccountEntryTest {
             null
         }
         StudioScaffold(
-            page = if (accountOpen) Screen.Account else screen,
+            page = if (entry.showsAccount) Screen.Account else screen,
             appearance = Appearance(bottomNavigation = true),
             scrollProgress = 0f,
             visibleSection = screen,
@@ -294,21 +345,38 @@ class PreviewCommunityAccountEntryTest {
             accountAvatar = { StudioCommunityAccountAvatar() },
             accountContent = accountContent
         ) { insets, _, _ ->
-            Column(Modifier.padding(insets)) {
-                if (screen == Screen.Home) {
-                    CommunityHomeShowcase { select(Screen.Community) }
-                } else if (screen == Screen.Community) {
-                    CommunityHostRoute(
-                        account,
-                        false,
-                        null,
-                        onOpenGallery = {},
-                        onExit = {},
-                        preview = { _, _ -> },
-                        openFailed = true,
-                        showAccountEntry = false
-                    )
-                }
+            OfflineAccountOrigin(screen, account, select, Modifier.padding(insets))
+        }
+        if (entry.showsSignIn) {
+            CommunityAccountDialog(
+                account,
+                googleAvailable = false,
+                entry::close
+            )
+        }
+    }
+
+    @Composable
+    private fun OfflineAccountOrigin(
+        screen: Screen,
+        account: CommunityAccountController,
+        select: (Screen) -> Unit,
+        modifier: Modifier
+    ) {
+        Column(modifier) {
+            if (screen == Screen.Home) {
+                CommunityHomeShowcase { select(Screen.Community) }
+            } else if (screen == Screen.Community) {
+                CommunityHostRoute(
+                    account,
+                    false,
+                    null,
+                    onOpenGallery = {},
+                    onExit = {},
+                    preview = { _, _ -> },
+                    openFailed = true,
+                    showAccountEntry = false
+                )
             }
         }
     }
@@ -458,7 +526,9 @@ class PreviewCommunityAccountEntryTest {
         private var identity: AccountIdentity? = null
     ) : CommunityAccountGateway {
         override fun currentIdentity(): AccountIdentity? = identity
-        override suspend fun emailSignIn(email: String, password: String) = Unit
+        override suspend fun emailSignIn(email: String, password: String) {
+            identity = AccountIdentity("fixture-owner", true)
+        }
         override suspend fun createAccount(email: String, password: String) {
             registrations.incrementAndGet()
         }

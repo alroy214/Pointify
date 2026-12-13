@@ -140,6 +140,7 @@ private fun StudioSessionContent(
         )
     }
     content.Dialogs()
+    account.LoginPopup()
 }
 
 private class StudioBindings(

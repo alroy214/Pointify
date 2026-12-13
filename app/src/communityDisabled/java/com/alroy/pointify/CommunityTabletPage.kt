@@ -34,3 +34,10 @@ internal fun StudioCommunityAccountAvatar() = Unit
 @Composable
 @Suppress("UNUSED_PARAMETER")
 internal fun StudioCommunityAccountPage(close: () -> Unit, openSettings: () -> Unit) = Unit
+
+@Composable
+internal fun studioCommunityAccountNeedsSignIn(): Boolean = COMMUNITY_TABLET_ENABLED
+
+@Composable
+@Suppress("UNUSED_PARAMETER")
+internal fun StudioCommunityAccountLogin(close: () -> Unit) = Unit

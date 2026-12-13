@@ -69,6 +69,7 @@ jobs:
                   "verifiedMemberHasOneProfileAndBackRestoresDiscovery",
                   "rtlAccountTabOpensTheOnlyVerifiedProfileEvenWhenCatalogFails",
                   "accountAvatarFitsAtTheEndOfTheCompactPhoneBar",
+                  "signedOutAccountTabOpensLoginOverDiscoveryAndOnlyNavigatesAfterSignIn",
               },
               "PreviewCommunityCardActionsTest": {
                   "ownGridCardCanSaveAndUnsaveLocallyAndCastAndUndoOnePublicStar",

@@ -387,7 +387,17 @@ class CommunityViewModel(
                 val detail = socialRepository.loadSocial(id)
                 if (generation == socialRevision && detail.designId == id) {
                     val now = mutable.value
-                    mutable.value = now.withCardStar(id, detail.starred, detail.rating).copy(social = detail)
+                    val confirmed = now.social ?: return@launch
+                    if (confirmed.designId != id || confirmed.viewerId != detail.viewerId ||
+                        confirmed.creatorId != detail.creatorId) return@launch
+                    // The post-commit read is for reactions/comments only. A stale response must
+                    // not replace the atomic star state from setStar or mark another request idle.
+                    mutable.value = now.copy(social = confirmed.copy(
+                        comments = detail.comments,
+                        reaction = detail.reaction,
+                        reactionCounts = detail.reactionCounts,
+                        reactionsAvailable = detail.reactionsAvailable,
+                    ))
                 }
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { /* The successful star is independent of this presentation refresh. */ }

@@ -1,0 +1,54 @@
+name: Pointify confirmed Community star unit tests
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - 'community-feature/**'
+      - '.github/workflows/community-confirmed-star-unit.yml'
+permissions:
+  contents: read
+concurrency:
+  group: pointify-confirmed-community-star-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  committed-star:
+    if: github.event.pull_request.head.ref == 'fix/community-star-confirmed-state'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '9.3.1'
+      - uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+      - name: Run enabled Community and Firebase adapter JVM tests
+        run: gradle :community-feature:testDebugUnitTest :community-feature:firebase-adapter:testDebugUnitTest -PpointifyPreview=true
+      - name: Require the selection, stale-read, failure and retry regressions
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          names = {
+              "selectionStarAndBack",
+              "detailRefreshUsesExtrasWithoutOverwritingCommittedVoteOrOtherUsersVotes",
+              "committedDetailVoteSurvivesOptionalReadFailureAndKeepsReaction",
+              "lateStarExtrasCannotOverwriteNewerUnstarOrItsReaction",
+              "retryAfterLostAcknowledgementDoesNotUndoTheSavedStar",
+          }
+          actual = set()
+          for path in Path("community-feature/build/test-results/testDebugUnitTest").rglob("*.xml"):
+              for case in ET.parse(path).iter("testcase"):
+                  if case.get("classname", "").endswith(".CommunityViewModelTest") and len(case) == 0:
+                      actual.add(case.get("name"))
+          assert names <= actual, sorted(names - actual)
+          PY

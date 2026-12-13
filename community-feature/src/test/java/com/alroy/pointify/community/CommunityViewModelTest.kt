@@ -268,6 +268,74 @@ class CommunityViewModelTest {
         vm.close()
     }
 
+    @Test fun detailRefreshUsesExtrasWithoutOverwritingCommittedVoteOrOtherUsersVotes() =
+        runTest(dispatcher) {
+            val stale = social.loadSocial(design.id).copy(rating = 5, starred = false)
+            var detailReads = 0
+            val remote = object : CommunitySocialRepository by social {
+                override suspend fun setStar(designId: String, starred: Boolean) =
+                    stale.copy(rating = if (starred) 6 else 5, starred = starred)
+
+                override suspend fun loadSocial(designId: String): DesignSocialState {
+                    return when (++detailReads) {
+                        1 -> stale
+                        2 -> stale.copy(
+                            reaction = "🔥",
+                            reactionCounts = mapOf("🔥" to 2),
+                            reactionsAvailable = true,
+                        )
+                        else -> stale.copy(rating = 6, starred = true)
+                    }
+                }
+            }
+            val vm = CommunityViewModel(InMemoryGalleryRepository(listOf(design)), remote)
+            vm.ensureLoaded(); runCurrent()
+            vm.select(design.id); runCurrent()
+            vm.star(true); runCurrent()
+            assertEquals(6, vm.state.value.social?.rating)
+            assertEquals(true, vm.state.value.social?.starred)
+            assertEquals("🔥", vm.state.value.social?.reaction)
+            assertEquals(mapOf("🔥" to 2), vm.state.value.social?.reactionCounts)
+            assertEquals(6, vm.state.value.gallery.designs.single().rating)
+            assertEquals(6, vm.state.value.homeCatalog?.single()?.rating)
+            assertEquals(true, vm.state.value.homeStars[design.id])
+            vm.star(false); runCurrent()
+            assertEquals(5, vm.state.value.social?.rating)
+            assertEquals(false, vm.state.value.social?.starred)
+            assertEquals(5, vm.state.value.gallery.designs.single().rating)
+            assertEquals(false, vm.state.value.homeStars[design.id])
+            assertFalse(vm.state.value.actionFailed)
+            assertEquals(3, detailReads)
+            vm.close()
+        }
+
+    @Test fun lateStarExtrasCannotOverwriteNewerUnstarOrItsReaction() = runTest(dispatcher) {
+        val late = CompletableDeferred<DesignSocialState>()
+        val initial = social.loadSocial(design.id)
+        var reads = 0
+        val remote = object : CommunitySocialRepository by social {
+            override suspend fun loadSocial(designId: String): DesignSocialState = when (++reads) {
+                1 -> initial
+                2 -> late.await()
+                else -> initial.copy(reaction = "🔥", reactionsAvailable = true)
+            }
+        }
+        val vm = CommunityViewModel(InMemoryGalleryRepository(listOf(design)), remote)
+        vm.ensureLoaded(); runCurrent()
+        vm.select(design.id); runCurrent()
+        vm.star(true); runCurrent()
+        assertEquals(true, vm.state.value.social?.starred)
+        vm.star(false); runCurrent()
+        assertEquals(false, vm.state.value.social?.starred)
+        assertEquals("🔥", vm.state.value.social?.reaction)
+        late.complete(initial.copy(starred = true, rating = 2, reaction = null))
+        runCurrent()
+        assertEquals(false, vm.state.value.social?.starred)
+        assertEquals(1, vm.state.value.social?.rating)
+        assertEquals("🔥", vm.state.value.social?.reaction)
+        vm.close()
+    }
+
     @Test fun guestNeverHydratesOrWritesStars() = runTest(dispatcher) {
         var calls = 0
         val tracked = object : CommunitySocialRepository by social {

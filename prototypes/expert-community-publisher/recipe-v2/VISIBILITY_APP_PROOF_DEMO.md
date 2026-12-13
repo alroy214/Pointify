@@ -1,0 +1,11 @@
+# Pointify Preview native app-proof contract
+
+Source-only proof for #61, no route is exposed. Target flow is inside the Preview APK, not a website. #170's JSON remains unchanged.
+
+1. The service independently checks the Firebase bearer, including revocation, verified email and exact Preview project. It generates an opaque challenge for that bearer, owner, operation and canonical revision. Review has no revision; Hide and Restore require one.
+2. A separate, explicitly injected provider must verify attestation of the registered Preview Android package, certificate and exact challenge. The service rechecks identity and expiry and issues a narrowly scoped, single-use opaque ticket. A ticket cannot outlive the challenge (45 seconds at most), bearer or provider evidence.
+3. Before committing a visibility change, a future transport parses the operation and revision, independently revalidates the same bearer, atomically consumes the ticket for that scope and then performs the normal #168 revision CAS. A replay, lost response or refreshed bearer needs a fresh challenge; the app should re-read the revision on conflict. No UID comes from the request.
+
+The existing #168 verifier receives only the proof string and a principal; it does not see the action or revision. Do not plug this repository fixture into that callback unchanged. A future mounted adapter needs full-request scoping and a shared ticket store with atomic consume across instances. This fixture accepts only synthetic owner IDs, hashes tokens in a bounded memory store and contains no real provider, route, credential or live setting swap. A failed attestation consumes only its bound challenge; it does not authorize the operation.
+
+[App Check's custom-backend replay protection](https://firebase.google.com/docs/app-check/custom-resource-backend) documents consumption of a limited-use app token; that alone is not evidence that the exact challenge was attested. [Play Integrity's standard API](https://developer.android.com/google/play/integrity/standard#request-integrity) describes signed request-digest binding. Choosing or enabling a provider, proving that the exact signed Preview APK is accepted, and checking supported installation paths before enforcement are separate prerequisites.

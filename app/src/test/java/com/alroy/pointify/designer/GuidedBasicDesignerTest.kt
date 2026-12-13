@@ -44,7 +44,7 @@ class GuidedBasicDesignerTest {
         )
         for (request in denied) {
             session.generate(request)
-            assertTrue(request, session.state.value.unsupportedGuidedInput)
+            assertTrue(request, session.state.value.noCandidate)
             assertNull(request, session.state.value.candidate)
             assertEquals(DesignerPhase.READY, session.state.value.phase)
         }

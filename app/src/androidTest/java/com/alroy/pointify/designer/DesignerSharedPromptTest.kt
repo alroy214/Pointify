@@ -1,6 +1,7 @@
 package com.alroy.pointify.designer
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -17,6 +18,10 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.test.platform.app.InstrumentationRegistry
 import com.alroy.pointify.R
 import com.alroy.pointify.core.LocalImages
@@ -114,6 +119,54 @@ class DesignerSharedPromptTest {
         } finally {
             generation.complete(null)
         }
+    }
+
+    @Test
+    fun expertInputSurvivesStopWithoutSubmitting() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val calls = AtomicInteger()
+        val owner = object : LifecycleOwner {
+            override val lifecycle = LifecycleRegistry(this)
+        }
+        val provider = object : DesignerProvider {
+            override suspend fun availability() = DesignerAvailability.READY
+            override suspend fun download(onProgress: (Long) -> Unit) = Unit
+            override suspend fun generate(prompt: String): String? {
+                calls.incrementAndGet()
+                return null
+            }
+
+            override fun close() = Unit
+        }
+        val expert = ExpertRasterBackend {
+            calls.incrementAndGet()
+            null
+        }
+        val images = LocalImages(context)
+        compose.runOnUiThread { owner.lifecycle.currentState = Lifecycle.State.RESUMED }
+        compose.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(
+                    LocalLifecycleOwner provides owner,
+                    LocalExpertRasterBackend provides expert
+                ) {
+                    AiDesignerEntry(images, true, { calls.incrementAndGet() }) { provider }
+                }
+            }
+        }
+        compose.onNodeWithText(context.getString(R.string.designer_action)).performClick()
+        awaitPrompt("designer-prompt").performTextInput("Blue dragon")
+        compose.onNodeWithTag("designer-expert-toggle").performScrollTo()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        awaitPrompt("designer-expert-prompt").assertTextContains("Blue dragon")
+
+        compose.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.CREATED }
+        compose.onNodeWithTag("designer-expert-prompt").assertDoesNotExist()
+        compose.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.RESUMED }
+
+        awaitPrompt("designer-expert-prompt").assertTextContains("Blue dragon")
+        compose.onNodeWithTag("designer-expert-toggle").performScrollTo().assertIsOn()
+        assertEquals(0, calls.get())
     }
 
     private fun awaitPrompt(tag: String): androidx.compose.ui.test.SemanticsNodeInteraction {

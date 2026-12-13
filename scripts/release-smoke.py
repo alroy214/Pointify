@@ -169,10 +169,23 @@ tap(root, "Describe your cursor")
 adb("shell", "input", "text", "thin%sblue%sarrow%swith%swhite%soutline")
 # Close the keyboard explicitly before requiring the visible Generate control.
 adb("shell", "input", "keyevent", "KEYCODE_BACK")
-root = wait_for("Generate")
+prompt = "thin blue arrow with white outline"
+wait_for("Generate", prompt)
+adb("shell", "input", "keyevent", "KEYCODE_HOME")
+for _ in range(20):
+    activities = adb("shell", "dumpsys", "activity", "activities")
+    if not any(ACTIVITY in line for line in activities.splitlines()
+               if "topResumedActivity" in line):
+        break
+    time.sleep(0.25)
+else:
+    raise AssertionError("Home did not background Pointify")
+assert "Status: ok" in adb("shell", "am", "start", "-W", "-n", ACTIVITY)
+root = wait_for("Generate", prompt)
+assert not matches(root, "Use design"), "Resuming must not submit the prompt"
 tap(root, "Generate")
 wait_for("Use design")
 assert adb("shell", "pidof", PACKAGE).strip()
 crashes = adb("logcat", "-d", "-s", "AndroidRuntime:E")
 assert not ("FATAL EXCEPTION" in crashes and PACKAGE in crashes), crashes
-print("Optimized Preview smoke test passed: launch, navigation, settings, cold relaunch, and local Basic generation.")
+print("Optimized Preview smoke test passed: launch, navigation, settings, cold relaunch, Basic draft resume, and local Basic generation.")

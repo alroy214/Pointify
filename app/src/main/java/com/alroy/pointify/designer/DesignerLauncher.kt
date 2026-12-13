@@ -83,24 +83,33 @@ private fun resolveBasicInputs(
     )
 }
 
+/** Private inputs stay in memory while this editor is mounted, never in Android saved state. */
+internal class DesignerDialogState {
+    var open by mutableStateOf(false)
+    var expertMode by mutableStateOf(false)
+    val prompt = mutableStateOf("")
+}
+
 @Composable
 internal fun DesignerLauncher(
     session: DesignerSession?,
     expert: ExpertRasterSession,
     images: LocalImages,
     enabled: Boolean,
+    dialog: DesignerDialogState = remember { DesignerDialogState() },
     edit: (PointerDesign) -> Unit
 ) {
-    var open by remember { mutableStateOf(false) }
-    var expertMode by remember { mutableStateOf(false) }
     var basicChoice by rememberSaveable { mutableStateOf<DesignerInput?>(null) }
     var expertChoice by rememberSaveable { mutableStateOf<DesignerInput?>(null) }
-    val basic = resolveBasicInputs(session, open, basicChoice)
-    val dismiss = { open = false }
+    val basic = resolveBasicInputs(session, dialog.open, basicChoice)
+    val dismiss = {
+        dialog.open = false
+        dialog.prompt.value = ""
+    }
     val hasLocalModelAsset = rememberFreeTextAssetPresence()
     val canOpen = basic.available || expert.available || hasLocalModelAsset
-    DesignerActionButton(enabled = enabled && canOpen, open = { open = true })
-    if (open && canOpen) {
+    DesignerActionButton(enabled = enabled && canOpen, open = { dialog.open = true })
+    if (dialog.open && canOpen) {
         Dialog(
             onDismissRequest = dismiss,
             properties = DialogProperties(
@@ -108,7 +117,6 @@ internal fun DesignerLauncher(
                 decorFitsSystemWindows = false
             )
         ) {
-            val sharedPrompt = rememberSaveable { mutableStateOf("") }
             val sharedField = remember {
                 movableContentOf<DesignerPromptFieldState> { DesignerPromptFieldBody(it) }
             }
@@ -117,13 +125,13 @@ internal fun DesignerLauncher(
             val switchMode: (Boolean) -> Unit = { useExpert ->
                 focus.clearFocus(force = true)
                 keyboard?.hide()
-                expertMode = useExpert
+                dialog.expertMode = useExpert
             }
             CompositionLocalProvider(
-                LocalDesignerPrompt provides sharedPrompt,
+                LocalDesignerPrompt provides dialog.prompt,
                 LocalDesignerPromptField provides sharedField
             ) {
-                if (expert.available && expertMode) {
+                if (expert.available && dialog.expertMode) {
                     ExpertRoute(
                         expert, images, enabled, edit, dismiss, basic, expertChoice,
                         { expertChoice = it }, { switchMode(false) }

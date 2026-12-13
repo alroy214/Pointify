@@ -162,6 +162,96 @@ class CommunityViewModelTest {
         vm.close()
     }
 
+    @Test fun homeDoesNotAutoRetryAndManualRetryLoadsOnceThenOpensTheDesign() = runTest(dispatcher) {
+        val initial = CompletableDeferred<CatalogPage>()
+        val retry = CompletableDeferred<CatalogPage>()
+        var reads = 0
+        val repo = object : CommunityCatalogRepository {
+            override suspend fun loadIgnoredCreators() = emptySet<String>()
+            override suspend fun loadPage(query: CatalogQuery, cursor: CatalogCursor?): CatalogPage {
+                return if (++reads == 1) initial.await() else retry.await()
+            }
+        }
+        val vm = CommunityViewModel(repo, social)
+        vm.ensureHomeLoaded()
+        runCurrent()
+        assertEquals(GalleryLoadState.Loading, vm.state.value.gallery.loadState)
+        assertNull(vm.state.value.homeFailure)
+        initial.completeExceptionally(CommunityOperationException(CommunityFailure.CONNECTION, IllegalStateException()))
+        runCurrent()
+        assertEquals(CommunityFailure.CONNECTION, vm.state.value.homeFailure)
+        vm.ensureHomeLoaded()
+        runCurrent()
+        assertEquals(1, reads)
+
+        vm.retryHome()
+        vm.retryHome()
+        runCurrent()
+        assertTrue(vm.state.value.homeLoading)
+        assertEquals(2, reads)
+        retry.complete(CatalogPage(listOf(design), null))
+        runCurrent()
+        assertFalse(vm.state.value.homeLoading)
+        assertNull(vm.state.value.homeFailure)
+        assertEquals(listOf(design), vm.state.value.homeCatalog)
+        vm.selectFromHome(design.id)
+        runCurrent()
+        assertEquals(CommunityScreen.DETAILS, vm.state.value.screen)
+        vm.close()
+    }
+
+    @Test fun homeRequestFailurePreservesOpenDraftAndFilteredGallery() = runTest(dispatcher) {
+        val repo = object : CommunityCatalogRepository {
+            override suspend fun loadIgnoredCreators() = emptySet<String>()
+            override suspend fun loadPage(query: CatalogQuery, cursor: CatalogCursor?): CatalogPage {
+                if (query == CatalogQuery()) {
+                    throw CommunityOperationException(CommunityFailure.CONNECTION, IllegalStateException())
+                }
+                return CatalogPage(listOf(design), null)
+            }
+        }
+        val vm = CommunityViewModel(repo, social)
+        vm.category(CommunityCategory.CLASSIC)
+        runCurrent()
+        vm.search("Arrow")
+        vm.openPublish()
+        val draft = PublicationDraft(title = "Kept draft")
+        vm.publication(draft)
+        val before = vm.state.value
+        vm.ensureHomeLoaded()
+        runCurrent()
+        assertEquals(before.copy(homeFailure = CommunityFailure.CONNECTION), vm.state.value)
+        vm.close()
+    }
+
+    @Test fun homeKeepsOnlyPublicCacheWhenRefreshFails() = runTest(dispatcher) {
+        for (publicCatalog in listOf(true, false)) {
+            var failReads = false
+            val repo = object : CommunityCatalogRepository {
+                override suspend fun loadIgnoredCreators() = emptySet<String>()
+                override suspend fun isPublicCatalog() = publicCatalog
+                override suspend fun loadPage(query: CatalogQuery, cursor: CatalogCursor?): CatalogPage {
+                    if (failReads) {
+                        throw CommunityOperationException(CommunityFailure.CONNECTION, IllegalStateException())
+                    }
+                    return CatalogPage(listOf(design), null)
+                }
+            }
+            val vm = CommunityViewModel(repo, social)
+            vm.ensureLoaded()
+            runCurrent()
+            failReads = true
+            vm.refresh()
+            runCurrent()
+            assertEquals(CommunityFailure.CONNECTION, vm.state.value.homeFailure)
+            assertEquals(listOf(design).takeIf { publicCatalog }, vm.state.value.homeCatalog)
+            vm.retryHome()
+            runCurrent()
+            assertEquals(listOf(design).takeIf { publicCatalog }, vm.state.value.homeCatalog)
+            vm.close()
+        }
+    }
+
     @Test fun homeSharesFirstPageAndClearsOnReset() = runTest(dispatcher) {
         val vm = CommunityViewModel(InMemoryGalleryRepository(listOf(design)), social)
         vm.refresh(); runCurrent()

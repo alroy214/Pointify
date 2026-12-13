@@ -24,6 +24,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.alroy.pointify.community.CommunityHostRoute
+import com.alroy.pointify.community.CommunityOwnDesignBadge
 import com.alroy.pointify.community.firebase.ExpertRecipeSubmission
 import com.alroy.pointify.community.firebase.FirebaseCommunityHostSession
 import com.alroy.pointify.community.firebase.HttpsExpertPublicCatalogSource
@@ -208,6 +209,7 @@ private fun NativeCommunityHostContent(
                 designActions = { design ->
                     state.controllers?.gallery?.let { gallery ->
                         val ui by gallery.state.collectAsState()
+                        if (owner.verifiedViewerOwns(design.creatorId)) CommunityOwnDesignBadge()
                         ShowcaseActions(design, state, gallery, ui)
                     }
                 }

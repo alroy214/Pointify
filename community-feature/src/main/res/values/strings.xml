@@ -108,7 +108,7 @@
     <string name="community_save_profile">Save profile</string>
     <string name="community_profile_failed">Profile unavailable or handle already taken.</string>
     <string name="community_catalog_empty">Be the first to share</string>
-    <string name="community_catalog_empty_message">Published designs will appear here. Your own designs are always available below.</string>
+    <string name="community_catalog_empty_message">Published designs will appear here.</string>
     <string name="community_profile_create">Create your profile</string>
     <string name="community_profile_edit">Edit profile</string>
     <string name="community_handle_format">Use 3–20 lowercase letters, numbers or underscores.</string>

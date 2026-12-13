@@ -116,6 +116,38 @@ class StudioNavigationTest {
         compose.onNode(isDialog()).assertIsDisplayed()
     }
 
+    @Test fun settingsToPointersReturnsToTheSameAnchor() {
+        mainList()
+        select("Library")
+        val expected = scrollPosition("studio-main-scroll")
+        select("Settings")
+        assertTrue(scrollPosition("studio-main-scroll") > expected)
+        select("Library")
+        assertEquals(expected, scrollPosition("studio-main-scroll"), 2f)
+    }
+
+    @Test fun communityBackRestoresHomeButSelectingPointersTargetsThePointersAnchor() {
+        mainList()
+        if (!COMMUNITY_TABLET_ENABLED) return
+        select("Library")
+        val pointers = scrollPosition("studio-main-scroll")
+        select("Settings")
+        val savedHome = scrollPosition("studio-main-scroll")
+        assertTrue(savedHome > pointers)
+        select("Community")
+        compose.onNodeWithTag("community-offline-demo").assertIsDisplayed()
+        compose.onNodeWithTag("studio-back").performClick()
+        mainList()
+        compose.waitForIdle()
+        assertEquals(savedHome, scrollPosition("studio-main-scroll"), 2f)
+
+        select("Community")
+        select("Library")
+        mainList()
+        compose.onNodeWithTag("studio-home-positioning").assertDoesNotExist()
+        assertEquals(pointers, scrollPosition("studio-main-scroll"), 2f)
+    }
+
     @Test fun settingsNavigationReachesNaturalContentEnd() {
         mainList()
         select("Settings")

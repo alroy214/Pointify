@@ -2,6 +2,8 @@ package com.alroy.pointify
 
 import android.util.Log
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.fillMaxSize
@@ -108,7 +110,7 @@ private fun StudioSessionContent(
         save = actions.editorActions::saveCurrent
     )
     StudioScaffold(
-        page = navigation.page,
+        page = navigation.presentationPage,
         appearance = state.appearance,
         scrollProgress = navigation.scroll.scrollProgress,
         visibleSection = navigation.scroll.visibleSection,
@@ -647,6 +649,7 @@ internal class StudioNavigationState(
     private val screenName: MutableState<String>,
     private val detailAnchor: MutableState<String?>,
     private val sectionName: MutableState<String?>,
+    snapHome: MutableState<Boolean>,
     homeScroll: ScrollState,
     editorScroll: ScrollState,
     libraryScroll: ScrollState,
@@ -658,6 +661,7 @@ internal class StudioNavigationState(
     val scroll = StudioNavigationScroll(
         detailAnchor,
         sectionName,
+        snapHome,
         homeScroll,
         editorScroll,
         libraryScroll,
@@ -667,12 +671,14 @@ internal class StudioNavigationState(
 
     val page: Screen get() = glassNavigationOrder().firstOrNull { it.name == screenName.value }
         ?: Screen.Home
+    val presentationPage: Screen get() = if (scroll.isPositioningHomeSection) Screen.Community else page
     val showExit: Boolean get() = pendingExit != null
 
     fun openDetail(section: Screen, anchor: DetailAnchor? = null) {
         val previous = page
         if (previous == Screen.Editor && section != Screen.Editor) finishEditor()
         if (previous != Screen.Editor && section == Screen.Editor) editor.restoreFromHome()
+        scroll.cancelHomePositioning()
         detailAnchor.value = anchor?.key
         screenName.value = section.name
     }
@@ -708,6 +714,7 @@ internal class StudioNavigationState(
     }
 
     fun resetToHome() {
+        scroll.cancelHomePositioning()
         sectionName.value = Screen.Home.name
         screenName.value = Screen.Home.name
     }
@@ -735,6 +742,11 @@ internal class StudioNavigationState(
     private fun go(destination: StudioDestination) {
         when (destination) {
             is StudioDestination.Home -> {
+                if (page == Screen.Community && destination.section != null) {
+                    scroll.prepareHomePositioning()
+                } else {
+                    scroll.cancelHomePositioning()
+                }
                 sectionName.value = destination.section?.name
                 screenName.value = Screen.Home.name
             }
@@ -746,6 +758,7 @@ internal class StudioNavigationState(
 internal class StudioNavigationScroll(
     private val detailAnchor: MutableState<String?>,
     private val sectionName: MutableState<String?>,
+    private val snapHome: MutableState<Boolean>,
     val homeScroll: ScrollState,
     private val editorScroll: ScrollState,
     private val libraryScroll: ScrollState,
@@ -757,6 +770,7 @@ internal class StudioNavigationScroll(
     var transitioningSection by mutableStateOf<Screen?>(null)
         private set
 
+    val isPositioningHomeSection: Boolean get() = snapHome.value
     val pendingDetail: DetailAnchor? get() = DetailAnchor.fromKey(detailAnchor.value)
     val pendingSection: Screen? get() = homeSections.firstOrNull { it.name == sectionName.value }
     val scrollProgress: Float get() = geometry.progress(homeScroll.value)
@@ -776,6 +790,24 @@ internal class StudioNavigationScroll(
         detailAnchor.value = null
     }
 
+    fun prepareHomePositioning() {
+        // Force a fresh measurement; the returning Home viewport may have changed.
+        geometry = StageGeometry()
+        snapHome.value = true
+    }
+
+    fun cancelHomePositioning() {
+        snapHome.value = false
+    }
+
+    suspend fun positionHomeSection(section: Screen, offset: Int) {
+        homeScroll.scrollTo(offset)
+        if (pendingSection == section) {
+            completeHomeSection(section)
+            cancelHomePositioning()
+        }
+    }
+
     suspend fun animateToHomeSection(section: Screen, offset: Int) {
         if (homeScroll.value == offset) {
             completeHomeSection(section)
@@ -783,7 +815,13 @@ internal class StudioNavigationScroll(
         }
         transitioningSection = section
         try {
-            homeScroll.animateScrollTo(offset)
+            homeScroll.animateScrollTo(
+                value = offset,
+                animationSpec = tween(
+                    durationMillis = sectionScrollDurationMillis(homeScroll.value, offset, homeScroll.maxValue),
+                    easing = FastOutSlowInEasing
+                )
+            )
             completeHomeSection(section)
         } finally {
             transitioningSection = null
@@ -804,6 +842,7 @@ private fun rememberStudioNavigation(
     val screen = rememberSaveable { mutableStateOf(Screen.Home.name) }
     val detail = rememberSaveable { mutableStateOf<String?>(null) }
     val section = rememberSaveable { mutableStateOf<String?>(null) }
+    val snapHome = rememberSaveable { mutableStateOf(false) }
     val homeScroll = rememberScrollState()
     val editorScroll = rememberScrollState()
     val libraryScroll = rememberScrollState()
@@ -812,11 +851,11 @@ private fun rememberStudioNavigation(
     val navigation =
         remember(editor, pointerActions, homeScroll, editorScroll, libraryScroll, settingsScroll) {
             StudioNavigationState(
-                screen, detail, section, homeScroll, editorScroll, libraryScroll, settingsScroll,
+                screen, detail, section, snapHome, homeScroll, editorScroll, libraryScroll, settingsScroll,
                 editor, pointerActions::cancelPreview, { latestCanLeave() }
             )
         }
-    BackHandler(enabled = navigation.page != Screen.Home, onBack = navigation::back)
+    BackHandler(enabled = navigation.presentationPage != Screen.Home, onBack = navigation::back)
     BindHomeSectionScroll(navigation)
     return navigation
 }
@@ -827,14 +866,17 @@ private fun BindHomeSectionScroll(navigation: StudioNavigationState) {
     val target = navigation.scroll.pendingSection
     val geometry = navigation.scroll.geometry
     val extent = navigation.scroll.homeScroll.maxValue
-    LaunchedEffect(navigation, page, target, geometry, extent) {
+    val snap = navigation.scroll.isPositioningHomeSection
+    LaunchedEffect(navigation, page, target, geometry, extent, snap) {
         // Wait for the scroll modifier to publish the same natural extent.
         val extentReady = geometry.ready && extent != Int.MAX_VALUE && extent == geometry.maxScroll
         if (page == Screen.Home && target != null && extentReady) {
-            navigation.scroll.animateToHomeSection(
-                target,
-                geometry.targets[homeSections.indexOf(target)]
-            )
+            val offset = geometry.targets[homeSections.indexOf(target)]
+            if (snap) {
+                navigation.scroll.positionHomeSection(target, offset)
+            } else {
+                navigation.scroll.animateToHomeSection(target, offset)
+            }
         }
     }
 }

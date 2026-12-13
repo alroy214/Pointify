@@ -19,11 +19,22 @@ internal class NativeCommunityFavorites(
 ) {
     private val mutex = Mutex()
 
-    suspend fun toggle(id: String, download: suspend () -> DownloadedDesign) = mutex.withLock {
+    suspend fun setFavorite(
+        id: String,
+        favorite: Boolean,
+        download: suspend () -> DownloadedDesign
+    ) = mutex.withLock {
         val localId = communityLocalId(id)
         val existing = store.states.first().saved.any { it.id == localId }
-        if (existing) {
-            StudioPersistence(store).toggleFavorite(localId)
+        if (!favorite || existing) {
+            store.change { current ->
+                val favorites = if (favorite && current.saved.any { it.id == localId }) {
+                    current.favorites + localId
+                } else {
+                    current.favorites - localId
+                }
+                current.copy(favorites = favorites)
+            }
         } else {
             val remote = download()
             require(remote.id == id)

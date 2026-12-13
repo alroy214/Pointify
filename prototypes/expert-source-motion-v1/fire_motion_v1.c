@@ -7,6 +7,14 @@ enum { EDGE = 18, N = EDGE * EDGE, BYTES = N * 4, FRAME_COUNT = 6 };
 static const int phase[FRAME_COUNT] = {0, 1, 2, 0, -1, -2};
 static const int delays_cs[FRAME_COUNT] = {11, 8, 10, 12, 8, 10};
 
+/* Exact canonical subject labels from the pinned recipe vocabulary and no aliases. */
+int pointify_fire_v1_subject(const char *subject, size_t length) {
+    if (!subject) return 0;
+    if (length == 4 && memcmp(subject, "fire", 4) == 0) return 1;
+    if (length == 5 && memcmp(subject, "flame", 5) == 0) return 2;
+    return 0;
+}
+
 int pointify_fire_v1_delays(int *out, size_t n) {
     if (!out || n != FRAME_COUNT) return 0;
     memcpy(out, delays_cs, sizeof(delays_cs));
@@ -61,7 +69,7 @@ static int near_fixed(const uint8_t *rgba, const uint8_t *mask, int x, int y) {
 int pointify_fire_v1(const uint8_t *src, size_t source_len, int eligible,
                      int hot_x, int hot_y, uint8_t *out, size_t output_len) {
     if (!src || !out || source_len != BYTES || output_len != FRAME_COUNT * BYTES ||
-        eligible != 1 || !interior(hot_x, hot_y)) return 0;
+        (eligible != 1 && eligible != 2) || !interior(hot_x, hot_y)) return 0;
     uint8_t frames[FRAME_COUNT][BYTES], mask[N] = {0};
     int weights[EDGE] = {0}, weighted = 0, qualified = 0, center = 0, movable = 0;
     for (int y = 0; y < EDGE; y++) {

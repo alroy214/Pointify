@@ -8,7 +8,7 @@ import sys
 
 from PIL import Image
 
-from eval_fire import FAMILIES
+SUBJECTS = {"fire": 1, "flame": 2}
 
 
 def main(path, target):
@@ -19,7 +19,7 @@ def main(path, target):
             assert sha256(data).hexdigest() == digest
             image = Image.open(BytesIO(data))
             assert image.mode == "RGBA" and image.size == (18, 18)
-            output.write(bytes((family in FAMILIES,)))
+            output.write(bytes((SUBJECTS.get(family, 0),)))
             output.write(image.tobytes())
 
 

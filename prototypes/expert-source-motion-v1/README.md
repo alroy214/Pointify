@@ -13,7 +13,7 @@ delays in centiseconds: 11, 8, 10, 12, 8, 10 (590 ms per cycle). Output is raw
 RGBA in row-major order, R/G/B/A channel order, without a GIF encoder dependency.
 The replay GIF verifier checks exact opaque RGB, binary alpha, and exact delays.
 
-The caller must first recognize a pinned **known supported subject/recipe** from
+The caller must first recognize a pinned **known supported subject/recipe (exact `fire` or `flame`)** from
 the verified model vocabulary. An arbitrary filename, user-supplied flag,
 color, image, or prompt substring is insufficient. Typed near matches, blue
 fire, imported art, dragon wings and all other subjects are currently not
@@ -33,6 +33,15 @@ eventual trusted release needs independent cross-target source/model/motion
 version binding and confirmation over the exact server-created image.
 
 ## Source evidence
+
+Five checks are distinguished: the fresh real-model samples, visual tip/base
+review, binary RGBA/timing determinism, GIF round-trip, and Android/Linux native
+ABI replay. Fresh held-out seeds 13, 31, 66, 109, 435, 701, 2027 and 9001
+yielded 8/8 for exact `fire` and 8/8 for exact `flame`. The exploratory
+`red fire` geometry gate accepted only 1/8, so it stays disabled; blue also
+stays disabled. All 24 fresh non-fire controls declined including when the
+geometry gate was deliberately supplied the fire subject. No claim of
+non-English labels, modifiers, or polygon/wing part recognition.
 
 Fixtures are only synthesized test prompts from the pinned Pointify native
 model, not user data. Initial lineage: public test-only [calibration][initial],

@@ -15,7 +15,7 @@ int main(void) {
     int eligible;
     while ((eligible = getchar()) != EOF) {
         uint8_t input[BYTES], output[COUNT * BYTES];
-        if ((eligible != 0 && eligible != 1) || fread(input, 1, BYTES, stdin) != BYTES) return 2;
+        if ((eligible < 0 || eligible > 2) || fread(input, 1, BYTES, stdin) != BYTES) return 2;
         int rendered = pointify_fire_v1(input, sizeof(input), eligible, 9, 9, output, sizeof(output));
         if (putchar(rendered) == EOF ||
             (rendered && fwrite(output, 1, sizeof(output), stdout) != sizeof(output))) return 2;

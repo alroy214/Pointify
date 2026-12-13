@@ -1,7 +1,7 @@
 """Check fixed 18x18 pixels, hotspot, GIF round-trip and truly held-out base seeds."""
 from base64 import b64decode
 from collections import defaultdict
-from ctypes import CDLL, POINTER, c_int, c_size_t, c_uint8
+from ctypes import CDLL, POINTER, c_char_p, c_int, c_size_t, c_uint8
 from hashlib import sha256
 from io import BytesIO
 import json
@@ -13,13 +13,16 @@ from PIL import Image, ImageDraw
 EDGE = 18
 RGBA_LEN = EDGE * EDGE * 4
 FRAMES = 6
-FAMILIES = frozenset(("fire", "warm", "flame"))
+FAMILIES = frozenset(("fire", "flame"))
 DELAYS_MS = [110, 80, 100, 120, 80, 100]
 
 
 class Kernel:
     def __init__(self, library):
         lib = CDLL(str(library.resolve()))
+        self.subject = lib.pointify_fire_v1_subject
+        self.subject.argtypes = [c_char_p, c_size_t]
+        self.subject.restype = c_int
         self.fire = lib.pointify_fire_v1
         self.fire.argtypes = [POINTER(c_uint8), c_size_t, c_int, c_int, c_int,
                              POINTER(c_uint8), c_size_t]
@@ -29,6 +32,10 @@ class Kernel:
         delays.argtypes = [POINTER(c_int), c_size_t]
         assert delays(elapsed, FRAMES) == FRAMES
         assert [x * 10 for x in elapsed] == DELAYS_MS
+
+    def choose_subject(self, label):
+        value = label.encode("ascii")
+        return self.subject(value, len(value))
 
     def timeline(self, source, eligible, x=9, y=9):
         result = (c_uint8 * (RGBA_LEN * FRAMES))(*([23] * (RGBA_LEN * FRAMES)))
@@ -76,15 +83,22 @@ def main(manifest, libs, out):
     draw = ImageDraw.Draw(contact)
     counter = defaultdict(lambda: [0,0])
     reports = []
+    for kernel in kernels:
+        assert kernel.choose_subject("fire") == 1
+        assert kernel.choose_subject("flame") == 2
+        for wrong in ("Fire", "fire ", "campfire", "flame\x00", "blue fire", "red fire", "dragon"):
+            assert kernel.choose_subject(wrong) == 0
     for row, (family,seed,digest,encoded) in enumerate(points):
         png = b64decode(encoded, validate=True)
         assert sha256(png).hexdigest() == digest
         still = Image.open(BytesIO(png))
         assert still.size == (EDGE, EDGE) and still.mode == "RGBA"
         rgba = still.tobytes()
-        native = kernels[0].timeline(rgba, family in FAMILIES)
+        subject = kernels[0].choose_subject(family)
+        assert bool(subject) == (family in FAMILIES)
+        native = kernels[0].timeline(rgba, subject)
         for other in kernels[1:]:
-            assert other.timeline(rgba, family in FAMILIES) == native
+            assert other.timeline(rgba, other.choose_subject(family)) == native
         counter[family][0] += 1
         counter[family][1] += bool(native)
         assert kernels[0].timeline(rgba, False) is None

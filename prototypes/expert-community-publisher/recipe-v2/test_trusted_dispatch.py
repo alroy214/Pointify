@@ -45,12 +45,12 @@ class DispatchTests(unittest.TestCase):
         start("200 OK", [])
         return [b'{"status":"ready_for_review","sha256":"private"}']
 
-    def call(self, role, *, bridge=None, **extra):
+    def call(self, role, *, bridge=None, suffix="dispatch", **extra):
         auth = lambda token: {"uid": "owner", "email_verified": token == "ok"}
         app = make_dispatch_wsgi(None, auth, self.worker, role=role,
                                  dispatcher_key=KEY, clock=lambda: NOW, primary_bridge=bridge)
         status = []
-        result = app({"PATH_INFO": "/v2/community/expert/slots/1/dispatch", "REQUEST_METHOD": "POST",
+        result = app({"PATH_INFO": f"/v2/community/expert/slots/1/{suffix}", "REQUEST_METHOD": "POST",
                       "HTTP_AUTHORIZATION": "Bearer ok", "CONTENT_LENGTH": "0", **extra},
                      lambda code, headers: status.append(code))
         payload = json.loads(b"".join(result))
@@ -59,6 +59,16 @@ class DispatchTests(unittest.TestCase):
     def test_primary_dispatch_uses_same_owner_receipt_and_ignores_header(self):
         self.assertEqual(self.call("primary", HTTP_X_POINTIFY_HOST_ROLE="backup"),
                          ("200", {"jobId": JOB, "status": "ready_for_review"}))
+        self.assertEqual(self.calls, ["primary"])
+
+    def test_versioned_route_requires_matching_job_without_legacy_fallback(self):
+        suffix = "dispatch-exact-v1"
+        self.assertEqual(self.call("primary", suffix=suffix)[0], "400")
+        self.assertEqual(self.call("primary", suffix=suffix, HTTP_X_POINTIFY_EXPECTED_JOB=JOB + "," + JOB)[0],
+                         "400")
+        self.assertEqual(self.call("primary", suffix=suffix, HTTP_X_POINTIFY_EXPECTED_JOB="5" * 64)[0], "412")
+        self.assertFalse(self.calls)
+        self.assertEqual(self.call("primary", suffix=suffix, HTTP_X_POINTIFY_EXPECTED_JOB=JOB)[0], "200")
         self.assertEqual(self.calls, ["primary"])
 
     def test_matching_expected_job_dispatches_once_and_duplicate_ready_is_read_only(self):

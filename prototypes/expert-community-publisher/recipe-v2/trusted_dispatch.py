@@ -9,7 +9,7 @@ from protected_primary import PrimaryUnavailable
 from publication_gateway import BASE, Denied, Unavailable, _policy, _principal, _read
 from read_recipe_slot import read_owned_recipe_slot
 
-DISPATCH = re.compile(BASE + r"slots/(10|[1-9])/dispatch")
+DISPATCH = re.compile(BASE + r"slots/(10|[1-9])/(dispatch|dispatch-exact-v1)")
 WORKER_PATH = BASE + "worker"
 TRUST_CONFIG = "config/expertRecipeQueue"
 EXPECTED_JOB_ENV = "HTTP_X_POINTIFY_EXPECTED_JOB"
@@ -67,6 +67,8 @@ def make_dispatch_wsgi(db, verify_firebase, worker, *, role, dispatcher_key,
                 or env.get("HTTP_TRANSFER_ENCODING")):
             return reply(start, "400 Bad Request", {"status": "invalid_request"})
         expected_job = env.get(EXPECTED_JOB_ENV)
+        if match[2] == "dispatch-exact-v1" and EXPECTED_JOB_ENV not in env:
+            return reply(start, "400 Bad Request", {"status": "invalid_request"})
         if EXPECTED_JOB_ENV in env and (
                 type(expected_job) is not str or EXPECTED_JOB.fullmatch(expected_job) is None):
             return reply(start, "400 Bad Request", {"status": "invalid_request"})

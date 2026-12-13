@@ -180,6 +180,7 @@ private fun ExpertDesignerSheet(
                         enabled = !state.generating,
                         tag = "designer-expert-prompt"
                     )
+                    ExpertLinkedMotionEntry(description, enabled = !state.generating)
                     state.draft?.let { draft ->
                         key(draft) { ExpertGifPanel(draft, dismiss) }
                         ExpertPreview(draft)

@@ -34,6 +34,12 @@ internal class ExpertGifPreview private constructor(
     companion object {
         private const val CENTER_FRACTION = .5f
 
+        fun fromLinked(cursor: ExpertAnimatedCursor): ExpertGifPreview = ExpertGifPreview(
+            CursorGif.decode(cursor.gif.inputStream()),
+            cursor.anchorX,
+            cursor.anchorY
+        )
+
         suspend fun fromFlame(draft: ExpertRasterDraft): ExpertGifPreview? =
             withContext(Dispatchers.Default) {
                 val bytes = draft.previewBytes()

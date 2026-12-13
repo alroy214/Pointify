@@ -105,6 +105,14 @@ android {
         } else {
             resValue("bool", "pointify_app_translation_review_pending", "false")
         }
+        resValue(
+            "bool",
+            "pointify_local_linked_motion",
+            (
+                prPreview && providers.gradleProperty("pointifyLocalLinkedMotion")
+                    .orNull == "true"
+                ).toString()
+        )
         minSdk = 29
         targetSdk = 37
         versionCode = pointifyVersionCode

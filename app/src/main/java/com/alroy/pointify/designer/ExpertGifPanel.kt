@@ -135,7 +135,7 @@ private fun ExpertGifSourceLabel(
 }
 
 @Composable
-private fun ExpertGifPlayback(candidate: ExpertGifPreview) {
+internal fun ExpertGifPlayback(candidate: ExpertGifPreview) {
     val frames = remember(candidate) {
         candidate.clip.frames.indices.map { candidate.bitmap(it).asImageBitmap() }
     }

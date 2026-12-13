@@ -25,4 +25,8 @@
     <string name="community_home_guest_browse">Browse public designs. Sign in to publish or star.</string>
     <string name="community_card_add_star">Add star</string>
     <string name="community_card_remove_star">Remove star</string>
+    <string name="community_card_star_saving">Saving star</string>
+    <string name="community_card_star_saved">Star saved</string>
+    <string name="community_card_star_not_selected">Not starred</string>
+    <string name="community_card_star_failed">Could not save star. Try again.</string>
 </resources>

@@ -317,8 +317,9 @@ internal fun AppearanceControls(
     fun update(transform: (Appearance) -> Appearance) {
         change { it.copy(appearance = transform(it.appearance)) }
     }
+    val pickerPalette = PickerPaletteUpdate(wallpaperSupported, dark)
     fun updateColors(applyManual: Boolean, transform: (Appearance) -> Appearance) {
-        change { it.updatePickerPalette(applyManual, wallpaperSupported, dark, transform) }
+        change { pickerPalette.apply(it, applyManual, transform) }
     }
     Panel(stringResource(R.string.ui_theme), reset = {
         change {
@@ -368,18 +369,22 @@ internal fun AppearanceControls(
     }
 }
 
-private fun StudioState.updatePickerPalette(
-    applyManual: Boolean,
-    wallpaperSupported: Boolean,
-    dark: Boolean,
-    transform: (Appearance) -> Appearance
-): StudioState {
-    val palette = if (!applyManual && wallpaperSupported && dynamic) {
-        appearance
-    } else {
-        appearanceForMode(appearance, dark)
+private class PickerPaletteUpdate(
+    private val wallpaperSupported: Boolean,
+    private val dark: Boolean
+) {
+    fun apply(
+        state: StudioState,
+        applyManual: Boolean,
+        transform: (Appearance) -> Appearance
+    ): StudioState {
+        val palette = if (!applyManual && wallpaperSupported && state.dynamic) {
+            state.appearance
+        } else {
+            appearanceForMode(state.appearance, dark)
+        }
+        return state.copy(dynamic = state.dynamic && !applyManual, appearance = transform(palette))
     }
-    return copy(dynamic = dynamic && !applyManual, appearance = transform(palette))
 }
 
 @Composable

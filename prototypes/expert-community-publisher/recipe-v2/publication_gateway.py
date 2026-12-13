@@ -86,7 +86,7 @@ def _policy(community, expert, uid=None, *, public=False, write=False):
         raise Unavailable()
     if write and community.get("writesEnabled") is not True:
         raise Denied()
-    if uid is not None:
+    if uid is not None and expert.get("verifiedUsersEnabled") is not True:
         pilot = expert.get("pilotUids")
         if type(pilot) is not list or not 1 <= len(pilot) <= 10 or uid not in pilot:
             raise Denied()

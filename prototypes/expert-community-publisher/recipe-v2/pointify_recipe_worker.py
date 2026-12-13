@@ -44,8 +44,9 @@ def _check_pilot(db, uid):
     truth = {"booleanValue": True}
     pilots = queue.get("pilotUids", {}).get("arrayValue", {}).get("values", [])
     return (community.get("enabled") == truth and community.get("writesEnabled") == truth
-            and queue.get("enabled") == truth and 1 <= len(pilots) <= 10
-            and {"stringValue": uid} in pilots)
+            and queue.get("enabled") == truth
+            and (queue.get("verifiedUsersEnabled") == truth
+                 or (1 <= len(pilots) <= 10 and {"stringValue": uid} in pilots)))
 
 
 def _finish(db, uid, job_id, provider, generation, receipt, rendered, kind, clock):

@@ -97,6 +97,63 @@ def _owner_id(uid, job):
     return owner, f"{owner}-{job}"
 
 
+def _visibility_path(owner):
+    return f"communityAccountVisibility/{owner}"
+
+
+def _marker_visible(db, owner_keys, txn):
+    """Read exact trusted markers; an omitted/ambiguous RPC row is not absence."""
+    names = {db.path(_visibility_path(owner)): owner for owner in owner_keys}
+    if not names:
+        return set()
+    result = db.request("batchGet", {"documents": list(names), "transaction": txn,
+                                    "mask": {"fieldPaths": ["state"]}})
+    visible, observed = set(), set()
+    for row in result:
+        doc = row.get("found")
+        if type(doc) is dict and "missing" not in row:
+            name, permitted = doc.get("name"), doc.get("fields", {}).get("state") == {"stringValue": "visible"}
+        elif "found" not in row and "missing" in row:
+            name, permitted = row["missing"], True
+        else:
+            raise RuntimeError("invalid visibility response")
+        if name not in names or name in observed:
+            raise RuntimeError("unexpected visibility response")
+        observed.add(name)
+        if permitted:
+            visible.add(names[name])
+    if observed != names.keys():
+        raise RuntimeError("incomplete visibility response")
+    return visible
+
+
+def _owner_key(record):
+    key = record.get("ownerKey")
+    return key if type(key) is str and re.fullmatch(ID, key) else None
+
+
+def _guest_visible(expert, record, visible):
+    if not record or record.get("status") != "published":
+        return False
+    owner = _owner_key(record)
+    if owner is not None:
+        return owner in visible
+    # Preserve genuinely old rows in compatibility mode. A malformed owner
+    # key is not legacy. Strict attribution is only a verified rollout gate.
+    return "ownerKey" not in record and expert.get("requireAttributedPublicMedia") is not True
+
+
+def _read_snapshot(db, inspect):
+    txn = db.request("beginTransaction", {"options": {"readOnly": {}}})["transaction"]
+    try:
+        return inspect(txn)
+    finally:
+        try:
+            db.request("rollback", {"transaction": txn})
+        except Exception:
+            pass
+
+
 def _slot_status(db, uid, slot, clock):
     c, e = _read(db, ("config/community", "config/expertRecipeQueue"))
     _policy(c, e, uid)
@@ -173,9 +230,13 @@ def _publish(db, uid, job, reviewed, clock):
     try:
         c, e, state, item, public, count, feed = _read(db, paths, txn)
         _policy(c, e, uid, write=True)
+        if owner not in _marker_visible(db, [owner], txn):
+            raise Denied()
         if not state or state.get("owner") != owner:
             raise Unavailable()
         if state.get("status") == "published" and public:
+            if not _guest_visible(e, public, {owner}):
+                raise Conflict()
             if not compare_digest(public.get("sha256", ""), reviewed):
                 raise Conflict()
             return doc_id
@@ -196,6 +257,7 @@ def _publish(db, uid, job, reviewed, clock):
             raise Conflict()
         reply = {key: item[key] for key in ("payload", "sha256", "mime", "hotspotX", "hotspotY")}
         reply["status"] = "published"
+        reply["ownerKey"] = owner
         def write(path, record, create=False):
             result = {"update": {"name": db.path(path), "fields": fields(record)}}
             if create:
@@ -218,30 +280,39 @@ def _publish(db, uid, job, reviewed, clock):
 
 
 def _guest(db, identifier):
-    c, e, public = _read(db, ("config/community", "config/expertRecipeQueue",
-                              f"expertV2PublicMedia/{identifier}"))
-    _policy(c, e, public=True)
-    if not public or public.get("status") != "published":
-        raise Unavailable()
-    return _wire_image(public, binary=True)
+    def inspect(txn):
+        c, e, public = _read(db, ("config/community", "config/expertRecipeQueue",
+                                  f"expertV2PublicMedia/{identifier}"), txn)
+        _policy(c, e, public=True)
+        key = _owner_key(public) if public else None
+        visible = _marker_visible(db, [key] if key is not None else [], txn)
+        if not _guest_visible(e, public, visible):
+            raise Unavailable()
+        return _wire_image(public, binary=True)
+    return _read_snapshot(db, inspect)
 
 
 def _feed(db):
-    c, e, index = _read(db, ("config/community", "config/expertRecipeQueue", "expertV2PublicFeed/recent"))
-    _policy(c, e, public=True)
-    ids = (index or {}).get("ids", [])
-    if (type(ids) is not list or len(ids) > 20 or any(
-            type(value) is not str or not re.fullmatch(ID, value) for value in ids)
-            or len(set(ids)) != len(ids)):
-        raise Unavailable()
-    if not ids:
-        return {"items": []}
-    # One bounded lookup. Do not pull or expose binary payloads, owner identity or prompts for browsing.
-    metadata = _read(db, tuple(f"expertV2PublicMedia/{identifier}" for identifier in ids),
-                     mask=["status", "mime", "sha256", "hotspotX", "hotspotY"])
-    return {"items": [{"id": identifier} | _public_image_metadata(record)
-                      for identifier, record in zip(ids, metadata, strict=True)
-                      if record and record.get("status") == "published"]}
+    def inspect(txn):
+        c, e, index = _read(db, ("config/community", "config/expertRecipeQueue",
+                                 "expertV2PublicFeed/recent"), txn)
+        _policy(c, e, public=True)
+        ids = (index or {}).get("ids", [])
+        if (type(ids) is not list or len(ids) > 20 or any(
+                type(value) is not str or not re.fullmatch(ID, value) for value in ids)
+                or len(set(ids)) != len(ids)):
+            raise Unavailable()
+        if not ids:
+            return {"items": []}
+        # Bounded metadata only; ownerKey is never serialized into the feed.
+        metadata = _read(db, tuple(f"expertV2PublicMedia/{identifier}" for identifier in ids), txn,
+                         mask=["status", "mime", "sha256", "hotspotX", "hotspotY", "ownerKey"])
+        keys = sorted({key for record in metadata if record and (key := _owner_key(record)) is not None})
+        visible = _marker_visible(db, keys, txn)
+        return {"items": [{"id": identifier} | _public_image_metadata(record)
+                          for identifier, record in zip(ids, metadata, strict=True)
+                          if _guest_visible(e, record, visible)]}
+    return _read_snapshot(db, inspect)
 
 
 def _principal(env, verify):

@@ -17,6 +17,7 @@ from legacy_expert_attribution import _JOBS, _PUBLIC, _REVIEWS, _SLOTS, _is_id, 
 
 _PENDING = "expertV2DemoPendingAttribution"
 _ELIGIBLE = "expertV2DemoPrivateMilestones"
+_PRIVATE_CLEANUP_ROOT = "expertV2DemoPrivateCleanupReceipts"
 _ROOTS = {_JOB, _EXPERT, _VECTOR, _COUNTS, _FEED, _JOBS, _PUBLIC, _REVIEWS, _SLOTS,
           _PENDING, _ELIGIBLE, PIN_COLLECTION, COLLECTION, SEAL_COLLECTION}
 
@@ -34,19 +35,20 @@ class ExpertSequenceDemo:
         self.db, self.store, self.generation = db, store, generation
         self._exclusive = fake_writer_exclusive
 
-    def _context(self, lease, phase):
+    def _context(self, lease, phase, *, include_private_cleanup=False):
         if (type(lease) is not Lease or type(lease.owner_uid) is not str
                 or not re.fullmatch(r"fixture_[a-f0-9]{32}", lease.owner_uid)
                 or lease.progress.phase is not phase or lease.progress.cursor is not None
                 or lease.progress.blocked or self._exclusive(lease) is not True):
             raise Rejected("fixture phase or exclusive writer missing")
-        self._roots()
+        self._roots(include_private_cleanup=include_private_cleanup)
 
-    def _roots(self):
+    def _roots(self, *, include_private_cleanup=False):
         result = self.db.request("POST", ":listCollectionIds", {"pageSize": 20})
         names = result.get("collectionIds", [])
         if (result.get("nextPageToken") or type(names) is not list
-                or any(type(k) is not str or k not in _ROOTS for k in names)):
+                or any(type(k) is not str or k not in _ROOTS and not (include_private_cleanup is True
+                       and k == _PRIVATE_CLEANUP_ROOT) for k in names)):
             raise Rejected("unsupported fixture roots")
 
     def _bound(self, tx, lease):

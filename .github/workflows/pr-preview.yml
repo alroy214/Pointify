@@ -53,14 +53,8 @@ jobs:
           script: |
             adb shell wm size 1920x1200
             adb shell wm density 240
-            classes=com.alroy.pointify.PreviewCommunityAccountEntryTest
-            for case in PreviewCommunityCardActionsTest PreviewExpertPublicationHandoffTest; do
-              if [[ -f "app/src/communityTablet/androidTest/com/alroy/pointify/$case.kt" ]]; then
-                classes="$classes,com.alroy.pointify.$case"
-              fi
-            done
-            gradle :app:connectedDebugAndroidTest -PpointifyPreview=true "-Pandroid.testInstrumentationRunnerArguments.class=$classes"
-      - name: Verify both enabled Preview account tests ran
+            bash -euc 'classes=com.alroy.pointify.PreviewCommunityAccountEntryTest; for case in PreviewCommunityCardActionsTest PreviewExpertPublicationHandoffTest; do if [[ -f "app/src/communityTablet/androidTest/com/alroy/pointify/$case.kt" ]]; then classes="$classes,com.alroy.pointify.$case"; fi; done; gradle :app:connectedDebugAndroidTest -PpointifyPreview=true "-Pandroid.testInstrumentationRunnerArguments.class=$classes"'
+      - name: Verify all selected enabled Preview Community tests ran
         run: |
           python3 - <<'PY'
           from pathlib import Path

@@ -23,4 +23,6 @@
     <string name="community_home_save_failed">No se pudo guardar</string>
     <string name="community_home_cached">Sin conexión · Visto anteriormente</string>
     <string name="community_home_guest_browse">Explora diseños públicos. Inicia sesión para publicar o dar estrellas.</string>
+    <string name="community_card_add_star">Añadir estrella</string>
+    <string name="community_card_remove_star">Quitar estrella</string>
 </resources>

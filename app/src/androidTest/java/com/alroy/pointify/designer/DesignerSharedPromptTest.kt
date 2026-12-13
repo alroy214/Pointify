@@ -4,8 +4,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
-import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -107,8 +107,10 @@ class DesignerSharedPromptTest {
                 .performSemanticsAction(SemanticsActions.OnClick)
             compose.waitUntil(5_000) { started.get() }
             compose.onNodeWithTag("designer-expert-toggle").assertIsOn().assertIsNotEnabled()
-            compose.onNodeWithText(context.getString(R.string.designer_expert_description)).assertDoesNotExist()
-            compose.onNodeWithText(context.getString(R.string.designer_expert_mode_note)).assertExists()
+            val unavailable = context.getString(R.string.designer_expert_description)
+            val modeNote = context.getString(R.string.designer_expert_mode_note)
+            compose.onNodeWithText(unavailable).assertDoesNotExist()
+            compose.onNodeWithText(modeNote).assertExists()
         } finally {
             generation.complete(null)
         }

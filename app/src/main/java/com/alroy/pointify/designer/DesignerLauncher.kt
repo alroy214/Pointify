@@ -72,8 +72,15 @@ private fun resolveBasicInputs(
         DesignerInput.GUIDED -> guided
         else -> null
     }
-    return BasicInputState(active, nano, usableText?.takeIf { textPhase == DesignerPhase.READY },
-        nanoReady, options, selected, available || usableText != null || guided != null)
+    return BasicInputState(
+        active,
+        nano,
+        usableText?.takeIf { textPhase == DesignerPhase.READY },
+        nanoReady,
+        options,
+        selected,
+        available || usableText != null || guided != null
+    )
 }
 
 @Composable
@@ -232,7 +239,9 @@ private fun rememberGuidedSession(open: Boolean): DesignerSession? {
 private fun rememberFreeTextAssetPresence(): Boolean {
     val assets = LocalContext.current.applicationContext.assets
     return remember(assets) {
-        runCatching { assets.list("designer").orEmpty().contains(FREE_TEXT_MODEL_FILE) }.getOrDefault(false)
+        runCatching {
+            FREE_TEXT_MODEL_FILE in assets.list("designer").orEmpty()
+        }.getOrDefault(false)
     }
 }
 

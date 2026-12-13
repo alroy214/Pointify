@@ -45,7 +45,9 @@ internal fun GuidedBasicFields(
     }
     GuidedShapePicker(shape) { shape = it }
     GuidedColorPicker(fill, { fill = it }, R.string.designer_guided_fill, "fill", allowNone = false)
-    GuidedColorPicker(outline, { outline = it }, R.string.designer_guided_outline, "outline", allowNone = true)
+    GuidedColorPicker(
+        outline, { outline = it }, R.string.designer_guided_outline, "outline", allowNone = true
+    )
     if (request.isNotEmpty()) {
         TextButton(
             onClick = {
@@ -98,7 +100,13 @@ private val manualColors = mapOf(
 )
 
 @Composable
-private fun GuidedColorPicker(value: String, set: (String) -> Unit, label: Int, tag: String, allowNone: Boolean) {
+private fun GuidedColorPicker(
+    value: String,
+    set: (String) -> Unit,
+    label: Int,
+    tag: String,
+    allowNone: Boolean
+) {
     var selecting by remember { mutableStateOf(false) }
     Text(stringResource(label))
     Box {

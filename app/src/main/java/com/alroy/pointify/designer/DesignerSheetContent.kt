@@ -218,8 +218,11 @@ internal fun DesignerExpert(open: (() -> Unit)?, checked: Boolean = false) {
                 )
                 Text(
                     stringResource(
-                        if (open == null && !checked) R.string.designer_expert_description
-                        else R.string.designer_expert_mode_note
+                        if (open == null && !checked) {
+                            R.string.designer_expert_description
+                        } else {
+                            R.string.designer_expert_mode_note
+                        }
                     ),
                     style = MaterialTheme.typography.bodySmall
                 )

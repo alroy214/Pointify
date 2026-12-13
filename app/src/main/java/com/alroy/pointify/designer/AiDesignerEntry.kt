@@ -108,7 +108,8 @@ internal fun BasicDesignerContent(
     inputPicker: @Composable () -> Unit
 ) {
     val localPrompt = rememberSaveable { mutableStateOf("") }
-    var description by (if (session.guided) localPrompt else LocalDesignerPrompt.current ?: localPrompt)
+    val sharedPrompt = LocalDesignerPrompt.current.takeUnless { session.guided }
+    var description by (sharedPrompt ?: localPrompt)
     val scope = rememberCoroutineScope()
     var generation by remember { mutableStateOf<Job?>(null) }
     DesignerSheet(
@@ -175,9 +176,7 @@ private fun DesignerSheet(
                         .padding(horizontal = 20.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    if (state.phase != DesignerPhase.READY && state.phase != DesignerPhase.CHECKING) {
-                        openExpert?.let { DesignerExpert(it) }
-                    }
+                    if (!state.phase.promptVisible()) openExpert?.let { DesignerExpert(it) }
                     inputPicker()
                     when (state.phase) {
                         DesignerPhase.DOWNLOAD_REQUIRED ->
@@ -216,6 +215,9 @@ private fun DesignerSheet(
         }
     }
 }
+
+private fun DesignerPhase.promptVisible() =
+    this == DesignerPhase.READY || this == DesignerPhase.CHECKING
 
 @Composable
 private fun DesignerRetry(retry: () -> Unit) {

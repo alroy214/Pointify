@@ -187,28 +187,29 @@ root = scroll_editor_to(wait_for("Make it yours"), "AI Suggestion")
 tap(root, "AI Suggestion")
 root = wait_for("Describe your cursor", "Generate", "Free text")
 assert not matches(root, "Choose shape"), "Preview opened manual tools instead of Basic text"
-tap(root, "Describe your cursor")
-# Back hides the soft keyboard but leaves the field focused. Inject only after
-# dismissing it; the API 29 IME can otherwise autocorrect "thin" to "think".
-adb("shell", "input", "keyevent", "KEYCODE_BACK")
-prompt = "thin blue arrow with white outline"
-adb("shell", "input", "text", prompt.replace(" ", "%s"))
+# Use the built-in vector prompt to exercise the same editable field without
+# coupling lifecycle testing to whichever soft keyboard the emulator supplied.
+prompt = "Minimal white arrow"
+root = scroll_editor_to(root, prompt)
+tap(root, prompt)
 root = wait_for("Generate", prompt)
 assert any(n.get("class") == "android.widget.EditText" and n.get("text") == prompt
-           for n in matches(root, prompt)), "Synthetic input did not reach the Designer field"
+           for n in matches(root, prompt)), "Suggestion did not populate the Designer field"
+pid = adb("shell", "pidof", PACKAGE).strip()
+assert pid, "Pointify stopped before minimization"
 adb("shell", "input", "keyevent", "KEYCODE_HOME")
 for _ in range(20):
-    activities = adb("shell", "dumpsys", "activity", "activities")
-    if not any(ACTIVITY in line for line in activities.splitlines()
-               if "topResumedActivity" in line):
+    background = ui()
+    if not any(n.get("package") == PACKAGE for n in background.iter("node")):
         break
     time.sleep(0.25)
 else:
     raise AssertionError("Home did not background Pointify")
 assert "Status: ok" in adb("shell", "am", "start", "-W", "-n", ACTIVITY)
 root = wait_for("Generate", prompt)
+assert adb("shell", "pidof", PACKAGE).strip() == pid, "Return started a new process"
 assert any(n.get("class") == "android.widget.EditText" and n.get("text") == prompt
-           for n in matches(root, prompt)), "Designer did not restore the exact typed prompt"
+           for n in matches(root, prompt)), "Designer did not restore the exact editable prompt"
 assert not matches(root, "Use design"), "Resuming must not submit the prompt"
 tap(root, "Generate")
 wait_for("Use design")

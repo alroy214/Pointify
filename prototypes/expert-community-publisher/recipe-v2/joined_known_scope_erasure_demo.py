@@ -13,6 +13,7 @@ from expert_slot_cleanup_demo import (
     _state_path, observe_recipe_cleanup, retire_recipe_slots_and_private_receipt, stage_recipe_slots,
 )
 from joined_erasure_verify_demo import observe_joined
+from joined_client_leaves_demo import visit as visit_client_leaves
 
 
 class JoinedKnownScopeErasureDemo:
@@ -28,6 +29,7 @@ class JoinedKnownScopeErasureDemo:
         self._fake_auth, self._exclusive = fixture_auth_generations, fixture_writer_exclusive
         self._interrupt = before_mailbox
         self.last_verified = None
+        self.last_client_leaves_clear = None
         self.expert = ExpertSequenceDemo(db, store, generation=generation,
                                          fake_writer_exclusive=self._writer, joined_fixture=True)
         proofs = dict(lookup_generation=fixture_auth_generations.get, writes_quiesced=self._fence)
@@ -90,7 +92,9 @@ class JoinedKnownScopeErasureDemo:
         if phase is not lease.progress.phase or not self._fence(lease):
             raise Rejected("synthetic fence unavailable")
         if phase is Phase.PROFILE_HANDLES and cursor is None:
-            return self._profile(lease,erase_fixture_profile)
+            removed = visit_client_leaves(self, lease, remove=True)
+            result = self._profile(lease,erase_fixture_profile)
+            return Page(None, removed + result.examined)
         if phase is Phase.OWN_VECTORS:
             return self.vectors.erase_page(lease,cursor=cursor,limit=limit)
         if phase is Phase.SOCIAL:
@@ -120,6 +124,7 @@ class JoinedKnownScopeErasureDemo:
         if not self._fence(lease):
             raise Rejected("synthetic fence changed")
         self.last_verified = (profile,mailbox,known)
+        self.last_client_leaves_clear = visit_client_leaves(self, lease, remove=False)
         # Fact of a retained data-bearing public receipt and unresolved legacy,
         # quota and live-writer coverage forbids claiming whole-account absence.
         return Verification(Page(None,0),True)

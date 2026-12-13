@@ -66,6 +66,13 @@ class KnownScopeFixture(unittest.TestCase):
         self.job,self.review,self.media=("expertV2TrustedJobs",job),("expertV2PrivateReviews",job),("expertV2PublicMedia",pub)
         self.slot=("expertRecipeRequests",self.uid,"slots","1")
         self.exclusive=True
+        self.client_leaves = ((*self.profile,"blocks",self.neighbor), (*self.other_vector,"reports",self.uid),
+                              (*self.other_vector,"reactions",self.uid))
+        self.other_client_leaves = ((*self.other_vector,"reports",self.neighbor), (*self.other_vector,"reactions",self.neighbor))
+        for path in (*self.client_leaves,*self.other_client_leaves):
+            fields={"blocks":{"createdAt":AT},"reports":{"createdAt":AT,"reason":"other","details":"fixture"},
+                    "reactions":{"updatedAt":AT,"emoji":"💗"}}[path[2]]
+            self.put(path,fields)
 
     def get(self,*paths):
         return self.db.transact(lambda tx:(self.db.read(tx,*paths),[]),read_only=True)
@@ -87,10 +94,10 @@ class KnownScopeFixture(unittest.TestCase):
         def interruption():
             raise OSError("disposable interruption after #197 before #207")
         original=self.worker(interruption)
-        unaffected=(self.other_profile,self.other_handle,self.other_star,self.other_backup)
+        unaffected=(self.other_profile,self.other_handle,self.other_star,self.other_backup,*self.other_client_leaves)
         old=self.get(*unaffected)
         self.step_to(original,Phase.EXPERT_PUBLIC)
-        self.assertEqual(self.get(self.profile,self.handle,self.vector,self.star,self.backup),[None]*5)
+        self.assertEqual(self.get(self.profile,self.handle,self.vector,self.star,self.backup,*self.client_leaves),[None]*8)
         self.assertEqual(original.step(self.now),"retry")
         self.assertEqual(self.get(self.job,self.review,self.media),[None]*3)
         self.assertTrue(all(row is not None for row in self.get(self.slot,(CLEANUP,self.key))))
@@ -102,6 +109,7 @@ class KnownScopeFixture(unittest.TestCase):
         self.assertEqual(self.get(self.slot,(CLEANUP,self.key)),[None]*2)
         self.assertEqual(resumed.step(self.now),"retry")
         profile,mailbox,known=resumed.last_verified
+        self.assertTrue(resumed.last_client_leaves_clear)
         self.assertTrue(profile and mailbox and known.known_public_vector_backup_clear,known.findings)
         self.assertEqual(known.findings,("expert_retirement_receipt_retained_by_contract",))
         self.assertIsNotNone(self.get((PUBLIC_RECEIPTS,self.key))[0])

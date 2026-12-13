@@ -27,7 +27,8 @@ printf 'google-auth==2.45.0\nrequests==2.32.5\n' >> "$dest/requirements.txt"
 if [[ "$platform" == render ]]; then
   cat "$dest/requirements-render.txt" >> "$dest/requirements.txt"
   # Optional import surface only; existing start command passes no visibility dependencies.
-  cp "$root/recipe-v2"/{account_visibility_transport,durable_visibility_proof_demo,vector_account_visibility,visibility_app_proof_demo,preview_native_visibility_function,preview_visibility_native_ingress,preview_google_keystore_provider,preview_google_keystore_status}.py "$dest/"
+  cp "$root/http_gateway.py" "$dest/"
+  cp "$root/recipe-v2"/{account_visibility_transport,durable_visibility_proof_demo,vector_account_visibility,visibility_app_proof_demo,preview_native_visibility_function,preview_visibility_native_ingress,preview_google_keystore_provider,preview_google_keystore_status,preview_visibility_firebase_admin}.py "$dest/"
 fi
 mkdir "$dest/verified_assets"
 cp "$asset_root"/{model.onnx,vocab.json,palette.bin} "$dest/verified_assets/"

@@ -9,6 +9,7 @@ from account_visibility_transport import PROJECT, ROUTE
 from preview_google_keystore_provider import google_keystore_provider
 from preview_google_keystore_status import GoogleKeystoreStatusCache
 from preview_native_visibility_function import PreviewNativeVisibilityFunction, _right_transport
+from preview_visibility_firebase_admin import preview_revoked_firebase_verifier
 from preview_visibility_native_ingress import CHALLENGE_ROUTE, ISSUE_ROUTE, PreviewVisibilityNativeIngress
 
 VISIBILITY_PATHS = frozenset((ROUTE, CHALLENGE_ROUTE, ISSUE_ROUTE))
@@ -21,7 +22,7 @@ class PreviewVisibilityDependencies:
     db: object
     approved_signing_digests: tuple
     approved_version_codes: tuple
-    verify_firebase_revoked_checked: Callable
+    firebase_admin_app: object
     trusted_https: Callable
     admit_proof: Callable
     prove_attribution: Callable
@@ -58,12 +59,15 @@ def compose_preview_visibility(deps=None):
             or type(deps.worker_pid) is not int or deps.worker_pid != os.getpid()
             or os.environ.get("GOOGLE_CLOUD_PROJECT") != PROJECT
             or not _right_transport(deps.db, False)
-            or not all(callable(check) for check in (deps.verify_firebase_revoked_checked, deps.trusted_https,
+            or not all(callable(check) for check in (deps.trusted_https,
                                                     deps.admit_proof, deps.prove_attribution,
                                                     deps.prove_receipt_storage_ready))):
         return None
 
     # No configuration means no thread and no outbound connection at all.
+    verify_firebase = preview_revoked_firebase_verifier(deps.firebase_admin_app, enabled=True)
+    if verify_firebase is None:
+        return None
     cache = GoogleKeystoreStatusCache(enabled=True)
     provider = google_keystore_provider(enabled=True, approved_signing_digests=deps.approved_signing_digests,
                                         approved_version_codes=deps.approved_version_codes,
@@ -77,7 +81,7 @@ def compose_preview_visibility(deps=None):
         return cache() is not None and deps.prove_receipt_storage_ready(db) is True
 
     service = PreviewNativeVisibilityFunction(
-        deps.db, enabled=True, demo=False, verify_firebase_revoked_checked=deps.verify_firebase_revoked_checked,
+        deps.db, enabled=True, demo=False, verify_firebase_revoked_checked=verify_firebase,
         verify_registered_app=provider, registered_cert_sha256=deps.approved_signing_digests[0],
         clock=lambda:int(time()), admit_proof=deps.admit_proof, prove_attribution=deps.prove_attribution,
         prove_receipt_storage_ready=receipt_storage_ready,

@@ -13,7 +13,7 @@ class HostCompositionTest(unittest.TestCase):
     def setUp(self):
         self.deps = h.PreviewVisibilityDependencies(
             db=object(), approved_signing_digests=("a"*64,), approved_version_codes=(7,),
-            verify_firebase_revoked_checked=Mock(), trusted_https=Mock(), admit_proof=Mock(),
+            firebase_admin_app=object(), trusted_https=Mock(), admit_proof=Mock(),
             prove_attribution=Mock(), prove_receipt_storage_ready=Mock(return_value=True),
             worker_pid=os.getpid(), single_worker=True, preload=False, enabled=True,
         )
@@ -23,16 +23,21 @@ class HostCompositionTest(unittest.TestCase):
                 patch.dict(os.environ, {"GOOGLE_CLOUD_PROJECT":h.PROJECT}):
             for cfg in (None, replace(self.deps, enabled=False), replace(self.deps, single_worker=False),
                         replace(self.deps, preload=True), replace(self.deps, worker_pid=-1),
-                        replace(self.deps, prove_attribution=None), replace(self.deps, verify_firebase_revoked_checked=None)):
+                        replace(self.deps, prove_attribution=None)):
                 self.assertIsNone(h.compose_preview_visibility(cfg))
             provider.assert_not_called()
 
     def test_enabled_passes_exact_real_dependency_slots_and_never_uses_cache_failure(self):
         with patch.object(h, "GoogleKeystoreStatusCache") as cache_type, patch.object(h, "_StatusRefresh") as schedule, \
                 patch.object(h, "google_keystore_provider") as factory, \
+                patch.object(h, "preview_revoked_firebase_verifier") as firebase, \
                 patch.object(h, "PreviewNativeVisibilityFunction") as service, \
                 patch.object(h, "PreviewVisibilityNativeIngress") as ingress, \
                 patch.object(h, "_right_transport", return_value=True), patch.dict(os.environ, {"GOOGLE_CLOUD_PROJECT":h.PROJECT}):
+            firebase.return_value = None
+            self.assertIsNone(h.compose_preview_visibility(self.deps))
+            factory.assert_not_called()
+            firebase.return_value = Mock()
             cache = cache_type.return_value
             cache.return_value = None
             factory.return_value = None
@@ -47,7 +52,9 @@ class HostCompositionTest(unittest.TestCase):
             deps = service.call_args.kwargs
             self.assertTrue(deps["enabled"])
             self.assertFalse(deps["demo"])
-            for key in ("admit_proof", "prove_attribution", "verify_firebase_revoked_checked"):
+            self.assertIs(deps["verify_firebase_revoked_checked"], firebase.return_value)
+            firebase.assert_called_with(self.deps.firebase_admin_app, enabled=True)
+            for key in ("admit_proof", "prove_attribution"):
                 self.assertIs(deps[key], getattr(self.deps, key))
             ready = deps["prove_receipt_storage_ready"]
             self.assertFalse(ready(self.deps.db))

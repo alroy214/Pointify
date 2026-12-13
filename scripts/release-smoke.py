@@ -97,6 +97,28 @@ def settings_in_navigation(root):
         root = ui()
     return wait_for("Settings")
 
+def scroll_editor_to(root, label):
+    # Android 31's emulator can render a much shorter editor viewport.
+    # Scroll the actual Customize content, never the navigation row.
+    for _ in range(5):
+        if bottom_match_bounds(root, label):
+            return root
+        viewports = [
+            tuple(map(int, re.findall(r"\d+", node.get("bounds", ""))))
+            for node in root.iter("node")
+            if node.get("class") == "android.widget.ScrollView" and node.get("package") == PACKAGE
+        ]
+        viewport = next((b for b in viewports if len(b) == 4 and b[3] - b[1] >= 100), None)
+        if viewport is None:
+            break
+        left, top, right, bottom = viewport
+        height = bottom - top
+        x = left + max(12, (right - left) // 25)
+        adb("shell", "input", "swipe", str(x), str(bottom - height // 5),
+            str(x), str(top + height // 4), "450")
+        root = ui()
+    return wait_for(label)
+
 def requested_permissions(package_dump):
     for index, line in enumerate(package_dump.splitlines()):
         if line.strip() == "requested permissions:":
@@ -161,7 +183,7 @@ root = launch()
 tap(root, "Customize")
 root = wait_for("Expand Customize")
 tap(root, "Expand Customize")
-root = wait_for("AI Suggestion")
+root = scroll_editor_to(wait_for("Make it yours"), "AI Suggestion")
 tap(root, "AI Suggestion")
 root = wait_for("Describe your cursor", "Generate", "Free text")
 assert not matches(root, "Choose shape"), "Preview opened manual tools instead of Basic text"

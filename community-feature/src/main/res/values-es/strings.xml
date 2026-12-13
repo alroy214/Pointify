@@ -108,7 +108,7 @@
     <string name="community_save_profile">Guardar perfil</string>
     <string name="community_profile_failed">El perfil no está disponible o el nombre de usuario ya está en uso.</string>
     <string name="community_catalog_empty">Sé el primero en compartir</string>
-    <string name="community_catalog_empty_message">Aquí aparecerán los diseños publicados. Tus propios diseños siempre están disponibles más abajo.</string>
+    <string name="community_catalog_empty_message">Aquí aparecerán los diseños publicados.</string>
     <string name="community_profile_create">Crear tu perfil</string>
     <string name="community_profile_edit">Editar perfil</string>
     <string name="community_handle_format">Usa entre 3 y 20 letras minúsculas, números o guiones bajos.</string>

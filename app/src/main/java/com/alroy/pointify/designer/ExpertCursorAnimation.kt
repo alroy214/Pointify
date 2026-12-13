@@ -85,7 +85,7 @@ internal object ExpertCursorAnimation {
     }
 }
 
-private object GifPulseEncoder {
+internal object GifPulseEncoder {
     private const val BYTE_BITS = 8
     private const val BYTE_MASK = 255
     private const val RED_SHIFT = 16
@@ -120,17 +120,25 @@ private object GifPulseEncoder {
         return (rgb + 1).coerceAtMost(BYTE_MASK)
     }
 
-    fun encode(width: Int, height: Int, frames: List<ByteArray>): ByteArray = with(Wire()) {
+    fun encode(
+        width: Int,
+        height: Int,
+        frames: List<ByteArray>,
+        exactPalette: IntArray? = null,
+        delaysCs: IntArray? = null
+    ): ByteArray = with(Wire()) {
         ascii("GIF89a")
         short(width)
         short(height)
         bytes(COLOR_TABLE_FLAGS, 0, 0)
-        palette()
+        if (exactPalette == null) palette() else writeExactPalette(exactPalette)
         // Netscape repeat count 0 is infinite. No comments or identifying metadata.
         bytes(EXTENSION, APPLICATION, NETSCAPE_IDENTIFIER.length)
         ascii(NETSCAPE_IDENTIFIER)
         bytes(LOOP_SUBBLOCK_BYTES, LOOP_FIELD_TYPE, 0, 0, 0)
-        frames.forEach { frame(width, height, it) }
+        frames.forEachIndexed { i, indices ->
+            frame(width, height, indices, delaysCs?.get(i) ?: DELAY_CENTISECONDS)
+        }
         bytes(TRAILER)
         result()
     }
@@ -150,9 +158,18 @@ private object GifPulseEncoder {
         }
     }
 
-    private fun Wire.frame(width: Int, height: Int, indices: ByteArray) {
+    private fun Wire.writeExactPalette(colors: IntArray) {
+        require(colors.size <= MAX_BLOCK_BYTES)
+        bytes(0, 0, 0)
+        for (index in 0 until MAX_BLOCK_BYTES) {
+            val rgb = colors.getOrElse(index) { 0 }
+            bytes(rgb ushr RED_SHIFT, rgb ushr BYTE_BITS and BYTE_MASK, rgb and BYTE_MASK)
+        }
+    }
+
+    private fun Wire.frame(width: Int, height: Int, indices: ByteArray, delayCs: Int) {
         bytes(EXTENSION, CONTROL, CONTROL_BYTES, DISPOSE_BG_WITH_TRANSPARENCY)
-        short(DELAY_CENTISECONDS)
+        short(delayCs)
         bytes(0, 0, IMAGE)
         short(0)
         short(0)

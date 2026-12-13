@@ -17,10 +17,21 @@ internal suspend fun withSpritePredictor(
     }
 }
 
+internal fun spriteFlameMotion(subject: String): ExpertFlameMotion =
+    ExpertFlameMotion { source, x, y ->
+        try {
+            SpriteNative.flameMotion(source, subject, x, y)
+        } catch (_: LinkageError) {
+            null
+        }
+    }
+
 internal object SpriteNative {
     init {
         System.loadLibrary("pointify_sprite")
     }
+
+    external fun flameMotion(source: ByteArray, subject: String, x: Int, y: Int): ByteArray?
 
     external fun predict(
         weights: ByteBuffer,

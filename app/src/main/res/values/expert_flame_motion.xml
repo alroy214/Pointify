@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="designer_gif_flame">Animate flame</string>
+    <string name="designer_gif_pulse">Pulse</string>
+    <string name="designer_choose_motion">Choose animation</string>
+    <string name="designer_flame_local_only">Flame animation is only available on this device.</string>
+    <string name="designer_flame_unavailable">This flame can’t be animated. The original design is unchanged.</string>
+</resources>
+

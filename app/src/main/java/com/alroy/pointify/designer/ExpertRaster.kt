@@ -21,12 +21,17 @@ internal fun interface ExpertRasterBackend {
 }
 
 /** Provenance comes from the rendering backend, never by parsing a file or a profile. */
-internal class ExpertRecipeRender(val recipe: SpriteRecipeV2, val png: ByteArray)
+internal class ExpertRecipeRender(
+    val recipe: SpriteRecipeV2,
+    val png: ByteArray,
+    val flameMotion: ExpertFlameMotion? = null
+)
 
 /** Validated, ephemeral raster. Opening a preview does not persist it or apply a pointer. */
 internal class ExpertRasterDraft private constructor(
     private val png: ByteArray,
-    val recipe: SpriteRecipeV2?
+    val recipe: SpriteRecipeV2?,
+    val flameMotion: ExpertFlameMotion?
 ) {
     fun previewBytes(): ByteArray = png.copyOf()
 
@@ -52,15 +57,20 @@ internal class ExpertRasterDraft private constructor(
         private const val MIN_VISIBLE_ALPHA = 128
         private val pngSignature = byteArrayOf(-119, 80, 78, 71, 13, 10, 26, 10)
 
-        fun from(result: ByteArray): ExpertRasterDraft? = validate(result, recipe = null)
+        fun from(result: ByteArray): ExpertRasterDraft? =
+            validate(result, recipe = null, flameMotion = null)
 
         fun fromRender(render: ExpertRecipeRender): ExpertRasterDraft? =
-            validate(render.png, render.recipe)
+            validate(render.png, render.recipe, render.flameMotion)
 
-        private fun validate(result: ByteArray, recipe: SpriteRecipeV2?): ExpertRasterDraft? {
+        private fun validate(
+            result: ByteArray,
+            recipe: SpriteRecipeV2?,
+            flameMotion: ExpertFlameMotion?
+        ): ExpertRasterDraft? {
             if (result.size !in pngSignature.size..MAX_PNG_BYTES) return null
             val bytes = result.copyOf()
-            return bytes.takeIf(::validatePng)?.let { ExpertRasterDraft(it, recipe) }
+            return bytes.takeIf(::validatePng)?.let { ExpertRasterDraft(it, recipe, flameMotion) }
         }
 
         private fun validatePng(bytes: ByteArray): Boolean {

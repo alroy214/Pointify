@@ -58,3 +58,7 @@ private fun predict(
         }
     }
 }
+
+// Only the downloadable native backend implements fire motion.
+@Suppress("UNUSED_PARAMETER", "FunctionOnlyReturningConstant")
+internal fun spriteFlameMotion(subject: String): ExpertFlameMotion? = null

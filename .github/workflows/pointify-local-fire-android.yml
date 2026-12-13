@@ -1,0 +1,134 @@
+name: Pointify local flame Android bridge
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - 'app/src/**'
+      - 'prototypes/expert-repro/**'
+      - '.github/workflows/pointify-local-fire-android.yml'
+permissions:
+  contents: read
+concurrency:
+  group: pointify-local-fire-android-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  exact-flame-android:
+    if: github.event.pull_request.head.ref == 'fix/pointify-local-fire-tip'
+    runs-on: ubuntu-latest
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '9.3.1'
+      - uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0 ndk;28.2.13676358'
+      - name: Prove pure Android GIF encoder preserves the real native timeline
+        run: gradle :app:testDebugUnitTest --tests '*ExpertFlameMotionTest' --tests '*ExpertCursorAnimationTest'
+      - name: Replay the real fixture through the app JNI boundary
+        run: |
+          set -euo pipefail
+          tmp="$RUNNER_TEMP/fire-jni"
+          mkdir -p "$tmp"
+          gcc -std=c99 -O2 -Wall -Wextra -Werror -pedantic -fPIC -shared \
+            -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
+            app/src/spritePack/c/fire-motion-jni.c \
+            prototypes/expert-source-motion-v1/fire_motion_v1.c -o "$tmp/libpointify_fire_proof.so"
+          javac -d "$tmp" prototypes/expert-source-motion-v1/app-jni/SpriteNative.java
+          java -cp "$tmp" com.alroy.pointify.designer.SpriteNative \
+            "$tmp/libpointify_fire_proof.so" app/src/test/resources/expert-fire13-golden.txt
+      - name: Build optional ARM64 bridge using the exact downloadable staging path
+        run: |
+          set -euo pipefail
+          ndk="$ANDROID_HOME/ndk/28.2.13676358"
+          tools="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          baseline="$RUNNER_TEMP/baseline-sprite.so"
+          staged="$RUNNER_TEMP/fire-staged"
+          "$tools/aarch64-linux-android29-clang" -O3 -ffp-contract=fast -fPIC -shared \
+            -fvisibility=hidden -Wl,-z,max-page-size=16384 -Wl,--strip-all \
+            app/src/spritePack/c/pointify-mp1.c -o "$baseline" -lm
+          bash prototypes/expert-repro/fetch-downloadable-sprite-support.sh \
+            "$ndk" "$RUNNER_TEMP/fire-support" "$staged"
+          bridge="$staged/jniLibs/arm64-v8a/libpointify_sprite.so"
+          "$tools/llvm-readelf" --file-header "$bridge" | grep AArch64
+          "$tools/llvm-nm" -D "$bridge" | grep 'Java_com_alroy_pointify_designer_SpriteNative_flameMotion
+          before=$(wc -c < "$baseline")
+          after=$(wc -c < "$bridge")
+          echo "ARM64 bridge bytes: base $before, including local flame $after"
+          test "$after" -le "$((before + 8192))"
+          if find "$staged" -name 'model.onnx' | grep -q .; then exit 1; fi
+          gradle :app:assembleRelease -PpointifyEmbeddedSpriteLocalLab=true "-PpointifyDownloadableSpritePath=$staged"
+          find app/build/outputs/apk/release -name '*.apk' -printf 'Unsigned isolated APK bytes: %s\n'
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: '35'
+          arch: x86_64
+          target: google_apis
+          script: gradle :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.alroy.pointify.designer.ExpertFlamePanelTest
+      - name: Require both local-only and no-fallback UI cases to execute
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          expected = {
+              "flamePreviewCannotUseLegacyCommunityActionButCanSwitchBackToPulse",
+              "unavailableFlameKeepsOriginalAndDoesNotOpenPulseOrPublishing",
+          }
+          passed = {
+              case.get("name")
+              for path in Path("app/build/outputs/androidTest-results").rglob("*.xml")
+              for case in ET.parse(path).iter("testcase")
+              if case.get("classname", "").endswith(".ExpertFlamePanelTest") and len(case) == 0
+          }
+          assert passed == expected, (expected, passed)
+          PY
+
+          before=$(wc -c < "$baseline")
+          after=$(wc -c < "$bridge")
+          echo "ARM64 bridge bytes: base $before, including local flame $after"
+          test "$after" -le "$((before + 8192))"
+          if find "$staged" -name 'model.onnx' | grep -q .; then exit 1; fi
+          gradle :app:assembleRelease -PpointifyEmbeddedSpriteLocalLab=true "-PpointifyDownloadableSpritePath=$staged"
+          find app/build/outputs/apk/release -name '*.apk' -printf 'Unsigned isolated APK bytes: %s\n'
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: '35'
+          arch: x86_64
+          target: google_apis
+          script: gradle :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.alroy.pointify.designer.ExpertFlamePanelTest
+      - name: Require both local-only and no-fallback UI cases to execute
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          expected = {
+              "flamePreviewCannotUseLegacyCommunityActionButCanSwitchBackToPulse",
+              "unavailableFlameKeepsOriginalAndDoesNotOpenPulseOrPublishing",
+          }
+          passed = {
+              case.get("name")
+              for path in Path("app/build/outputs/androidTest-results").rglob("*.xml")
+              for case in ET.parse(path).iter("testcase")
+              if case.get("classname", "").endswith(".ExpertFlamePanelTest") and len(case) == 0
+          }
+          assert passed == expected, (expected, passed)
+          PY

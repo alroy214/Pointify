@@ -419,11 +419,11 @@ private fun StudioNavigationTab(
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            stringResource(tab.titleRes),
+            stringResource(tab.navLabelRes),
             style = MaterialTheme.typography.labelMedium,
             color = color,
             fontWeight = if (activeSection == tab) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 2,
+            maxLines = if (tab == Screen.Editor) 1 else 2,
             overflow = TextOverflow.Ellipsis
         )
     }

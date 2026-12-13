@@ -27,6 +27,7 @@
     <string name="ui_custom_mouse_pointers">Custom Mouse Pointers · </string>
     <string name="ui_custom_mouse_pointers_1_s">Custom Mouse Pointers · %1$s</string>
     <string name="ui_customize">Customize</string>
+    <string name="ui_customize_nav">Customize</string>
     <string name="ui_dark">DARK</string>
     <string name="ui_delete_pointify_data_and_restore_defaults">Delete Pointify data and restore defaults.</string>
     <string name="ui_delete_pointify_data_and_restore_its_defaults">Delete Pointify data and restore its defaults.</string>

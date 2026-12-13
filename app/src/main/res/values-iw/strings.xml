@@ -30,6 +30,7 @@
     <string name="ui_custom_mouse_pointers">סמני עכבר בהתאמה אישית ·</string>
     <string name="ui_custom_mouse_pointers_1_s">סמני עכבר בהתאמה אישית · %1$s</string>
     <string name="ui_customize">התאמה אישית</string>
+    <string name="ui_customize_nav">עיצוב</string>
     <string name="ui_dark">כהה</string>
     <string name="ui_delete_pointify_data_and_restore_defaults">מחיקת נתוני Pointify ושחזור ברירות המחדל.</string>
     <string name="ui_delete_pointify_data_and_restore_its_defaults">מחיקת נתוני Pointify ושחזור ברירות המחדל שלה.</string>

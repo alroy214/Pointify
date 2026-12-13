@@ -27,6 +27,7 @@
     <string name="ui_custom_mouse_pointers">Punteros de ratón personalizados · </string>
     <string name="ui_custom_mouse_pointers_1_s">Punteros de ratón personalizados · %1$s</string>
     <string name="ui_customize">Personalizar</string>
+    <string name="ui_customize_nav">Diseño</string>
     <string name="ui_dark">OSCURO</string>
     <string name="ui_delete_pointify_data_and_restore_defaults">Borrar los datos de Pointify y restaurar los valores predeterminados.</string>
     <string name="ui_delete_pointify_data_and_restore_its_defaults">Borrar los datos de Pointify y restaurar sus valores predeterminados.</string>

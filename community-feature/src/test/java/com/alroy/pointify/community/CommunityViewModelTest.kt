@@ -191,7 +191,7 @@ class CommunityViewModelTest {
         vm.resetSession()
     }
 
-    @Test fun cardStarOptimismRollsBackAndSynchronizesBothFeeds() = runTest(dispatcher) {
+    @Test fun cardStarKeepsCountUntilStorageConfirmsAndFailureIsScoped() = runTest(dispatcher) {
         val pending = CompletableDeferred<DesignSocialState>()
         val failing = object : CommunitySocialRepository by social {
             override suspend fun setStar(designId: String, starred: Boolean) = pending.await()
@@ -201,15 +201,70 @@ class CommunityViewModelTest {
         vm.ensureCardStar(design.id); runCurrent()
         assertEquals(false, vm.state.value.homeStars[design.id])
         vm.toggleHomeStar(design.id); runCurrent()
-        assertEquals(true, vm.state.value.homeStars[design.id])
-        assertEquals(2, vm.state.value.gallery.designs.single().rating)
-        assertEquals(2, vm.state.value.homeCatalog?.single()?.rating)
+        assertEquals(false, vm.state.value.homeStars[design.id])
+        assertEquals(1, vm.state.value.gallery.designs.single().rating)
+        assertEquals(1, vm.state.value.homeCatalog?.single()?.rating)
+        assertTrue(design.id in vm.state.value.homeStarBusy)
         pending.completeExceptionally(IllegalStateException("offline")); runCurrent()
         assertEquals(false, vm.state.value.homeStars[design.id])
         assertEquals(1, vm.state.value.gallery.designs.single().rating)
         assertEquals(1, vm.state.value.homeCatalog?.single()?.rating)
         assertTrue(vm.state.value.homeStarBusy.isEmpty())
-        assertTrue(vm.state.value.actionFailed)
+        assertEquals(setOf(design.id), vm.state.value.homeStarFailures)
+        assertFalse(vm.state.value.actionFailed)
+        vm.close()
+    }
+
+    @Test fun retryAfterLostAcknowledgementDoesNotUndoTheSavedStar() = runTest(dispatcher) {
+        var saved = false
+        val requests = mutableListOf<Boolean>()
+        val remote = object : CommunitySocialRepository by social {
+            override suspend fun loadStar(designId: String) =
+                DesignSocialState(designId, "creator", "viewer", if (saved) 2 else 1, saved)
+            override suspend fun setStar(designId: String, starred: Boolean): DesignSocialState {
+                requests += starred
+                saved = starred
+                if (requests.size == 1) throw IllegalStateException("Acknowledgement lost")
+                return loadStar(designId)
+            }
+        }
+        val vm = CommunityViewModel(InMemoryGalleryRepository(listOf(design)), remote)
+        vm.ensureLoaded()
+        runCurrent()
+        vm.toggleHomeStar(design.id)
+        runCurrent()
+        assertEquals(setOf(design.id), vm.state.value.homeStarFailures)
+        vm.toggleHomeStar(design.id)
+        runCurrent()
+        assertEquals(listOf(true, true), requests)
+        assertEquals(2, vm.state.value.gallery.designs.single().rating)
+        assertTrue(vm.state.value.homeStarFailures.isEmpty())
+        vm.close()
+    }
+
+    @Test fun committedDetailVoteSurvivesOptionalReadFailureAndKeepsReaction() = runTest(dispatcher) {
+        var detailReads = 0
+        val committed = DesignSocialState(design.id, design.creatorId, "viewer", 2, true)
+        val withReaction = social.loadSocial(design.id).copy(reaction = "🔥", reactionsAvailable = true)
+        val failing = object : CommunitySocialRepository by social {
+            override suspend fun setStar(designId: String, starred: Boolean) = committed
+            override suspend fun loadSocial(designId: String): DesignSocialState {
+                if (++detailReads == 1) return withReaction
+                throw IllegalStateException("Optional read unavailable")
+            }
+        }
+        val vm = CommunityViewModel(InMemoryGalleryRepository(listOf(design)), failing)
+        vm.ensureLoaded()
+        runCurrent()
+        vm.select(design.id)
+        runCurrent()
+        vm.star(true)
+        runCurrent()
+        assertEquals(2, detailReads)
+        assertEquals(2, vm.state.value.social?.rating)
+        assertEquals(true, vm.state.value.social?.starred)
+        assertEquals("🔥", vm.state.value.social?.reaction)
+        assertFalse(vm.state.value.actionFailed)
         vm.close()
     }
 

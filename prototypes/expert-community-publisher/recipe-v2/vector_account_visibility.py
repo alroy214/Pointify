@@ -5,6 +5,7 @@ import re
 from firestore_server import encode
 
 _SLOT_COUNT = 10
+MAX_REVISION = (1 << 63) - 1
 _UID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 _STATES = {"visible", "hidden", "erasing"}
 _SLOT_STATES = {"draft", "published", "hidden"}
@@ -49,7 +50,61 @@ def _patch(db, path, row, *, status, hold=None):
     return write
 
 
-def change_visibility(db, *, verified_uid, email_verified, hidden, expected_revision):
+def _paired_state(vector, expert):
+    current = _state(vector)
+    if current == "erasing" or _state(expert) != current or (vector is None) != (expert is None):
+        raise VisibilityUnavailable("inconsistent or unavailable account visibility")
+    revision = vector.fields.get("revision") if vector else 0
+    if type(revision) is not int or not 0 <= revision <= MAX_REVISION or (
+        expert is not None and (type(expert.fields.get("revision")) is not int
+                                or expert.fields["revision"] != revision)
+    ):
+        raise VisibilityUnavailable("inconsistent visibility revision")
+    return current, revision
+
+
+def _guard(db, txn, uid, require_ready):
+    if require_ready is not None and require_ready(db, txn, uid) is not True:
+        raise VisibilityUnavailable("expert attribution not proven")
+
+
+def _inventory(db, txn, uid, canonical, designs, current, revision):
+    inventory = _owned_documents(db, txn, uid, canonical)
+    if inventory != {db.path(path) for path, row in zip(canonical, designs) if row}:
+        raise VisibilityUnavailable("canonical ownership inventory mismatch")
+    for slot, row in enumerate(designs, 1):
+        if row is None:
+            continue
+        data = row.fields
+        if data.get("ownerUid") != uid or data.get("slot") != str(slot) or data.get("status") not in _SLOT_STATES:
+            raise VisibilityUnavailable("unexpected canonical vector row")
+        if current == "hidden" and data["status"] == "published":
+            raise VisibilityUnavailable("public vector row contradicts hidden marker")
+        if _HOLD in data and (current != "hidden" or type(data[_HOLD]) is not int or data[_HOLD] != revision):
+            raise VisibilityUnavailable("inconsistent prior visibility hold")
+
+
+def read_visibility(db, *, verified_uid, email_verified, require_ready):
+    if type(verified_uid) is not str or not _UID.fullmatch(verified_uid) or email_verified is not True:
+        raise PermissionError("verified account required")
+    if not callable(require_ready):
+        raise VisibilityUnavailable("expert attribution not proven")
+    gates = ("communityVectorAccountVisibility", verified_uid), (
+        "communityAccountVisibility", sha256(verified_uid.encode("utf-8")).hexdigest(),
+    )
+
+    def transact(txn):
+        _guard(db, txn, verified_uid, require_ready)
+        canonical = tuple(("designs", f"{verified_uid}_{slot}") for slot in range(1, _SLOT_COUNT + 1))
+        vector, expert, *designs = db.read(txn, *gates, *canonical)
+        current, revision = _paired_state(vector, expert)
+        _inventory(db, txn, verified_uid, canonical, designs, current, revision)
+        return {"state": current, "revision": revision}, []
+
+    return db.transact(transact, read_only=True)
+
+
+def change_visibility(db, *, verified_uid, email_verified, hidden, expected_revision, require_ready=None):
     """Run only with the UID derived from a verified, project-bound ID token.
 
     The caller supplies a desired state and optimistic revision, never an account ID.
@@ -60,7 +115,7 @@ def change_visibility(db, *, verified_uid, email_verified, hidden, expected_revi
         or email_verified is not True
     ):
         raise PermissionError("verified account required")
-    if type(hidden) is not bool or type(expected_revision) is not int or expected_revision < 0:
+    if type(hidden) is not bool or type(expected_revision) is not int or not 0 <= expected_revision <= MAX_REVISION:
         raise ValueError("invalid visibility request")
     uid = verified_uid
     vector_gate = ("communityVectorAccountVisibility", uid)
@@ -70,31 +125,21 @@ def change_visibility(db, *, verified_uid, email_verified, hidden, expected_revi
 
     def transact(txn):
         vector, expert, *designs = db.read(txn, vector_gate, expert_gate, *canonical)
-        current = _state(vector)
-        if current == "erasing" or _state(expert) != current:
-            raise VisibilityUnavailable("inconsistent or unavailable account visibility")
-        revision = vector.fields.get("revision") if vector else 0
-        if type(revision) is not int or revision < 0 or (
-            expert is not None and expert.fields.get("revision") != revision
-        ):
-            raise VisibilityUnavailable("inconsistent visibility revision")
+        _guard(db, txn, uid, require_ready)
+        current, revision = _paired_state(vector, expert)
         if expected_revision != revision:
             raise VisibilityUnavailable("account visibility was changed; refresh first")
+        _inventory(db, txn, uid, canonical, designs, current, revision)
         if current == desired:
             return {"state": current, "revision": revision}, []
-        inventory = _owned_documents(db, txn, uid, canonical)
-        if inventory != {
-            db.path(path) for path, row in zip(canonical, designs) if row
-        }:
-            raise VisibilityUnavailable("canonical ownership inventory mismatch")
+        if revision == MAX_REVISION:
+            raise VisibilityUnavailable("visibility revision exhausted")
         writes = []
-        for slot, (path, row) in enumerate(zip(canonical, designs), start=1):
+        for path, row in zip(canonical, designs):
             if not row:
                 continue
             data = row.fields
             status = data.get("status")
-            if data.get("ownerUid") != uid or data.get("slot") != str(slot) or status not in _SLOT_STATES:
-                raise VisibilityUnavailable("unexpected canonical vector row")
             hold = data.get(_HOLD)
             if hidden:
                 if _HOLD in data:

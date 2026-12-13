@@ -173,9 +173,12 @@ class CommunityViewModelTest {
             }
         }
         val vm = CommunityViewModel(repo, social)
+        val untouchedGallery = vm.state.value.gallery
         vm.ensureHomeLoaded()
         runCurrent()
-        assertEquals(GalleryLoadState.Loading, vm.state.value.gallery.loadState)
+        assertTrue(vm.state.value.homeLoading)
+        assertEquals(1, reads)
+        assertEquals(untouchedGallery, vm.state.value.gallery)
         assertNull(vm.state.value.homeFailure)
         initial.completeExceptionally(CommunityOperationException(CommunityFailure.CONNECTION, IllegalStateException()))
         runCurrent()

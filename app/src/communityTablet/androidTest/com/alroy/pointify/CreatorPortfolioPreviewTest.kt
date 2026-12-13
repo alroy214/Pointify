@@ -49,7 +49,7 @@ class CreatorPortfolioPreviewTest {
                         controller = gallery,
                         onChooseSource = {},
                         onPublish = {},
-                        onOpenLocalPreview = {},
+
                         onReportDesign = {},
                         preview = { _, modifier -> Text("Cursor preview", modifier) },
                         onViewCreator = moderation::openCreator

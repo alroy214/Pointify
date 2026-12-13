@@ -30,6 +30,8 @@ class Attribution:
     publication_id: str
     status: str
     owner_key: str | None = None
+    provider: str | None = None
+    generation: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,7 +147,8 @@ def _attribute(db, tx, publication_id, public):
     problem = _recipe_proof(db, tx, uid, match[2], job["digest"], public["mime"])
     if problem:
         return result(problem)
-    return result("existing_owner_verified" if existing else "legacy_owner_verified", match[1])
+    return Attribution(publication_id, "existing_owner_verified" if existing else "legacy_owner_verified",
+                       match[1], job["provider"], job["generation"])
 
 
 def inventory_page(db, *, after=None, limit=PAGE_MAX):

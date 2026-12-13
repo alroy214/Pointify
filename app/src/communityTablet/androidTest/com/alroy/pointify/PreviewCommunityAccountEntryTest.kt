@@ -10,11 +10,38 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.platform.app.InstrumentationRegistry
 import com.alroy.pointify.community.AccountIdentity
 import com.alroy.pointify.community.CommunityAccountController
 import com.alroy.pointify.community.CommunityAccountGateway
+import com.alroy.pointify.community.CommunityCatalogRepository
+import com.alroy.pointify.community.CommunityCategory
+import com.alroy.pointify.community.CommunityDesignPayload
+import com.alroy.pointify.community.CommunityHostControllers
 import com.alroy.pointify.community.CommunityHostRoute
+import com.alroy.pointify.community.CommunityModerationController
+import com.alroy.pointify.community.CommunityProfileController
+import com.alroy.pointify.community.CommunityProfileRepository
+import com.alroy.pointify.community.CommunityReportsRepository
+import com.alroy.pointify.community.CommunitySocialRepository
+import com.alroy.pointify.community.CommunityStudioBridge
+import com.alroy.pointify.community.CommunityTransferController
+import com.alroy.pointify.community.CommunityTransferRepository
+import com.alroy.pointify.community.CommunityViewModel
+import com.alroy.pointify.community.CreatorProfile
+import com.alroy.pointify.community.DesignSocialState
+import com.alroy.pointify.community.DownloadedDesign
+import com.alroy.pointify.community.GalleryDesign
+import com.alroy.pointify.community.InMemoryGalleryRepository
+import com.alroy.pointify.community.LocalPublicationSource
+import com.alroy.pointify.community.OwnPublication
+import com.alroy.pointify.community.OwnPublicationsController
+import com.alroy.pointify.community.OwnPublicationsRepository
+import com.alroy.pointify.community.ProfileDraft
+import com.alroy.pointify.community.PublicationRequest
+import com.alroy.pointify.community.PublicationStatus
+import com.alroy.pointify.community.ReportReason
 import com.alroy.pointify.community.R as CommunityR
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
@@ -70,8 +97,101 @@ class PreviewCommunityAccountEntryTest {
         }
     }
 
-    private class StubGateway(private val registrations: AtomicInteger) : CommunityAccountGateway {
-        override fun currentIdentity(): AccountIdentity? = null
+    @Test
+    fun verifiedMemberHasOneProfileAndBackRestoresDiscovery() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val gateway = StubGateway(AtomicInteger(), AccountIdentity("fixture-owner", true))
+        val account = CommunityAccountController(gateway) {}
+        val data = ProfileFixture()
+        val catalog: CommunityCatalogRepository = InMemoryGalleryRepository(listOf(
+            GalleryDesign("fixture", "fixture-owner", "", "Fixture pointer", "", CommunityCategory.CLASSIC, 0)
+        ))
+        val gallery = CommunityViewModel(catalog, data)
+        val session = CommunityHostControllers(
+            gallery,
+            CommunityTransferController(gallery, data, data, data),
+            OwnPublicationsController(data),
+            CommunityModerationController(gallery, data, catalog, data, "fixture-owner"),
+            CommunityProfileController(data, data),
+        )
+        try {
+            compose.setContent {
+                MaterialTheme {
+                    CommunityHostRoute(
+                        account = account,
+                        googleAvailable = false,
+                        session = session,
+                        onOpenGallery = {},
+                        onExit = {},
+                        preview = { _, _ -> Unit },
+                    )
+                }
+            }
+            val profile = context.getString(CommunityR.string.community_my_profile)
+            val search = context.getString(CommunityR.string.community_search_loaded)
+            val signOut = context.getString(CommunityR.string.community_sign_out)
+            val myDesigns = context.getString(CommunityR.string.community_my_designs)
+            compose.onNodeWithText(search).performTextReplacement("Fixture")
+            compose.onNodeWithText(myDesigns).assertDoesNotExist()
+            compose.onNodeWithContentDescription(profile).performClick()
+            compose.onNodeWithText(myDesigns).performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("My fixture publication").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText(context.getString(CommunityR.string.community_profile_edit)).performScrollTo().performClick()
+            compose.onNodeWithText(context.getString(CommunityR.string.community_save_profile)).performScrollTo().assertIsEnabled()
+            compose.onNodeWithText(signOut).performScrollTo().assertIsEnabled()
+
+            compose.onNodeWithText(context.getString(CommunityR.string.community_back))
+                .performScrollTo().performClick()
+            compose.onNodeWithContentDescription(profile).assertIsDisplayed()
+            compose.onNodeWithText(myDesigns).assertDoesNotExist()
+            assertEquals("Fixture", gallery.state.value.gallery.filter.search)
+
+            compose.onNodeWithContentDescription(profile).performClick()
+            compose.onNodeWithText(signOut).performScrollTo().performClick()
+            compose.onNodeWithText(context.getString(CommunityR.string.community_sign_in)).assertIsDisplayed()
+            compose.onNodeWithText(myDesigns).assertDoesNotExist()
+        } finally {
+            compose.runOnIdle {
+                account.close()
+                gallery.close()
+                session.transfer.close()
+                session.ownPublications.close()
+                session.moderation.close()
+                session.profile?.close()
+            }
+        }
+    }
+
+    private class ProfileFixture : CommunityStudioBridge, CommunityTransferRepository, CommunitySocialRepository,
+        CommunityReportsRepository, CommunityProfileRepository, OwnPublicationsRepository {
+        override suspend fun loadOwnPublications(): List<OwnPublication> =
+            listOf(OwnPublication("fixture", 1, "My fixture publication", PublicationStatus.PUBLISHED))
+        override suspend fun loadMyProfile() = ProfileDraft("cosmic_otter_0042", "cosmic_otter_0042")
+        override suspend fun saveMyProfile(profile: ProfileDraft) = profile
+        override suspend fun listSources() = emptyList<LocalPublicationSource>()
+        override suspend fun resolveReviewedSource(sourceId: String) = error("Unused")
+        override suspend fun openValidatedPreview(design: DownloadedDesign) = Unit
+        override suspend fun createDraft(slot: Int, request: PublicationRequest, payload: CommunityDesignPayload) =
+            error("Unused")
+        override suspend fun uploadDraftIcon(id: String, image: ByteArray) = Unit
+        override suspend fun publishDraft(id: String) = Unit
+        override suspend fun hideOwnDesign(id: String) = Unit
+        override suspend fun downloadPublished(id: String) = error("Unused")
+        override suspend fun loadSocial(designId: String) = DesignSocialState(designId, "fixture-owner", "fixture-owner", 0, false)
+        override suspend fun setStar(designId: String, starred: Boolean) = error("Unused")
+        override suspend fun saveComment(designId: String, text: String) = error("Unused")
+        override suspend fun deleteOwnComment(designId: String) = error("Unused")
+        override suspend fun loadCreator(creatorId: String): CreatorProfile? = null
+        override suspend fun setCreatorIgnored(creatorId: String, ignored: Boolean) = Unit
+        override suspend fun reportDesign(designId: String, reason: ReportReason, details: String) = Unit
+        override suspend fun reportComment(designId: String, authorId: String, reason: ReportReason, details: String) = Unit
+    }
+
+    private class StubGateway(
+        private val registrations: AtomicInteger,
+        private var identity: AccountIdentity? = null,
+    ) : CommunityAccountGateway {
+        override fun currentIdentity(): AccountIdentity? = identity
         override suspend fun emailSignIn(email: String, password: String) = Unit
         override suspend fun createAccount(email: String, password: String) {
             registrations.incrementAndGet()
@@ -80,6 +200,9 @@ class PreviewCommunityAccountEntryTest {
         override suspend fun sendVerification() = Unit
         override suspend fun refreshVerification() = Unit
         override suspend fun resetPassword(email: String) = Unit
-        override suspend fun signOut() = false
+        override suspend fun signOut(): Boolean {
+            identity = null
+            return true
+        }
     }
 }

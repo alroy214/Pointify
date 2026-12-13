@@ -1,14 +1,16 @@
 package com.alroy.pointify
 
+import android.view.KeyEvent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.test.espresso.Espresso.pressBack
+import androidx.test.platform.app.InstrumentationRegistry
 import com.alroy.pointify.community.CommunityCategory
 import com.alroy.pointify.community.CommunityModerationController
 import com.alroy.pointify.community.CommunityModerationDialogs
@@ -49,7 +51,6 @@ class CreatorPortfolioPreviewTest {
                         controller = gallery,
                         onChooseSource = {},
                         onPublish = {},
-
                         onReportDesign = {},
                         preview = { _, modifier -> Text("Cursor preview", modifier) },
                         onViewCreator = moderation::openCreator
@@ -65,9 +66,10 @@ class CreatorPortfolioPreviewTest {
             compose.onNodeWithText(other.title).assertDoesNotExist()
             compose.onNodeWithText(same.title).performClick()
             compose.onNodeWithTag("community-creator-creations").assertIsDisplayed()
-            pressBack()
-            compose.onNodeWithText(same.title).assertIsDisplayed()
-            pressBack()
+            pressAndroidBack()
+            compose.onNodeWithText(same.title).assertIsDisplayed().assertHasClickAction()
+            pressAndroidBack()
+            compose.onNodeWithTag("community-creator-creations").assertDoesNotExist()
             compose.onNodeWithTag("community-detail-creator").assertIsDisplayed()
             compose.onNodeWithText(first.title).assertIsDisplayed()
             compose.runOnIdle { gallery.back() }
@@ -78,6 +80,12 @@ class CreatorPortfolioPreviewTest {
                 gallery.close()
             }
         }
+    }
+
+    private fun pressAndroidBack() {
+        // Send a real key to the focused dialog, not Espresso's underlying Activity root.
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        compose.waitForIdle()
     }
 
     private object FixtureBridge : CommunitySocialRepository, CommunityReportsRepository {

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="community_cursor_trial_start">Try cursor</string>
+    <string name="community_cursor_trial_stop">Stop trial</string>
+    <string name="community_cursor_trial_move">Move your mouse over the design.</string>
+</resources>
+

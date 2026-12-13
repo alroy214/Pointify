@@ -37,7 +37,8 @@ class GuidedBasicFieldsStateTest {
         compose.onNodeWithTag("designer-guided-shape-select")
             .performSemanticsAction(SemanticsActions.OnClick)
         compose.onNodeWithText("Ring").performSemanticsAction(SemanticsActions.OnClick)
-        compose.onNodeWithTag("designer-guided-fill").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithTag("designer-guided-fill")
+            .performSemanticsAction(SemanticsActions.OnClick)
         compose.onNodeWithText("Blue").performSemanticsAction(SemanticsActions.OnClick)
         lateinit var before: String
         compose.runOnIdle {

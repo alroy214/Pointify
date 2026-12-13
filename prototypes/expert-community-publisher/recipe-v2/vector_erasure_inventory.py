@@ -3,6 +3,7 @@ from dataclasses import dataclass
 import os
 import re
 
+from erasure_store import _DEMO_PROJECT
 from firestore_server import STAMP, Timestamp, decode_fields, encode
 
 DEMO = "demo-pointify-vector-erase"
@@ -65,7 +66,10 @@ def _context(db, uid):
     host = os.getenv("FIRESTORE_EMULATOR_HOST", "")
     if (type(uid) is not str or not _UID.fullmatch(uid)
             or not re.fullmatch(r"127\.0\.0\.1:[1-9]\d{1,4}", host)
-            or getattr(db, "url", None) != f"http://{host}/v1/projects/{DEMO}/databases/(default)/documents"):
+            or getattr(db, "url", None) not in {
+                f"http://{host}/v1/projects/{project}/databases/(default)/documents"
+                for project in (DEMO, _DEMO_PROJECT)
+            }):
         raise InventoryUnavailable("isolated demo and synthetic subject required")
 
 

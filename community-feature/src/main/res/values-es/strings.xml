@@ -23,10 +23,10 @@
     <string name="community_preview_notice">La vista previa no aplica ni guarda el diseño.</string>
     <string name="community_report_design">Denunciar diseño</string>
     <string name="community_publish_title">Publicar diseño</string>
-    <string name="community_choose_design">Elegir un diseño local</string>
+    <string name="community_choose_design">Elegir un diseño guardado</string>
     <string name="community_public_title">Título público (hasta 40 caracteres)</string>
     <string name="community_description">Descripción (hasta 280 caracteres)</string>
-    <string name="community_public_confirmation">Quiero compartir este diseño y sus datos públicos con la comunidad.</string>
+    <string name="community_public_confirmation">Quiero compartir este diseño y su categoría con quienes visiten la comunidad.</string>
     <string name="community_star">Dar una estrella</string>
     <string name="community_unstar">Quitar estrella</string>
     <string name="community_comments">Comentarios</string>
@@ -72,7 +72,7 @@
     <string name="community_error_access">Esta acción no está disponible en la comunidad por el momento. Tus diseños locales siguen disponibles.</string>
     <string name="community_error_capacity">La comunidad alcanzó su capacidad temporalmente. Inténtalo más tarde.</string>
     <string name="community_transfer_working">Procesando…</string>
-    <string name="community_no_local_sources">Guarda primero un diseño local.</string>
+    <string name="community_no_local_sources">Guarda un diseño antes de compartirlo.</string>
     <string name="community_choose_slot">Elegir un espacio de publicación</string>
     <string name="community_slot_notice">Los diseños publicados, en borrador y ocultos ocupan espacios. Elegir un espacio libre confirma la publicación.</string>
     <string name="community_no_free_slots">No hay espacios de publicación libres.</string>
@@ -121,7 +121,7 @@
     </string-array>
     <string name="community_handle_reroll">Elegir al azar</string>
     <string name="community_error_image_not_allowed">Solo puedes publicar punteros vectoriales. Elige un diseño que no tenga una imagen personalizada.</string>
-    <string name="community_generated_public_title">El nombre público se asigna automáticamente. Tu nombre local nunca se sube.</string>
+    <string name="community_generated_public_title">Pointify le pone un nombre a tu diseño en la comunidad. El nombre que guardaste no se envía al publicar.</string>
     <string name="community_show_password">Mostrar contraseña</string>
     <string name="community_hide_password">Ocultar contraseña</string>
     <string name="community_forgot_password">¿Olvidaste la contraseña?</string>

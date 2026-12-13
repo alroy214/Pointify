@@ -671,7 +671,8 @@ internal class StudioNavigationState(
 
     val page: Screen get() = glassNavigationOrder().firstOrNull { it.name == screenName.value }
         ?: Screen.Home
-    val presentationPage: Screen get() = if (scroll.isPositioningHomeSection) Screen.Community else page
+    val presentationPage: Screen
+        get() = if (scroll.isPositioningHomeSection) Screen.Community else page
     val showExit: Boolean get() = pendingExit != null
 
     fun openDetail(section: Screen, anchor: DetailAnchor? = null) {
@@ -818,7 +819,11 @@ internal class StudioNavigationScroll(
             homeScroll.animateScrollTo(
                 value = offset,
                 animationSpec = tween(
-                    durationMillis = sectionScrollDurationMillis(homeScroll.value, offset, homeScroll.maxValue),
+                    durationMillis = sectionScrollDurationMillis(
+                        homeScroll.value,
+                        offset,
+                        homeScroll.maxValue
+                    ),
                     easing = FastOutSlowInEasing
                 )
             )
@@ -851,8 +856,17 @@ private fun rememberStudioNavigation(
     val navigation =
         remember(editor, pointerActions, homeScroll, editorScroll, libraryScroll, settingsScroll) {
             StudioNavigationState(
-                screen, detail, section, snapHome, homeScroll, editorScroll, libraryScroll, settingsScroll,
-                editor, pointerActions::cancelPreview, { latestCanLeave() }
+                screen,
+                detail,
+                section,
+                snapHome,
+                homeScroll,
+                editorScroll,
+                libraryScroll,
+                settingsScroll,
+                editor,
+                pointerActions::cancelPreview,
+                { latestCanLeave() }
             )
         }
     BackHandler(enabled = navigation.presentationPage != Screen.Home, onBack = navigation::back)

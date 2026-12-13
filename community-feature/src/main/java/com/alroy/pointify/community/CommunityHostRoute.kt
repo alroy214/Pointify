@@ -69,7 +69,15 @@ fun CommunityHostRoute(
     var profileOpen by remember(session) { mutableStateOf(false) }
     val canOpenProfile = session?.gallery?.canInteract == true && state.status == CommunityAccountStatus.VERIFIED
     val showingProfile = profileOpen && canOpenProfile
-    BackHandler(enabled = showingProfile) { profileOpen = false }
+    val backFromProfile: () -> Unit = {
+        val profile = session?.profile
+        when {
+            profile?.state?.value?.sources != null -> profile.closePicker()
+            profile?.state?.value?.editing == true -> profile.cancelEdit()
+            else -> profileOpen = false
+        }
+    }
+    BackHandler(enabled = showingProfile, onBack = backFromProfile)
 
     key(session) {
         val galleryState = rememberSaveableStateHolder()
@@ -79,7 +87,7 @@ fun CommunityHostRoute(
                     session = session,
                     account = state,
                     preview = preview,
-                    onBack = { profileOpen = false },
+                    onBack = backFromProfile,
                     onPublish = {
                         profileOpen = false
                         session.gallery.openPublish()

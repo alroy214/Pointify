@@ -148,6 +148,22 @@ class StudioNavigationTest {
         assertEquals(pointers, scrollPosition("studio-main-scroll"), 2f)
     }
 
+    @Test fun settingsDetailToPointersSettlesAtTheSameAnchor() {
+        mainList()
+        select("Library")
+        val pointers = scrollPosition("studio-main-scroll")
+        select("Settings")
+        assertTrue(scrollPosition("studio-main-scroll") > pointers)
+        compose.onNodeWithTag("nav-Settings").performTouchInput { doubleClick() }
+        compose.waitForIdle()
+        compose.onNodeWithTag("studio-back").assertIsDisplayed()
+        compose.onNodeWithTag("studio-main-scroll").assertDoesNotExist()
+
+        select("Library")
+        mainList().assertIsDisplayed()
+        assertEquals(pointers, scrollPosition("studio-main-scroll"), 2f)
+    }
+
     @Test fun settingsNavigationReachesNaturalContentEnd() {
         mainList()
         select("Settings")

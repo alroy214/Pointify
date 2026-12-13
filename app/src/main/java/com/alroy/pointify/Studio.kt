@@ -114,6 +114,9 @@ private fun StudioSessionContent(
         appearance = state.appearance,
         scrollProgress = navigation.scroll.scrollProgress,
         visibleSection = navigation.scroll.visibleSection,
+        requestedSection = navigation.scroll.pendingSection.takeIf {
+            navigation.page == Screen.Home
+        },
         transitioningSection = navigation.scroll.transitioningSection,
         previewSeconds = bindings.pointerActions.previewSeconds,
         snackbar = snack,
@@ -680,6 +683,7 @@ internal class StudioNavigationState(
         if (previous == Screen.Editor && section != Screen.Editor) finishEditor()
         if (previous != Screen.Editor && section == Screen.Editor) editor.restoreFromHome()
         scroll.cancelHomePositioning()
+        sectionName.value = null
         detailAnchor.value = anchor?.key
         screenName.value = section.name
     }

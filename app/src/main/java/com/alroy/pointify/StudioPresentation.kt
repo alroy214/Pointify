@@ -38,6 +38,7 @@ internal fun StudioScaffold(
     appearance: Appearance,
     scrollProgress: Float,
     visibleSection: Screen,
+    requestedSection: Screen?,
     transitioningSection: Screen?,
     previewSeconds: Int,
     snackbar: SnackbarHostState,
@@ -46,11 +47,7 @@ internal fun StudioScaffold(
     onExpand: (Screen) -> Unit,
     content: @Composable (PaddingValues, Boolean, Boolean) -> Unit
 ) {
-    val progress = if (page == Screen.Home) {
-        glassNavigationProgress(scrollProgress, COMMUNITY_TABLET_ENABLED)
-    } else {
-        glassNavigationOrder().indexOf(page).coerceAtLeast(0).toFloat()
-    }
+    val progress = studioIndicatorTarget(page, scrollProgress, requestedSection)
     val selected = if (page == Screen.Home) visibleSection else page
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= StudioDimensions.WideLayoutBreakpoint

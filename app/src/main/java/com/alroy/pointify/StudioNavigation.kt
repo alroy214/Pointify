@@ -1,5 +1,5 @@
 package com.alroy.pointify
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -153,7 +154,7 @@ private data class NavigationMotion(val input: Modifier, val position: Float)
 
 @Composable
 private fun navigationMotion(
-    animated: Float,
+    targetProgress: Float,
     segment: Dp,
     overflow: Boolean,
     vertical: Boolean,
@@ -163,7 +164,24 @@ private fun navigationMotion(
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val scroll = rememberScrollState()
     val tabs = glassNavigationOrder()
+    val damping = if (vertical) RAIL_SPRING_DAMPING else BOTTOM_SPRING_DAMPING
+    val stiffness = if (vertical) RAIL_SPRING_STIFFNESS else BOTTOM_SPRING_STIFFNESS
+    val indicator = remember { Animatable(targetProgress, visibilityThreshold = .001f) }
     var scrub by remember { mutableStateOf<Float?>(null) }
+    var releasedAt by remember { mutableStateOf<Float?>(null) }
+    LaunchedEffect(targetProgress, releasedAt) {
+        val release = releasedAt
+        if (release != null) {
+            // Transfer ownership of the displayed position before ending drag feedback.
+            indicator.snapTo(release)
+            releasedAt = null
+        } else {
+            indicator.animateTo(
+                targetProgress,
+                spring(dampingRatio = damping, stiffness = stiffness)
+            )
+        }
+    }
     val input = if (overflow) {
         if (vertical) Modifier.verticalScroll(scroll) else Modifier.horizontalScroll(scroll)
     } else {
@@ -176,10 +194,17 @@ private fun navigationMotion(
                 scrub = navigationPosition(offset, pixels, tabs.size, mirrored)
             }
             val finish = {
-                if (scrub != null) latestSelect(tabs[target])
+                val position = scrub
+                if (position != null) {
+                    releasedAt = position
+                    latestSelect(tabs[target])
+                }
                 scrub = null
             }
-            val cancel = { scrub = null }
+            val cancel = {
+                scrub?.let { releasedAt = it }
+                scrub = null
+            }
             if (vertical) {
                 detectVerticalDragGestures({ update(it.y) }, finish, cancel) { change, _ ->
                     update(change.position.y)
@@ -193,7 +218,7 @@ private fun navigationMotion(
     }
     return NavigationMotion(
         input,
-        (scrub ?: animated).coerceIn(0f, tabs.lastIndex.toFloat())
+        (scrub ?: releasedAt ?: indicator.value).coerceIn(0f, tabs.lastIndex.toFloat())
     )
 }
 
@@ -205,15 +230,6 @@ internal fun StudioBottomBar(
     expand: (Screen) -> Unit,
     transitioningSection: Screen? = null
 ) {
-    val animated by animateFloatAsState(
-        progress,
-        animationSpec = spring(
-            dampingRatio = BOTTOM_SPRING_DAMPING,
-            stiffness = BOTTOM_SPRING_STIFFNESS,
-            visibilityThreshold = .001f
-        ),
-        label = "Navigation progress"
-    )
     val minWidth = NavigationMinTabWidth * LocalDensity.current.fontScale.coerceAtLeast(1f)
     val tabs = glassNavigationOrder()
     BoxWithConstraints(
@@ -224,7 +240,7 @@ internal fun StudioBottomBar(
         val available = minOf(maxWidth, 560.dp)
         val tabWidth = ((available - NavigationTrackInset * 2) / tabs.size).coerceAtLeast(minWidth)
         val overflow = tabWidth * tabs.size + NavigationTrackInset * 2 > available
-        val motion = navigationMotion(animated, tabWidth, overflow, vertical = false, select)
+        val motion = navigationMotion(progress, tabWidth, overflow, vertical = false, select)
         val tabHeight = NavigationTabHeight * LocalDensity.current.fontScale.coerceIn(1f, 1.6f)
         Box(
             Modifier.width(
@@ -295,15 +311,6 @@ internal fun StudioRail(
     expand: (Screen) -> Unit,
     transitioningSection: Screen? = null
 ) {
-    val animated by animateFloatAsState(
-        progress,
-        animationSpec = spring(
-            dampingRatio = RAIL_SPRING_DAMPING,
-            stiffness = RAIL_SPRING_STIFFNESS,
-            visibilityThreshold = .001f
-        ),
-        label = "Navigation progress"
-    )
     val tabs = glassNavigationOrder()
     val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     val step = NavigationRailStep * fontScale.coerceAtMost(1.6f)
@@ -315,7 +322,7 @@ internal fun StudioRail(
     ) {
         val available = minOf(maxHeight, step * tabs.size + NavigationTrackInset * 2)
         val overflow = step * tabs.size + NavigationTrackInset * 2 > available
-        val motion = navigationMotion(animated, step, overflow, vertical = true, select)
+        val motion = navigationMotion(progress, step, overflow, vertical = true, select)
         Box(
             Modifier.fillMaxWidth().height(available)
                 .shadow(3.dp, RailTrackShape)

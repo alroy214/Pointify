@@ -47,6 +47,21 @@ internal fun glassNavigationOrder(communityEnabled: Boolean = COMMUNITY_TABLET_E
 internal fun glassNavigationProgress(progress: Float, communityEnabled: Boolean) =
     if (communityEnabled && progress > 2f) 2f + (progress - 2f) * 2f else progress
 
+/** Explicit rail navigation owns the indicator; manual Home scrolling tracks the viewport. */
+internal fun studioIndicatorTarget(
+    presentationPage: Screen,
+    scrollProgress: Float,
+    requestedSection: Screen?,
+    communityEnabled: Boolean = COMMUNITY_TABLET_ENABLED
+): Float {
+    val page = requestedSection ?: presentationPage
+    return if (page == Screen.Home && requestedSection == null) {
+        glassNavigationProgress(scrollProgress, communityEnabled)
+    } else {
+        glassNavigationOrder(communityEnabled).indexOf(page).coerceAtLeast(0).toFloat()
+    }
+}
+
 private const val SECTION_SCROLL_MIN_MILLIS = 240
 private const val SECTION_SCROLL_DISTANCE_BUDGET_MILLIS = 100
 

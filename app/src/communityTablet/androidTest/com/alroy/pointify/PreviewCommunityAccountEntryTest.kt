@@ -1,16 +1,27 @@
 package com.alroy.pointify
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.test.espresso.Espresso.pressBack
 import androidx.test.platform.app.InstrumentationRegistry
 import com.alroy.pointify.community.AccountIdentity
 import com.alroy.pointify.community.CommunityAccountController
@@ -43,6 +54,7 @@ import com.alroy.pointify.community.PublicationRequest
 import com.alroy.pointify.community.PublicationStatus
 import com.alroy.pointify.community.ReportReason
 import com.alroy.pointify.community.R as CommunityR
+import com.alroy.pointify.core.Appearance
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -117,14 +129,36 @@ class PreviewCommunityAccountEntryTest {
         try {
             compose.setContent {
                 MaterialTheme {
-                    CommunityHostRoute(
-                        account = account,
-                        googleAvailable = false,
-                        session = session,
-                        onOpenGallery = {},
-                        onExit = {},
-                        preview = { _, _ -> Unit },
-                    )
+                    var page by remember { mutableStateOf(Screen.Community) }
+                    val leave: () -> Unit = { page = Screen.Home }
+                    BackHandler(enabled = page == Screen.Community, onBack = leave)
+                    StudioScaffold(
+                        page = page,
+                        appearance = Appearance(),
+                        scrollProgress = 0f,
+                        visibleSection = Screen.Home,
+                        requestedSection = null,
+                        transitioningSection = null,
+                        previewSeconds = 0,
+                        snackbar = remember { SnackbarHostState() },
+                        onBack = leave,
+                        onSelect = {},
+                        onExpand = {},
+                    ) { insets, _, _ ->
+                        if (page == Screen.Community) {
+                            CommunityHostRoute(
+                                account = account,
+                                googleAvailable = false,
+                                session = session,
+                                onOpenGallery = {},
+                                onExit = leave,
+                                preview = { _, _ -> Unit },
+                                modifier = Modifier.padding(insets),
+                            )
+                        } else {
+                            Text("Original Home", Modifier.padding(insets))
+                        }
+                    }
                 }
             }
             val profile = context.getString(CommunityR.string.community_my_profile)
@@ -140,8 +174,11 @@ class PreviewCommunityAccountEntryTest {
             compose.onNodeWithText(context.getString(CommunityR.string.community_save_profile)).performScrollTo().assertIsEnabled()
             compose.onNodeWithText(signOut).performScrollTo().assertIsEnabled()
 
-            compose.onNodeWithText(context.getString(CommunityR.string.community_back))
-                .performScrollTo().performClick()
+            compose.onNodeWithTag("studio-back").performClick()
+            compose.onNodeWithText(context.getString(CommunityR.string.community_profile_edit))
+                .performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText(context.getString(CommunityR.string.community_save_profile)).assertDoesNotExist()
+            pressBack()
             compose.onNodeWithContentDescription(profile).assertIsDisplayed()
             compose.onNodeWithText(myDesigns).assertDoesNotExist()
             assertEquals("Fixture", gallery.state.value.gallery.filter.search)
@@ -150,6 +187,8 @@ class PreviewCommunityAccountEntryTest {
             compose.onNodeWithText(signOut).performScrollTo().performClick()
             compose.onNodeWithText(context.getString(CommunityR.string.community_sign_in)).assertIsDisplayed()
             compose.onNodeWithText(myDesigns).assertDoesNotExist()
+            compose.onNodeWithTag("studio-back").performClick()
+            compose.onNodeWithText("Original Home").assertIsDisplayed()
         } finally {
             compose.runOnIdle {
                 account.close()

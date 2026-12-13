@@ -8,7 +8,7 @@
     <string name="updates_open_release">Ver actualización</string>
     <string name="updates_preview">Ver versiones de prueba</string>
     <string name="updates_stable_channel">Estable</string>
-    <string name="updates_main_preview_channel">Vista previa</string>
+    <string name="updates_main_preview_channel">De prueba</string>
     <string name="updates_main_preview_hint">Prueba los cambios antes. Las versiones de prueba pueden tener fallos.</string>
     <string name="updates_no_main_preview">Aún no hay una actualización para la versión de prueba.</string>
     <string name="updates_browser_failed">No hay un navegador disponible para abrir la versión.</string>

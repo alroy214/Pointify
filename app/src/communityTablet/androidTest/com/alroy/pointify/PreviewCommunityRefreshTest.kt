@@ -16,6 +16,8 @@ import com.alroy.pointify.community.CatalogPage
 import com.alroy.pointify.community.CatalogQuery
 import com.alroy.pointify.community.CommunityCatalogRepository
 import com.alroy.pointify.community.CommunityCategory
+import com.alroy.pointify.community.CommunityFailure
+import com.alroy.pointify.community.CommunityOperationException
 import com.alroy.pointify.community.CommunityScreenHost
 import com.alroy.pointify.community.CommunitySocialRepository
 import com.alroy.pointify.community.CommunityViewModel
@@ -84,13 +86,87 @@ class PreviewCommunityRefreshTest {
         }
     }
 
+    @Test
+    fun failedCategoryLeavesFiltersAvailableAndAnotherCategoryCanRecover() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val source = CatalogFixture()
+        val vm = CommunityViewModel(source, SocialFixture(), canInteract = false)
+        try {
+            compose.setContent {
+                MaterialTheme {
+                    CommunityScreenHost(
+                        controller = vm,
+                        onChooseSource = {},
+                        onPublish = {},
+                        onOpenLocalPreview = {},
+                        onReportDesign = {},
+                        preview = { _, _ -> },
+                        allowPublish = false
+                    )
+                }
+            }
+            compose.onNodeWithText(context.getString(CommunityR.string.community_search_loaded))
+                .performTextReplacement("arrow")
+            compose.runOnIdle { source.failCategory = CommunityCategory.DEX }
+            compose.onNodeWithText(
+                context.getString(CommunityR.string.community_category_dex)
+            ).performClick()
+            compose.onNodeWithText(context.getString(CommunityR.string.community_load_failed))
+                .assertIsDisplayed()
+            compose.onNodeWithText(context.getString(CommunityR.string.community_no_results))
+                .assertDoesNotExist()
+            compose.onNodeWithText(
+                context.getString(CommunityR.string.community_sort)
+            ).assertIsEnabled()
+            compose.onNodeWithText(context.getString(CommunityR.string.community_search_loaded))
+                .assertIsEnabled()
+
+            val superseded = CompletableDeferred<CatalogPage>()
+            compose.runOnIdle {
+                source.pending = superseded
+                source.pendingCategory = CommunityCategory.MINIMAL
+            }
+            compose.onNodeWithText(
+                context.getString(CommunityR.string.community_category_minimal)
+            ).performClick()
+            compose.onNodeWithText(context.getString(CommunityR.string.community_no_results))
+                .assertDoesNotExist()
+            compose.onNodeWithText(
+                context.getString(CommunityR.string.community_category_classic)
+            ).performClick()
+            compose.runOnIdle {
+                superseded.complete(CatalogPage(emptyList(), null))
+                assertEquals(CommunityCategory.CLASSIC, vm.state.value.gallery.filter.category)
+                assertEquals("arrow", vm.state.value.gallery.filter.search)
+            }
+            compose.onNodeWithText(context.getString(CommunityR.string.community_no_results))
+                .assertIsDisplayed()
+            compose.onNodeWithText(context.getString(CommunityR.string.community_load_failed))
+                .assertDoesNotExist()
+        } finally {
+            compose.runOnIdle { vm.close() }
+        }
+    }
+
     private class CatalogFixture : CommunityCatalogRepository {
         var pending: CompletableDeferred<CatalogPage>? = null
+        var pendingCategory: CommunityCategory? = null
+        var failCategory: CommunityCategory? = null
         val requests = mutableListOf<CatalogQuery>()
         override suspend fun loadIgnoredCreators() = emptySet<String>()
         override suspend fun loadPage(query: CatalogQuery, cursor: CatalogCursor?): CatalogPage {
             requests += query
-            return pending?.await() ?: CatalogPage(emptyList(), null)
+            if (failCategory != null && query.category == failCategory) {
+                throw CommunityOperationException(
+                    CommunityFailure.CONNECTION,
+                    IllegalStateException()
+                )
+            }
+            return if (pendingCategory == null || query.category == pendingCategory) {
+                pending?.await() ?: CatalogPage(emptyList(), null)
+            } else {
+                CatalogPage(emptyList(), null)
+            }
         }
     }
 

@@ -105,6 +105,12 @@ def read_visibility(db, *, verified_uid, email_verified, require_ready):
 
 
 def change_visibility(db, *, verified_uid, email_verified, hidden, expected_revision, require_ready=None):
+    plan = _visibility_change_plan(db, verified_uid=verified_uid, email_verified=email_verified,
+                                   hidden=hidden, expected_revision=expected_revision, require_ready=require_ready)
+    return db.transact(plan)
+
+
+def _visibility_change_plan(db, *, verified_uid, email_verified, hidden, expected_revision, require_ready=None):
     """Run only with the UID derived from a verified, project-bound ID token.
 
     The caller supplies a desired state and optimistic revision, never an account ID.
@@ -160,7 +166,7 @@ def change_visibility(db, *, verified_uid, email_verified, hidden, expected_revi
             ))
         return next_state, writes
 
-    return db.transact(transact)
+    return transact
 
 
 def suppress_held_design(db, *, verified_uid, email_verified, slot):

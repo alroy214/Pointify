@@ -188,11 +188,14 @@ tap(root, "AI Suggestion")
 root = wait_for("Describe your cursor", "Generate", "Free text")
 assert not matches(root, "Choose shape"), "Preview opened manual tools instead of Basic text"
 tap(root, "Describe your cursor")
-adb("shell", "input", "text", "thin%sblue%sarrow%swith%swhite%soutline")
-# Close the keyboard explicitly before requiring the visible Generate control.
+# Back hides the soft keyboard but leaves the field focused. Inject only after
+# dismissing it; the API 29 IME can otherwise autocorrect "thin" to "think".
 adb("shell", "input", "keyevent", "KEYCODE_BACK")
 prompt = "thin blue arrow with white outline"
-wait_for("Generate", prompt)
+adb("shell", "input", "text", prompt.replace(" ", "%s"))
+root = wait_for("Generate", prompt)
+assert any(n.get("class") == "android.widget.EditText" and n.get("text") == prompt
+           for n in matches(root, prompt)), "Synthetic input did not reach the Designer field"
 adb("shell", "input", "keyevent", "KEYCODE_HOME")
 for _ in range(20):
     activities = adb("shell", "dumpsys", "activity", "activities")
@@ -204,6 +207,8 @@ else:
     raise AssertionError("Home did not background Pointify")
 assert "Status: ok" in adb("shell", "am", "start", "-W", "-n", ACTIVITY)
 root = wait_for("Generate", prompt)
+assert any(n.get("class") == "android.widget.EditText" and n.get("text") == prompt
+           for n in matches(root, prompt)), "Designer did not restore the exact typed prompt"
 assert not matches(root, "Use design"), "Resuming must not submit the prompt"
 tap(root, "Generate")
 wait_for("Use design")

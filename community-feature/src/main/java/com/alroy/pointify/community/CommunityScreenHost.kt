@@ -4,9 +4,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -16,6 +19,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
@@ -33,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 /** Isolated navigation host; the studio supplies preview and explicit publish/report actions. */
@@ -129,8 +134,13 @@ private fun GalleryActions(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         if (embedded) {
-            Text(stringResource(R.string.community_discover), Modifier.weight(1f),
-                style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
+            Text(
+                stringResource(R.string.community_discover),
+                Modifier.weight(1f),
+                style = androidx.compose.material3.MaterialTheme.typography.titleLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         } else {
             Button(onClick = onPublish, modifier = Modifier.weight(1f)) {
                 Text(stringResource(R.string.community_publish_title))
@@ -140,9 +150,14 @@ private fun GalleryActions(
             Text(stringResource(R.string.community_my_designs))
         }
         if (showSort) Box {
-            IconButton(onClick = { menuOpen = true }, enabled = !refreshing) {
-                Icon(painterResource(R.drawable.ic_community_sort),
-                    contentDescription = stringResource(R.string.community_sort))
+            OutlinedButton(onClick = { menuOpen = true }, enabled = !refreshing) {
+                Icon(
+                    painterResource(R.drawable.ic_community_sort),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.community_sort), maxLines = 1)
             }
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                 CatalogOrder.entries.forEach { item ->

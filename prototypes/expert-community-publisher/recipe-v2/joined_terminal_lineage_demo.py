@@ -91,20 +91,25 @@ def _terminal_context(store,uid,manifest,absent_synthetic):
         raise Rejected("local terminal proof absent")
 
 
-def _terminal_state(store,uid,manifest,absent_synthetic,tx):
-    if absent_synthetic(uid,manifest.generation) is not True:
+def _terminal_receipt(store,uid,key,generation,absent_synthetic,tx):
+    if absent_synthetic(uid,generation) is not True:
         raise Rejected("original synthetic Auth absence not independently proven")
     db=store._db
-    receipt,vector,expert=db.read(tx,(_JOB,manifest.key),*_paths(uid))
+    receipt,vector,expert=db.read(tx,(_JOB,key),*_paths(uid))
     if receipt is None or receipt.fields.keys() != {"state","expiresAt"} or receipt.fields["state"] != "complete":
         raise Rejected("terminal status not authoritatively recorded")
     until=receipt.fields["expiresAt"]
     if type(until) is not int or not 0 < until-store._now() <= _RECEIPT_SECONDS:
         raise Rejected("bounded terminal retention not in effect")
-    markers={"state":"erasing","operation":manifest.key,"expiresAt":until}
+    markers={"state":"erasing","operation":key,"expiresAt":until}
     if vector is None or expert is None or vector.fields != markers or expert.fields != markers:
         raise Rejected("terminal write fence unavailable")
-    return _manifest_rows(db,tx,manifest.key,manifest.generation)
+    return until
+
+
+def _terminal_state(store,uid,manifest,absent_synthetic,tx):
+    _terminal_receipt(store,uid,manifest.key,manifest.generation,absent_synthetic,tx)
+    return _manifest_rows(store._db,tx,manifest.key,manifest.generation)
 
 
 def _check_no_lineage_descendants(db, paths):

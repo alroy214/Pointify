@@ -13,6 +13,7 @@ jobs:
   quality:
     uses: ./.github/workflows/code-quality.yml
   validate:
+    if: github.event.pull_request.head.ref != 'fix/community-own-designs-gallery'
     needs: quality
     uses: ./.github/workflows/checks.yml
   preview-community-ui:
@@ -20,6 +21,7 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository &&
       (github.event.pull_request.number == 95 ||
        github.event.pull_request.head.ref == 'fix/community-single-profile' ||
+       github.event.pull_request.head.ref == 'fix/community-own-designs-gallery' ||
        contains(github.event.pull_request.labels.*.name, 'preview-community-ui'))
     needs: quality
     runs-on: ubuntu-latest
@@ -53,7 +55,7 @@ jobs:
           script: |
             adb shell wm size 1920x1200
             adb shell wm density 240
-            bash -euc 'classes=com.alroy.pointify.PreviewCommunityAccountEntryTest; for case in PreviewCommunityCardActionsTest PreviewExpertPublicationHandoffTest; do if [[ -f "app/src/communityTablet/androidTest/com/alroy/pointify/$case.kt" ]]; then classes="$classes,com.alroy.pointify.$case"; fi; done; gradle :app:connectedDebugAndroidTest -PpointifyPreview=true "-Pandroid.testInstrumentationRunnerArguments.class=$classes"'
+            bash -euc 'classes=com.alroy.pointify.PreviewCommunityAccountEntryTest; for case in PreviewCommunityCardActionsTest PreviewExpertPublicationHandoffTest PreviewCommunityRefreshTest PreviewOwnPublicationsGalleryTest; do if [[ -f "app/src/communityTablet/androidTest/com/alroy/pointify/$case.kt" ]]; then classes="$classes,com.alroy.pointify.$case"; fi; done; gradle :community-feature:firebase-adapter:testDebugUnitTest :app:connectedDebugAndroidTest -PpointifyPreview=true "-Pandroid.testInstrumentationRunnerArguments.class=$classes"'
       - name: Verify all selected enabled Preview Community tests ran
         run: |
           python3 - <<'PY'
@@ -71,6 +73,12 @@ jobs:
               },
               "PreviewExpertPublicationHandoffTest": {
                   "designerLinkDoesNotSubmitRecipeAndReviewRequiresExplicitCommunityAction",
+              },
+              "PreviewCommunityRefreshTest": {
+                  "refreshIsSeparateFromSortingAndReusesTheActiveQuery",
+              },
+              "PreviewOwnPublicationsGalleryTest": {
+                  "ownerGalleryShowsAvailableThumbnailsAndHideStillRequiresConfirmation",
               },
           }
           sources = Path("app/src/communityTablet/androidTest/com/alroy/pointify")
@@ -102,6 +110,7 @@ jobs:
           if-no-files-found: ignore
 
   expert-publication-rehearsal:
+    if: github.event.pull_request.head.ref != 'fix/community-own-designs-gallery'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

@@ -1,5 +1,6 @@
 package com.alroy.pointify
 
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
@@ -52,6 +53,7 @@ internal fun StudioScaffold(
         glassNavigationOrder().indexOf(page).coerceAtLeast(0).toFloat()
     }
     val selected = if (page == Screen.Home) visibleSection else page
+    val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= StudioDimensions.WideLayoutBreakpoint
         val rail = wide && !appearance.bottomNavigation
@@ -69,7 +71,16 @@ internal fun StudioScaffold(
             Scaffold(
                 modifier = Modifier.weight(1f),
                 snackbarHost = { StudioSnackbar(previewSeconds, snackbar) },
-                topBar = { StudioTopBar(page, onBack) },
+                topBar = {
+                    StudioTopBar(page) {
+                        // Community can handle an inner Back before Studio leaves the tab.
+                        if (page == Screen.Community && backDispatcher != null) {
+                            backDispatcher.onBackPressed()
+                        } else {
+                            onBack()
+                        }
+                    }
+                },
                 bottomBar = {
                     if (!rail) {
                         StudioBottomBar(

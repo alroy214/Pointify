@@ -68,6 +68,9 @@ class VisibilityAppProofDemo:
         self._lock = Lock()
         self._entries = {}
 
+    def _valid_owner(self, uid):
+        return _text(uid, _UID)
+
     def _identity(self, bearer, action, revision):
         _require(_text(bearer, _CRED))
         _require((action == "review" and revision is None)
@@ -79,7 +82,7 @@ class VisibilityAppProofDemo:
             claims = self._firebase(bearer)
             _require(type(now) is int and type(claims) is dict)
             uid, exp, iat = claims.get("sub"), claims.get("exp"), claims.get("iat")
-            _require(_text(uid, _UID) and claims.get("uid") == uid and claims.get("email_verified") is True
+            _require(self._valid_owner(uid) and claims.get("uid") == uid and claims.get("email_verified") is True
                      and claims.get("aud") == PROJECT and claims.get("iss") == ISSUER
                      and type(iat) is int and type(exp) is int and iat <= now < exp)
         except Exception:

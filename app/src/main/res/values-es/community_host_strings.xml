@@ -25,4 +25,8 @@
     <string name="community_home_guest_browse">Explora diseños públicos. Inicia sesión para publicar o dar estrellas.</string>
     <string name="community_card_add_star">Añadir estrella</string>
     <string name="community_card_remove_star">Quitar estrella</string>
+    <string name="community_card_star_saving">Guardando estrella</string>
+    <string name="community_card_star_saved">Estrella guardada</string>
+    <string name="community_card_star_not_selected">Sin estrella</string>
+    <string name="community_card_star_failed">No se pudo guardar la estrella. Inténtalo de nuevo.</string>
 </resources>

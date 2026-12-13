@@ -21,6 +21,7 @@ jobs:
       (github.event.pull_request.number == 95 ||
        github.event.pull_request.head.ref == 'fix/community-single-profile' ||
        github.event.pull_request.head.ref == 'fix/home-community-single-entry' ||
+       github.event.pull_request.head.ref == 'fix/preview-account-privacy-consent' ||
        github.event.pull_request.head.ref == 'fix/community-own-designs-gallery' ||
        contains(github.event.pull_request.labels.*.name, 'preview-community-ui'))
     needs: quality
@@ -55,7 +56,7 @@ jobs:
           script: |
             adb shell wm size 1920x1200
             adb shell wm density 240
-            bash -euc 'classes=com.alroy.pointify.PreviewCommunityAccountEntryTest; for case in PreviewCommunityCardActionsTest PreviewExpertPublicationHandoffTest CreatorPortfolioPreviewTest PreviewCommunityRefreshTest PreviewOwnPublicationsGalleryTest PreviewCommunityCursorTrialTest PreviewCommunityMotionTest; do if [[ -f "app/src/communityTablet/androidTest/com/alroy/pointify/$case.kt" ]]; then classes="$classes,com.alroy.pointify.$case"; fi; done; classes="$classes,com.alroy.pointify.StudioPublishShortcutTest,com.alroy.pointify.CloudBackupSettingsTest,com.alroy.pointify.designer.DesignerSharedPromptTest#expertInputSurvivesStopWithoutSubmitting,com.alroy.pointify.designer.ExpertFlamePanelTest,com.alroy.pointify.StudioRestorePointerTest,com.alroy.pointify.StudioRestorePointerConfirmationTest,com.alroy.pointify.StudioNavigationTest#settingsDetailToPointersSettlesAtTheSameAnchor,com.alroy.pointify.StudioNavigationOverflowTest#railDragKeepsTheReleaseOriginWhileTheDestinationPositions"; gradle :community-feature:testDebugUnitTest :community-feature:firebase-adapter:testDebugUnitTest :app:connectedDebugAndroidTest -PpointifyPreview=true "-Pandroid.testInstrumentationRunnerArguments.class=$classes"'
+            bash -euc 'classes=com.alroy.pointify.PreviewCommunityAccountEntryTest; for case in PreviewCommunityCardActionsTest PreviewExpertPublicationHandoffTest CreatorPortfolioPreviewTest PreviewCommunityRefreshTest PreviewOwnPublicationsGalleryTest PreviewCommunityPrivacyConsentTest PreviewCommunityCursorTrialTest PreviewCommunityMotionTest; do if [[ -f "app/src/communityTablet/androidTest/com/alroy/pointify/$case.kt" ]]; then classes="$classes,com.alroy.pointify.$case"; fi; done; classes="$classes,com.alroy.pointify.StudioPublishShortcutTest,com.alroy.pointify.CloudBackupSettingsTest,com.alroy.pointify.designer.DesignerSharedPromptTest#expertInputSurvivesStopWithoutSubmitting,com.alroy.pointify.designer.ExpertFlamePanelTest,com.alroy.pointify.StudioRestorePointerTest,com.alroy.pointify.StudioRestorePointerConfirmationTest,com.alroy.pointify.StudioNavigationTest#settingsDetailToPointersSettlesAtTheSameAnchor,com.alroy.pointify.StudioNavigationOverflowTest#railDragKeepsTheReleaseOriginWhileTheDestinationPositions"; gradle :community-feature:testDebugUnitTest :community-feature:firebase-adapter:testDebugUnitTest :app:connectedDebugAndroidTest -PpointifyPreview=true "-Pandroid.testInstrumentationRunnerArguments.class=$classes"'
       - name: Verify all selected enabled Preview Community tests ran
         run: |
           python3 - <<'PY'
@@ -63,6 +64,11 @@ jobs:
           import xml.etree.ElementTree as ET
           package = "com.alroy.pointify"
           enabled_tests = {
+              "PreviewCommunityPrivacyConsentTest": {
+                  "existingAccountDestinationHasNoPrivacyActionsWithoutProvider",
+                  "visibilityRequiresExplicitConsentAndUsesCurrentRevision",
+                  "reauthAloneCannotDeleteFinalConsentRequestsOnceAndShowsPending",
+              },
               "PreviewCommunityAccountEntryTest": {
                   "guestsCanOpenAndDismissAccountBeforeGalleryLoads",
                   "verifiedMemberHasOneProfileAndBackRestoresDiscovery",

@@ -220,6 +220,7 @@ private fun CommunityProfilePage(
     onSignOut: () -> Unit,
     settingsLabel: String? = null,
     onSettings: () -> Unit = {},
+    privacy: CommunityAccountPrivacyGateway? = null,
 ) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
@@ -250,6 +251,7 @@ private fun CommunityProfilePage(
                     modifier = Modifier.testTag("community-account-settings"),
                 ) { Text(settingsLabel) }
             }
+            if (privacy != null) CommunityAccountPrivacyPanel(privacy)
             if (account.failed) {
                 Text(stringResource(R.string.community_account_failed), color = MaterialTheme.colorScheme.error)
             }
@@ -270,6 +272,7 @@ fun CommunityAccountDestination(
     close: () -> Unit,
     settingsLabel: String,
     onSettings: () -> Unit,
+    privacy: CommunityAccountPrivacyGateway? = null,
 ) {
     val state by account.state.collectAsState()
     val editable = session?.takeIf { it.gallery.canInteract }
@@ -290,6 +293,7 @@ fun CommunityAccountDestination(
             onSignOut = account::signOut,
             settingsLabel = settingsLabel,
             onSettings = onSettings,
+            privacy = privacy,
         )
     } else {
         CommunityAccountRoute(

@@ -57,7 +57,8 @@ internal fun StudioCommunityAccountPage(close: () -> Unit, openSettings: () -> U
             preview = { design, modifier -> CommunityCatalogPreview(design, modifier) },
             close = close,
             settingsLabel = stringResource(R.string.ui_settings),
-            onSettings = openSettings
+            onSettings = openSettings,
+            privacy = owner.accountVisibility.collectAsState().value
         )
     }
 }

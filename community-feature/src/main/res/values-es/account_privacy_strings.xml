@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="account_privacy_hide">Ocultar de la comunidad</string>
+    <string name="account_privacy_restore">Volver a mostrar en la comunidad</string>
+    <string name="account_privacy_delete">Eliminar la cuenta de Pointify</string>
+    <string name="account_privacy_reauth">Verifica tu identidad</string>
+    <string name="account_privacy_hide_body">Tu perfil y los punteros publicados se ocultarán de la comunidad. No se eliminarán tu cuenta, la copia en la nube ni los archivos locales. Podrás volver a mostrar tu perfil y las publicaciones compatibles.</string>
+    <string name="account_privacy_restore_body">Tu perfil y las publicaciones compatibles que ocultaste con la cuenta volverán a ser visibles. Los diseños ocultos individualmente seguirán ocultos.</string>
+    <string name="account_privacy_reauth_body">Eliminar tu cuenta de Pointify borra la cuenta y sus datos del servidor, incluidas las publicaciones y la copia en la nube. Los archivos locales se conservan. Verifica tu identidad antes de confirmar.</string>
+    <string name="account_privacy_delete_body">¿Eliminar definitivamente la cuenta y sus datos del servidor? No se puede deshacer. Los archivos locales se conservan.</string>
+    <string name="account_privacy_received">Se solicitó la eliminación. Todavía no se ha confirmado que haya terminado.</string>
+    <string name="account_privacy_failure">No se confirmó la acción. Comprueba el estado antes de volver a intentarlo.</string>
+    <string name="account_privacy_check">Consultar la privacidad de la comunidad</string>
+</resources>

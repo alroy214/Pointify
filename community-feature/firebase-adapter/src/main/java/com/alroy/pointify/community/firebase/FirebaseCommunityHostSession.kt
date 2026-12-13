@@ -24,6 +24,7 @@ class FirebaseCommunityHostSession(
     expertCatalogSource: ExpertPublicCatalogSource? = null,
     sparkAssetIds: List<String> = emptyList(),
     expertPublicationOrigin: String? = null,
+    approvedPreviewVisibility: ApprovedNativePreviewVisibility? = null,
     private val onSessionInvalidated: () -> Unit
 ) {
     private val environment = FirebaseEnvironment.PREVIEW
@@ -44,6 +45,19 @@ class FirebaseCommunityHostSession(
     private val gateway =
         FirebaseAccountGateway(CommunityAuth(app, environment), { activity }, webClientId)
 
+    private val visibility = NativePreviewVisibilityMount(
+        approvedPreviewVisibility,
+        currentUser = {
+            auth.currentUser?.takeIf { user ->
+                !closed && observedIdentity?.verified == true && observedIdentity?.uid == user.uid && user.isEmailVerified
+            }
+        },
+        readToken = { user -> user.getIdToken(false).await().token }
+    )
+    val accountVisibility = visibility.gateway
+
+    fun setAccountVisibilityForeground(value: Boolean) = visibility.setForeground(value)
+
     private val backupLease = VerifiedCommunityBackupLease()
     val backup = if (enableCloudBackup) FirebasePreviewBackup(app, backupLease) else null
 
@@ -55,7 +69,9 @@ class FirebaseCommunityHostSession(
     private val listener = FirebaseAuth.AuthStateListener {
         if (!closed) {
             // Close the old repository immediately even while account UI is busy.
+            visibility.invalidate()
             updateIdentity(gateway.currentIdentity())
+            visibility.reconcile()
             account.syncIdentity()
         }
     }
@@ -66,7 +82,9 @@ class FirebaseCommunityHostSession(
 
     private fun updateIdentity(next: AccountIdentity?) {
         if (closed || observedIdentity == next) return
+        visibility.invalidate()
         observedIdentity = next
+        visibility.reconcile()
         backupLease.reconcile(next)
         session.identityChanged(next)
         onSessionInvalidated()
@@ -133,6 +151,7 @@ class FirebaseCommunityHostSession(
     fun close() {
         if (closed) return
         closed = true
+        visibility.close()
         backupLease.reconcile(null)
         backup?.close()
         auth.removeAuthStateListener(listener)

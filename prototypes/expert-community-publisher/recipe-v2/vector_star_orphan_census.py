@@ -4,6 +4,7 @@ import os
 import re
 from urllib.parse import urlencode
 
+from erasure_store import _DEMO_PROJECT
 from firestore_server import STAMP, decode_fields
 from vector_erasure_inventory import _design
 
@@ -40,7 +41,10 @@ def _loopback(db, uid):
     host = os.getenv("FIRESTORE_EMULATOR_HOST", "")
     if (type(uid) is not str or not _UID.fullmatch(uid)
             or re.fullmatch(r"127\.0\.0\.1:[1-9]\d{1,4}", host) is None
-            or getattr(db, "url", None) != f"http://{host}/v1/projects/{DEMO}/databases/(default)/documents"):
+            or getattr(db, "url", None) not in {
+                f"http://{host}/v1/projects/{project}/databases/(default)/documents"
+                for project in (DEMO, _DEMO_PROJECT)
+            }):
         _incomplete()
 
 
@@ -99,9 +103,11 @@ def _child_present(db, path):
     return bool(names)
 
 
-def census_page(db, *, uid, after=None, limit=MAX_PAGE):
+def census_page(db, *, uid, after=None, limit=MAX_PAGE, include_reaction_descendants=False):
     """Internal synthetic observation only; not an absence or deletion claim."""
     _loopback(db, uid)
+    if type(include_reaction_descendants) is not bool:
+        _incomplete()
     if type(limit) is not int or not 1 <= limit <= MAX_PAGE or (after is not None and not _safe_token(after)):
         _incomplete()
     rows, next_cursor = _design_roots(db, after, limit)
@@ -146,4 +152,7 @@ def census_page(db, *, uid, after=None, limit=MAX_PAGE):
         if _child_present(db, path):
             state = "descendants_under_star" if path in existing else "orphan_under_missing_star"
             findings.append(Finding(path, state, scope))
+        reaction = (*path[:2], "reactions", uid)
+        if include_reaction_descendants and _child_present(db, reaction):
+            findings.append(Finding(reaction, "descendants_under_reaction_path", scope))
     return CensusPage(len(rows), tuple(findings), next_cursor)

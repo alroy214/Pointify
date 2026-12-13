@@ -46,6 +46,9 @@ import org.junit.Test
 
 private const val STORE_SETTLE_TIMEOUT_MS = 5_000L
 
+@Suppress("MagicNumber")
+private fun fixturePointer() = CommunityPointer("Arrow", -1, -16777216, 28.0, 1.5, 1.0, 0.16, 0.12)
+
 class PreviewCommunityCardActionsTest {
     @get:Rule
     val compose = createComposeRule()
@@ -255,10 +258,6 @@ class PreviewCommunityCardActionsTest {
                 )
             }
         }
-
-        @Suppress("MagicNumber")
-        private fun fixturePointer() =
-            CommunityPointer("Arrow", -1, -16777216, 28.0, 1.5, 1.0, 0.16, 0.12)
     }
 
     private class SocialFixture(private val verified: Boolean) : CommunitySocialRepository {

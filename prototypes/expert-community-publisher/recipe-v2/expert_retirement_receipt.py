@@ -28,6 +28,10 @@ def verify_retired(db, operations, lease, *, original_generation, preflight):
     A missing or invalid receipt never converts missing data into retirement.
     Return status only: do not return owner keys, media IDs or receipts.
     """
+    return _observe(db, operations, lease, original_generation, preflight)
+
+
+def _observe(db, operations, lease, original_generation, preflight, *, demo_seal=None):
     host = os.getenv("FIRESTORE_EMULATOR_HOST", "")
     if (not re.fullmatch(r"127\.0\.0\.1:[1-9]\d{1,4}", host)
             or getattr(db, "url", None) != f"http://{host}/v1/projects/{_PROJECT}/databases/(default)/documents"
@@ -45,15 +49,17 @@ def verify_retired(db, operations, lease, *, original_generation, preflight):
     owner = sha256(lease.owner_uid.encode()).hexdigest()
 
     def inspect(tx):
-        status = check(tx)
+        status, source_version = check(tx)
+        if status == "typed_retirement_evidence" and demo_seal is not None:
+            return demo_seal(tx, source_version)
         return status, []
 
     def check(tx):
         if operations.assert_current_in_transaction(tx, lease) != original_generation:
-            return "generation_mismatch"
+            return "generation_mismatch", None
         row, = db.read(tx, (COLLECTION, lease.key), mask=list(_FIELDS))
         if row is None:
-            return "retirement_unproven"
+            return "retirement_unproven", None
         data = row.fields
         if (set(data) != set(_FIELDS) or type(data["schema"]) is not int or data["schema"] != 1
                 or data["operation"] != lease.key or type(data["generation"]) is not int
@@ -61,25 +67,25 @@ def verify_retired(db, operations, lease, *, original_generation, preflight):
                 or (data["snapshot"], data["successor"], data["ancestry"]) != (
                     preflight.snapshot, preflight.successor, preflight.ancestry)
                 or type(data["published"]) is not list or not 1 <= len(data["published"]) <= MAX_ROWS):
-            return "invalid_retirement_receipt"
+            return "invalid_retirement_receipt", None
         references = []
         for item in data["published"]:
             if (type(item) is not dict or set(item) != _ITEM or type(item["job"]) is not str
                     or not (match := _JOB.fullmatch(item["job"])) or match[1] != owner
                     or any(type(item[k]) is not str or not STAMP.fullmatch(item[k])
                            for k in ("jobVersion", "reviewVersion"))):
-                return "invalid_retirement_receipt"
+                return "invalid_retirement_receipt", None
             references.append((item["job"], item["jobVersion"], item["reviewVersion"]))
         keys = [key for key, _, _ in references]
         if keys != sorted(set(keys)) or _attribution_digest(preflight.snapshot, references) != preflight.ancestry:
-            return "invalid_retirement_receipt"
+            return "invalid_retirement_receipt", None
         count, feed = db.read(tx, (_COUNTS, owner), (_FEED, "recent"), mask=["active", "ids"])
         ids = [] if feed is None else feed.fields.get("ids")
         if (type(ids) is not list or len(ids) > 20 or any(not _is_id(x) for x in ids)
                 or len(ids) != len(set(ids))):
-            return "invalid_feed"
+            return "invalid_feed", None
         if count is not None:
-            return "owner_count_remains"
+            return "owner_count_remains", None
         for key, job_version, review_version in references:
             media = sha256(key.encode()).hexdigest()
             job, review, public = db.read(tx, (_JOBS, key), (_REVIEWS, key), (_PUBLIC, media),
@@ -88,16 +94,16 @@ def verify_retired(db, operations, lease, *, original_generation, preflight):
                     "owner": owner, "status": "published", "publicationId": media}
                     or review is None or review.version != review_version
                     or review.fields != {"ownerUid": lease.owner_uid}):
-                return "attribution_changed"
+                return "attribution_changed", None
             if public is not None or media in ids:
-                return "public_projection_remains"
+                return "public_projection_remains", None
         if operations.assert_current_in_transaction(tx, lease) != original_generation:
-            return "generation_mismatch"
-        return "typed_retirement_evidence"
+            return "generation_mismatch", None
+        return "typed_retirement_evidence", row.version
 
     from account_erasure import Rejected
     try:
-        return db.transact(inspect, read_only=True)
+        return db.transact(inspect, read_only=demo_seal is None)
     except Rejected:
         return "lease_rejected"
     except (RuntimeError, OSError, ValueError, KeyError, TypeError):

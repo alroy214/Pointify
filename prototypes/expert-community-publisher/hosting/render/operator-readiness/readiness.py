@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import sys
 from time import time
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 
 PROJECT = "pointify-community-preview"
 _SERVICE = re.compile(r"srv-[a-z0-9]{16,64}")
@@ -51,6 +51,20 @@ _REMOTE_CODES = {
     "FAILED_PRECONDITION": "failed_precondition",
     "INVALID_ARGUMENT": "invalid_request",
     "UNAVAILABLE": "unavailable",
+    "CANCELLED": "cancelled",
+    "INTERNAL": "internal_error",
+    "NOT_FOUND": "not_found",
+    "OUT_OF_RANGE": "invalid_request",
+    "DATA_LOSS": "data_loss",
+    "UNIMPLEMENTED": "unsupported",
+    "ALREADY_EXISTS": "conflict",
+    "UNKNOWN": "unknown_remote_status",
+}
+_HTTP_CODES = {
+    400: "invalid_request", 401: "unauthenticated", 403: "permission_denied",
+    404: "not_found", 408: "timeout", 409: "conflict", 412: "failed_precondition",
+    429: "resource_exhausted", 500: "internal_error", 502: "bad_gateway",
+    503: "unavailable", 504: "timeout",
 }
 
 
@@ -60,7 +74,26 @@ def _failure(phase, reason):
 
 def _category(error, firestore_error=None):
     if firestore_error is not None and isinstance(error, firestore_error):
-        return _REMOTE_CODES.get(error.code, "other")
+        code = error.code
+        if type(code) is str and re.fullmatch(r"[1-5][0-9]{2}", code):
+            return _HTTP_CODES.get(int(code), "unknown_http_status")
+        return _REMOTE_CODES.get(code, "unknown_remote_status") if type(code) is str else "unknown_remote_status"
+    # A streaming RPC can return a non-dict error envelope. The unchanged
+    # transport then raises while still handling the original HTTPError.
+    # Widen observations only: never read the exception URL, body or message.
+    pending = [error]
+    seen = set()
+    for _ in range(8):
+        if not pending:
+            break
+        source = pending.pop(0)
+        if source is None or id(source) in seen:
+            continue
+        seen.add(id(source))
+        if isinstance(source, HTTPError):
+            return (_HTTP_CODES.get(source.code, "unknown_http_status")
+                    if type(source.code) is int else "unknown_http_status")
+        pending.extend((source.__cause__, source.__context__))
     if isinstance(error, TimeoutError) or (
             isinstance(error, URLError) and isinstance(error.reason, TimeoutError)):
         return "timeout"
@@ -111,7 +144,16 @@ def observe(service, commit, start, end):
         from preview_mount import adc_supplier
         firestore_error = FirestoreError
         active_phase = "adc_init"
-        credential = adc_supplier()
+        scoped_token = adc_supplier()
+
+        def credential():
+            nonlocal identified
+            try:
+                return scoped_token()
+            except Exception:
+                if identified is None:
+                    identified = _failure(active_phase, "credential_refresh_failed")
+                raise
 
         class ReadOnlyPreviewFirestore(Firestore):
             def request(self, method, suffix, body=None):

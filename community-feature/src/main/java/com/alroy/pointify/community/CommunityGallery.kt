@@ -51,6 +51,7 @@ fun CommunityGallery(
     header: (@Composable () -> Unit)? = null,
     designActions: (@Composable (GalleryDesign) -> Unit)? = null,
     onPublishEmpty: (() -> Unit)? = null,
+    vectorSection: Boolean = false,
 ) {
     val visible = filterGallery(state.designs, state.filter)
     Column(
@@ -64,8 +65,12 @@ fun CommunityGallery(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (header != null) item(span = { GridItemSpan(maxLineSpan) }, key = "discover-header") { header() }
+            if (vectorSection) item(span = { GridItemSpan(maxLineSpan) }, key = "editor-section-title") {
+                Text(stringResource(R.string.community_motion_editor_section),
+                    style = MaterialTheme.typography.titleMedium)
+            }
             if (state.loadState == GalleryLoadState.Ready) item(span = { GridItemSpan(maxLineSpan) }, key = "discover-filters") {
-                GalleryFilters(state, onSearchChange, onCategoryChange)
+                GalleryFilters(state, onSearchChange, onCategoryChange, vectorSection)
             }
             when (state.loadState) {
                 GalleryLoadState.Loading -> items(4) {
@@ -75,7 +80,8 @@ fun CommunityGallery(
                 }
                 GalleryLoadState.Failed -> item(span = { GridItemSpan(maxLineSpan) }) {
                     CommunityStatusCard(
-                        title = stringResource(R.string.community_load_failed),
+                        title = stringResource(if (vectorSection) R.string.community_motion_editor_failed
+                            else R.string.community_load_failed),
                         message = stringResource(state.failure.messageResource()),
                         onRetry = onRetry,
                     )
@@ -99,10 +105,16 @@ fun CommunityGallery(
                                     contentDescription = null,
                                     modifier = Modifier.size(72.dp),
                                 )
-                                Text(stringResource(if (emptyCatalog) R.string.community_catalog_empty
-                                    else R.string.community_no_results), style = MaterialTheme.typography.titleMedium)
-                                Text(stringResource(if (emptyCatalog) R.string.community_catalog_empty_message
-                                    else R.string.community_empty_description), style = MaterialTheme.typography.bodyMedium,
+                                Text(stringResource(when {
+                                    emptyCatalog && vectorSection -> R.string.community_motion_editor_empty
+                                    emptyCatalog -> R.string.community_catalog_empty
+                                    else -> R.string.community_no_results
+                                }), style = MaterialTheme.typography.titleMedium)
+                                Text(stringResource(when {
+                                    emptyCatalog && vectorSection -> R.string.community_motion_editor_empty_note
+                                    emptyCatalog -> R.string.community_catalog_empty_message
+                                    else -> R.string.community_empty_description
+                                }), style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                                 if (emptyCatalog && onPublishEmpty != null) {
@@ -137,12 +149,13 @@ private fun GalleryFilters(
     state: GalleryState,
     onSearchChange: (String) -> Unit,
     onCategoryChange: (CommunityCategory?) -> Unit,
+    vectorSection: Boolean,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 value = state.filter.search,
                 onValueChange = onSearchChange,
-                label = { Text(stringResource(R.string.community_search_loaded)) },
+                label = { Text(stringResource(if (vectorSection) R.string.community_motion_editor_search else R.string.community_search_loaded)) },
                 singleLine = true,
                 shape = MaterialTheme.shapes.extraLarge,
                 modifier = Modifier.fillMaxWidth(),

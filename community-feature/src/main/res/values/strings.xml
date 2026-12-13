@@ -126,4 +126,12 @@
     <string name="community_hide_password">Hide password</string>
     <string name="community_forgot_password">Forgot password?</string>
     <string name="community_create_account">Create account</string>
+    <string name="community_motion_shapes">Shapes</string>
+    <string name="community_motion_images">Images</string>
+    <string name="community_motion_animated">Animated</string>
+    <string name="community_motion_editor_section">Cursor shapes</string>
+    <string name="community_motion_editor_failed">Couldn’t load shapes</string>
+    <string name="community_motion_editor_empty">No shapes in the current results</string>
+    <string name="community_motion_editor_empty_note">New shapes will appear here.</string>
+    <string name="community_motion_editor_search">Search loaded shapes</string>
 </resources>

@@ -126,4 +126,12 @@
     <string name="community_hide_password">Ocultar contraseña</string>
     <string name="community_forgot_password">¿Olvidaste la contraseña?</string>
     <string name="community_create_account">Crear cuenta</string>
+    <string name="community_motion_shapes">Formas</string>
+    <string name="community_motion_images">Imágenes</string>
+    <string name="community_motion_animated">Animados</string>
+    <string name="community_motion_editor_section">Formas de cursor</string>
+    <string name="community_motion_editor_failed">No se pudieron cargar las formas</string>
+    <string name="community_motion_editor_empty">No hay formas en los resultados cargados</string>
+    <string name="community_motion_editor_empty_note">Las formas nuevas aparecerán aquí.</string>
+    <string name="community_motion_editor_search">Buscar entre las formas cargadas</string>
 </resources>

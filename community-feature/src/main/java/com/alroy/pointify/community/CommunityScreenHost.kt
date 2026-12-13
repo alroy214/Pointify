@@ -1,5 +1,8 @@
 package com.alroy.pointify.community
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,8 +27,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -47,15 +53,38 @@ fun CommunityScreenHost(
     galleryFooter: (@Composable () -> Unit)? = null,
     allowPublish: Boolean = true,
     designActions: (@Composable (GalleryDesign) -> Unit)? = null,
+    motionCatalog: (@Composable (CommunityMotion) -> Unit)? = null,
+    publicationMotion: CommunityMotion? = null,
 ) {
     val state by controller.state.collectAsState()
-    LaunchedEffect(controller) { controller.ensureLoaded() }
+    val retainedGallery = rememberSaveableStateHolder()
+    var motion by rememberSaveable { mutableStateOf(publicationMotion ?: CommunityMotion.SHAPES) }
+    LaunchedEffect(controller, motion, motionCatalog != null) {
+        if (motionCatalog == null || motion == CommunityMotion.SHAPES) controller.ensureLoaded()
+    }
+    LaunchedEffect(controller, publicationMotion, motionCatalog != null) {
+        if (motionCatalog != null && controller.state.value.collection != CatalogCollection.DESIGNS) {
+            controller.collection(CatalogCollection.DESIGNS)
+        }
+        if (publicationMotion != null) motion = publicationMotion
+    }
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     Column(Modifier.widthIn(max = 960.dp).fillMaxSize()) {
-        if (state.actionFailed) Text(stringResource(R.string.community_action_failed))
+        if (state.screen == CommunityScreen.GALLERY && motionCatalog != null) {
+            CommunityMotionTabs(motion) { motion = it }
+        }
+        if (state.actionFailed && (state.screen != CommunityScreen.GALLERY ||
+                motionCatalog == null || motion == CommunityMotion.SHAPES)) {
+            Text(stringResource(R.string.community_action_failed))
+        }
         when (state.screen) {
             CommunityScreen.GALLERY -> {
-                if (controller.canBrowseExpert) {
+                if (motionCatalog != null && motion != CommunityMotion.SHAPES) {
+                    Column(
+                        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
+                    ) { motionCatalog(motion) }
+                } else retainedGallery.SaveableStateProvider("community-discover-grid") {
+                if (motionCatalog == null && controller.canBrowseExpert) {
                     Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(
                             selected = state.collection == CatalogCollection.DESIGNS,
@@ -69,9 +98,13 @@ fun CommunityScreenHost(
                         )
                     }
                 }
-                CommunityGallery(state.gallery, controller::search, controller::category,
+                val vectorGallery = if (motionCatalog == null) state.gallery else state.gallery.copy(
+                    designs = state.gallery.designs.filter { !it.hasImage && it.expertMime == null },
+                )
+                CommunityGallery(vectorGallery, controller::search, controller::category,
                     { controller.select(it.id) }, Modifier.weight(1f), controller::refresh, preview,
                     state.canLoadMore, state.loadingMore, controller::loadMore, galleryFooter,
+                    vectorSection = motionCatalog != null,
                     designActions = designActions.takeIf { state.collection == CatalogCollection.DESIGNS },
                     onPublishEmpty = if (allowPublish) controller::openPublish else null,
                     header = {
@@ -84,6 +117,7 @@ fun CommunityScreenHost(
                                 style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
                         }
                     })
+                }
             }
             CommunityScreen.DETAILS -> CommunityDesignDetails(
                 state.gallery, controller::back, onOpenLocalPreview, onReportDesign, preview,
@@ -151,6 +185,26 @@ private fun GalleryActions(
                 DropdownMenuItem(text = { Text(stringResource(R.string.community_refresh)) },
                     onClick = { menuOpen = false; onRefresh() })
             }
+        }
+    }
+}
+
+enum class CommunityMotion { SHAPES, IMAGES, ANIMATED }
+
+@Composable
+internal fun CommunityMotionTabs(selected: CommunityMotion, onSelect: (CommunityMotion) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        CommunityMotion.entries.forEach { motion ->
+            val label = when (motion) {
+                CommunityMotion.SHAPES -> R.string.community_motion_shapes
+                CommunityMotion.IMAGES -> R.string.community_motion_images
+                CommunityMotion.ANIMATED -> R.string.community_motion_animated
+            }
+            FilterChip(selected == motion, { onSelect(motion) }, { Text(stringResource(label)) },
+                modifier = Modifier.testTag("community-motion-" + motion.name))
         }
     }
 }

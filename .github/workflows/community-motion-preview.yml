@@ -1,0 +1,69 @@
+name: Pointify Community catalog Preview check
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - .github/workflows/community-motion-preview.yml
+      - app/src/communityTablet/androidTest/com/alroy/pointify/PreviewCommunityMotionTest.kt
+      - app/src/communityTablet/java/com/alroy/pointify/ExpertGuestGallery.kt
+      - app/src/communityTablet/java/com/alroy/pointify/NativeCommunityHost.kt
+      - community-feature/src/main/java/com/alroy/pointify/community/CommunityScreenHost.kt
+permissions:
+  contents: read
+concurrency:
+  group: pointify-community-motion-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  preview-community-motion:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'fix/community-shapes-images-animated'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '9.3.1'
+      - uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: '35'
+          arch: x86_64
+          target: google_apis
+          script: |
+            adb shell wm size 1920x1200
+            adb shell wm density 240
+            gradle :app:connectedDebugAndroidTest -PpointifyPreview=true -Pandroid.testInstrumentationRunnerArguments.class=com.alroy.pointify.PreviewCommunityMotionTest
+      - name: Require both scoped Preview tests
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from xml.etree import ElementTree as ET
+          expected = {
+              "rtlKeepsThreeExclusiveSectionsAndPublicationOpensItsOwnTab",
+              "onlyTrustedTypesFitMediaGroupsAndGifPreviewRequiresChangingPixels",
+          }
+          passed = set()
+          for path in Path("app/build/outputs/androidTest-results/connected").rglob("*.xml"):
+              for case in ET.parse(path).iter("testcase"):
+                  if case.get("classname") == "com.alroy.pointify.PreviewCommunityMotionTest":
+                      assert not any(case.find(tag) is not None for tag in ("failure", "error", "skipped"))
+                      passed.add(case.get("name"))
+          assert passed == expected, f"Expected both tests, got {sorted(passed)}"
+          PY

@@ -33,6 +33,8 @@ fun CommunityTransferRoute(
     galleryFooter: (@Composable () -> Unit)? = null,
     allowPublish: Boolean = true,
     designActions: (@Composable (GalleryDesign) -> Unit)? = null,
+    motionCatalog: (@Composable (CommunityMotion) -> Unit)? = null,
+    publicationMotion: CommunityMotion? = null,
 ) {
     val state by transfer.state.collectAsState()
     CommunityScreenHost(
@@ -49,6 +51,8 @@ fun CommunityTransferRoute(
         galleryFooter = galleryFooter,
         allowPublish = allowPublish,
         designActions = designActions,
+        motionCatalog = motionCatalog,
+        publicationMotion = publicationMotion,
     )
     when {
         state.busy -> AlertDialog(

@@ -24,8 +24,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.alroy.pointify.community.CatalogCollection
 import com.alroy.pointify.community.CommunityHostRoute
+import com.alroy.pointify.community.CommunityMotion
 import com.alroy.pointify.community.firebase.ExpertRecipeSubmission
 import com.alroy.pointify.community.firebase.FirebaseCommunityHostSession
 import com.alroy.pointify.community.firebase.HttpsExpertPublicCatalogSource
@@ -176,6 +176,7 @@ private fun NativeCommunityHostContent(
         } else {
             Column(Modifier.fillMaxSize()) {
                 MountExpertCommunityPublication(state, owner)
+                val feed = rememberExpertGuestFeed(state.recipePublicationOrigin)
                 CommunityHostRoute(
                     account = owner.account,
                     googleAvailable = owner.googleAvailable,
@@ -189,10 +190,11 @@ private fun NativeCommunityHostContent(
                     preview = { design, modifier -> CommunityCatalogPreview(design, modifier) },
                     modifier = Modifier.weight(1f),
                     openFailed = state.failed,
-                    expertGuestCatalog = {
-                        state.recipePublicationOrigin?.let {
-                            ExpertGuestGallery(it, state.guestExpertRevision)
-                        }
+                    motionCatalog = { motion ->
+                        ExpertGuestGallery(feed, state.guestExpertRevision, motion)
+                    },
+                    publicationMotion = state.pendingExpertRecipe?.let {
+                        if (it.animated) CommunityMotion.ANIMATED else CommunityMotion.IMAGES
                     },
                     designActions = { design ->
                         state.controllers?.gallery?.let { gallery ->
@@ -212,10 +214,6 @@ private fun MountExpertCommunityPublication(
     owner: FirebaseCommunityHostSession
 ) {
     val candidate = state.pendingExpertRecipe
-    val gallery = state.controllers?.gallery
-    LaunchedEffect(candidate, gallery) {
-        if (candidate != null) gallery?.collection(CatalogCollection.EXPERT)
-    }
     val origin = state.recipePublicationOrigin ?: return
     val account by owner.account.state.collectAsState()
     val client = remember(owner, origin, account.status) { owner.recipePublicationClient(origin) }

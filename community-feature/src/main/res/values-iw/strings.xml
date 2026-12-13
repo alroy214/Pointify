@@ -135,4 +135,12 @@
     <string name="community_hide_password">הסתרת סיסמה</string>
     <string name="community_forgot_password">שכחת את הסיסמה?</string>
     <string name="community_create_account">יצירת חשבון</string>
+    <string name="community_motion_shapes">צורות</string>
+    <string name="community_motion_images">תמונות</string>
+    <string name="community_motion_animated">מונפשים</string>
+    <string name="community_motion_editor_section">צורות לסמן</string>
+    <string name="community_motion_editor_failed">לא הצלחנו לטעון צורות</string>
+    <string name="community_motion_editor_empty">אין צורות בתוצאות שנטענו</string>
+    <string name="community_motion_editor_empty_note">צורות חדשות יופיעו כאן.</string>
+    <string name="community_motion_editor_search">חיפוש בצורות שנטענו</string>
 </resources>

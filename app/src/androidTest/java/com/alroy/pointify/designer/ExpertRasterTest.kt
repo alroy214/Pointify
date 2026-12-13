@@ -119,7 +119,7 @@ class ExpertRasterTest {
         val changes = mutableListOf<String>()
         compose.setContent {
             MaterialTheme {
-                Column { DesignerSuggestions(typed) { changes += it } }
+                Column { DesignerSuggestions(typed, changeDescription = { changes += it }) }
             }
         }
         val first = context.getString(R.string.designer_suggestion_minimal)

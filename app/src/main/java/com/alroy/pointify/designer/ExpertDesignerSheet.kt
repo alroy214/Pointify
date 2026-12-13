@@ -187,8 +187,8 @@ private fun ExpertDesignerSheet(
                     if (state.generating) LinearProgressIndicator(Modifier.fillMaxWidth())
                     state.draft?.let { draft ->
                         ExpertPreview(draft)
-                        ExpertCommunityReviewButton(draft, animated = false)
-                        key(draft) { ExpertGifPanel(draft) }
+                        ExpertCommunityReviewButton(draft, animated = false, dismiss = dismiss)
+                        key(draft) { ExpertGifPanel(draft, dismiss) }
                     }
                 }
                 ExpertFooter(

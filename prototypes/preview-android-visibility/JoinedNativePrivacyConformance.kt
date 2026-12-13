@@ -150,6 +150,12 @@ fun main(args: Array<String>) = runBlocking {
     check(client.raw(wrongRevision, pending).status == 403)
     val unbounded = hide0.copy(body = """{"hidden":true,"expectedRevision":"0","uid":"owner-b"}""")
     check(client.raw(unbounded, pending).status == 400)
+    // Exact #188 closes on missing independent verifiers, storage readiness, or transaction attribution.
+    check(client.raw(hide0, pending + ("X-Pointify-Test-Fixture" to "missing-verifier")).status == 503)
+    check(client.raw(hide0, pending + ("X-Pointify-Test-Fixture" to "missing-app-verifier")).status == 503)
+    check(client.raw(hide0, pending + ("X-Pointify-Test-Fixture" to "storage-unready")).status == 503)
+    check(client.raw(hide0, pending + ("X-Pointify-Test-Fixture" to "no-attribution")).status == 409)
+
 
     check(client.gateway.refresh() && client.gateway.state.value.visibility == hidden0)
     client.raceFirstHide = true
@@ -160,7 +166,7 @@ fun main(args: Array<String>) = runBlocking {
 
     // Ticket is scoped correctly for this request, so #182 accepts it, but the real CAS rejects its stale revision.
     check(client.raw(hide0, pending).status == 409)
-    check(client.raw(hide0, pending).status == 403) // CAS failure does not refund an already consumed ticket.
+    check(client.raw(hide0, pending).status == 409) // Firestore rolled back both consumption and mutation.
     check(client.gateway.setCommunityHidden(hidden1, false))
     check(client.gateway.state.value.visibility == visible2)
     val capturedRestore = client.sent.last()

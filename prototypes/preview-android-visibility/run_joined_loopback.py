@@ -1,5 +1,4 @@
-"""Joined fixture: #183 Kotlin -> #182 proof -> #168 -> #155 on disposable Firestore."""
-from contextvars import ContextVar
+"""Joined fixture: exact Kotlin -> exact #188/#186, real isolated Firestore transactions."""
 from hashlib import sha256
 from hmac import compare_digest, new as hmac_new
 from io import BytesIO
@@ -7,17 +6,25 @@ import json
 import os
 from pathlib import Path
 import re
-import subprocess
 from socketserver import ThreadingMixIn
+import subprocess
 import sys
-from threading import Thread
+from threading import Lock, Thread
 import time
 from urllib.parse import parse_qs
+from uuid import uuid4
 from wsgiref.simple_server import WSGIServer, make_server
 
-from run_loopback import PINNED, Quiet
+from run_loopback import Quiet
 
-NATIVE_PROOF_SHA256 = "c98a310359d25a3f6b793bc83df12dd186b1d05b64b21d77c008986095113daf"
+PINNED = {
+    "../firestore_server.py": "6c7697496cda352019189f954635b1c727e7e489370b32cf5038be6c854cbe8d",
+    "account_visibility_transport.py": "ae28630fd1796fecca6a09bb08293076245a3b06bffc3de514ac5c947f689be4",
+    "vector_account_visibility.py": "dfbf2e6359e595bb55b0cade27a3dbf41f2d0e67489e8d58de50800f0069b690",
+    "preview_native_visibility_function.py": "d28455334005a6e9989f9c768f4bbd9f5e448e682b53e6297269a351c362f315",
+    "durable_visibility_proof_demo.py": "2eeb6e91b1c79e75896dfddd1c349bfffe3c4714c95b62fc19233eff74391ba2",
+    "visibility_app_proof_demo.py": "fdeae14848b0153b44d757724dd3c8820a5ac2a098c37888e0fb5d5e8d7eca15",
+}
 DEMO_KEY = b"never-a-provider-credential-pointify-joined-fixture"
 DEMO_CERT = "a" * 64
 FIXTURE_PREFIX = "/__pointify_native_proof_fixture__/"
@@ -27,10 +34,11 @@ class FixtureServer(ThreadingMixIn, WSGIServer):
     daemon_threads = True
 
 
-def source(path, files):
-    for name, digest in files.items():
+def load_sources(path):
+    for name, digest in PINNED.items():
         if sha256((path / name).read_bytes()).hexdigest() != digest:
-            raise SystemExit(f"Wrong pinned source bytes: {name}")
+            raise SystemExit(f"Wrong pinned #188 source bytes: {name}")
+    sys.path.insert(0, str(path.parent))
     sys.path.insert(0, str(path))
 
 
@@ -58,41 +66,96 @@ def reply(start, status, value=""):
     return [body]
 
 
-def bind_fixture(fixture, wire, proof_module):
-    current_scope = ContextVar("demo_visibility_proof_scope", default=None)
-    writes, valid_attestations, statuses = [], [], []
+class DurableFixture:
+    def __init__(self, db, api, wire, durable, app_proof):
+        self.db, self.api, self.wire, self.durable, self.app_proof = db, api, wire, durable, app_proof
+        self.owner = "synthetic_a_" + uuid4().hex
+        self.neighbor = "synthetic_b_" + uuid4().hex
+        self.owner_design, self.neighbor_design = ("designs", self.owner + "_1"), ("designs", self.neighbor + "_1")
+        self.backup = ("pointifyPrivateBackups", self.owner, "snapshots", "current")
+        self.put(self.owner_design, ownerUid=self.owner, slot="1", status="published")
+        self.put(self.neighbor_design, ownerUid=self.neighbor, slot="1", status="published")
+        self.put(self.backup, fixture="intact")
+        self.put(("config", "expertRecipeQueue"), requireAttributedPublicMedia=True)
+        self.put(("syntheticVisibilityProof", self.owner), attributed=True)
+        self.commits, self.calls, self.attestations = [], [], []
+        self.n = 0
+        self.lock = Lock()
+        self.clients = tuple(type(db)(durable.PROJECT, emulator=True) for _ in range(2))
+        for index, client in enumerate(self.clients):
+            self.observe(client, index)
+        self.services = tuple(self.build(client) for client in self.clients)
+        self.denied = {
+            "missing-verifier": self.build(self.clients[0], verify_firebase_revoked_checked=None),
+            "missing-app-verifier": self.build(self.clients[0], verify_registered_app=None),
+            "no-attribution": self.build(self.clients[0], prove_attribution=lambda *_: False),
+            "storage-unready": self.build(self.clients[0], prove_receipt_storage_ready=lambda *_: False),
+        }
 
-    def identity(token):
-        # A same-UID refresh has different bearer bytes. The ticket must not follow it.
-        claims = fixture.verify_identity("owner-a" if token == "owner-a-refreshed" else token)
+    def put(self, path, **fields):
+        self.db.request("POST", ":commit", {"writes": [self.db.write(path, fields)]})
+
+    def get(self, path):
+        def plan(tx):
+            row, = self.db.read(tx, path)
+            return (row.fields if row else None), []
+        return self.db.transact(plan, read_only=True)
+
+    def observe(self, client, index):
+        request = client.request
+
+        def observed(method, suffix, body=None):
+            result = request(method, suffix, body)
+            if suffix == ":commit":
+                writes = body["writes"]
+                if any("/communityVectorAccountVisibility/" in w.get("update", {}).get("name", "")
+                       for w in writes):
+                    self.commits.append((index, writes))
+            return result
+
+        client.request = observed
+
+    def identity(self, token):
+        principals = {"owner-a": self.owner, "owner-a-refreshed": self.owner,
+                      "owner-b": self.neighbor, "unverified": self.owner}
+        if token not in principals:
+            raise PermissionError
         now = int(time.time())
-        return claims | {"iat": now - 20, "exp": now + 120}
+        uid = principals[token]
+        return {"uid": uid, "sub": uid, "email_verified": token != "unverified",
+                "iss": self.app_proof.ISSUER, "aud": self.wire.PROJECT, "iat": now - 20, "exp": now + 120}
 
-    def verify_provider(evidence, *, expected_nonce):
+    def verify_provider(self, evidence, *, expected_nonce):
         expected = hmac_new(DEMO_KEY, expected_nonce.encode("ascii"), sha256).hexdigest()
         if not compare_digest(evidence, "fixture-v1." + expected):
             return None
-        valid_attestations.append(expected_nonce)
-        return proof_module.VerifiedAppAttestation(
-            proof_module.PROJECT, proof_module.PACKAGE, DEMO_CERT,
+        self.attestations.append(expected_nonce)
+        return self.app_proof.VerifiedAppAttestation(
+            self.app_proof.PROJECT, self.app_proof.PACKAGE, DEMO_CERT,
             expected_nonce, int(time.time()) + 40,
         )
 
-    service = proof_module.VisibilityAppProofDemo(
-        verify_firebase_revoked_checked=identity, verify_registered_app=verify_provider,
-        registered_cert_sha256=DEMO_CERT, clock=lambda: int(time.time()),
-    )
+    def quota(self, db, tx, kind, principal_hash, now):
+        path = (self.api._QUOTA, principal_hash)
+        row, = db.read(tx, path)
+        count = row.fields["count"] if row else 0
+        if count >= 40:
+            raise PermissionError
+        return [db.write(path, {"count": count + 1}, version=row.version if row else None,
+                         exists=False if row is None else None)]
 
-    def verify_ticket(ticket, principal):
-        scope = current_scope.get()
-        if scope is None:
-            return False
-        owner = service.consume(**scope, ticket=ticket)
-        return principal.project == wire.PROJECT and owner == principal.uid
+    def attributed(self, db, tx, uid):
+        row, = db.read(tx, ("syntheticVisibilityProof", uid))
+        return bool(row and row.fields.get("attributed") is True)
 
-    actual = fixture.build(verify_firebase=identity, verify_app=verify_ticket)
+    def build(self, db, **overrides):
+        deps = dict(enabled=True, demo=True, verify_firebase_revoked_checked=self.identity,
+                    verify_registered_app=self.verify_provider, registered_cert_sha256=DEMO_CERT,
+                    clock=lambda: int(time.time()), admit_proof=self.quota,
+                    prove_attribution=self.attributed, prove_receipt_storage_ready=lambda _: True)
+        return self.api.PreviewNativeVisibilityFunction(db, **(deps | overrides))
 
-    def handshake(env, start, route):
+    def handshake(self, env, start, route):
         if (env["REQUEST_METHOD"] != "POST" or env.get("QUERY_STRING")
                 or env.get("CONTENT_TYPE") != "application/x-www-form-urlencoded"):
             return reply(start, "400 Bad Request")
@@ -104,87 +167,91 @@ def bind_fixture(fixture, wire, proof_module):
         values = {key: vals[0] for key, vals in form.items()}
         params = dict(bearer=bearer(env), action=values["action"], revision=values["revision"] or None)
         if route == "challenge":
-            token = service.challenge(**params)
+            token = self.services[0].challenge(**params)
         else:
-            token = service.issue(**params, nonce=values["challenge"], attestation=values["evidence"])
+            token = self.services[1].issue(**params, challenge=values["challenge"], evidence=values["evidence"])
         return reply(start, "200 OK", token)
 
-    def guarded_visibility(env, start):
-        if env.get("QUERY_STRING") or env.get("HTTP_TRANSFER_ENCODING") or env.get("HTTP_CONTENT_ENCODING"):
+    def visibility(self, env, start):
+        mode = env.get("HTTP_X_POINTIFY_TEST_FIXTURE", "")
+        if mode and mode not in self.denied:
             return reply(start, "400 Bad Request")
-        method = env["REQUEST_METHOD"]
-        if method == "GET":
-            if env.get("CONTENT_LENGTH", "0") not in ("", "0"):
-                return reply(start, "400 Bad Request")
-            action, revision = "review", None
-        elif method == "POST":
+        with self.lock:
+            server_index = self.n % 2
+            self.n += 1
+        actual = self.denied[mode] if mode else self.services[server_index]
+        payload = None
+        if env["REQUEST_METHOD"] == "POST":
             raw = request_body(env, 128)
-            # Parse using actual #168, then restore exact bytes for its independent validation.
             env["wsgi.input"] = BytesIO(raw)
-            hidden, revision_number = wire._body(env)
-            env["wsgi.input"] = BytesIO(raw)
-            action, revision = "hide" if hidden else "restore", str(revision_number)
-            assert set(json.loads(raw)) == {"hidden", "expectedRevision"}
-            assert not any(secret.encode() in raw for secret in (fixture.a, fixture.b, "owner-a", "owner-b"))
-            writes.append((action, revision))
-        else:
-            return reply(start, "405 Method Not Allowed")
-        ctx = current_scope.set(dict(bearer=bearer(env), action=action, revision=revision))
-        try:
-            def counted(status, headers):
-                statuses.append((action, revision, int(status.split()[0])))
-                return start(status, headers)
-            return actual(env, counted)
-        finally:
-            current_scope.reset(ctx)
+            payload = json.loads(raw)
+            if type(payload) is dict and set(payload) == {"hidden", "expectedRevision"}:
+                assert not any(secret.encode() in raw for secret in (self.owner, self.neighbor, "owner-a", "owner-b"))
 
-    def app(env, start):
+        def counted(status, headers):
+            self.calls.append((server_index, mode, payload, int(status.split()[0])))
+            return start(status, headers)
+        return actual(env, counted)
+
+    def app(self, env, start):
         try:
             path = env.get("PATH_INFO")
-            if path == wire.ROUTE:
-                return guarded_visibility(env, start)
+            if path == self.wire.ROUTE:
+                return self.visibility(env, start)
             if path in (FIXTURE_PREFIX + "challenge", FIXTURE_PREFIX + "ticket"):
-                return handshake(env, start, path.rsplit("/", 1)[1])
+                return self.handshake(env, start, path.rsplit("/", 1)[1])
             return reply(start, "404 Not Found")
         except PermissionError:
             return reply(start, "403 Forbidden")
         except (ValueError, UnicodeError, TypeError, KeyError):
             return reply(start, "400 Bad Request")
 
-    return app, writes, valid_attestations, statuses
+    def assert_results(self):
+        successful = [payload for _, mode, payload, status in self.calls if not mode and payload is not None and status == 200]
+        assert successful == [{"hidden": True, "expectedRevision": "0"}, {"hidden": False, "expectedRevision": "1"}]
+        assert len(self.commits) == 2
+        for _, writes in self.commits:
+            assert len(writes) == 4, writes
+            assert "/" + self.durable.COLLECTION + "/" in writes[0]["delete"]
+            assert len([w for w in writes[1:] if "Visibility/" in w.get("update", {}).get("name", "")]) == 2
+        # Kotlin races the same exact request through both independent WSGI/Firestore instances.
+        legitimate_pair = self.calls[self.first_race_index():][:2]
+        assert {row[0] for row in legitimate_pair} == {0, 1}
+        assert {row[3] for row in legitimate_pair} == {200, 403}
+        assert len(self.attestations) >= 5 and len(set(self.attestations)) == len(self.attestations)
+        assert self.get(self.owner_design)["status"] == "published"
+        assert self.get(self.neighbor_design)["status"] == "published"
+        assert self.get(self.backup) == {"fixture": "intact"}
+        assert self.get(("communityVectorAccountVisibility", self.owner)) == {"state": "visible", "revision": 2}
+        assert self.get(("communityVectorAccountVisibility", self.neighbor)) is None
+        print("Real #188/#186: exactly 2 atomic ticket+visibility commits; cross-instance race, denial gates and neighbor/backup isolation passed")
+
+    def first_race_index(self):
+        # First successful mutation is one of the two back-to-back concurrent copies;
+        # the preceding logical request was a successful read review (payload=None).
+        return next(i + 1 for i, (_, mode, payload, status) in enumerate(self.calls)
+                    if not mode and payload is None and status == 200)
 
 
 def main():
     if not re.fullmatch(r"127\.0\.0\.1:[1-9][0-9]{1,4}", os.getenv("FIRESTORE_EMULATOR_HOST", "")):
         raise SystemExit("Requires an isolated Firestore emulator on IPv4 loopback")
-    backend, proof = map(lambda name: Path(name).resolve(), sys.argv[1:3])
-    sys.path.insert(0, str(backend.parent))
-    source(backend, PINNED)
-    source(proof, {"visibility_app_proof_demo.py": NATIVE_PROOF_SHA256})
+    load_sources(Path(sys.argv[1]).resolve())
     import account_visibility_transport as wire
-    import visibility_app_proof_demo as proof_module
-    from test_account_visibility_transport_emulator import VisibilityTransportEmulatorTest
-    fixture = VisibilityTransportEmulatorTest("test_review_hide_restore_actual_owner_markers_and_exact_revision")
-    fixture.setUp()
-    app, writes, attestations, statuses = bind_fixture(fixture, wire, proof_module)
-    with make_server("127.0.0.1", 0, app, server_class=FixtureServer, handler_class=Quiet) as http:
+    import durable_visibility_proof_demo as durable
+    import preview_native_visibility_function as api
+    import visibility_app_proof_demo as app_proof
+    from firestore_server import Firestore
+    fixture = DurableFixture(Firestore(durable.PROJECT, emulator=True), api, wire, durable, app_proof)
+    with make_server("127.0.0.1", 0, fixture.app, server_class=FixtureServer, handler_class=Quiet) as http:
         reader = Thread(target=http.serve_forever, daemon=True)
         reader.start()
         try:
-            subprocess.run([*sys.argv[3:], str(http.server_port)], check=True, timeout=30)
+            subprocess.run([*sys.argv[2:], str(http.server_port)], check=True, timeout=45)
         finally:
             http.shutdown()
             reader.join(timeout=2)
-    assert [(action, revision) for action, revision, status in statuses
-            if status == 200 and action != "review"] == [("hide", "0"), ("restore", "1")], statuses
-    assert ("hide", "0", 409) in statuses and statuses.count(("hide", "0", 403)) >= 2, statuses
-    assert len(attestations) >= 5 and len(attestations) == len(set(attestations))
-    assert fixture.get(fixture.a_design)["status"] == "published"
-    assert fixture.get(fixture.b_design)["status"] == "published"
-    assert fixture.get(fixture.backup) == {"fixture": "intact"}
-    assert fixture.get(("communityVectorAccountVisibility", fixture.a)) == {"state": "visible", "revision": 2}
-    assert fixture.get(("communityVectorAccountVisibility", fixture.b)) is None
-    print(f"Real #168/#155: {len(writes)} scoped mutation attempts, exactly 2 commits; neighbor and backup unchanged")
+    fixture.assert_results()
 
 
 if __name__ == "__main__":

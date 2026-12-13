@@ -21,10 +21,10 @@
     <string name="community_preview_notice">תצוגה מקדימה אינה מחילה או שומרת את העיצוב.</string>
     <string name="community_report_design">דיווח על עיצוב</string>
     <string name="community_publish_title">פרסום עיצוב</string>
-    <string name="community_choose_design">בחירת עיצוב מקומי</string>
+    <string name="community_choose_design">בחירת עיצוב ששמרת</string>
     <string name="community_public_title">כותרת ציבורית (עד 40 תווים)</string>
     <string name="community_description">תיאור (עד 280 תווים)</string>
-    <string name="community_public_confirmation">אני רוצה לשתף את העיצוב ואת המידע הציבורי עליו עם חברי הקהילה.</string>
+    <string name="community_public_confirmation">אני רוצה לשתף את העיצוב ואת הקטגוריה שלו עם כל מי שגולש בקהילה.</string>
     <string name="community_star">דירוג בכוכב</string>
     <string name="community_unstar">הסרת כוכב</string>
     <string name="community_comments">תגובות</string>
@@ -70,7 +70,7 @@
     <string name="community_error_access">הפעולה בקהילה אינה זמינה כרגע. העיצובים המקומיים עדיין זמינים.</string>
     <string name="community_error_capacity">הקהילה הגיעה למגבלת הקיבולת שלה. אפשר לנסות שוב בהמשך.</string>
     <string name="community_transfer_working">מתבצעת פעולה…</string>
-    <string name="community_no_local_sources">תחילה יש לשמור עיצוב מקומי.</string>
+    <string name="community_no_local_sources">כדי לשתף עיצוב, צריך לשמור אותו קודם.</string>
     <string name="community_choose_slot">בחירת משבצת לפרסום</string>
     <string name="community_slot_notice">עיצובים שפורסמו, טיוטות ועיצובים מוסתרים תופסים משבצות. בחירה במשבצת פנויה מאשרת את הפרסום.</string>
     <string name="community_no_free_slots">אין משבצות פרסום פנויות.</string>
@@ -115,7 +115,7 @@
     <string name="community_avatar_background_reset">איפוס</string>
     <string name="community_handle_reroll">בחירה אקראית</string>
     <string name="community_error_image_not_allowed">אפשר לפרסם רק סמנים וקטוריים. יש לבחור עיצוב ללא תמונה מותאמת אישית.</string>
-    <string name="community_generated_public_title">שם ציבורי יוקצה אוטומטית. השם המקומי שלך לא יועלה.</string>
+    <string name="community_generated_public_title">Pointify נותנת לעיצוב שם לקהילה. השם ששמרת לא נשלח כשמפרסמים.</string>
     <plurals name="community_stars">
         <item quantity="one">%1$d כוכב</item>
         <item quantity="two">%1$d כוכבים</item>

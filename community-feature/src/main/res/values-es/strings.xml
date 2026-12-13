@@ -66,19 +66,19 @@
     <string name="community_status_published">Publicado</string>
     <string name="community_status_hidden">Oculto</string>
     <string name="community_hide_design">Ocultar diseño</string>
-    <string name="community_hide_confirmation">¿Ocultar este diseño? No se podrá volver a publicar durante el programa piloto. Las descargas anteriores podrían seguir disponibles.</string>
+    <string name="community_hide_confirmation">¿Ocultar este diseño de la galería? No podrá volver a compartirse aquí. Quienes ya lo descargaron pueden conservar sus copias.</string>
     <string name="community_cancel">Cancelar</string>
-    <string name="community_error_connection">La comunidad no está disponible. Comprueba tu conexión a internet y actualiza la vista.</string>
-    <string name="community_error_access">Esta acción no está disponible en la comunidad por el momento. Tus diseños locales siguen disponibles.</string>
-    <string name="community_error_capacity">La comunidad alcanzó su capacidad temporalmente. Inténtalo más tarde.</string>
+    <string name="community_error_connection">No se pudieron cargar los diseños de la comunidad. Inténtalo de nuevo.</string>
+    <string name="community_error_access">Esta acción no está disponible en la comunidad por ahora. Aún puedes usar tus diseños guardados.</string>
+    <string name="community_error_capacity">La comunidad está ocupada ahora. Inténtalo más tarde.</string>
     <string name="community_transfer_working">Procesando…</string>
     <string name="community_no_local_sources">Guarda primero un diseño local.</string>
-    <string name="community_choose_slot">Elegir un espacio de publicación</string>
-    <string name="community_slot_notice">Los diseños publicados, en borrador y ocultos ocupan espacios. Elegir un espacio libre confirma la publicación.</string>
-    <string name="community_no_free_slots">No hay espacios de publicación libres.</string>
-    <string name="community_publish_slot">Publicar en el espacio %1$d</string>
-    <string name="community_review_required">Revisar el estado de la publicación</string>
-    <string name="community_review_notice">Es posible que la acción anterior se haya completado. Actualiza Mis diseños y revisa el resultado antes de volver a publicar.</string>
+    <string name="community_choose_slot">Elige dónde publicar tu diseño</string>
+    <string name="community_slot_notice">Los borradores y los diseños ocultos también cuentan para el límite. Al elegir un lugar libre, se publica el diseño.</string>
+    <string name="community_no_free_slots">Has alcanzado el límite de diseños que puedes compartir.</string>
+    <string name="community_publish_slot">Publicar en el lugar %1$d</string>
+    <string name="community_review_required">Revisa tu última publicación</string>
+    <string name="community_review_notice">Puede que tu diseño ya se haya publicado. Revisa Mis diseños antes de compartirlo de nuevo.</string>
     <string name="community_review_item">%1$d: %2$s (%3$s)</string>
     <string name="community_review_acknowledge">Revisado</string>
     <string name="community_leave">Salir de la comunidad</string>
@@ -106,7 +106,7 @@
     <string name="community_display_name">Nombre visible</string>
     <string name="community_handle">Nombre de usuario</string>
     <string name="community_save_profile">Guardar perfil</string>
-    <string name="community_profile_failed">El perfil no está disponible o el nombre de usuario ya está en uso.</string>
+    <string name="community_profile_failed">No se pudo guardar tu perfil. Prueba otro nombre de usuario o inténtalo de nuevo.</string>
     <string name="community_catalog_empty">Sé el primero en compartir</string>
     <string name="community_catalog_empty_message">Aquí aparecerán los diseños publicados. Tus propios diseños siempre están disponibles más abajo.</string>
     <string name="community_profile_create">Crear tu perfil</string>
@@ -120,7 +120,7 @@
         <item>Turquesa</item><item>Rosa</item><item>Dorado</item><item>Lila</item>
     </string-array>
     <string name="community_handle_reroll">Elegir al azar</string>
-    <string name="community_error_image_not_allowed">Solo puedes publicar punteros vectoriales. Elige un diseño que no tenga una imagen personalizada.</string>
+    <string name="community_error_image_not_allowed">En esta pestaña puedes compartir diseños que creaste sin importar una imagen.</string>
     <string name="community_generated_public_title">El nombre público se asigna automáticamente. Tu nombre local nunca se sube.</string>
     <string name="community_show_password">Mostrar contraseña</string>
     <string name="community_hide_password">Ocultar contraseña</string>

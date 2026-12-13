@@ -170,10 +170,7 @@ private fun rememberFileImporter(
                             StudioImportKind.Profile -> R.string.status_profile_import_too_large
                         }
                     )
-                    else -> context.getString(
-                        R.string.error_import_design,
-                        error.message ?: context.getString(R.string.error_invalid_file)
-                    )
+                    else -> context.getString(R.string.error_import_design)
                 }
             }) {
                 when (val result = files.importer.importFile(uri)) {

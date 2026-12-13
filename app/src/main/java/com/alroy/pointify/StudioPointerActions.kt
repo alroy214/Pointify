@@ -21,8 +21,7 @@ import kotlinx.coroutines.launch
 
 /** Resolve user-facing text at the presentation boundary. */
 internal data class PointerFeedback(@StringRes val resource: Int, val detail: String? = null) {
-    fun resolve(context: Context): String =
-        if (detail == null) context.getString(resource) else context.getString(resource, detail)
+    fun resolve(context: Context): String = context.getString(resource)
 }
 
 /**

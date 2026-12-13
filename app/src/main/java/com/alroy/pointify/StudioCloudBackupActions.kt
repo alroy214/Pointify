@@ -1,21 +1,28 @@
 package com.alroy.pointify
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.alroy.pointify.core.StudioBackupArchive
 import com.alroy.pointify.core.StudioBackupOperations
 import com.alroy.pointify.core.StudioState
-
-private data class AccountReview(val snapshot: CloudBackupSnapshot?)
 
 @Composable
 internal fun StudioCloudBackupActions(
@@ -23,15 +30,32 @@ internal fun StudioCloudBackupActions(
     executor: BackupActionRunner,
     canStart: () -> Boolean,
     operations: StudioBackupOperations,
-    state: () -> StudioState
+    state: () -> StudioState,
+    feedback: AccountBackupFeedback
 ) {
     val session by gateway.session.collectAsStateWithLifecycle()
     val identity = session
+    LaunchedEffect(gateway, identity) { feedback.message = null }
     if (identity == null) {
-        Text(stringResource(R.string.cloud_backup_needs_account))
+        val access = LocalBackupAccountAccess.current
+        Text(
+            stringResource(
+                if (access?.verified == true) {
+                    R.string.backup_account_unavailable
+                } else {
+                    R.string.cloud_backup_needs_account
+                }
+            )
+        )
+        access?.action?.invoke()
         return
     }
     var optedIn by remember(gateway, identity) { mutableStateOf(false) }
+    Text(
+        stringResource(R.string.cloud_backup_description),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
     if (!optedIn) {
         OutlinedButton(enabled = canStart(), onClick = { optedIn = true }) {
             Text(stringResource(R.string.cloud_backup_opt_in))
@@ -40,13 +64,21 @@ internal fun StudioCloudBackupActions(
     }
     val ui = remember(gateway, identity) { CloudBackupUi() }
     val commands = CloudBackupCommands(gateway, identity, ui, executor, operations, state)
-    CloudBackupEditor(commands, ui, canStart)
+    CloudBackupEditor(commands, ui, canStart, feedback.message) {
+        feedback.message = null
+        optedIn = false
+    }
 }
 
+private data class PendingCloudBackupAction(
+    val action: CloudBackupAction,
+    val reviewed: CloudBackupSnapshot?
+)
+
 private class CloudBackupUi {
-    var review by mutableStateOf<AccountReview?>(null)
+    var confirmation by mutableStateOf<PendingCloudBackupAction?>(null)
     var restore by mutableStateOf<StudioBackupArchive?>(null)
-    var action by mutableStateOf<CloudBackupAction?>(null)
+    var knownExists by mutableStateOf<Boolean?>(null)
     var message by mutableStateOf<Int?>(null)
 }
 
@@ -62,20 +94,34 @@ private class CloudBackupCommands(
 ) {
     fun active() = gateway.isCurrent(identity)
 
-    fun checkRemote() = executor.run(R.string.cloud_backup_failed) {
-        ui.message = null
-        ui.review = null
-        val remote = gateway.review(identity)
-        requireActive()
-        ui.review = AccountReview(remote)
+    fun beginSave() = reviewRemote {
+        ui.confirmation = PendingCloudBackupAction(CloudBackupAction.Save, it)
     }
 
-    fun reviewRestore(remote: CloudBackupSnapshot) = executor.run(R.string.backup_invalid_file) {
-        requireActive()
-        val validated = operations.inspectAccount(remote.bytes)
-        requireActive()
-        ui.restore = validated
+    fun beginRestore() = reviewRemote { remote ->
+        if (remote != null) {
+            val validated = operations.inspectAccount(remote.bytes)
+            requireActive()
+            ui.restore = validated
+        }
     }
+
+    fun beginDelete() = reviewRemote { remote ->
+        if (remote != null) {
+            ui.confirmation = PendingCloudBackupAction(CloudBackupAction.Delete, remote)
+        }
+    }
+
+    private fun reviewRemote(next: suspend (CloudBackupSnapshot?) -> Unit) =
+        executor.run(R.string.cloud_backup_failed) {
+            ui.message = null
+            ui.knownExists = null
+            requireActive()
+            val remote = gateway.review(identity)
+            requireActive()
+            ui.knownExists = remote != null
+            next(remote)
+        }
 
     fun commitRestore(archive: StudioBackupArchive, appearance: Boolean) =
         executor.run(R.string.backup_restore_failed) {
@@ -85,24 +131,25 @@ private class CloudBackupCommands(
             showIfActive(R.string.backup_restored)
         }
 
-    fun change(action: CloudBackupAction, remote: CloudBackupSnapshot?) =
-        executor.run(R.string.cloud_backup_failed) {
-            requireActive()
-            ui.review = null
-            ui.message = null
-            if (action == CloudBackupAction.Save) {
-                save(remote?.revision)
-            } else {
-                gateway.delete(identity, checkNotNull(remote).revision)
-                showIfActive(R.string.cloud_backup_deleted)
-            }
+    fun change(confirmed: PendingCloudBackupAction) = executor.run(R.string.cloud_backup_failed) {
+        requireActive()
+        ui.message = null
+        ui.knownExists = null
+        if (confirmed.action == CloudBackupAction.Save) {
+            save(confirmed.reviewed?.revision)
+        } else {
+            gateway.delete(identity, checkNotNull(confirmed.reviewed).revision)
+            if (active()) ui.knownExists = false
+            showIfActive(R.string.cloud_backup_deleted)
         }
+    }
 
     private suspend fun save(revision: CloudBackupRevision?) {
         try {
             val bytes = operations.exportForAccount(state())
             requireActive()
             gateway.save(identity, revision, bytes)
+            if (active()) ui.knownExists = true
             showIfActive(R.string.cloud_backup_saved)
         } catch (_: CloudBackupTooLargeException) {
             showIfActive(R.string.cloud_backup_too_large)
@@ -116,31 +163,55 @@ private class CloudBackupCommands(
     private fun requireActive() = check(active()) { "Backup account changed" }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CloudBackupEditor(
     commands: CloudBackupCommands,
     ui: CloudBackupUi,
-    canStart: () -> Boolean
+    canStart: () -> Boolean,
+    error: Int?,
+    onDisconnect: () -> Unit
 ) {
     val enabled = canStart() && commands.active()
-    Text(stringResource(R.string.cloud_backup_description))
-    OutlinedButton(enabled = enabled, onClick = commands::checkRemote) {
-        Text(stringResource(R.string.cloud_backup_check))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilledTonalButton(
+            enabled = enabled,
+            onClick = commands::beginSave,
+            modifier = Modifier.testTag("account-backup-save")
+        ) {
+            Text(stringResource(R.string.backup_action_save))
+        }
+        OutlinedButton(
+            enabled = enabled,
+            onClick = commands::beginRestore,
+            modifier = Modifier.testTag("account-backup-restore")
+        ) {
+            Text(stringResource(R.string.backup_action_restore))
+        }
     }
-    ui.review?.let { reviewed ->
-        val remote = reviewed.snapshot
-        CloudBackupReviewButtons(
-            remote != null,
-            enabled,
-            save = { ui.action = CloudBackupAction.Save },
-            delete = { ui.action = CloudBackupAction.Delete },
-            restore = { remote?.let(commands::reviewRestore) }
-        )
-        ui.action?.let { action ->
-            CloudBackupConfirm(action, remote != null, enabled, dismiss = { ui.action = null }) {
-                ui.action = null
-                commands.change(action, remote)
+    val status = ui.knownExists?.let {
+        if (it) R.string.backup_account_copy_available else R.string.backup_account_no_copy
+    }
+    BackupResultStatus(error ?: ui.message ?: status)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (ui.knownExists == true) {
+            TextButton(enabled = enabled, onClick = commands::beginDelete) {
+                Text(stringResource(R.string.cloud_backup_delete))
             }
+        }
+        TextButton(enabled = enabled, onClick = onDisconnect) {
+            Text(stringResource(R.string.backup_account_disconnect_here))
+        }
+    }
+    ui.confirmation?.let { pending ->
+        CloudBackupConfirm(
+            pending.action,
+            pending.reviewed != null,
+            enabled,
+            dismiss = { ui.confirmation = null }
+        ) {
+            ui.confirmation = null
+            commands.change(pending)
         }
     }
     ui.restore?.let { archive ->
@@ -150,32 +221,6 @@ private fun CloudBackupEditor(
             dismiss = { ui.restore = null },
             restore = { appearance -> commands.commitRestore(archive, appearance) }
         )
-    }
-    ui.message?.let { Text(stringResource(it)) }
-}
-
-@Composable
-private fun CloudBackupReviewButtons(
-    hasBackup: Boolean,
-    enabled: Boolean,
-    save: () -> Unit,
-    delete: () -> Unit,
-    restore: () -> Unit
-) {
-    OutlinedButton(enabled = enabled, onClick = save) {
-        Text(
-            stringResource(
-                if (hasBackup) R.string.cloud_backup_replace else R.string.cloud_backup_save
-            )
-        )
-    }
-    if (hasBackup) {
-        OutlinedButton(enabled = enabled, onClick = restore) {
-            Text(stringResource(R.string.cloud_backup_review))
-        }
-        OutlinedButton(enabled = enabled, onClick = delete) {
-            Text(stringResource(R.string.cloud_backup_delete))
-        }
     }
 }
 

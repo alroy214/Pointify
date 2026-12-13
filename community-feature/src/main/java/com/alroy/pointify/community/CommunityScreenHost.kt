@@ -12,9 +12,14 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -78,7 +83,8 @@ fun CommunityScreenHost(
                         if (state.gallery.loadState == GalleryLoadState.Ready) {
                             GalleryActions(state.order, controller::order, controller::refresh,
                                 controller::openPublish, onMyDesigns, galleryFooter != null || !allowPublish,
-                                showSort = state.collection == CatalogCollection.DESIGNS)
+                                showSort = state.collection == CatalogCollection.DESIGNS,
+                                refreshing = state.gallery.refreshing)
                         } else {
                             Text(stringResource(R.string.community_discover),
                                 style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
@@ -116,6 +122,7 @@ private fun GalleryActions(
     onMyDesigns: (() -> Unit)?,
     embedded: Boolean,
     showSort: Boolean,
+    refreshing: Boolean,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -133,7 +140,7 @@ private fun GalleryActions(
             Text(stringResource(R.string.community_my_designs))
         }
         if (showSort) Box {
-            IconButton(onClick = { menuOpen = true }) {
+            IconButton(onClick = { menuOpen = true }, enabled = !refreshing) {
                 Icon(painterResource(R.drawable.ic_community_sort),
                     contentDescription = stringResource(R.string.community_sort))
             }
@@ -148,9 +155,24 @@ private fun GalleryActions(
                         } else null,
                     )
                 }
-                DropdownMenuItem(text = { Text(stringResource(R.string.community_refresh)) },
-                    onClick = { menuOpen = false; onRefresh() })
             }
+        }
+        GalleryRefreshButton(onRefresh, enabled = !refreshing)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun GalleryRefreshButton(onRefresh: () -> Unit, enabled: Boolean) {
+    val label = stringResource(R.string.community_refresh_designs)
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+        tooltip = { PlainTooltip { Text(label) } },
+        state = rememberTooltipState(),
+        focusable = false,
+    ) {
+        IconButton(onClick = onRefresh, enabled = enabled) {
+            Icon(painterResource(R.drawable.ic_community_refresh), contentDescription = label)
         }
     }
 }

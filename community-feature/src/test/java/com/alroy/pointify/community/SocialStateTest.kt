@@ -10,9 +10,9 @@ class SocialStateTest {
     private val state = DesignSocialState("design", "alice", "bob", 2, false)
 
     @Test
-    fun ownDesignAnonymousAndPendingCannotStar() {
+    fun ownerAndOtherViewersCanStarButAnonymousAndPendingCannot() {
         assertTrue(state.canStar)
-        assertFalse(state.copy(viewerId = "alice").canStar)
+        assertTrue(state.copy(viewerId = "alice").canStar)
         assertFalse(state.copy(viewerId = null).canStar)
         assertFalse(state.copy(submitting = true).canStar)
     }

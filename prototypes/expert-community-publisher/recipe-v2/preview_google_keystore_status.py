@@ -162,6 +162,15 @@ class GoogleKeystoreStatusCache:
             with self._lock:
                 self._busy = False
 
+    def next_refresh_in(self):
+        """Trusted worker scheduling only; respects provider max-age and retry floor."""
+        with self._lock:
+            now = monotonic()
+            if not self._enabled:
+                return _MAX_AGE
+            due = self._record[1] if self._record is not None else now + _RETRY_FLOOR
+            return max(1.0, self._next_attempt - now, due - now)
+
     def __call__(self):
         with self._lock:
             record = self._record if self._enabled and not self._busy else None

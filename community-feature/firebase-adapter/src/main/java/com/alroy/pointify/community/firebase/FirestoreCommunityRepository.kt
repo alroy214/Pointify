@@ -384,8 +384,11 @@ class FirestoreCommunityRepository internal constructor(
                 require(doc.getString("ownerUid") == viewer)
                 val slot = requireNotNull(doc.getString("slot")).toInt()
                 require(doc.id == viewer + "_" + slot)
-                OwnPublication(doc.id,slot,publicDesignTitle(slot),
-                    PublicationStatus.valueOf(requireNotNull(doc.getString("status")).uppercase(Locale.ROOT)))
+                OwnPublication(
+                    doc.id, slot, publicDesignTitle(slot),
+                    PublicationStatus.valueOf(requireNotNull(doc.getString("status")).uppercase(Locale.ROOT)),
+                    thumbnail = ownVectorThumbnail({ doc.getBoolean("hasImage") }) { doc.communityPointer() },
+                )
             }
         } catch (e: com.google.firebase.firestore.FirebaseFirestoreException) {
             throw CommunityOperationException(when(e.code) {

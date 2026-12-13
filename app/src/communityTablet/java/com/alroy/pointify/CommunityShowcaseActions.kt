@@ -33,7 +33,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
@@ -106,7 +108,7 @@ internal fun CommunityFavoriteAction(
         FavoriteSaveButton(
             id = design.id,
             favorite = favorite,
-            pending = pending != null,
+            pending = pending,
             enabled = local != null && pending == null && (available || isSaved)
         ) {
             if (pending == null) {
@@ -139,7 +141,7 @@ internal fun CommunityFavoriteAction(
 private fun FavoriteSaveButton(
     id: String,
     favorite: Boolean,
-    pending: Boolean,
+    pending: Boolean?,
     enabled: Boolean,
     toggle: () -> Unit
 ) {
@@ -148,19 +150,13 @@ private fun FavoriteSaveButton(
     )
     val label = stringResource(
         when {
-            pending -> R.string.community_favorite_in_progress
+            pending != null -> R.string.community_favorite_in_progress
             favorite -> R.string.community_favorite_saved
             else -> R.string.community_favorite_save
         }
     )
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val holdMillis = LocalViewConfiguration.current.longPressTimeoutMillis.toInt()
-    val hold by animateFloatAsState(
-        targetValue = if (pressed || pending) 1f else 0f,
-        animationSpec = tween(if (pressed && !pending) holdMillis else 0),
-        label = "favorite hold"
-    )
+    val fill = temporaryHeartFill(favorite, pending, interaction)
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -184,7 +180,7 @@ private fun FavoriteSaveButton(
                 toggleableState = ToggleableState(favorite)
             }
     ) {
-        FavoriteSaveGlyph(favorite, enabled || pending, hold)
+        FavoriteSaveGlyph(favorite, enabled || pending != null, fill)
         Text(
             label,
             style = MaterialTheme.typography.labelSmall,
@@ -195,37 +191,64 @@ private fun FavoriteSaveButton(
     }
 }
 
+// The 20px vector ends at y=17. Stop below the lobes until the favorite is committed.
+private const val HEART_BOTTOM_FRACTION = .85f
+private const val HEART_PENDING_FILL_RANGE = .48f
+private const val HEART_PENDING_TRANSITION_MS = 120
+
 @Composable
-private fun FavoriteSaveGlyph(favorite: Boolean, enabled: Boolean, hold: Float) {
-    Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
-        if (hold > 0f) {
-            CircularProgressIndicator(
-                progress = { hold },
-                modifier = Modifier.size(28.dp),
-                strokeWidth = 2.dp
-            )
-        }
-        val icon = if (favorite) {
-            R.drawable.ic_community_heart_filled
-        } else {
-            R.drawable.ic_action_heart
-        }
-        Icon(
-            painterResource(icon),
-            contentDescription = null,
-            modifier = Modifier.size(18.dp),
-            tint = favoriteTint(favorite, enabled)
-        )
-    }
+private fun temporaryHeartFill(
+    favorite: Boolean,
+    pending: Boolean?,
+    interaction: MutableInteractionSource
+): Float {
+    val pressed by interaction.collectIsPressedAsState()
+    val wasFavoriteAtPress = remember(pressed) { favorite }
+    val holding = pressed && !wasFavoriteAtPress && pending == null
+    val saving = pending == true
+    val holdMillis = LocalViewConfiguration.current.longPressTimeoutMillis.toInt()
+    val progress by animateFloatAsState(
+        targetValue = if (!favorite && (holding || saving)) 1f else 0f,
+        animationSpec = tween(
+            when {
+                favorite || (!holding && !saving) -> 0
+                saving -> HEART_PENDING_TRANSITION_MS
+                else -> holdMillis
+            }
+        ),
+        label = "favorite fill"
+    )
+    return if (!favorite && (holding || saving)) progress else 0f
 }
 
 @Composable
-private fun favoriteTint(favorite: Boolean, enabled: Boolean): Color {
+private fun FavoriteSaveGlyph(favorite: Boolean, enabled: Boolean, fill: Float) {
     val colors = MaterialTheme.colorScheme
-    return when {
+    val tint = when {
         !enabled -> colors.onSurfaceVariant
         favorite -> colors.primary
         else -> colors.onSurface
+    }
+    val outline = if (favorite) R.drawable.ic_community_heart_filled else R.drawable.ic_action_heart
+    Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+        if (fill > 0f && !favorite) {
+            Icon(
+                painterResource(R.drawable.ic_community_heart_filled),
+                contentDescription = null,
+                modifier = Modifier.size(18.dp).drawWithContent {
+                    val top =
+                        size.height * (HEART_BOTTOM_FRACTION - HEART_PENDING_FILL_RANGE * fill)
+                    this.clipRect(top = top) { this@drawWithContent.drawContent() }
+                },
+                tint = colors.primary
+            )
+        }
+        Icon(
+            painterResource(outline),
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = tint
+        )
     }
 }
 

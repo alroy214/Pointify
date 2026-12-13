@@ -244,6 +244,12 @@ class FirestoreCommunityRepository internal constructor(
     }
 
     override suspend fun loadSocial(designId: String): DesignSocialState {
+        val base = loadStar(designId)
+        val participant = base.viewerId ?: return base
+        return readReactions(designs.document(pathSegment(designId)), participant, base)
+    }
+
+    override suspend fun loadStar(designId: String): DesignSocialState {
         val viewer = viewer()
         val ref = designs.document(pathSegment(designId))
         val design = ref.get(Source.SERVER).await()
@@ -254,7 +260,7 @@ class FirestoreCommunityRepository internal constructor(
         val base = DesignSocialState(designId, requireNotNull(design.getString("ownerUid")), participant,
             checkedRating(design.getLong("rating")), starred)
         sameSession(viewer)
-        return if (participant == null) base else readReactions(ref, participant, base)
+        return base
     }
 
     private suspend fun readReactions(
@@ -292,19 +298,25 @@ class FirestoreCommunityRepository internal constructor(
         val viewer = uid()
         val design = designs.document(pathSegment(designId))
         val star = design.collection("stars").document(viewer)
-        db.runTransaction { tx ->
+        val committed = db.runTransaction { tx ->
             sameSession(viewer)
             val parent = tx.get(design)
             require(parent.getString("status") == "published")
             val current = tx.get(star).exists()
-            if (current != starred) {
+            val change = starWriteChange(
+                designId, requireNotNull(parent.getString("ownerUid")), viewer,
+                checkedRating(parent.getLong("rating")), current, starred,
+            )
+            if (change.delta != 0L) {
                 if (starred) tx.set(star, mapOf("createdAt" to FieldValue.serverTimestamp()))
                 else tx.delete(star)
-                tx.update(design, "rating", FieldValue.increment(if (starred) 1L else -1L))
+                tx.update(design, "rating", FieldValue.increment(change.delta))
             }
+            change.result
         }.await()
         sameSession(viewer)
-        return loadSocial(designId)
+        // The successful transaction is the authority. A later read cannot undo this result.
+        return committed
     }
 
     override suspend fun saveComment(designId: String, text: String): DesignSocialState {

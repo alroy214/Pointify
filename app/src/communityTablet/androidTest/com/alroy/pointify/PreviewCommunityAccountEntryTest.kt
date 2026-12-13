@@ -16,8 +16,8 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
@@ -54,8 +54,8 @@ import com.alroy.pointify.community.OwnPublicationsRepository
 import com.alroy.pointify.community.ProfileDraft
 import com.alroy.pointify.community.PublicationRequest
 import com.alroy.pointify.community.PublicationStatus
-import com.alroy.pointify.community.ReportReason
 import com.alroy.pointify.community.R as CommunityR
+import com.alroy.pointify.community.ReportReason
 import com.alroy.pointify.core.Appearance
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
@@ -117,16 +117,26 @@ class PreviewCommunityAccountEntryTest {
         val gateway = StubGateway(AtomicInteger(), AccountIdentity("fixture-owner", true))
         val account = CommunityAccountController(gateway) {}
         val data = ProfileFixture()
-        val catalog: CommunityCatalogRepository = InMemoryGalleryRepository((1..20).map { index ->
-            GalleryDesign("fixture-$index", "fixture-owner", "", "Fixture pointer $index", "", CommunityCategory.CLASSIC, 0)
-        })
+        val catalog: CommunityCatalogRepository = InMemoryGalleryRepository(
+            (1..20).map { index ->
+                GalleryDesign(
+                    "fixture-$index",
+                    "fixture-owner",
+                    "",
+                    "Fixture pointer $index",
+                    "",
+                    CommunityCategory.CLASSIC,
+                    0
+                )
+            }
+        )
         val gallery = CommunityViewModel(catalog, data)
         val session = CommunityHostControllers(
             gallery,
             CommunityTransferController(gallery, data, data, data),
             OwnPublicationsController(data),
             CommunityModerationController(gallery, data, catalog, data, "fixture-owner"),
-            CommunityProfileController(data, data),
+            CommunityProfileController(data, data)
         )
         try {
             compose.setContent {
@@ -145,7 +155,7 @@ class PreviewCommunityAccountEntryTest {
                         snackbar = remember { SnackbarHostState() },
                         onBack = leave,
                         onSelect = {},
-                        onExpand = {},
+                        onExpand = {}
                     ) { insets, _, _ ->
                         if (page == Screen.Community) {
                             CommunityHostRoute(
@@ -155,7 +165,7 @@ class PreviewCommunityAccountEntryTest {
                                 onOpenGallery = {},
                                 onExit = leave,
                                 preview = { _, _ -> Unit },
-                                modifier = Modifier.padding(insets),
+                                modifier = Modifier.padding(insets)
                             )
                         } else {
                             Text("Original Home", Modifier.padding(insets))
@@ -174,14 +184,20 @@ class PreviewCommunityAccountEntryTest {
             compose.onNodeWithContentDescription(profile).performClick()
             compose.onNodeWithText(myDesigns).performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("My fixture publication").performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText(context.getString(CommunityR.string.community_profile_edit)).performScrollTo().performClick()
-            compose.onNodeWithText(context.getString(CommunityR.string.community_save_profile)).performScrollTo().assertIsEnabled()
+            compose.onNodeWithText(
+                context.getString(CommunityR.string.community_profile_edit)
+            ).performScrollTo().performClick()
+            compose.onNodeWithText(
+                context.getString(CommunityR.string.community_save_profile)
+            ).performScrollTo().assertIsEnabled()
             compose.onNodeWithText(signOut).performScrollTo().assertIsEnabled()
 
             compose.onNodeWithTag("studio-back").performClick()
             compose.onNodeWithText(context.getString(CommunityR.string.community_profile_edit))
                 .performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText(context.getString(CommunityR.string.community_save_profile)).assertDoesNotExist()
+            compose.onNodeWithText(
+                context.getString(CommunityR.string.community_save_profile)
+            ).assertDoesNotExist()
             pressBack()
             compose.onNodeWithContentDescription(profile).assertIsDisplayed()
             compose.onNodeWithText(myDesigns).assertDoesNotExist()
@@ -190,7 +206,9 @@ class PreviewCommunityAccountEntryTest {
 
             compose.onNodeWithContentDescription(profile).performClick()
             compose.onNodeWithText(signOut).performScrollTo().performClick()
-            compose.onNodeWithText(context.getString(CommunityR.string.community_sign_in)).assertIsDisplayed()
+            compose.onNodeWithText(
+                context.getString(CommunityR.string.community_sign_in)
+            ).assertIsDisplayed()
             compose.onNodeWithText(myDesigns).assertDoesNotExist()
             compose.onNodeWithTag("studio-back").performClick()
             compose.onNodeWithText("Original Home").assertIsDisplayed()
@@ -206,34 +224,51 @@ class PreviewCommunityAccountEntryTest {
         }
     }
 
-    private class ProfileFixture : CommunityStudioBridge, CommunityTransferRepository, CommunitySocialRepository,
-        CommunityReportsRepository, CommunityProfileRepository, OwnPublicationsRepository {
-        override suspend fun loadOwnPublications(): List<OwnPublication> =
-            listOf(OwnPublication("fixture", 1, "My fixture publication", PublicationStatus.PUBLISHED))
-        override suspend fun loadMyProfile() = ProfileDraft("cosmic_otter_0042", "cosmic_otter_0042")
+    private class ProfileFixture :
+        CommunityStudioBridge,
+        CommunityTransferRepository,
+        CommunitySocialRepository,
+        CommunityReportsRepository,
+        CommunityProfileRepository,
+        OwnPublicationsRepository {
+        override suspend fun loadOwnPublications(): List<OwnPublication> = listOf(
+            OwnPublication("fixture", 1, "My fixture publication", PublicationStatus.PUBLISHED)
+        )
+        override suspend fun loadMyProfile() =
+            ProfileDraft("cosmic_otter_0042", "cosmic_otter_0042")
         override suspend fun saveMyProfile(profile: ProfileDraft) = profile
         override suspend fun listSources() = emptyList<LocalPublicationSource>()
         override suspend fun resolveReviewedSource(sourceId: String) = error("Unused")
         override suspend fun openValidatedPreview(design: DownloadedDesign) = Unit
-        override suspend fun createDraft(slot: Int, request: PublicationRequest, payload: CommunityDesignPayload) =
-            error("Unused")
+        override suspend fun createDraft(
+            slot: Int,
+            request: PublicationRequest,
+            payload: CommunityDesignPayload
+        ) = error("Unused")
         override suspend fun uploadDraftIcon(id: String, image: ByteArray) = Unit
         override suspend fun publishDraft(id: String) = Unit
         override suspend fun hideOwnDesign(id: String) = Unit
         override suspend fun downloadPublished(id: String) = error("Unused")
-        override suspend fun loadSocial(designId: String) = DesignSocialState(designId, "fixture-owner", "fixture-owner", 0, false)
+        override suspend fun loadSocial(designId: String) =
+            DesignSocialState(designId, "fixture-owner", "fixture-owner", 0, false)
         override suspend fun setStar(designId: String, starred: Boolean) = error("Unused")
         override suspend fun saveComment(designId: String, text: String) = error("Unused")
         override suspend fun deleteOwnComment(designId: String) = error("Unused")
         override suspend fun loadCreator(creatorId: String): CreatorProfile? = null
         override suspend fun setCreatorIgnored(creatorId: String, ignored: Boolean) = Unit
-        override suspend fun reportDesign(designId: String, reason: ReportReason, details: String) = Unit
-        override suspend fun reportComment(designId: String, authorId: String, reason: ReportReason, details: String) = Unit
+        override suspend fun reportDesign(designId: String, reason: ReportReason, details: String) =
+            Unit
+        override suspend fun reportComment(
+            designId: String,
+            authorId: String,
+            reason: ReportReason,
+            details: String
+        ) = Unit
     }
 
     private class StubGateway(
         private val registrations: AtomicInteger,
-        private var identity: AccountIdentity? = null,
+        private var identity: AccountIdentity? = null
     ) : CommunityAccountGateway {
         override fun currentIdentity(): AccountIdentity? = identity
         override suspend fun emailSignIn(email: String, password: String) = Unit

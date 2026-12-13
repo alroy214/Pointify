@@ -1,31 +1,11 @@
 package com.alroy.pointify
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -38,20 +18,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import com.alroy.pointify.community.CommunityFailure
+import com.alroy.pointify.community.CommunityDesignPayload
 import com.alroy.pointify.community.CommunityUiState
 import com.alroy.pointify.community.CommunityViewModel
+import com.alroy.pointify.community.DownloadedDesign
 import com.alroy.pointify.community.GalleryDesign
 import com.alroy.pointify.community.GalleryLoadState
 import kotlinx.coroutines.CancellationException
@@ -62,61 +39,104 @@ internal fun ShowcaseActions(
     design: GalleryDesign,
     host: NativeHostState,
     controller: CommunityViewModel,
-    ui: CommunityUiState?
+    ui: CommunityUiState?,
+    inGallery: Boolean = false
+) {
+    val available = if (inGallery) {
+        ui?.gallery?.loadState == GalleryLoadState.Ready && !ui.gallery.refreshing
+    } else {
+        ui?.homeFailure == null && ui?.gallery?.refreshing != true
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        ShowcaseStar(design, controller, ui, Modifier.weight(1f), available, inGallery)
+        CommunityFavoriteAction(design, host, available, useVisibleVector = inGallery)
+    }
+}
+
+/** A private local save, separate from the public account’s star. */
+@Composable
+internal fun CommunityFavoriteAction(
+    design: GalleryDesign,
+    host: NativeHostState,
+    available: Boolean,
+    useVisibleVector: Boolean = false
 ) {
     val localId = remember(design.id) { communityLocalId(design.id) }
     val local by host.store.states.collectAsState(initial = null)
+    val isSaved = local?.saved?.any { it.id == localId } == true
     val favorite = localId in local?.favorites.orEmpty()
-    var busy by remember(design.id) { mutableStateOf(false) }
+    var pending by remember(design.id) { mutableStateOf<Boolean?>(null) }
     var failed by remember(design.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        ShowcaseStar(design, controller, ui, Modifier.weight(1f))
-        IconButton(
-            enabled = local != null && !busy &&
-                (ui?.homeFailure == null || local?.saved?.any { it.id == localId } == true),
-            onClick = {
-                scope.launch {
-                    busy = true
+    LaunchedEffect(favorite, pending) {
+        if (favorite == pending) pending = null
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        IconToggleButton(
+            checked = pending ?: favorite,
+            enabled = local != null && pending == null && (available || isSaved),
+            onCheckedChange = { selected ->
+                if (pending == null) {
+                    pending = selected
                     failed = false
-                    try {
-                        host.favorites.toggle(design.id) {
-                            requireNotNull(host.controllers).transfer.downloadForFavorite(design.id)
+                    scope.launch {
+                        try {
+                            host.favorites.setFavorite(design.id, selected) {
+                                saveableVector(design).takeIf { useVisibleVector }
+                                    ?: requireNotNull(
+                                        host.controllers
+                                    ).transfer.downloadForFavorite(design.id)
+                            }
+                        } catch (e: CancellationException) {
+                            pending = null
+                            throw e
+                        } catch (_: Exception) {
+                            pending = null
+                            failed = true
                         }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        failed = true
-                    } finally {
-                        busy = false
                     }
                 }
-            }
+            },
+            colors = IconButtonDefaults.iconToggleButtonColors(
+                checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+            ),
+            modifier = Modifier.testTag("community-card-heart-${design.id}")
         ) {
             Icon(
                 painterResource(R.drawable.ic_action_heart),
                 contentDescription = stringResource(
-                    if (favorite) {
+                    if (pending ?: favorite) {
                         R.string.community_home_unfavorite
                     } else {
                         R.string.community_home_favorite
                     }
-                ),
-                tint = if (favorite) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                }
+                )
             )
         }
+        if (failed) FavoriteSaveError()
     }
-    if (failed) {
-        Text(
-            stringResource(R.string.community_home_save_failed),
-            color = MaterialTheme.colorScheme.error,
-            style = MaterialTheme.typography.labelSmall
-        )
-    }
+}
+
+@Composable
+private fun FavoriteSaveError() {
+    Text(
+        stringResource(R.string.community_home_save_failed),
+        color = MaterialTheme.colorScheme.error,
+        style = MaterialTheme.typography.labelSmall,
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+    )
+}
+
+private fun saveableVector(design: GalleryDesign): DownloadedDesign? {
+    val pointer = design.pointer
+    if (pointer == null || design.hasImage || design.expertMime != null) return null
+    return DownloadedDesign(
+        design.id,
+        design.title,
+        design.creatorId,
+        CommunityDesignPayload(pointer, null)
+    )
 }
 
 @Composable
@@ -124,20 +144,35 @@ private fun ShowcaseStar(
     design: GalleryDesign,
     controller: CommunityViewModel,
     ui: CommunityUiState?,
-    modifier: Modifier
+    modifier: Modifier,
+    available: Boolean,
+    inGallery: Boolean
 ) {
-    LaunchedEffect(controller, design.id, ui?.homeStars?.containsKey(design.id), ui?.homeFailure) {
-        controller.ensureCardStar(design.id)
+    val starred = ui?.homeStars?.get(design.id) == true
+    LaunchedEffect(controller, design.id, starred, available, inGallery) {
+        if (available) controller.ensureCardStar(design.id, inGallery)
     }
+    val label = stringResource(
+        if (starred) R.string.community_card_remove_star else R.string.community_card_add_star
+    )
     TextButton(
-        onClick = { controller.toggleHomeStar(design.id) },
-        enabled = controller.canInteract && ui?.homeFailure == null &&
-            design.id !in ui?.homeStarBusy.orEmpty(),
-        modifier = modifier
+        onClick = {
+            if (inGallery) {
+                controller.toggleGalleryStar(
+                    design.id
+                )
+            } else {
+                controller.toggleHomeStar(design.id)
+            }
+        },
+        enabled = controller.canInteract && available && design.id !in ui?.homeStarBusy.orEmpty(),
+        modifier = modifier.testTag("community-card-star-${design.id}").semantics {
+            contentDescription = label
+        }
     ) {
         Text(
             stringResource(R.string.community_home_rating, design.rating),
-            color = if (ui?.homeStars?.get(design.id) == true) {
+            color = if (starred) {
                 MaterialTheme.colorScheme.primary
             } else {
                 MaterialTheme.colorScheme.onSurfaceVariant

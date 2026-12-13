@@ -13,12 +13,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.espresso.Espresso.pressBack
@@ -115,9 +117,9 @@ class PreviewCommunityAccountEntryTest {
         val gateway = StubGateway(AtomicInteger(), AccountIdentity("fixture-owner", true))
         val account = CommunityAccountController(gateway) {}
         val data = ProfileFixture()
-        val catalog: CommunityCatalogRepository = InMemoryGalleryRepository(listOf(
-            GalleryDesign("fixture", "fixture-owner", "", "Fixture pointer", "", CommunityCategory.CLASSIC, 0)
-        ))
+        val catalog: CommunityCatalogRepository = InMemoryGalleryRepository((1..20).map { index ->
+            GalleryDesign("fixture-$index", "fixture-owner", "", "Fixture pointer $index", "", CommunityCategory.CLASSIC, 0)
+        })
         val gallery = CommunityViewModel(catalog, data)
         val session = CommunityHostControllers(
             gallery,
@@ -166,6 +168,8 @@ class PreviewCommunityAccountEntryTest {
             val signOut = context.getString(CommunityR.string.community_sign_out)
             val myDesigns = context.getString(CommunityR.string.community_my_designs)
             compose.onNodeWithText(search).performTextReplacement("Fixture")
+            compose.onNode(hasScrollToIndexAction()).performScrollToIndex(10)
+            compose.onNodeWithText("Fixture pointer 9").assertIsDisplayed()
             compose.onNodeWithText(myDesigns).assertDoesNotExist()
             compose.onNodeWithContentDescription(profile).performClick()
             compose.onNodeWithText(myDesigns).performScrollTo().assertIsDisplayed()
@@ -182,6 +186,7 @@ class PreviewCommunityAccountEntryTest {
             compose.onNodeWithContentDescription(profile).assertIsDisplayed()
             compose.onNodeWithText(myDesigns).assertDoesNotExist()
             assertEquals("Fixture", gallery.state.value.gallery.filter.search)
+            compose.onNodeWithText("Fixture pointer 9").assertIsDisplayed()
 
             compose.onNodeWithContentDescription(profile).performClick()
             compose.onNodeWithText(signOut).performScrollTo().performClick()

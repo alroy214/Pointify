@@ -39,7 +39,6 @@ fun CommunityTransferRoute(
         controller = gallery,
         onChooseSource = transfer::chooseSource,
         onPublish = transfer::preparePublication,
-        onOpenLocalPreview = transfer::preview,
         onReportDesign = onReportDesign,
         preview = preview,
         modifier = modifier,

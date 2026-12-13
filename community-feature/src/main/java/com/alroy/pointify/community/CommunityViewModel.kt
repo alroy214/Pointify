@@ -104,7 +104,8 @@ class CommunityViewModel(
                         refreshing = false),
                         canLoadMore = cursor != null,
                         homeCatalog = if (query == CatalogQuery()) page.designs else now.homeCatalog,
-                        homeFailure = null, publicCatalog = publicCatalog)
+                        homeFailure = if (query == CatalogQuery()) null else now.homeFailure,
+                        publicCatalog = if (query == CatalogQuery()) publicCatalog else now.publicCatalog)
                 }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
@@ -112,8 +113,12 @@ class CommunityViewModel(
                     val failure = communityFailure(e)
                     val failedGallery = it.gallery.copy(designs = emptyList(), refreshing = false,
                         loadState = GalleryLoadState.Failed, failure = failure)
-                    if (query.collection == CatalogCollection.EXPERT) {
-                        recentPages.keys.removeAll { key -> key.collection == CatalogCollection.EXPERT }
+                    if (query != CatalogQuery()) {
+                        if (query.collection == CatalogCollection.EXPERT) {
+                            recentPages.keys.removeAll { key -> key.collection == CatalogCollection.EXPERT }
+                        } else {
+                            recentPages.remove(query)
+                        }
                         it.copy(gallery = failedGallery)
                     } else {
                         val keepPublic = it.publicCatalog && failure == CommunityFailure.CONNECTION
@@ -128,18 +133,25 @@ class CommunityViewModel(
     }
 
     /** A bounded, shared first page; never start duplicate reads while the gallery is loading. */
-    fun ensureHomeLoaded() {
+    fun ensureHomeLoaded() = loadHome(retry = false)
+
+    fun retryHome() = loadHome(retry = true)
+
+    private fun loadHome(retry: Boolean) {
         val old = mutable.value
         if (closed || homeJob?.isActive == true || galleryJob?.isActive == true ||
             old.gallery.refreshing || old.homeStarBusy.isNotEmpty()) return
-        if (!galleryInitialized && old.gallery.loadState == GalleryLoadState.Loading) {
+        if (retry != (old.homeFailure != null)) return
+        val isDefaultGallery = CatalogQuery(old.gallery.filter.category, old.order, old.collection) == CatalogQuery()
+        if (!retry && !galleryInitialized && old.gallery.loadState == GalleryLoadState.Loading &&
+            old.screen == CommunityScreen.GALLERY && isDefaultGallery
+        ) {
             ensureLoaded()
             return
         }
-        if (old.gallery.loadState != GalleryLoadState.Ready) return
-        if (homeLoadedAt?.let { System.nanoTime() - it < HOME_CACHE_NANOS } == true) return
+        if (!retry && homeLoadedAt?.let { System.nanoTime() - it < HOME_CACHE_NANOS } == true) return
         val generation = ++homeRevision
-        mutable.value = old.copy(homeLoading = true, homeFailure = null)
+        mutable.value = old.copy(homeLoading = true)
         homeJob = viewModelScope.launch {
             try {
                 val ignored = catalog.loadIgnoredCreators()
@@ -150,7 +162,7 @@ class CommunityViewModel(
                     recentPages[CatalogQuery()] = page.designs
                     val current = mutable.value
                     mutable.value = current.copy(homeCatalog = page.designs, homeLoading = false,
-                        publicCatalog = publicCatalog,
+                        publicCatalog = publicCatalog, homeFailure = null,
                         gallery = current.gallery.copy(filter = current.gallery.filter.copy(
                             ignoredCreators = ignored)))
                 }
@@ -158,13 +170,14 @@ class CommunityViewModel(
             catch (e: Exception) {
                 if (generation == homeRevision) {
                     val failure = communityFailure(e)
-                    val cached = mutable.value.homeCatalog.takeIf {
-                        mutable.value.publicCatalog && failure == CommunityFailure.CONNECTION
+                    val current = mutable.value
+                    val cached = current.homeCatalog.takeIf {
+                        current.publicCatalog && failure == CommunityFailure.CONNECTION
                     }
-                    resetSession()
-                    mutable.value = mutable.value.copy(homeCatalog = cached, publicCatalog = cached != null,
-                        homeFailure = failure, gallery = GalleryState(
-                        loadState = GalleryLoadState.Failed, failure = failure))
+                    homeLoadedAt = null
+                    if (cached == null) recentPages.remove(CatalogQuery())
+                    mutable.value = current.copy(homeCatalog = cached, publicCatalog = cached != null,
+                        homeFailure = failure, homeLoading = false)
                 }
             }
         }
@@ -302,12 +315,15 @@ class CommunityViewModel(
         val old = mutable.value
         val home = old.homeCatalog ?: return
         if (home.none { it.id == id }) return
-        if (old.collection != CatalogCollection.DESIGNS || old.gallery.designs.none { it.id == id }) {
+        if (old.collection != CatalogCollection.DESIGNS || old.gallery.loadState != GalleryLoadState.Ready ||
+            old.gallery.designs.none { it.id == id }
+        ) {
             galleryJob?.cancel()
             revision++
             cursor = null
             mutable.value = old.copy(collection = CatalogCollection.DESIGNS, order = CatalogOrder.NEWEST, canLoadMore = false,
                 loadingMore = false, gallery = old.gallery.copy(designs = home,
+                    loadState = GalleryLoadState.Ready, failure = null,
                     filter = old.gallery.filter.copy(category = null, search = "")))
         }
         select(id)

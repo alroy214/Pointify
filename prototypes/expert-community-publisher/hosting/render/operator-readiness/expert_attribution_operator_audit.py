@@ -42,7 +42,7 @@ def audit_demo(db):
     return _bounded_inventory(db, "complete_demo_inventory")
 
 
-def _bounded_inventory(db, complete_status):
+def _bounded_inventory(db, complete_status, *, note_incomplete=lambda _: None):
     def inspect(tx):
         after = None
         counts = dict(matched=0, unattributed=0, mismatched=0, unknown=0)
@@ -53,6 +53,7 @@ def _bounded_inventory(db, complete_status):
             ids = [key for key, _ in raw]
             if (ids != sorted(ids) or any(not _is_id(key) for key in ids)
                     or (after is not None and ids and ids[0] <= after)):
+                note_incomplete("inventory_validation")
                 return AttributionAudit("incomplete_inventory"), []
             for key, row in raw[:PAGE_MAX]:
                 proof = _attribute(db, tx, key, row)
@@ -67,10 +68,12 @@ def _bounded_inventory(db, complete_status):
                 elif proof.status in _UNKNOWN:
                     counts["unknown"] += 1
                 else:
+                    note_incomplete("inventory_validation")
                     return AttributionAudit("incomplete_inventory"), []
                 if proof.status in ("existing_owner_verified", "legacy_owner_verified"):
                     bucket = _BUCKETS.get((proof.provider, proof.generation))
                     if bucket is None:
+                        note_incomplete("inventory_validation")
                         return AttributionAudit("incomplete_inventory"), []
                     generations[bucket] += 1
             if len(raw) <= PAGE_MAX:
@@ -78,11 +81,13 @@ def _bounded_inventory(db, complete_status):
                                         missing_owner_key=missing_owner_key,
                                         generations=tuple(sorted(generations.items()))), []
             after = ids[PAGE_MAX - 1]
+        note_incomplete("inventory_limit")
         return AttributionAudit("incomplete_inventory"), []
 
     try:
         return db.transact(inspect, read_only=True)
     except (RuntimeError, OSError, ValueError, KeyError, TypeError):
+        note_incomplete("snapshot_error")
         return AttributionAudit("incomplete_inventory")
 
 

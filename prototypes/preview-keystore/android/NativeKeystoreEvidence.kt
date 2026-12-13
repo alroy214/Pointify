@@ -3,15 +3,12 @@ package com.alroy.pointify.community.firebase
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyInfo
 import android.security.keystore.KeyProperties
-import java.io.ByteArrayOutputStream
-import java.io.DataOutputStream
 import java.security.KeyFactory
 import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.Signature
 import java.security.cert.X509Certificate
 import java.security.spec.ECGenParameterSpec
-import java.util.Base64
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -37,12 +34,10 @@ internal class NativeKeystoreEvidence(
             context.ensureActive()
             val certs = keys.createHardwareSigningKey(alias, nonce) ?: return@withContext null
             context.ensureActive()
-            if (certs.size !in 3..6 || certs.any { it.size !in 1..4096 }) return@withContext null
-            val size = 2 + certs.sumOf { 2 + it.size } + 2 + 72
-            if (size > 6144) return@withContext null
+            if (!KeystoreEnvelopeWriter.fitsBeforeSigning(certs)) return@withContext null
             val proof = keys.sign(alias, DOMAIN + nonce) ?: return@withContext null
             context.ensureActive()
-            encodeEvidence(certs, proof)
+            KeystoreEnvelopeWriter.encode(certs, proof)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -56,24 +51,6 @@ internal class NativeKeystoreEvidence(
             }
         }
         evidence.takeIf { removed }
-    }
-
-    // Fixture wire proposal only. A trusted decoder must independently check all fields.
-    private fun encodeEvidence(chain: List<ByteArray>, signature: ByteArray): String? {
-        if (signature.size !in 8..72) return null
-        val buffer = ByteArrayOutputStream()
-        DataOutputStream(buffer).use { data ->
-            data.writeByte(1)
-            data.writeByte(chain.size)
-            for (der in chain) {
-                data.writeShort(der.size)
-                data.write(der)
-            }
-            data.writeShort(signature.size)
-            data.write(signature)
-        }
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(buffer.toByteArray())
-            .takeIf { it.length <= 8192 }
     }
 
     private companion object {

@@ -74,7 +74,7 @@ def capture_known_scope_manifest(worker,lease):
             or worker.last_verified[2].known_public_vector_backup_clear is not True
             or worker.last_verified[2].findings != ("expert_retirement_receipt_retained_by_contract",)
             or not all(value is True for value in (worker.last_client_leaves_clear,worker.last_curated_clear,
-                                                    worker.last_quota_clear))
+                                                    worker.last_quota_clear,worker.last_historical_clear))
             or not worker._fence(lease)
             or not prior or worker.db.transact(read,read_only=True)!=prior):
         raise Rejected("known-scope independent evidence unavailable")

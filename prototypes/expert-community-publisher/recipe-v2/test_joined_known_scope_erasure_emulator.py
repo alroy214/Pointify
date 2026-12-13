@@ -89,6 +89,48 @@ class KnownScopeFixture(unittest.TestCase):
             self.assertEqual(worker.step(self.now),"advanced",self.get((_JOB,self.key))[0].fields["phase"])
         self.fail("durable phase did not advance")
 
+    def stage_historical_v1(self):
+        def records(uid):
+            detail=("expertPublications",uid+"_2")
+            child=(*detail,"media","current")
+            index=("expertCatalog",uid+"_2")
+            wire={"schema":1,"mime":"image/png","sha256":"f"*64,"payload":b"fixture"}
+            self.put(detail,{"ownerUid":uid,"slot":"2","status":"published"})
+            self.put(child,wire)
+            self.put(index,{"ownerUid":uid,"status":"published","mime":"image/png"})
+            return detail,child,index
+        own=records(self.uid)
+        other=records(self.neighbor)
+        review=("expertStages","e"*64)
+        lock=("expertStageLocks",self.uid)
+        self.put(review,{"ownerUid":self.uid,"slot":3,"state":"pending","expiresAt":AT,"media":{"unchanged":True}})
+        self.put(lock,{"state":"pending","ticket":"e"*64,"expiresAt":AT})
+        return (*own,review,lock),other
+
+    def test_historical_v1_both_public_and_private_rows_are_removed_without_affecting_neighbor(self):
+        own,other=self.stage_historical_v1()
+        before=self.get(*other)
+        self.store.start_verified(self.identity,confirm=True)
+        self.step_to(self.worker(),Phase.VERIFY)
+        restart=self.worker()
+        self.assertEqual(restart.step(self.now),"retry")
+        self.assertTrue(restart.last_historical_clear)
+        self.assertEqual(self.get(*own),[None]*5)
+        self.assertEqual(self.get(*other),before)
+        self.assertIn(self.uid,self.auth)
+
+    def test_historical_v1_unknown_orphan_is_not_touched_and_prevents_progress(self):
+        own,other=self.stage_historical_v1()
+        orphan=("expertPublications",self.uid+"_4","media","unproven")
+        self.put(orphan,{"legacy":True})
+        self.store.start_verified(self.identity,confirm=True)
+        w=self.worker()
+        self.step_to(w,Phase.PROFILE_HANDLES)
+        before=self.get(*own,*other,orphan)
+        self.assertEqual(w.step(self.now),"retry")
+        self.assertEqual(self.get(*own,*other,orphan),before)
+        self.assertIn(self.uid,self.auth)
+
     def replace_public_with_legacy_shape(self):
         canonical, = self.get(self.media)
         self.put(self.media,{key:value for key,value in canonical.fields.items() if key != "ownerKey"})
@@ -271,7 +313,9 @@ if __name__=="__main__":
         "test_quota_refuses_mutation_when_writer_fence_drops",
         "test_legacy_media_removed_only_with_reconciled_trusted_ancestry",
         "test_legacy_media_without_canonical_recipe_proof_is_not_removed",
+        "test_historical_v1_both_public_and_private_rows_are_removed_without_affecting_neighbor",
+        "test_historical_v1_unknown_orphan_is_not_touched_and_prevents_progress",
     ))
     result=unittest.TextTestRunner(verbosity=2).run(suite)
-    if result.skipped or not result.wasSuccessful() or result.testsRun!=10:
+    if result.skipped or not result.wasSuccessful() or result.testsRun!=12:
         raise SystemExit(1)

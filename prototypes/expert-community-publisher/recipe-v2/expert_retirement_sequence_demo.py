@@ -20,7 +20,8 @@ _ELIGIBLE = "expertV2DemoPrivateMilestones"
 _PRIVATE_CLEANUP_ROOT = "expertV2DemoPrivateCleanupReceipts"
 _JOINED_ROOTS = frozenset(("designs", "pointifyPrivateBackups", "profiles", "handles",
                            "expertPresetBoard", "expertPresetEntitlements", "expertPresetRegistry",
-                           "expertV2QuotaAccount", "expertV2QuotaCommunity"))
+                           "expertV2QuotaAccount", "expertV2QuotaCommunity",
+                           "expertPublications", "expertCatalog", "expertStages", "expertStageLocks"))
 _ROOTS = {_JOB, _EXPERT, _VECTOR, _COUNTS, _FEED, _JOBS, _PUBLIC, _REVIEWS, _SLOTS,
           _PENDING, _ELIGIBLE, PIN_COLLECTION, COLLECTION, SEAL_COLLECTION}
 

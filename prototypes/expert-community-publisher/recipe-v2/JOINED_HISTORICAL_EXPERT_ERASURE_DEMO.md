@@ -1,0 +1,7 @@
+# Historical V1 Expert account-erasure scope (#212)
+
+The historical `DurableExpertPublisher` owns an account's V1 published parent, its exact media/current child, catalog projection, private staged reviews and stage lock. Keep this separate from V2 publications and from curated app-owned assets.
+
+The closed joined coordinator scans bounded metadata-only rows, proves canonical owner/slot relationships, reconciles publication/child/catalog group and stage/lock links, checks nested collection inventory and atomically removes only the owned exact versions under a synthetic exclusive writer / current lease and generation. Separately verifies absence from a restarted VERIFY worker before capturing any terminal evidence. The reads omit all image payload and private review content. Unknown slots, opaque schema, or unresolved descendants remain blocked.
+
+Evidence: 12/12 joined Firestore Emulator v1.19.8 cases and 4/4 durable terminal regressions. Positive closed fixture physically removes all five owned V1 rows and preserves unrelated public/catalog/media rows; bad orphan legacy child leaves both parties unchanged and prevents progression. No Auth deletion, mounted route, live data, signing or deployment. This bounded rehearsal cannot establish all historical or missing-parent opaque stage variants, actual provider route/cache absence, or independently prove complete active writer coverage. Keep #212 open pending those real gates.

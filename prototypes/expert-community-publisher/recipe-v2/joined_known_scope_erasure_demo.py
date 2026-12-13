@@ -16,6 +16,7 @@ from joined_erasure_verify_demo import observe_joined
 from joined_client_leaves_demo import visit as visit_client_leaves
 from joined_curated_erasure_demo import visit_curated
 from joined_quota_erasure_demo import visit_quota
+from joined_historical_expert_erasure_demo import visit_historical
 
 
 class JoinedKnownScopeErasureDemo:
@@ -34,6 +35,7 @@ class JoinedKnownScopeErasureDemo:
         self.last_client_leaves_clear = None
         self.last_curated_clear = None
         self.last_quota_clear = None
+        self.last_historical_clear = None
         self.expert = ExpertSequenceDemo(db, store, generation=generation,
                                          fake_writer_exclusive=self._writer, joined_fixture=True)
         proofs = dict(lookup_generation=fixture_auth_generations.get, writes_quiesced=self._fence)
@@ -96,7 +98,8 @@ class JoinedKnownScopeErasureDemo:
         if phase is not lease.progress.phase or not self._fence(lease):
             raise Rejected("synthetic fence unavailable")
         if phase is Phase.PROFILE_HANDLES and cursor is None:
-            removed = visit_quota(self, lease, remove=True)
+            removed = visit_historical(self, lease, remove=True)
+            removed += visit_quota(self, lease, remove=True)
             removed += visit_curated(self, lease, remove=True)
             removed += visit_client_leaves(self, lease, remove=True)
             result = self._profile(lease,erase_fixture_profile)
@@ -133,6 +136,7 @@ class JoinedKnownScopeErasureDemo:
         self.last_client_leaves_clear = visit_client_leaves(self, lease, remove=False)
         self.last_curated_clear = visit_curated(self, lease, remove=False)
         self.last_quota_clear = visit_quota(self, lease, remove=False)
+        self.last_historical_clear = visit_historical(self, lease, remove=False)
         # Fact of a retained data-bearing public receipt and unresolved legacy,
         # quota and live-writer coverage forbids claiming whole-account absence.
         return Verification(Page(None,0),True)

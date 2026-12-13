@@ -95,6 +95,23 @@ def settings_in_navigation(root):
         root = ui()
     return wait_for("Settings")
 
+def reveal_earlier(root, label):
+    for _ in range(4):
+        if bottom_match_bounds(root, label):
+            return root
+        scrolls = [
+            node for node in root.iter("node")
+            if node.get("class") == "android.widget.ScrollView"
+        ]
+        assert scrolls, f"No vertical viewport while looking for {label}"
+        left, top, right, bottom = map(int, re.findall(r"\d+", scrolls[0].get("bounds", "")))
+        x = left + max(8, (right - left) // 50)
+        inset = (bottom - top) // 5
+        adb("shell", "input", "swipe", str(x), str(top + inset),
+            str(x), str(bottom - inset), "500")
+        root = ui()
+    return wait_for(label)
+
 def requested_permissions(package_dump):
     for index, line in enumerate(package_dump.splitlines()):
         if line.strip() == "requested permissions:":
@@ -127,22 +144,11 @@ tap(root, "App appearance")
 # The overview link now opens Settings at the appearance section, not its top.
 root = wait_for("Settings", "Theme")
 tap(root, "Back")
-root = wait_for("Pointify", "App appearance", "Expand Settings")
+# Back restores the overview scroll. On narrow screens its Settings heading can be above view.
+root = reveal_earlier(wait_for("Pointify", "App appearance"), "Expand Settings")
 tap(root, "Expand Settings")
 # Normal expansion keeps the detail scroll; explicitly scroll up to check the first panel.
-root = wait_for("Settings", "Theme")
-scrolls = [node for node in root.iter("node") if node.get("class") == "android.widget.ScrollView"]
-assert scrolls, "Settings detail has no vertical scroll viewport"
-x1, y1, x2, y2 = map(int, re.findall(r"\d+", scrolls[0].get("bounds", "")))
-# Use the outer padding so neither the theme carousel nor a slider captures the gesture.
-x = x1 + max(8, (x2 - x1) // 50)
-for _ in range(4):
-    if matches(root, "Pointer behavior"):
-        break
-    start_y = y1 + (y2 - y1) // 5
-    end_y = y2 - (y2 - y1) // 5
-    adb("shell", "input", "swipe", str(x), str(start_y), str(x), str(end_y), "500")
-    root = ui()
+reveal_earlier(wait_for("Settings", "Theme"), "Pointer behavior")
 wait_for("Settings", "Pointer behavior")
 adb("shell", "am", "force-stop", PACKAGE)
 launch()

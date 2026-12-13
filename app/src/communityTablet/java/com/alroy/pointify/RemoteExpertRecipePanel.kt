@@ -70,7 +70,13 @@ internal fun RemoteExpertRecipePanel(
         review = null
         pending = null
         refreshGeneration++
-        val state = client.state(slot.slot, slot.ownerUid)
+        val before = client.state(slot.slot, slot.ownerUid)
+        val state = if (before.status == "submitted" || before.status == "waiting_for_retry") {
+            client.dispatch(slot.slot, slot.ownerUid)
+            client.state(slot.slot, slot.ownerUid)
+        } else {
+            before
+        }
         show(state)
         if (stage == RecipeReviewStage.PENDING) pending = state
     }

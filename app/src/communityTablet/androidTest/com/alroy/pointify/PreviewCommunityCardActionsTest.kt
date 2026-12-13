@@ -4,15 +4,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.platform.app.InstrumentationRegistry
 import com.alroy.pointify.community.CommunityCategory
@@ -28,6 +27,7 @@ import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.StudioStore
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -54,10 +54,14 @@ class PreviewCommunityCardActionsTest {
             heart.assertIsOff()
             fixture.assertFavorite(present = false)
 
+            val save = CompletableDeferred<Unit>()
+            compose.runOnIdle { fixture.social.nextSave = save }
             star.assertIsEnabled().performTouchInput { click() }
-            compose.onNodeWithText("★ 1").assertIsDisplayed()
+            star.assertIsNotEnabled().assertTextContains("0")
+            compose.runOnIdle { save.complete(Unit) }
+            star.assertTextContains("1")
             star.assertIsEnabled().performTouchInput { click() }
-            compose.onNodeWithText("★ 0").assertIsDisplayed()
+            star.assertTextContains("0")
             assertEquals(listOf(true, false), fixture.social.writes)
             assertEquals(0, fixture.opens.get())
         }
@@ -159,6 +163,7 @@ class PreviewCommunityCardActionsTest {
     private class SocialFixture(private val verified: Boolean) : CommunitySocialRepository {
         private var starred = false
         val writes = mutableListOf<Boolean>()
+        var nextSave: CompletableDeferred<Unit>? = null
 
         override suspend fun loadSocial(designId: String) = DesignSocialState(
             designId,
@@ -171,6 +176,9 @@ class PreviewCommunityCardActionsTest {
         )
 
         override suspend fun setStar(designId: String, starred: Boolean): DesignSocialState {
+            val pending = nextSave
+            nextSave = null
+            pending?.await()
             this.starred = starred
             writes += starred
             return loadSocial(designId)

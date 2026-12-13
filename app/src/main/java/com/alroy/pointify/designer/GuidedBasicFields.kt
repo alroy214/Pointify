@@ -46,7 +46,11 @@ internal fun GuidedBasicFields(
     GuidedShapePicker(shape) { shape = it }
     GuidedColorPicker(fill, { fill = it }, R.string.designer_guided_fill, "fill", allowNone = false)
     GuidedColorPicker(
-        outline, { outline = it }, R.string.designer_guided_outline, "outline", allowNone = true
+        outline,
+        { outline = it },
+        R.string.designer_guided_outline,
+        "outline",
+        allowNone = true
     )
     if (request.isNotEmpty()) {
         TextButton(

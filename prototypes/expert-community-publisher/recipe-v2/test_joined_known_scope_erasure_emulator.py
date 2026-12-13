@@ -89,6 +89,53 @@ class KnownScopeFixture(unittest.TestCase):
             self.assertEqual(worker.step(self.now),"advanced",self.get((_JOB,self.key))[0].fields["phase"])
         self.fail("durable phase did not advance")
 
+    def seed_quota(self):
+        def account(day,uid):
+            return ("expertV2QuotaAccount",day+"-"+sha256(uid.encode()).hexdigest())
+        owned = tuple(account(day,self.uid) for day in ("2026-12-11","2026-12-13"))
+        neighbor = account("2026-12-13",self.neighbor)
+        community = ("expertV2QuotaCommunity","2026-12-13")
+        for path in (*owned,neighbor):
+            self.put(path,{"requests":0 if path == owned[0] else 3})
+        self.put(community,{"primary":7,"renders":8})
+        return owned,(neighbor,community)
+
+    def test_quota_known_owner_rows_removed_without_touching_aggregate(self):
+        owned,unaffected=self.seed_quota()
+        curated,assets=self.seed_curated()
+        self.store.start_verified(self.identity,confirm=True)
+        before=self.get(*unaffected,*assets)
+        self.step_to(self.worker(),Phase.VERIFY)
+        restart=self.worker()
+        self.assertEqual(restart.step(self.now),"retry")
+        self.assertTrue(restart.last_quota_clear and restart.last_curated_clear)
+        self.assertEqual(self.get(*owned,*curated),[None]*5)
+        self.assertEqual(self.get(*unaffected,*assets),before)
+        self.assertIn(self.uid,self.auth)
+
+    def test_quota_unknown_layout_stops_and_no_owner_or_aggregate_writes(self):
+        owned,unaffected=self.seed_quota()
+        unknown=("expertV2QuotaAccount","2026-02-30-"+sha256(self.uid.encode()).hexdigest())
+        self.put(unknown,{"requests":2})
+        self.store.start_verified(self.identity,confirm=True)
+        before=self.get(*owned,*unaffected,unknown)
+        worker=self.worker()
+        self.step_to(worker,Phase.PROFILE_HANDLES)
+        self.assertEqual(worker.step(self.now),"retry")
+        self.assertEqual(self.get(*owned,*unaffected,unknown),before)
+        self.assertIn(self.uid,self.auth)
+
+    def test_quota_refuses_mutation_when_writer_fence_drops(self):
+        owned,unaffected=self.seed_quota()
+        self.store.start_verified(self.identity,confirm=True)
+        worker=self.worker()
+        self.step_to(worker,Phase.PROFILE_HANDLES)
+        self.exclusive=False
+        before=self.get(*owned,*unaffected)
+        self.assertEqual(worker.step(self.now),"retry")
+        self.assertEqual(self.get(*owned,*unaffected),before)
+        self.assertIn(self.uid,self.auth)
+
     def seed_curated(self):
         asset = "c" * 64
         board = ("expertPresetBoard", "b01")
@@ -193,7 +240,10 @@ if __name__=="__main__":
         "test_curated_removes_all_exact_owned_slots_without_removing_shared_assets",
         "test_curated_unknown_slot_halts_before_any_mutation",
         "test_curated_orphan_descendant_blocks_and_is_not_removed",
+        "test_quota_known_owner_rows_removed_without_touching_aggregate",
+        "test_quota_unknown_layout_stops_and_no_owner_or_aggregate_writes",
+        "test_quota_refuses_mutation_when_writer_fence_drops",
     ))
     result=unittest.TextTestRunner(verbosity=2).run(suite)
-    if result.skipped or not result.wasSuccessful() or result.testsRun!=5:
+    if result.skipped or not result.wasSuccessful() or result.testsRun!=8:
         raise SystemExit(1)

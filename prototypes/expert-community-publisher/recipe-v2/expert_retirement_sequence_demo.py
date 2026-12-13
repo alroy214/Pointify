@@ -19,7 +19,8 @@ _PENDING = "expertV2DemoPendingAttribution"
 _ELIGIBLE = "expertV2DemoPrivateMilestones"
 _PRIVATE_CLEANUP_ROOT = "expertV2DemoPrivateCleanupReceipts"
 _JOINED_ROOTS = frozenset(("designs", "pointifyPrivateBackups", "profiles", "handles",
-                           "expertPresetBoard", "expertPresetEntitlements", "expertPresetRegistry"))
+                           "expertPresetBoard", "expertPresetEntitlements", "expertPresetRegistry",
+                           "expertV2QuotaAccount", "expertV2QuotaCommunity"))
 _ROOTS = {_JOB, _EXPERT, _VECTOR, _COUNTS, _FEED, _JOBS, _PUBLIC, _REVIEWS, _SLOTS,
           _PENDING, _ELIGIBLE, PIN_COLLECTION, COLLECTION, SEAL_COLLECTION}
 
@@ -47,7 +48,8 @@ class ExpertSequenceDemo:
         self._roots(include_private_cleanup=include_private_cleanup)
 
     def _roots(self, *, include_private_cleanup=False):
-        result = self.db.request("POST", ":listCollectionIds", {"pageSize": 20})
+        limit = len(_ROOTS | _JOINED_ROOTS | {_PRIVATE_CLEANUP_ROOT}) + 1 if self._joined_fixture else 20
+        result = self.db.request("POST", ":listCollectionIds", {"pageSize": limit})
         names = result.get("collectionIds", [])
         if (result.get("nextPageToken") or type(names) is not list
                 or any(type(k) is not str or k not in _ROOTS and not (include_private_cleanup is True

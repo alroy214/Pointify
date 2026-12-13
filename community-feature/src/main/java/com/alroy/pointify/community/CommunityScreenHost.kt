@@ -85,15 +85,12 @@ fun CommunityScreenHost(
                     designActions = designActions.takeIf { state.collection == CatalogCollection.DESIGNS },
                     onPublishEmpty = if (allowPublish) controller::openPublish else null,
                     header = {
-                        if (state.gallery.loadState == GalleryLoadState.Ready) {
-                            GalleryActions(state.order, controller::order, controller::refresh,
-                                controller::openPublish, onMyDesigns, galleryFooter != null || !allowPublish,
-                                showSort = state.collection == CatalogCollection.DESIGNS,
-                                refreshing = state.gallery.refreshing)
-                        } else {
-                            Text(stringResource(R.string.community_discover),
-                                style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
-                        }
+                        GalleryActions(
+                            state.order, controller::order, controller::refresh, controller::openPublish,
+                            onMyDesigns, galleryFooter != null || !allowPublish,
+                            showSort = state.collection == CatalogCollection.DESIGNS,
+                            canRefresh = state.gallery.loadState == GalleryLoadState.Ready && !state.gallery.refreshing,
+                        )
                     })
             }
             CommunityScreen.DETAILS -> CommunityDesignDetails(
@@ -127,7 +124,7 @@ private fun GalleryActions(
     onMyDesigns: (() -> Unit)?,
     embedded: Boolean,
     showSort: Boolean,
-    refreshing: Boolean,
+    canRefresh: Boolean,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -150,7 +147,7 @@ private fun GalleryActions(
             Text(stringResource(R.string.community_my_designs))
         }
         if (showSort) Box {
-            OutlinedButton(onClick = { menuOpen = true }, enabled = !refreshing) {
+            OutlinedButton(onClick = { menuOpen = true }) {
                 Icon(
                     painterResource(R.drawable.ic_community_sort),
                     contentDescription = null,
@@ -172,7 +169,7 @@ private fun GalleryActions(
                 }
             }
         }
-        GalleryRefreshButton(onRefresh, enabled = !refreshing)
+        GalleryRefreshButton(onRefresh, enabled = canRefresh)
     }
 }
 

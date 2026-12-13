@@ -21,12 +21,10 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -41,11 +39,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.alroy.pointify.community.CommunityAccountEntry
 import com.alroy.pointify.community.CommunityFailure
 import com.alroy.pointify.community.CommunityUiState
 import com.alroy.pointify.community.CommunityViewModel
@@ -82,13 +77,6 @@ internal fun CommunityHomeShowcase(open: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             ShowcaseHeader(open)
-            host?.owner?.let { owner ->
-                CommunityAccountEntry(
-                    owner.account,
-                    owner.googleAvailable,
-                    Modifier.align(Alignment.End)
-                )
-            }
             ShowcaseBody(host, controller, ui, open)
         }
     }
@@ -97,12 +85,9 @@ internal fun CommunityHomeShowcase(open: () -> Unit) {
 @Composable
 private fun ShowcaseHeader(open: () -> Unit) {
     val title = stringResource(R.string.community_host_title)
-    val expand = stringResource(R.string.a11y_expand_section, title)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-        TextButton(onClick = open, modifier = Modifier.semantics { contentDescription = expand }) {
-            Text(stringResource(R.string.community_home_open))
-        }
+        ExpandButton(title, open)
     }
 }
 
@@ -141,7 +126,7 @@ private fun ShowcaseLoadedBody(
             }
         )
         !designs.isNullOrEmpty() -> ShowcaseCatalog(designs, host, controller, ui, failure, open)
-        designs != null -> ShowcaseNotice(R.string.community_home_empty, open)
+        designs != null -> ShowcaseNotice(R.string.community_home_empty, empty = true)
         ui.homeLoading || ui.gallery.loadState == GalleryLoadState.Loading -> ShowcaseSkeleton()
         else -> ShowcaseNotice(R.string.community_home_guest)
     }
@@ -171,7 +156,7 @@ private fun ShowcaseCatalog(
 }
 
 @Composable
-private fun ShowcaseNotice(message: Int, open: (() -> Unit)? = null) {
+private fun ShowcaseNotice(message: Int, empty: Boolean = false) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
@@ -185,27 +170,24 @@ private fun ShowcaseNotice(message: Int, open: (() -> Unit)? = null) {
             Icon(
                 painterResource(R.drawable.ic_action_nav_community),
                 contentDescription = null,
-                modifier = Modifier.size(if (open != null) 40.dp else 24.dp),
+                modifier = Modifier.size(if (empty) 40.dp else 24.dp),
                 tint = MaterialTheme.colorScheme.primary
             )
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     stringResource(message),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = if (open != null) {
+                    style = if (empty) {
                         MaterialTheme.typography.titleMedium
                     } else {
                         MaterialTheme.typography.bodyMedium
                     }
                 )
-                if (open != null) {
+                if (empty) {
                     Text(
                         stringResource(R.string.community_home_empty_message),
                         style = MaterialTheme.typography.bodyMedium
                     )
-                    FilledTonalButton(onClick = open) {
-                        Text(stringResource(R.string.community_home_open))
-                    }
                 }
             }
         }

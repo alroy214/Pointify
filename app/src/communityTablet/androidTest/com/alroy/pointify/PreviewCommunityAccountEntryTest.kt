@@ -2,20 +2,28 @@ package com.alroy.pointify
 
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -26,9 +34,12 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.alroy.pointify.community.AccountIdentity
 import com.alroy.pointify.community.CommunityAccountController
+import com.alroy.pointify.community.CommunityAccountDestination
 import com.alroy.pointify.community.CommunityAccountGateway
 import com.alroy.pointify.community.CommunityCatalogRepository
 import com.alroy.pointify.community.CommunityCategory
@@ -61,6 +72,7 @@ import com.alroy.pointify.community.ReportReason
 import com.alroy.pointify.core.Appearance
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -157,6 +169,146 @@ class PreviewCommunityAccountEntryTest {
                 session.ownPublications.close()
                 session.moderation.close()
                 session.profile?.close()
+            }
+        }
+    }
+
+    @Test
+    fun rtlAccountTabOpensTheOnlyVerifiedProfileEvenWhenCatalogFails() {
+        val account = CommunityAccountController(
+            StubGateway(AtomicInteger(), AccountIdentity("fixture-owner", true))
+        ) {}
+        try {
+            compose.setContent {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    MaterialTheme { OfflineAccountFixture(account) }
+                }
+            }
+            verifyOfflineAccountJourney()
+        } finally {
+            compose.runOnIdle { account.close() }
+        }
+    }
+
+    @Test
+    fun accountAvatarFitsAtTheEndOfTheCompactPhoneBar() {
+        compose.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                MaterialTheme {
+                    Box(Modifier.width(360.dp)) {
+                        StudioBottomBar(
+                            progress = 5f,
+                            activeSection = Screen.Account,
+                            select = {},
+                            expand = {},
+                            accountAvatar = { StudioCommunityAccountAvatar() }
+                        )
+                    }
+                }
+            }
+        }
+        val account = compose.onNodeWithTag("nav-Account")
+        val settings = compose.onNodeWithTag("nav-Settings")
+        account.assertIsDisplayed().assertIsSelected().assertWidthIsAtLeast(48.dp)
+        settings.assertIsDisplayed()
+        val accountBounds = account.fetchSemanticsNode().boundsInRoot
+        val indicator = compose.onNodeWithTag(
+            "navigation-indicator"
+        ).fetchSemanticsNode().boundsInRoot
+        assertTrue(accountBounds.center.x > settings.fetchSemanticsNode().boundsInRoot.center.x)
+        assertTrue(kotlin.math.abs(indicator.center.x - accountBounds.center.x) < 2f)
+    }
+
+    private fun verifyOfflineAccountJourney() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val profile = context.getString(CommunityR.string.community_my_profile)
+        val signOut = context.getString(CommunityR.string.community_sign_out)
+        val expand = context.getString(
+            R.string.a11y_expand_section,
+            context.getString(R.string.community_host_title)
+        )
+        val account = compose.onNodeWithTag("nav-Account")
+        val settings = compose.onNodeWithTag("nav-Settings")
+        assertTrue(
+            account.fetchSemanticsNode().boundsInRoot.center.x <
+                settings.fetchSemanticsNode().boundsInRoot.center.x
+        )
+        compose.onNodeWithTag("home-community-showcase").assertIsDisplayed()
+        compose.onNodeWithText(profile).assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.community_home_open)).assertDoesNotExist()
+        compose.onNodeWithContentDescription(expand).performClick()
+        compose.onNodeWithTag("nav-Community").assertIsSelected()
+        compose.onNodeWithContentDescription(profile).assertDoesNotExist()
+        account.performClick().assertIsSelected()
+        compose.onNodeWithText(signOut).assertIsDisplayed()
+        compose.onNodeWithTag("studio-back").performClick()
+        compose.onNodeWithTag("nav-Community").assertIsSelected()
+        account.performClick()
+        compose.onNodeWithTag("community-account-settings").performClick()
+        settings.assertIsSelected()
+        account.performClick()
+        compose.onNodeWithText(signOut).performClick()
+        compose.onNodeWithText(
+            context.getString(CommunityR.string.community_email)
+        ).performScrollTo().assertIsDisplayed()
+    }
+
+    @Composable
+    private fun OfflineAccountFixture(account: CommunityAccountController) {
+        var screen by remember { mutableStateOf(Screen.Home) }
+        var accountOpen by remember { mutableStateOf(false) }
+        val select: (Screen) -> Unit = {
+            if (it == Screen.Account) {
+                accountOpen = true
+            } else {
+                accountOpen = false
+                screen = it
+            }
+        }
+        val accountContent: (@Composable () -> Unit)? = if (accountOpen) {
+            {
+                CommunityAccountDestination(
+                    account,
+                    false,
+                    null,
+                    preview = { _, _ -> },
+                    close = { accountOpen = false },
+                    settingsLabel = stringResource(R.string.ui_settings),
+                    onSettings = { select(Screen.Settings) }
+                )
+            }
+        } else {
+            null
+        }
+        StudioScaffold(
+            page = if (accountOpen) Screen.Account else screen,
+            appearance = Appearance(bottomNavigation = true),
+            scrollProgress = 0f,
+            visibleSection = screen,
+            transitioningSection = null,
+            previewSeconds = 0,
+            snackbar = remember { SnackbarHostState() },
+            onBack = { select(Screen.Home) },
+            onSelect = select,
+            onExpand = select,
+            accountAvatar = { StudioCommunityAccountAvatar() },
+            accountContent = accountContent
+        ) { insets, _, _ ->
+            Column(Modifier.padding(insets)) {
+                if (screen == Screen.Home) {
+                    CommunityHomeShowcase { select(Screen.Community) }
+                } else if (screen == Screen.Community) {
+                    CommunityHostRoute(
+                        account,
+                        false,
+                        null,
+                        onOpenGallery = {},
+                        onExit = {},
+                        preview = { _, _ -> },
+                        openFailed = true,
+                        showAccountEntry = false
+                    )
+                }
             }
         }
     }

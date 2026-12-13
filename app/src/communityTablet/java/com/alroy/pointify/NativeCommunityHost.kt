@@ -200,6 +200,7 @@ private fun NativeCommunityHostContent(
                 onExit = onExit,
                 preview = { design, modifier -> CommunityCatalogPreview(design, modifier) },
                 openFailed = state.failed,
+                showAccountEntry = false,
                 expertPublisher = { MountRecipeReview(state, owner) },
                 expertGuestCatalog = {
                     state.recipePublicationOrigin?.let {

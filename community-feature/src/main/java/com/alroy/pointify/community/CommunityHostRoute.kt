@@ -28,6 +28,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -56,7 +57,8 @@ fun CommunityHostRoute(
     openFailed: Boolean = false,
     designActions: (@Composable (GalleryDesign) -> Unit)? = null,
     expertPublisher: (@Composable () -> Unit)? = null,
-    expertGuestCatalog: (@Composable () -> Unit)? = null
+    expertGuestCatalog: (@Composable () -> Unit)? = null,
+    showAccountEntry: Boolean = true,
 ) {
     val state by account.state.collectAsState()
     // No background access: this effect is scoped to the explicitly opened tab.
@@ -64,8 +66,8 @@ fun CommunityHostRoute(
     LaunchedEffect(account, state.status, state.busy, session) {
         if (!state.busy && session == null && !openFailed) onOpenGallery()
     }
-    var profileOpen by remember(session) { mutableStateOf(false) }
-    val canOpenProfile = session?.gallery?.canInteract == true && state.status == CommunityAccountStatus.VERIFIED
+    var profileOpen by remember(account) { mutableStateOf(false) }
+    val canOpenProfile = showAccountEntry && state.status == CommunityAccountStatus.VERIFIED
     val showingProfile = profileOpen && canOpenProfile
     val backFromProfile: () -> Unit = {
         val profile = session?.profile
@@ -80,16 +82,19 @@ fun CommunityHostRoute(
     key(session) {
         val galleryState = rememberSaveableStateHolder()
         Column(modifier.fillMaxSize().padding(top = 4.dp)) {
-            if (showingProfile && session != null) {
+            if (showingProfile) {
                 CommunityProfilePage(
-                    session = session,
+                    session = session?.takeIf { it.gallery.canInteract },
                     account = state,
                     preview = preview,
                     onPublish = {
                         profileOpen = false
-                        session.gallery.openPublish()
+                        session?.gallery?.openPublish()
                     },
-                    onSignOut = account::signOut,
+                    onSignOut = {
+                        profileOpen = false
+                        account.signOut()
+                    },
                 )
             } else {
                 if (canOpenProfile) {
@@ -100,7 +105,7 @@ fun CommunityHostRoute(
                         onOpen = { profileOpen = true },
                         modifier = Modifier.align(Alignment.End).padding(horizontal = 16.dp),
                     )
-                } else {
+                } else if (showAccountEntry) {
                     CommunityAccountEntry(account, googleAvailable, Modifier.align(Alignment.End))
                 }
                 when {
@@ -196,11 +201,13 @@ private fun CommunityProfileEntry(
 
 @Composable
 private fun CommunityProfilePage(
-    session: CommunityHostControllers,
+    session: CommunityHostControllers?,
     account: CommunityAccountUi,
     preview: @Composable (GalleryDesign, Modifier) -> Unit,
-    onPublish: () -> Unit,
+    onPublish: (() -> Unit)?,
     onSignOut: () -> Unit,
+    settingsLabel: String? = null,
+    onSettings: () -> Unit = {},
 ) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
@@ -209,7 +216,7 @@ private fun CommunityProfilePage(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(stringResource(R.string.community_my_profile), style = MaterialTheme.typography.headlineSmall)
-            session.profile?.let { profile ->
+            session?.profile?.let { profile ->
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = MaterialTheme.shapes.extraLarge,
@@ -220,7 +227,17 @@ private fun CommunityProfilePage(
                     Box(Modifier.padding(16.dp)) { CommunityProfilePanel(profile, preview) }
                 }
             }
-            OwnPublicationsSection(session.ownPublications, onPublish, preview)
+            if (session != null) {
+                OwnPublicationsSection(session.ownPublications, onPublish, preview)
+            } else {
+                Text(stringResource(R.string.community_load_failed))
+            }
+            if (settingsLabel != null) {
+                OutlinedButton(
+                    onClick = onSettings,
+                    modifier = Modifier.testTag("community-account-settings"),
+                ) { Text(settingsLabel) }
+            }
             if (account.failed) {
                 Text(stringResource(R.string.community_account_failed), color = MaterialTheme.colorScheme.error)
             }
@@ -229,4 +246,54 @@ private fun CommunityProfilePage(
             }
         }
     }
+}
+
+/** Account management remains available even when the catalog cannot be loaded. */
+@Composable
+fun CommunityAccountDestination(
+    account: CommunityAccountController,
+    googleAvailable: Boolean,
+    session: CommunityHostControllers?,
+    preview: @Composable (GalleryDesign, Modifier) -> Unit,
+    close: () -> Unit,
+    settingsLabel: String,
+    onSettings: () -> Unit,
+) {
+    val state by account.state.collectAsState()
+    val editable = session?.takeIf { it.gallery.canInteract }
+    BackHandler {
+        val profile = editable?.profile
+        when {
+            profile?.state?.value?.sources != null -> profile.closePicker()
+            profile?.state?.value?.editing == true -> profile.cancelEdit()
+            else -> close()
+        }
+    }
+    if (state.status == CommunityAccountStatus.VERIFIED) {
+        CommunityProfilePage(
+            editable,
+            state,
+            preview,
+            onPublish = null,
+            onSignOut = account::signOut,
+            settingsLabel = settingsLabel,
+            onSettings = onSettings,
+        )
+    } else {
+        CommunityAccountRoute(
+            account,
+            googleAvailable,
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        )
+    }
+}
+
+@Composable
+fun CommunityNavigationAvatar(
+    profile: CommunityProfileController?,
+    preview: @Composable (GalleryDesign, Modifier) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val avatar = profile?.state?.collectAsState()?.value?.saved?.avatar ?: CommunityAvatar()
+    CommunityAvatarIcon(avatar, preview, modifier.clearAndSetSemantics { })
 }

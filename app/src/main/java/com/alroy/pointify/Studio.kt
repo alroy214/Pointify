@@ -94,8 +94,10 @@ private fun StudioSessionContent(
     val content = StudioContent(bindings, actions)
     val navigation = bindings.navigation
     val canNavigate = bindings.runtime.canLeave(bindings.pointerActions.isPreviewing)
+    val account = studioAccountNavigation(navigation, canNavigate)
     LaunchedEffect(backupRequested, canNavigate) {
         if (backupRequested && canNavigate) {
+            account.close()
             navigation.expand(Screen.Settings, DetailAnchor.Backup)
             onBackupRequestHandled()
         }
@@ -103,23 +105,25 @@ private fun StudioSessionContent(
     val snack = remember { SnackbarHostState() }
     StudioStatusEffect(bindings.runtime, snack)
     val keyboard = rememberEditorKeyboard(
-        active = navigation.page == Screen.Editor,
+        active = navigation.page == Screen.Editor && !account.showing,
         enabled = bindings.runtime.idle,
         undo = bindings.editor::undo,
         redo = bindings.editor::redo,
         save = actions.editorActions::saveCurrent
     )
     StudioScaffold(
-        page = navigation.presentationPage,
+        page = if (account.showing) Screen.Account else navigation.presentationPage,
         appearance = state.appearance,
         scrollProgress = navigation.scroll.scrollProgress,
         visibleSection = navigation.scroll.visibleSection,
         transitioningSection = navigation.scroll.transitioningSection,
         previewSeconds = bindings.pointerActions.previewSeconds,
         snackbar = snack,
-        onBack = navigation::back,
-        onSelect = navigation::select,
-        onExpand = { navigation.expand(it) }
+        onBack = account::back,
+        onSelect = account::select,
+        onExpand = account::expand,
+        accountAvatar = account.avatar,
+        accountContent = account.content
     ) { inset, wide, compact ->
         val problem = bindings.runtime.engineProblem(bindings.available)
         StudioScreenRouter(

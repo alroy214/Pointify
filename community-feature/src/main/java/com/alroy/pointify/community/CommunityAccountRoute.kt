@@ -47,12 +47,13 @@ fun CommunityAccountEntry(
     modifier: Modifier = Modifier
 ) {
     val state by controller.state.collectAsState()
+    if (state.status == CommunityAccountStatus.VERIFIED) return
     var open by remember(controller) { mutableStateOf(false) }
     TextButton(onClick = { open = true }, modifier = modifier) {
         val label = if (state.status == CommunityAccountStatus.SIGNED_OUT) {
             R.string.community_sign_in
         } else {
-            R.string.community_my_profile
+            R.string.community_verify_email
         }
         Text(stringResource(label))
     }

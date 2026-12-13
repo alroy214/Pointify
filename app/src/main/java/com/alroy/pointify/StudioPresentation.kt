@@ -19,9 +19,12 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -45,12 +48,16 @@ internal fun StudioScaffold(
     onBack: () -> Unit,
     onSelect: (Screen) -> Unit,
     onExpand: (Screen) -> Unit,
+    accountAvatar: (@Composable () -> Unit)? = null,
+    accountContent: (@Composable () -> Unit)? = null,
     content: @Composable (PaddingValues, Boolean, Boolean) -> Unit
 ) {
     val progress = if (page == Screen.Home) {
         glassNavigationProgress(scrollProgress, COMMUNITY_TABLET_ENABLED)
     } else {
-        glassNavigationOrder().indexOf(page).coerceAtLeast(0).toFloat()
+        glassNavigationOrder(
+            includeAccount = accountAvatar != null
+        ).indexOf(page).coerceAtLeast(0).toFloat()
     }
     val selected = if (page == Screen.Home) visibleSection else page
     val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
@@ -65,7 +72,8 @@ internal fun StudioScaffold(
                     selected,
                     select = onSelect,
                     expand = onExpand,
-                    transitioningSection = transition
+                    transitioningSection = transition,
+                    accountAvatar = accountAvatar
                 )
             }
             Scaffold(
@@ -74,7 +82,9 @@ internal fun StudioScaffold(
                 topBar = {
                     StudioTopBar(page) {
                         // Community can handle an inner Back before Studio leaves the tab.
-                        if (page == Screen.Community && backDispatcher != null) {
+                        if (page in listOf(Screen.Community, Screen.Account) &&
+                            backDispatcher != null
+                        ) {
                             backDispatcher.onBackPressed()
                         } else {
                             onBack()
@@ -88,13 +98,39 @@ internal fun StudioScaffold(
                             selected,
                             select = onSelect,
                             expand = onExpand,
-                            transitioningSection = transition
+                            transitioningSection = transition,
+                            accountAvatar = accountAvatar
                         )
                     }
                 }
             ) { inset ->
-                content(inset, wide, appearance.compact)
+                StudioScaffoldBody(inset, accountContent) {
+                    content(inset, wide, appearance.compact)
+                }
             }
+        }
+    }
+}
+
+@Composable
+private fun StudioScaffoldBody(
+    inset: PaddingValues,
+    accountContent: (@Composable () -> Unit)?,
+    content: @Composable () -> Unit
+) {
+    val focus = LocalFocusManager.current
+    LaunchedEffect(accountContent != null) {
+        if (accountContent != null) focus.clearFocus()
+    }
+    Box(Modifier.fillMaxSize()) {
+        val hidden = if (accountContent == null) {
+            Modifier
+        } else {
+            Modifier.alpha(0f).clearAndSetSemantics { }
+        }
+        Box(hidden) { content() }
+        if (accountContent != null) {
+            Surface(Modifier.fillMaxSize().padding(inset)) { accountContent() }
         }
     }
 }
@@ -184,7 +220,7 @@ internal fun StudioScreenRouter(
                     StudioProblemBanner(problem)
                 }
                 when (page) {
-                    Screen.Home, Screen.Community -> Unit
+                    Screen.Home, Screen.Community, Screen.Account -> Unit
                     Screen.Library -> library()
                     Screen.Editor -> editor(anchor)
                     Screen.Settings -> settings(anchor)

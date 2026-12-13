@@ -21,6 +21,7 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository &&
       (github.event.pull_request.number == 95 ||
        github.event.pull_request.head.ref == 'fix/community-single-profile' ||
+       github.event.pull_request.head.ref == 'fix/home-community-single-entry' ||
        github.event.pull_request.head.ref == 'fix/community-own-designs-gallery' ||
        contains(github.event.pull_request.labels.*.name, 'preview-community-ui'))
     needs: quality
@@ -66,6 +67,8 @@ jobs:
               "PreviewCommunityAccountEntryTest": {
                   "guestsCanOpenAndDismissAccountBeforeGalleryLoads",
                   "verifiedMemberHasOneProfileAndBackRestoresDiscovery",
+                  "rtlAccountTabOpensTheOnlyVerifiedProfileEvenWhenCatalogFails",
+                  "accountAvatarFitsAtTheEndOfTheCompactPhoneBar",
               },
               "PreviewCommunityCardActionsTest": {
                   "ownGridCardCanSaveAndUnsaveLocallyAndCastAndUndoOnePublicStar",

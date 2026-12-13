@@ -24,3 +24,13 @@ internal fun CommunityStudioScope(
 
 @Composable
 internal fun PreviewCloudBackup(content: @Composable () -> Unit) = content()
+
+@Composable
+internal fun studioCommunityAccountAvailable(): Boolean = COMMUNITY_TABLET_ENABLED
+
+@Composable
+internal fun StudioCommunityAccountAvatar() = Unit
+
+@Composable
+@Suppress("UNUSED_PARAMETER")
+internal fun StudioCommunityAccountPage(close: () -> Unit, openSettings: () -> Unit) = Unit

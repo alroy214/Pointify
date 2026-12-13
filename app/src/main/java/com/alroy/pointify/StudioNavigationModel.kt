@@ -32,17 +32,21 @@ internal enum class Screen(@StringRes val titleRes: Int) {
     Library(R.string.ui_pointers),
     Editor(R.string.ui_customize),
     Settings(R.string.ui_settings),
-    Community(R.string.ui_community_tab)
+    Community(R.string.ui_community_tab),
+    Account(R.string.community_nav_you)
 }
 
 internal val homeSections = listOf(Screen.Home, Screen.Library, Screen.Editor, Screen.Settings)
 
-internal fun glassNavigationOrder(communityEnabled: Boolean = COMMUNITY_TABLET_ENABLED) =
-    if (communityEnabled) {
-        homeSections.dropLast(1) + listOf(Screen.Community, Screen.Settings)
-    } else {
-        homeSections
-    }
+internal fun glassNavigationOrder(
+    communityEnabled: Boolean = COMMUNITY_TABLET_ENABLED,
+    includeAccount: Boolean = false
+) = if (communityEnabled) {
+    val tabs = homeSections.dropLast(1) + listOf(Screen.Community, Screen.Settings)
+    if (includeAccount) tabs + Screen.Account else tabs
+} else {
+    homeSections
+}
 
 internal fun glassNavigationProgress(progress: Float, communityEnabled: Boolean) =
     if (communityEnabled && progress > 2f) 2f + (progress - 2f) * 2f else progress

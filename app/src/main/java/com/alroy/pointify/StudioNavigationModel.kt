@@ -27,7 +27,10 @@ internal fun navigationPosition(
     return (logical - SEGMENT_CENTER).coerceIn(0f, (count - 1).toFloat())
 }
 
-internal enum class Screen(@StringRes val titleRes: Int, @StringRes val navLabelRes: Int = titleRes) {
+internal enum class Screen(
+    @StringRes val titleRes: Int,
+    @StringRes val navLabelRes: Int = titleRes
+) {
     Home(R.string.ui_home),
     Library(R.string.ui_pointers),
     Editor(R.string.ui_customize, R.string.ui_customize_nav),

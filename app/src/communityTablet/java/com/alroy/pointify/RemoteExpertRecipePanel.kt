@@ -23,7 +23,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.alroy.pointify.community.firebase.ExpertRecipeJob
 import com.alroy.pointify.community.firebase.ExpertRecipePublicationClient
 import com.alroy.pointify.community.firebase.ExpertRecipeReview
-import com.alroy.pointify.community.firebase.SubmittedExpertSlot
 import java.nio.ByteBuffer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -35,12 +34,13 @@ private enum class RecipeReviewStage { CLOSED, PENDING, READY, ERROR, DONE }
 @Composable
 internal fun RemoteExpertRecipePanel(
     client: ExpertRecipePublicationClient,
-    slot: SubmittedExpertSlot,
+    submission: NativeExpertReceipt,
     onPublished: () -> Unit
 ) {
-    var stage by remember(client, slot) { mutableStateOf(RecipeReviewStage.CLOSED) }
-    var review by remember(client, slot) { mutableStateOf<ExpertRecipeReview?>(null) }
-    var busy by remember(client, slot) { mutableStateOf(false) }
+    val slot = submission.slot
+    var stage by remember(client, submission) { mutableStateOf(RecipeReviewStage.CLOSED) }
+    var review by remember(client, submission) { mutableStateOf<ExpertRecipeReview?>(null) }
+    var busy by remember(client, submission) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     fun action(block: suspend () -> Unit) {
         if (busy) return
@@ -53,9 +53,8 @@ internal fun RemoteExpertRecipePanel(
             }
         }
     }
-    var pinnedId by remember(client, slot) { mutableStateOf<String?>(null) }
-    var pending by remember(client, slot) { mutableStateOf<ExpertRecipeJob?>(null) }
-    var refreshGeneration by remember(client, slot) { mutableStateOf(0) }
+    var pending by remember(client, submission) { mutableStateOf<ExpertRecipeJob?>(null) }
+    var refreshGeneration by remember(client, submission) { mutableStateOf(0) }
     suspend fun show(state: ExpertRecipeJob) {
         stage = when (state.status) {
             "ready_for_review" -> {
@@ -72,12 +71,12 @@ internal fun RemoteExpertRecipePanel(
         pending = null
         refreshGeneration++
         val before = client.state(slot.slot, slot.ownerUid)
-        val pinned = pinnedId ?: before.id.also { pinnedId = it }
+        val pinned = submission.pin(before.id)
         val state = client.refreshReceipt(slot.slot, slot.ownerUid, pinned, before)
         show(state)
         if (stage == RecipeReviewStage.PENDING) pending = state
     }
-    LaunchedEffect(client, slot, pending, refreshGeneration) {
+    LaunchedEffect(client, submission, pending, refreshGeneration) {
         val original = pending ?: return@LaunchedEffect
         runExpertPanelAction(onError = { stage = RecipeReviewStage.ERROR }) {
             show(client.awaitReview(slot.slot, slot.ownerUid, original))

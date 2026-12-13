@@ -24,7 +24,7 @@ internal class NativeHostState(
     var controllers by mutableStateOf<CommunityHostControllers?>(null)
     var candidate by mutableStateOf<NativeCommunityPreview?>(null)
     var pendingExpertRecipe by mutableStateOf<CommunityExpertRecipe?>(null)
-    var lastExpertSlot by mutableStateOf<SubmittedExpertSlot?>(null)
+    var lastExpertReceipt by mutableStateOf<NativeExpertReceipt?>(null)
     var guestExpertRevision by mutableIntStateOf(0)
     var failed by mutableStateOf(false)
 
@@ -32,5 +32,16 @@ internal class NativeHostState(
         controllers = null
         candidate = null
         failed = false
+    }
+}
+
+/** A single owner-approved submission, even if its numeric slot is later reused. */
+internal class NativeExpertReceipt(val slot: SubmittedExpertSlot) {
+    private var id: String? = null
+
+    fun pin(observedId: String): String {
+        val pinned = id ?: observedId.also { id = it }
+        require(observedId == pinned)
+        return pinned
     }
 }

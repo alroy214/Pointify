@@ -259,27 +259,32 @@ private fun MountExpertCommunityPublication(
             allowed = client != null && owner.canSubmitExpertRecipe(),
             onCancel = { state.pendingExpertRecipe = null }
         ) { approved ->
-            check(state.pendingExpertRecipe === approved)
-            val publisher = requireNotNull(client)
-            val recipe = approved.recipe
-            val slot = owner.submitExpertRecipe(
-                ExpertRecipeSubmission(recipe.tokens(), recipe.seed, approved.animated)
-            )
-            state.lastExpertSlot = slot
             try {
-                publisher.dispatch(slot.slot, slot.ownerUid)
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
-                // The immutable receipt remains available to review or resume in Community.
+                check(state.pendingExpertRecipe === approved)
+                val publisher = requireNotNull(client)
+                val recipe = approved.recipe
+                val slot = owner.submitExpertRecipe(
+                    ExpertRecipeSubmission(recipe.tokens(), recipe.seed, approved.animated)
+                )
+                val submission = NativeExpertReceipt(slot)
+                state.lastExpertReceipt = submission
+                try {
+                    val initial = publisher.state(slot.slot, slot.ownerUid)
+                    val id = submission.pin(initial.id)
+                    publisher.refreshReceipt(slot.slot, slot.ownerUid, id, initial)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    // Keep the pinned submission available for an explicit Community Check.
+                }
             } finally {
                 if (state.pendingExpertRecipe === approved) state.pendingExpertRecipe = null
             }
         }
     } else {
-        val slot = state.lastExpertSlot
-        if (slot != null && client != null && owner.ownsExpertSlot(slot.ownerUid)) {
-            RemoteExpertRecipePanel(client, slot) { state.guestExpertRevision += 1 }
+        val submission = state.lastExpertReceipt
+        if (submission != null && client != null && owner.ownsExpertSlot(submission.slot.ownerUid)) {
+            RemoteExpertRecipePanel(client, submission) { state.guestExpertRevision += 1 }
         }
     }
 }

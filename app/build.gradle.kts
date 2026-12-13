@@ -164,7 +164,7 @@ android {
         if (prPreview) "src/communityTablet/java" else "src/communityDisabled/java"
     if (prPreview) {
         sourceSets.getByName("androidTest").kotlin.directories += "src/communityTablet/androidTest"
-        sourceSets.getByName("main").assets.directories += "src/previewFreeText/assets"
+        sourceSets.getByName("main").assets.srcDir("src/previewFreeText/assets")
     }
     if (prPreview && providers.gradleProperty("pointifyCommunityOnline").orNull == "true") {
         sourceSets.getByName("main").assets.srcDir("src/communityIntegration/assets")

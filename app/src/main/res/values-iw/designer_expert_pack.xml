@@ -1,5 +1,5 @@
 <resources>
-    <string name="designer_expert_pack_description">הורדה חד-פעמית של מודל פיקסל ארט בנפח 18 MB. אחריה מצב מומחה עובד בלי אינטרנט. ההנחיות והתמונות נשארות במכשיר.</string>
+    <string name="designer_expert_pack_description">מורידים פעם אחת את מודל הפיקסלים בנפח 18MB כדי להשתמש במצב מומחה.</string>
     <string name="designer_expert_pack_download">הורדת המודל</string>
     <string name="designer_expert_pack_space">צריך לפנות לפחות 36 MB כדי להוריד את המודל.</string>
     <string name="designer_expert_pack_failed">המודל לא הותקן. כדאי לבדוק את החיבור ולנסות שוב.</string>

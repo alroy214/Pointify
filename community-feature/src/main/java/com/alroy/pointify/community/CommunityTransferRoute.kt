@@ -1,5 +1,6 @@
 package com.alroy.pointify.community
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,13 +34,20 @@ fun CommunityTransferRoute(
     galleryFooter: (@Composable () -> Unit)? = null,
     allowPublish: Boolean = true,
     designActions: (@Composable (GalleryDesign) -> Unit)? = null,
+    useStudioBack: Boolean = false,
+    detailFavorite: (@Composable (GalleryDesign) -> Unit)? = null,
+    motionCatalog: (@Composable (CommunityMotion) -> Unit)? = null,
+    publicationMotion: CommunityMotion? = null,
 ) {
     val state by transfer.state.collectAsState()
+    val screen by gallery.state.collectAsState()
+    BackHandler(enabled = useStudioBack && screen.screen != CommunityScreen.GALLERY) {
+        if (!state.busy && state.reviewRequired == null) gallery.back()
+    }
     CommunityScreenHost(
         controller = gallery,
         onChooseSource = transfer::chooseSource,
         onPublish = transfer::preparePublication,
-        onOpenLocalPreview = transfer::preview,
         onReportDesign = onReportDesign,
         preview = preview,
         modifier = modifier,
@@ -49,6 +57,10 @@ fun CommunityTransferRoute(
         galleryFooter = galleryFooter,
         allowPublish = allowPublish,
         designActions = designActions,
+        showInlineBack = !useStudioBack,
+        detailFavorite = detailFavorite,
+        motionCatalog = motionCatalog,
+        publicationMotion = publicationMotion,
     )
     when {
         state.busy -> AlertDialog(

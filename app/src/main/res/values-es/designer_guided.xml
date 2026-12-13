@@ -1,13 +1,16 @@
 <resources>
-    <string name="designer_guided_title">Básico guiado · Alternativa local</string>
-    <string name="designer_guided_invalid">No se creó ninguna sugerencia. Usa los campos y valores admitidos o edítalo manualmente.</string>
-    <string name="designer_guided_help">Elige una forma y los valores opcionales. El tamaño usa unidades lógicas.</string>
-    <string name="designer_guided_shape">Forma, p. ej., círculo hueco</string>
-    <string name="designer_guided_fill">Color de relleno o #RRGGBB</string>
-    <string name="designer_guided_outline">Contorno, #RRGGBB o ninguno</string>
-    <string name="designer_guided_advanced">Tamaño, grosor y opacidad</string>
-    <string name="designer_guided_size">Tamaño (16–64)</string>
-    <string name="designer_guided_stroke">Grosor (0–4)</string>
-    <string name="designer_guided_opacity" formatted="false">Opacidad (10–100%)</string>
+    <string name="designer_guided_title">Diseño manual</string>
+    <string name="designer_guided_invalid">No se pudo crear este diseño. Prueba con otra forma u otro color.</string>
+    <string name="designer_guided_help">Elige una forma y los colores.</string>
+    <string name="designer_guided_fill">Relleno</string>
+    <string name="designer_guided_outline">Contorno</string>
     <string name="designer_guided_choose">Elegir forma</string>
+    <string name="designer_guided_color_default">Predeterminado</string>
+    <string name="designer_guided_color_black">Negro</string>
+    <string name="designer_guided_color_white">Blanco</string>
+    <string name="designer_guided_color_blue">Azul</string>
+    <string name="designer_guided_color_red">Rojo</string>
+    <string name="designer_guided_color_green">Verde</string>
+    <string name="designer_guided_color_purple">Morado</string>
+    <string name="designer_guided_color_none">Ninguno</string>
 </resources>

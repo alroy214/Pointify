@@ -60,6 +60,17 @@ internal class NativeCommunityStudioBridge(
         }
     }
 
+    suspend fun reviewStudioVector(expected: SavedPointer): LocalPublicationSource? =
+        withContext(Dispatchers.IO) {
+            store.states.first().saved.singleOrNull { it == expected && it.canPublishFromStudio }
+                ?.let { source ->
+                    LocalPublicationSource(
+                        "studio:" + sourceRevision(source),
+                        validateProfileName(source.name)
+                    )
+                }
+        }
+
     override suspend fun resolveReviewedSource(sourceId: String): CommunityDesignPayload =
         withContext(Dispatchers.IO) {
             if (sourceId.startsWith("expert:")) {
@@ -71,13 +82,17 @@ internal class NativeCommunityStudioBridge(
                     candidate.asCommunityMedia()
                 )
             }
+            val revision = sourceId.removePrefix("studio:")
             val profile = requireNotNull(
                 store.states.first().saved.firstOrNull {
-                    it.id == sourceId.substringBeforeLast(':')
+                    it.id == revision.substringBeforeLast(':')
                 }
             ) { "Reviewed design no longer exists" }
+            require(revision == sourceId || profile.canPublishFromStudio) {
+                "Design is no longer eligible"
+            }
             val portable = ProfileFiles.encode(profile, images)
-            require(reviewedSourceId(profile.id, portable) == sourceId) {
+            require(reviewedSourceId(profile.id, portable) == revision) {
                 "Design changed; review it again"
             }
             val json = JSONObject(portable.toString(Charsets.UTF_8))

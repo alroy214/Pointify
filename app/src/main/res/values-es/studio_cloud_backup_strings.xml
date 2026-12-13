@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="cloud_backup_opt_in">Usar copias de seguridad en la cuenta</string>
-    <string name="cloud_backup_needs_account">Inicia sesión con una cuenta verificada de la Comunidad para usar esta función.</string>
+    <string name="cloud_backup_needs_account">Inicia sesión y verifica tu correo para guardar una copia en tu cuenta.</string>
     <string name="cloud_backup_description">Guarda una copia privada en tu cuenta. No se sube nada automáticamente.</string>
     <string name="cloud_backup_check">Comprobar la copia de la cuenta</string>
     <string name="cloud_backup_review">Revisar la copia de la cuenta</string>
@@ -14,7 +14,7 @@
     <string name="cloud_backup_saved">Copia de seguridad guardada en la cuenta.</string>
     <string name="cloud_backup_deleted">Copia de seguridad eliminada de la cuenta.</string>
     <string name="cloud_backup_too_large">Esta copia es demasiado grande para tu cuenta. Exporta la copia completa a un archivo.</string>
-    <string name="cloud_backup_failed">No se pudo completar la operación con la copia de la cuenta. Comprueba la copia actual e inténtalo de nuevo.</string>
+    <string name="cloud_backup_failed">No se pudo completar la copia. Revisa la copia guardada e inténtalo de nuevo.</string>
     <string name="cloud_backup_connect">Conectar cuenta de copia de seguridad</string>
-    <string name="cloud_backup_disconnect">Desconectar sesión de copia de seguridad</string>
+    <string name="cloud_backup_disconnect">Desconectar la copia de la cuenta</string>
 </resources>

@@ -13,7 +13,15 @@ import org.json.JSONObject
 
 private val Context.studioData by preferencesDataStore("studio")
 enum class ThemeMode { System, Light, Dark }
-data class SavedPointer(val id: String, val name: String, val design: PointerDesign)
+data class SavedPointer(
+    val id: String,
+    val name: String,
+    val design: PointerDesign,
+    val createdLocally: Boolean = false
+) {
+    internal val canPublishFromStudio: Boolean
+        get() = createdLocally && design.imageId == null
+}
 data class StudioState(
     val draft: PointerDesign = PointerDesign(
         fill = 0xfffafafa.toInt(),
@@ -39,13 +47,22 @@ data class StudioState(
 internal fun StudioState.saveProfile(
     id: String,
     name: String?,
-    snapshot: PointerDesign
+    snapshot: PointerDesign,
+    localAuthoring: Boolean = false
 ): StudioState {
     val existing = saved.firstOrNull { it.id == id }
     val profile = if (existing != null) {
-        existing.copy(design = snapshot.validated())
+        existing.copy(
+            design = snapshot.validated(),
+            createdLocally = existing.createdLocally && localAuthoring && snapshot.imageId == null
+        )
     } else {
-        SavedPointer(id, validateProfileName(requireNotNull(name)), snapshot.validated())
+        SavedPointer(
+            id,
+            validateProfileName(requireNotNull(name)),
+            snapshot.validated(),
+            createdLocally = localAuthoring && snapshot.imageId == null
+        )
     }
     // Saving a library entry is not applying it to the Home pointer.
     return copy(
@@ -192,6 +209,7 @@ class StudioStore(context: Context) {
                         "id",
                         it.id
                     ).put("name", it.name).put("design", design(it.design))
+                        .put("createdLocally", it.createdLocally)
                 )
             }
         }
@@ -240,7 +258,8 @@ class StudioStore(context: Context) {
                 SavedPointer(
                     item.getString("id"),
                     item.getString("name"),
-                    parse(item.getJSONObject("design"), legacyDefault, legacyExternal)
+                    parse(item.getJSONObject("design"), legacyDefault, legacyExternal),
+                    item.opt("createdLocally") == true
                 )
             },
             (

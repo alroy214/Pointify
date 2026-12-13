@@ -1,0 +1,192 @@
+package com.alroy.pointify
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTouchInput
+import androidx.test.platform.app.InstrumentationRegistry
+import com.alroy.pointify.community.CommunityCategory
+import com.alroy.pointify.community.CommunityGallery
+import com.alroy.pointify.community.CommunityPointer
+import com.alroy.pointify.community.CommunitySocialRepository
+import com.alroy.pointify.community.CommunityViewModel
+import com.alroy.pointify.community.CreatorProfile
+import com.alroy.pointify.community.DesignSocialState
+import com.alroy.pointify.community.GalleryDesign
+import com.alroy.pointify.community.InMemoryGalleryRepository
+import com.alroy.pointify.core.LocalImages
+import com.alroy.pointify.core.StudioStore
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+private const val STORE_SETTLE_TIMEOUT_MS = 5_000L
+
+class PreviewCommunityCardActionsTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    @Test
+    fun ownGridCardCanSaveAndUnsaveLocallyAndCastAndUndoOnePublicStar() {
+        withGrid(verified = true) { fixture ->
+            val heart = compose.onNodeWithTag("community-card-heart-${fixture.design.id}")
+            val star = compose.onNodeWithTag("community-card-star-${fixture.design.id}")
+            heart.assertIsEnabled().assertIsOff().performTouchInput { click() }
+            heart.assertIsOn()
+            fixture.assertFavorite(present = true)
+            heart.assertIsEnabled().performTouchInput { click() }
+            heart.assertIsOff()
+            fixture.assertFavorite(present = false)
+
+            val save = CompletableDeferred<Unit>()
+            compose.runOnIdle { fixture.social.nextSave = save }
+            star.assertIsEnabled().performTouchInput { click() }
+            star.assertIsNotEnabled().assertTextContains("0")
+            compose.runOnIdle { save.complete(Unit) }
+            star.assertTextContains("1")
+            star.assertIsEnabled().performTouchInput { click() }
+            star.assertTextContains("0")
+            assertEquals(listOf(true, false), fixture.social.writes)
+            assertEquals(0, fixture.opens.get())
+        }
+    }
+
+    @Test
+    fun publicGuestCanSaveTheVectorButCannotCastAStar() {
+        withGrid(verified = false) { fixture ->
+            compose.onNodeWithTag("community-card-star-${fixture.design.id}").assertIsNotEnabled()
+            compose.onNodeWithTag("community-card-heart-${fixture.design.id}")
+                .assertIsEnabled().performTouchInput { click() }
+            fixture.assertFavorite(present = true)
+            assertTrue(fixture.social.writes.isEmpty())
+            assertEquals(0, fixture.opens.get())
+        }
+    }
+
+    private fun withGrid(verified: Boolean, verify: (CardFixture) -> Unit) {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val fixture = CardFixture(StudioStore(context), LocalImages(context), verified)
+        try {
+            compose.setContent {
+                MaterialTheme {
+                    val ui by fixture.gallery.state.collectAsState()
+                    LaunchedEffect(fixture) { fixture.gallery.ensureLoaded() }
+                    CommunityGallery(
+                        state = ui.gallery,
+                        onSearchChange = fixture.gallery::search,
+                        onCategoryChange = fixture.gallery::category,
+                        onDesignSelected = { fixture.opens.incrementAndGet() },
+                        designActions = { design ->
+                            ShowcaseActions(
+                                design,
+                                fixture.host,
+                                fixture.gallery,
+                                ui,
+                                inGallery = true
+                            )
+                        }
+                    )
+                }
+            }
+            verify(fixture)
+        } finally {
+            compose.runOnIdle { fixture.gallery.close() }
+            fixture.cleanUp()
+        }
+    }
+
+    private class CardFixture(val store: StudioStore, images: LocalImages, verified: Boolean) {
+        val design = GalleryDesign(
+            id = UUID.randomUUID().toString(),
+            creatorId = "test-owner",
+            creatorName = "",
+            title = "Fixture cursor",
+            description = "",
+            category = CommunityCategory.CLASSIC,
+            rating = 0,
+            pointer = fixturePointer()
+        )
+        val opens = AtomicInteger()
+        val social = SocialFixture(verified)
+        val gallery =
+            CommunityViewModel(
+                InMemoryGalleryRepository(listOf(design)),
+                social,
+                canInteract = verified
+            )
+        val host =
+            NativeHostState(store, images, expertShelf = null, recipePublicationOrigin = null)
+
+        fun assertFavorite(present: Boolean) = runBlocking {
+            val localId = communityLocalId(design.id)
+            val state = withTimeout(STORE_SETTLE_TIMEOUT_MS) {
+                store.states.first { state ->
+                    state.saved.any { it.id == localId } &&
+                        ((localId in state.favorites) == present)
+                }
+            }
+            assertEquals(1, state.saved.count { it.id == localId })
+        }
+
+        fun cleanUp() = runBlocking {
+            val id = communityLocalId(design.id)
+            store.change { state ->
+                state.copy(
+                    saved = state.saved.filterNot { it.id == id },
+                    favorites =
+                    state.favorites - id
+                )
+            }
+        }
+
+        @Suppress("MagicNumber")
+        private fun fixturePointer() =
+            CommunityPointer("Arrow", -1, -16777216, 28.0, 1.5, 1.0, 0.16, 0.12)
+    }
+
+    private class SocialFixture(private val verified: Boolean) : CommunitySocialRepository {
+        private var starred = false
+        val writes = mutableListOf<Boolean>()
+        var nextSave: CompletableDeferred<Unit>? = null
+
+        override suspend fun loadSocial(designId: String) = DesignSocialState(
+            designId,
+            "test-owner",
+            "test-owner".takeIf {
+                verified
+            },
+            if (starred) 1 else 0,
+            starred
+        )
+
+        override suspend fun setStar(designId: String, starred: Boolean): DesignSocialState {
+            val pending = nextSave
+            nextSave = null
+            pending?.await()
+            this.starred = starred
+            writes += starred
+            return loadSocial(designId)
+        }
+
+        override suspend fun saveComment(designId: String, text: String) = error("Unused")
+        override suspend fun deleteOwnComment(designId: String) = error("Unused")
+        override suspend fun loadCreator(creatorId: String): CreatorProfile? = null
+        override suspend fun setCreatorIgnored(creatorId: String, ignored: Boolean) = Unit
+    }
+}

@@ -1,5 +1,5 @@
 <resources>
-    <string name="designer_expert_pack_description">Download the 18 MB pixel-art model once. After that, Expert works offline. Your prompts and images stay on this device.</string>
+    <string name="designer_expert_pack_description">Download the 18 MB pixel-art model once to use Expert.</string>
     <string name="designer_expert_pack_download">Download model</string>
     <string name="designer_expert_pack_space">Free at least 36 MB to download the model.</string>
     <string name="designer_expert_pack_failed">Model not installed. Check your connection and try again.</string>

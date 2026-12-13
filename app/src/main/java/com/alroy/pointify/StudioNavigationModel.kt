@@ -27,25 +27,51 @@ internal fun navigationPosition(
     return (logical - SEGMENT_CENTER).coerceIn(0f, (count - 1).toFloat())
 }
 
-internal enum class Screen(@StringRes val titleRes: Int) {
+internal enum class Screen(
+    @StringRes val titleRes: Int,
+    @StringRes val navLabelRes: Int = titleRes
+) {
     Home(R.string.ui_home),
     Library(R.string.ui_pointers),
-    Editor(R.string.ui_customize),
+    Editor(R.string.ui_customize, R.string.ui_customize_nav),
     Settings(R.string.ui_settings),
-    Community(R.string.ui_community_tab)
+    Community(R.string.ui_community_tab),
+    Account(R.string.community_nav_you)
 }
 
 internal val homeSections = listOf(Screen.Home, Screen.Library, Screen.Editor, Screen.Settings)
 
-internal fun glassNavigationOrder(communityEnabled: Boolean = COMMUNITY_TABLET_ENABLED) =
-    if (communityEnabled) {
-        homeSections.dropLast(1) + listOf(Screen.Community, Screen.Settings)
-    } else {
-        homeSections
-    }
+internal fun glassNavigationOrder(
+    communityEnabled: Boolean = COMMUNITY_TABLET_ENABLED,
+    includeAccount: Boolean = false
+) = if (communityEnabled) {
+    val tabs = homeSections.dropLast(1) + listOf(Screen.Community, Screen.Settings)
+    if (includeAccount) tabs + Screen.Account else tabs
+} else {
+    homeSections
+}
 
 internal fun glassNavigationProgress(progress: Float, communityEnabled: Boolean) =
     if (communityEnabled && progress > 2f) 2f + (progress - 2f) * 2f else progress
+
+/** Explicit rail navigation owns the indicator; manual Home scrolling tracks the viewport. */
+internal fun studioIndicatorTarget(
+    presentationPage: Screen,
+    scrollProgress: Float,
+    requestedSection: Screen?,
+    communityEnabled: Boolean = COMMUNITY_TABLET_ENABLED,
+    includeAccount: Boolean = false
+): Float {
+    val page = requestedSection ?: presentationPage
+    return if (page == Screen.Home && requestedSection == null) {
+        glassNavigationProgress(scrollProgress, communityEnabled)
+    } else {
+        glassNavigationOrder(
+            communityEnabled,
+            includeAccount
+        ).indexOf(page).coerceAtLeast(0).toFloat()
+    }
+}
 
 private const val SECTION_SCROLL_MIN_MILLIS = 240
 private const val SECTION_SCROLL_DISTANCE_BUDGET_MILLIS = 100

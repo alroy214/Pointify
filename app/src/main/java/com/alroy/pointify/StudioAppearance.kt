@@ -317,8 +317,9 @@ internal fun AppearanceControls(
     fun update(transform: (Appearance) -> Appearance) {
         change { it.copy(appearance = transform(it.appearance)) }
     }
-    fun updateColors(transform: (Appearance) -> Appearance) {
-        change { it.copy(appearance = transform(appearanceForMode(it.appearance, dark))) }
+    val pickerPalette = PickerPaletteUpdate(wallpaperSupported, dark)
+    fun updateColors(applyManual: Boolean, transform: (Appearance) -> Appearance) {
+        change { pickerPalette.apply(it, applyManual, transform) }
     }
     Panel(stringResource(R.string.ui_theme), reset = {
         change {
@@ -368,43 +369,58 @@ internal fun AppearanceControls(
     }
 }
 
+private class PickerPaletteUpdate(
+    private val wallpaperSupported: Boolean,
+    private val dark: Boolean
+) {
+    fun apply(
+        state: StudioState,
+        applyManual: Boolean,
+        transform: (Appearance) -> Appearance
+    ): StudioState {
+        val palette = if (!applyManual && wallpaperSupported && state.dynamic) {
+            state.appearance
+        } else {
+            appearanceForMode(state.appearance, dark)
+        }
+        return state.copy(dynamic = state.dynamic && !applyManual, appearance = transform(palette))
+    }
+}
+
 @Composable
 private fun AppearanceCustomColors(
     appearance: Appearance,
     wallpaperActive: Boolean,
-    update: ((Appearance) -> Appearance) -> Unit
+    update: (Boolean, (Appearance) -> Appearance) -> Unit
 ) {
     Text(stringResource(R.string.ui_custom_colors), style = MaterialTheme.typography.titleSmall)
     if (wallpaperActive) {
         Text(
-            stringResource(
-                R.string.theme_saved_custom_colors
-            ),
+            stringResource(R.string.theme_saved_custom_colors),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-    } else {
-        AppearanceColor(
-            stringResource(R.string.ui_accent),
-            appearance.accent,
-            MaterialTheme.colorScheme.primary
-        ) { value ->
-            update { it.copy(accent = value) }
-        }
-        AppearanceColor(
-            stringResource(R.string.ui_background),
-            appearance.surface,
-            MaterialTheme.colorScheme.surface
-        ) { value ->
-            update { it.copy(surface = value) }
-        }
-        AppearanceColor(
-            stringResource(R.string.ui_text),
-            appearance.foreground,
-            MaterialTheme.colorScheme.onSurface
-        ) { value ->
-            update { it.copy(foreground = value) }
-        }
+    }
+    AppearanceColor(
+        stringResource(R.string.ui_accent),
+        appearance.accent,
+        MaterialTheme.colorScheme.primary
+    ) { value ->
+        update(value != null) { it.copy(accent = value) }
+    }
+    AppearanceColor(
+        stringResource(R.string.ui_background),
+        appearance.surface,
+        MaterialTheme.colorScheme.surface
+    ) { value ->
+        update(value != null) { it.copy(surface = value) }
+    }
+    AppearanceColor(
+        stringResource(R.string.ui_text),
+        appearance.foreground,
+        MaterialTheme.colorScheme.onSurface
+    ) { value ->
+        update(value != null) { it.copy(foreground = value) }
     }
 }
 

@@ -44,36 +44,45 @@ fun CommunityAccountRoute(
 fun CommunityAccountEntry(
     controller: CommunityAccountController,
     googleAvailable: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    labelOverride: Int? = null
 ) {
     val state by controller.state.collectAsState()
+    if (state.status == CommunityAccountStatus.VERIFIED) return
     var open by remember(controller) { mutableStateOf(false) }
     TextButton(onClick = { open = true }, modifier = modifier) {
         val label = if (state.status == CommunityAccountStatus.SIGNED_OUT) {
             R.string.community_sign_in
         } else {
-            R.string.community_my_profile
+            R.string.community_verify_email
         }
-        Text(stringResource(label))
+        Text(stringResource(labelOverride ?: label))
     }
-    if (open) {
-        Dialog(onDismissRequest = { open = false }) {
-            Surface(shape = MaterialTheme.shapes.extraLarge) {
-                Column(Modifier.fillMaxWidth()) {
-                    val close = stringResource(R.string.community_close)
-                    IconButton(
-                        onClick = { open = false },
-                        modifier = Modifier.align(Alignment.End).padding(end = 4.dp)
-                            .semantics { contentDescription = close }
-                    ) {
-                        Text("×", style = MaterialTheme.typography.headlineSmall)
-                    }
-                    CommunityAccountRoute(
-                        controller,
-                        googleAvailable,
-                        Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
-                    )
+    if (open) CommunityAccountDialog(controller, googleAvailable) { open = false }
+}
+
+@Composable
+fun CommunityAccountDialog(
+    controller: CommunityAccountController,
+    googleAvailable: Boolean,
+    dismiss: () -> Unit,
+) {
+    Dialog(onDismissRequest = dismiss) {
+        Surface(shape = MaterialTheme.shapes.extraLarge) {
+            Column(Modifier.fillMaxWidth()) {
+                val close = stringResource(R.string.community_close)
+                IconButton(
+                    onClick = dismiss,
+                    modifier = Modifier.align(Alignment.End).padding(end = 4.dp)
+                        .semantics { contentDescription = close }
+                ) {
+                    Text("×", style = MaterialTheme.typography.headlineSmall)
                 }
+                CommunityAccountRoute(
+                    controller,
+                    googleAvailable,
+                    Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
+                )
             }
         }
     }

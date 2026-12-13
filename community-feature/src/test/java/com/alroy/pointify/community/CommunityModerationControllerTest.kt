@@ -79,4 +79,41 @@ class CommunityModerationControllerTest {
         assertEquals(CommunityModerationUi(),controller.state.value)
         gallery.close()
     }
+    @Test fun creatorPagesUseImmutableIdAndLeaveDetailAndFiltersUnchanged() = runTest(dispatcher) {
+        val pageToken = object : CatalogCursor {}
+        val queries = mutableListOf<Pair<CatalogQuery, CatalogCursor?>>()
+        val authorDesign = design.copy(id = "second", title = "Another pointer")
+        val scoped = object : CommunityCatalogRepository {
+            override suspend fun loadIgnoredCreators() = emptySet<String>()
+            override suspend fun loadPage(query: CatalogQuery, cursor: CatalogCursor?): CatalogPage {
+                queries += query to cursor
+                return when (query.creatorId) {
+                    null -> CatalogPage(listOf(design), null)
+                    design.creatorId -> if (cursor == null) CatalogPage(listOf(design), pageToken)
+                        else CatalogPage(listOf(authorDesign), null).also { assertSame(pageToken, cursor) }
+                    else -> error("unexpected creator")
+                }
+            }
+        }
+        val gallery = CommunityViewModel(scoped, social)
+        val controller = CommunityModerationController(gallery, social, scoped, reports, "viewer")
+        gallery.refresh(); runCurrent()
+        gallery.search("arr")
+        gallery.select(design.id); runCurrent()
+        val before = gallery.state.value
+        controller.openCreator("different-owner"); runCurrent()
+        assertNull(controller.state.value.creator)
+        controller.openCreator(design.creatorId); runCurrent()
+        assertEquals(listOf(design), controller.state.value.creations)
+        assertTrue(controller.state.value.canLoadCreations)
+        controller.loadCreations(); runCurrent()
+        assertEquals(listOf(design, authorDesign), controller.state.value.creations)
+        assertFalse(controller.state.value.canLoadCreations)
+        assertEquals(listOf(CatalogQuery() to null, CatalogQuery(creatorId = design.creatorId) to null,
+            CatalogQuery(creatorId = design.creatorId) to pageToken), queries)
+        controller.dismiss()
+        assertEquals(before, gallery.state.value)
+        controller.close(); gallery.close()
+    }
+
 }

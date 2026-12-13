@@ -1,5 +1,5 @@
 <resources>
-    <string name="designer_gif_generate">Crear animación de pulso</string>
+    <string name="designer_gif_generate">Crear GIF</string>
     <string name="designer_gif_preview">Vista previa del cursor animado</string>
     <string name="designer_gif_try">Probar cursor animado</string>
     <string name="designer_gif_unavailable">Este firmware no admite la prueba del cursor del sistema.</string>

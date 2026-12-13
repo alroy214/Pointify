@@ -2,8 +2,8 @@ package com.alroy.pointify
 
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -24,15 +24,18 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.alroy.pointify.community.CommunityHostRoute
+import com.alroy.pointify.community.CommunityMotion
+import com.alroy.pointify.community.CommunityOwnDesignBadge
+import com.alroy.pointify.community.GalleryDesign
+import com.alroy.pointify.community.GalleryLoadState
+import com.alroy.pointify.community.LocalCommunityCursorTrial
 import com.alroy.pointify.community.firebase.ExpertRecipeSubmission
 import com.alroy.pointify.community.firebase.FirebaseCommunityHostSession
 import com.alroy.pointify.community.firebase.HttpsExpertPublicCatalogSource
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.StudioStore
 import com.alroy.pointify.designer.ExpertCommunityShelf
-import com.alroy.pointify.designer.ExpertRecipeQueueAction
-import com.alroy.pointify.designer.LocalExpertCommunityReview
-import com.alroy.pointify.designer.LocalExpertRecipeQueue
+import com.alroy.pointify.designer.LocalStageCommunityExpertRecipe
 import kotlinx.coroutines.CancellationException
 
 internal val LocalNativeCommunityHost = compositionLocalOf<NativeHostState?> { null }
@@ -88,30 +91,17 @@ internal fun CommunityStudioScope(
             state.failed = state.controllers == null
         }
     }
-    MountRecipeDispatch(state, owner)
     CompositionLocalProvider(
         LocalNativeCommunityHost provides state.takeIf { config != null && activity != null },
-        LocalExpertCommunityReview provides state.expertShelf,
-        LocalExpertRecipeQueue provides rememberRecipeQueue(config, owner, account?.status, state),
+        LocalStageCommunityExpertRecipe provides (
+            if (config?.expertRecipeQueueEnabled == true && state.recipePublicationOrigin != null) {
+                { candidate -> state.pendingExpertRecipe = candidate }
+            } else {
+                null
+            }
+            ),
         content = content
     )
-}
-
-@Composable
-private fun rememberRecipeQueue(
-    config: PreviewCommunityConfig?,
-    owner: FirebaseCommunityHostSession?,
-    accountStatus: com.alroy.pointify.community.CommunityAccountStatus?,
-    state: NativeHostState
-): ExpertRecipeQueueAction? = remember(config, owner, accountStatus, state) {
-    if (config?.expertRecipeQueueEnabled != true || owner?.canSubmitExpertRecipe() != true) {
-        null
-    } else {
-        ExpertRecipeQueueAction { recipe, animated ->
-            owner.submitExpertRecipe(ExpertRecipeSubmission(recipe.tokens(), recipe.seed, animated))
-                .also { state.lastExpertSlot = it }.slot
-        }
-    }
 }
 
 @Composable
@@ -150,21 +140,12 @@ private fun MountNativeCommunitySession(
 
 @Composable
 internal fun NativeCommunityHost(state: NativeHostState, onExit: () -> Unit) {
-    DisposableEffect(state) {
-        onDispose { state.candidate = null }
-    }
-    NativeCommunityHostContent(state, state.bridge, onExit)
-    state.candidate?.let { candidate ->
-        AlertDialog(
-            onDismissRequest = { state.candidate = null },
-            title = { Text(candidate.title) },
-            text = { LocalCandidateImage(candidate) },
-            confirmButton = {
-                TextButton(onClick = { state.candidate = null }) {
-                    Text(stringResource(R.string.ui_done))
-                }
-            }
-        )
+    CompositionLocalProvider(
+        LocalCommunityCursorTrial provides {
+            rememberCommunityCursorTrial(it)
+        }
+    ) {
+        NativeCommunityHostContent(state, state.bridge, onExit)
     }
 }
 
@@ -187,60 +168,98 @@ private fun NativeCommunityHostContent(
                 }
             }
         } else {
-            CommunityHostRoute(
-                account = owner.account,
-                googleAvailable = owner.googleAvailable,
-                session = state.controllers,
-                onOpenGallery = {
-                    state.failed = false
-                    state.controllers = runCatching { owner.openGallery(bridge) }.getOrNull()
-                    state.failed = state.controllers == null
-                },
-                onExit = onExit,
-                preview = { design, modifier -> CommunityCatalogPreview(design, modifier) },
-                openFailed = state.failed,
-                expertPublisher = { MountRecipeReview(state, owner) },
-                expertGuestCatalog = {
-                    state.recipePublicationOrigin?.let {
-                        ExpertGuestGallery(it, state.guestExpertRevision)
-                    }
-                },
-                designActions = { design ->
-                    state.controllers?.gallery?.let { gallery ->
-                        val ui by gallery.state.collectAsState()
-                        ShowcaseActions(design, state, gallery, ui)
-                    }
-                }
-            )
+            Column(Modifier.fillMaxSize()) {
+                MountExpertCommunityPublication(state, owner)
+                val feed = rememberExpertGuestFeed(state.recipePublicationOrigin)
+                CommunityHostRoute(
+                    account = owner.account,
+                    googleAvailable = owner.googleAvailable,
+                    session = state.controllers,
+                    onOpenGallery = {
+                        state.failed = false
+                        state.controllers = runCatching { owner.openGallery(bridge) }.getOrNull()
+                        state.failed = state.controllers == null
+                    },
+                    onExit = onExit,
+                    useStudioBack = true,
+                    preview = { design, modifier -> CommunityCatalogPreview(design, modifier) },
+                    modifier = Modifier.weight(1f),
+                    openFailed = state.failed,
+                    showAccountEntry = false,
+                    motionCatalog = { motion ->
+                        ExpertGuestGallery(feed, state.guestExpertRevision, motion)
+                    },
+                    publicationMotion = state.pendingExpertRecipe?.let {
+                        if (it.animated) CommunityMotion.ANIMATED else CommunityMotion.IMAGES
+                    },
+                    designActions = { design -> NativeCommunityCardActions(owner, state, design) },
+                    detailFavorite = { design -> NativeCommunityDetailFavorite(state, design) }
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun MountRecipeReview(state: NativeHostState, owner: FirebaseCommunityHostSession) {
-    val slot = state.lastExpertSlot ?: return
+private fun NativeCommunityCardActions(
+    owner: FirebaseCommunityHostSession,
+    state: NativeHostState,
+    design: GalleryDesign
+) {
+    val gallery = state.controllers?.gallery ?: return
+    val ui by gallery.state.collectAsState()
+    if (owner.verifiedViewerOwns(design.creatorId)) CommunityOwnDesignBadge()
+    ShowcaseActions(design, state, gallery, ui, inGallery = true)
+}
+
+@Composable
+private fun NativeCommunityDetailFavorite(state: NativeHostState, design: GalleryDesign) {
+    val gallery = state.controllers?.gallery ?: return
+    val ui by gallery.state.collectAsState()
+    CommunityFavoriteAction(
+        design,
+        state,
+        ui.gallery.loadState == GalleryLoadState.Ready && !ui.gallery.refreshing,
+        useVisibleVector = true
+    )
+}
+
+@Composable
+private fun MountExpertCommunityPublication(
+    state: NativeHostState,
+    owner: FirebaseCommunityHostSession
+) {
+    val candidate = state.pendingExpertRecipe
     val origin = state.recipePublicationOrigin ?: return
     val account by owner.account.state.collectAsState()
     val client = remember(owner, origin, account.status) { owner.recipePublicationClient(origin) }
-    if (client != null && owner.ownsExpertSlot(slot.ownerUid)) {
-        RemoteExpertRecipePanel(client, slot) { state.guestExpertRevision += 1 }
-    }
-}
-
-/** Attempt once after the immutable Firestore receipt; never hide a submitted slot on failure. */
-@Composable
-private fun MountRecipeDispatch(state: NativeHostState, owner: FirebaseCommunityHostSession?) {
-    val slot = state.lastExpertSlot ?: return
-    val origin = state.recipePublicationOrigin ?: return
-    LaunchedEffect(owner, origin, slot) {
-        if (owner?.ownsExpertSlot(slot.ownerUid) == true) {
+    if (candidate != null) {
+        ExpertCommunityStart(
+            candidate = candidate,
+            allowed = client != null && owner.canSubmitExpertRecipe(),
+            onCancel = { state.pendingExpertRecipe = null }
+        ) { approved ->
+            check(state.pendingExpertRecipe === approved)
+            val publisher = requireNotNull(client)
+            val recipe = approved.recipe
+            val slot = owner.submitExpertRecipe(
+                ExpertRecipeSubmission(recipe.tokens(), recipe.seed, approved.animated)
+            )
+            state.lastExpertSlot = slot
             try {
-                owner.recipePublicationClient(origin)?.dispatch(slot.slot, slot.ownerUid)
+                publisher.dispatch(slot.slot, slot.ownerUid)
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
-                // Review refresh can safely retry this same slot.
+                // The immutable receipt remains available to review or resume in Community.
+            } finally {
+                if (state.pendingExpertRecipe === approved) state.pendingExpertRecipe = null
             }
+        }
+    } else {
+        val slot = state.lastExpertSlot
+        if (slot != null && client != null && owner.ownsExpertSlot(slot.ownerUid)) {
+            RemoteExpertRecipePanel(client, slot) { state.guestExpertRevision += 1 }
         }
     }
 }

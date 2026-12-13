@@ -90,7 +90,6 @@ internal fun CommunityProfilePanel(
     var picker by remember(controller) { mutableStateOf(false) }
     LaunchedEffect(controller) { controller.load() }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(stringResource(R.string.community_my_profile), style = MaterialTheme.typography.titleLarge)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             CommunityAvatarIcon(draft.avatar, preview, Modifier.size(76.dp)

@@ -63,6 +63,9 @@ class FirestoreCommunityRepository internal constructor(
 
     private suspend fun loadPageInternal(query: CatalogQuery, cursor: CatalogCursor?): CatalogPage {
         val viewer = viewer()
+        val author = query.creatorId?.let(::pathSegment)
+        require(author == null || (query.collection == CatalogCollection.DESIGNS &&
+            query.category == null && query.order == CatalogOrder.NEWEST))
         if (query.collection == CatalogCollection.EXPERT) {
             val source = expertCatalogSource ?: throw CommunityOperationException(CommunityFailure.ACCESS, IllegalStateException("Missing Expert feed"))
             val token = if (cursor == null) null else {
@@ -83,6 +86,7 @@ class FirestoreCommunityRepository internal constructor(
             return CatalogPage(public, page.next?.let { ExpertCursor(this, viewer, query, it) })
         }
         var q: Query = designs.whereEqualTo("status", "published")
+        if (author != null) q = q.whereEqualTo("ownerUid", author)
         query.category?.let { q = q.whereEqualTo("category", it.name.lowercase(Locale.ROOT)) }
         if (query.order == CatalogOrder.POPULAR) q = q.orderBy("rating", Query.Direction.DESCENDING)
         q = q.orderBy("createdAt", Query.Direction.DESCENDING)
@@ -95,6 +99,7 @@ class FirestoreCommunityRepository internal constructor(
         val names = mutableMapOf<String, String>()
         val page = docs.map { doc ->
             val creator = requireNotNull(doc.getString("ownerUid"))
+            if (author != null) require(creator == author && doc.getString("status") == "published")
             sameSession(viewer)
             val name = names[creator] ?: displayName(creator, viewer).also { names[creator] = it }
             doc.galleryDesign(name)
@@ -244,6 +249,12 @@ class FirestoreCommunityRepository internal constructor(
     }
 
     override suspend fun loadSocial(designId: String): DesignSocialState {
+        val base = loadStar(designId)
+        val participant = base.viewerId ?: return base
+        return readReactions(designs.document(pathSegment(designId)), participant, base)
+    }
+
+    override suspend fun loadStar(designId: String): DesignSocialState {
         val viewer = viewer()
         val ref = designs.document(pathSegment(designId))
         val design = ref.get(Source.SERVER).await()
@@ -254,7 +265,7 @@ class FirestoreCommunityRepository internal constructor(
         val base = DesignSocialState(designId, requireNotNull(design.getString("ownerUid")), participant,
             checkedRating(design.getLong("rating")), starred)
         sameSession(viewer)
-        return if (participant == null) base else readReactions(ref, participant, base)
+        return base
     }
 
     private suspend fun readReactions(
@@ -292,19 +303,25 @@ class FirestoreCommunityRepository internal constructor(
         val viewer = uid()
         val design = designs.document(pathSegment(designId))
         val star = design.collection("stars").document(viewer)
-        db.runTransaction { tx ->
+        val committed = db.runTransaction { tx ->
             sameSession(viewer)
             val parent = tx.get(design)
             require(parent.getString("status") == "published")
             val current = tx.get(star).exists()
-            if (current != starred) {
+            val change = starWriteChange(
+                designId, requireNotNull(parent.getString("ownerUid")), viewer,
+                checkedRating(parent.getLong("rating")), current, starred,
+            )
+            if (change.delta != 0L) {
                 if (starred) tx.set(star, mapOf("createdAt" to FieldValue.serverTimestamp()))
                 else tx.delete(star)
-                tx.update(design, "rating", FieldValue.increment(if (starred) 1L else -1L))
+                tx.update(design, "rating", FieldValue.increment(change.delta))
             }
+            change.result
         }.await()
         sameSession(viewer)
-        return loadSocial(designId)
+        // The successful transaction is the authority. A later read cannot undo this result.
+        return committed
     }
 
     override suspend fun saveComment(designId: String, text: String): DesignSocialState {
@@ -384,8 +401,11 @@ class FirestoreCommunityRepository internal constructor(
                 require(doc.getString("ownerUid") == viewer)
                 val slot = requireNotNull(doc.getString("slot")).toInt()
                 require(doc.id == viewer + "_" + slot)
-                OwnPublication(doc.id,slot,publicDesignTitle(slot),
-                    PublicationStatus.valueOf(requireNotNull(doc.getString("status")).uppercase(Locale.ROOT)))
+                OwnPublication(
+                    doc.id, slot, publicDesignTitle(slot),
+                    PublicationStatus.valueOf(requireNotNull(doc.getString("status")).uppercase(Locale.ROOT)),
+                    thumbnail = ownVectorThumbnail({ doc.getBoolean("hasImage") }) { doc.communityPointer() },
+                )
             }
         } catch (e: com.google.firebase.firestore.FirebaseFirestoreException) {
             throw CommunityOperationException(when(e.code) {

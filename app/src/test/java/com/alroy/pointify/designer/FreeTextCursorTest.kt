@@ -61,7 +61,7 @@ class FreeTextCursorTest {
 
     @Test
     fun exactPreviewPackSupportsSemanticInputWithoutNano() {
-        val file = File("src/previewFreeText/assets/designer/free-text-v1.p95.gz")
+        val file = File("src/previewFreeText/assets/designer/$FREE_TEXT_MODEL_FILE")
         val bytes = file.readBytes()
         assertEquals(1_558_746, bytes.size)
         assertEquals(
@@ -92,10 +92,10 @@ class FreeTextCursorTest {
     @Test
     fun readyNanoIsStillDefaultAndExplicitFreeTextIsRespected() {
         val options = listOf(DesignerInput.NANO, DesignerInput.FREE_TEXT, DesignerInput.GUIDED)
-        assertEquals(DesignerInput.NANO, selectDesignerInput(options, null, nanoReady = true))
+        assertEquals(DesignerInput.NANO, selectBasicDesignerInput(options, null, nanoReady = true))
         assertEquals(
             DesignerInput.FREE_TEXT,
-            selectDesignerInput(options, DesignerInput.FREE_TEXT, nanoReady = true)
+            selectBasicDesignerInput(options, DesignerInput.FREE_TEXT, nanoReady = true)
         )
         assertTrue(options.contains(DesignerInput.GUIDED))
     }

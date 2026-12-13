@@ -130,7 +130,7 @@ internal fun SectionLink(title: String, subtitle: String, onClick: () -> Unit, i
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ExpandButton(section: String, open: () -> Unit) {
+internal fun ExpandButton(section: String, open: () -> Unit) {
     val expandDescription = stringResource(R.string.a11y_expand_section, section)
     TooltipBox(
         positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),

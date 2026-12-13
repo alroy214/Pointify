@@ -1,13 +1,16 @@
 <resources>
-    <string name="designer_guided_title">Guided Basic · On-device fallback</string>
-    <string name="designer_guided_invalid">No suggestion made. Use the supported fields and values, or edit it manually.</string>
-    <string name="designer_guided_help">Choose a preset shape and any optional values. Size is in logical units.</string>
-    <string name="designer_guided_shape">Shape, e.g. hollow ring</string>
-    <string name="designer_guided_fill">Fill name or #RRGGBB</string>
-    <string name="designer_guided_outline">Outline name, #RRGGBB or none</string>
-    <string name="designer_guided_advanced">Size, stroke and opacity</string>
-    <string name="designer_guided_size">Size (16–64)</string>
-    <string name="designer_guided_stroke">Stroke (0–4)</string>
-    <string name="designer_guided_opacity" formatted="false">Opacity (10–100%)</string>
+    <string name="designer_guided_title">Manual design</string>
+    <string name="designer_guided_invalid">Couldn’t create this design. Try another shape or color.</string>
+    <string name="designer_guided_help">Choose a shape and colors.</string>
+    <string name="designer_guided_fill">Fill</string>
+    <string name="designer_guided_outline">Outline</string>
     <string name="designer_guided_choose">Choose shape</string>
+    <string name="designer_guided_color_default">Default</string>
+    <string name="designer_guided_color_black">Black</string>
+    <string name="designer_guided_color_white">White</string>
+    <string name="designer_guided_color_blue">Blue</string>
+    <string name="designer_guided_color_red">Red</string>
+    <string name="designer_guided_color_green">Green</string>
+    <string name="designer_guided_color_purple">Purple</string>
+    <string name="designer_guided_color_none">None</string>
 </resources>

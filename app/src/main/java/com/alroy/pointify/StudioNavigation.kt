@@ -1,9 +1,10 @@
 package com.alroy.pointify
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -37,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -86,6 +88,7 @@ private val BottomMorphHeight = 2.dp
 private val RailMorphHeight = 4.dp
 private val NavigationIconSize = 22.dp
 private val NavigationMinTabWidth = 76.dp
+private val NavigationMinTabWidthWithAccount = 52.dp
 private val NavigationTabHeight = 72.dp
 private val NavigationRailStep = 72.dp
 private val BottomTrackShape = RoundedCornerShape(50)
@@ -153,21 +156,38 @@ private data class NavigationMotion(val input: Modifier, val position: Float)
 
 @Composable
 private fun navigationMotion(
-    animated: Float,
+    targetProgress: Float,
     segment: Dp,
     overflow: Boolean,
     vertical: Boolean,
+    tabs: List<Screen>,
     select: (Screen) -> Unit
 ): NavigationMotion {
     val latestSelect by rememberUpdatedState(select)
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val scroll = rememberScrollState()
-    val tabs = glassNavigationOrder()
+    val damping = if (vertical) RAIL_SPRING_DAMPING else BOTTOM_SPRING_DAMPING
+    val stiffness = if (vertical) RAIL_SPRING_STIFFNESS else BOTTOM_SPRING_STIFFNESS
+    val indicator = remember { Animatable(targetProgress, visibilityThreshold = .001f) }
     var scrub by remember { mutableStateOf<Float?>(null) }
+    var releasedAt by remember { mutableStateOf<Float?>(null) }
+    LaunchedEffect(targetProgress, releasedAt) {
+        val release = releasedAt
+        if (release != null) {
+            // Transfer ownership of the displayed position before ending drag feedback.
+            indicator.snapTo(release)
+            releasedAt = null
+        } else {
+            indicator.animateTo(
+                targetProgress,
+                spring(dampingRatio = damping, stiffness = stiffness)
+            )
+        }
+    }
     val input = if (overflow) {
         if (vertical) Modifier.verticalScroll(scroll) else Modifier.horizontalScroll(scroll)
     } else {
-        Modifier.pointerInput(segment, rtl, vertical) {
+        Modifier.pointerInput(segment, rtl, vertical, tabs) {
             var target = 0
             fun update(offset: Float) {
                 val pixels = segment.toPx()
@@ -176,10 +196,17 @@ private fun navigationMotion(
                 scrub = navigationPosition(offset, pixels, tabs.size, mirrored)
             }
             val finish = {
-                if (scrub != null) latestSelect(tabs[target])
+                val position = scrub
+                if (position != null) {
+                    releasedAt = position
+                    latestSelect(tabs[target])
+                }
                 scrub = null
             }
-            val cancel = { scrub = null }
+            val cancel = {
+                scrub?.let { releasedAt = it }
+                scrub = null
+            }
             if (vertical) {
                 detectVerticalDragGestures({ update(it.y) }, finish, cancel) { change, _ ->
                     update(change.position.y)
@@ -193,7 +220,7 @@ private fun navigationMotion(
     }
     return NavigationMotion(
         input,
-        (scrub ?: animated).coerceIn(0f, tabs.lastIndex.toFloat())
+        (scrub ?: releasedAt ?: indicator.value).coerceIn(0f, tabs.lastIndex.toFloat())
     )
 }
 
@@ -203,19 +230,18 @@ internal fun StudioBottomBar(
     activeSection: Screen,
     select: (Screen) -> Unit,
     expand: (Screen) -> Unit,
-    transitioningSection: Screen? = null
+    transitioningSection: Screen? = null,
+    accountAvatar: (@Composable () -> Unit)? = null
 ) {
-    val animated by animateFloatAsState(
-        progress,
-        animationSpec = spring(
-            dampingRatio = BOTTOM_SPRING_DAMPING,
-            stiffness = BOTTOM_SPRING_STIFFNESS,
-            visibilityThreshold = .001f
-        ),
-        label = "Navigation progress"
-    )
-    val minWidth = NavigationMinTabWidth * LocalDensity.current.fontScale.coerceAtLeast(1f)
-    val tabs = glassNavigationOrder()
+    val baseWidth = if (accountAvatar ==
+        null
+    ) {
+        NavigationMinTabWidth
+    } else {
+        NavigationMinTabWidthWithAccount
+    }
+    val minWidth = baseWidth * LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val tabs = glassNavigationOrder(includeAccount = accountAvatar != null)
     BoxWithConstraints(
         Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars)
             .padding(horizontal = 10.dp, vertical = 4.dp),
@@ -224,7 +250,7 @@ internal fun StudioBottomBar(
         val available = minOf(maxWidth, 560.dp)
         val tabWidth = ((available - NavigationTrackInset * 2) / tabs.size).coerceAtLeast(minWidth)
         val overflow = tabWidth * tabs.size + NavigationTrackInset * 2 > available
-        val motion = navigationMotion(animated, tabWidth, overflow, vertical = false, select)
+        val motion = navigationMotion(progress, tabWidth, overflow, vertical = false, tabs, select)
         val tabHeight = NavigationTabHeight * LocalDensity.current.fontScale.coerceIn(1f, 1.6f)
         Box(
             Modifier.width(
@@ -237,17 +263,16 @@ internal fun StudioBottomBar(
                 val position = motion.position
                 StudioBottomIndicator(position, tabWidth, tabHeight)
                 Row {
-                    tabs.forEach { tab ->
-                        StudioNavigationTab(
-                            tab,
-                            position,
-                            activeSection,
-                            select,
-                            expand,
-                            Modifier.width(tabWidth).height(tabHeight),
-                            transitioning = transitioningSection == tab
-                        )
-                    }
+                    StudioNavigationTabs(
+                        tabs,
+                        position,
+                        activeSection,
+                        select,
+                        expand,
+                        Modifier.width(tabWidth).height(tabHeight),
+                        transitioningSection,
+                        accountAvatar
+                    )
                 }
             }
         }
@@ -282,7 +307,7 @@ private fun NavGlyph(screen: Screen) {
         Screen.Library -> R.drawable.ic_action_nav_library
         Screen.Editor -> R.drawable.ic_action_nav_editor
         Screen.Settings -> R.drawable.ic_action_nav_settings
-        Screen.Community -> R.drawable.ic_action_nav_community
+        Screen.Community, Screen.Account -> R.drawable.ic_action_nav_community
     }
     StudioVectorIcon(icon, NavigationIconSize)
 }
@@ -293,18 +318,10 @@ internal fun StudioRail(
     activeSection: Screen,
     select: (Screen) -> Unit,
     expand: (Screen) -> Unit,
-    transitioningSection: Screen? = null
+    transitioningSection: Screen? = null,
+    accountAvatar: (@Composable () -> Unit)? = null
 ) {
-    val animated by animateFloatAsState(
-        progress,
-        animationSpec = spring(
-            dampingRatio = RAIL_SPRING_DAMPING,
-            stiffness = RAIL_SPRING_STIFFNESS,
-            visibilityThreshold = .001f
-        ),
-        label = "Navigation progress"
-    )
-    val tabs = glassNavigationOrder()
+    val tabs = glassNavigationOrder(includeAccount = accountAvatar != null)
     val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     val step = NavigationRailStep * fontScale.coerceAtMost(1.6f)
     BoxWithConstraints(
@@ -315,7 +332,7 @@ internal fun StudioRail(
     ) {
         val available = minOf(maxHeight, step * tabs.size + NavigationTrackInset * 2)
         val overflow = step * tabs.size + NavigationTrackInset * 2 > available
-        val motion = navigationMotion(animated, step, overflow, vertical = true, select)
+        val motion = navigationMotion(progress, step, overflow, vertical = true, tabs, select)
         Box(
             Modifier.fillMaxWidth().height(available)
                 .shadow(3.dp, RailTrackShape)
@@ -338,17 +355,16 @@ internal fun StudioRail(
                         .studioGlassIndicator(RailIndicatorShape, color)
                 )
                 Column {
-                    tabs.forEach { tab ->
-                        StudioNavigationTab(
-                            tab,
-                            position,
-                            activeSection,
-                            select,
-                            expand,
-                            Modifier.fillMaxWidth().height(step),
-                            transitioning = transitioningSection == tab
-                        )
-                    }
+                    StudioNavigationTabs(
+                        tabs,
+                        position,
+                        activeSection,
+                        select,
+                        expand,
+                        Modifier.fillMaxWidth().height(step),
+                        transitioningSection,
+                        accountAvatar
+                    )
                 }
             }
         }
@@ -357,6 +373,62 @@ internal fun StudioRail(
 
 private fun Modifier.railIndicatorFrame(height: Dp): Modifier =
     padding(horizontal = RailIndicatorSideInset).fillMaxWidth().height(height)
+
+@Composable
+private fun StudioNavigationTabs(
+    tabs: List<Screen>,
+    animated: Float,
+    activeSection: Screen,
+    select: (Screen) -> Unit,
+    expand: (Screen) -> Unit,
+    modifier: Modifier,
+    transitioningSection: Screen?,
+    accountAvatar: (@Composable () -> Unit)?
+) {
+    tabs.forEachIndexed { index, tab ->
+        val glyph: @Composable () -> Unit =
+            if (tab == Screen.Account &&
+                accountAvatar != null
+            ) {
+                accountAvatar
+            } else {
+                ({ NavGlyph(tab) })
+            }
+        StudioNavigationTab(
+            tab, animated, activeSection, select, expand, modifier,
+            transitioning = transitioningSection == tab,
+            index = index,
+            glyph = glyph
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Modifier.navActivation(
+    tab: Screen,
+    interaction: MutableInteractionSource,
+    select: (Screen) -> Unit,
+    expand: (Screen) -> Unit
+): Modifier = if (tab == Screen.Account) {
+    // A single action: don't wait for an identical double tap before opening sign-in.
+    clickable(
+        interactionSource = interaction,
+        indication = ripple(),
+        role = Role.Tab,
+        onClick = { select(tab) }
+    )
+} else {
+    combinedClickable(
+        interactionSource = interaction,
+        indication = ripple(),
+        role = Role.Tab,
+        onClick = { select(tab) },
+        onDoubleClick = { expand(tab) },
+        onLongClick = { expand(tab) },
+        onLongClickLabel = stringResource(R.string.ui_expand)
+    )
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -367,10 +439,12 @@ private fun StudioNavigationTab(
     select: (Screen) -> Unit,
     expand: (Screen) -> Unit,
     modifier: Modifier,
-    transitioning: Boolean
+    transitioning: Boolean,
+    index: Int,
+    glyph: @Composable () -> Unit
 ) {
     val palette = MaterialTheme.colorScheme
-    val weight = (1f - abs(animated - glassNavigationOrder().indexOf(tab))).coerceIn(0f, 1f)
+    val weight = (1f - abs(animated - index)).coerceIn(0f, 1f)
     val color = if (transitioning) {
         palette.primary
     } else {
@@ -393,15 +467,7 @@ private fun StudioNavigationTab(
     val feedback = navigationFeedback(interaction)
     Column(
         modifier.clip(NavigationTabShape)
-            .combinedClickable(
-                interactionSource = interaction,
-                indication = ripple(),
-                role = Role.Tab,
-                onClick = { select(tab) },
-                onDoubleClick = { expand(tab) },
-                onLongClick = { expand(tab) },
-                onLongClickLabel = stringResource(R.string.ui_expand)
-            )
+            .navActivation(tab, interaction, select, expand)
             .testTag("nav-" + tab.name)
             .semantics { selected = activeSection == tab }
             .padding(horizontal = 4.dp),
@@ -415,15 +481,15 @@ private fun StudioNavigationTab(
                 translationY = -(0.5.dp.toPx() * weight)
             }
         ) {
-            CompositionLocalProvider(LocalContentColor provides color) { NavGlyph(tab) }
+            CompositionLocalProvider(LocalContentColor provides color, content = glyph)
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            stringResource(tab.titleRes),
+            stringResource(tab.navLabelRes),
             style = MaterialTheme.typography.labelMedium,
             color = color,
             fontWeight = if (activeSection == tab) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 2,
+            maxLines = if (tab == Screen.Editor) 1 else 2,
             overflow = TextOverflow.Ellipsis
         )
     }

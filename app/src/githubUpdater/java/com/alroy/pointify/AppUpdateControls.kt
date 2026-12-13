@@ -1,6 +1,8 @@
 package com.alroy.pointify
 
 import android.content.Context
+import android.text.BidiFormatter
+import android.text.TextDirectionHeuristics
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -20,8 +22,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import java.io.IOException
 import kotlinx.coroutines.launch
@@ -145,10 +149,12 @@ private fun UpdateScreen() {
 
 @Composable
 private fun InstalledVersionHeading(installed: String, installedChannel: Int) {
+    val version = BidiFormatter.getInstance(LocalLayoutDirection.current == LayoutDirection.Rtl)
+        .unicodeWrap(installed, TextDirectionHeuristics.LTR)
     Text(
         stringResource(
             R.string.updates_installed_version_channel,
-            installed,
+            version,
             stringResource(installedChannel)
         ),
         style = MaterialTheme.typography.titleMedium,

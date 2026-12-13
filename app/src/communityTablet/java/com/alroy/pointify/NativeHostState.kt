@@ -9,6 +9,7 @@ import com.alroy.pointify.community.firebase.FirebaseCommunityHostSession
 import com.alroy.pointify.community.firebase.SubmittedExpertSlot
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.StudioStore
+import com.alroy.pointify.designer.CommunityExpertRecipe
 import com.alroy.pointify.designer.ExpertCommunityShelf
 
 internal class NativeHostState(
@@ -22,6 +23,7 @@ internal class NativeHostState(
     var owner by mutableStateOf<FirebaseCommunityHostSession?>(null)
     var controllers by mutableStateOf<CommunityHostControllers?>(null)
     var candidate by mutableStateOf<NativeCommunityPreview?>(null)
+    var pendingExpertRecipe by mutableStateOf<CommunityExpertRecipe?>(null)
     var lastExpertSlot by mutableStateOf<SubmittedExpertSlot?>(null)
     var guestExpertRevision by mutableIntStateOf(0)
     var failed by mutableStateOf(false)

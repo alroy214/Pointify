@@ -62,8 +62,12 @@ internal data class DesignActions(
     val enabled: Boolean,
     val export: (SavedPointer) -> Unit,
     val share: (SavedPointer) -> Unit,
-    val remove: (SavedPointer) -> Unit
-)
+    val remove: (SavedPointer) -> Unit,
+    val publish: ((SavedPointer) -> Unit)? = null
+) {
+    fun publishAction(profile: SavedPointer): (() -> Unit)? =
+        publish?.takeIf { profile.canPublishFromStudio }?.let { action -> { action(profile) } }
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -111,7 +115,8 @@ internal fun EditorFileActions(
     importDesign: () -> Unit,
     aiDesigner: @Composable () -> Unit,
     shareMenu: @Composable () -> Unit,
-    exportMenu: @Composable () -> Unit
+    exportMenu: @Composable () -> Unit,
+    publish: (() -> Unit)? = null
 ) {
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
@@ -121,6 +126,15 @@ internal fun EditorFileActions(
     ) {
         aiDesigner()
         shareMenu()
+        if (publish != null) {
+            EditorToolButton(
+                stringResource(R.string.editor_publish),
+                StudioGlyph.Community,
+                enabled,
+                publish,
+                Modifier.testTag("publish-saved-design")
+            )
+        }
         EditorImportMenu(enabled, importImage, importDesign)
         exportMenu()
     }

@@ -162,6 +162,99 @@ class CommunityViewModelTest {
         vm.close()
     }
 
+    @Test fun homeDoesNotAutoRetryAndManualRetryLoadsOnceThenOpensTheDesign() = runTest(dispatcher) {
+        val initial = CompletableDeferred<CatalogPage>()
+        val retry = CompletableDeferred<CatalogPage>()
+        var reads = 0
+        val repo = object : CommunityCatalogRepository {
+            override suspend fun loadIgnoredCreators() = emptySet<String>()
+            override suspend fun loadPage(query: CatalogQuery, cursor: CatalogCursor?): CatalogPage {
+                return if (++reads == 1) initial.await() else retry.await()
+            }
+        }
+        val vm = CommunityViewModel(repo, social)
+        val untouchedGallery = vm.state.value.gallery
+        vm.ensureHomeLoaded()
+        runCurrent()
+        assertTrue(vm.state.value.homeLoading)
+        assertEquals(1, reads)
+        assertEquals(untouchedGallery, vm.state.value.gallery)
+        assertNull(vm.state.value.homeFailure)
+        initial.completeExceptionally(CommunityOperationException(CommunityFailure.CONNECTION, IllegalStateException()))
+        runCurrent()
+        assertEquals(CommunityFailure.CONNECTION, vm.state.value.homeFailure)
+        vm.ensureHomeLoaded()
+        runCurrent()
+        assertEquals(1, reads)
+
+        vm.retryHome()
+        vm.retryHome()
+        runCurrent()
+        assertTrue(vm.state.value.homeLoading)
+        assertEquals(2, reads)
+        retry.complete(CatalogPage(listOf(design), null))
+        runCurrent()
+        assertFalse(vm.state.value.homeLoading)
+        assertNull(vm.state.value.homeFailure)
+        assertEquals(listOf(design), vm.state.value.homeCatalog)
+        vm.selectFromHome(design.id)
+        runCurrent()
+        assertEquals(CommunityScreen.DETAILS, vm.state.value.screen)
+        vm.close()
+    }
+
+    @Test fun homeRequestFailurePreservesOpenDraftAndFilteredGallery() = runTest(dispatcher) {
+        val repo = object : CommunityCatalogRepository {
+            override suspend fun loadIgnoredCreators() = emptySet<String>()
+            override suspend fun loadPage(query: CatalogQuery, cursor: CatalogCursor?): CatalogPage {
+                if (query == CatalogQuery()) {
+                    throw CommunityOperationException(CommunityFailure.CONNECTION, IllegalStateException())
+                }
+                return CatalogPage(listOf(design), null)
+            }
+        }
+        val vm = CommunityViewModel(repo, social)
+        vm.category(CommunityCategory.CLASSIC)
+        runCurrent()
+        vm.search("Arrow")
+        vm.openPublish()
+        val draft = PublicationDraft(title = "Kept draft")
+        vm.publication(draft)
+        val before = vm.state.value
+        vm.ensureHomeLoaded()
+        runCurrent()
+        assertEquals(before.copy(homeFailure = CommunityFailure.CONNECTION), vm.state.value)
+        vm.close()
+    }
+
+    @Test fun homeKeepsOnlyPublicCacheWhenRefreshFails() = runTest(dispatcher) {
+        for (publicCatalog in listOf(true, false)) {
+            var failReads = false
+            val repo = object : CommunityCatalogRepository {
+                override suspend fun loadIgnoredCreators() = emptySet<String>()
+                override suspend fun isPublicCatalog() = publicCatalog
+                override suspend fun loadPage(query: CatalogQuery, cursor: CatalogCursor?): CatalogPage {
+                    if (failReads) {
+                        throw CommunityOperationException(CommunityFailure.CONNECTION, IllegalStateException())
+                    }
+                    return CatalogPage(listOf(design), null)
+                }
+            }
+            val vm = CommunityViewModel(repo, social)
+            vm.ensureLoaded()
+            runCurrent()
+            failReads = true
+            vm.refresh()
+            runCurrent()
+            assertEquals(CommunityFailure.CONNECTION, vm.state.value.homeFailure)
+            assertEquals(listOf(design).takeIf { publicCatalog }, vm.state.value.homeCatalog)
+            vm.retryHome()
+            runCurrent()
+            assertEquals(listOf(design).takeIf { publicCatalog }, vm.state.value.homeCatalog)
+            vm.close()
+        }
+    }
+
     @Test fun homeSharesFirstPageAndClearsOnReset() = runTest(dispatcher) {
         val vm = CommunityViewModel(InMemoryGalleryRepository(listOf(design)), social)
         vm.refresh(); runCurrent()
@@ -191,7 +284,7 @@ class CommunityViewModelTest {
         vm.resetSession()
     }
 
-    @Test fun cardStarOptimismRollsBackAndSynchronizesBothFeeds() = runTest(dispatcher) {
+    @Test fun cardStarKeepsCountUntilStorageConfirmsAndFailureIsScoped() = runTest(dispatcher) {
         val pending = CompletableDeferred<DesignSocialState>()
         val failing = object : CommunitySocialRepository by social {
             override suspend fun setStar(designId: String, starred: Boolean) = pending.await()
@@ -201,15 +294,138 @@ class CommunityViewModelTest {
         vm.ensureCardStar(design.id); runCurrent()
         assertEquals(false, vm.state.value.homeStars[design.id])
         vm.toggleHomeStar(design.id); runCurrent()
-        assertEquals(true, vm.state.value.homeStars[design.id])
-        assertEquals(2, vm.state.value.gallery.designs.single().rating)
-        assertEquals(2, vm.state.value.homeCatalog?.single()?.rating)
+        assertEquals(false, vm.state.value.homeStars[design.id])
+        assertEquals(1, vm.state.value.gallery.designs.single().rating)
+        assertEquals(1, vm.state.value.homeCatalog?.single()?.rating)
+        assertTrue(design.id in vm.state.value.homeStarBusy)
         pending.completeExceptionally(IllegalStateException("offline")); runCurrent()
         assertEquals(false, vm.state.value.homeStars[design.id])
         assertEquals(1, vm.state.value.gallery.designs.single().rating)
         assertEquals(1, vm.state.value.homeCatalog?.single()?.rating)
         assertTrue(vm.state.value.homeStarBusy.isEmpty())
-        assertTrue(vm.state.value.actionFailed)
+        assertEquals(setOf(design.id), vm.state.value.homeStarFailures)
+        assertFalse(vm.state.value.actionFailed)
+        vm.close()
+    }
+
+    @Test fun retryAfterLostAcknowledgementDoesNotUndoTheSavedStar() = runTest(dispatcher) {
+        var saved = false
+        val requests = mutableListOf<Boolean>()
+        val remote = object : CommunitySocialRepository by social {
+            override suspend fun loadStar(designId: String) =
+                DesignSocialState(designId, "creator", "viewer", if (saved) 2 else 1, saved)
+            override suspend fun setStar(designId: String, starred: Boolean): DesignSocialState {
+                requests += starred
+                saved = starred
+                if (requests.size == 1) throw IllegalStateException("Acknowledgement lost")
+                return loadStar(designId)
+            }
+        }
+        val vm = CommunityViewModel(InMemoryGalleryRepository(listOf(design)), remote)
+        vm.ensureLoaded()
+        runCurrent()
+        vm.toggleHomeStar(design.id)
+        runCurrent()
+        assertEquals(setOf(design.id), vm.state.value.homeStarFailures)
+        vm.toggleHomeStar(design.id)
+        runCurrent()
+        assertEquals(listOf(true, true), requests)
+        assertEquals(2, vm.state.value.gallery.designs.single().rating)
+        assertTrue(vm.state.value.homeStarFailures.isEmpty())
+        vm.close()
+    }
+
+    @Test fun committedDetailVoteSurvivesOptionalReadFailureAndKeepsReaction() = runTest(dispatcher) {
+        var detailReads = 0
+        val committed = DesignSocialState(design.id, design.creatorId, "viewer", 2, true)
+        val withReaction = social.loadSocial(design.id).copy(reaction = "🔥", reactionsAvailable = true)
+        val failing = object : CommunitySocialRepository by social {
+            override suspend fun setStar(designId: String, starred: Boolean) = committed
+            override suspend fun loadSocial(designId: String): DesignSocialState {
+                if (++detailReads == 1) return withReaction
+                throw IllegalStateException("Optional read unavailable")
+            }
+        }
+        val vm = CommunityViewModel(InMemoryGalleryRepository(listOf(design)), failing)
+        vm.ensureLoaded()
+        runCurrent()
+        vm.select(design.id)
+        runCurrent()
+        vm.star(true)
+        runCurrent()
+        assertEquals(2, detailReads)
+        assertEquals(2, vm.state.value.social?.rating)
+        assertEquals(true, vm.state.value.social?.starred)
+        assertEquals("🔥", vm.state.value.social?.reaction)
+        assertFalse(vm.state.value.actionFailed)
+        vm.close()
+    }
+
+    @Test fun detailRefreshUsesExtrasWithoutOverwritingCommittedVoteOrOtherUsersVotes() =
+        runTest(dispatcher) {
+            val stale = social.loadSocial(design.id).copy(rating = 5, starred = false)
+            var detailReads = 0
+            val remote = object : CommunitySocialRepository by social {
+                override suspend fun setStar(designId: String, starred: Boolean) =
+                    stale.copy(rating = if (starred) 6 else 5, starred = starred)
+
+                override suspend fun loadSocial(designId: String): DesignSocialState {
+                    return when (++detailReads) {
+                        1 -> stale
+                        2 -> stale.copy(
+                            reaction = "🔥",
+                            reactionCounts = mapOf("🔥" to 2),
+                            reactionsAvailable = true,
+                        )
+                        else -> stale.copy(rating = 6, starred = true)
+                    }
+                }
+            }
+            val vm = CommunityViewModel(InMemoryGalleryRepository(listOf(design)), remote)
+            vm.ensureLoaded(); runCurrent()
+            vm.select(design.id); runCurrent()
+            vm.star(true); runCurrent()
+            assertEquals(6, vm.state.value.social?.rating)
+            assertEquals(true, vm.state.value.social?.starred)
+            assertEquals("🔥", vm.state.value.social?.reaction)
+            assertEquals(mapOf("🔥" to 2), vm.state.value.social?.reactionCounts)
+            assertEquals(6, vm.state.value.gallery.designs.single().rating)
+            assertEquals(6, vm.state.value.homeCatalog?.single()?.rating)
+            assertEquals(true, vm.state.value.homeStars[design.id])
+            vm.star(false); runCurrent()
+            assertEquals(5, vm.state.value.social?.rating)
+            assertEquals(false, vm.state.value.social?.starred)
+            assertEquals(5, vm.state.value.gallery.designs.single().rating)
+            assertEquals(false, vm.state.value.homeStars[design.id])
+            assertFalse(vm.state.value.actionFailed)
+            assertEquals(3, detailReads)
+            vm.close()
+        }
+
+    @Test fun lateStarExtrasCannotOverwriteNewerUnstarOrItsReaction() = runTest(dispatcher) {
+        val late = CompletableDeferred<DesignSocialState>()
+        val initial = social.loadSocial(design.id)
+        var reads = 0
+        val remote = object : CommunitySocialRepository by social {
+            override suspend fun loadSocial(designId: String): DesignSocialState = when (++reads) {
+                1 -> initial
+                2 -> late.await()
+                else -> initial.copy(reaction = "🔥", reactionsAvailable = true)
+            }
+        }
+        val vm = CommunityViewModel(InMemoryGalleryRepository(listOf(design)), remote)
+        vm.ensureLoaded(); runCurrent()
+        vm.select(design.id); runCurrent()
+        vm.star(true); runCurrent()
+        assertEquals(true, vm.state.value.social?.starred)
+        vm.star(false); runCurrent()
+        assertEquals(false, vm.state.value.social?.starred)
+        assertEquals("🔥", vm.state.value.social?.reaction)
+        late.complete(initial.copy(starred = true, rating = 2, reaction = null))
+        runCurrent()
+        assertEquals(false, vm.state.value.social?.starred)
+        assertEquals(1, vm.state.value.social?.rating)
+        assertEquals("🔥", vm.state.value.social?.reaction)
         vm.close()
     }
 

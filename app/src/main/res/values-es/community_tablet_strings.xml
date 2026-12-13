@@ -6,4 +6,5 @@
     <string name="ui_community_fixture_credit">Demostración de Pointify</string>
     <string name="ui_community_connect">Conectarse a la vista previa de la comunidad</string>
     <string name="ui_community_before_connect">Muestras sin conexión · Conéctate para explorar e iniciar sesión.</string>
+    <string name="editor_publish">Publicar</string>
 </resources>

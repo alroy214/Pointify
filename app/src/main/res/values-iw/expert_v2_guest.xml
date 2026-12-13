@@ -1,10 +1,16 @@
 <resources>
-    <string name="expert_v2_recent">סמני Expert אחרונים</string>
+    <string name="expert_v2_recent">יצירות אחרונות</string>
     <string name="expert_v2_empty">עדיין לא שותפו סמני Expert.</string>
-    <string name="expert_v2_unavailable">לא ניתן לטעון סמני Expert.</string>
+    <string name="expert_v2_unavailable">לא הצלחנו לטעון יצירות אחרונות.</string>
     <string name="expert_v2_retry">ניסיון נוסף</string>
-    <string name="expert_v2_card_png">סמן PNG מספר %1$d</string>
-    <string name="expert_v2_card_gif">סמן GIF מספר %1$d</string>
-    <string name="expert_v2_preview_png">תצוגה מקדימה של סמן PNG</string>
-    <string name="expert_v2_preview_gif">תצוגה מקדימה של סמן GIF</string>
+    <string name="expert_v2_card_png">תמונה %1$d</string>
+    <string name="expert_v2_card_gif">סמן מונפש %1$d</string>
+    <string name="expert_v2_preview_png">תצוגה מקדימה של תמונה</string>
+    <string name="expert_v2_preview_gif">תצוגה מקדימה של סמן מונפש</string>
+    <string name="expert_v2_recent_only">כאן מוצגות יצירות אחרונות בלבד, לא כל הקטלוג.</string>
+    <string name="expert_v2_ai_badge">AI</string>
+    <string name="expert_v2_source_disabled">קטלוג המדיה לא זמין כאן.</string>
+    <string name="expert_v2_empty_images">אין תמונות בפרסומים האחרונים.</string>
+    <string name="expert_v2_empty_animated">אין סמנים מונפשים בפרסומים האחרונים.</string>
+    <string name="expert_v2_media_unavailable">לא ניתן להציג תצוגה מקדימה ליצירה הזאת.</string>
 </resources>

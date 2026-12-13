@@ -2,4 +2,10 @@
     <string name="expert_community_stage_png">Review PNG for Community</string>
     <string name="expert_community_stage_gif">Review GIF for Community</string>
     <string name="expert_community_staged">Ready for review. Nothing has been uploaded.</string>
+    <string name="expert_continue_to_community">Continue to Community</string>
+    <string name="expert_community_png_ready">PNG ready to review</string>
+    <string name="expert_community_gif_ready">GIF ready to review</string>
+    <string name="expert_community_review_notice">Pointify will make a preview. Nothing is published until you approve it.</string>
+    <string name="expert_community_sign_in_notice">Sign in with a verified account to review this design.</string>
+    <string name="expert_community_start_review">Create a preview</string>
 </resources>

@@ -1,5 +1,9 @@
 package com.alroy.pointify
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import kotlinx.coroutines.flow.StateFlow
 
@@ -34,3 +38,14 @@ internal interface CloudBackupGateway {
 internal const val MAX_CLOUD_BACKUP_BYTES = 768 * 1024
 
 internal class CloudBackupTooLargeException : IllegalArgumentException()
+
+internal data class BackupAccountAccess(
+    val verified: Boolean,
+    val action: (@Composable () -> Unit)?
+)
+
+internal val LocalBackupAccountAccess = staticCompositionLocalOf<BackupAccountAccess?> { null }
+
+internal class AccountBackupFeedback {
+    var message by mutableStateOf<Int?>(null)
+}

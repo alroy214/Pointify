@@ -2,10 +2,12 @@
 No app instrumentation dependencies are linked into this test.
 Run only against the disposable CI emulator.
 """
+import hashlib
 import re
 import subprocess
 import time
 import xml.etree.ElementTree as ET
+from zipfile import ZipFile
 
 PACKAGE = "com.alroy.pointify.preview"
 ACTIVITY = PACKAGE + "/com.alroy.pointify.MainActivity"
@@ -95,6 +97,45 @@ def settings_in_navigation(root):
         root = ui()
     return wait_for("Settings")
 
+def scroll_editor_to(root, label):
+    # Android 31's emulator can render a much shorter editor viewport.
+    # Scroll the actual Customize content, never the navigation row.
+    for _ in range(5):
+        if bottom_match_bounds(root, label):
+            return root
+        viewports = [
+            tuple(map(int, re.findall(r"\d+", node.get("bounds", ""))))
+            for node in root.iter("node")
+            if node.get("class") == "android.widget.ScrollView" and node.get("package") == PACKAGE
+        ]
+        viewport = next((b for b in viewports if len(b) == 4 and b[3] - b[1] >= 100), None)
+        if viewport is None:
+            break
+        left, top, right, bottom = viewport
+        height = bottom - top
+        x = left + max(12, (right - left) // 25)
+        adb("shell", "input", "swipe", str(x), str(bottom - height // 5),
+            str(x), str(top + height // 4), "450")
+        root = ui()
+    return wait_for(label)
+
+def reveal_earlier(root, label):
+    for _ in range(4):
+        if bottom_match_bounds(root, label):
+            return root
+        scrolls = [
+            node for node in root.iter("node")
+            if node.get("class") == "android.widget.ScrollView"
+        ]
+        assert scrolls, f"No vertical viewport while looking for {label}"
+        left, top, right, bottom = map(int, re.findall(r"\d+", scrolls[0].get("bounds", "")))
+        x = left + max(8, (right - left) // 50)
+        inset = (bottom - top) // 5
+        adb("shell", "input", "swipe", str(x), str(top + inset),
+            str(x), str(bottom - inset), "500")
+        root = ui()
+    return wait_for(label)
+
 def requested_permissions(package_dump):
     for index, line in enumerate(package_dump.splitlines()):
         if line.strip() == "requested permissions:":
@@ -119,34 +160,66 @@ assert "android.permission.POST_NOTIFICATIONS" in permissions, (
     "Optimized Preview APK lacks the DeX notification permission"
 )
 
+# Check the same optimized build that is already installed by ci-emulator.sh.
+with ZipFile("ci-apks/preview-release.apk") as apk:
+    assert [n for n in apk.namelist() if n.startswith("assets/designer/free-text-v1.")] == [
+        "assets/designer/free-text-v1.p95pack"
+    ], "Preview has a missing, duplicate or Android-transformed local model asset"
+    model = apk.read("assets/designer/free-text-v1.p95pack")
+    assert len(model) == 1_558_746
+    assert hashlib.sha256(model).hexdigest() == (
+        "7f55206b963ff78160ed84204fa180f8671cb52198ec8b5bc4f0c59042552b0f"
+    ), "Preview bundled the wrong offline cursor model"
 adb("logcat", "-c")
 root = launch()
 tap(root, "Settings")
-root = wait_for("App appearance", "Remouse on boot")
+root = wait_for("App appearance", "Keep my pointer after restart")
 tap(root, "App appearance")
 # The overview link now opens Settings at the appearance section, not its top.
 root = wait_for("Settings", "Theme")
 tap(root, "Back")
-root = wait_for("Pointify", "App appearance", "Expand Settings")
+# Back restores the overview scroll. On narrow screens its Settings heading can be above view.
+root = reveal_earlier(wait_for("Pointify", "App appearance"), "Expand Settings")
 tap(root, "Expand Settings")
 # Normal expansion keeps the detail scroll; explicitly scroll up to check the first panel.
-root = wait_for("Settings", "Theme")
-scrolls = [node for node in root.iter("node") if node.get("class") == "android.widget.ScrollView"]
-assert scrolls, "Settings detail has no vertical scroll viewport"
-x1, y1, x2, y2 = map(int, re.findall(r"\d+", scrolls[0].get("bounds", "")))
-# Use the outer padding so neither the theme carousel nor a slider captures the gesture.
-x = x1 + max(8, (x2 - x1) // 50)
-for _ in range(4):
-    if matches(root, "Pointer behavior"):
-        break
-    start_y = y1 + (y2 - y1) // 5
-    end_y = y2 - (y2 - y1) // 5
-    adb("shell", "input", "swipe", str(x), str(start_y), str(x), str(end_y), "500")
-    root = ui()
+reveal_earlier(wait_for("Settings", "Theme"), "Pointer behavior")
 wait_for("Settings", "Pointer behavior")
 adb("shell", "am", "force-stop", PACKAGE)
-launch()
+root = launch()
+tap(root, "Customize")
+root = wait_for("Expand Customize")
+tap(root, "Expand Customize")
+root = scroll_editor_to(wait_for("Make it yours"), "AI Suggestion")
+tap(root, "AI Suggestion")
+root = wait_for("Describe your cursor", "Generate", "Free text")
+assert not matches(root, "Choose shape"), "Preview opened manual tools instead of Basic text"
+# Use the built-in vector prompt to exercise the same editable field without
+# coupling lifecycle testing to whichever soft keyboard the emulator supplied.
+prompt = "Minimal white arrow"
+root = scroll_editor_to(root, prompt)
+tap(root, prompt)
+root = wait_for("Generate", prompt)
+assert any(n.get("class") == "android.widget.EditText" and n.get("text") == prompt
+           for n in matches(root, prompt)), "Suggestion did not populate the Designer field"
+pid = adb("shell", "pidof", PACKAGE).strip()
+assert pid, "Pointify stopped before minimization"
+adb("shell", "input", "keyevent", "KEYCODE_HOME")
+for _ in range(20):
+    background = ui()
+    if not any(n.get("package") == PACKAGE for n in background.iter("node")):
+        break
+    time.sleep(0.25)
+else:
+    raise AssertionError("Home did not background Pointify")
+assert "Status: ok" in adb("shell", "am", "start", "-W", "-n", ACTIVITY)
+root = wait_for("Generate", prompt)
+assert adb("shell", "pidof", PACKAGE).strip() == pid, "Return started a new process"
+assert any(n.get("class") == "android.widget.EditText" and n.get("text") == prompt
+           for n in matches(root, prompt)), "Designer did not restore the exact editable prompt"
+assert not matches(root, "Use design"), "Resuming must not submit the prompt"
+tap(root, "Generate")
+wait_for("Use design")
 assert adb("shell", "pidof", PACKAGE).strip()
 crashes = adb("logcat", "-d", "-s", "AndroidRuntime:E")
 assert not ("FATAL EXCEPTION" in crashes and PACKAGE in crashes), crashes
-print("Optimized Preview smoke test passed: launch, navigation, settings and cold relaunch.")
+print("Optimized Preview smoke test passed: launch, navigation, settings, cold relaunch, Basic draft resume, and local Basic generation.")

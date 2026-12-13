@@ -1,31 +1,22 @@
 package com.alroy.pointify
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -38,20 +29,21 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
-import com.alroy.pointify.community.CommunityFailure
+import com.alroy.pointify.community.CommunityDesignPayload
 import com.alroy.pointify.community.CommunityUiState
 import com.alroy.pointify.community.CommunityViewModel
+import com.alroy.pointify.community.DownloadedDesign
 import com.alroy.pointify.community.GalleryDesign
 import com.alroy.pointify.community.GalleryLoadState
 import kotlinx.coroutines.CancellationException
@@ -62,86 +54,238 @@ internal fun ShowcaseActions(
     design: GalleryDesign,
     host: NativeHostState,
     controller: CommunityViewModel,
-    ui: CommunityUiState?
+    ui: CommunityUiState?,
+    inGallery: Boolean = false
+) {
+    val available = if (inGallery) {
+        ui?.gallery?.loadState == GalleryLoadState.Ready && !ui.gallery.refreshing
+    } else {
+        ui?.homeFailure == null && ui?.gallery?.refreshing != true
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        ShowcaseStar(design, controller, ui, Modifier.weight(1f), available, inGallery)
+        CommunityFavoriteAction(design, host, available, useVisibleVector = inGallery)
+    }
+}
+
+/** A private local save, separate from the public account’s star. */
+@Composable
+internal fun CommunityFavoriteAction(
+    design: GalleryDesign,
+    host: NativeHostState,
+    available: Boolean,
+    useVisibleVector: Boolean = false
 ) {
     val localId = remember(design.id) { communityLocalId(design.id) }
     val local by host.store.states.collectAsState(initial = null)
+    val isSaved = local?.saved?.any { it.id == localId } == true
     val favorite = localId in local?.favorites.orEmpty()
-    var busy by remember(design.id) { mutableStateOf(false) }
+    var pending by remember(design.id) { mutableStateOf<Boolean?>(null) }
     var failed by remember(design.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        ShowcaseStar(design, controller, ui, Modifier.weight(1f))
-        IconButton(
-            enabled = local != null && !busy &&
-                (ui?.homeFailure == null || local?.saved?.any { it.id == localId } == true),
-            onClick = {
-                scope.launch {
-                    busy = true
+    LaunchedEffect(favorite, pending) {
+        if (favorite == pending) pending = null
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        IconToggleButton(
+            checked = pending ?: favorite,
+            enabled = local != null && pending == null && (available || isSaved),
+            onCheckedChange = { selected ->
+                if (pending == null) {
+                    pending = selected
                     failed = false
-                    try {
-                        host.favorites.toggle(design.id) {
-                            requireNotNull(host.controllers).transfer.downloadForFavorite(design.id)
+                    scope.launch {
+                        try {
+                            host.favorites.setFavorite(design.id, selected) {
+                                saveableVector(design).takeIf { useVisibleVector }
+                                    ?: requireNotNull(
+                                        host.controllers
+                                    ).transfer.downloadForFavorite(design.id)
+                            }
+                        } catch (e: CancellationException) {
+                            pending = null
+                            throw e
+                        } catch (_: Exception) {
+                            pending = null
+                            failed = true
                         }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        failed = true
-                    } finally {
-                        busy = false
                     }
                 }
-            }
+            },
+            colors = IconButtonDefaults.iconToggleButtonColors(
+                checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+            ),
+            modifier = Modifier.testTag("community-card-heart-${design.id}")
         ) {
             Icon(
                 painterResource(R.drawable.ic_action_heart),
                 contentDescription = stringResource(
-                    if (favorite) {
+                    if (pending ?: favorite) {
                         R.string.community_home_unfavorite
                     } else {
                         R.string.community_home_favorite
                     }
-                ),
-                tint = if (favorite) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                }
+                )
             )
         }
-    }
-    if (failed) {
-        Text(
-            stringResource(R.string.community_home_save_failed),
-            color = MaterialTheme.colorScheme.error,
-            style = MaterialTheme.typography.labelSmall
-        )
+        if (failed) FavoriteSaveError()
     }
 }
+
+@Composable
+private fun FavoriteSaveError() {
+    Text(
+        stringResource(R.string.community_home_save_failed),
+        color = MaterialTheme.colorScheme.error,
+        style = MaterialTheme.typography.labelSmall,
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+    )
+}
+
+private fun saveableVector(design: GalleryDesign): DownloadedDesign? {
+    val pointer = design.pointer
+    if (pointer == null || design.hasImage || design.expertMime != null) return null
+    return DownloadedDesign(
+        design.id,
+        design.title,
+        design.creatorId,
+        CommunityDesignPayload(pointer, null)
+    )
+}
+
+private const val STAR_PRESS_SCALE = .92f
+private const val STAR_SAVED_SCALE = 1.15f
+private const val STAR_POP_DURATION_MS = 120
+private const val STAR_SETTLE_DURATION_MS = 160
 
 @Composable
 private fun ShowcaseStar(
     design: GalleryDesign,
     controller: CommunityViewModel,
     ui: CommunityUiState?,
-    modifier: Modifier
+    modifier: Modifier,
+    available: Boolean,
+    inGallery: Boolean
 ) {
-    LaunchedEffect(controller, design.id, ui?.homeStars?.containsKey(design.id), ui?.homeFailure) {
-        controller.ensureCardStar(design.id)
+    val starred = ui?.homeStars?.get(design.id) == true
+    val pending = design.id in ui?.homeStarBusy.orEmpty()
+    val failed = design.id in ui?.homeStarFailures.orEmpty()
+    val stamp = ui?.homeStarCommits?.get(design.id) ?: 0
+    LaunchedEffect(controller, design.id, starred, available, inGallery) {
+        if (available) controller.ensureCardStar(design.id, inGallery)
     }
-    TextButton(
-        onClick = { controller.toggleHomeStar(design.id) },
-        enabled = controller.canInteract && ui?.homeFailure == null &&
-            design.id !in ui?.homeStarBusy.orEmpty(),
-        modifier = modifier
-    ) {
-        Text(
-            stringResource(R.string.community_home_rating, design.rating),
-            color = if (ui?.homeStars?.get(design.id) == true) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            }
+    val toggle = {
+        if (inGallery) {
+            controller.toggleGalleryStar(
+                design.id
+            )
+        } else {
+            controller.toggleHomeStar(design.id)
+        }
+    }
+    Column(modifier) {
+        StarButton(
+            design,
+            starred,
+            pending,
+            stamp,
+            enabled = controller.canInteract && available,
+            toggle = toggle
         )
+        if (failed) {
+            Text(
+                stringResource(R.string.community_card_star_failed),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+            )
+        }
     }
+}
+
+@Composable
+private fun StarButton(
+    design: GalleryDesign,
+    starred: Boolean,
+    pending: Boolean,
+    stamp: Int,
+    enabled: Boolean,
+    toggle: () -> Unit
+) {
+    val label = stringResource(
+        if (starred) R.string.community_card_remove_star else R.string.community_card_add_star
+    )
+    val stateLabel = stringResource(
+        when {
+            pending -> R.string.community_card_star_saving
+            starred -> R.string.community_card_star_saved
+            else -> R.string.community_card_star_not_selected
+        }
+    )
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        if (pressed) STAR_PRESS_SCALE else 1f,
+        label = "star press"
+    )
+    val savedScale = confirmedStarScale(design.id, stamp, starred)
+    TextButton(
+        onClick = toggle,
+        enabled = enabled && !pending,
+        interactionSource = interaction,
+        modifier = Modifier.testTag("community-card-star-${design.id}").semantics {
+            contentDescription = label
+            stateDescription = stateLabel
+        }
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.graphicsLayer {
+                scaleX = pressScale * savedScale
+                scaleY = scaleX
+            }
+        ) {
+            StarGlyph(starred, pending)
+            Text(design.rating.toString())
+        }
+    }
+}
+
+@Composable
+private fun confirmedStarScale(id: String, stamp: Int, starred: Boolean): Float {
+    val scale = remember(id) { Animatable(1f) }
+    var seenStamp by remember(id) { mutableStateOf(stamp) }
+    LaunchedEffect(stamp) {
+        if (seenStamp != stamp) {
+            seenStamp = stamp
+            if (starred) {
+                scale.animateTo(STAR_SAVED_SCALE, tween(STAR_POP_DURATION_MS))
+                scale.animateTo(1f, tween(STAR_SETTLE_DURATION_MS))
+            }
+        }
+    }
+    return scale.value
+}
+
+@Composable
+private fun StarGlyph(starred: Boolean, pending: Boolean) {
+    if (pending) {
+        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+        return
+    }
+    val image = if (starred) {
+        R.drawable.ic_community_star_filled
+    } else {
+        R.drawable.ic_community_star_outline
+    }
+    val colors = MaterialTheme.colorScheme
+    val glow = if (starred) colors.primary.copy(alpha = .12f) else Color.Transparent
+    Icon(
+        painterResource(image),
+        contentDescription = null,
+        modifier = Modifier.size(22.dp).background(glow, CircleShape).padding(1.dp),
+        tint = if (starred) colors.primary else colors.onSurfaceVariant
+    )
 }

@@ -39,6 +39,9 @@ jobs:
           echo "POINTIFY_VERSION_CODE=$((100000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
       - name: Build and validate production and debug variants
         run: gradle :app:lintDebug :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease
+      - name: Verify enabled Preview Community and Firebase adapter behavior for PR 95
+        if: github.event_name == 'pull_request' && github.event.pull_request.number == 95 && github.event.pull_request.head.repo.full_name == github.repository
+        run: gradle :community-feature:testDebugUnitTest :community-feature:firebase-adapter:testDebugUnitTest -PpointifyPreview=true
       - name: Stage the compact ARM64 Expert runtime without model weights for PR 95
         if: github.event_name == 'pull_request' && github.event.pull_request.number == 95 && github.event.pull_request.head.repo.full_name == github.repository
         run: |

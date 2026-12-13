@@ -3,9 +3,12 @@ package com.alroy.pointify
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import com.alroy.pointify.community.CommunityAccountEntry
+import com.alroy.pointify.community.CommunityAccountStatus
+import com.alroy.pointify.community.firebase.FirebaseCommunityHostSession
 import com.alroy.pointify.community.firebase.FirebasePreviewBackup
 import com.alroy.pointify.community.firebase.FirebasePreviewBackupRevision
 import com.alroy.pointify.community.firebase.VerifiedCommunityBackupIdentity
@@ -26,9 +29,31 @@ internal fun PreviewCloudBackup(content: @Composable () -> Unit) {
     val scope = rememberCoroutineScope()
     val gateway = remember(owner, scope) { owner?.backup?.let { PreviewBackupGateway(it, scope) } }
     DisposableEffect(gateway) { onDispose { gateway?.close() } }
-    CompositionLocalProvider(LocalCloudBackupGateway provides gateway, content = content)
-    if (owner?.backup != null) {
-        CommunityAccountEntry(owner.account, owner.googleAvailable)
+    val status = owner?.account?.state?.collectAsState()?.value?.status
+    val access = if (owner != null && owner.backup != null && status != null) {
+        backupAccess(owner, status)
+    } else {
+        null
+    }
+    CompositionLocalProvider(
+        LocalCloudBackupGateway provides gateway,
+        LocalBackupAccountAccess provides access,
+        content = content
+    )
+}
+
+private fun backupAccess(
+    owner: FirebaseCommunityHostSession,
+    status: CommunityAccountStatus
+): BackupAccountAccess {
+    if (status == CommunityAccountStatus.VERIFIED) return BackupAccountAccess(true, null)
+    val label = if (status == CommunityAccountStatus.UNVERIFIED) {
+        R.string.backup_account_verify
+    } else {
+        R.string.backup_account_sign_in
+    }
+    return BackupAccountAccess(false) {
+        CommunityAccountEntry(owner.account, owner.googleAvailable, labelOverride = label)
     }
 }
 

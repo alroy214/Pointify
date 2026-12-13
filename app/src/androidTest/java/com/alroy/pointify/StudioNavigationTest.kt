@@ -148,6 +148,22 @@ class StudioNavigationTest {
         assertEquals(pointers, scrollPosition("studio-main-scroll"), 2f)
     }
 
+    @Test fun settingsDetailToPointersSettlesAtTheSameAnchor() {
+        mainList()
+        select("Library")
+        val pointers = scrollPosition("studio-main-scroll")
+        select("Settings")
+        assertTrue(scrollPosition("studio-main-scroll") > pointers)
+        compose.onNodeWithTag("nav-Settings").performTouchInput { doubleClick() }
+        compose.waitForIdle()
+        compose.onNodeWithTag("studio-back").assertIsDisplayed()
+        compose.onNodeWithTag("studio-main-scroll").assertDoesNotExist()
+
+        select("Library")
+        mainList().assertIsDisplayed()
+        assertEquals(pointers, scrollPosition("studio-main-scroll"), 2f)
+    }
+
     @Test fun settingsNavigationReachesNaturalContentEnd() {
         mainList()
         select("Settings")
@@ -377,7 +393,19 @@ class StudioNavigationTest {
         compose.onNodeWithTag("editor-overflow").performScrollTo().performClick()
         compose.onNodeWithTag("editor-remove").assertIsEnabled()
         compose.onNodeWithTag("save-new-design").performClick()
-        compose.onNodeWithText("Mouse Design 1").assertExists()
+        val secondName = hasText("Mouse Design 1") and hasAnyAncestor(isDialog())
+        try {
+            compose.waitUntil(10_000) {
+                compose.onAllNodes(secondName).fetchSemanticsNodes().size == 1
+            }
+        } catch (error: ComposeTimeoutException) {
+            throw AssertionError(
+                "Save as New never opened with Mouse Design 1:\n" +
+                    compose.onRoot().printToString(maxDepth = 5),
+                error
+            )
+        }
+        compose.onNode(secondName).assertExists()
         compose.onAllNodesWithText("Save").filterToOne(hasAnyAncestor(isDialog())).performClick()
         compose.waitUntil(10_000) {
             compose.onAllNodesWithText("Save your design").fetchSemanticsNodes().isEmpty()
@@ -483,18 +511,18 @@ class StudioNavigationTest {
         compose.onNodeWithText("Reset settings?").assertIsDisplayed()
         compose.onNodeWithText("Cancel").performClick()
         compose.onNodeWithText("Reset").performScrollTo().performClick()
-        compose.onNodeWithText("Factory reset").performClick()
-        compose.onNodeWithText("Confirm factory reset?").assertIsDisplayed()
+        compose.onNodeWithText("Reset Pointify").performClick()
+        compose.onNodeWithText("Reset Pointify?").assertIsDisplayed()
         compose.onNodeWithText("Cancel").performClick()
-        compose.onNodeWithText("Confirm factory reset?").assertDoesNotExist()
+        compose.onNodeWithText("Reset Pointify?").assertDoesNotExist()
         compose.onNodeWithContentDescription("Expand Settings").performScrollTo().performClick()
         compose.onNodeWithText("Reset settings").performScrollTo().performClick()
         compose.onNodeWithText("Reset settings?").assertIsDisplayed()
         compose.onNodeWithText("Cancel").performClick()
-        compose.onNodeWithText("Factory reset").performScrollTo().performClick()
-        compose.onNodeWithText("Confirm factory reset?").assertIsDisplayed()
+        compose.onNodeWithText("Reset Pointify").performScrollTo().performClick()
+        compose.onNodeWithText("Reset Pointify?").assertIsDisplayed()
         compose.onNodeWithText("Cancel").performClick()
-        compose.onNodeWithText("Confirm factory reset?").assertDoesNotExist()
+        compose.onNodeWithText("Reset Pointify?").assertDoesNotExist()
     }
 
     @Test fun allNavigationTargetsAreOrderedAndReachable() {

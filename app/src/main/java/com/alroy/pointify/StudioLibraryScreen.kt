@@ -178,7 +178,13 @@ private fun LibraryResults(
             choose,
             favorite,
             markEnd = true,
-            actions = actions
+            actions = if (filter ==
+                LibraryFilter.MyDesigns
+            ) {
+                actions
+            } else {
+                actions.copy(publish = null)
+            }
         )
     }
 }

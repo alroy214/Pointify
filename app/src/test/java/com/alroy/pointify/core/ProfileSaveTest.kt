@@ -1,7 +1,9 @@
 package com.alroy.pointify.core
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ProfileSaveTest {
@@ -23,6 +25,24 @@ class ProfileSaveTest {
         assertEquals(2, copy.saved.size)
         assertNull(copy.activeProfileId)
         assertEquals(first.draft, copy.draft)
+    }
+
+    @Test fun onlyLocallyAuthoredVectorsAreEligibleForTheShortcut() {
+        val vector = PointerDesign()
+        val imported = SavedPointer("imported", "Imported", vector)
+        val state = StudioState(saved = listOf(imported))
+            .saveProfile("local", "Local", vector, localAuthoring = true)
+            .saveProfile("imported", null, vector, localAuthoring = true)
+            .saveProfile("copy", "Copy of import", vector, localAuthoring = false)
+            .saveProfile(
+                "image",
+                "Image",
+                vector.copy(imageId = "local-image"),
+                localAuthoring = true
+            )
+        assertEquals(listOf("local"), state.saved.filter { it.canPublishFromStudio }.map { it.id })
+        assertTrue(state.saveProfile("local", null, vector, true).saved[1].canPublishFromStudio)
+        assertFalse(state.saveProfile("local", null, vector, false).saved[1].canPublishFromStudio)
     }
 
     @Test(expected = IllegalArgumentException::class)

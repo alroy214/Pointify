@@ -9,6 +9,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -23,6 +24,8 @@ import com.alroy.pointify.community.CommunityPointer
 import com.alroy.pointify.community.GalleryDesign
 import com.alroy.pointify.community.GalleryFilter
 import com.alroy.pointify.community.GalleryState
+import com.alroy.pointify.community.PublicationDraft
+import com.alroy.pointify.core.SavedPointer
 
 internal const val COMMUNITY_TABLET_ENABLED = true
 private const val DEMO_OUTLINE = -16777216
@@ -31,10 +34,28 @@ private const val DEMO_STROKE_DP = 1.5
 private const val DEMO_HOTSPOT_X = .16
 private const val DEMO_HOTSPOT_Y = .12
 
+internal val communityPublishShortcutAvailable: Boolean
+    @Composable get() =
+        LocalNativeCommunityHost.current?.let { !it.failed && it.owner != null } == true
+
 @Composable
-internal fun CommunityTabletPage(onExit: () -> Unit) {
+internal fun CommunityTabletPage(
+    onExit: () -> Unit,
+    publication: SavedPointer?,
+    onPublicationHandled: () -> Unit
+) {
     val host = LocalNativeCommunityHost.current
     if (host != null && !host.failed) {
+        val gallery = host.controllers?.gallery
+        LaunchedEffect(publication, gallery) {
+            if (publication != null && gallery?.canInteract == true) {
+                host.bridge.reviewStudioVector(publication)?.let { source ->
+                    gallery.openPublish()
+                    gallery.publication(PublicationDraft(source = source, title = "Pointer"))
+                }
+                onPublicationHandled()
+            }
+        }
         NativeCommunityHost(host, onExit)
     } else {
         Column(Modifier.fillMaxSize()) {

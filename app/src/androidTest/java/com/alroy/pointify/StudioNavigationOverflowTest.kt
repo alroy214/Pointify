@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
@@ -89,6 +90,53 @@ class StudioNavigationOverflowTest {
             "navigation-rail-indicator"
         ).fetchSemanticsNode().boundsInRoot
         assertTrue(pill.top > tab.top && pill.bottom < tab.bottom)
+    }
+
+    @Test
+    fun railDragKeepsTheReleaseOriginWhileTheDestinationPositions() {
+        val selected = mutableStateOf(Screen.Home)
+        var requested: Screen? = null
+        compose.setContent {
+            MaterialTheme {
+                Box(Modifier.size(width = 360.dp, height = 520.dp)) {
+                    StudioRail(
+                        glassNavigationOrder().indexOf(selected.value).toFloat(),
+                        selected.value,
+                        { requested = it },
+                        {}
+                    )
+                }
+            }
+        }
+        val track = compose.onNodeWithTag("navigation-rail-track")
+        val top = track.fetchSemanticsNode().boundsInRoot.top
+        val target = compose.onNodeWithTag("nav-Editor").fetchSemanticsNode().boundsInRoot.center.y
+        val pill = compose.onNodeWithTag("navigation-rail-indicator")
+        val initial = pill.fetchSemanticsNode().boundsInRoot.center.y
+
+        compose.mainClock.autoAdvance = false
+        try {
+            track.performTouchInput {
+                down(Offset(center.x, initial - top))
+                moveTo(Offset(center.x, target - top))
+            }
+            compose.mainClock.advanceTimeByFrame()
+            val held = pill.fetchSemanticsNode().boundsInRoot.center.y
+            assertEquals(target, held, 2f)
+            track.performTouchInput { up() }
+            compose.mainClock.advanceTimeByFrame()
+            // Selection is deliberately delayed: the rail must not snap all the way to Home.
+            val released = pill.fetchSemanticsNode().boundsInRoot.center.y
+            assertTrue(released > (initial + held) / 2f)
+            compose.runOnIdle {
+                assertEquals(Screen.Editor, requested)
+                selected.value = Screen.Editor
+            }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.waitForIdle()
+        assertEquals(target, pill.fetchSemanticsNode().boundsInRoot.center.y, 2f)
     }
 
     @Test

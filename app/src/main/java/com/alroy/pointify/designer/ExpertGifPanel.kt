@@ -26,7 +26,7 @@ import kotlinx.coroutines.launch
 private enum class Outcome { NONE, GENERATING, PREVIEW_FAILED, REQUESTING, REQUESTED, TRIAL_FAILED }
 
 @Composable
-internal fun ExpertGifPanel(draft: ExpertRasterDraft) {
+internal fun ExpertGifPanel(draft: ExpertRasterDraft, dismiss: () -> Unit) {
     val actions = LocalExpertGifActions.current ?: return
     val scope = rememberCoroutineScope()
     var preview by remember(draft) { mutableStateOf<ExpertGifPreview?>(null) }
@@ -47,7 +47,7 @@ internal fun ExpertGifPanel(draft: ExpertRasterDraft) {
         ) { Text(stringResource(R.string.designer_gif_generate)) }
     } else {
         ExpertGifPlayback(candidate)
-        ExpertCommunityReviewButton(draft, animated = true)
+        ExpertCommunityReviewButton(draft, animated = true, dismiss = dismiss)
         val trial = actions.trial
         if (trial == null) {
             Text(stringResource(R.string.designer_gif_unavailable))

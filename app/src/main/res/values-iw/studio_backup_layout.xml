@@ -1,0 +1,13 @@
+<resources>
+    <string name="backup_device_title">קובץ במכשיר הזה</string>
+    <string name="backup_device_warning">הקובץ אינו מוצפן. כל מי שהקובץ בידיו יכול לפתוח אותו.</string>
+    <string name="backup_account_title">גיבוי בחשבון</string>
+    <string name="backup_action_save">גיבוי</string>
+    <string name="backup_action_restore">שחזור</string>
+    <string name="backup_account_sign_in">התחברות לגיבוי</string>
+    <string name="backup_account_verify">אימות החשבון</string>
+    <string name="backup_account_unavailable">הגיבוי בחשבון אינו זמין כרגע.</string>
+    <string name="backup_account_copy_available">יש גיבוי שאפשר לשחזר.</string>
+    <string name="backup_account_no_copy">אין עדיין גיבוי בחשבון הזה.</string>
+    <string name="backup_account_disconnect_here">הפסקת השימוש בגיבוי כאן</string>
+</resources>

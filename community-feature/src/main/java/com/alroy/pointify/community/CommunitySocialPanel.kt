@@ -21,7 +21,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 /** Legacy entry point, intentionally no comment input or comment display. */
@@ -74,18 +77,26 @@ internal fun CommunityStarPanel(
     onSetStar: (Boolean) -> Unit,
     onReact: (String?) -> Unit = {},
     modifier: Modifier = Modifier,
+    favorite: (@Composable () -> Unit)? = null,
 ) {
     var picker by remember(state.designId) { mutableStateOf(false) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row {
-            TextButton(onClick = { onSetStar(!state.starred) }, enabled = state.canStar) {
-                Text(stringResource(if (state.starred) R.string.community_unstar else R.string.community_star))
-                Text(" · " + state.rating)
+            val action = stringResource(if (state.starred) R.string.community_unstar else R.string.community_star)
+            val total = pluralStringResource(R.plurals.community_stars, state.rating, state.rating)
+            TextButton(
+                onClick = { onSetStar(!state.starred) },
+                enabled = state.canStar,
+                modifier = Modifier.semantics { contentDescription = "$action, $total" },
+            ) {
+                Text(if (state.starred) "🌟" else "☆")
+                Text("  " + state.rating)
             }
+            favorite?.invoke()
             if (state.reactionsAvailable) TextButton(
                 onClick = { picker = true }, enabled = state.canReact,
             ) {
-                Text(state.reaction ?: stringResource(R.string.community_react))
+                Text(state.reaction ?: stringResource(R.string.community_emoji_reaction))
             }
         }
         if (state.reactionCounts.isNotEmpty()) {
@@ -104,7 +115,7 @@ internal fun CommunityStarPanel(
 private fun ReactionPicker(selected: String?, onChoose: (String?) -> Unit, onClose: () -> Unit) {
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text(stringResource(R.string.community_react)) },
+        title = { Text(stringResource(R.string.community_emoji_reaction)) },
         text = {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(6),

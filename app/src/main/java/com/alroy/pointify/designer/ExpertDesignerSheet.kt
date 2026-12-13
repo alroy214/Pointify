@@ -180,16 +180,16 @@ private fun ExpertDesignerSheet(
                         enabled = !state.generating,
                         tag = "designer-expert-prompt"
                     )
+                    state.draft?.let { draft ->
+                        key(draft) { ExpertGifPanel(draft, dismiss) }
+                        ExpertPreview(draft)
+                        ExpertCommunityReviewButton(draft, animated = false, dismiss = dismiss)
+                    }
                     DesignerSuggestions(description, changeDescription, enabled = !state.generating)
                     setup?.content?.invoke()
                     ExpertFailureText(state)
                     captionHelp()
                     if (state.generating) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    state.draft?.let { draft ->
-                        ExpertPreview(draft)
-                        ExpertCommunityReviewButton(draft, animated = false)
-                        key(draft) { ExpertGifPanel(draft) }
-                    }
                 }
                 ExpertFooter(
                     state,

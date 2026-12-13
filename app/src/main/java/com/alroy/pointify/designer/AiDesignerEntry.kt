@@ -59,6 +59,8 @@ internal fun AiDesignerEntry(
     val lifecycleState by lifecycle.currentStateFlow.collectAsState()
     val started = lifecycleState.isAtLeast(Lifecycle.State.STARTED)
     val provisioning = LocalExpertLabSetup.current?.ready == false
+    val dialog = remember { DesignerDialogState() }
+    val inputChoices = rememberSaveableStateHolder()
     // Preserve the wrapping toolbar's height while acquiring or suspending the AI session.
     // The system picker may stop the Activity. Keep provisioning mounted, not the Nano session.
     if (!started && !provisioning) {
@@ -82,7 +84,9 @@ internal fun AiDesignerEntry(
             next.close()
         }
     }
-    DesignerLauncher(session, expert, images, enabled, edit)
+    inputChoices.SaveableStateProvider("designer-entry") {
+        DesignerLauncher(session, expert, images, enabled, dialog, edit)
+    }
 }
 
 private fun createBasicDesignerProvider(): DesignerProvider =
@@ -108,7 +112,8 @@ internal fun BasicDesignerContent(
     inputPicker: @Composable () -> Unit
 ) {
     val localPrompt = rememberSaveable { mutableStateOf("") }
-    var description by (LocalDesignerPrompt.current ?: localPrompt)
+    val sharedPrompt = LocalDesignerPrompt.current.takeUnless { session.guided }
+    var description by (sharedPrompt ?: localPrompt)
     val scope = rememberCoroutineScope()
     var generation by remember { mutableStateOf<Job?>(null) }
     DesignerSheet(
@@ -175,16 +180,16 @@ private fun DesignerSheet(
                         .padding(horizontal = 20.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    if (state.phase != DesignerPhase.READY) openExpert?.let { DesignerExpert(it) }
+                    if (!state.phase.promptVisible()) openExpert?.let { DesignerExpert(it) }
                     inputPicker()
                     when (state.phase) {
                         DesignerPhase.DOWNLOAD_REQUIRED ->
                             DesignerModelSetup(dismiss) { launchAction { session.download() } }
                         DesignerPhase.DOWNLOADING,
-                        DesignerPhase.GENERATING,
-                        DesignerPhase.CHECKING -> {
+                        DesignerPhase.GENERATING -> {
                             DesignerProgress(state, dismiss) { launchAction { session.check() } }
                         }
+                        DesignerPhase.CHECKING,
                         DesignerPhase.READY -> fields.SaveableStateProvider(
                             "designer-fields"
                         ) {
@@ -196,7 +201,7 @@ private fun DesignerSheet(
                                 clear,
                                 openExpert,
                                 guided = session.guided,
-                                unsupportedGuidedInput = state.unsupportedGuidedInput
+                                noCandidate = state.noCandidate
                             )
                         }
                         DesignerPhase.FAILED -> DesignerRetry { launchAction { session.check() } }
@@ -214,6 +219,9 @@ private fun DesignerSheet(
         }
     }
 }
+
+private fun DesignerPhase.promptVisible() =
+    this == DesignerPhase.READY || this == DesignerPhase.CHECKING
 
 @Composable
 private fun DesignerRetry(retry: () -> Unit) {

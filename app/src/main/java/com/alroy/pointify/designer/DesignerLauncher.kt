@@ -1,5 +1,10 @@
 package com.alroy.pointify.designer
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -13,10 +18,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.alroy.pointify.EditorToolButton
@@ -48,21 +55,39 @@ private fun resolveBasicInputs(
     val available = session != null && phase != DesignerPhase.UNAVAILABLE
     val nano = session?.takeIf { !it.guided && available }
     val text = rememberFreeTextSession(open)
-    val guided = if (nano == null) session?.takeIf { it.guided } else rememberGuidedSession(open)
+    val textPhase = text?.state?.collectAsState()?.value?.phase
+    val usableText = text?.takeUnless { textPhase == DesignerPhase.UNAVAILABLE }
+    val guided = rememberGuidedSession(open)
     val options = listOfNotNull(
         DesignerInput.NANO.takeIf { nano != null },
-        DesignerInput.FREE_TEXT.takeIf { text != null },
+        DesignerInput.FREE_TEXT.takeIf { usableText != null },
         DesignerInput.GUIDED.takeIf { guided != null }
     )
     val nanoReady =
         nano != null && (phase == DesignerPhase.READY || phase == DesignerPhase.GENERATING)
-    val selected = selectDesignerInput(options, choice, nanoReady)
+    val selected = selectBasicDesignerInput(options, choice, nanoReady)
     val active = when (selected) {
         DesignerInput.NANO -> nano
-        DesignerInput.FREE_TEXT -> text
-        else -> guided
+        DesignerInput.FREE_TEXT -> usableText
+        DesignerInput.GUIDED -> guided
+        else -> null
     }
-    return BasicInputState(active, nano, text, nanoReady, options, selected, available)
+    return BasicInputState(
+        active,
+        nano,
+        usableText?.takeIf { textPhase == DesignerPhase.READY },
+        nanoReady,
+        options,
+        selected,
+        available || usableText != null || guided != null
+    )
+}
+
+/** Private inputs stay in memory while this editor is mounted, never in Android saved state. */
+internal class DesignerDialogState {
+    var open by mutableStateOf(false)
+    var expertMode by mutableStateOf(false)
+    val prompt = mutableStateOf("")
 }
 
 @Composable
@@ -71,17 +96,20 @@ internal fun DesignerLauncher(
     expert: ExpertRasterSession,
     images: LocalImages,
     enabled: Boolean,
+    dialog: DesignerDialogState = remember { DesignerDialogState() },
     edit: (PointerDesign) -> Unit
 ) {
-    var open by remember { mutableStateOf(false) }
-    var expertMode by remember { mutableStateOf(false) }
     var basicChoice by rememberSaveable { mutableStateOf<DesignerInput?>(null) }
     var expertChoice by rememberSaveable { mutableStateOf<DesignerInput?>(null) }
-    val basic = resolveBasicInputs(session, open, basicChoice)
-    val dismiss = { open = false }
-    val canOpen = basic.available || expert.available
-    DesignerActionButton(enabled = enabled && canOpen, open = { open = true })
-    if (open && canOpen) {
+    val basic = resolveBasicInputs(session, dialog.open, basicChoice)
+    val dismiss = {
+        dialog.open = false
+        dialog.prompt.value = ""
+    }
+    val hasLocalModelAsset = rememberFreeTextAssetPresence()
+    val canOpen = basic.available || expert.available || hasLocalModelAsset
+    DesignerActionButton(enabled = enabled && canOpen, open = { dialog.open = true })
+    if (dialog.open && canOpen) {
         Dialog(
             onDismissRequest = dismiss,
             properties = DialogProperties(
@@ -89,7 +117,6 @@ internal fun DesignerLauncher(
                 decorFitsSystemWindows = false
             )
         ) {
-            val sharedPrompt = rememberSaveable { mutableStateOf("") }
             val sharedField = remember {
                 movableContentOf<DesignerPromptFieldState> { DesignerPromptFieldBody(it) }
             }
@@ -98,13 +125,13 @@ internal fun DesignerLauncher(
             val switchMode: (Boolean) -> Unit = { useExpert ->
                 focus.clearFocus(force = true)
                 keyboard?.hide()
-                expertMode = useExpert
+                dialog.expertMode = useExpert
             }
             CompositionLocalProvider(
-                LocalDesignerPrompt provides sharedPrompt,
+                LocalDesignerPrompt provides dialog.prompt,
                 LocalDesignerPromptField provides sharedField
             ) {
-                if (expert.available && (expertMode || !basic.available)) {
+                if (expert.available && dialog.expertMode) {
                     ExpertRoute(
                         expert, images, enabled, edit, dismiss, basic, expertChoice,
                         { expertChoice = it }, { switchMode(false) }
@@ -171,7 +198,18 @@ private fun BasicRoute(
     choose: (DesignerInput) -> Unit,
     openExpert: () -> Unit
 ) {
-    val session = basic.active ?: return
+    val session = basic.active
+    if (session == null) {
+        Surface {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                DesignerHeader(dismiss)
+                Text(stringResource(R.string.designer_text_not_available))
+                DesignerInputPicker(basic.options, basic.selected, choose)
+                openExpert.takeIf { expertAvailable }?.let { DesignerExpert(it) }
+            }
+        }
+        return
+    }
     val state by session.state.collectAsState()
     key(session) {
         BasicDesignerContent(
@@ -206,6 +244,16 @@ private fun rememberGuidedSession(open: Boolean): DesignerSession? {
 }
 
 @Composable
+private fun rememberFreeTextAssetPresence(): Boolean {
+    val assets = LocalContext.current.applicationContext.assets
+    return remember(assets) {
+        runCatching {
+            FREE_TEXT_MODEL_FILE in assets.list("designer").orEmpty()
+        }.getOrDefault(false)
+    }
+}
+
+@Composable
 private fun rememberFreeTextSession(open: Boolean): DesignerSession? {
     val assets = LocalContext.current.applicationContext.assets
     val provider = remember(assets) { FreeTextDesignerProvider(assets) }
@@ -213,9 +261,9 @@ private fun rememberFreeTextSession(open: Boolean): DesignerSession? {
     LaunchedEffect(provider, open) {
         if (!open) return@LaunchedEffect
         val next = DesignerSession(provider)
+        session = next
         try {
             next.check()
-            if (next.state.value.phase == DesignerPhase.READY) session = next
             awaitCancellation()
         } finally {
             session = null

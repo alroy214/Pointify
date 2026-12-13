@@ -2,7 +2,7 @@
 <!-- AI-generated Hebrew translation proposal. Fluent human review pending. -->
 <resources>
     <string name="cloud_backup_opt_in">שימוש בגיבוי בחשבון</string>
-    <string name="cloud_backup_needs_account">כדי לגבות בחשבון, יש להתחבר לחשבון קהילה מאומת.</string>
+    <string name="cloud_backup_needs_account">כדי לגבות לחשבון, התחבר ואמת את כתובת האימייל שלך.</string>
     <string name="cloud_backup_description">אפשר לשמור בחשבון עותק פרטי אחד. שום דבר לא מועלה אוטומטית.</string>
     <string name="cloud_backup_check">בדיקת הגיבוי בחשבון</string>
     <string name="cloud_backup_review">עיון בגיבוי בחשבון</string>
@@ -15,7 +15,7 @@
     <string name="cloud_backup_saved">הגיבוי נשמר בחשבון.</string>
     <string name="cloud_backup_deleted">הגיבוי נמחק מהחשבון.</string>
     <string name="cloud_backup_too_large">הגיבוי גדול מדי לשמירה בחשבון שלך. אפשר לייצא גיבוי מלא לקובץ במקום זאת.</string>
-    <string name="cloud_backup_failed">לא ניתן להשלים את הפעולה בגיבוי שבחשבון. יש לבדוק את הגיבוי הנוכחי ולנסות שוב.</string>
+    <string name="cloud_backup_failed">לא הצלחנו להשלים את הגיבוי. בדוק את העותק שבחשבון ונסה שוב.</string>
     <string name="cloud_backup_connect">חיבור חשבון לגיבוי</string>
-    <string name="cloud_backup_disconnect">ניתוק הפעלת גיבוי</string>
+    <string name="cloud_backup_disconnect">ניתוק מהגיבוי בחשבון</string>
 </resources>

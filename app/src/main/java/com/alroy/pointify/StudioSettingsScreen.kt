@@ -6,9 +6,8 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.width
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -38,6 +37,7 @@ internal fun StudioSettingsScreen(
     anchor: (DetailAnchor) -> Modifier,
     setRemouse: (Boolean) -> Unit,
     canRestore: Boolean,
+    restoreSupported: Boolean,
     restore: () -> Unit,
     changeAppearance: ((StudioState) -> StudioState) -> Unit,
     showAbout: () -> Unit,
@@ -52,9 +52,10 @@ internal fun StudioSettingsScreen(
     )
     Panel(
         stringResource(R.string.ui_pointer_behavior),
-        reset = { setRemouse(false) },
         modifier = anchor(DetailAnchor.ScalingSettings)
     ) {
+        OriginalPointerAction(canRestore, restoreSupported, restore)
+        MiniDivider()
         ToggleRow(
             stringResource(R.string.ui_remouse_on_boot),
             stringResource(R.string.ui_reapply_the_last_pointer_after_restart),
@@ -73,16 +74,6 @@ internal fun StudioSettingsScreen(
             }
             if (state.adaptiveScalingEnabled) ScalingNotificationPermission()
         }
-        MiniDivider()
-        OutlinedButton(
-            onClick = restore,
-            enabled = canRestore,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            ActionGlyph(StudioGlyph.Reset)
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.ui_restore_system_pointer_3455a13e))
-        }
     }
     if (AdaptiveScalingService.isSupported()) {
         ConnectedDisplayScales(state, changeAppearance)
@@ -98,6 +89,24 @@ internal fun StudioSettingsScreen(
     SettingsAboutPanel(anchor(DetailAnchor.About), showAbout)
     backupPanel(anchor(DetailAnchor.Backup))
     SettingsResetPanel(resetSettings, factoryReset)
+}
+
+@Composable
+private fun OriginalPointerAction(enabled: Boolean, supported: Boolean, restore: () -> Unit) {
+    FilledTonalButton(
+        onClick = restore,
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth().testTag("restore-original-pointer")
+    ) {
+        Text(stringResource(R.string.ui_restore_system_pointer_3455a13e))
+    }
+    if (!supported) {
+        Text(
+            stringResource(R.string.restore_original_pointer_unavailable),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium
+        )
+    }
 }
 
 @Composable

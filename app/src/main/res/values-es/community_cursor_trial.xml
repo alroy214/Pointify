@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="community_cursor_trial_start">Probar el puntero</string>
+    <string name="community_cursor_trial_stop">Terminar la prueba</string>
+    <string name="community_cursor_trial_move">Mueve el ratón sobre el diseño.</string>
+</resources>

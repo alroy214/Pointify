@@ -2,4 +2,10 @@
     <string name="expert_community_stage_png">Revisar PNG para la comunidad</string>
     <string name="expert_community_stage_gif">Revisar GIF para la comunidad</string>
     <string name="expert_community_staged">Listo para revisar. No se ha subido nada.</string>
+    <string name="expert_continue_to_community">Ir a la comunidad</string>
+    <string name="expert_community_png_ready">PNG listo para revisar</string>
+    <string name="expert_community_gif_ready">GIF listo para revisar</string>
+    <string name="expert_community_review_notice">Pointify preparará una vista previa. No se publicará nada sin tu aprobación.</string>
+    <string name="expert_community_sign_in_notice">Inicia sesión con una cuenta verificada para revisar este diseño.</string>
+    <string name="expert_community_start_review">Crear vista previa</string>
 </resources>

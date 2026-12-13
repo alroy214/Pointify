@@ -18,7 +18,8 @@ from legacy_expert_attribution import _JOBS, _PUBLIC, _REVIEWS, _SLOTS, _is_id, 
 _PENDING = "expertV2DemoPendingAttribution"
 _ELIGIBLE = "expertV2DemoPrivateMilestones"
 _PRIVATE_CLEANUP_ROOT = "expertV2DemoPrivateCleanupReceipts"
-_JOINED_ROOTS = frozenset(("designs", "pointifyPrivateBackups", "profiles", "handles"))
+_JOINED_ROOTS = frozenset(("designs", "pointifyPrivateBackups", "profiles", "handles",
+                           "expertPresetBoard", "expertPresetEntitlements", "expertPresetRegistry"))
 _ROOTS = {_JOB, _EXPERT, _VECTOR, _COUNTS, _FEED, _JOBS, _PUBLIC, _REVIEWS, _SLOTS,
           _PENDING, _ELIGIBLE, PIN_COLLECTION, COLLECTION, SEAL_COLLECTION}
 

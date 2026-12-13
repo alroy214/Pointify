@@ -89,6 +89,61 @@ class KnownScopeFixture(unittest.TestCase):
             self.assertEqual(worker.step(self.now),"advanced",self.get((_JOB,self.key))[0].fields["phase"])
         self.fail("durable phase did not advance")
 
+    def seed_curated(self):
+        asset = "c" * 64
+        board = ("expertPresetBoard", "b01")
+        hidden = ("expertPresetBoard", "b03")
+        ent = ("expertPresetEntitlements", self.uid)
+        other = ("expertPresetBoard", "b02")
+        other_ent = ("expertPresetEntitlements", self.neighbor)
+        registry = ("expertPresetRegistry", asset)
+        payload = (*registry, "payload", "current")
+        for path, uid, status in ((board,self.uid,"published"),(other,self.neighbor,"published"),
+                                  (hidden,self.uid,"hidden")):
+            self.put(path, {"ownerUid":uid,"status":status,"assetId":asset,"updatedAt":AT})
+        self.put(ent, {"enabled":True,"slot":"b01"})
+        self.put(other_ent, {"enabled":True,"slot":"b02"})
+        self.put(registry, {"approved":True,"modelSha256":"d"*64,"mime":"image/png","recipeVersion":2})
+        self.put(payload, {"preserveFixturePayload":True})
+        return (board,hidden,ent),(other,other_ent,registry,payload)
+
+    def test_curated_removes_all_exact_owned_slots_without_removing_shared_assets(self):
+        own, unaffected = self.seed_curated()
+        self.store.start_verified(self.identity,confirm=True)
+        before = self.get(*unaffected)
+        self.step_to(self.worker(),Phase.VERIFY)
+        checked = self.worker()
+        self.assertEqual(checked.step(self.now),"retry")
+        self.assertTrue(checked.last_curated_clear)
+        self.assertEqual(self.get(*own),[None]*3)
+        self.assertEqual(self.get(*unaffected),before)
+        self.assertIn(self.uid,self.auth)
+
+    def test_curated_orphan_descendant_blocks_and_is_not_removed(self):
+        own, unaffected = self.seed_curated()
+        orphan = ("expertPresetBoard","b10","historical","row")
+        self.put(orphan,{"preserveFixture":True})
+        self.store.start_verified(self.identity,confirm=True)
+        before = self.get(*own,*unaffected,orphan)
+        worker = self.worker()
+        self.step_to(worker,Phase.PROFILE_HANDLES)
+        self.assertEqual(worker.step(self.now),"retry")
+        self.assertEqual(self.get(*own,*unaffected,orphan),before)
+        self.assertIn(self.uid,self.auth)
+
+    def test_curated_unknown_slot_halts_before_any_mutation(self):
+        own, unaffected = self.seed_curated()
+        unknown = ("expertPresetBoard","legacy99")
+        self.put(unknown,{"ownerUid":self.uid})
+        self.store.start_verified(self.identity,confirm=True)
+        before = self.get(*own,*unaffected,unknown)
+        worker = self.worker()
+        self.step_to(worker,Phase.PROFILE_HANDLES)
+        self.assertEqual(worker.step(self.now),"retry")
+        self.assertEqual(self.get(*own,*unaffected,unknown),before)
+        self.assertEqual(self.get((_JOB,self.key))[0].fields["phase"],Phase.PROFILE_HANDLES.value)
+        self.assertIn(self.uid,self.auth)
+
     def test_actual_coordinator_restores_after_interrupted_mailbox_and_stops_auth(self):
         self.assertEqual(self.store.start_verified(self.identity,confirm=True),self.key)
         def interruption():
@@ -135,7 +190,10 @@ if __name__=="__main__":
     suite=unittest.TestSuite(KnownScopeFixture(name) for name in (
         "test_actual_coordinator_restores_after_interrupted_mailbox_and_stops_auth",
         "test_unknown_root_keeps_fence_and_original_data",
+        "test_curated_removes_all_exact_owned_slots_without_removing_shared_assets",
+        "test_curated_unknown_slot_halts_before_any_mutation",
+        "test_curated_orphan_descendant_blocks_and_is_not_removed",
     ))
     result=unittest.TextTestRunner(verbosity=2).run(suite)
-    if result.skipped or not result.wasSuccessful() or result.testsRun!=2:
+    if result.skipped or not result.wasSuccessful() or result.testsRun!=5:
         raise SystemExit(1)

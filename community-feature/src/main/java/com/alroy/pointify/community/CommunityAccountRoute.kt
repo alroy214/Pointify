@@ -44,7 +44,8 @@ fun CommunityAccountRoute(
 fun CommunityAccountEntry(
     controller: CommunityAccountController,
     googleAvailable: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    labelOverride: Int? = null
 ) {
     val state by controller.state.collectAsState()
     var open by remember(controller) { mutableStateOf(false) }
@@ -54,7 +55,7 @@ fun CommunityAccountEntry(
         } else {
             R.string.community_my_profile
         }
-        Text(stringResource(label))
+        Text(stringResource(labelOverride ?: label))
     }
     if (open) {
         Dialog(onDismissRequest = { open = false }) {

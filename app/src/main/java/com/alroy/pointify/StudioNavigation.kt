@@ -4,6 +4,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -397,6 +398,33 @@ private fun StudioNavigationTabs(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
+private fun Modifier.navActivation(
+    tab: Screen,
+    interaction: MutableInteractionSource,
+    select: (Screen) -> Unit,
+    expand: (Screen) -> Unit
+): Modifier = if (tab == Screen.Account) {
+    // A single action: don't wait for an identical double tap before opening sign-in.
+    clickable(
+        interactionSource = interaction,
+        indication = ripple(),
+        role = Role.Tab,
+        onClick = { select(tab) }
+    )
+} else {
+    combinedClickable(
+        interactionSource = interaction,
+        indication = ripple(),
+        role = Role.Tab,
+        onClick = { select(tab) },
+        onDoubleClick = { expand(tab) },
+        onLongClick = { expand(tab) },
+        onLongClickLabel = stringResource(R.string.ui_expand)
+    )
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
 private fun StudioNavigationTab(
     tab: Screen,
     animated: Float,
@@ -432,15 +460,7 @@ private fun StudioNavigationTab(
     val feedback = navigationFeedback(interaction)
     Column(
         modifier.clip(NavigationTabShape)
-            .combinedClickable(
-                interactionSource = interaction,
-                indication = ripple(),
-                role = Role.Tab,
-                onClick = { select(tab) },
-                onDoubleClick = { expand(tab) },
-                onLongClick = { expand(tab) },
-                onLongClickLabel = stringResource(R.string.ui_expand)
-            )
+            .navActivation(tab, interaction, select, expand)
             .testTag("nav-" + tab.name)
             .semantics { selected = activeSection == tab }
             .padding(horizontal = 4.dp),

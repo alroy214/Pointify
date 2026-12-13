@@ -25,6 +25,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
@@ -37,6 +38,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
@@ -244,14 +246,14 @@ class PreviewCommunityAccountEntryTest {
         compose.onNodeWithContentDescription(expand).performClick()
         compose.onNodeWithTag("nav-Community").assertIsSelected()
         compose.onNodeWithContentDescription(profile).assertDoesNotExist()
-        account.performClick().assertIsSelected()
+        account.performTouchInput { click() }.assertIsSelected()
         compose.onNodeWithText(signOut).assertIsDisplayed()
         compose.onNodeWithTag("studio-back").performClick()
         compose.onNodeWithTag("nav-Community").assertIsSelected()
-        account.performClick()
+        account.performTouchInput { click() }
         compose.onNodeWithTag("community-account-settings").performClick()
         settings.assertIsSelected()
-        account.performClick()
+        account.performTouchInput { click() }
         compose.onNodeWithText(signOut).performClick()
         settings.assertIsSelected()
         compose.onNodeWithText(context.getString(CommunityR.string.community_email))
@@ -282,14 +284,14 @@ class PreviewCommunityAccountEntryTest {
         compose.onNodeWithContentDescription(expand).performClick()
         compose.onNodeWithTag("nav-Community").assertIsSelected()
         val account = compose.onNodeWithTag("nav-Account")
-        account.performClick()
+        account.performTouchInput { click() }
         val email = compose.onNodeWithText(context.getString(CommunityR.string.community_email))
         email.performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription(context.getString(CommunityR.string.community_close))
             .performClick()
         email.assertDoesNotExist()
         compose.onNodeWithTag("nav-Community").assertIsSelected()
-        account.performClick()
+        account.performTouchInput { click() }
         email.performScrollTo().performTextInput("test@example.invalid")
         compose.onNodeWithText(context.getString(CommunityR.string.community_password))
             .performScrollTo().performTextInput("fixture-password")

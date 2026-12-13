@@ -58,6 +58,21 @@ class CommunityViewModel(
     private var socialRevision = 0L
     private var closed = false
 
+    internal suspend fun detailCreator(design: GalleryDesign): CreatorProfile? {
+        val current = mutable.value
+        if (closed || !canInteract || current.collection != CatalogCollection.DESIGNS ||
+            current.screen != CommunityScreen.DETAILS || selectedDesign(current.gallery)?.id != design.id) return null
+        val profile = try {
+            socialRepository.loadCreator(design.creatorId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        return profile?.takeIf { !closed && it.id == design.creatorId && validCreatorProfile(it) &&
+            selectedDesign(mutable.value.gallery)?.id == design.id }
+    }
+
     fun ensureLoaded() {
         if (!galleryInitialized && galleryJob?.isActive != true) refresh()
     }

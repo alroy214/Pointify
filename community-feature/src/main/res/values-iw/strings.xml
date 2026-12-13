@@ -135,4 +135,13 @@
     <string name="community_hide_password">הסתרת סיסמה</string>
     <string name="community_forgot_password">שכחת את הסיסמה?</string>
     <string name="community_create_account">יצירת חשבון</string>
+    <string name="community_creator_identity">יוצר</string>
+    <string name="community_creator_open_creations">לכל היצירות</string>
+    <string name="community_preview_design">תצוגה מקדימה של הסמן</string>
+    <string name="community_detail_options">אפשרויות נוספות</string>
+    <string name="community_creator_public_designs">סמנים שפורסמו בקהילה</string>
+    <string name="community_creator_back">חזרה</string>
+    <string name="community_creator_load_failed">לא הצלחנו לטעון את הסמנים של היוצר.</string>
+    <string name="community_creator_no_designs">אין עדיין סמנים שפורסמו בקהילה.</string>
+    <string name="community_emoji_reaction">תגובת אימוג׳י</string>
 </resources>

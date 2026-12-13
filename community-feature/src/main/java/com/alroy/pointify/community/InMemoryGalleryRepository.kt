@@ -16,7 +16,10 @@ class InMemoryGalleryRepository(
             require(cursor is Cursor && cursor.owner === this && cursor.query == query)
             cursor.offset
         }
-        val filtered = snapshot.filter { query.category == null || it.category == query.category }
+        val filtered = snapshot.filter {
+            (query.category == null || it.category == query.category) &&
+                (query.creatorId == null || query.creatorId == it.creatorId)
+        }
         val ordered = if (query.order == CatalogOrder.POPULAR) filtered.sortedByDescending { it.rating } else filtered
         val page = ordered.drop(offset).take(20)
         val next = offset + page.size

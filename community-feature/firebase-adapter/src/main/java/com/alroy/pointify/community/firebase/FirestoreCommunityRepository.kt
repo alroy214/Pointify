@@ -63,6 +63,9 @@ class FirestoreCommunityRepository internal constructor(
 
     private suspend fun loadPageInternal(query: CatalogQuery, cursor: CatalogCursor?): CatalogPage {
         val viewer = viewer()
+        val author = query.creatorId?.let(::pathSegment)
+        require(author == null || (query.collection == CatalogCollection.DESIGNS &&
+            query.category == null && query.order == CatalogOrder.NEWEST))
         if (query.collection == CatalogCollection.EXPERT) {
             val source = expertCatalogSource ?: throw CommunityOperationException(CommunityFailure.ACCESS, IllegalStateException("Missing Expert feed"))
             val token = if (cursor == null) null else {
@@ -83,6 +86,7 @@ class FirestoreCommunityRepository internal constructor(
             return CatalogPage(public, page.next?.let { ExpertCursor(this, viewer, query, it) })
         }
         var q: Query = designs.whereEqualTo("status", "published")
+        if (author != null) q = q.whereEqualTo("ownerUid", author)
         query.category?.let { q = q.whereEqualTo("category", it.name.lowercase(Locale.ROOT)) }
         if (query.order == CatalogOrder.POPULAR) q = q.orderBy("rating", Query.Direction.DESCENDING)
         q = q.orderBy("createdAt", Query.Direction.DESCENDING)
@@ -95,6 +99,7 @@ class FirestoreCommunityRepository internal constructor(
         val names = mutableMapOf<String, String>()
         val page = docs.map { doc ->
             val creator = requireNotNull(doc.getString("ownerUid"))
+            if (author != null) require(creator == author && doc.getString("status") == "published")
             sameSession(viewer)
             val name = names[creator] ?: displayName(creator, viewer).also { names[creator] = it }
             doc.galleryDesign(name)

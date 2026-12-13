@@ -18,6 +18,10 @@ data class CommunityModerationUi(
     val report: ReportTarget? = null,
     val failure: CommunityFailure? = null,
     val reportSent: Boolean = false,
+    val creations: List<GalleryDesign> = emptyList(),
+    val canLoadCreations: Boolean = false,
+    val loadingCreations: Boolean = false,
+    val creationsFailed: Boolean = false,
 )
 
 /** UI-level checks only; the authenticated repository and server rules remain authoritative. */
@@ -31,6 +35,9 @@ class CommunityModerationController(
     private val mutable = MutableStateFlow(CommunityModerationUi())
     val state = mutable.asStateFlow()
     private var job: Job? = null
+    private var creationsJob: Job? = null
+    private var creationsCursor: CatalogCursor? = null
+    private var creationsSession = 0L
     private var closed = false
 
     private fun selected(): GalleryDesign? =
@@ -54,15 +61,60 @@ class CommunityModerationController(
     }
 
     fun openCreator(id: String) {
-        if (closed || selected()?.creatorId != id) return
+        val design = selected() ?: return
+        if (closed || design.creatorId != id || design.expertMime != null ||
+            gallery.state.value.collection != CatalogCollection.DESIGNS) return
         action {
             val profile = requireNotNull(social.loadCreator(id))
             require(profile.id == id && validCreatorProfile(profile))
             val ignored = catalog.loadIgnoredCreators()
             if (!closed && selected()?.creatorId == id) {
-                mutable.value = mutable.value.copy(creator = profile, ignored = id in ignored, canIgnore = id != viewerId)
+                clearCreations()
+                mutable.value = CommunityModerationUi(
+                    creator = profile, ignored = id in ignored, canIgnore = id != viewerId,
+                )
+                loadCreations()
             }
         }
+    }
+
+    fun loadCreations() {
+        val old = mutable.value
+        val author = old.creator?.id ?: return
+        if (closed || selected()?.creatorId != author || old.loadingCreations ||
+            (old.creations.isNotEmpty() && creationsCursor == null)) return
+        val request = creationsSession
+        val cursor = creationsCursor
+        mutable.value = old.copy(loadingCreations = true, creationsFailed = false)
+        creationsJob = viewModelScope.launch {
+            try {
+                val page = catalog.loadPage(CatalogQuery(creatorId = author), cursor)
+                require(page.designs.all { it.creatorId == author && it.expertMime == null })
+                if (creationsCurrent(author, request)) {
+                    creationsCursor = page.next
+                    val now = mutable.value
+                    mutable.value = now.copy(creations = mergeCatalog(now.creations, page.designs),
+                        canLoadCreations = page.next != null, loadingCreations = false)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (creationsCurrent(author, request)) mutable.value = mutable.value.copy(
+                    loadingCreations = false, creationsFailed = true,
+                )
+            }
+        }
+    }
+
+    private fun creationsCurrent(author: String, request: Long) =
+        !closed && request == creationsSession && selected()?.creatorId == author &&
+            mutable.value.creator?.id == author
+
+    private fun clearCreations() {
+        creationsSession++
+        creationsJob?.cancel()
+        creationsJob = null
+        creationsCursor = null
     }
 
     fun setIgnored(value: Boolean) {
@@ -71,6 +123,7 @@ class CommunityModerationController(
         action {
             social.setCreatorIgnored(profile.id, value)
             if (!closed) {
+                clearCreations()
                 mutable.value = mutable.value.copy(creator = null)
                 gallery.refresh()
             }
@@ -106,12 +159,16 @@ class CommunityModerationController(
     }
 
     fun dismiss() {
-        if (!closed && !mutable.value.busy) mutable.value = CommunityModerationUi()
+        if (!closed && !mutable.value.busy) {
+            clearCreations()
+            mutable.value = CommunityModerationUi()
+        }
     }
 
     fun close() {
         if (closed) return
         closed = true
+        clearCreations()
         job?.cancel()
         mutable.value = CommunityModerationUi()
     }

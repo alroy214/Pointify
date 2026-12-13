@@ -51,17 +51,7 @@ fun CommunityModerationDialogs(
             } },
         )
         state.report != null -> ReportDialog(requireNotNull(state.report), controller)
-        state.creator != null -> AlertDialog(
-            onDismissRequest = controller::dismiss,
-            title = { Text(stringResource(R.string.community_view_creator)) },
-            text = {
-                CommunityCreatorProfile(requireNotNull(state.creator), state.ignored,
-                    state.canIgnore, controller::setIgnored, preview = preview)
-            },
-            confirmButton = { TextButton(onClick = controller::dismiss) {
-                Text(stringResource(R.string.community_close))
-            } },
-        )
+        state.creator != null -> CommunityCreatorCreations(state, controller, preview)
     }
 }
 

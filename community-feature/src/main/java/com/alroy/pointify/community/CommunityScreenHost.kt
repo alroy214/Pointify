@@ -22,6 +22,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -85,18 +86,30 @@ fun CommunityScreenHost(
                         }
                     })
             }
-            CommunityScreen.DETAILS -> CommunityDesignDetails(
-                state.gallery, controller::back, onOpenLocalPreview, onReportDesign, preview,
-                onViewCreator = onViewCreator,
-                allowReport = allowPublish && state.collection == CatalogCollection.DESIGNS,
-                socialContent = { design ->
-                    if (state.social == null && state.actionFailed) {
-                        TextButton(onClick = controller::retrySocial) { Text(stringResource(R.string.community_retry)) }
-                    }
-                    state.social?.takeIf { it.designId == design.id }?.let { social ->
-                        CommunityStarPanel(social, controller::star, controller::react)
-                    }
-                })
+            CommunityScreen.DETAILS -> {
+                val design = selectedDesign(state.gallery)
+                val creatorAction = onViewCreator.takeIf {
+                    state.collection == CatalogCollection.DESIGNS && design?.expertMime == null
+                }
+                val creator by produceState<CreatorProfile?>(null, controller, design?.id, creatorAction != null) {
+                    value = null
+                    if (design != null && creatorAction != null) value = controller.detailCreator(design)
+                }
+                CommunityDesignDetails(
+                    state.gallery, controller::back, onOpenLocalPreview, onReportDesign, preview,
+                    onViewCreator = creatorAction,
+                    creator = creator,
+                    hasRatingAction = state.social?.designId == design?.id && design != null,
+                    allowReport = allowPublish && state.collection == CatalogCollection.DESIGNS,
+                    socialContent = { design ->
+                        if (state.social == null && state.actionFailed) {
+                            TextButton(onClick = controller::retrySocial) { Text(stringResource(R.string.community_retry)) }
+                        }
+                        state.social?.takeIf { it.designId == design.id }?.let { social ->
+                            CommunityStarPanel(social, controller::star, controller::react)
+                        }
+                    })
+            }
             CommunityScreen.PUBLISH -> {
                 TextButton(onClick = controller::back, enabled = !publishing) { Text(stringResource(R.string.community_back)) }
                 CommunityPublishForm(state.publication, controller::publication, onChooseSource, onPublish,

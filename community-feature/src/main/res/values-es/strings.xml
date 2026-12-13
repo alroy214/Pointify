@@ -126,4 +126,13 @@
     <string name="community_hide_password">Ocultar contraseña</string>
     <string name="community_forgot_password">¿Olvidaste la contraseña?</string>
     <string name="community_create_account">Crear cuenta</string>
+    <string name="community_creator_identity">Autor</string>
+    <string name="community_creator_open_creations">Ver diseños</string>
+    <string name="community_preview_design">Vista previa del diseño</string>
+    <string name="community_detail_options">Más opciones</string>
+    <string name="community_creator_public_designs">Diseños de cursor públicos</string>
+    <string name="community_creator_back">Atrás</string>
+    <string name="community_creator_load_failed">No se pudieron cargar sus diseños.</string>
+    <string name="community_creator_no_designs">Aún no hay diseños de cursor públicos.</string>
+    <string name="community_emoji_reaction">Reacción con emoji</string>
 </resources>

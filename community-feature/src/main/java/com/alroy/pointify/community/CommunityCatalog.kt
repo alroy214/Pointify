@@ -8,6 +8,7 @@ data class CatalogQuery(
     val category: CommunityCategory? = null,
     val order: CatalogOrder = CatalogOrder.NEWEST,
     val collection: CatalogCollection = CatalogCollection.DESIGNS,
+    val creatorId: String? = null,
 )
 
 interface CatalogCursor

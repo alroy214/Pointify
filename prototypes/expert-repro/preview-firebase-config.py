@@ -53,7 +53,6 @@ def make_client_config(value, spark_presets=None, publication_origin=None, recip
         result.update(
             enableExpertMedia=True,
             expertPublicationOrigin=publication_origin,
-            expertCatalogEndpoint=publication_origin + "/v1/community/expert/catalog",
         )
     if recipe_queue not in (None, "", "false", "true"):
         raise ValueError("Expected a boolean Preview recipe queue flag")

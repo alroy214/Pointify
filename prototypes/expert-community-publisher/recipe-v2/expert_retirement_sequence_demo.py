@@ -18,13 +18,14 @@ from legacy_expert_attribution import _JOBS, _PUBLIC, _REVIEWS, _SLOTS, _is_id, 
 _PENDING = "expertV2DemoPendingAttribution"
 _ELIGIBLE = "expertV2DemoPrivateMilestones"
 _PRIVATE_CLEANUP_ROOT = "expertV2DemoPrivateCleanupReceipts"
+_JOINED_ROOTS = frozenset(("designs", "pointifyPrivateBackups", "profiles", "handles"))
 _ROOTS = {_JOB, _EXPERT, _VECTOR, _COUNTS, _FEED, _JOBS, _PUBLIC, _REVIEWS, _SLOTS,
           _PENDING, _ELIGIBLE, PIN_COLLECTION, COLLECTION, SEAL_COLLECTION}
 
 
 class ExpertSequenceDemo:
     """No worker timer, phase reordering, private cleanup or Auth call."""
-    def __init__(self, db, store, *, generation, fake_writer_exclusive):
+    def __init__(self, db, store, *, generation, fake_writer_exclusive, joined_fixture=False):
         host = os.getenv("FIRESTORE_EMULATOR_HOST", "")
         expected = f"http://{host}/v1/projects/{_PROJECT}/databases/(default)/documents"
         if (not re.fullmatch(r"127\.0\.0\.1:[1-9][0-9]{0,4}", host)
@@ -34,6 +35,7 @@ class ExpertSequenceDemo:
             raise Rejected("isolated fixture only")
         self.db, self.store, self.generation = db, store, generation
         self._exclusive = fake_writer_exclusive
+        self._joined_fixture = joined_fixture is True
 
     def _context(self, lease, phase, *, include_private_cleanup=False):
         if (type(lease) is not Lease or type(lease.owner_uid) is not str
@@ -48,7 +50,8 @@ class ExpertSequenceDemo:
         names = result.get("collectionIds", [])
         if (result.get("nextPageToken") or type(names) is not list
                 or any(type(k) is not str or k not in _ROOTS and not (include_private_cleanup is True
-                       and k == _PRIVATE_CLEANUP_ROOT) for k in names)):
+                       and k == _PRIVATE_CLEANUP_ROOT) and not (self._joined_fixture and k in _JOINED_ROOTS)
+                       for k in names)):
             raise Rejected("unsupported fixture roots")
 
     def _bound(self, tx, lease):

@@ -1,0 +1,133 @@
+import os
+import unittest
+from hashlib import sha256
+from urllib.request import Request, urlopen
+from uuid import uuid4
+
+from account_erasure import Phase, PREVIEW, Rejected, VerifiedIdentity
+from erasure_identity import VerifiedErasureAuthentication
+from erasure_store import FirestoreErasureStore, _DEMO_PROJECT, _JOB, _job_key
+from expert_private_removal_demo import CLEANUP
+from expert_retirement_receipt import COLLECTION as PUBLIC_RECEIPTS
+from firestore_server import Firestore, Timestamp
+from joined_known_scope_erasure_demo import JoinedKnownScopeErasureDemo
+from test_legacy_expert_attribution_emulator import AttributionEmulatorTest
+
+AT = Timestamp("2026-12-13T00:00:00Z")
+PH = "lunar_fox_0413"
+NH = "mint_otter_0321"
+
+
+class KnownScopeFixture(unittest.TestCase):
+    put = AttributionEmulatorTest.put
+    seed = AttributionEmulatorTest.seed
+
+    def setUp(self):
+        host = os.environ["FIRESTORE_EMULATOR_HOST"]
+        assert host.startswith("127.0.0.1:")
+        self.db=Firestore(_DEMO_PROJECT,emulator=True)
+        with urlopen(Request(f"http://{host}/emulator/v1/projects/{_DEMO_PROJECT}/databases/(default)/documents",
+                             method="DELETE"), timeout=5):
+            pass
+        self.now=1_799_999_999
+        self.uid="fixture_"+uuid4().hex
+        self.neighbor="other_"+uuid4().hex
+        self.gen=(self.now-600)*1000
+        self.auth={self.uid:self.gen,self.neighbor:self.gen+1}
+        self.store=FirestoreErasureStore(self.db,demo=True,clock=lambda:self.now)
+        self.identity=VerifiedErasureAuthentication(
+            VerifiedIdentity(self.uid,PREVIEW,True,self.now-5),self.gen)
+        self.key=_job_key(self.uid)
+
+        self.profile,self.handle=("profiles",self.uid),("handles",PH)
+        self.other_profile,self.other_handle=("profiles",self.neighbor),("handles",NH)
+        profile={"doodle":1,"updatedAt":AT,"avatarPointer":None}
+        self.put(self.profile,profile|{"displayName":PH,"handle":PH})
+        self.put(self.handle,{"uid":self.uid})
+        self.put(self.other_profile,profile|{"displayName":NH,"handle":NH})
+        self.put(self.other_handle,{"uid":self.neighbor})
+
+        self.vector,self.other_vector=("designs",self.uid+"_1"),("designs",self.neighbor+"_1")
+        self.star,self.other_star=(*self.other_vector,"stars",self.uid),(*self.other_vector,"stars",self.neighbor)
+        vector=dict(slot="1",title="Pointer 1",description="",category="classic",version=1,
+                    pointer=dict(shape="Arrow",fill=-1,outline=-16777216,size=32,stroke=1,opacity=1,x=.25,y=.25),
+                    hasImage=False,status="published",createdAt=AT,updatedAt=AT)
+        self.put(self.vector,vector|{"ownerUid":self.uid,"rating":0})
+        self.put(self.other_vector,vector|{"ownerUid":self.neighbor,"rating":2})
+        self.put(self.star,{"createdAt":AT})
+        self.put(self.other_star,{"createdAt":AT})
+        self.backup=("pointifyPrivateBackups",self.uid,"snapshots","current")
+        self.other_backup=("pointifyPrivateBackups",self.neighbor,"snapshots","current")
+        for path in (self.backup,self.other_backup):
+            self.put(path,dict(schema=1,revision=1,updatedAt=AT,payload=b"synthetic"))
+        pub, owner, job=self.seed(self.uid,public_overrides={"ownerKey":sha256(self.uid.encode()).hexdigest()})
+        self.put(("expertV2PublicationCounts",owner),{"active":1})
+        self.put(("expertV2PublicFeed","recent"),{"ids":[pub]})
+        self.job,self.review,self.media=("expertV2TrustedJobs",job),("expertV2PrivateReviews",job),("expertV2PublicMedia",pub)
+        self.slot=("expertRecipeRequests",self.uid,"slots","1")
+        self.exclusive=True
+
+    def get(self,*paths):
+        return self.db.transact(lambda tx:(self.db.read(tx,*paths),[]),read_only=True)
+
+    def worker(self,interrupt=None):
+        return JoinedKnownScopeErasureDemo(self.db,self.store,uid=self.uid,generation=self.gen,expected_handle=PH,
+                                            fixture_auth_generations=self.auth,
+                                            fixture_writer_exclusive=lambda _:self.exclusive,before_mailbox=interrupt)
+
+    def step_to(self,worker,phase):
+        for _ in range(15):
+            if self.get((_JOB,self.key))[0].fields["phase"]==phase.value:
+                return
+            self.assertEqual(worker.step(self.now),"advanced",self.get((_JOB,self.key))[0].fields["phase"])
+        self.fail("durable phase did not advance")
+
+    def test_actual_coordinator_restores_after_interrupted_mailbox_and_stops_auth(self):
+        self.assertEqual(self.store.start_verified(self.identity,confirm=True),self.key)
+        def interruption():
+            raise OSError("disposable interruption after #197 before #207")
+        original=self.worker(interruption)
+        unaffected=(self.other_profile,self.other_handle,self.other_star,self.other_backup)
+        old=self.get(*unaffected)
+        self.step_to(original,Phase.EXPERT_PUBLIC)
+        self.assertEqual(self.get(self.profile,self.handle,self.vector,self.star,self.backup),[None]*5)
+        self.assertEqual(original.step(self.now),"retry")
+        self.assertEqual(self.get(self.job,self.review,self.media),[None]*3)
+        self.assertTrue(all(row is not None for row in self.get(self.slot,(CLEANUP,self.key))))
+        self.assertIn(self.uid,self.auth)
+
+        self.now+=2
+        resumed=self.worker()
+        self.step_to(resumed,Phase.VERIFY)
+        self.assertEqual(self.get(self.slot,(CLEANUP,self.key)),[None]*2)
+        self.assertEqual(resumed.step(self.now),"retry")
+        profile,mailbox,known=resumed.last_verified
+        self.assertTrue(profile and mailbox and known.known_public_vector_backup_clear,known.findings)
+        self.assertEqual(known.findings,("expert_retirement_receipt_retained_by_contract",))
+        self.assertIsNotNone(self.get((PUBLIC_RECEIPTS,self.key))[0])
+        self.assertEqual(self.get(*unaffected),old)
+        self.assertEqual(self.get(self.other_vector)[0].fields["rating"],1)
+        self.assertEqual(self.auth,{self.uid:self.gen,self.neighbor:self.gen+1})
+        self.assertEqual(self.get((_JOB,self.key))[0].fields["phase"],Phase.VERIFY.value)
+        self.assertEqual(self.get((_JOB,self.key))[0].fields["state"],"active")
+
+    def test_unknown_root_keeps_fence_and_original_data(self):
+        self.store.start_verified(self.identity,confirm=True)
+        self.put(("unknownFixtureScope","row"),{"mustRemain":True})
+        first=self.get(self.profile,self.vector,self.backup,self.slot,self.media,
+                       ("unknownFixtureScope","row"))
+        self.assertEqual(self.worker().step(self.now),"retry")
+        self.assertEqual(self.get((_JOB,self.key))[0].fields["phase"],Phase.FENCE.value)
+        self.assertEqual(self.get(self.profile,self.vector,self.backup,self.slot,self.media,
+                                  ("unknownFixtureScope","row")),first)
+        self.assertIn(self.uid,self.auth)
+
+
+if __name__=="__main__":
+    suite=unittest.TestSuite(KnownScopeFixture(name) for name in (
+        "test_actual_coordinator_restores_after_interrupted_mailbox_and_stops_auth",
+        "test_unknown_root_keeps_fence_and_original_data",
+    ))
+    result=unittest.TextTestRunner(verbosity=2).run(suite)
+    if result.skipped or not result.wasSuccessful() or result.testsRun!=2:
+        raise SystemExit(1)

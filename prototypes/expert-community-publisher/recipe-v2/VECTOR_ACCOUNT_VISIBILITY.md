@@ -63,3 +63,28 @@ The portable fake-admin transaction suite covers hide/restore, ownership, loss
 of a slot, explicit suppression, racing publication, stale retries, erasing,
 unverified requests and fail-closed legacy rows. It is not a rules emulator or
 live-endpoint test.
+
+## Verified demo replay
+
+The integrated public guest/verified other/owner demo passed with Firestore
+emulator 1.19.8, Firebase SDK 11.0.2, rules-unit-testing 4.0.1, and real
+Python Firestore REST transactions on loopback. It asserted direct/guest-feed
+visibility, private marker ACL, owner access while hidden, exact same
+publication denied while hidden and allowed after restore, and preserved the
+initially hidden design. The emulator candidate is a patch of #92 source blob
+`4b21f6c8a69badbf67b675c1ae0993c6c4e2507c`, not a proof of active Preview
+rules or any live server.
+
+Replay in a disposable directory only:
+
+1. Copy `vector_visibility_demo.py`, `vector_account_visibility.py`, and
+   `test_vector_account_visibility.emulator.mjs` there. Copy the #92 rules to
+   `original.rules`, verify that blob with `git hash-object original.rules`, and
+   create `candidate.rules` with
+   `patch --silent -o candidate.rules original.rules < /path/to/vector-account-visibility.rules.patch`.
+2. Install only fixture dependencies there:
+   `npm install --ignore-scripts firebase@11.0.2 @firebase/rules-unit-testing@4.0.1`.
+3. Start Firestore emulator 1.19.8 with
+   `--host 127.0.0.1 --port 8921 --project_id demo-pointify-vector --single_project_mode true --rules candidate.rules`.
+   Run `FIRESTORE_EMULATOR_HOST=127.0.0.1:8921 PYTHONPATH=/path/to/prototypes/expert-community-publisher node test_vector_account_visibility.emulator.mjs`.
+   The Python server transport requires Pillow available; it does not fetch a model.

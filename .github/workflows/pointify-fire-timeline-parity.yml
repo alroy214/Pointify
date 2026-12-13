@@ -1,0 +1,60 @@
+name: Verify standalone Pointify fire timeline parity
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - 'prototypes/expert-source-motion-v1/**'
+      - '.github/workflows/pointify-fire-timeline-parity.yml'
+permissions:
+  contents: read
+jobs:
+  fire-parity:
+    if: github.event.pull_request.head.ref == 'fix/pointify-fire-tip-motion-proof'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: prototypes/expert-source-motion-v1
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools ndk;27.3.13750724'
+      - name: Build host and Android executables from the same tiny C source
+        run: |
+          set -euo pipefail
+          python -m pip install Pillow==13.0.0
+          gcc -std=c99 -O2 -Wall -Wextra -Werror -pedantic -shared -fPIC fire_motion_v1.c -o host.so
+          gcc -std=c99 -O2 -Wall -Wextra -Werror -pedantic fire_motion_v1.c fire_parity.c -o fire-host
+          clang="$ANDROID_HOME/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android24-clang"
+          "$clang" -std=c99 -O2 -Wall -Wextra -Werror -pedantic fire_motion_v1.c fire_parity.c -o fire-android
+          python eval_fire.py fixtures.json out host.so
+          cmp expected.json out/motions.json
+          python parity_input.py fixtures.json fire-input.bin
+          ./fire-host < fire-input.bin > fire-linux.bin
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: '35'
+          arch: x86_64
+          target: google_apis
+          script: |
+            cd prototypes/expert-source-motion-v1 && adb push fire-android fire-input.bin /data/local/tmp/
+            adb shell chmod 700 /data/local/tmp/fire-android
+            adb exec-out /data/local/tmp/fire-android '<' /data/local/tmp/fire-input.bin > "$GITHUB_WORKSPACE/prototypes/expert-source-motion-v1/fire-android.bin"
+      - name: Require native Android bytes to match Linux bytes exactly
+        run: |
+          test -s fire-android.bin
+          cmp fire-linux.bin fire-android.bin
+          sha256sum fire-linux.bin fire-android.bin

@@ -29,4 +29,5 @@
     <string name="community_card_star_saved">Star saved</string>
     <string name="community_card_star_not_selected">Not starred</string>
     <string name="community_card_star_failed">Could not save star. Try again.</string>
+    <string name="community_share_current_failed">Couldn’t share this design. Try again.</string>
 </resources>

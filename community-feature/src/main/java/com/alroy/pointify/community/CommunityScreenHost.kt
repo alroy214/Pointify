@@ -65,6 +65,7 @@ fun CommunityScreenHost(
     designActions: (@Composable (GalleryDesign) -> Unit)? = null,
     showInlineBack: Boolean = true,
     detailFavorite: (@Composable (GalleryDesign) -> Unit)? = null,
+    detailShare: (@Composable (GalleryDesign) -> Unit)? = null,
     motionCatalog: (@Composable (CommunityMotion) -> Unit)? = null,
     publicationMotion: CommunityMotion? = null,
 ) {
@@ -156,11 +157,19 @@ fun CommunityScreenHost(
                         } else {
                             null
                         }
+                        val share: (@Composable () -> Unit)? =
+                            if (state.collection == CatalogCollection.DESIGNS && design.expertMime == null) {
+                                detailShare?.let { action -> @Composable { action(design) } }
+                            } else {
+                                null
+                            }
                         val social = state.social?.takeIf { it.designId == design.id }
                         if (social != null) {
-                            CommunityStarPanel(social, controller::star, controller::react, favorite = favorite)
+                            CommunityStarPanel(
+                                social, controller::star, controller::react, favorite = favorite, share = share,
+                            )
                         } else {
-                            favorite?.invoke()
+                            CommunityCursorActions(favorite, share) {}
                         }
                     })
             }

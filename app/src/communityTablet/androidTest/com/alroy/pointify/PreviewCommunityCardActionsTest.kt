@@ -1,9 +1,11 @@
 package com.alroy.pointify
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
@@ -13,17 +15,21 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.platform.app.InstrumentationRegistry
 import com.alroy.pointify.community.CommunityCategory
+import com.alroy.pointify.community.CommunityDesignPayload
 import com.alroy.pointify.community.CommunityGallery
 import com.alroy.pointify.community.CommunityPointer
 import com.alroy.pointify.community.CommunitySocialRepository
 import com.alroy.pointify.community.CommunityViewModel
 import com.alroy.pointify.community.CreatorProfile
 import com.alroy.pointify.community.DesignSocialState
+import com.alroy.pointify.community.DownloadedDesign
 import com.alroy.pointify.community.GalleryDesign
 import com.alroy.pointify.community.InMemoryGalleryRepository
 import com.alroy.pointify.core.LocalImages
+import com.alroy.pointify.core.ProfileFiles
 import com.alroy.pointify.core.StudioStore
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
@@ -32,6 +38,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -79,7 +87,92 @@ class PreviewCommunityCardActionsTest {
         }
     }
 
-    private fun withGrid(verified: Boolean, verify: (CardFixture) -> Unit) {
+    @Test
+    fun gridActionsFollowReadingOrderAndShareIsIndependent() =
+        withGrid(verified = false) { fixture ->
+            verifyShareRow(fixture, rtl = false)
+        }
+
+    @Test
+    fun gridActionsMirrorInRtl() = withGrid(verified = false, rtl = true) { fixture ->
+        verifyShareRow(fixture, rtl = true)
+    }
+
+    private fun verifyShareRow(fixture: CardFixture, rtl: Boolean) {
+        val heart = compose.onNodeWithTag("community-card-heart-${fixture.design.id}")
+        val star = compose.onNodeWithTag("community-card-star-${fixture.design.id}")
+        val share = compose.onNodeWithTag("community-card-share-${fixture.design.id}")
+        val centers = listOf(heart, star, share).map {
+            it.fetchSemanticsNode().boundsInRoot.center.x
+        }
+        assertTrue(
+            if (rtl) {
+                centers.zipWithNext().all { (a, b) -> a > b }
+            } else {
+                centers.zipWithNext().all { (a, b) -> a < b }
+            }
+        )
+        share.assertIsEnabled().performTouchInput { click() }
+        compose.runOnIdle {
+            assertEquals(1, fixture.shares.get())
+            assertEquals(0, fixture.opens.get())
+            assertTrue(fixture.social.writes.isEmpty())
+        }
+        heart.assertIsOff()
+    }
+
+    @Test
+    fun exportContainsOnlyCurrentPublicVectorAndRejectsChangedOrCustomPayload() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val pointer = fixturePointer()
+        val card = GalleryDesign(
+            "public-slot",
+            "owner-id",
+            "public-handle",
+            "Public cursor",
+            "",
+            CommunityCategory.CLASSIC,
+            0,
+            pointer
+        )
+        val published =
+            DownloadedDesign(
+                card.id,
+                card.title,
+                card.creatorId,
+                CommunityDesignPayload(pointer, null)
+            )
+        val profile = publicVectorShareProfile(card, published)
+        val images = LocalImages(context)
+        val bytes = ProfileFiles.encode(profile, images)
+        val decoded = ProfileFiles.decode(bytes, images)
+        assertEquals(published.title, decoded.name)
+        assertEquals(pointer.toNativePointer(), decoded.design)
+        assertNull(decoded.design.imageId)
+        assertTrue(
+            listOf(card.id, card.creatorId, card.creatorName).none {
+                it in
+                    bytes.decodeToString()
+            }
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            publicVectorShareProfile(card, published.copy(creatorId = "different-owner"))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            publicVectorShareProfile(
+                card,
+                published.copy(payload = CommunityDesignPayload(pointer, byteArrayOf(0)))
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            publicVectorShareProfile(
+                card,
+                published.copy(payload = CommunityDesignPayload(pointer.copy(shape = "Ring"), null))
+            )
+        }
+    }
+
+    private fun withGrid(verified: Boolean, rtl: Boolean = false, verify: (CardFixture) -> Unit) {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val fixture = CardFixture(StudioStore(context), LocalImages(context), verified)
         try {
@@ -87,21 +180,28 @@ class PreviewCommunityCardActionsTest {
                 MaterialTheme {
                     val ui by fixture.gallery.state.collectAsState()
                     LaunchedEffect(fixture) { fixture.gallery.ensureLoaded() }
-                    CommunityGallery(
-                        state = ui.gallery,
-                        onSearchChange = fixture.gallery::search,
-                        onCategoryChange = fixture.gallery::category,
-                        onDesignSelected = { fixture.opens.incrementAndGet() },
-                        designActions = { design ->
-                            ShowcaseActions(
-                                design,
-                                fixture.host,
-                                fixture.gallery,
-                                ui,
-                                inGallery = true
-                            )
-                        }
-                    )
+                    val direction = if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+                    CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                        CommunityGallery(
+                            state = ui.gallery,
+                            onSearchChange = fixture.gallery::search,
+                            onCategoryChange = fixture.gallery::category,
+                            onDesignSelected = { fixture.opens.incrementAndGet() },
+                            designActions = { design ->
+                                ShowcaseActions(
+                                    design,
+                                    fixture.host,
+                                    fixture.gallery,
+                                    ui,
+                                    inGallery = true
+                                ) {
+                                    CommunityShareButton(design.id, enabled = true) {
+                                        fixture.shares.incrementAndGet()
+                                    }
+                                }
+                            }
+                        )
+                    }
                 }
             }
             verify(fixture)
@@ -123,6 +223,7 @@ class PreviewCommunityCardActionsTest {
             pointer = fixturePointer()
         )
         val opens = AtomicInteger()
+        val shares = AtomicInteger()
         val social = SocialFixture(verified)
         val gallery =
             CommunityViewModel(

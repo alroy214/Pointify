@@ -213,7 +213,8 @@ private fun NativeCommunityHostContent(
                         if (it.animated) CommunityMotion.ANIMATED else CommunityMotion.IMAGES
                     },
                     designActions = { design -> NativeCommunityCardActions(owner, state, design) },
-                    detailFavorite = { design -> NativeCommunityDetailFavorite(state, design) }
+                    detailFavorite = { design -> NativeCommunityDetailFavorite(state, design) },
+                    detailShare = { design -> CommunityPublicVectorShare(design, state) }
                 )
             }
         }
@@ -229,7 +230,9 @@ private fun NativeCommunityCardActions(
     val gallery = state.controllers?.gallery ?: return
     val ui by gallery.state.collectAsState()
     if (owner.verifiedViewerOwns(design.creatorId)) CommunityOwnDesignBadge()
-    ShowcaseActions(design, state, gallery, ui, inGallery = true)
+    ShowcaseActions(design, state, gallery, ui, inGallery = true) {
+        CommunityPublicVectorShare(design, state, enabled = !ui.gallery.refreshing)
+    }
 }
 
 @Composable

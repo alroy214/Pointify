@@ -36,6 +36,7 @@ fun CommunityTransferRoute(
     designActions: (@Composable (GalleryDesign) -> Unit)? = null,
     useStudioBack: Boolean = false,
     detailFavorite: (@Composable (GalleryDesign) -> Unit)? = null,
+    detailShare: (@Composable (GalleryDesign) -> Unit)? = null,
     motionCatalog: (@Composable (CommunityMotion) -> Unit)? = null,
     publicationMotion: CommunityMotion? = null,
 ) {
@@ -59,6 +60,7 @@ fun CommunityTransferRoute(
         designActions = designActions,
         showInlineBack = !useStudioBack,
         detailFavorite = detailFavorite,
+        detailShare = detailShare,
         motionCatalog = motionCatalog,
         publicationMotion = publicationMotion,
     )

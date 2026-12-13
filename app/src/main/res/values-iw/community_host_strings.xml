@@ -31,4 +31,5 @@
     <string name="community_card_star_saved">הכוכב נשמר</string>
     <string name="community_card_star_not_selected">ללא כוכב</string>
     <string name="community_card_star_failed">לא הצלחנו לשמור את הכוכב. אפשר לנסות שוב.</string>
+    <string name="community_share_current_failed">לא הצלחנו לשתף את העיצוב. כדאי לנסות שוב.</string>
 </resources>

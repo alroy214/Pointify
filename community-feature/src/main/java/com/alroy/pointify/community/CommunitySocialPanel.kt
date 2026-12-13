@@ -2,6 +2,7 @@ package com.alroy.pointify.community
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -78,10 +79,11 @@ internal fun CommunityStarPanel(
     onReact: (String?) -> Unit = {},
     modifier: Modifier = Modifier,
     favorite: (@Composable () -> Unit)? = null,
+    share: (@Composable () -> Unit)? = null,
 ) {
     var picker by remember(state.designId) { mutableStateOf(false) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row {
+        CommunityCursorActions(favorite = favorite, share = share) {
             val action = stringResource(if (state.starred) R.string.community_unstar else R.string.community_star)
             val total = pluralStringResource(R.plurals.community_stars, state.rating, state.rating)
             TextButton(
@@ -92,8 +94,9 @@ internal fun CommunityStarPanel(
                 Text(if (state.starred) "🌟" else "☆")
                 Text("  " + state.rating)
             }
-            favorite?.invoke()
-            if (state.reactionsAvailable) TextButton(
+        }
+        if (state.reactionsAvailable) {
+            TextButton(
                 onClick = { picker = true }, enabled = state.canReact,
             ) {
                 Text(state.reaction ?: stringResource(R.string.community_emoji_reaction))
@@ -109,6 +112,28 @@ internal fun CommunityStarPanel(
         }
     }
     if (picker) ReactionPicker(state.reaction, { emoji -> picker = false; onReact(emoji) }, { picker = false })
+}
+
+/** Logical reading order, with no nested card clicks or directional hard-coding. */
+@Composable
+fun CommunityCursorActions(
+    favorite: (@Composable () -> Unit)?,
+    share: (@Composable () -> Unit)?,
+    star: @Composable () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+        if (favorite != null) {
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) { favorite() }
+        }
+        if (favorite != null || share != null) {
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) { star() }
+        } else {
+            star()
+        }
+        if (share != null) {
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) { share() }
+        }
+    }
 }
 
 @Composable

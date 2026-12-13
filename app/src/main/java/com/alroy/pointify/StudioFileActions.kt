@@ -214,7 +214,7 @@ private class FileActionExecutor(
     }
 }
 
-private fun launchProfileShare(
+internal fun launchProfileShare(
     context: android.content.Context,
     profile: SavedPointer,
     uri: android.net.Uri

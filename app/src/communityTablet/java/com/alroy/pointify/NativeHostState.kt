@@ -14,7 +14,7 @@ import com.alroy.pointify.designer.ExpertCommunityShelf
 
 internal class NativeHostState(
     val store: StudioStore,
-    images: LocalImages,
+    val images: LocalImages,
     val expertShelf: ExpertCommunityShelf?,
     val recipePublicationOrigin: String?
 ) {

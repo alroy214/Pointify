@@ -216,7 +216,7 @@ private fun ShowcaseDesign(
             controller.selectFromHome(design.id)
             open()
         },
-        modifier = Modifier.width(144.dp).graphicsLayer {
+        modifier = Modifier.width(160.dp).graphicsLayer {
             alpha = entrance.value
             scaleX = CARD_START_SCALE + CARD_SCALE_RANGE * entrance.value
             scaleY = scaleX
@@ -249,7 +249,9 @@ private fun ShowcaseDesign(
                     style = MaterialTheme.typography.labelMedium
                 )
             }
-            ShowcaseActions(design, host, controller, ui)
+            ShowcaseActions(design, host, controller, ui) {
+                CommunityPublicVectorShare(design, host, enabled = ui?.homeFailure == null)
+            }
         }
     }
 }
@@ -275,7 +277,7 @@ private fun ShowcaseSkeleton() {
     )
     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         items(SKELETON_COUNT) {
-            Card(modifier = Modifier.width(144.dp), shape = MaterialTheme.shapes.large) {
+            Card(modifier = Modifier.width(160.dp), shape = MaterialTheme.shapes.large) {
                 Column(
                     Modifier.padding(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)

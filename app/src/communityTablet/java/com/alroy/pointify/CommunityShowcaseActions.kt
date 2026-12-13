@@ -8,6 +8,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -40,6 +41,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import com.alroy.pointify.community.CommunityCursorActions
 import com.alroy.pointify.community.CommunityDesignPayload
 import com.alroy.pointify.community.CommunityUiState
 import com.alroy.pointify.community.CommunityViewModel
@@ -55,16 +57,21 @@ internal fun ShowcaseActions(
     host: NativeHostState,
     controller: CommunityViewModel,
     ui: CommunityUiState?,
-    inGallery: Boolean = false
+    inGallery: Boolean = false,
+    share: (@Composable () -> Unit)? = null
 ) {
     val available = if (inGallery) {
         ui?.gallery?.loadState == GalleryLoadState.Ready && !ui.gallery.refreshing
     } else {
         ui?.homeFailure == null && ui?.gallery?.refreshing != true
     }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        ShowcaseStar(design, controller, ui, Modifier.weight(1f), available, inGallery)
-        CommunityFavoriteAction(design, host, available, useVisibleVector = inGallery)
+    CommunityCursorActions(
+        favorite = {
+            CommunityFavoriteAction(design, host, available, useVisibleVector = inGallery)
+        },
+        share = share
+    ) {
+        ShowcaseStar(design, controller, ui, available, inGallery)
     }
 }
 
@@ -164,7 +171,6 @@ private fun ShowcaseStar(
     design: GalleryDesign,
     controller: CommunityViewModel,
     ui: CommunityUiState?,
-    modifier: Modifier,
     available: Boolean,
     inGallery: Boolean
 ) {
@@ -184,7 +190,7 @@ private fun ShowcaseStar(
             controller.toggleHomeStar(design.id)
         }
     }
-    Column(modifier) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
         StarButton(
             design,
             starred,
@@ -234,6 +240,7 @@ private fun StarButton(
         onClick = toggle,
         enabled = enabled && !pending,
         interactionSource = interaction,
+        contentPadding = PaddingValues(horizontal = 2.dp),
         modifier = Modifier.testTag("community-card-star-${design.id}").semantics {
             contentDescription = label
             stateDescription = stateLabel

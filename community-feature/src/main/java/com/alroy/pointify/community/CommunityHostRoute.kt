@@ -59,6 +59,7 @@ fun CommunityHostRoute(
     expertPublisher: (@Composable () -> Unit)? = null,
     useStudioBack: Boolean = false,
     detailFavorite: (@Composable (GalleryDesign) -> Unit)? = null,
+    detailShare: (@Composable (GalleryDesign) -> Unit)? = null,
     motionCatalog: (@Composable (CommunityMotion) -> Unit)? = null,
     publicationMotion: CommunityMotion? = null,
     showAccountEntry: Boolean = true,
@@ -122,6 +123,7 @@ fun CommunityHostRoute(
                             expertPublisher,
                             useStudioBack,
                             detailFavorite,
+                            detailShare,
                             motionCatalog,
                             publicationMotion,
                         )
@@ -160,6 +162,7 @@ private fun CommunityGalleryRoute(
     expertPublisher: (@Composable () -> Unit)?,
     useStudioBack: Boolean,
     detailFavorite: (@Composable (GalleryDesign) -> Unit)?,
+    detailShare: (@Composable (GalleryDesign) -> Unit)?,
     motionCatalog: (@Composable (CommunityMotion) -> Unit)?,
     publicationMotion: CommunityMotion?,
 ) {
@@ -177,6 +180,7 @@ private fun CommunityGalleryRoute(
         designActions = designActions,
         useStudioBack = useStudioBack,
         detailFavorite = detailFavorite,
+        detailShare = detailShare,
         motionCatalog = motionCatalog,
         publicationMotion = publicationMotion,
         galleryFooter = {

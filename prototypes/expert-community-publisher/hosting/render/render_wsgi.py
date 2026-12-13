@@ -57,6 +57,9 @@ def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, native_
             return reply(start_response, "400 Bad Request", b'{"status":"invalid_request"}')
         scoped = client_env(method, route, payload, environ.get("HTTP_AUTHORIZATION", ""))
         if kind == "dispatch":
+            # Preserve a supplied precondition, including empty/combined invalid values.
+            if "HTTP_X_POINTIFY_EXPECTED_JOB" in environ:
+                scoped["HTTP_X_POINTIFY_EXPECTED_JOB"] = environ["HTTP_X_POINTIFY_EXPECTED_JOB"]
             return bounded(client, scoped, start_response)
         return client(scoped, start_response)
 

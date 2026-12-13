@@ -12,6 +12,8 @@ from read_recipe_slot import read_owned_recipe_slot
 DISPATCH = re.compile(BASE + r"slots/(10|[1-9])/dispatch")
 WORKER_PATH = BASE + "worker"
 TRUST_CONFIG = "config/expertRecipeQueue"
+EXPECTED_JOB_ENV = "HTTP_X_POINTIFY_EXPECTED_JOB"
+EXPECTED_JOB = re.compile(r"[0-9a-f]{64}")
 
 
 def _decision(state, *, owner, role, paused, now):
@@ -64,12 +66,18 @@ def make_dispatch_wsgi(db, verify_firebase, worker, *, role, dispatcher_key,
         if (env.get("CONTENT_LENGTH") not in (None, "", "0") or env.get("QUERY_STRING", "")
                 or env.get("HTTP_TRANSFER_ENCODING")):
             return reply(start, "400 Bad Request", {"status": "invalid_request"})
+        expected_job = env.get(EXPECTED_JOB_ENV)
+        if EXPECTED_JOB_ENV in env and (
+                type(expected_job) is not str or EXPECTED_JOB.fullmatch(expected_job) is None):
+            return reply(start, "400 Bad Request", {"status": "invalid_request"})
         try:
             uid = _principal(env, verify_firebase)
             c, e = _read(db, ("config/community", TRUST_CONFIG))
             _policy(c, e, uid, write=True)
             now, slot = clock(), int(match[1])
             job_id, _, receipt = read_owned_recipe_slot(db, uid, slot, now)
+            if expected_job is not None and expected_job != job_id:
+                return reply(start, "412 Precondition Failed", {"status": "stale_receipt"})
             owner = sha256(uid.encode()).hexdigest()
             path = f"expertV2TrustedJobs/{owner}-{job_id}"
             state, = _read(db, (path,))

@@ -95,7 +95,7 @@ class handler(BaseHTTPRequestHandler):
             path = client_path(self.path, allow_rewrite=True)
         except ValueError:
             return self.reply(400, b'{"status":"invalid_request"}')
-        _, error, size = request_shape(
+        kind, error, size = request_shape(
             path, method, self.headers.get_all("Content-Length", []),
             self.headers.get_all("Content-Type", []), transfer=self.headers.get("Transfer-Encoding"),
             encoding=self.headers.get("Content-Encoding"))
@@ -112,6 +112,11 @@ class handler(BaseHTTPRequestHandler):
                 return self.reply(400, b'{"status":"invalid_request"}')
             auth = self.headers.get_all("Authorization", [])
             env = client_env(method, path, payload, auth[0] if len(auth) == 1 else "")
+            if kind == "dispatch":
+                expected = self.headers.get_all("X-Pointify-Expected-Job", [])
+                if expected:
+                    # A combined/repeated field is rejected by the strict dispatcher grammar.
+                    env["HTTP_X_POINTIFY_EXPECTED_JOB"] = ",".join(expected)
             service = make_client_wsgi(token_supplier(token[0]), "primary")
             statuses = []
             def start(status, headers):

@@ -3,7 +3,9 @@ from hashlib import sha256
 from io import BytesIO
 import json
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
+
+from firestore_claim import claim_render
 
 from trusted_dispatch import WORKER_PATH, make_dispatch_wsgi
 
@@ -43,10 +45,10 @@ class DispatchTests(unittest.TestCase):
         start("200 OK", [])
         return [b'{"status":"ready_for_review","sha256":"private"}']
 
-    def call(self, role, **extra):
+    def call(self, role, *, bridge=None, **extra):
         auth = lambda token: {"uid": "owner", "email_verified": token == "ok"}
         app = make_dispatch_wsgi(None, auth, self.worker, role=role,
-                                 dispatcher_key=KEY, clock=lambda: NOW)
+                                 dispatcher_key=KEY, clock=lambda: NOW, primary_bridge=bridge)
         status = []
         result = app({"PATH_INFO": "/v2/community/expert/slots/1/dispatch", "REQUEST_METHOD": "POST",
                       "HTTP_AUTHORIZATION": "Bearer ok", "CONTENT_LENGTH": "0", **extra},
@@ -58,6 +60,50 @@ class DispatchTests(unittest.TestCase):
         self.assertEqual(self.call("primary", HTTP_X_POINTIFY_HOST_ROLE="backup"),
                          ("200", {"jobId": JOB, "status": "ready_for_review"}))
         self.assertEqual(self.calls, ["primary"])
+
+    def test_matching_expected_job_dispatches_once_and_duplicate_ready_is_read_only(self):
+        self.assertEqual(self.call("primary", HTTP_X_POINTIFY_EXPECTED_JOB=JOB)[0], "200")
+        self.state = {"owner": OWNER, "status": "ready"}
+        self.assertEqual(self.call("primary", HTTP_X_POINTIFY_EXPECTED_JOB=JOB),
+                         ("202", {"jobId": JOB, "status": "ready_for_review"}))
+        self.assertEqual(self.calls, ["primary"])
+
+    def test_stale_job_does_not_read_job_state_invoke_bridge_or_call_worker(self):
+        self.data.stop()
+        with patch("trusted_dispatch._read", return_value=[
+                {"enabled": True, "writesEnabled": True},
+                {"enabled": True, "pilotUids": ["owner"]}]) as read:
+            bridge = Mock()
+            self.assertEqual(self.call("backup", bridge=bridge, HTTP_X_POINTIFY_EXPECTED_JOB="5" * 64),
+                             ("412", {"status": "stale_receipt"}))
+            bridge.assert_not_called()
+            read.assert_called_once()
+        self.assertEqual(self.calls, [])
+
+    def test_malformed_and_repeated_expected_job_headers_fail_closed(self):
+        bridge = Mock()
+        for invalid in ("", JOB.upper().replace("4", "A"), JOB + ", " + JOB, JOB + "," + JOB, JOB + " "):
+            with self.subTest(invalid=invalid):
+                self.assertEqual(self.call("backup", bridge=bridge, HTTP_X_POINTIFY_EXPECTED_JOB=invalid),
+                                 ("400", {"status": "invalid_request"}))
+        bridge.assert_not_called()
+        self.assertEqual(self.calls, [])
+
+    def test_replacement_after_ingress_rolls_back_without_claim_write(self):
+        db = Mock()
+        db.path.side_effect = lambda value: value
+        db.request.side_effect = [
+            {"transaction": "mock"},
+            [{"found": {"name": RECEIPT[0], "updateTime": "replaced"}}],
+            {},
+        ]
+        recipe = dict(version=2, model=1, tokenIds=[3, 10946] + [0] * 10,
+                      seed=17, format=1, motion=1, hotX=0, hotY=17)
+        with self.assertRaisesRegex(ValueError, "recipe slot changed before admission"):
+            claim_render(db, uid="owner", job_id=JOB, raw_recipe=recipe, now=NOW,
+                         verified_email=True, primary_available=True, backup_ready=False, receipt=RECEIPT)
+        self.assertEqual([call.args[0] for call in db.request.call_args_list],
+                         ["beginTransaction", "batchGet", "rollback"])
 
     def test_backup_does_not_admit_new_unless_trusted_primary_pause(self):
         self.assertEqual(self.call("backup"), ("202", {"jobId": JOB, "status": "wait_for_primary"}))

@@ -1,5 +1,6 @@
 package com.alroy.pointify
 
+import android.content.Context
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
@@ -77,33 +78,22 @@ class WallpaperAppearancePickerTest {
         }
 
         val hint = "החלת צבע תחליף את צבעי הטפט בערכת הצבעים המותאמת ששמרת."
-        compose.onNodeWithText(hint).performScrollTo().assertIsDisplayed()
-        listOf(R.string.ui_accent, R.string.ui_background, R.string.ui_text).forEach { label ->
-            compose.onNodeWithText(rtl.getString(label)).performScrollTo().assertIsDisplayed()
-        }
+        assertColorControls(rtl, hint)
 
         val accent = compose.onNodeWithText(rtl.getString(R.string.ui_accent))
         // A platform dialog may resolve text in the activity configuration.
         val swatch = compose.onNodeWithContentDescription("3B82F6", substring = true)
-        val apply =
-            (
-                hasText(rtl.getString(R.string.ui_apply_color)) or
-                    hasText(base.getString(R.string.ui_apply_color))
-                ) and hasAnyAncestor(isDialog())
-        val cancel =
-            (
-                hasText(rtl.getString(R.string.ui_cancel)) or
-                    hasText(base.getString(R.string.ui_cancel))
-                ) and hasAnyAncestor(isDialog())
+        val apply = dialogAction(rtl, base, R.string.ui_apply_color)
+        val cancel = dialogAction(rtl, base, R.string.ui_cancel)
         accent.performScrollTo().performClick()
         compose.runOnIdle { assertEquals(initial, state.value) }
         swatch.performScrollTo().performClick()
-        compose.onNode(cancel).performClick()
+        cancel.performClick()
         compose.runOnIdle { assertEquals(initial, state.value) }
 
         accent.performScrollTo().performClick()
         swatch.performScrollTo().performClick()
-        compose.onNode(apply).performClick()
+        apply.performClick()
         compose.runOnIdle {
             assertEquals(
                 initial.copy(
@@ -115,4 +105,16 @@ class WallpaperAppearancePickerTest {
         }
         compose.onNodeWithText(hint).assertDoesNotExist()
     }
+
+    private fun assertColorControls(rtl: Context, hint: String) {
+        compose.onNodeWithText(hint).performScrollTo().assertIsDisplayed()
+        listOf(R.string.ui_accent, R.string.ui_background, R.string.ui_text).forEach { label ->
+            compose.onNodeWithText(rtl.getString(label)).performScrollTo().assertIsDisplayed()
+        }
+    }
+
+    private fun dialogAction(rtl: Context, base: Context, label: Int) = compose.onNode(
+        (hasText(rtl.getString(label)) or hasText(base.getString(label))) and
+            hasAnyAncestor(isDialog())
+    )
 }

@@ -29,6 +29,7 @@ import com.alroy.pointify.community.CommunityOwnDesignBadge
 import com.alroy.pointify.community.GalleryDesign
 import com.alroy.pointify.community.GalleryLoadState
 import com.alroy.pointify.community.LocalCommunityCursorTrial
+import com.alroy.pointify.community.firebase.ApprovedNativePreviewVisibility
 import com.alroy.pointify.community.firebase.ExpertRecipeSubmission
 import com.alroy.pointify.community.firebase.FirebaseCommunityHostSession
 import com.alroy.pointify.community.firebase.HttpsExpertPublicCatalogSource
@@ -141,7 +142,10 @@ private fun MountNativeCommunitySession(
                     sparkAssetIds = config.sparkExpertAssetIds.takeIf {
                         config.expertMediaEnabled
                     }.orEmpty(),
-                    onSessionInvalidated = state::clearGallery
+                    onSessionInvalidated = state::clearGallery,
+                    approvedPreviewVisibility = ApprovedNativePreviewVisibility.forPreviewAsset(
+                        config.nativeVisibilityOrigin
+                    )
                 )
             }.getOrNull()
             state.failed = state.owner == null

@@ -9,23 +9,33 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * No app caller currently creates this authority. The trusted signed Preview composition root
- * must separately approve the exact HTTPS service and the challenge-bound native provider.
- * A build flag, public Firebase document, root status or a raw App Check token does not qualify.
+ * The Preview asset can opt in to the exact trusted service and hardware-backed provider.
+ * It does not authorize an action: the service must independently verify fresh native proof.
  */
 class ApprovedNativePreviewVisibility internal constructor(
     internal val issuer: PreviewVisibilityHttpsIssuer,
     internal val attestor: PreviewChallengeAttestor
 ) {
-    internal companion object {
-        fun create(
+    companion object {
+        internal const val APPROVED_ORIGIN = "https://pointify-expert-preview-backup.onrender.com"
+
+        /** Only the Community Preview composition passes the opt-in immutable asset field. */
+        fun forPreviewAsset(origin: String?): ApprovedNativePreviewVisibility? {
+            if (origin != APPROVED_ORIGIN) return null
+            val approved = URI(APPROVED_ORIGIN)
+            return create(true, approved, approved, NativeKeystoreEvidence())
+        }
+
+        internal fun create(
             enabled: Boolean = false,
             configuredOrigin: URI,
             exactApprovedOrigin: URI,
             attestor: PreviewChallengeAttestor?
         ): ApprovedNativePreviewVisibility? {
             val provider = attestor ?: return null
-            val issuer = PreviewVisibilityHttpsIssuer.create(enabled, configuredOrigin, exactApprovedOrigin) ?: return null
+            val issuer =
+                PreviewVisibilityHttpsIssuer.create(enabled, configuredOrigin, exactApprovedOrigin)
+                    ?: return null
             return ApprovedNativePreviewVisibility(issuer, provider)
         }
     }
@@ -68,14 +78,19 @@ internal class NativePreviewVisibilityMount<T : Any>(
             mutableGateway.value = null
             return
         }
-        val proof = PreviewPrivacyProofCall(session::currentBinding, true, service.issuer, service.attestor)
-        mutableGateway.value = PreviewAccountVisibilityGateway(object : VerifiedPreviewVisibilityTransport {
-            override fun isCurrentVerifiedPreviewSession() = session.currentBinding() === current
+        val proof =
+            PreviewPrivacyProofCall(session::currentBinding, true, service.issuer, service.attestor)
+        mutableGateway.value =
+            PreviewAccountVisibilityGateway(object : VerifiedPreviewVisibilityTransport {
+                override fun isCurrentVerifiedPreviewSession() =
+                    session.currentBinding() === current
 
-            override suspend fun exchange(request: VisibilityWireRequest): VisibilityWireResponse =
-                service.issuer.exchangeFinal(request, proof, ::isCurrentVerifiedPreviewSession)
-                    ?: VisibilityWireResponse(503, null, "")
-        })
+                override suspend fun exchange(
+                    request: VisibilityWireRequest
+                ): VisibilityWireResponse =
+                    service.issuer.exchangeFinal(request, proof, ::isCurrentVerifiedPreviewSession)
+                        ?: VisibilityWireResponse(503, null, "")
+            })
     }
 
     fun close() {

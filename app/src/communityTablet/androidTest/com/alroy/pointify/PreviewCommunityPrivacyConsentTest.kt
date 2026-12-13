@@ -16,6 +16,10 @@ import com.alroy.pointify.community.CommunityAccountPrivacyState
 import com.alroy.pointify.community.CommunityErasureConsent
 import com.alroy.pointify.community.CommunityErasureState
 import com.alroy.pointify.community.CommunityVisibilityReview
+import com.alroy.pointify.community.PreviewAccountVisibilityGateway
+import com.alroy.pointify.community.VerifiedPreviewVisibilityTransport
+import com.alroy.pointify.community.VisibilityWireRequest
+import com.alroy.pointify.community.VisibilityWireResponse
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
@@ -83,6 +87,57 @@ class PreviewCommunityPrivacyConsentTest {
             assertEquals(2, fixture.reauthAttempts.get())
             assertEquals(1, fixture.deleteRequests.get())
             assertEquals(0, fixture.visibilityWrites.get())
+        }
+    }
+
+    @Test
+    fun explicitCheckHideAndRestoreUseTheRealPreviewGatewayWithoutDeletion() {
+        val fixture = ReviewedVisibilityTransport()
+        val gateway = PreviewAccountVisibilityGateway(fixture)
+        withPage(gateway) {
+            node("account-privacy-visibility").assertDoesNotExist()
+            node("account-privacy-delete").assertDoesNotExist()
+            assertEquals(emptyList<VisibilityWireRequest>(), fixture.requests)
+            node("account-privacy-check").performScrollTo().performClick()
+            compose.waitUntil(5_000) { gateway.state.value.visibility?.revision == "4" }
+            node("account-privacy-visibility").performScrollTo().performClick()
+            node("account-privacy-cancel").performClick()
+            assertEquals(listOf("GET"), fixture.requests.map { it.method })
+            node("account-privacy-visibility").performScrollTo().performClick()
+            node("account-privacy-visibility-confirm").performClick()
+            compose.waitUntil(5_000) { gateway.state.value.visibility?.hidden == true }
+            node("account-privacy-visibility").performScrollTo().performClick()
+            node("account-privacy-visibility-confirm").performClick()
+            compose.waitUntil(5_000) { gateway.state.value.visibility?.revision == "6" }
+            assertFalse(checkNotNull(gateway.state.value.visibility).hidden)
+            assertEquals(listOf("GET", "POST", "POST"), fixture.requests.map { it.method })
+            assertEquals(
+                listOf(
+                    null,
+                    """{"hidden":true,"expectedRevision":"4"}""",
+                    """{"hidden":false,"expectedRevision":"5"}"""
+                ),
+                fixture.requests.map { it.body }
+            )
+            assertTrue(fixture.requests.all { it.path == "/v2/community/account/visibility" })
+            node("account-privacy-delete").assertDoesNotExist()
+        }
+    }
+
+    private class ReviewedVisibilityTransport : VerifiedPreviewVisibilityTransport {
+        val requests = java.util.concurrent.CopyOnWriteArrayList<VisibilityWireRequest>()
+
+        override fun isCurrentVerifiedPreviewSession() = true
+
+        override suspend fun exchange(request: VisibilityWireRequest): VisibilityWireResponse {
+            requests += request
+            val body = when (requests.size) {
+                1 -> """{"hidden":false,"revision":"4"}"""
+                2 -> """{"hidden":true,"revision":"5"}"""
+                3 -> """{"hidden":false,"revision":"6"}"""
+                else -> error("Unexpected visibility request")
+            }
+            return VisibilityWireResponse(200, "application/json", body)
         }
     }
 

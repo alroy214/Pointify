@@ -14,7 +14,13 @@ FIXED = {
 }
 
 
-def make_client_config(value, spark_presets=None, publication_origin=None, recipe_queue=None):
+NATIVE_VISIBILITY_ORIGIN = "https://pointify-expert-preview-backup.onrender.com"
+
+
+def make_client_config(
+    value, spark_presets=None, publication_origin=None, recipe_queue=None,
+    native_visibility_origin=None,
+):
     if not value or len(value) > 4096:
         raise ValueError("Missing or oversized Preview Android client configuration")
     candidate = json.loads(value)
@@ -60,6 +66,10 @@ def make_client_config(value, spark_presets=None, publication_origin=None, recip
         if not result["enableExpertMedia"]:
             raise ValueError("Expert Community must be configured before the recipe queue")
         result["enableExpertRecipeQueue"] = True
+    if native_visibility_origin:
+        if native_visibility_origin != NATIVE_VISIBILITY_ORIGIN:
+            raise ValueError("Expected the exact native visibility Preview origin")
+        result.update(enableNativeVisibility=True, nativeVisibilityOrigin=native_visibility_origin)
     return result
 
 
@@ -70,6 +80,7 @@ def main():
             os.environ.get("POINTIFY_PREVIEW_SPARK_EXPERT_ASSET_IDS"),
             os.environ.get("POINTIFY_PREVIEW_EXPERT_PUBLISH_ORIGIN"),
             os.environ.get("POINTIFY_PREVIEW_EXPERT_RECIPE_QUEUE"),
+            os.environ.get("POINTIFY_PREVIEW_NATIVE_VISIBILITY_ORIGIN"),
         )
     except (ValueError, TypeError):
         raise SystemExit("Invalid Preview Firebase client configuration; nothing staged") from None

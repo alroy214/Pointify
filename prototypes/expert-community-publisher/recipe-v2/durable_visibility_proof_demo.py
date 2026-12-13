@@ -31,15 +31,24 @@ class DurableVisibilityProofDemo(VisibilityAppProofDemo):
         _require(kind in ("nonce", "ticket") and type(token) is str and _TOKEN.fullmatch(token))
         return COLLECTION, sha256(f"{kind}:{token}".encode("ascii")).hexdigest()
 
+    def _owner_key(self, uid):
+        return uid
+
+    def _admit(self, tx, kind, ident, now):
+        return []
+
     def _put(self, kind, ident, now, expires=None):
         self._loopback()
         token = token_urlsafe(32)
         path = self._path(kind, token)
         expires_at = min(now + TTL, ident.expires_at, expires if expires is not None else now + TTL)
         _require(now < expires_at)
-        record = {"owner": ident.owner, "session": ident.session, "action": ident.action,
+        record = {"owner": self._owner_key(ident.owner), "session": ident.session, "action": ident.action,
                   "revision": ident.revision if ident.revision is not None else "", "expiresAt": expires_at}
-        return self._db.transact(lambda tx: (token, [self._db.write(path, record, exists=False)]))
+        def body(tx):
+            writes = self._admit(tx, kind, ident, now)
+            return token, [*writes, self._db.write(path, record, exists=False)]
+        return self._db.transact(body)
 
     def _take_plan(self, tx, kind, token, ident):
         path = self._path(kind, token)
@@ -51,7 +60,9 @@ class DurableVisibilityProofDemo(VisibilityAppProofDemo):
         now = self._clock()
         _require(type(now) is int and type(candidate.expires_at) is int
                  and now < min(candidate.expires_at, ident.expires_at)
-                 and type(candidate.session) is str and self._same(ident, candidate))
+                 and type(candidate.session) is str and self._same(
+                     Binding(self._owner_key(ident.owner), ident.session, ident.action, ident.revision,
+                             ident.expires_at), candidate))
         return candidate.expires_at, {"delete": self._db.path(path), "currentDocument": {"updateTime": row.version}}
 
     def _take(self, kind, token, ident, now):

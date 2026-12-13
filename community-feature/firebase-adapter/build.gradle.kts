@@ -1,10 +1,16 @@
 plugins {
     id("com.android.library")
 }
+// Source-only compatibility check. Default builds do not package an App Check SDK or provider.
+val includeNativePrivacyAppCheck = providers.gradleProperty("pointifyNativePrivacySdkProof")
+    .map { it == "true" }.getOrElse(false)
 android {
     namespace = "com.alroy.pointify.community.firebase"
     compileSdk {
         version = release(37) { minorApiLevel = 0 }
+    }
+    if (includeNativePrivacyAppCheck) {
+        sourceSets.getByName("main").java.srcDir("src/nativePrivacyProof/java")
     }
     defaultConfig {
         minSdk = 29
@@ -21,6 +27,9 @@ dependencies {
     // Auth 25.0.0 ships Kotlin 2.4 metadata; keep the pre-35 BoM until Kotlin is upgraded.
     implementation(platform("com.google.firebase:firebase-bom:34.17.0"))
     implementation("com.google.firebase:firebase-auth")
+    if (includeNativePrivacyAppCheck) {
+        implementation("com.google.firebase:firebase-appcheck")
+    }
     implementation("com.google.firebase:firebase-firestore")
     implementation("androidx.credentials:credentials:1.3.0")
     implementation("androidx.credentials:credentials-play-services-auth:1.3.0")

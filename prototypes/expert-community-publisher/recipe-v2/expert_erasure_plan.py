@@ -32,6 +32,11 @@ class DryExpertPlan:
     survivor_count: int = 0
     successor_digest: str | None = None
     delete_blockers: tuple[str, ...] = ()
+    attribution_digest: str | None = None
+
+
+def _attribution_digest(plan_digest, evidence):
+    return sha256(json.dumps([plan_digest, evidence], separators=(",", ":")).encode()).hexdigest()
 
 
 def _public_successor(evidence, feed, count, jobs, reviews):
@@ -119,10 +124,14 @@ def plan(db, operations, lease, *, original_generation, previous_digest=None):
         if previous_digest is not None and previous_digest != digest:
             return DryExpertPlan("stale_snapshot"), []
         successor = sha256(json.dumps([digest, survivors], separators=(",", ":")).encode()).hexdigest()
+        published = sorted((key, job.version, snapshots[_REVIEWS][key].version)
+                           for key, job in snapshots[_JOBS].items()
+                           if job.fields.get("status") == "published")
         return DryExpertPlan("dry_plan_only", digest, len(evidence.jobs), len(evidence.reviews),
                              len(evidence.media), len(evidence.recent), evidence.count_present,
                              len(survivors), successor,
-                             ("writer_quiescence_unproved", "no_atomic_retirement_receipt")), []
+                             ("writer_quiescence_unproved", "no_atomic_retirement_receipt"),
+                             _attribution_digest(digest, published)), []
 
     # #159 deliberately refuses invalid/expired leases. Import locally so this
     # source leaf does not need to copy that sibling branch's implementation.

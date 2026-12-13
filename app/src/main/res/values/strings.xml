@@ -93,8 +93,9 @@
     <string name="reset_settings_explanation">Restore Pointify\'s preferences and appearance to their defaults. Your saved designs, favorites and current pointer design will be kept.</string>
     <string name="ui_restore_preferences_and_appearance_keep_designs">Restore preferences and appearance; keep designs.</string>
     <string name="ui_restore_preferences_and_appearance_keep_your_designs">Restore preferences and appearance. Keep your designs.</string>
-    <string name="ui_restore_system_pointer">Restore system pointer?</string>
-    <string name="ui_restore_system_pointer_3455a13e">Restore system pointer</string>
+    <string name="ui_restore_system_pointer">Restore original pointer?</string>
+    <string name="ui_restore_system_pointer_3455a13e">Restore original pointer</string>
+    <string name="restore_original_pointer_unavailable">Pointify can’t restore the pointer on this device.</string>
     <string name="ui_rounded_cards">Rounded cards</string>
     <string name="ui_save">Save</string>
     <string name="display_profile_explanation">Set the size for this design. Optionally customize the external display scale, even when disconnected.</string>

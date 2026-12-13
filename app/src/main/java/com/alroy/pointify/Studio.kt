@@ -406,7 +406,8 @@ private class StudioContent(
             state = state,
             anchor = anchor,
             setRemouse = { enabled -> changePreference { operations.setRemouse(enabled) } },
-            canRestore = available && !runtime.busy,
+            canRestore = available && runtime.idle,
+            restoreSupported = available,
             restore = { dialogs.restore = true },
             changeAppearance = { transform ->
                 changePreference { operations.updatePreferences(transform) }
@@ -454,6 +455,7 @@ private class StudioContent(
             dismissFactoryReset = { dialogs.factoryReset = false },
             factoryReset = resetActions::factoryReset,
             confirmRestore = dialogs.restore,
+            canRestore = available && runtime.idle,
             dismissRestore = { dialogs.restore = false },
             restore = {
                 dialogs.restore = false
@@ -633,7 +635,7 @@ private class StudioPointerControls(
     }
 
     fun restore() {
-        if (enabled()) actions.restore()
+        if (available && enabled()) actions.restore()
     }
 }
 

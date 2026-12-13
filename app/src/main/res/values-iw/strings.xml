@@ -96,8 +96,9 @@
     <string name="reset_settings_explanation">ההעדפות ומראה Pointify יחזרו לברירת המחדל. העיצובים השמורים, המועדפים והעיצוב הנוכחי של הסמן יישארו.</string>
     <string name="ui_restore_preferences_and_appearance_keep_designs">שחזור העדפות ומראה בלי למחוק עיצובים.</string>
     <string name="ui_restore_preferences_and_appearance_keep_your_designs">ההעדפות והמראה ישוחזרו. העיצובים יישמרו.</string>
-    <string name="ui_restore_system_pointer">לשחזר את סמן המערכת?</string>
-    <string name="ui_restore_system_pointer_3455a13e">שחזור סמן המערכת</string>
+    <string name="ui_restore_system_pointer">לחזור לסמן המקורי?</string>
+    <string name="ui_restore_system_pointer_3455a13e">חזרה לסמן המקורי</string>
+    <string name="restore_original_pointer_unavailable">במכשיר הזה Pointify לא יכולה להחזיר את הסמן המקורי.</string>
     <string name="ui_rounded_cards">כרטיסים מעוגלים</string>
     <string name="ui_save">שמירה</string>
     <string name="display_profile_explanation">כאן ניתן לקבוע גודל לעיצוב, ולהגדיר קנה מידה למסך חיצוני גם כשהוא מנותק.</string>

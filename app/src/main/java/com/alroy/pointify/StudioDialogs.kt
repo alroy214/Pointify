@@ -57,6 +57,7 @@ internal fun StudioDialogs(
     dismissFactoryReset: () -> Unit,
     factoryReset: () -> Unit,
     confirmRestore: Boolean,
+    canRestore: Boolean,
     dismissRestore: () -> Unit,
     restore: () -> Unit,
     about: Boolean,
@@ -113,7 +114,11 @@ internal fun StudioDialogs(
         }, text = {
             Text(stringResource(R.string.ui_your_saved_designs_stay_in_the_library))
         }, confirmButton = {
-            TextButton(onClick = restore) { Text(stringResource(R.string.ui_restore)) }
+            TextButton(
+                onClick = restore,
+                enabled = canRestore,
+                modifier = Modifier.testTag("confirm-restore-original-pointer")
+            ) { Text(stringResource(R.string.ui_restore)) }
         }, dismissButton = {
             TextButton(onClick = dismissRestore) { Text(stringResource(R.string.ui_cancel)) }
         })

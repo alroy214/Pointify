@@ -93,8 +93,9 @@
     <string name="reset_settings_explanation">Restaura los ajustes y la apariencia de Pointify a sus valores predeterminados. Se conservan tus diseños guardados, favoritos y el diseño actual del puntero.</string>
     <string name="ui_restore_preferences_and_appearance_keep_designs">Restaura los ajustes y la apariencia; conserva los diseños.</string>
     <string name="ui_restore_preferences_and_appearance_keep_your_designs">Restaura los ajustes y la apariencia. Conserva tus diseños.</string>
-    <string name="ui_restore_system_pointer">¿Restaurar el puntero del sistema?</string>
-    <string name="ui_restore_system_pointer_3455a13e">Restaurar el puntero del sistema</string>
+    <string name="ui_restore_system_pointer">¿Volver al puntero original?</string>
+    <string name="ui_restore_system_pointer_3455a13e">Volver al puntero original</string>
+    <string name="restore_original_pointer_unavailable">Pointify no puede restaurar el puntero en este dispositivo.</string>
     <string name="ui_rounded_cards">Tarjetas redondeadas</string>
     <string name="ui_save">Guardar</string>
     <string name="display_profile_explanation">Ajusta el tamaño de este diseño. Puedes personalizar la escala de la pantalla externa aunque no esté conectada.</string>

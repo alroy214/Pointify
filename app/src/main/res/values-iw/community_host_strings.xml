@@ -27,4 +27,8 @@
     <string name="community_home_guest_browse">אפשר לעיין בעיצובים ציבוריים. כדי לפרסם או לדרג בכוכב, יש להתחבר.</string>
     <string name="community_card_add_star">הוספת כוכב</string>
     <string name="community_card_remove_star">הסרת כוכב</string>
+    <string name="community_card_star_saving">הכוכב נשמר כעת</string>
+    <string name="community_card_star_saved">הכוכב נשמר</string>
+    <string name="community_card_star_not_selected">ללא כוכב</string>
+    <string name="community_card_star_failed">לא הצלחנו לשמור את הכוכב. אפשר לנסות שוב.</string>
 </resources>

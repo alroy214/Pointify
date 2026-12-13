@@ -1,0 +1,13 @@
+<resources>
+    <string name="backup_device_title">Archivo en este dispositivo</string>
+    <string name="backup_device_warning">El archivo no está cifrado. Cualquiera que lo tenga puede abrirlo.</string>
+    <string name="backup_account_title">Copia en la cuenta</string>
+    <string name="backup_action_save">Crear copia</string>
+    <string name="backup_action_restore">Restaurar</string>
+    <string name="backup_account_sign_in">Iniciar sesión para guardar una copia</string>
+    <string name="backup_account_verify">Verificar la cuenta</string>
+    <string name="backup_account_unavailable">La copia en la cuenta no está disponible en este momento.</string>
+    <string name="backup_account_copy_available">Hay una copia disponible para restaurar.</string>
+    <string name="backup_account_no_copy">Aún no hay una copia en esta cuenta.</string>
+    <string name="backup_account_disconnect_here">Dejar de usar la copia de la cuenta aquí</string>
+</resources>

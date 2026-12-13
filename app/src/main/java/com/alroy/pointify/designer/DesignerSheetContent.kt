@@ -205,11 +205,8 @@ internal fun DesignerExpert(open: (() -> Unit)?, checked: Boolean = false) {
             Checkbox(
                 checked = checked,
                 modifier = Modifier.testTag("designer-expert-toggle"),
-                onCheckedChange = open?.let { action ->
-                    { action() }
-                },
-                enabled =
-                open != null
+                onCheckedChange = { open?.invoke() },
+                enabled = open != null
             )
             Column(Modifier.weight(1f)) {
                 Text(

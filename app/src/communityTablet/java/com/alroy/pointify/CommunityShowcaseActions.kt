@@ -1,7 +1,18 @@
 package com.alroy.pointify
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.IconToggleButton
@@ -18,6 +29,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -25,6 +38,8 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.dp
 import com.alroy.pointify.community.CommunityDesignPayload
 import com.alroy.pointify.community.CommunityUiState
 import com.alroy.pointify.community.CommunityViewModel
@@ -139,6 +154,11 @@ private fun saveableVector(design: GalleryDesign): DownloadedDesign? {
     )
 }
 
+private const val STAR_PRESS_SCALE = .92f
+private const val STAR_SAVED_SCALE = 1.15f
+private const val STAR_POP_DURATION_MS = 120
+private const val STAR_SETTLE_DURATION_MS = 160
+
 @Composable
 private fun ShowcaseStar(
     design: GalleryDesign,
@@ -149,34 +169,123 @@ private fun ShowcaseStar(
     inGallery: Boolean
 ) {
     val starred = ui?.homeStars?.get(design.id) == true
+    val pending = design.id in ui?.homeStarBusy.orEmpty()
+    val failed = design.id in ui?.homeStarFailures.orEmpty()
+    val stamp = ui?.homeStarCommits?.get(design.id) ?: 0
     LaunchedEffect(controller, design.id, starred, available, inGallery) {
         if (available) controller.ensureCardStar(design.id, inGallery)
     }
+    val toggle = {
+        if (inGallery) {
+            controller.toggleGalleryStar(
+                design.id
+            )
+        } else {
+            controller.toggleHomeStar(design.id)
+        }
+    }
+    Column(modifier) {
+        StarButton(
+            design,
+            starred,
+            pending,
+            stamp,
+            enabled = controller.canInteract && available,
+            toggle = toggle
+        )
+        if (failed) {
+            Text(
+                stringResource(R.string.community_card_star_failed),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+            )
+        }
+    }
+}
+
+@Composable
+private fun StarButton(
+    design: GalleryDesign,
+    starred: Boolean,
+    pending: Boolean,
+    stamp: Int,
+    enabled: Boolean,
+    toggle: () -> Unit
+) {
     val label = stringResource(
         if (starred) R.string.community_card_remove_star else R.string.community_card_add_star
     )
+    val stateLabel = stringResource(
+        when {
+            pending -> R.string.community_card_star_saving
+            starred -> R.string.community_card_star_saved
+            else -> R.string.community_card_star_not_selected
+        }
+    )
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        if (pressed) STAR_PRESS_SCALE else 1f,
+        label = "star press"
+    )
+    val savedScale = confirmedStarScale(design.id, stamp, starred)
     TextButton(
-        onClick = {
-            if (inGallery) {
-                controller.toggleGalleryStar(
-                    design.id
-                )
-            } else {
-                controller.toggleHomeStar(design.id)
-            }
-        },
-        enabled = controller.canInteract && available && design.id !in ui?.homeStarBusy.orEmpty(),
-        modifier = modifier.testTag("community-card-star-${design.id}").semantics {
+        onClick = toggle,
+        enabled = enabled && !pending,
+        interactionSource = interaction,
+        modifier = Modifier.testTag("community-card-star-${design.id}").semantics {
             contentDescription = label
+            stateDescription = stateLabel
         }
     ) {
-        Text(
-            stringResource(R.string.community_home_rating, design.rating),
-            color = if (starred) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.graphicsLayer {
+                scaleX = pressScale * savedScale
+                scaleY = scaleX
             }
-        )
+        ) {
+            StarGlyph(starred, pending)
+            Text(design.rating.toString())
+        }
     }
+}
+
+@Composable
+private fun confirmedStarScale(id: String, stamp: Int, starred: Boolean): Float {
+    val scale = remember(id) { Animatable(1f) }
+    var seenStamp by remember(id) { mutableStateOf(stamp) }
+    LaunchedEffect(stamp) {
+        if (seenStamp != stamp) {
+            seenStamp = stamp
+            if (starred) {
+                scale.animateTo(STAR_SAVED_SCALE, tween(STAR_POP_DURATION_MS))
+                scale.animateTo(1f, tween(STAR_SETTLE_DURATION_MS))
+            }
+        }
+    }
+    return scale.value
+}
+
+@Composable
+private fun StarGlyph(starred: Boolean, pending: Boolean) {
+    if (pending) {
+        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+        return
+    }
+    val image = if (starred) {
+        R.drawable.ic_community_star_filled
+    } else {
+        R.drawable.ic_community_star_outline
+    }
+    val colors = MaterialTheme.colorScheme
+    val glow = if (starred) colors.primary.copy(alpha = .12f) else Color.Transparent
+    Icon(
+        painterResource(image),
+        contentDescription = null,
+        modifier = Modifier.size(22.dp).background(glow, CircleShape).padding(1.dp),
+        tint = if (starred) colors.primary else colors.onSurfaceVariant
+    )
 }

@@ -89,6 +89,32 @@ class KnownScopeFixture(unittest.TestCase):
             self.assertEqual(worker.step(self.now),"advanced",self.get((_JOB,self.key))[0].fields["phase"])
         self.fail("durable phase did not advance")
 
+    def replace_public_with_legacy_shape(self):
+        canonical, = self.get(self.media)
+        self.put(self.media,{key:value for key,value in canonical.fields.items() if key != "ownerKey"})
+
+    def test_legacy_media_removed_only_with_reconciled_trusted_ancestry(self):
+        self.replace_public_with_legacy_shape()
+        self.store.start_verified(self.identity,confirm=True)
+        self.step_to(self.worker(),Phase.VERIFY)
+        restart = self.worker()
+        self.assertEqual(restart.step(self.now),"retry")
+        self.assertTrue(restart.last_verified[2].known_public_vector_backup_clear)
+        self.assertEqual(self.get(self.media,self.job,self.review,self.slot),[None]*4)
+        self.assertEqual(self.get(("expertV2PublicFeed","recent"))[0].fields,{"ids":[]})
+        self.assertIn(self.uid,self.auth)
+
+    def test_legacy_media_without_canonical_recipe_proof_is_not_removed(self):
+        self.replace_public_with_legacy_shape()
+        self.db.transact(lambda _:(None,[{"delete":self.db.path(self.slot)}]))
+        self.store.start_verified(self.identity,confirm=True)
+        self.step_to(self.worker(),Phase.EXPERT_PENDING)
+        original=self.get(self.media,self.job,self.review)
+        self.assertEqual(self.worker().step(self.now),"retry")
+        self.assertEqual(self.get(self.media,self.job,self.review),original)
+        self.assertEqual(self.get((_JOB,self.key))[0].fields["phase"],Phase.EXPERT_PENDING.value)
+        self.assertIn(self.uid,self.auth)
+
     def seed_quota(self):
         def account(day,uid):
             return ("expertV2QuotaAccount",day+"-"+sha256(uid.encode()).hexdigest())
@@ -243,7 +269,9 @@ if __name__=="__main__":
         "test_quota_known_owner_rows_removed_without_touching_aggregate",
         "test_quota_unknown_layout_stops_and_no_owner_or_aggregate_writes",
         "test_quota_refuses_mutation_when_writer_fence_drops",
+        "test_legacy_media_removed_only_with_reconciled_trusted_ancestry",
+        "test_legacy_media_without_canonical_recipe_proof_is_not_removed",
     ))
     result=unittest.TextTestRunner(verbosity=2).run(suite)
-    if result.skipped or not result.wasSuccessful() or result.testsRun!=8:
+    if result.skipped or not result.wasSuccessful() or result.testsRun!=10:
         raise SystemExit(1)

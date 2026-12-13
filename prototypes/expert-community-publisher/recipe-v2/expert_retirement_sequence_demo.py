@@ -13,7 +13,7 @@ from expert_private_chronology_demo import observe_private_boundary
 from expert_retirement_receipt import COLLECTION, TrustedPreflight, _observe
 from expert_retirement_seal_demo import SEAL_COLLECTION, _FIELDS as _SEAL_FIELDS, seal_fixture
 from firestore_server import Firestore, STAMP
-from legacy_expert_attribution import _JOBS, _PUBLIC, _REVIEWS, _SLOTS, _is_id, _query
+from legacy_expert_attribution import _JOBS, _PUBLIC, _REVIEWS, _SLOTS, _PROOF_FIELDS, _attribute, _is_id, _query
 
 _PENDING = "expertV2DemoPendingAttribution"
 _ELIGIBLE = "expertV2DemoPrivateMilestones"
@@ -78,7 +78,16 @@ class ExpertSequenceDemo:
             if any([k for k, _ in _query(db, tx, c, ("__name__",), 2)] != [key] for c, key in scoped):
                 return DryExpertPlan("unsupported_mixed_fixture_roots"), []
             public = snapshots[_PUBLIC][media]
-            if public.fields.get("ownerKey") != owner:
+            if "ownerKey" not in public.fields and self._joined_fixture:
+                # Legacy is accepted only by the existing independent trusted
+                # attribution proof; never backfill a marker or infer ownership.
+                row, = db.read(tx, (_PUBLIC, media), mask=["status", "ownerKey", *_PROOF_FIELDS])
+                if row is None or row.version != public.version:
+                    return DryExpertPlan("legacy_public_changed"), []
+                attribution = _attribute(db, tx, media, row.fields)
+                if attribution.status != "legacy_owner_verified" or attribution.owner_key != owner:
+                    return DryExpertPlan("unsupported_legacy_public_fixture"), []
+            elif public.fields.get("ownerKey") != owner:
                 return DryExpertPlan("unsupported_legacy_public_fixture"), []
             media_version = public.version
             identity = dict(schema=1, operation=lease.key, generation=self.generation)

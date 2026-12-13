@@ -22,9 +22,11 @@ def request(app, path):
     return int(status.split()[0]), response
 
 
-def main():
+def exercise(*, legacy):
     t = KnownScopeFixture("test_actual_coordinator_restores_after_interrupted_mailbox_and_stops_auth")
     t.setUp()
+    if legacy:
+        t.replace_public_with_legacy_shape()
     port = int(os.environ["FIRESTORE_EMULATOR_HOST"].split(":")[1])
     connectors = [EmulatorFirestore(port, _DEMO_PROJECT), EmulatorFirestore(port, _DEMO_PROJECT)]
     apps = [make_publication_wsgi(connector, lambda _: (_ for _ in ()).throw(RuntimeError("no guest token")))
@@ -57,6 +59,8 @@ def main():
         assert request(app,"public/"+pubid) == (404,b'{"status":"not_found"}')
         assert request(app,"catalog")[0] == 200
         assert json.loads(request(app,"catalog")[1]) == {"items":[]}
-    print("Independent #204 same shared kernel clients: direct 200->404, feed 1->0, no-store, owned count absent / neighbor vector rating decremented.")
+    print("Independent #204 shared kernel:", "reconciled legacy" if legacy else "canonical",
+          "direct 200->404, feed 1->0, no-store, owned count absent, neighbor rating decremented.")
 if __name__ == "__main__":
-    main()
+    exercise(legacy=False)
+    exercise(legacy=True)

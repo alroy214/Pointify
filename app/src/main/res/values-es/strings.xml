@@ -130,7 +130,7 @@
     <string name="ui_wallpaper_colors_require_android_12_or_later">Los colores del fondo de pantalla requieren Android 12 o posterior.</string>
     <string name="ui_working">Procesando…</string>
     <string name="ui_your_collection">Tu colección</string>
-    <string name="theme_saved_custom_colors">Tus colores personalizados se guardan y vuelven a mostrarse al desactivar los colores del fondo de pantalla.</string>
+    <string name="theme_saved_custom_colors">Aplica un color para cambiar de los colores del fondo de pantalla a tu paleta personalizada guardada.</string>
     <string name="ui_your_saved_designs_stay_in_the_library">Tus diseños guardados se conservan en la biblioteca.</string>
     <string name="ui_your_studio">Tu estudio</string>
     <string name="ui_home">Inicio</string>

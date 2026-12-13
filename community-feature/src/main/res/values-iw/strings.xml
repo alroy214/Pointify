@@ -135,4 +135,7 @@
     <string name="community_hide_password">הסתרת סיסמה</string>
     <string name="community_forgot_password">שכחת את הסיסמה?</string>
     <string name="community_create_account">יצירת חשבון</string>
+    <string name="community_own_design_actions">פעולות עבור %1$s</string>
+    <string name="community_own_preview_unavailable">אין תצוגה מקדימה</string>
+    <string name="community_my_design_badge">עיצוב שלי</string>
 </resources>

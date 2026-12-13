@@ -68,7 +68,9 @@ class CommunityEmulatorTest {
                 val id = alice.createDraft(1,request,CommunityDesignPayload(pointer,null))
                 assertTrue(bob.loadGallery().none { it.id == id })
                 assertTrue(guest.loadGallery().none { it.id == id })
-                assertEquals(PublicationStatus.DRAFT,alice.loadOwnPublications().single().status)
+                val ownDraft = alice.loadOwnPublications().single()
+                assertEquals(PublicationStatus.DRAFT, ownDraft.status)
+                assertEquals(pointer, ownDraft.thumbnail)
                 assertTrue(bob.loadOwnPublications().isEmpty())
                 alice.publishDraft(id)
                 assertEquals("Pointer 1", bob.loadGallery().single { it.id == id }.title)
@@ -105,7 +107,10 @@ class CommunityEmulatorTest {
                 assertEquals(setOf(PublicationStatus.PUBLISHED),alice.loadOwnPublications().map { it.status }.toSet())
                 alice.hideOwnDesign(id)
                 assertTrue(bob.loadGallery().none { it.id == id })
-                assertEquals(PublicationStatus.HIDDEN,alice.loadOwnPublications().single { it.id == id }.status)
+                val hidden = alice.loadOwnPublications().single { it.id == id }
+                assertEquals(PublicationStatus.HIDDEN, hidden.status)
+                assertEquals(pointer, hidden.thumbnail)
+                assertTrue(bob.loadOwnPublications().none { it.id == id })
                 bob.closeSession()
                 try { bob.loadGallery(); fail("Closed repository must reject reads") }
                 catch (_: IllegalStateException) { }

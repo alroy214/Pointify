@@ -108,7 +108,9 @@ class FirebaseCommunityHostSession(
         return SubmittedExpertSlot(slot, uid)
     }
 
-    fun ownsExpertSlot(uid: String): Boolean =
+    fun ownsExpertSlot(uid: String): Boolean = verifiedViewerOwns(uid)
+
+    fun verifiedViewerOwns(uid: String): Boolean =
         !closed && observedIdentity?.uid == uid && auth.currentUser?.uid == uid &&
             auth.currentUser?.isEmailVerified == true
 

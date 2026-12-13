@@ -126,4 +126,7 @@
     <string name="community_hide_password">Hide password</string>
     <string name="community_forgot_password">Forgot password?</string>
     <string name="community_create_account">Create account</string>
+    <string name="community_own_design_actions">Actions for %1$s</string>
+    <string name="community_own_preview_unavailable">No preview available</string>
+    <string name="community_my_design_badge">My design</string>
 </resources>

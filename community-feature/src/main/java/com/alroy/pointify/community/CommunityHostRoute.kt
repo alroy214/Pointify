@@ -220,7 +220,7 @@ private fun CommunityProfilePage(
                     Box(Modifier.padding(16.dp)) { CommunityProfilePanel(profile, preview) }
                 }
             }
-            OwnPublicationsSection(session.ownPublications, onPublish)
+            OwnPublicationsSection(session.ownPublications, onPublish, preview)
             if (account.failed) {
                 Text(stringResource(R.string.community_account_failed), color = MaterialTheme.colorScheme.error)
             }

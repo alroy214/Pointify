@@ -4,7 +4,13 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
 enum class PublicationStatus { DRAFT, PUBLISHED, HIDDEN }
-data class OwnPublication(val id: String, val slot: Int, val title: String, val status: PublicationStatus) {
+data class OwnPublication(
+    val id: String,
+    val slot: Int,
+    val title: String,
+    val status: PublicationStatus,
+    val thumbnail: CommunityPointer? = null,
+) {
     init { require(id.isNotBlank() && slot in 1..10 && title.isNotBlank()) }
 }
 

@@ -1,11 +1,13 @@
 package com.alroy.pointify
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -24,7 +26,6 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
-import androidx.test.espresso.Espresso.pressBack
 import androidx.test.platform.app.InstrumentationRegistry
 import com.alroy.pointify.community.AccountIdentity
 import com.alroy.pointify.community.CommunityAccountController
@@ -66,6 +67,8 @@ import org.junit.Test
 class PreviewCommunityAccountEntryTest {
     @get:Rule
     val compose = createComposeRule()
+
+    private var dispatchAndroidBack: (() -> Unit)? = null
 
     @Test
     fun guestsCanOpenAndDismissAccountBeforeGalleryLoads() {
@@ -163,6 +166,8 @@ class PreviewCommunityAccountEntryTest {
         account: CommunityAccountController,
         session: CommunityHostControllers
     ) {
+        val dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+        SideEffect { dispatchAndroidBack = dispatcher?.let { { it.onBackPressed() } } }
         var page by remember { mutableStateOf(Screen.Community) }
         val leave: () -> Unit = { page = Screen.Home }
         BackHandler(enabled = page == Screen.Community, onBack = leave)
@@ -221,7 +226,7 @@ class PreviewCommunityAccountEntryTest {
         compose.onNodeWithText(
             context.getString(CommunityR.string.community_save_profile)
         ).assertDoesNotExist()
-        pressBack()
+        compose.runOnIdle { requireNotNull(dispatchAndroidBack).invoke() }
         compose.onNodeWithContentDescription(profile).assertIsDisplayed()
         compose.onNodeWithText(myDesigns).assertDoesNotExist()
         assertEquals("Fixture", gallery.state.value.gallery.filter.search)

@@ -53,25 +53,52 @@ jobs:
           script: |
             adb shell wm size 1920x1200
             adb shell wm density 240
-            gradle :app:connectedDebugAndroidTest -PpointifyPreview=true -Pandroid.testInstrumentationRunnerArguments.class=com.alroy.pointify.PreviewCommunityAccountEntryTest
+            classes=com.alroy.pointify.PreviewCommunityAccountEntryTest
+            for case in PreviewCommunityCardActionsTest PreviewExpertPublicationHandoffTest; do
+              if [[ -f "app/src/communityTablet/androidTest/com/alroy/pointify/$case.kt" ]]; then
+                classes="$classes,com.alroy.pointify.$case"
+              fi
+            done
+            gradle :app:connectedDebugAndroidTest -PpointifyPreview=true "-Pandroid.testInstrumentationRunnerArguments.class=$classes"
       - name: Verify both enabled Preview account tests ran
         run: |
           python3 - <<'PY'
           from pathlib import Path
           import xml.etree.ElementTree as ET
-          wanted = {
-              "guestsCanOpenAndDismissAccountBeforeGalleryLoads",
-              "verifiedMemberHasOneProfileAndBackRestoresDiscovery",
+          package = "com.alroy.pointify"
+          enabled_tests = {
+              "PreviewCommunityAccountEntryTest": {
+                  "guestsCanOpenAndDismissAccountBeforeGalleryLoads",
+                  "verifiedMemberHasOneProfileAndBackRestoresDiscovery",
+              },
+              "PreviewCommunityCardActionsTest": {
+                  "ownGridCardCanSaveAndUnsaveLocallyAndCastAndUndoOnePublicStar",
+                  "publicGuestCanSaveTheVectorButCannotCastAStar",
+              },
+              "PreviewExpertPublicationHandoffTest": {
+                  "designerLinkDoesNotSubmitRecipeAndReviewRequiresExplicitCommunityAction",
+              },
           }
+          sources = Path("app/src/communityTablet/androidTest/com/alroy/pointify")
+          wanted = {
+              (f"{package}.{cls}", method)
+              for cls, methods in enabled_tests.items()
+              if (sources / f"{cls}.kt").is_file()
+              for method in methods
+          }
+          assert any(cls.endswith(".PreviewCommunityAccountEntryTest") for cls, _ in wanted)
           found = set()
           for result in Path("app/build/outputs/androidTest-results/connected").rglob("*.xml"):
               for case in ET.parse(result).iter("testcase"):
-                  if case.get("classname") != "com.alroy.pointify.PreviewCommunityAccountEntryTest":
+                  identity = case.get("classname"), case.get("name")
+                  if identity not in wanted:
                       continue
-                  assert not len(case), ET.tostring(case, encoding="unicode")
-                  found.add(case.get("name"))
-          assert found == wanted, f"actual account tests: {sorted(found)!r}"
-          print(f"Enabled Preview account tests: {len(found)}/{len(wanted)} passed")
+                  assert all(case.find(tag) is None for tag in ("failure", "error", "skipped")), (
+                      ET.tostring(case, encoding="unicode")
+                  )
+                  found.add(identity)
+          assert found == wanted, f"missing enabled Preview tests: {sorted(wanted - found)!r}"
+          print(f"Enabled Preview Community UI tests: {len(found)}/{len(wanted)} passed")
           PY
       - uses: actions/upload-artifact@v7
         if: always()

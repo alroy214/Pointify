@@ -52,7 +52,7 @@ class PreviewCommunityRefreshTest {
             val sort = context.getString(CommunityR.string.community_sort)
             val refresh = context.getString(CommunityR.string.community_refresh_designs)
             val search = context.getString(CommunityR.string.community_search_loaded)
-            compose.onNodeWithContentDescription(sort).performClick()
+            compose.onNodeWithText(sort).performClick()
             compose.onNodeWithText(
                 context.getString(CommunityR.string.community_newest)
             ).assertIsDisplayed()

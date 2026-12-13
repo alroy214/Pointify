@@ -106,7 +106,7 @@
     <string name="community_save_profile">שמירת הפרופיל</string>
     <string name="community_profile_failed">הפרופיל אינו זמין או ששם המשתמש כבר תפוס.</string>
     <string name="community_catalog_empty">אפשר להיות הראשונים לשתף</string>
-    <string name="community_catalog_empty_message">כאן יופיעו עיצובים שפורסמו. העיצובים שלך זמינים תמיד בהמשך העמוד.</string>
+    <string name="community_catalog_empty_message">כאן יופיעו עיצובים שפורסמו.</string>
     <string name="community_profile_create">יצירת הפרופיל שלך</string>
     <string name="community_profile_edit">עריכת פרופיל</string>
     <string name="community_handle_format">יש להשתמש ב-3–20 אותיות לועזיות קטנות, ספרות או קווים תחתונים.</string>

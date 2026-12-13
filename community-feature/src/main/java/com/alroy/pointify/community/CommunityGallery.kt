@@ -64,15 +64,11 @@ fun CommunityGallery(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (header != null) item(span = { GridItemSpan(maxLineSpan) }, key = "discover-header") { header() }
-            if (state.loadState == GalleryLoadState.Ready) item(span = { GridItemSpan(maxLineSpan) }, key = "discover-filters") {
+            item(span = { GridItemSpan(maxLineSpan) }, key = "discover-filters") {
                 GalleryFilters(state, onSearchChange, onCategoryChange)
             }
             when (state.loadState) {
-                GalleryLoadState.Loading -> items(4) {
-                    Surface(Modifier.fillMaxWidth().height(164.dp),
-                        shape = MaterialTheme.shapes.large,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh) {}
-                }
+                GalleryLoadState.Loading -> items(4) { GalleryPlaceholder() }
                 GalleryLoadState.Failed -> item(span = { GridItemSpan(maxLineSpan) }) {
                     CommunityStatusCard(
                         title = stringResource(R.string.community_load_failed),
@@ -81,7 +77,8 @@ fun CommunityGallery(
                     )
                 }
                 GalleryLoadState.Ready -> {
-                    if (visible.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+                    if (state.refreshing && visible.isEmpty()) items(4) { GalleryPlaceholder() }
+                    if (!state.refreshing && visible.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             shape = MaterialTheme.shapes.extraLarge,
@@ -133,42 +130,50 @@ fun CommunityGallery(
 }
 
 @Composable
+private fun GalleryPlaceholder() {
+    Surface(
+        Modifier.fillMaxWidth().height(164.dp),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {}
+}
+
+@Composable
 private fun GalleryFilters(
     state: GalleryState,
     onSearchChange: (String) -> Unit,
     onCategoryChange: (CommunityCategory?) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
-                value = state.filter.search,
-                onValueChange = onSearchChange,
-                label = { Text(stringResource(R.string.community_search_loaded)) },
-                singleLine = true,
-                shape = MaterialTheme.shapes.extraLarge,
-                modifier = Modifier.fillMaxWidth(),
-                enabled = state.loadState == GalleryLoadState.Ready,
+        OutlinedTextField(
+            value = state.filter.search,
+            onValueChange = onSearchChange,
+            label = { Text(stringResource(R.string.community_search_loaded)) },
+            singleLine = true,
+            shape = MaterialTheme.shapes.extraLarge,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilterChip(
+                selected = state.filter.category == null,
+                onClick = { onCategoryChange(null) },
+                label = { Text(stringResource(R.string.community_all)) },
             )
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
+            CommunityCategory.entries.forEach { category ->
                 FilterChip(
-                    selected = state.filter.category == null,
-                    onClick = { onCategoryChange(null) },
-                    label = { Text(stringResource(R.string.community_all)) },
-                    enabled = state.loadState == GalleryLoadState.Ready,
+                    selected = state.filter.category == category,
+                    onClick = { onCategoryChange(category) },
+                    label = { Text(stringResource(category.labelResource())) },
                 )
-                CommunityCategory.entries.forEach { category ->
-                    FilterChip(
-                        selected = state.filter.category == category,
-                        onClick = { onCategoryChange(category) },
-                        label = { Text(stringResource(category.labelResource())) },
-                        enabled = state.loadState == GalleryLoadState.Ready,
-                    )
-                }
             }
+        }
         Box(Modifier.fillMaxWidth().height(4.dp)) {
-            if (state.refreshing) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (state.refreshing || state.loadState == GalleryLoadState.Loading) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
         }
     }
 }

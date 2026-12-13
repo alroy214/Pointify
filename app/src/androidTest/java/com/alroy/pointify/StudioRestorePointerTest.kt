@@ -2,6 +2,8 @@ package com.alroy.pointify
 
 import android.view.PointerIcon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -22,13 +24,16 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerDesign
 import com.alroy.pointify.core.PointerRequest
+import com.alroy.pointify.core.SavedPointer
+import com.alroy.pointify.core.StudioState
 import com.alroy.pointify.core.StudioStore
 import com.alroy.pointify.engine.EngineResult
 import com.alroy.pointify.engine.PointerEngine
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -69,13 +74,23 @@ class StudioRestorePointerConfirmationTest {
         val store = StudioStore(context)
         val original = runBlocking { store.states.first() }
         val active = PointerRequest(PointerDesign(), 1f)
-        val fixture = original.copy(lastPointerRequest = active, disabledPointerRequest = null)
+        val saved = SavedPointer("restore-fixture", "Restore fixture", active.design)
+        val fixture = original.copy(
+            lastPointerRequest = active,
+            disabledPointerRequest = null,
+            saved = original.saved.filterNot { it.id == saved.id } + saved
+        )
         val engine = RecordingRestoreEngine()
+        val stablyDisplayed = AtomicReference<StudioState>()
         try {
             runBlocking { store.change { fixture } }
             compose.setContent {
                 MaterialTheme {
-                    Studio(fixture, store, LocalImages(context), engine)
+                    // Use the same persisted-state flow as the installed activity. A blocking
+                    // Flow.first timeout cannot drive Compose idleness on busy emulator lanes.
+                    val state by store.states.collectAsState(initial = fixture)
+                    SideEffect { stablyDisplayed.set(state) }
+                    Studio(state, store, LocalImages(context), engine)
                 }
             }
             compose.openActualSettings()
@@ -92,13 +107,18 @@ class StudioRestorePointerConfirmationTest {
             compose.runOnIdle { engine.available = true }
             action.assertIsEnabled().performClick()
             confirmation.assertIsEnabled().performClick()
-            val restored = runBlocking {
-                withTimeout(5_000) { store.states.first { it.lastPointerRequest == null } }
+            compose.waitUntil(15_000) {
+                stablyDisplayed.get()?.let { state ->
+                    state.lastPointerRequest == null && state.disabledPointerRequest == active
+                } == true
             }
-            assertEquals(1, engine.restores)
-            assertEquals(0, engine.applies)
-            assertEquals(active, restored.disabledPointerRequest)
-            assertEquals(fixture.saved, restored.saved)
+            compose.runOnIdle {
+                val restored = stablyDisplayed.get()
+                assertNotNull(restored)
+                assertEquals(1, engine.restores)
+                assertEquals(0, engine.applies)
+                assertEquals(fixture.saved, restored.saved)
+            }
         } finally {
             runBlocking { store.change { original } }
         }

@@ -1,0 +1,58 @@
+--- a/community/firestore.rules
++++ b/community/firestore.rules
+@@ -121,8 +121,16 @@
+         && d.updatedAt == request.time
+         && getAfter(handlePath(d.handle)).data.uid == uid;
+     }
++    // Owned by the trusted account visibility transaction, never by mobile clients.
++    function vectorAccountVisible(uid) {
++      let path = /databases/$(database)/documents/communityVectorAccountVisibility/$(uid);
++      return !exists(path) || get(path).data.state == 'visible';
++    }
++    match /communityVectorAccountVisibility/{uid} {
++      allow read, write: if false;
++    }
+     match /profiles/{uid} {
+-      allow get: if verifiedAccess();
++      allow get: if verifiedAccess() && (owner(uid) || vectorAccountVisible(uid));
+       allow list: if false;
+       allow create: if writesAllowed() && owner(uid) && validProfile(request.resource.data,uid);
+       allow update: if writesAllowed() && owner(uid) && validProfile(request.resource.data,uid)
+@@ -132,7 +140,8 @@
+         || !existsAfter(handlePath(resource.data.handle)));
+     }
+     match /handles/{handle} {
+-      allow get: if verifiedAccess();
++      allow get: if verifiedAccess() && (resource == null || owner(resource.data.uid)
++        || vectorAccountVisible(resource.data.uid));
+       allow list: if false;
+       allow create: if writesAllowed() && validHandle(handle)
+         && exact(request.resource.data,['uid']) && owner(request.resource.data.uid)
+@@ -162,7 +171,8 @@
+     }
+     match /designs/{id} {
+       // Permit a verified owner to check a slot before a create-only transaction.
+-      allow get: if (canBrowse() && resource != null && resource.data.status == 'published')
++      allow get: if (canBrowse() && resource != null && resource.data.status == 'published'
++          && vectorAccountVisible(resource.data.ownerUid))
+         || (verifiedAccess() && ((resource == null && ownSlot(id))
+           || (resource != null && owner(resource.data.ownerUid))));
+       allow list: if page(20) && ((canBrowse() && resource.data.status == 'published')
+@@ -186,6 +196,7 @@
+             && generatedDesignText(request.resource.data)
+             && request.resource.data.hasImage == false)
+           || (resource.data.status == 'draft' && request.resource.data.status == 'published'
++            && vectorAccountVisible(resource.data.ownerUid)
+             && generatedDesignText(request.resource.data)
+             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt'])
+             && request.resource.data.hasImage == false
+@@ -203,7 +214,8 @@
+       allow delete: if false;
+ 
+       match /payload/{name} {
+-        allow get: if name == 'icon' && ((canBrowse() && published(id) && design(id).hasImage == true)
++        allow get: if name == 'icon' && ((canBrowse() && published(id) && vectorAccountVisible(design(id).ownerUid)
++          && design(id).hasImage == true)
+           || (verifiedAccess() && owner(design(id).ownerUid)));
+         allow list: if false;
+         // Previously published icons stay readable; clients cannot add or change icon bytes.

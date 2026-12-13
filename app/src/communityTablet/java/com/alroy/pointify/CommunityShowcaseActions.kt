@@ -3,20 +3,22 @@ package com.alroy.pointify
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -30,16 +32,23 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.community.CommunityCursorActions
 import com.alroy.pointify.community.CommunityDesignPayload
@@ -94,49 +103,129 @@ internal fun CommunityFavoriteAction(
         if (favorite == pending) pending = null
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        IconToggleButton(
-            checked = pending ?: favorite,
-            enabled = local != null && pending == null && (available || isSaved),
-            onCheckedChange = { selected ->
-                if (pending == null) {
-                    pending = selected
-                    failed = false
-                    scope.launch {
-                        try {
-                            host.favorites.setFavorite(design.id, selected) {
-                                saveableVector(design).takeIf { useVisibleVector }
-                                    ?: requireNotNull(
-                                        host.controllers
-                                    ).transfer.downloadForFavorite(design.id)
-                            }
-                        } catch (e: CancellationException) {
-                            pending = null
-                            throw e
-                        } catch (_: Exception) {
-                            pending = null
-                            failed = true
+        FavoriteSaveButton(
+            id = design.id,
+            favorite = favorite,
+            pending = pending != null,
+            enabled = local != null && pending == null && (available || isSaved)
+        ) {
+            if (pending == null) {
+                val selected = !favorite
+                pending = selected
+                failed = false
+                scope.launch {
+                    try {
+                        host.favorites.setFavorite(design.id, selected) {
+                            saveableVector(design).takeIf { useVisibleVector }
+                                ?: requireNotNull(
+                                    host.controllers
+                                ).transfer.downloadForFavorite(design.id)
                         }
+                    } catch (e: CancellationException) {
+                        pending = null
+                        throw e
+                    } catch (_: Exception) {
+                        pending = null
+                        failed = true
                     }
                 }
-            },
-            colors = IconButtonDefaults.iconToggleButtonColors(
-                checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer
-            ),
-            modifier = Modifier.testTag("community-card-heart-${design.id}")
-        ) {
-            Icon(
-                painterResource(R.drawable.ic_action_heart),
-                contentDescription = stringResource(
-                    if (pending ?: favorite) {
-                        R.string.community_home_unfavorite
-                    } else {
-                        R.string.community_home_favorite
-                    }
-                )
-            )
+            }
         }
         if (failed) FavoriteSaveError()
+    }
+}
+
+@Composable
+private fun FavoriteSaveButton(
+    id: String,
+    favorite: Boolean,
+    pending: Boolean,
+    enabled: Boolean,
+    toggle: () -> Unit
+) {
+    val action = stringResource(
+        if (favorite) R.string.community_home_unfavorite else R.string.community_home_favorite
+    )
+    val label = stringResource(
+        when {
+            pending -> R.string.community_favorite_in_progress
+            favorite -> R.string.community_favorite_saved
+            else -> R.string.community_favorite_save
+        }
+    )
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val holdMillis = LocalViewConfiguration.current.longPressTimeoutMillis.toInt()
+    val hold by animateFloatAsState(
+        targetValue = if (pressed || pending) 1f else 0f,
+        animationSpec = tween(if (pressed && !pending) holdMillis else 0),
+        label = "favorite hold"
+    )
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        modifier = Modifier
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .clip(MaterialTheme.shapes.medium)
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                enabled = enabled,
+                role = Role.Checkbox,
+                onClickLabel = action,
+                onLongClickLabel = action,
+                onLongClick = toggle,
+                onClick = toggle
+            )
+            .testTag("community-card-heart-$id")
+            .semantics {
+                contentDescription = action
+                stateDescription = label
+                toggleableState = ToggleableState(favorite)
+            }
+    ) {
+        FavoriteSaveGlyph(favorite, enabled || pending, hold)
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
+private fun FavoriteSaveGlyph(favorite: Boolean, enabled: Boolean, hold: Float) {
+    Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+        if (hold > 0f) {
+            CircularProgressIndicator(
+                progress = { hold },
+                modifier = Modifier.size(28.dp),
+                strokeWidth = 2.dp
+            )
+        }
+        val icon = if (favorite) {
+            R.drawable.ic_community_heart_filled
+        } else {
+            R.drawable.ic_action_heart
+        }
+        Icon(
+            painterResource(icon),
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = favoriteTint(favorite, enabled)
+        )
+    }
+}
+
+@Composable
+private fun favoriteTint(favorite: Boolean, enabled: Boolean): Color {
+    val colors = MaterialTheme.colorScheme
+    return when {
+        !enabled -> colors.onSurfaceVariant
+        favorite -> colors.primary
+        else -> colors.onSurface
     }
 }
 

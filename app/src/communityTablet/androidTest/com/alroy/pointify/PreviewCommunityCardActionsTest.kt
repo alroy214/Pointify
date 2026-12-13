@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.LayoutDirection
@@ -75,6 +76,20 @@ class PreviewCommunityCardActionsTest {
             star.assertTextContains("0")
             assertEquals(listOf(true, false), fixture.social.writes)
             assertEquals(0, fixture.opens.get())
+        }
+    }
+
+    @Test
+    fun longPressSavesOnceAndARegularTapStillRemovesTheFavorite() {
+        withGrid(verified = false) { fixture ->
+            val heart = compose.onNodeWithTag("community-card-heart-${fixture.design.id}")
+            heart.assertIsEnabled().assertIsOff().performTouchInput { longClick() }
+            fixture.assertFavorite(present = true)
+            heart.assertIsOn().performTouchInput { click() }
+            fixture.assertFavorite(present = false)
+            heart.assertIsOff()
+            assertEquals(0, fixture.opens.get())
+            assertTrue(fixture.social.writes.isEmpty())
         }
     }
 

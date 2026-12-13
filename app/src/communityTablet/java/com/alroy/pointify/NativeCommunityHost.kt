@@ -3,7 +3,6 @@ package com.alroy.pointify
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -24,6 +23,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.alroy.pointify.community.CommunityHostRoute
+import com.alroy.pointify.community.LocalCommunityCursorTrial
 import com.alroy.pointify.community.firebase.ExpertRecipeSubmission
 import com.alroy.pointify.community.firebase.FirebaseCommunityHostSession
 import com.alroy.pointify.community.firebase.HttpsExpertPublicCatalogSource
@@ -153,18 +153,12 @@ internal fun NativeCommunityHost(state: NativeHostState, onExit: () -> Unit) {
     DisposableEffect(state) {
         onDispose { state.candidate = null }
     }
-    NativeCommunityHostContent(state, state.bridge, onExit)
-    state.candidate?.let { candidate ->
-        AlertDialog(
-            onDismissRequest = { state.candidate = null },
-            title = { Text(candidate.title) },
-            text = { LocalCandidateImage(candidate) },
-            confirmButton = {
-                TextButton(onClick = { state.candidate = null }) {
-                    Text(stringResource(R.string.ui_done))
-                }
-            }
-        )
+    CompositionLocalProvider(
+        LocalCommunityCursorTrial provides {
+            rememberCommunityCursorTrial(it)
+        }
+    ) {
+        NativeCommunityHostContent(state, state.bridge, onExit)
     }
 }
 

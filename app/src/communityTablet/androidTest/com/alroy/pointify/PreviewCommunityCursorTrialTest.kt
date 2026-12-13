@@ -1,5 +1,6 @@
 package com.alroy.pointify
 
+import android.view.PointerIcon
 import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
@@ -24,6 +25,7 @@ import com.alroy.pointify.community.CommunityPointer
 import com.alroy.pointify.community.GalleryDesign
 import com.alroy.pointify.community.GalleryState
 import com.alroy.pointify.community.LocalCommunityCursorTrial
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Rule
 import org.junit.Test
@@ -37,15 +39,15 @@ class PreviewCommunityCursorTrialTest {
     fun mouseHoverUsesNativeIconUntilTimeoutAndCanRestartAndStop() {
         mount(mouse = true)
         compose.onNodeWithTag("cursor-swatch").performMouseInput { moveTo(center) }
-        val before = compose.runOnIdle { view.pointerIcon }
+        val before = compose.runOnIdle { effectivePointerIcon() }
         compose.onNodeWithTag("community-try-cursor").performScrollTo().performClick()
         compose.onNodeWithTag("community-cursor-hover-trial").performScrollTo().assertIsDisplayed()
             .performMouseInput { moveTo(center + Offset(8f, 0f)) }
-        compose.runOnIdle { assertNotEquals(before, view.pointerIcon) }
+        compose.runOnIdle { assertNotEquals(before, effectivePointerIcon()) }
         compose.mainClock.advanceTimeBy(5_100)
         assertInactive()
         compose.onNodeWithTag("cursor-swatch").performMouseInput { moveTo(center) }
-        compose.runOnIdle { org.junit.Assert.assertEquals(before, view.pointerIcon) }
+        compose.runOnIdle { assertEquals(before, effectivePointerIcon()) }
         compose.onNodeWithTag("community-try-cursor").performScrollTo().performClick()
         compose.onNodeWithTag("community-cursor-hover-trial").assertIsDisplayed()
         compose.onNodeWithTag("community-try-cursor").performScrollTo().performClick()
@@ -72,6 +74,10 @@ class PreviewCommunityCursorTrialTest {
         compose.onNodeWithTag("community-try-cursor").assertDoesNotExist()
         compose.onNodeWithTag("cursor-swatch").assertIsDisplayed()
     }
+
+    // Framework null and an explicit TYPE_ARROW both represent the default cursor.
+    private fun effectivePointerIcon() =
+        view.pointerIcon ?: PointerIcon.getSystemIcon(view.context, PointerIcon.TYPE_ARROW)
 
     private fun assertInactive() {
         compose.onNodeWithTag("community-cursor-hover-trial").assertDoesNotExist()

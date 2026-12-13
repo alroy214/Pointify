@@ -286,7 +286,9 @@ private fun MountExpertCommunityPublication(
         }
     } else {
         val submission = state.lastExpertReceipt
-        if (submission != null && client != null && owner.ownsExpertSlot(submission.slot.ownerUid)) {
+        if (submission != null && client != null &&
+            owner.ownsExpertSlot(submission.slot.ownerUid)
+        ) {
             RemoteExpertRecipePanel(client, submission) { state.guestExpertRevision += 1 }
         }
     }

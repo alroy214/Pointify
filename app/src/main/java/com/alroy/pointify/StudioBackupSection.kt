@@ -3,12 +3,17 @@ package com.alroy.pointify
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -55,7 +60,10 @@ internal fun StudioBackupSection(
     val current by rememberUpdatedState(state)
     var pending by remember { mutableStateOf<StudioBackupArchive?>(null) }
     var message by remember { mutableStateOf<Int?>(null) }
+    val accountFeedback = remember { AccountBackupFeedback() }
     val executor = BackupActionRunner(scope, canStart, onBusy) { message = it }
+    val accountExecutor =
+        BackupActionRunner(scope, canStart, onBusy) { accountFeedback.message = it }
     val export = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { uri ->
@@ -81,11 +89,7 @@ internal fun StudioBackupSection(
         export = { export.launch(StudioBackupFiles.FILENAME) },
         pick = { restorePicker.launch(arrayOf("*/*")) }
     ) {
-        PreviewCloudBackup {
-            LocalCloudBackupGateway.current?.let {
-                StudioCloudBackupActions(it, executor, canStart, operations, { current })
-            }
-        }
+        BackupAccountCard(accountExecutor, canStart, operations, { current }, accountFeedback)
     }
     pending?.let { archive ->
         BackupRestoreReview(
@@ -105,11 +109,29 @@ internal fun StudioBackupSection(
     }
 }
 
+@Composable
+private fun BackupAccountCard(
+    executor: BackupActionRunner,
+    canStart: () -> Boolean,
+    operations: StudioBackupOperations,
+    state: () -> StudioState,
+    feedback: AccountBackupFeedback
+) {
+    PreviewCloudBackup {
+        LocalCloudBackupGateway.current?.let { gateway ->
+            Panel(stringResource(R.string.backup_account_title)) {
+                StudioCloudBackupActions(gateway, executor, canStart, operations, state, feedback)
+            }
+        }
+    }
+}
+
 private fun notifyBackupResult(context: Context, lifecycle: Lifecycle, restored: Boolean) {
     val foreground = lifecycle.currentStateFlow.value.isAtLeast(Lifecycle.State.STARTED)
     BackupRestoreNotice.completed(context.applicationContext, foreground, restored)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BackupActions(
     modifier: Modifier,
@@ -119,17 +141,26 @@ private fun BackupActions(
     pick: () -> Unit,
     accountActions: @Composable () -> Unit
 ) {
-    Panel(stringResource(R.string.backup_title), modifier = modifier) {
-        Text(stringResource(R.string.backup_description))
-        OutlinedButton(enabled = canStart(), onClick = export) {
-            Text(stringResource(R.string.backup_export))
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(stringResource(R.string.backup_title), style = MaterialTheme.typography.titleLarge)
+        Panel(stringResource(R.string.backup_device_title)) {
+            Text(
+                stringResource(R.string.backup_device_warning),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton(enabled = canStart(), onClick = export) {
+                    Text(stringResource(R.string.backup_action_save))
+                }
+                OutlinedButton(enabled = canStart(), onClick = pick) {
+                    Text(stringResource(R.string.backup_action_restore))
+                }
+            }
+            BackupResultStatus(message)
         }
-        OutlinedButton(enabled = canStart(), onClick = pick) {
-            Text(stringResource(R.string.backup_import))
-        }
-        BackupResultStatus(message)
-        StudioBackupAlertSetting(canStart)
         accountActions()
+        StudioBackupAlertSetting(canStart)
     }
 }
 

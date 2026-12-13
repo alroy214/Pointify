@@ -1,0 +1,13 @@
+<resources>
+    <string name="backup_device_title">File on this device</string>
+    <string name="backup_device_warning">The file is not encrypted. Anyone with the file can open it.</string>
+    <string name="backup_account_title">Account backup</string>
+    <string name="backup_action_save">Back up</string>
+    <string name="backup_action_restore">Restore</string>
+    <string name="backup_account_sign_in">Sign in for backup</string>
+    <string name="backup_account_verify">Verify account</string>
+    <string name="backup_account_unavailable">Account backup is not available right now.</string>
+    <string name="backup_account_copy_available">A backup is available to restore.</string>
+    <string name="backup_account_no_copy">No backup in this account yet.</string>
+    <string name="backup_account_disconnect_here">Stop using account backup here</string>
+</resources>

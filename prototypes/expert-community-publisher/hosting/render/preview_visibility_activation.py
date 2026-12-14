@@ -299,14 +299,18 @@ def build_reviewed_render_visibility(inputs=None):
         if type(deps) is not PreviewVisibilityDependencies or deps.firebase_lookup_authority is not authority:
             return False
         if inputs.prove_receipt_storage_ready(deps.db) is not True:
+            inputs.report_status("receipt_gate_rejected")
             return False
+        inputs.report_status("receipt_gate_passed")
         def proved_inventory(tx):
             ready = verify_preview_publication_inventory(
                 deps.db, tx, reviewed_provider_scope=approved_scope,
                 reviewed_hidden_ids=inputs.reviewed_hidden_ids, note=inputs.report_status)
             return ready, []
 
-        return deps.db.transact(proved_inventory, read_only=True) is True
+        safe = deps.db.transact(proved_inventory, read_only=True) is True
+        inputs.report_status("inventory_passed" if safe else "inventory_gate_rejected")
+        return safe
 
     return ReviewedVisibilityStartup(prepare_dependencies=prepare, verify_readiness=verify_ready)
 

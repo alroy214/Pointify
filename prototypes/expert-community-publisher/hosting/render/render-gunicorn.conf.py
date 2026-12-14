@@ -34,7 +34,7 @@ def post_worker_init(worker):
 
         approval = compose_render_preview_from_approved_plan(os.environ, note)
         if approval is not None:
-            active = install_reviewed_visibility(worker, approval)
+            active = install_reviewed_visibility(worker, approval, note=note)
             note("active" if active else "runtime_readiness_not_met")
     except Exception:
         note("runtime_initialization_failed")

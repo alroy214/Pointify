@@ -37,26 +37,36 @@ def _scope_is_valid(worker, approval):
     )
 
 
-def install_reviewed_visibility(worker, approval=None):
+def install_reviewed_visibility(worker, approval=None, *, note=lambda _: None):
     """Gunicorn post_worker_init hook; do not replace or restart the Expert application."""
     if approval is None:
         return False
+    phase = "worker_scope"
     try:
         if not _scope_is_valid(worker, approval):
+            note("worker_scope_rejected")
             return False
+        phase = "composition_import"
         from atexit import register
         from preview_visibility_host import PreviewVisibilityDependencies, VISIBILITY_PATHS
         from render_wsgi import open_preview_visibility
 
+        phase = "dependency_binding"
         pid = os.getpid()
         deps = approval.prepare_dependencies(pid)
         if type(deps) is not PreviewVisibilityDependencies or deps.worker_pid != pid:
+            note("dependency_binding_rejected")
             return False
+        phase = "firestore_readiness"
         if approval.verify_readiness(deps) is not True:
+            note("firestore_readiness_rejected")
             return False
+        phase = "native_jvm_and_ingress"
         native = open_preview_visibility(deps)
         if native is None:
+            note("native_jvm_or_ingress_rejected")
             return False
+        phase = "route_mount"
         base = worker.wsgi
 
         def app(env, start):
@@ -71,4 +81,5 @@ def install_reviewed_visibility(worker, approval=None):
     except Exception:
         # Optional Privacy must not break existing health, Expert reads or dispatch.
         # Provider exceptions can contain credential details; do not emit them.
+        note(phase + "_exception")
         return False

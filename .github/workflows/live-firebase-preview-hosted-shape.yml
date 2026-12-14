@@ -1,0 +1,184 @@
+name: Pointify protected hosted live Shape acceptance
+on:
+  pull_request:
+    branches: [integration/tablet-preview-all-ready]
+    types: [labeled]
+permissions:
+  contents: read
+concurrency:
+  group: pointify-protected-hosted-live-shape
+  cancel-in-progress: false
+jobs:
+  live-shape:
+    if: >-
+      github.repository == 'alroy214/Pointify' &&
+      github.event.pull_request.number == 216 &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'test/pointify-live-firebase-acceptance' &&
+      github.event.label.name == 'run-hosted-live-firebase-preview-shape' &&
+      github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    environment: pointify-live-firebase-preview
+    timeout-minutes: 50
+    env:
+      APPROVED_HEAD: ${{ vars.POINTIFY_LAB_ACCEPTANCE_HEAD_SHA }}
+      EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+      QA_AUTHORIZATION: ${{ vars.POINTIFY_LAB_DISPOSABLE_ACCOUNT_APPROVED }}
+      OWNER_PIN: ${{ vars.POINTIFY_SHAPE_DISPOSABLE_OWNER_SHA256 }}
+      OWNER_SLOT: ${{ vars.POINTIFY_SHAPE_DISPOSABLE_SLOT }}
+    steps:
+      - name: Refuse unapproved source or fixture metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$APPROVED_HEAD" =~ ^[a-f0-9]{40}$ && "$EVENT_HEAD" == "$APPROVED_HEAD" ]]
+          [[ "$QA_AUTHORIZATION" == disposable-preview-only ]]
+          [[ "$OWNER_PIN" =~ ^[a-f0-9]{64}$ && "$OWNER_SLOT" =~ ^([1-9]|10)$ ]]
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '9.3.1'
+          cache-disabled: true
+      - uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools emulator platforms;android-37.0 build-tools;37.0.0 system-images;android-35;google_apis;x86_64'
+      - name: Build exact same-signer disposable app and instrumentation
+        shell: bash
+        env:
+          CLIENT_KEY: ${{ secrets.POINTIFY_SHAPE_PREVIEW_ANDROID_CLIENT_KEY }}
+        run: |
+          set -euo pipefail
+          set +x
+          [[ "$(git rev-parse HEAD)" == "$APPROVED_HEAD" ]]
+          umask 077
+          config="$(mktemp -d)"
+          trap 'rm -rf -- "$config"' EXIT
+          python3 - "$config" <<'PY'
+          import json, os, pathlib, re, sys
+          key = os.environ.get("CLIENT_KEY", "")
+          if re.fullmatch(r"AIza[A-Za-z0-9_-]{35}", key) is None:
+              raise SystemExit("Missing scoped Preview Android client key")
+          data = {
+              "projectId": "pointify-community-preview",
+              "appId": "1:124314541334:android:84676963672f6145518437",
+              "senderId": "124314541334",
+              "apiKey": key,
+          }
+          (pathlib.Path(sys.argv[1]) / "pointify-community-preview.json").write_text(
+              json.dumps(data), encoding="utf-8"
+          )
+          PY
+          unset CLIENT_KEY
+          if ! gradle --no-daemon --no-build-cache :app:assembleDebug :app:assembleDebugAndroidTest \
+            -PpointifyPreview=true "-PpointifyPreviewFirebasePath=$config" \
+            > "$config/build.log" 2>&1; then
+            echo 'Live-configured Preview pair did not compile (log not exported)'
+            exit 1
+          fi
+          app=app/build/outputs/apk/debug/app-debug.apk
+          test=app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          pin() {
+            "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$1" |
+              awk '/^Signer #[0-9]+ certificate SHA-256 digest: / || /^V[0-9.]+ Signer: certificate SHA-256 digest: / {print $NF}' | sort -u
+          }
+          signer="$(pin "$app")"
+          [[ "$signer" =~ ^[a-f0-9]{64}$ && "$signer" == "$(pin "$test")" ]]
+          [[ "$(apkanalyzer manifest application-id "$app")" == com.alroy.pointify.preview ]]
+          [[ "$(apkanalyzer manifest application-id "$test")" == com.alroy.pointify.preview.test ]]
+          unzip -p "$app" assets/pointify-community-preview.json | cmp -s "$config/pointify-community-preview.json" -
+          sha256sum "$app" "$test" > "$RUNNER_TEMP/pointify-live-pair.sha256"
+      - name: Boot one fresh ephemeral Android 15 device
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+            sudo tee /etc/udev/rules.d/99-pointify-kvm.rules >/dev/null
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          [[ -r /dev/kvm && -w /dev/kvm ]]
+          avdmanager create avd --force --name pointify-live-shape \
+            --package 'system-images;android-35;google_apis;x86_64' <<<no >/dev/null
+          nohup "$ANDROID_HOME/emulator/emulator" -avd pointify-live-shape \
+            -port 5554 -no-window -noaudio -no-snapshot -wipe-data -gpu swiftshader_indirect \
+            >"$RUNNER_TEMP/pointify-live-emulator.log" 2>&1 </dev/null &
+          timeout 240 bash -c '
+            adb -s emulator-5554 wait-for-device
+            until [[ "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 2; done
+          '
+          [[ "$(adb devices | awk 'NR > 1 && $2=="device" {print $1}')" == emulator-5554 ]]
+          adb -s emulator-5554 shell input keyevent 82
+      - name: Install pair and gate exact instrumentation
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          sha256sum --check --status "$RUNNER_TEMP/pointify-live-pair.sha256"
+          adb -s emulator-5554 install app/build/outputs/apk/debug/app-debug.apk >/dev/null
+          adb -s emulator-5554 install -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk >/dev/null
+          report="$(mktemp)"
+          trap 'rm -f -- "$report"' EXIT
+          runner=com.alroy.pointify.preview.test/androidx.test.runner.AndroidJUnitRunner
+          adb -s emulator-5554 shell am instrument -w -r -e log true -e class \
+            'com.alroy.pointify.LiveFirebasePreviewAcceptanceTest#liveShapeProfileHideRestoreOnly' \
+            "$runner" >"$report" 2>&1
+          grep -Eq '^OK \(1 test\)[[:space:]]*$' "$report"
+          grep -Eq '^INSTRUMENTATION_STATUS: test=liveShapeProfileHideRestoreOnly[[:space:]]*$' "$report"
+      - name: Run one actual installed Shape Hide then Restore
+        shell: bash
+        env:
+          OWNER_EMAIL: ${{ secrets.POINTIFY_SHAPE_DISPOSABLE_OWNER_EMAIL }}
+          OWNER_PASSWORD: ${{ secrets.POINTIFY_SHAPE_DISPOSABLE_OWNER_PASSWORD }}
+        run: |
+          set -euo pipefail
+          set +x
+          umask 077
+          pkg=com.alroy.pointify.preview
+          report="$(mktemp)"
+          cleanup() {
+            adb -s emulator-5554 shell run-as "$pkg" rm -f files/pointify-live-visibility.json >/dev/null 2>&1 || :
+            rm -f -- "$report"
+          }
+          trap cleanup EXIT
+          adb -s emulator-5554 shell run-as "$pkg" mkdir -p files
+          python3 - <<'PY' | adb -s emulator-5554 exec-in "run-as $pkg sh -c 'umask 077; cat > files/pointify-live-visibility.json'"
+          import json, os
+          email, password = os.environ.get("OWNER_EMAIL", ""), os.environ.get("OWNER_PASSWORD", "")
+          if not (0 < len(email) <= 254 and 0 < len(password) <= 512 and "@" in email):
+              raise SystemExit("Protected disposable client credentials unavailable")
+          print(json.dumps({"email": email, "password": password}))
+          PY
+          unset OWNER_EMAIL OWNER_PASSWORD
+          runner=com.alroy.pointify.preview.test/androidx.test.runner.AndroidJUnitRunner
+          set +e
+          adb -s emulator-5554 shell am instrument -w -r -e class \
+            'com.alroy.pointify.LiveFirebasePreviewAcceptanceTest#liveShapeProfileHideRestoreOnly' \
+            -e pointifyLiveVisibility true -e pointifyLiveVisibilityOwnerSha256 "$OWNER_PIN" \
+            -e pointifyLiveVisibilitySlot "$OWNER_SLOT" -e pointifyDisposablePreviewOnly true \
+            -e pointifyFirebaseProject pointify-community-preview "$runner" >"$report" 2>&1
+          result=$?
+          set -e
+          hide='^INSTRUMENTATION_STATUS: pointifyVerifiedPhase=Hide[[:space:]]*$'
+          restore='^INSTRUMENTATION_STATUS: pointifyVerifiedPhase=Restore[[:space:]]*$'
+          if grep -Eq "$hide" "$report"; then echo 'Hide verified on Firebase Preview'; fi
+          if grep -Eq "$restore" "$report"; then echo 'Restore verified on Firebase Preview'; fi
+          [[ "$result" == 0 ]]
+          grep -Eq "$hide" "$report"
+          grep -Eq "$restore" "$report"
+          [[ "$(grep -c '^INSTRUMENTATION_STATUS_CODE: 0[[:space:]]*$' "$report")" == 1 ]]
+          ! grep -Eiq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_STATUS_CODE: (-[1-4])|no tests found' "$report"
+          grep -Eq '^OK \(1 test\)[[:space:]]*$' "$report"
+      - name: Destroy the ephemeral live test device and pair
+        if: always()
+        shell: bash
+        run: |
+          adb -s emulator-5554 emu kill >/dev/null 2>&1 || :
+          rm -rf app/build "$RUNNER_TEMP/pointify-live-pair.sha256" "$RUNNER_TEMP/pointify-live-emulator.log"

@@ -84,10 +84,11 @@ class PreviewCommunityCardActionsTest {
         withGrid(verified = false) { fixture ->
             val heart = compose.onNodeWithTag("community-card-heart-${fixture.design.id}")
             heart.assertIsEnabled().assertIsOff().performTouchInput { longClick() }
+            heart.assertIsOn()
             fixture.assertFavorite(present = true)
-            heart.assertIsOn().performTouchInput { click() }
-            fixture.assertFavorite(present = false)
+            heart.performTouchInput { click() }
             heart.assertIsOff()
+            fixture.assertFavorite(present = false)
             assertEquals(0, fixture.opens.get())
             assertTrue(fixture.social.writes.isEmpty())
         }
@@ -97,8 +98,9 @@ class PreviewCommunityCardActionsTest {
     fun publicGuestCanSaveTheVectorButCannotCastAStar() {
         withGrid(verified = false) { fixture ->
             compose.onNodeWithTag("community-card-star-${fixture.design.id}").assertIsNotEnabled()
-            compose.onNodeWithTag("community-card-heart-${fixture.design.id}")
-                .assertIsEnabled().performTouchInput { click() }
+            val heart = compose.onNodeWithTag("community-card-heart-${fixture.design.id}")
+            heart.assertIsEnabled().performTouchInput { click() }
+            heart.assertIsOn()
             fixture.assertFavorite(present = true)
             assertTrue(fixture.social.writes.isEmpty())
             assertEquals(0, fixture.opens.get())

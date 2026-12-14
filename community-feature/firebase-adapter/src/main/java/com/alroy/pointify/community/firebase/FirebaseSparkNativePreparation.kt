@@ -432,6 +432,7 @@ internal class FirebaseSparkNativePreparation(context: Context, app: FirebaseApp
                     exact(binding, listOf(
                         "expertPresetEntitlements/$uid",
                         "communityVectorOwnerVisibility/$uid",
+                        "communityVectorAccountVisibility/$uid",
                         "communityAccountVisibility/$ownerKey",
                         "members/$uid",
                     ))

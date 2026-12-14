@@ -206,6 +206,7 @@ private fun BasicRoute(
                 Text(stringResource(R.string.designer_text_not_available))
                 DesignerInputPicker(basic.options, basic.selected, choose)
                 openExpert.takeIf { expertAvailable }?.let { DesignerExpert(it) }
+                BasicLinkedMotionEntry(description = "", enabled = enabled)
             }
         }
         return

@@ -1,7 +1,9 @@
 package com.alroy.pointify.designer
 
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -12,7 +14,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import com.alroy.pointify.R
@@ -22,13 +23,36 @@ internal val LocalLinkedMotionRequest = staticCompositionLocalOf<LinkedMotionReq
 
 @Composable
 internal fun ExpertLinkedMotionEntry(description: String, enabled: Boolean) {
-    val context = LocalContext.current
-    val enabledInBuild = context.resources.getBoolean(R.bool.pointify_local_linked_motion)
     val injected = LocalLinkedMotionRequest.current
-    if (enabledInBuild || injected != null) {
-        val request = injected ?: remember { NanoLinkedMotion() }
-        key(description, request) {
-            LinkedMotionControl(request, description, enabled)
+    val request = injected ?: remember { NanoLinkedMotion() }
+    key(description, request) {
+        LinkedMotionControl(request, description, enabled)
+    }
+}
+
+@Composable
+internal fun BasicLinkedMotionEntry(description: String, enabled: Boolean) {
+    var showPrompt by remember { mutableStateOf(false) }
+    var animationPrompt by remember { mutableStateOf("") }
+
+    if (description.isNotBlank()) {
+        ExpertLinkedMotionEntry(description, enabled)
+    } else if (showPrompt) {
+        OutlinedTextField(
+            value = animationPrompt,
+            onValueChange = { animationPrompt = it },
+            label = { Text(stringResource(R.string.designer_prompt)) },
+            enabled = enabled,
+            modifier = Modifier.fillMaxWidth().testTag("designer-animation-prompt")
+        )
+        ExpertLinkedMotionEntry(animationPrompt, enabled)
+    } else {
+        OutlinedButton(
+            onClick = { showPrompt = true },
+            enabled = enabled,
+            modifier = Modifier.testTag("designer-open-animation")
+        ) {
+            Text(stringResource(R.string.designer_linked_generate))
         }
     }
 }

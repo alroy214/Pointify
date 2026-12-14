@@ -134,7 +134,15 @@ internal fun BasicDesignerContent(
             if (generation?.isActive != true) generation = scope.launch { session.generate(text) }
         },
         openExpert = openExpert,
-        inputPicker = inputPicker,
+        inputPicker = {
+            inputPicker()
+            BasicLinkedMotionEntry(
+                description = description.takeIf {
+                    !session.guided && state.phase.promptVisible()
+                }.orEmpty(),
+                enabled = state.phase != DesignerPhase.GENERATING
+            )
+        },
         dismiss = dismiss,
         use = {
             if (enabled) {

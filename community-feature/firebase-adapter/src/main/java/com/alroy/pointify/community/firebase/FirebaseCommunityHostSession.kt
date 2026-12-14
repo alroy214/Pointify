@@ -18,6 +18,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import com.alroy.pointify.community.CommunityAccountPrivacyGateway
 
 /**
@@ -26,7 +27,7 @@ import com.alroy.pointify.community.CommunityAccountPrivacyGateway
  * inside this explicitly visible host; access remains subject to server rules.
  */
 class FirebaseCommunityHostSession(
-    activity: Activity,
+    private val activity: Activity,
     config: CommunityFirebaseConfig,
     webClientId: String?,
     enableCloudBackup: Boolean = false,
@@ -64,6 +65,7 @@ class FirebaseCommunityHostSession(
     private val mutableDeletionInProcess = MutableStateFlow(false)
     val deletionInProcess = mutableDeletionInProcess.asStateFlow()
     private var accountFencedForErasure: String? = null
+    private var foregroundDeletionReceipt: String? = null
     private var checkedPendingUid: String? = null
     private var privacyForeground = false
 
@@ -89,7 +91,10 @@ class FirebaseCommunityHostSession(
             nativeSparkApplication?.sessionFor(app, uid) ?: nativeSparkErasure?.invoke(auth, uid)
         } else null
         active = if (spark == null) shape else NativeSparkErasureGateway(shape, spark) { receipt ->
-            NativeSparkErasureWorker.enqueue(appContext, receipt)
+            foregroundDeletionReceipt = receipt
+            val erasure = nativeSparkApplication
+            if (erasure != null) erasure.enqueueAccepted(receipt)
+            else NativeSparkErasureWorker.enqueue(appContext, receipt)
         }
         mutablePrivacy.value = active
         val native = active as? NativeSparkErasureGateway
@@ -122,18 +127,47 @@ class FirebaseCommunityHostSession(
             }
             updateIdentity(identity)
             account.syncIdentity()
+            if (identity == null) {
+                completeForegroundDeletion(nativeSparkApplication?.completedDeletionReceipt?.value)
+            }
         }
     }
 
     init {
+        nativeSparkApplication?.attachForeground(activity) {
+            auth.currentUser?.uid?.let(::applyAcceptedDeletion)
+        }
         auth.addAuthStateListener(listener)
+        nativeSparkApplication?.let { erasure ->
+            cleanupScope.launch {
+                erasure.completedDeletionReceipt.collect(::completeForegroundDeletion)
+            }
+        }
     }
 
     /** Server-only recovery; no deletion readiness or completion inferred on missing/offline. */
     suspend fun reconcileAcceptedDeletion() {
         val uid = auth.currentUser?.uid ?: return
-        if (accountFencedForErasure == uid || closed) return
-        if (nativeSparkApplication?.hasAcceptedFor(app, uid) != true || auth.currentUser?.uid != uid || closed) return
+        if (closed) return
+        // Reconcile even after local UI fencing; a prior enqueue may have failed.
+        nativeSparkApplication?.recoverAcceptedFor(app, uid) { receipt ->
+            foregroundDeletionReceipt = receipt
+            applyAcceptedDeletion(uid)
+        }
+    }
+
+    private fun completeForegroundDeletion(receipt: String?) {
+        if (closed || receipt == null || foregroundDeletionReceipt != receipt ||
+            auth.currentUser != null
+        ) return
+        foregroundDeletionReceipt = null
+        mutableDeletionInProcess.value = false
+        account.syncIdentity()
+        onSessionInvalidated()
+    }
+
+    private fun applyAcceptedDeletion(uid: String) {
+        if (closed || accountFencedForErasure == uid || auth.currentUser?.uid != uid) return
         accountFencedForErasure = uid
         mutableDeletionInProcess.value = true
         updateIdentity(null)
@@ -214,6 +248,7 @@ class FirebaseCommunityHostSession(
     fun close() {
         if (closed) return
         closed = true
+        nativeSparkApplication?.detachForeground(activity)
         cleanupScope.cancel()
         mutablePrivacy.value = null
         backupLease.reconcile(null)

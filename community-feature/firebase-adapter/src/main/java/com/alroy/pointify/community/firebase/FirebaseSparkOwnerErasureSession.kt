@@ -16,22 +16,46 @@ internal class FirebaseSparkOwnerErasureSession(
     app: FirebaseApp,
     private val reauthenticateUser: suspend (FirebaseUser) -> Boolean,
     private val fenceCommunityAccess: () -> Unit,
+    private val credentialReauthentication: FirebaseSparkCredentialReauthentication? = null,
+    private val inventory: FirebaseSparkSealedDeletionInventory? = null,
 ) : NativeSparkErasureSession {
     private val auth = FirebaseAuth.getInstance(app).also {
         require(app.options.projectId == "pointify-community-preview")
     }
     private val db = FirebaseFirestore.getInstance(app)
     private val random = SecureRandom()
+    private val v2Freeze = FirebaseSparkV2IntakeFreeze(db)
 
-    override suspend fun reauthenticate(): NativeSparkFreshConsent? {
+    override val requiresDeletionPassword: Boolean
+        get() = auth.currentUser?.let { credentialReauthentication?.method(it) } ==
+            FirebaseSparkCredentialReauthentication.Method.Password
+
+    override suspend fun readyForDeletion(): Boolean {
+        val user = auth.currentUser ?: return false
+        val binding = owner(user) ?: return false
+        if (credentialReauthentication?.method(user) == null) return false
+        val readiness = readinessRef(binding).get(Source.SERVER).await()
+        return sealedReady(readiness, binding) && inventory?.isReady(binding) == true &&
+            auth.currentUser?.let(::owner) == binding
+    }
+
+    override suspend fun reauthenticate(): NativeSparkFreshConsent? = reauthenticate(null)
+
+    override suspend fun reauthenticate(password: String?): NativeSparkFreshConsent? {
         val user = auth.currentUser ?: return null
         val binding = owner(user) ?: return null
         val readiness = readinessRef(binding).get(Source.SERVER).await()
-        if (!sealedReady(readiness, binding) || auth.currentUser !== user) return null
-        if (!reauthenticateUser(user) || auth.currentUser !== user || owner(user) != binding) return null
-        val token = user.getIdToken(true).await()
-        if (auth.currentUser !== user || token.authTimestamp <= 0) return null
-        return NativeSparkFreshConsent { accept(user, binding) }
+        val sameOwner = auth.currentUser?.let(::owner) == binding
+        if (!sealedReady(readiness, binding) || !sameOwner || inventory?.isReady(binding) != true) return null
+        val deviceAuth = credentialReauthentication
+        val reauthenticated = if (deviceAuth != null) deviceAuth.authenticate(user, password)
+            else password == null && reauthenticateUser(user)
+        if (!reauthenticated) return null
+        val current = auth.currentUser ?: return null
+        if (owner(current) != binding) return null
+        val token = current.getIdToken(true).await()
+        if (auth.currentUser?.let(::owner) != binding || token.authTimestamp <= 0) return null
+        return NativeSparkFreshConsent { accept(current, binding) }
     }
 
     private suspend fun accept(user: FirebaseUser, binding: SparkErasureOwner): NativeSparkAcceptedErasure? {
@@ -44,6 +68,9 @@ internal class FirebaseSparkOwnerErasureSession(
             val existing = tx.get(ref)
             if (existing.exists()) return@runTransaction readPending(existing, binding)
             if (!sealedReady(tx.get(readinessRef(binding)), binding)) return@runTransaction null
+            val inventoryRevision = inventory?.reviewedRevision(tx, binding) ?: return@runTransaction null
+            val freeze = v2Freeze.inspect(tx, binding) ?: return@runTransaction null
+            v2Freeze.apply(tx, binding, freeze)
             tx.set(ref, mapOf(
                 "schema" to 1L,
                 "uid" to binding.uid,
@@ -51,6 +78,8 @@ internal class FirebaseSparkOwnerErasureSession(
                 "clientReceipt" to opaque,
                 "state" to "requested",
                 "requestedAt" to FieldValue.serverTimestamp(),
+                "v2FreezeRevision" to freeze.revision,
+                "inventoryRevision" to inventoryRevision,
             ))
             tx.set(receiptWrite, mapOf("state" to "in_process"))
             NativeSparkAcceptedErasure(opaque)

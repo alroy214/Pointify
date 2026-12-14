@@ -1,9 +1,19 @@
 package com.alroy.pointify.community.firebase
 
+import android.app.Activity
 import android.content.Context
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Source
+import java.lang.ref.WeakReference
+import java.net.URI
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.tasks.await
 
 /**
  * Process-scoped native Preview runtime. Recovery may read previously accepted
@@ -15,16 +25,86 @@ class FirebaseSparkApplicationErasure(
     config: CommunityFirebaseConfig,
 ) {
     private val applicationContext = context.applicationContext
-    private val app = CommunityFirebaseBootstrap.initialize(applicationContext, FirebaseEnvironment.PREVIEW, config)
+    private val app = CommunityFirebaseBootstrap.initialize(
+        applicationContext, FirebaseEnvironment.PREVIEW, config,
+    )
     private val auth = FirebaseAuth.getInstance(app)
+    private val db = FirebaseFirestore.getInstance(app)
+    private val completedReceipt = MutableStateFlow<String?>(null)
+    internal val completedDeletionReceipt = completedReceipt.asStateFlow()
     private val recovery = FirebaseSparkOwnerErasureSession(
         app,
-        reauthenticateUser = { false }, // Recovery never collects credentials or initiates acceptance.
+        reauthenticateUser = { false }, // Recovery never initiates acceptance.
         fenceCommunityAccess = {},
     )
     private val acknowledgement = NativeSparkLocalAuthAcknowledgement(applicationContext)
 
     @Volatile private var provider: FirebaseSparkNativeErasureProvider? = null
+    @Volatile private var hostActivity: WeakReference<Activity>? = null
+    @Volatile private var hostFence: (() -> Unit)? = null
+
+    /**
+     * Configure from the app's trusted Preview origin, never an owner-supplied URL.
+     * Configuration mounts only the implementation; readiness still needs the same live seal.
+     */
+    fun connectFirestoreDeletion(webClientId: String?, configuredExpertOrigin: String?) {
+        val origin = configuredExpertOrigin?.let { value ->
+            runCatching { URI(value) }.getOrNull()?.takeIf(::allowedExpertOrigin) ?: return
+        }
+        val inventory = FirebaseSparkSealedDeletionInventory(
+            app, origin?.let { setOf(URI("https", it.host, null, null)) }.orEmpty(),
+        )
+        val runner = composeFirebaseSparkDeletion(
+            app, recovery, inventory, authLast = ::nativeAuthLast,
+        )
+        attachVerifiedRunner(runner, webClientId, inventory)
+    }
+
+    private fun allowedExpertOrigin(origin: URI): Boolean =
+        origin.scheme == "https" && !origin.host.isNullOrBlank() && origin.rawUserInfo == null &&
+            origin.port == -1 && origin.rawPath.orEmpty() in setOf("", "/") &&
+            origin.rawQuery == null && origin.rawFragment == null
+
+    private fun nativeAuthLast(
+        inspectCompleteAbsence: suspend (String) -> NativeSparkTerminalProof?,
+    ): NativeSparkAuthLast = NativeSparkAuthLast(
+        app,
+        inspectCompleteAbsence,
+        FirebaseSparkAuthProgress(app),
+        acknowledgement,
+    )
+
+    internal fun attachForeground(activity: Activity, fence: () -> Unit) {
+        hostActivity = WeakReference(activity)
+        hostFence = fence
+    }
+
+    internal fun detachForeground(activity: Activity) {
+        if (hostActivity?.get() !== activity) return
+        hostFence = null
+        hostActivity = null
+    }
+
+    /** A complete registered runner is prerequisite; this method does not build a placeholder. */
+    private fun attachVerifiedRunner(
+        runner: NativeSparkVerifiedCleanupRunner,
+        webClientId: String?,
+        inventory: FirebaseSparkSealedDeletionInventory,
+    ) {
+        val reauth = FirebaseSparkCredentialReauthentication(
+            app,
+            activity = { checkNotNull(hostActivity?.get()) },
+            webClientId = webClientId,
+        )
+        val session = FirebaseSparkOwnerErasureSession(
+            app,
+            reauthenticateUser = { false },
+            fenceCommunityAccess = { hostFence?.invoke() },
+            credentialReauthentication = reauth,
+            inventory = inventory,
+        )
+        attachComplete(FirebaseSparkNativeErasureProvider(session, runner))
+    }
 
     /**
      * This source never binds a placeholder authority. A separate integration
@@ -39,24 +119,63 @@ class FirebaseSparkApplicationErasure(
     internal fun sessionFor(firebase: FirebaseApp, uid: String): NativeSparkErasureSession? =
         provider?.session?.takeIf { firebase === app && auth.currentUser?.uid == uid }
 
-    internal suspend fun hasAcceptedFor(firebase: FirebaseApp, uid: String): Boolean {
-        if (firebase !== app || auth.currentUser?.uid != uid) return false
-        return try {
-            recovery.readCurrentPending() != null && auth.currentUser?.uid == uid
+    /** Reconcile committed consent even if the process died before the original enqueue. */
+    internal suspend fun recoverAcceptedFor(
+        firebase: FirebaseApp,
+        uid: String,
+        fence: (String) -> Unit,
+    ) {
+        if (firebase !== app) return
+        val observed = auth.currentUser?.let(::owner)?.takeIf { it.uid == uid } ?: return
+        val accepted = try {
+            recovery.readCurrentPending()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            // Not visible as active from an offline/denied read; no Ready inference.
-            false
+            // An offline or denied read cannot accept work or arm a Ready state.
+            null
+        } ?: return
+        withContext(NonCancellable) {
+            if (auth.currentUser?.let(::owner) != observed) return@withContext
+            try {
+                fence(accepted.receipt)
+            } finally {
+                try {
+                    // WorkManager's unique receipt key reconciles a duplicate scheduling attempt.
+                    enqueueAccepted(accepted.receipt)
+                } catch (_: Exception) {
+                    // The accepted Firebase receipt survives an enqueue failure.
+                }
+            }
         }
     }
 
+    internal suspend fun enqueueAccepted(receipt: String) =
+        NativeSparkErasureWorker.enqueue(applicationContext, receipt)
+
+    private suspend fun terminalObserved(receipt: String): Boolean {
+        val result = db.collection(FirebaseSparkOwnerErasureSession.RECEIPTS).document(receipt)
+            .get(Source.SERVER).await()
+        return !result.metadata.isFromCache && result.data == mapOf("state" to "verified_deleted")
+    }
+
     suspend fun process(receipt: String): NativeSparkWorkOutcome {
-        if (!NativeSparkErasureWorker.RECEIPT.matches(receipt)) return NativeSparkWorkOutcome.MoreWorkOrUnresolved
-        if (acknowledgement.contains(receipt)) return NativeSparkWorkOutcome.AuthDeletionAcknowledged
+        if (!NativeSparkErasureWorker.RECEIPT.matches(receipt)) {
+            return NativeSparkWorkOutcome.MoreWorkOrUnresolved
+        }
+        if (terminalObserved(receipt)) {
+            completedReceipt.value = receipt
+            return NativeSparkWorkOutcome.VerifiedTerminal
+        }
+        // Poll the server receipt after local Auth acknowledgement, without deleting again.
+        if (acknowledgement.contains(receipt)) return NativeSparkWorkOutcome.MoreWorkOrUnresolved
         val bound = provider ?: return NativeSparkWorkOutcome.MoreWorkOrUnresolved
         val accepted = recovery.readCurrentPending()
         // A missing SDK session or foreign receipt must not run any write.
-        return if (accepted?.receipt == receipt) bound.step(receipt) else NativeSparkWorkOutcome.MoreWorkOrUnresolved
+        if (accepted?.receipt != receipt) return NativeSparkWorkOutcome.MoreWorkOrUnresolved
+        val outcome = bound.step(receipt)
+        return if (outcome == NativeSparkWorkOutcome.AuthDeletionAcknowledged) {
+            NativeSparkWorkOutcome.MoreWorkOrUnresolved
+        } else outcome
     }
 }

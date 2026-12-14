@@ -44,16 +44,18 @@ function nativeErasureOpaqueReceipt(receipt) {
 }
 
 function nativeErasureValidRequest(data) {
-  return data.keys().hasAll(['schema', 'uid', 'createdAtMs', 'clientReceipt', 'state', 'requestedAt'])
-    && data.keys().hasOnly(['schema', 'uid', 'createdAtMs', 'clientReceipt', 'state', 'requestedAt'])
+  return data.keys().hasAll(['schema', 'uid', 'createdAtMs', 'clientReceipt', 'state', 'requestedAt', 'v2FreezeRevision', 'inventoryRevision'])
+    && data.keys().hasOnly(['schema', 'uid', 'createdAtMs', 'clientReceipt', 'state', 'requestedAt', 'v2FreezeRevision', 'inventoryRevision'])
     && data.schema == 1
     && data.uid == request.auth.uid
     && data.createdAtMs is int && data.createdAtMs > 0
     && data.createdAtMs == get(nativeErasureGenerationPath(request.auth.uid)).data.createdAtMs
     && nativeErasureFenceMatches(nativeErasureKey(data.uid), data.uid, data.createdAtMs)
+    && nativeErasureRuntimeInventoryMatches(data)
     && data.state == 'requested'
     && data.requestedAt == request.time
-    && nativeErasureOpaqueReceipt(data.clientReceipt);
+    && nativeErasureOpaqueReceipt(data.clientReceipt)
+    && nativeV2FreezeClosedOnAdmission(data);
 }
 
 function nativeErasureInProcess(data) {
@@ -82,7 +84,8 @@ match /communityAccountErasureOperations/{key} {
 
 match /communityAccountErasureClientReceipts/{receipt} {
   // Opaque capability, exact GET only: never returns owner, job ID or timestamps.
-  allow get: if nativeErasureOpaqueReceipt(receipt) && nativeErasureInProcess(resource.data);
+  allow get: if nativeErasureOpaqueReceipt(receipt) && (nativeErasureInProcess(resource.data)
+    || (resource.data.keys().hasOnly(['state']) && resource.data.state == 'verified_deleted'));
   allow create: if nativeErasureFreshOwner() && nativeErasureOpaqueReceipt(receipt)
     && nativeErasureInProcess(request.resource.data)
     && nativeErasureNewPairedRequest(receipt);

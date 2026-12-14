@@ -15,4 +15,5 @@
     <string name="account_privacy_show_shapes">הצגת הפרופיל והצורות מחדש</string>
     <string name="account_privacy_hide_shapes_body">הפרופיל והצורות שפרסמת יוסתרו מהקהילה. תמונות והנפשות יישארו גלויות.</string>
     <string name="account_privacy_show_shapes_body">הפרופיל והצורות יופיעו שוב. סמנים שהסתרת בנפרד יישארו מוסתרים.</string>
+    <string name="account_privacy_password">הסיסמה הנוכחית</string>
 </resources>

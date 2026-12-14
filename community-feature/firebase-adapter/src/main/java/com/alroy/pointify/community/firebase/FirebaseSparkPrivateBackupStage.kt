@@ -17,8 +17,17 @@ internal class FirebaseSparkPrivateBackupStage(
         require(app.options.projectId == "pointify-community-preview")
     }
 
-    suspend fun run(expected: SparkPrivateBackupErasure.Fence): SparkPrivateBackupErasure.Phase {
-        val port = FirebaseSparkPrivateBackupPort(
+    suspend fun run(expected: SparkPrivateBackupErasure.Fence): SparkPrivateBackupErasure.Phase =
+        SparkPrivateBackupErasure(port(expected)).run(expected)
+
+    suspend fun verifyAbsent(expected: SparkPrivateBackupErasure.Fence): Boolean {
+        val backed = port(expected)
+        if (backed.readFence() != expected || backed.readBackupVersion() != null) return false
+        return backed.readFence() == expected
+    }
+
+    private fun port(expected: SparkPrivateBackupErasure.Fence): FirebaseSparkPrivateBackupPort =
+        FirebaseSparkPrivateBackupPort(
             expected,
             readActiveFence = {
                 checkBoundOwner(expected)
@@ -32,8 +41,6 @@ internal class FirebaseSparkPrivateBackupStage(
                 token
             },
         )
-        return SparkPrivateBackupErasure(port).run(expected)
-    }
 
     private fun checkBoundOwner(expected: SparkPrivateBackupErasure.Fence) =
         checkNotNull(auth.currentUser).also {

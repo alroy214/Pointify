@@ -56,6 +56,8 @@ internal interface NativeSparkAuthProgress {
  */
 internal class NativeSparkAuthLast(
     app: FirebaseApp,
+    // Each invocation independently rereads complete scoped absence and the
+    // authoritative all-writer fence; cached/local progress never qualifies.
     private val inspectCompleteAbsence: suspend (String) -> NativeSparkTerminalProof?,
     private val progress: NativeSparkAuthProgress,
     private val localAcknowledgement: NativeSparkLocalAuthAcknowledgement,
@@ -81,21 +83,24 @@ internal class NativeSparkAuthLast(
             // Only independent reconciliation may reset a reservation or acknowledge absence.
             return NativeSparkWorkOutcome.MoreWorkOrUnresolved
         }
-        val proof = inspectCompleteAbsence(receipt) ?: return NativeSparkWorkOutcome.MoreWorkOrUnresolved
-        if (proof.receipt != receipt || proof.uid != checkpoint.uid ||
-            proof.createdAtMillis != checkpoint.createdAtMillis ||
-            proof.independentlyAbsent != NativeSparkErasureScope.entries.toSet()
-        ) return NativeSparkWorkOutcome.MoreWorkOrUnresolved
+        val ready = inspectCompleteAbsence(receipt)
+        if (!nativeSparkTerminalProofMatches(checkpoint, ready)) {
+            return NativeSparkWorkOutcome.MoreWorkOrUnresolved
+        }
         // Re-read the SDK User after every suspension: not just a matching email.
         val user = auth.currentUser ?: return NativeSparkWorkOutcome.MoreWorkOrUnresolved
-        if (user.uid != proof.uid || user.metadata?.creationTimestamp != proof.createdAtMillis) {
+        if (user.uid != checkpoint.uid || user.metadata?.creationTimestamp != checkpoint.createdAtMillis) {
             return NativeSparkWorkOutcome.MoreWorkOrUnresolved
         }
-        if (!progress.reserveAuthAttempt(checkpoint)) return NativeSparkWorkOutcome.MoreWorkOrUnresolved
+        if (!reserveAndRecheckNativeSparkAuth(
+                checkpoint, progress::reserveAuthAttempt, inspectCompleteAbsence,
+            )
+        ) return NativeSparkWorkOutcome.MoreWorkOrUnresolved
+        // No suspension between this exact-generation recheck and dispatch.
         val current = auth.currentUser
-        if (current == null || current !== user || current.uid != proof.uid || current.metadata?.creationTimestamp != proof.createdAtMillis) {
-            return NativeSparkWorkOutcome.MoreWorkOrUnresolved
-        }
+        if (current == null || current !== user || current.uid != checkpoint.uid ||
+            current.metadata?.creationTimestamp != checkpoint.createdAtMillis
+        ) return NativeSparkWorkOutcome.MoreWorkOrUnresolved
         try {
             user.delete().await()
         } catch (_: FirebaseAuthRecentLoginRequiredException) {
@@ -120,3 +125,25 @@ internal class NativeSparkAuthLast(
             observed.createdAtMillis == expected.createdAtMillis
     }
 }
+
+/**
+ * A reservation alone is not a delete permit. Recheck on the far side of the
+ * durable CAS so a delayed/missing observer cannot authorize dispatch.
+ * Failure deliberately leaves the attempt pending for trusted reconciliation.
+ */
+internal suspend fun reserveAndRecheckNativeSparkAuth(
+    checkpoint: NativeSparkAuthCheckpoint,
+    reserve: suspend (NativeSparkAuthCheckpoint) -> Boolean,
+    readFresh: suspend (String) -> NativeSparkTerminalProof?,
+): Boolean {
+    if (checkpoint.phase != NativeSparkAuthPhase.Ready || !reserve(checkpoint)) return false
+    return nativeSparkTerminalProofMatches(checkpoint, readFresh(checkpoint.receipt))
+}
+
+internal fun nativeSparkTerminalProofMatches(
+    expected: NativeSparkAuthCheckpoint,
+    proof: NativeSparkTerminalProof?,
+): Boolean =
+    proof != null && proof.receipt == expected.receipt && proof.uid == expected.uid &&
+        expected.createdAtMillis > 0 && proof.createdAtMillis == expected.createdAtMillis &&
+        proof.independentlyAbsent == NativeSparkErasureScope.entries.toSet()

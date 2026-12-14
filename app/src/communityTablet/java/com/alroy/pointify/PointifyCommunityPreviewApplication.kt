@@ -17,7 +17,9 @@ class PointifyCommunityPreviewApplication :
 
     internal val nativeSparkErasure: FirebaseSparkApplicationErasure? by lazy {
         val preview = loadPreviewCommunityConfig(this) ?: return@lazy null
-        FirebaseSparkApplicationErasure(this, preview.firebase)
+        FirebaseSparkApplicationErasure(this, preview.firebase).apply {
+            connectFirestoreDeletion(preview.webClientId, preview.expertPublicationOrigin)
+        }
     }
 
     override suspend fun processAcceptedSparkErasure(receipt: String): NativeSparkWorkOutcome =

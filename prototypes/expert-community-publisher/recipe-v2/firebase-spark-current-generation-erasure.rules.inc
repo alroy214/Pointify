@@ -49,7 +49,9 @@ function nativeCurrentQuotaListed(id) {
 
 function nativeCurrentJobReviewedState(data) {
   return data.owner == nativeCurrentJobOwnerKey()
-    && data.status in ['queued','ready','published'];
+    && (data.status in ['queued','ready','published']
+      || (data.status == 'erasing' && data.erasureOperation == nativeErasureKey(request.auth.uid)
+        && data.erasurePriorStatus in ['queued','claimed','ready','published']));
 }
 
 function nativeCurrentJobMediaGone(id) {

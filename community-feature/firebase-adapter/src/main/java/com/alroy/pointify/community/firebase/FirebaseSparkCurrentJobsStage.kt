@@ -18,7 +18,7 @@ internal class FirebaseSparkCurrentJobsStage(
     }
     private val db = FirebaseFirestore.getInstance(app)
 
-    suspend fun run(fence: SparkPrivateBackupErasure.Fence): Boolean {
+    suspend fun run(fence: SparkPrivateBackupErasure.Fence, readOnly: Boolean = false): Boolean {
         if (!UID.matches(fence.uid) || fence.accountCreatedAtMillis <= 0L ||
             !HEX.matches(fence.jobId) || readFenceFromServer() != fence
         ) return false
@@ -35,7 +35,7 @@ internal class FirebaseSparkCurrentJobsStage(
             val id = "$ownerKey-$suffix"
             listOf("expertV2TrustedJobs/$id", "expertV2PrivateReviews/$id")
         } + proof.days.map { day -> listOf("expertV2QuotaAccount/$day-$ownerKey") }
-        for (paths in groups) {
+        for (paths in if (readOnly) emptyList() else groups) {
             checkOwner(fence)
             if (readFenceFromServer() != fence) return false
             val targets = paths.map { db.document(it) }
@@ -44,7 +44,7 @@ internal class FirebaseSparkCurrentJobsStage(
                 if (parseProof(fence, tx.get(proofRef).data) != proof) return@runTransaction false
                 val existing = targets.map { tx.get(it) }
                 if (existing.zip(paths).any { (row, path) ->
-                        row.exists() && !ownsExact(path, row.data.orEmpty(), fence.uid, ownerKey)
+                        row.exists() && !ownsExact(path, row.data.orEmpty(), fence, ownerKey)
                     }
                 ) return@runTransaction false
                 targets.zip(existing).forEach { (target, row) ->
@@ -69,11 +69,14 @@ internal class FirebaseSparkCurrentJobsStage(
         return true
     }
 
-    private fun ownsExact(path: String, data: Map<String, Any?>, uid: String, ownerKey: String): Boolean = when {
+    private fun ownsExact(path: String, data: Map<String, Any?>, fence: SparkPrivateBackupErasure.Fence, ownerKey: String): Boolean = when {
         path.startsWith("expertV2TrustedJobs/") ->
-            data["owner"] == ownerKey && data["status"] in setOf("queued", "ready", "published")
+            data["owner"] == ownerKey &&
+                (data["status"] in setOf("queued", "ready", "published") ||
+                    (data["status"] == "erasing" && data["erasureOperation"] == fence.jobId &&
+                        data["erasurePriorStatus"] in setOf("queued", "claimed", "ready", "published")))
         path.startsWith("expertV2PrivateReviews/") ->
-            data["ownerUid"] == uid
+            data["ownerUid"] == fence.uid
         path.startsWith("expertV2QuotaAccount/") ->
             data.keys == setOf("requests") && (data["requests"] as? Long)?.let { it >= 0 } == true
         else -> false

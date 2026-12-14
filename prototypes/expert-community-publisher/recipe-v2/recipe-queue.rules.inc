@@ -1,4 +1,8 @@
     // Only a fixed-size, numeric generation recipe may enter the queue.
+    function nativeV2RecipeWriterIsOpen(uid) {
+      let key = hashing.sha256('pointify-preview-erasure:' + uid).toHexString();
+      return !existsAfter(/databases/$(database)/documents/communityAccountErasureOperations/$(key));
+    }
     function expertRecipeQueueEnabled(uid) {
       let cfg = get(/databases/$(database)/documents/config/expertRecipeQueue).data;
       return cfg.enabled == true && cfg.pilotUids is list
@@ -36,6 +40,7 @@
       allow get: if verifiedAccess() && owner(uid)
         && slot in ['1','2','3','4','5','6','7','8','9','10'];
       allow create: if writesAllowed() && owner(uid) && expertRecipeQueueEnabled(uid)
+        && nativeV2RecipeWriterIsOpen(uid)
         && slot in ['1','2','3','4','5','6','7','8','9','10']
         && validExpertRecipeRequest(request.resource.data, uid);
       // Only the trusted worker may update or remove queue records.

@@ -22,9 +22,13 @@ class RealNanoGifHardwareTest {
     fun generateFromDistinctPromptsWithRealNano(): Unit = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         assumeTrue(InstrumentationRegistry.getArguments().getString("pointifyRealNanoGif") == "true")
-        assertTrue("Physical ARM64 Android is required", Build.SUPPORTED_ABIS.firstOrNull() == "arm64-v8a")
-        assertTrue("Do not run on a virtual device", !Build.FINGERPRINT.contains("generic") &&
-            !Build.HARDWARE.contains("ranchu") && !Build.HARDWARE.contains("goldfish"))
+        assertTrue(
+            "Physical ARM64 Android is required",
+            Build.SUPPORTED_ABIS.firstOrNull() == "arm64-v8a"
+        )
+        val isVirtual = Build.FINGERPRINT.contains("generic") ||
+            Build.HARDWARE.contains("ranchu") || Build.HARDWARE.contains("goldfish")
+        assertTrue("Do not run on a virtual device", !isVirtual)
         val status = NanoDesignerProvider().use { it.availability() }
         assertEquals("Actual AICore model must be ready", DesignerAvailability.READY, status)
         val output = File(instrumentation.targetContext.filesDir, "pointify-live-gif")
@@ -36,8 +40,15 @@ class RealNanoGifHardwareTest {
             runCase(generator, label, description, file)
         }
         val passed = attempts.mapNotNull { it.second }
-        assertTrue("Every real request must produce a valid GIF: $attempts", passed.size == PROMPTS.size)
-        assertEquals("Distinct subjects must not reuse the same GIF", passed.size, passed.distinct().size)
+        assertTrue(
+            "Every real request must produce a valid GIF: $attempts",
+            passed.size == PROMPTS.size
+        )
+        assertEquals(
+            "Distinct subjects must not reuse the same GIF",
+            passed.size,
+            passed.distinct().size
+        )
     }
 
     private suspend fun runCase(
@@ -47,39 +58,59 @@ class RealNanoGifHardwareTest {
         file: File
     ): Pair<String, String?> {
         val result = generator.create(description)
-        if (result !is LinkedMotionResult.Ready) {
-            Log.i(TAG, "$label: $result")
-            return label to null
+        val digest = when (result) {
+            is LinkedMotionResult.Ready -> {
+                file.writeBytes(result.cursor.gif)
+                try {
+                    checkGif(result.cursor)
+                } catch (e: IllegalArgumentException) {
+                    Log.e(TAG, "Invalid decoded GIF for $label", e)
+                    null
+                }
+            }
+            else -> {
+                Log.i(TAG, "$label: $result")
+                null
+            }
         }
-        file.writeBytes(result.cursor.gif)
-        val digest = try {
-            checkGif(result.cursor)
-        } catch (e: IllegalArgumentException) {
-            Log.e(TAG, "Invalid decoded GIF for $label", e)
-            return label to null
-        }
-        if (digest == null) return label to null
-        Log.i(TAG, "$label: valid SHA-256 $digest")
+        if (digest != null) Log.i(TAG, "$label: valid SHA-256 $digest")
         return label to digest
     }
 
     private fun checkGif(cursor: ExpertAnimatedCursor): String? {
         val clip = CursorGif.decode(cursor.gif.inputStream())
-        if (!clip.exactTiming || clip.frames.size < MIN_POSES) return null
         val anchor = cursor.anchorY * clip.width + cursor.anchorX
-        val first = clip.frames.first().pixels
-        if (first[anchor] == 0 || clip.frames.any { it.pixels[anchor] != first[anchor] }) return null
+        if (!clip.exactTiming || clip.frames.size < MIN_POSES ||
+            !fixedHotspot(clip.frames.map { it.pixels }, anchor)
+        ) {
+            return null
+        }
         val frameHashes = clip.frames.map { frame ->
             val data = ByteBuffer.allocate(frame.pixels.size * Int.SIZE_BYTES)
             frame.pixels.forEach(data::putInt)
             sha256(data.array())
         }
-        val fixedVisible = first.indices.count { i ->
-            first[i] != 0 && clip.frames.all { it.pixels[i] == first[i] }
+        val frames = clip.frames.map { it.pixels }
+        val fixedVisible = fixedVisiblePixels(frames)
+        return if (frameHashes.distinct().size >= MIN_POSES && fixedVisible >= MIN_POSES) {
+            Log.i(TAG, "frame hashes=$frameHashes fixed visible pixels=$fixedVisible")
+            sha256(cursor.gif)
+        } else {
+            null
         }
-        if (frameHashes.distinct().size < MIN_POSES || fixedVisible < MIN_POSES) return null
-        Log.i(TAG, "frame hashes=$frameHashes fixed visible pixels=$fixedVisible")
-        return sha256(cursor.gif)
+    }
+
+    private fun fixedHotspot(frames: List<IntArray>, anchor: Int): Boolean {
+        val first = frames.first()
+        return anchor in first.indices && first[anchor] != 0 &&
+            frames.all { anchor in it.indices && it[anchor] == first[anchor] }
+    }
+
+    private fun fixedVisiblePixels(frames: List<IntArray>): Int {
+        val first = frames.first()
+        return first.indices.count { i ->
+            first[i] != 0 && frames.all { it[i] == first[i] }
+        }
     }
 
     private fun sha256(bytes: ByteArray) =

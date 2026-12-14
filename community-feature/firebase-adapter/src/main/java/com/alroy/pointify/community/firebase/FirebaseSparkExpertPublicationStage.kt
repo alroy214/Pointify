@@ -15,6 +15,8 @@ internal class FirebaseSparkExpertPublicationStage(
         /** Independent online media/feed proof; forbidden GET/unknown must return false. */
         suspend fun exactPublicationAbsent(fence: SparkPrivateBackupErasure.Fence, candidate: FirebaseSparkExactExpertCommit.Candidate): Boolean
         suspend fun independentlyVerifyCompleteExpertAbsence(fence: SparkPrivateBackupErasure.Fence): Boolean
+        /** Historical media/lineage only, excluding mutable private counters. */
+        suspend fun independentlyVerifyLegacyPublicationAbsence(fence: SparkPrivateBackupErasure.Fence): Boolean
         /** Advance once after independent verification; no guessing after lost commit acknowledgement. */
         suspend fun markVerified(fence: SparkPrivateBackupErasure.Fence, candidate: FirebaseSparkExactExpertCommit.Candidate): Boolean
     }

@@ -170,9 +170,12 @@ internal object AppUpdates {
         PackageManager.GET_META_DATA
     ).metaData?.getBoolean(ENABLED_META, false) == true
 
-    fun canUpdate(context: Context, channel: AppReleaseChannel? = null): Boolean =
-        enabled(context) && (context.packageName == MAIN_UPDATE_PACKAGE ||
-            context.packageName == PREVIEW_UPDATE_PACKAGE && channel == AppReleaseChannel.CUSTOM)
+    fun canUpdate(context: Context, channel: AppReleaseChannel? = null): Boolean {
+        val main = context.packageName == MAIN_UPDATE_PACKAGE
+        val previewCustom =
+            context.packageName == PREVIEW_UPDATE_PACKAGE && channel == AppReleaseChannel.CUSTOM
+        return enabled(context) && (main || previewCustom)
+    }
 
     fun installedName(context: Context): String =
         context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()

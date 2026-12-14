@@ -9,9 +9,14 @@ internal object CustomReleaseManifest {
     private const val TITLE_LIMIT = 200
     private const val NOTES_LIMIT = 12_000
     private const val DATE_LIMIT = 40
+    private const val APK_VERSION_NAME_LIMIT = 80
     private const val HISTORY_LIMIT = 12
 
-    fun parse(response: String, source: String, packageName: String = MAIN_UPDATE_PACKAGE): List<AppRelease> {
+    fun parse(
+        response: String,
+        source: String,
+        packageName: String = MAIN_UPDATE_PACKAGE
+    ): List<AppRelease> {
         val preview = packageName == PREVIEW_UPDATE_PACKAGE
         val manifest = JSONObject(response)
         checkManifest(
@@ -54,7 +59,7 @@ internal object CustomReleaseManifest {
         val code = if (preview) entry.getLong("versionCode") else null
         if (preview) {
             checkManifest(
-                !name.isNullOrBlank() && name.length <= 80 &&
+                !name.isNullOrBlank() && name.length <= APK_VERSION_NAME_LIMIT &&
                     code != null && code > 0 && sha != null,
                 "Preview manifest needs APK version, build number and SHA-256"
             )

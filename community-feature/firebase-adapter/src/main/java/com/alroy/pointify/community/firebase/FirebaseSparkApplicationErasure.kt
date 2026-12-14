@@ -179,12 +179,9 @@ class FirebaseSparkApplicationErasure(
         val accepted = recovery.readCurrentPending()
         // A missing SDK session or foreign receipt must not run any write.
         if (accepted?.receipt != receipt) return NativeSparkWorkOutcome.MoreWorkOrUnresolved
-        // Preparation is not the legacy sealed runner's authorization.
-        // Never run that runner against an operation still in preparing state.
-        if (preparation.prepare(receipt) != FirebaseSparkNativePreparation.Result.NotPreparing) {
-            return NativeSparkWorkOutcome.MoreWorkOrUnresolved
-        }
-        val outcome = bound.step(receipt)
+        // Newly accepted requests execute the native owner-scoped pipeline.
+        // Previously admitted sealed requests retain their existing runner.
+        val outcome = preparation.process(receipt, acknowledgement) ?: bound.step(receipt)
         if (outcome == NativeSparkWorkOutcome.AuthDeletionAcknowledged ||
             outcome == NativeSparkWorkOutcome.VerifiedTerminal
         ) {

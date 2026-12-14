@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.AtomicFile
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
 import java.io.File
@@ -14,6 +15,7 @@ import java.time.ZoneOffset
 import javax.net.ssl.HttpsURLConnection
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -38,7 +40,9 @@ internal class FirebaseSparkNativePreparation(context: Context, app: FirebaseApp
 
     private data class Binding(val owner: SparkErasureOwner, val receipt: String, val readTime: String)
 
-    internal enum class Result { NotPreparing, Observed, Unresolved }
+    private data class Plan(val binding: Binding, val paths: Set<String>)
+
+    private enum class WriteResult { Committed, Denied }
 
     private enum class Scope {
         ProfileAndHandle,
@@ -50,19 +54,70 @@ internal class FirebaseSparkNativePreparation(context: Context, app: FirebaseApp
         CloudBackup,
     }
 
-    suspend fun prepare(receipt: String): Result {
-        val binding = currentPreparation(receipt) ?: return Result.NotPreparing
+    /**
+     * The preparing request is itself the durable owner fence. The application
+     * owns discovery, execution, retry and Auth-last; it never promotes its own
+     * observations into a privileged operator proof.
+     */
+    suspend fun process(
+        receipt: String,
+        acknowledgement: NativeSparkLocalAuthAcknowledgement,
+    ): NativeSparkWorkOutcome? {
+        val binding = currentPreparation(receipt) ?: return null
+        if (!deploymentContractAvailable(binding)) return NativeSparkWorkOutcome.MoreWorkOrUnresolved
+        val plan = prepare(binding) ?: return NativeSparkWorkOutcome.MoreWorkOrUnresolved
+        if (!clean(plan)) return NativeSparkWorkOutcome.MoreWorkOrUnresolved
+
+        // A new server snapshot, not the original candidate or a write ACK,
+        // must find no remaining owned records in any supported scope.
+        val verification = currentPreparation(receipt) ?: return NativeSparkWorkOutcome.MoreWorkOrUnresolved
+        val remaining = prepare(verification) ?: return NativeSparkWorkOutcome.MoreWorkOrUnresolved
+        if (remaining.paths.isNotEmpty() || !deploymentContractAvailable(verification)) {
+            return NativeSparkWorkOutcome.MoreWorkOrUnresolved
+        }
+        checkCurrent(verification)
+        val user = auth.currentUser ?: return NativeSparkWorkOutcome.MoreWorkOrUnresolved
+        if (requestOwner(user) != verification.owner) return NativeSparkWorkOutcome.MoreWorkOrUnresolved
+        try {
+            user.delete().await()
+        } catch (_: FirebaseAuthRecentLoginRequiredException) {
+            return NativeSparkWorkOutcome.NeedsFreshConfirmation
+        }
+        return if (withContext(NonCancellable) { acknowledgement.record(receipt) }) {
+            NativeSparkWorkOutcome.AuthDeletionAcknowledged
+        } else {
+            NativeSparkWorkOutcome.MoreWorkOrUnresolved
+        }
+    }
+
+    /**
+     * Deployment-wide schema contract, not a user allowlist or approval.
+     * The rules, indexes and privileged writers must implement these versions
+     * for everyone before Auth-last can rely on the enumerated scopes.
+     */
+    private suspend fun deploymentContractAvailable(binding: Binding): Boolean {
+        checkCurrent(binding)
+        val snapshot = db.collection("config").document("nativeAccountDeletion").get(Source.SERVER).await()
+        checkCurrent(binding)
+        return !snapshot.metadata.isFromCache && snapshot.getLong("schema") == 1L &&
+            snapshot.getLong("ownerIndexVersion") == 1L && snapshot.getLong("writerFenceVersion") == 1L &&
+            snapshot.getLong("publicReaderVersion") == 1L
+    }
+
+    private suspend fun prepare(binding: Binding): Plan? {
         val observations = JSONObject()
+        val all = linkedSetOf<String>()
         var unresolved = false
         for (scope in Scope.entries) {
             val result = try {
                 val paths = discover(binding, scope)
                 checkCurrent(binding)
+                all.addAll(paths)
                 JSONObject().put("state", "observed").put("paths", JSONArray(paths.sorted()))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                // Do not store a provider error body, token or a guessed empty inventory.
+                // A denied read is never an empty scope.
                 unresolved = true
                 JSONObject().put("state", "unresolved")
             }
@@ -70,7 +125,190 @@ internal class FirebaseSparkNativePreparation(context: Context, app: FirebaseApp
             checkCurrent(binding)
             persist(binding, observations)
         }
-        return if (unresolved) Result.Unresolved else Result.Observed
+        return if (unresolved) null else Plan(binding, all)
+    }
+
+    private suspend fun clean(plan: Plan): Boolean {
+        val binding = plan.binding
+        val paths = plan.paths.toMutableSet()
+        // Check all path shapes before touching any data. Rules independently
+        // enforce actual ownership and exact paired shared-counter mutations.
+        if (!paths.all { supportedPath(binding, it) }) return false
+
+        suspend fun remove(path: String): Boolean {
+            if (path !in paths) return true
+            val ok = deletePaths(binding, listOf(path)) == WriteResult.Committed
+            if (ok) paths.remove(path)
+            return ok
+        }
+
+        // Stop queued publications first. Trusted workers must honor the
+        // durable operation fence, even when their writes bypass Firestore Rules.
+        for (path in paths.filter { it.startsWith("expertRecipeRequests/") }.sorted()) {
+            if (!remove(path)) return false
+        }
+
+        // Stars are the sole shared counter mutation. Do not read peer reports
+        // or a hidden design: rules validate the exact decrement atomically.
+        for (path in paths.filter { it.split('/').getOrNull(2) == "stars" }.sorted()) {
+            if (!removeStar(binding, path)) return false
+            paths.remove(path)
+        }
+
+        // Authored social leaves and own payloads precede their roots.
+        for (path in paths.filter { it.startsWith("designs/") && it.count { c -> c == '/' } == 3 }.sorted()) {
+            if (!remove(path)) return false
+        }
+        for (path in paths.filter { it.startsWith("designs/") }.sorted()) {
+            if (!remove(path)) return false
+        }
+
+        // Keep the parent/attribution record until its associated payload
+        // and catalog entry can be deleted with it in the same commit.
+        val legacyIds = paths.filter {
+            it.startsWith("expertPublications/") || it.startsWith("expertCatalog/")
+        }.map { it.split('/')[1] }.distinct().sorted()
+        for (id in legacyIds) {
+            val bundle = paths.filter {
+                it == "expertCatalog/$id" || it == "expertPublications/$id" ||
+                    it.startsWith("expertPublications/$id/media/")
+            }
+            if (deletePaths(binding, bundle) != WriteResult.Committed) return false
+            paths.removeAll(bundle.toSet())
+        }
+        // Exact V2 media removal either succeeds independently, or unlinks only
+        // its own ID from the shared recent feed in the same commit.
+        for (path in paths.filter { it.startsWith("expertV2PublicMedia/") }.sorted()) {
+            if (!removeExpertMedia(binding, path)) return false
+            paths.remove(path)
+        }
+        for (path in paths.filter { it.startsWith("accountErasureVerifiedExpertOwnership/") }.sorted()) {
+            if (!remove(path)) return false
+        }
+
+        // Reviews first, then jobs, then the account-only counters/locks.
+        // Shared community quota and curated registry assets never enter the plan.
+        val prefixes = listOf(
+            "expertV2PrivateReviews/", "expertV2TrustedJobs/", "expertStages/",
+            "expertStageLocks/", "expertV2QuotaAccount/", "expertV2PublicationCounts/",
+            "expertPresetBoard/", "expertPresetEntitlements/", "pointifyPrivateBackups/",
+            "communityVectorOwnerVisibility/", "communityVectorAccountVisibility/",
+            "communityAccountVisibility/", "members/",
+        )
+        for (prefix in prefixes) {
+            for (path in paths.filter { it.startsWith(prefix) }.sortedByDescending { it.length }) {
+                if (!remove(path)) return false
+            }
+        }
+
+        // Block list leaves precede the profile. The active handle and profile
+        // are a paired deletion; aliases, if any, are individually owner-scoped.
+        for (path in paths.filter { it.startsWith("profiles/") && it.count { c -> c == '/' } == 3 }) {
+            if (!remove(path)) return false
+        }
+        val profilePath = "profiles/${binding.owner.uid}"
+        val handles = paths.filter { it.startsWith("handles/") }.sorted()
+        if (profilePath in paths) {
+            val profile = db.document(profilePath).get(Source.SERVER).await()
+            checkCurrent(binding)
+            if (profile.metadata.isFromCache || !profile.exists()) return false
+            val handle = profile.getString("handle")?.let { "handles/$it" }
+            val pair = listOf(profilePath) + handles.filter { it == handle }
+            if (handle != null && handle !in handles) return false
+            if (deletePaths(binding, pair) != WriteResult.Committed) return false
+            paths.removeAll(pair.toSet())
+        }
+        for (path in handles) if (!remove(path)) return false
+        return paths.isEmpty()
+    }
+
+    private fun supportedPath(binding: Binding, path: String): Boolean {
+        val parts = path.split('/')
+        if (parts.size !in setOf(2, 4) || !parts.all(SEGMENT::matches)) return false
+        val uid = binding.owner.uid
+        val key = sha256(uid)
+        val root = parts[0]
+        val id = parts[1]
+        fun ownSlot() = (1..10).any { id == "${uid}_$it" }
+        return if (parts.size == 4) {
+            when (root) {
+                "profiles" -> id == uid && parts[2] == "blocks"
+                "designs" -> (ownSlot() && parts[2] == "payload" && parts[3] == "icon") ||
+                    (parts[2] in SOCIAL_LEAVES && parts[3] == uid)
+                "expertPublications" -> ownSlot() && parts[2] == "media" && parts[3] == "current"
+                "expertRecipeRequests" -> id == uid && parts[2] == "slots" && parts[3] in SLOTS
+                "pointifyPrivateBackups" -> id == uid && parts[2] == "snapshots" && parts[3] == "current"
+                else -> false
+            }
+        } else {
+            when (root) {
+                "profiles", "expertPresetEntitlements", "communityVectorOwnerVisibility",
+                "communityVectorAccountVisibility", "expertStageLocks", "members",
+                "pointifyPrivateBackups" -> id == uid
+                "handles" -> HANDLE.matches(id)
+                "designs", "expertPublications", "expertCatalog" -> ownSlot()
+                "expertV2PublicMedia", "accountErasureVerifiedExpertOwnership", "expertStages" -> HEX.matches(id)
+                "expertV2TrustedJobs", "expertV2PrivateReviews" -> id.startsWith("$key-") &&
+                    HEX.matches(id.removePrefix("$key-"))
+                "expertV2QuotaAccount" -> id.endsWith("-$key") &&
+                    DAY.matches(id.removeSuffix("-$key"))
+                "expertV2PublicationCounts", "communityAccountVisibility" -> id == key
+                "expertPresetBoard" -> BOARD.matches(id)
+                else -> false
+            }
+        }
+    }
+
+    private suspend fun deletePaths(binding: Binding, paths: List<String>): WriteResult {
+        if (paths.isEmpty()) return WriteResult.Committed
+        check(paths.distinct().size == paths.size && paths.size <= 10)
+        check(paths.all { supportedPath(binding, it) })
+        return commit(binding, JSONArray(paths.map(::deleteWrite)))
+    }
+
+    private fun deleteWrite(path: String): JSONObject = JSONObject()
+        .put("delete", "$DOCUMENTS/$path")
+        .put("currentDocument", JSONObject().put("exists", true))
+
+    private suspend fun removeStar(binding: Binding, path: String): Boolean {
+        val first = deletePaths(binding, listOf(path))
+        if (first == WriteResult.Committed) return true
+        val parent = path.substringBefore("/stars/")
+        val decrement = JSONObject().put("transform", JSONObject()
+            .put("document", "$DOCUMENTS/$parent")
+            .put("fieldTransforms", JSONArray().put(JSONObject()
+                .put("fieldPath", "rating")
+                .put("increment", JSONObject().put("integerValue", "-1")))))
+            .put("currentDocument", JSONObject().put("exists", true))
+        return commit(binding, JSONArray().put(decrement).put(deleteWrite(path))) == WriteResult.Committed
+    }
+
+    private suspend fun removeExpertMedia(binding: Binding, path: String): Boolean {
+        val first = deletePaths(binding, listOf(path))
+        if (first == WriteResult.Committed) return true
+        val id = path.substringAfterLast('/')
+        val unlink = JSONObject().put("transform", JSONObject()
+            .put("document", "$DOCUMENTS/expertV2PublicFeed/recent")
+            .put("fieldTransforms", JSONArray().put(JSONObject()
+                .put("fieldPath", "ids")
+                .put("removeAllFromArray", JSONObject().put("values", JSONArray().put(
+                    JSONObject().put("stringValue", id),
+                ))))))
+            .put("currentDocument", JSONObject().put("exists", true))
+        return commit(binding, JSONArray().put(unlink).put(deleteWrite(path))) == WriteResult.Committed
+    }
+
+    private suspend fun commit(binding: Binding, writes: JSONArray): WriteResult {
+        // No automatic replay after an ambiguous network result. WorkManager
+        // rediscovers remaining documents before attempting another mutation.
+        checkCurrent(binding)
+        val reply = request(binding, "documents:commit", JSONObject().put("writes", writes))
+        if (reply.status == 403) return WriteResult.Denied
+        check(reply.status == 200)
+        val response = JSONObject(reply.body)
+        check(response.getJSONArray("writeResults").length() == writes.length())
+        Instant.parse(response.getString("commitTime"))
+        return WriteResult.Committed
     }
 
     private suspend fun currentPreparation(receipt: String): Binding? {
@@ -127,26 +365,17 @@ internal class FirebaseSparkNativePreparation(context: Context, app: FirebaseApp
                     // Include exact canonical parents even when the parent document
                     // is missing: Firestore does not cascade deletes to children.
                     for (root in (roots + canonical).sorted()) {
-                        for (collection in VECTOR_LEAVES) {
-                            // Only descendants of the owner's own publication.
-                            addAll(query(binding, collection, parent = root))
-                        }
+                        // The author's own payload and authored leaves only.
+                        // Peer interactions belong to their respective authors.
+                        addAll(exact(binding, listOf("$root/payload/icon") +
+                            SOCIAL_LEAVES.map { "$root/$it/$uid" }))
                     }
                 }
             }
             Scope.AuthoredSocial -> buildSet {
                 addAll(query(binding, "blocks", parent = "profiles/$uid"))
-                // Legacy stars/reactions/reports are keyed by the actor UID,
-                // and their documents do not contain actorUid. Enumerate only
-                // design root names, then read the current owner's exact leaves.
-                // If the owner-scoped rules deny a root scan or exact leaf read,
-                // keep this scope unresolved rather than treat it as empty.
-                val roots = query(binding, "designs")
-                for (root in roots) {
-                    addAll(exact(binding, SOCIAL_LEAVES.map { "$root/$it/$uid" }))
-                }
-                // New indexed leaves also cover orphaned parents once that
-                // ownership contract is deployed and legacy rows are migrated.
+                // The owner index covers historical and orphaned leaves too.
+                // No global scan of other users' private posts/reports.
                 for (collection in SOCIAL_LEAVES) {
                     addAll(query(binding, collection, field = "actorUid", value = uid, descendants = true))
                 }
@@ -164,6 +393,14 @@ internal class FirebaseSparkNativePreparation(context: Context, app: FirebaseApp
                     addAll(query(binding, "media", parent = root))
                 }
                 addAll(query(binding, "expertV2PublicMedia", field = "ownerKey", value = ownerKey))
+                // Previously unattributed V2 media must use existing trusted
+                // ownership records, queryable by their actual owner.
+                val legacyProofs = query(binding, "accountErasureVerifiedExpertOwnership",
+                    field = "ownerUid", value = uid)
+                addAll(legacyProofs)
+                addAll(exact(binding, legacyProofs.map {
+                    "expertV2PublicMedia/${it.substringAfterLast('/')}"
+                }))
             }
             Scope.ExpertJobsAndQuota -> buildSet {
                 addAll(query(binding, "slots", parent = "expertRecipeRequests/$uid"))
@@ -304,6 +541,14 @@ internal class FirebaseSparkNativePreparation(context: Context, app: FirebaseApp
     }
 
     private suspend fun post(binding: Binding, endpoint: String, body: JSONObject): JSONArray {
+        val reply = request(binding, endpoint, body)
+        check(reply.status == 200)
+        return JSONArray(reply.body)
+    }
+
+    private data class Reply(val status: Int, val body: String)
+
+    private suspend fun request(binding: Binding, endpoint: String, body: JSONObject): Reply {
         checkCurrent(binding)
         val user = checkNotNull(auth.currentUser)
         val token = checkNotNull(user.getIdToken(false).await().token)
@@ -321,8 +566,9 @@ internal class FirebaseSparkNativePreparation(context: Context, app: FirebaseApp
                 connection.setRequestProperty("Cache-Control", "no-store")
                 connection.doOutput = true
                 connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-                check(connection.responseCode == 200)
-                val payload = connection.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+                val status = connection.responseCode
+                val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+                val payload = stream?.bufferedReader(Charsets.UTF_8)?.use { reader ->
                     val output = StringBuilder()
                     val buffer = CharArray(4096)
                     while (true) {
@@ -332,8 +578,8 @@ internal class FirebaseSparkNativePreparation(context: Context, app: FirebaseApp
                         check(output.length <= MAX_RESPONSE)
                     }
                     output.toString()
-                }
-                JSONArray(payload)
+                }.orEmpty()
+                Reply(status, payload)
             } finally {
                 connection.disconnect()
             }
@@ -347,19 +593,14 @@ internal class FirebaseSparkNativePreparation(context: Context, app: FirebaseApp
         val file = AtomicFile(File(directory, sha256(binding.receipt) + ".json"))
         val plan = JSONObject()
             .put("schema", 1)
-            .put("state", "candidate_inventory_not_authorization")
+            .put("state", "owner_inventory_not_authorization")
             .put("uid", binding.owner.uid)
             .put("createdAtMs", binding.owner.createdAtMs)
             .put("operation", binding.owner.operation)
             .put("clientReceipt", binding.receipt)
             .put("readTime", binding.readTime)
             .put("scopes", observations)
-            .put("coverageUnresolved", JSONArray(listOf(
-                "historical_social_owner_index",
-                "unattributed_legacy_expert_lineage",
-                "orphaned_and_historical_namespaces",
-                "all_writer_fences_and_independent_absence",
-            )))
+            .put("coverageContract", "nativeAccountDeletion/schema1")
         val output = file.startWrite()
         try {
             output.write(plan.toString().toByteArray(Charsets.UTF_8))
@@ -382,7 +623,11 @@ internal class FirebaseSparkNativePreparation(context: Context, app: FirebaseApp
         const val BATCH_SIZE = 10
         const val MAX_RESPONSE = 512 * 1024
         val SEGMENT = Regex("[A-Za-z0-9_-]{1,256}")
-        val SOCIAL_LEAVES = listOf("stars", "reactions", "comments", "reports")
-        val VECTOR_LEAVES = listOf("payload") + SOCIAL_LEAVES
+        val SOCIAL_LEAVES = listOf("stars", "reactions", "comments", "reports", "commentReports")
+        val SLOTS = (1..10).map(Int::toString)
+        val HANDLE = Regex("[a-z0-9_]{3,20}")
+        val HEX = Regex("[a-f0-9]{64}")
+        val DAY = Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")
+        val BOARD = Regex("b(?:0[1-9]|10)")
     }
 }

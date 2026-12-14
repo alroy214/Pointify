@@ -92,7 +92,9 @@ internal class AppUpdateStore(private val context: Context) {
                     item.getLong("bytes"),
                     item.optString("releaseUrl").takeIf { it.isNotBlank() },
                     item.optString("downloadUrl").takeIf { it.isNotBlank() },
-                    item.optString("sha256").takeIf { it.isNotBlank() }
+                    item.optString("sha256").takeIf { it.isNotBlank() },
+                    item.optString("versionName").takeIf { it.isNotBlank() },
+                    item.optLong("versionCode").takeIf { it > 0 }
                 )
             }
         }
@@ -121,6 +123,8 @@ internal class AppUpdateStore(private val context: Context) {
                     .put("releaseUrl", release.customReleaseUrl.orEmpty())
                     .put("downloadUrl", release.customDownloadUrl.orEmpty())
                     .put("sha256", release.sha256.orEmpty())
+                    .put("versionName", release.apkVersionName.orEmpty())
+                    .put("versionCode", release.apkVersionCode ?: 0L)
             )
         }
         val json = JSONObject().put("checkedAt", snapshot.checkedAt).put("releases", releases)
@@ -154,9 +158,11 @@ internal class AppUpdateStore(private val context: Context) {
     }
 }
 
+internal const val MAIN_UPDATE_PACKAGE = "com.alroy.pointify"
+internal const val PREVIEW_UPDATE_PACKAGE = "com.alroy.pointify.preview"
+
 internal object AppUpdates {
     private val mutex = Mutex()
-    private const val MAIN_PACKAGE = "com.alroy.pointify"
     private const val ENABLED_META = "com.alroy.pointify.UPDATER_ENABLED"
 
     fun enabled(context: Context): Boolean = context.packageManager.getApplicationInfo(
@@ -164,14 +170,15 @@ internal object AppUpdates {
         PackageManager.GET_META_DATA
     ).metaData?.getBoolean(ENABLED_META, false) == true
 
-    fun canUpdate(context: Context): Boolean =
-        enabled(context) && context.packageName == MAIN_PACKAGE
+    fun canUpdate(context: Context, channel: AppReleaseChannel? = null): Boolean =
+        enabled(context) && (context.packageName == MAIN_UPDATE_PACKAGE ||
+            context.packageName == PREVIEW_UPDATE_PACKAGE && channel == AppReleaseChannel.CUSTOM)
 
     fun installedName(context: Context): String =
         context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
 
     fun installedChannel(context: Context): Int {
-        if (context.packageName != MAIN_PACKAGE) return R.string.updates_main_preview_channel
+        if (context.packageName != MAIN_UPDATE_PACKAGE) return R.string.updates_main_preview_channel
         val info = context.packageManager.getApplicationInfo(
             context.packageName,
             PackageManager.GET_META_DATA
@@ -189,7 +196,7 @@ internal object AppUpdates {
             if (!enabled(context)) throw IOException("Updater disabled")
             val store = AppUpdateStore(context)
             store.ensureCurrentSource(settings)
-            val releases = AppUpdateChecker.history(settings)
+            val releases = AppUpdateChecker.history(settings, context.packageName)
             val snapshot = UpdateSnapshot(System.currentTimeMillis(), releases)
             store.recordIfCurrent(settings, snapshot)
             snapshot

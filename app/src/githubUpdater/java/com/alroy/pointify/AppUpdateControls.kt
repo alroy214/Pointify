@@ -100,7 +100,7 @@ private fun UpdateScreen() {
     val state = remember { UpdateScreenState(context) }
     val installed = remember { AppUpdates.installedName(context) }
     val installedChannel = remember { AppUpdates.installedChannel(context) }
-    val canUpdate = AppUpdates.canUpdate(context)
+    val canUpdate = AppUpdates.canUpdate(context, state.settings.channel)
     var input by rememberSaveable(state.settings.customSource) {
         mutableStateOf(state.settings.customSource)
     }
@@ -220,18 +220,25 @@ private fun ReleaseSummary(
         Text(stringResource(R.string.updates_no_eligible))
         return
     }
+    val context = LocalContext.current
     val current = StableReleaseVersion.parse(installed)
+    val comparison = if (context.packageName == PREVIEW_UPDATE_PACKAGE) {
+        val code = context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
+        latest.apkVersionCode?.compareTo(code)
+    } else {
+        current?.let(latest.version::compareTo)
+    }
     val result = when {
-        !canUpdate || current == null || latest.version > current ->
+        !canUpdate || comparison == null || comparison > 0 ->
             R.string.updates_channel_latest
-        latest.version == current -> R.string.updates_latest_with_version
+        comparison == 0 -> R.string.updates_latest_with_version
         else -> R.string.updates_installed_newer_with_version
     }
     Text(
-        stringResource(result, latest.version.toString()),
+        stringResource(result, latest.displayVersion),
         style = MaterialTheme.typography.bodySmall
     )
-    if (canUpdate && current != null && latest.version > current) {
+    if (canUpdate && comparison != null && comparison > 0) {
         MiniDivider()
         UpdateDownloadControls(
             UpdateDownloadTarget(settings.sourceRevision, settings.channel, latest)

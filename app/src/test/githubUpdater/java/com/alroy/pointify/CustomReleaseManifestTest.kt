@@ -47,6 +47,38 @@ class CustomReleaseManifestTest {
         CustomReleaseManifest.parse(manifest(invalid), source)
     }
 
+    @Test
+    fun previewSortsByBuildEvenWhenTwoReleasesShareTheSameBaseVersion() {
+        val json = previewManifest(previewRow(710), previewRow(711))
+        val releases = CustomReleaseManifest.parse(json, source, PREVIEW_UPDATE_PACKAGE)
+        assertEquals(listOf(100711L, 100710L), releases.map { it.apkVersionCode })
+        assertEquals("0.2.29-preview-711", releases.first().displayVersion)
+    }
+
+    @Test(expected = IOException::class)
+    fun mainPackageCannotReadThePreviewManifest() {
+        CustomReleaseManifest.parse(previewManifest(previewRow(710)), source, MAIN_UPDATE_PACKAGE)
+    }
+
+    @Test(expected = IOException::class)
+    fun previewPackageCannotReadAMainManifest() {
+        CustomReleaseManifest.parse(manifest(row("0.2.29")), source, PREVIEW_UPDATE_PACKAGE)
+    }
+
+    @Test(expected = IOException::class)
+    fun previewRejectsAnApkWithoutADigest() {
+        val unpinned = previewRow(710).apply { remove("sha256") }
+        CustomReleaseManifest.parse(previewManifest(unpinned), source, PREVIEW_UPDATE_PACKAGE)
+    }
+
+    private fun previewManifest(vararg rows: JSONObject) =
+        JSONObject(manifest(*rows)).put("packageName", PREVIEW_UPDATE_PACKAGE).toString()
+
+    private fun previewRow(build: Int) = row("0.2.29")
+        .put("versionName", "0.2.29-preview-$build")
+        .put("versionCode", 100_000L + build)
+        .put("sha256", "e".repeat(64))
+
     private fun manifest(vararg rows: JSONObject) =
         JSONObject().put("schema", 1).put("packageName", "com.alroy.pointify")
             .put("releases", JSONArray(rows.toList())).toString()

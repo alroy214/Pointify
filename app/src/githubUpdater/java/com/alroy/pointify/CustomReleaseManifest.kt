@@ -11,28 +11,35 @@ internal object CustomReleaseManifest {
     private const val DATE_LIMIT = 40
     private const val HISTORY_LIMIT = 12
 
-    fun parse(response: String, source: String): List<AppRelease> {
+    fun parse(response: String, source: String, packageName: String = MAIN_UPDATE_PACKAGE): List<AppRelease> {
+        val preview = packageName == PREVIEW_UPDATE_PACKAGE
         val manifest = JSONObject(response)
         checkManifest(
             manifest.getInt("schema") == SCHEMA &&
-                manifest.getString("packageName") == "com.alroy.pointify",
+                (packageName == MAIN_UPDATE_PACKAGE || preview) &&
+                manifest.getString("packageName") == packageName,
             "Unsupported custom release manifest"
         )
         val entries = manifest.getJSONArray("releases")
         checkManifest(entries.length() <= MAX_RELEASES, "Too many custom releases")
         val releases = (0 until entries.length()).map { index ->
-            parseEntry(entries.getJSONObject(index), source)
+            parseEntry(entries.getJSONObject(index), source, preview)
         }
         checkManifest(
             releases.distinctBy {
-                it.version
+                it.apkVersionCode ?: it.version
             }.size == releases.size,
             "Duplicate custom version"
         )
-        return releases.sortedByDescending { it.version }.take(HISTORY_LIMIT)
+        val sorted = if (preview) {
+            releases.sortedByDescending { it.apkVersionCode }
+        } else {
+            releases.sortedByDescending { it.version }
+        }
+        return sorted.take(HISTORY_LIMIT)
     }
 
-    private fun parseEntry(entry: JSONObject, source: String): AppRelease {
+    private fun parseEntry(entry: JSONObject, source: String, preview: Boolean): AppRelease {
         val version = StableReleaseVersion.parse(entry.getString("version"))
             ?: throw IOException("Invalid custom version")
         val download = validatedUrl(entry.getString("downloadUrl"), "Invalid custom download URL")
@@ -43,6 +50,15 @@ internal object CustomReleaseManifest {
         val digest = entry.optString("sha256").takeUnless { it.isBlank() || it == "null" }
         val sha = digest?.let(UpdateApkPolicy::sha256)
         checkManifest(digest == null || sha != null, "Invalid custom APK hash")
+        val name = if (preview) entry.getString("versionName") else null
+        val code = if (preview) entry.getLong("versionCode") else null
+        if (preview) {
+            checkManifest(
+                !name.isNullOrBlank() && name.length <= 80 &&
+                    code != null && code > 0 && sha != null,
+                "Preview manifest needs APK version, build number and SHA-256"
+            )
+        }
         return AppRelease(
             version,
             entry.optString("title").take(TITLE_LIMIT),
@@ -51,7 +67,9 @@ internal object CustomReleaseManifest {
             size,
             customReleaseUrl = release,
             customDownloadUrl = download,
-            sha256 = sha
+            sha256 = sha,
+            apkVersionName = name,
+            apkVersionCode = code
         )
     }
     private fun validatedUrl(value: String, message: String): String =

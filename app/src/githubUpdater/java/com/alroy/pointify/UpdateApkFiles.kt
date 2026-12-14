@@ -54,7 +54,8 @@ internal class UpdateApkFiles(private val context: Context) {
         val installed = manager.getPackageInfo(context.packageName, flags).identity()
         val candidate = manager.getPackageArchiveInfo(apk.path, flags)?.identity()
         if (candidate == null ||
-            !UpdateApkPolicy.matches(installed, candidate, target.release.version.toString())
+            !UpdateApkPolicy.matches(installed, candidate, target.release.displayVersion) ||
+            target.release.apkVersionCode?.let { it != candidate.versionCode } == true
         ) {
             throw IOException("Update package, version or signer mismatch")
         }

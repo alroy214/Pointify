@@ -60,9 +60,21 @@ owner and an already saved local copy are unchanged. This run is not ready
 until the protected live test environment and a complete verified owner
 contract are actually configured.
 
-A trusted independent observer can complete the opaque receipt after confirming
-all Firebase Auth and server-side acceptance facts. Its exact document is
-only `{state: "verified_deleted"}`; the owner client still cannot write it.
-The pending WorkManager job checks this exact online receipt, including after
-an SDK deletion acknowledgement. The foreground stops showing pending only
-when its own receipt is terminal online and Firebase Auth is signed out.
+The application owns orchestration, durable progress, retry and completion.
+After all scoped online absence checks, the exact successful Firebase Auth
+self-delete RPC and its durable local acknowledgement finish native work.
+No extra operator-written completion receipt is necessary for that path.
+A missing local session alone is not success. An independently verified
+server receipt, when available, remains an additional recovery observation.
+Independent Firebase verification remains mandatory for the E2E acceptance
+test, not a manual production step for each user.
+
+The owner has explicitly selected an app-driven Spark implementation, not
+a new server or privileged credentials in the APK. The remaining preparation
+must therefore be redesigned around owner-scoped Firestore rules and
+authoritative discoverable ownership records. The existing administrative
+proof schemas and legacy inventory cannot be truthfully populated by an
+unprivileged client under current rules. Do not deploy the preparing route
+until the replacement native cleanup covers every owned scope, including
+unverified accounts and historical attribution. This is an explicit open
+implementation dependency, not a successful deletion result.

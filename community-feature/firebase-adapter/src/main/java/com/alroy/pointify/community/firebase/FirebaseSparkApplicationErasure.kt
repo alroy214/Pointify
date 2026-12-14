@@ -163,19 +163,27 @@ class FirebaseSparkApplicationErasure(
         if (!NativeSparkErasureWorker.RECEIPT.matches(receipt)) {
             return NativeSparkWorkOutcome.MoreWorkOrUnresolved
         }
+        // The native runner has already verified all cleanup scopes before Auth-last.
+        // A durable acknowledgement means the exact Firebase Auth delete RPC succeeded;
+        // it does not mean an independent E2E observer has verified the backend.
+        if (acknowledgement.contains(receipt)) {
+            completedReceipt.value = receipt
+            return NativeSparkWorkOutcome.AuthDeletionAcknowledged
+        }
         if (terminalObserved(receipt)) {
             completedReceipt.value = receipt
             return NativeSparkWorkOutcome.VerifiedTerminal
         }
-        // Poll the server receipt after local Auth acknowledgement, without deleting again.
-        if (acknowledgement.contains(receipt)) return NativeSparkWorkOutcome.MoreWorkOrUnresolved
         val bound = provider ?: return NativeSparkWorkOutcome.MoreWorkOrUnresolved
         val accepted = recovery.readCurrentPending()
         // A missing SDK session or foreign receipt must not run any write.
         if (accepted?.receipt != receipt) return NativeSparkWorkOutcome.MoreWorkOrUnresolved
         val outcome = bound.step(receipt)
-        return if (outcome == NativeSparkWorkOutcome.AuthDeletionAcknowledged) {
-            NativeSparkWorkOutcome.MoreWorkOrUnresolved
-        } else outcome
+        if (outcome == NativeSparkWorkOutcome.AuthDeletionAcknowledged ||
+            outcome == NativeSparkWorkOutcome.VerifiedTerminal
+        ) {
+            completedReceipt.value = receipt
+        }
+        return outcome
     }
 }

@@ -11,4 +11,8 @@
     <string name="account_privacy_received">בקשת המחיקה התקבלה. עדיין לא התקבל אישור שהמחיקה הסתיימה.</string>
     <string name="account_privacy_failure">הפעולה לא אושרה. כדאי לבדוק את המצב לפני ניסיון נוסף.</string>
     <string name="account_privacy_check">בדיקת הגדרות הפרטיות בקהילה</string>
+    <string name="account_privacy_hide_shapes">הסתרת הפרופיל והצורות</string>
+    <string name="account_privacy_show_shapes">הצגת הפרופיל והצורות מחדש</string>
+    <string name="account_privacy_hide_shapes_body">הפרופיל והצורות שפרסמת יוסתרו מהקהילה. תמונות והנפשות יישארו גלויות.</string>
+    <string name="account_privacy_show_shapes_body">הפרופיל והצורות יופיעו שוב. סמנים שהסתרת בנפרד יישארו מוסתרים.</string>
 </resources>

@@ -403,7 +403,10 @@ class FirestoreCommunityRepository internal constructor(
                 require(doc.id == viewer + "_" + slot)
                 OwnPublication(
                     doc.id, slot, publicDesignTitle(slot),
-                    PublicationStatus.valueOf(requireNotNull(doc.getString("status")).uppercase(Locale.ROOT)),
+                    when (val status = requireNotNull(doc.getString("status"))) {
+                        "account_hidden" -> PublicationStatus.HIDDEN
+                        else -> PublicationStatus.valueOf(status.uppercase(Locale.ROOT))
+                    },
                     thumbnail = ownVectorThumbnail({ doc.getBoolean("hasImage") }) { doc.communityPointer() },
                 )
             }

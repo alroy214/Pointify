@@ -11,4 +11,8 @@
     <string name="account_privacy_received">Se solicitó la eliminación. Todavía no se ha confirmado que haya terminado.</string>
     <string name="account_privacy_failure">No se confirmó la acción. Comprueba el estado antes de volver a intentarlo.</string>
     <string name="account_privacy_check">Consultar la privacidad de la comunidad</string>
+    <string name="account_privacy_hide_shapes">Ocultar perfil y formas</string>
+    <string name="account_privacy_show_shapes">Mostrar perfil y formas</string>
+    <string name="account_privacy_hide_shapes_body">Oculta el perfil y los punteros de formas. Las imágenes y animaciones siguen visibles.</string>
+    <string name="account_privacy_show_shapes_body">Vuelve a mostrar el perfil y estas formas. Los punteros ocultos por separado siguen ocultos.</string>
 </resources>

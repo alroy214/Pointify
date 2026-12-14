@@ -10,6 +10,9 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import java.net.URI
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import com.alroy.pointify.community.CommunityAccountPrivacyGateway
 
 /**
  * One visible Preview host, main-thread confined. Created only after explicit
@@ -24,7 +27,6 @@ class FirebaseCommunityHostSession(
     expertCatalogSource: ExpertPublicCatalogSource? = null,
     sparkAssetIds: List<String> = emptyList(),
     expertPublicationOrigin: String? = null,
-    approvedPreviewVisibility: ApprovedNativePreviewVisibility? = null,
     private val onSessionInvalidated: () -> Unit
 ) {
     private val environment = FirebaseEnvironment.PREVIEW
@@ -45,18 +47,30 @@ class FirebaseCommunityHostSession(
     private val gateway =
         FirebaseAccountGateway(CommunityAuth(app, environment), { activity }, webClientId)
 
-    private val visibility = NativePreviewVisibilityMount(
-        approvedPreviewVisibility,
-        currentUser = {
-            auth.currentUser?.takeIf { user ->
-                !closed && observedIdentity?.verified == true && observedIdentity?.uid == user.uid && user.isEmailVerified
-            }
-        },
-        readToken = { user -> user.getIdToken(false).await().token }
-    )
-    val accountVisibility = visibility.gateway
+    private val mutablePrivacy = MutableStateFlow<CommunityAccountPrivacyGateway?>(null)
+    val accountVisibility = mutablePrivacy.asStateFlow()
+    private var privacyForeground = false
 
-    fun setAccountVisibilityForeground(value: Boolean) = visibility.setForeground(value)
+    fun setAccountVisibilityForeground(value: Boolean) {
+        if (privacyForeground == value) return
+        privacyForeground = value
+        mountShapePrivacy()
+    }
+
+    private fun mountShapePrivacy() {
+        mutablePrivacy.value = null
+        val uid = observedIdentity?.uid ?: return
+        if (!privacyForeground || !verifiedViewerOwns(uid)) return
+        var active: FirebaseShapePrivacyGateway? = null
+        val isCurrent = {
+            active != null && mutablePrivacy.value === active && privacyForeground && verifiedViewerOwns(uid)
+        }
+        active = FirebaseShapePrivacyGateway(
+            FirebaseVectorAccountVisibility(FirebaseFirestore.getInstance(app), auth, uid, isCurrent),
+            isCurrent,
+        )
+        mutablePrivacy.value = active
+    }
 
     private val backupLease = VerifiedCommunityBackupLease()
     val backup = if (enableCloudBackup) FirebasePreviewBackup(app, backupLease) else null
@@ -69,9 +83,7 @@ class FirebaseCommunityHostSession(
     private val listener = FirebaseAuth.AuthStateListener {
         if (!closed) {
             // Close the old repository immediately even while account UI is busy.
-            visibility.invalidate()
             updateIdentity(gateway.currentIdentity())
-            visibility.reconcile()
             account.syncIdentity()
         }
     }
@@ -82,9 +94,8 @@ class FirebaseCommunityHostSession(
 
     private fun updateIdentity(next: AccountIdentity?) {
         if (closed || observedIdentity == next) return
-        visibility.invalidate()
         observedIdentity = next
-        visibility.reconcile()
+        mountShapePrivacy()
         backupLease.reconcile(next)
         session.identityChanged(next)
         onSessionInvalidated()
@@ -151,7 +162,7 @@ class FirebaseCommunityHostSession(
     fun close() {
         if (closed) return
         closed = true
-        visibility.close()
+        mutablePrivacy.value = null
         backupLease.reconcile(null)
         backup?.close()
         auth.removeAuthStateListener(listener)

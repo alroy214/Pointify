@@ -38,14 +38,14 @@ internal fun CommunityAccountPrivacyPanel(gateway: CommunityAccountPrivacyGatewa
         review = it
     }
     Column {
-        if (state.visibility == null && gateway is PreviewAccountVisibilityGateway) {
+        if (state.visibility == null && (gateway.canRefreshVisibility || gateway is PreviewAccountVisibilityGateway)) {
             TextButton(
                 onClick = {
                     if (!running) {
                         running = true
                         scope.launch {
                             try {
-                                failed = !gateway.refresh()
+                                failed = !(if (gateway is PreviewAccountVisibilityGateway) gateway.refresh() else gateway.refreshVisibility())
                             } finally {
                                 running = false
                             }
@@ -57,7 +57,7 @@ internal fun CommunityAccountPrivacyPanel(gateway: CommunityAccountPrivacyGatewa
             ) { Text(stringResource(R.string.account_privacy_check)) }
         }
         state.visibility?.let { current ->
-            val action = if (current.hidden) R.string.account_privacy_restore else R.string.account_privacy_hide
+            val action = visibilityLabel(current.hidden, gateway.shapeVisibilityOnly)
             OutlinedButton(
                 onClick = { begin(PrivacyReview.Visibility(current)) },
                 enabled = !running && state.erasure != CommunityErasureState.Received,
@@ -81,6 +81,7 @@ internal fun CommunityAccountPrivacyPanel(gateway: CommunityAccountPrivacyGatewa
     review?.let { step ->
         PrivacyConsentDialog(
             step = step,
+            shapeVisibilityOnly = gateway.shapeVisibilityOnly,
             enabled = !running && step.isCurrent(gateway.state.value),
             busy = running,
             dismiss = { review = null },
@@ -126,9 +127,17 @@ private suspend fun submitPrivacyStep(
     null to false
 }
 
+private fun visibilityLabel(hidden: Boolean, shapesOnly: Boolean) = when {
+    shapesOnly && hidden -> R.string.account_privacy_show_shapes
+    shapesOnly -> R.string.account_privacy_hide_shapes
+    hidden -> R.string.account_privacy_restore
+    else -> R.string.account_privacy_hide
+}
+
 @Composable
 private fun PrivacyConsentDialog(
     step: PrivacyReview,
+    shapeVisibilityOnly: Boolean,
     enabled: Boolean,
     busy: Boolean,
     dismiss: () -> Unit,
@@ -136,12 +145,17 @@ private fun PrivacyConsentDialog(
 ) {
     val title = when (step) {
         is PrivacyReview.Visibility ->
-            if (step.expected.hidden) R.string.account_privacy_restore else R.string.account_privacy_hide
+            visibilityLabel(step.expected.hidden, shapeVisibilityOnly)
         else -> R.string.account_privacy_delete
     }
     val body = when (step) {
         is PrivacyReview.Visibility ->
-            if (step.expected.hidden) R.string.account_privacy_restore_body else R.string.account_privacy_hide_body
+            when {
+                shapeVisibilityOnly && step.expected.hidden -> R.string.account_privacy_show_shapes_body
+                shapeVisibilityOnly -> R.string.account_privacy_hide_shapes_body
+                step.expected.hidden -> R.string.account_privacy_restore_body
+                else -> R.string.account_privacy_hide_body
+            }
         PrivacyReview.Reauthenticate -> R.string.account_privacy_reauth_body
         is PrivacyReview.Delete -> R.string.account_privacy_delete_body
     }

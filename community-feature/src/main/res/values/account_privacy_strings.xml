@@ -11,4 +11,8 @@
     <string name="account_privacy_received">Deletion requested. It hasn’t been confirmed complete.</string>
     <string name="account_privacy_failure">This action wasn’t confirmed. Check the current status before trying again.</string>
     <string name="account_privacy_check">Check Community privacy</string>
+    <string name="account_privacy_hide_shapes">Hide profile and shapes</string>
+    <string name="account_privacy_show_shapes">Show profile and shapes</string>
+    <string name="account_privacy_hide_shapes_body">Hide your profile and shape pointers from Community. Images and animations stay visible.</string>
+    <string name="account_privacy_show_shapes_body">Show your profile and these shape pointers again. Pointers you hid individually stay hidden.</string>
 </resources>

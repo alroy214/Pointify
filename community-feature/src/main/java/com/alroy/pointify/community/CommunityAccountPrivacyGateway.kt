@@ -25,6 +25,9 @@ fun interface CommunityErasureConsent {
  */
 interface CommunityAccountPrivacyGateway {
     val state: StateFlow<CommunityAccountPrivacyState>
+    val shapeVisibilityOnly: Boolean get() = false
+    val canRefreshVisibility: Boolean get() = false
+    suspend fun refreshVisibility(): Boolean = false
 
     suspend fun setCommunityHidden(expected: CommunityVisibilityReview, hidden: Boolean): Boolean
 

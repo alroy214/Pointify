@@ -25,7 +25,8 @@ class FixtureDependencies:
 
 def worker_fixture():
     return SimpleNamespace(pid=os.getpid(), ppid=os.getppid(),
-                           cfg=SimpleNamespace(workers=1, preload_app=False), wsgi=mock.Mock())
+                           cfg=SimpleNamespace(workers=1, preload_app=False),
+                           wsgi=mock.Mock(pointify_app_created_pid=os.getpid()))
 
 
 class StartupTest(TestCase):

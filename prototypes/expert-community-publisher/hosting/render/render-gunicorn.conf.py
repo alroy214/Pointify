@@ -24,7 +24,7 @@ limit_request_field_size = 8190
 def post_fork(server, worker):
     if (worker.pid == os.getpid() and server.pid == os.getppid()
             and worker.pid != server.pid and server.num_workers == 1
-            and worker.cfg.preload_app is False):
+            and (worker.cfg.preload_app is False or worker.cfg.preload_app is None)):
         worker.pointify_fork_witness = (worker.pid, server.pid)
 
 # The exact Preview service and explicit operator plan are required. The normal

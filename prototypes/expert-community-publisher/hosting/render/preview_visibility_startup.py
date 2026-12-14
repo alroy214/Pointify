@@ -15,6 +15,14 @@ class ReviewedVisibilityStartup:
     verify_readiness: Callable[[object], bool]
 
 
+def _app_loaded_after_fork(worker):
+    preload = getattr(worker.cfg, "preload_app", None)
+    # Gunicorn treats an unset boolean as off; require independent process
+    # evidence that the real WSGI factory ran inside this exact child.
+    return ((preload is False or preload is None)
+            and getattr(worker.wsgi, "pointify_app_created_pid", None) == os.getpid())
+
+
 def _scope_is_valid(worker, approval):
     return (
         type(approval) is ReviewedVisibilityStartup
@@ -31,7 +39,7 @@ def _scope_is_valid(worker, approval):
              or getattr(worker, "pointify_fork_witness", None) == (os.getpid(), os.getppid()))
         and os.getppid() != os.getpid()
         and getattr(worker.cfg, "workers", None) == 1
-        and getattr(worker.cfg, "preload_app", None) is False
+        and _app_loaded_after_fork(worker)
         and callable(worker.wsgi)
         and callable(approval.prepare_dependencies)
         and callable(approval.verify_readiness)
@@ -54,8 +62,10 @@ def install_reviewed_visibility(worker, approval=None, *, note=lambda _: None):
                 note("worker_scope_fork_witness")
             elif getattr(worker.cfg, "workers", None) != 1:
                 note("worker_scope_concurrency")
-            elif getattr(worker.cfg, "preload_app", None) is not False:
-                note("worker_scope_preloaded")
+            elif getattr(worker.cfg, "preload_app", None) is True:
+                note("worker_scope_preload_flag_on")
+            elif not _app_loaded_after_fork(worker):
+                note("worker_scope_app_not_created_in_worker")
             elif not callable(worker.wsgi):
                 note("worker_scope_wsgi")
             else:

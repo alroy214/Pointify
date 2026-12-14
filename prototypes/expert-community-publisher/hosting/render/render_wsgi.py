@@ -120,8 +120,11 @@ def create_app(*, visibility_dependencies=None):
         visibility = open_preview_visibility(visibility_dependencies)
         if visibility is not None:
             register(visibility.close)
-    return create_render_wsgi(worker, client if enabled() else None,
+    app = create_render_wsgi(worker, client if enabled() else None,
             check_worker_bearer=trusted_worker_bearer if worker_enabled else None, native_visibility=visibility)
+    # An app inherited from the arbiter retains the arbiter's PID.
+    app.pointify_app_created_pid = os.getpid()
+    return app
 
 
 def open_preview_visibility(deps):

@@ -1,7 +1,9 @@
 package com.alroy.pointify.designer
 
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -25,6 +27,33 @@ internal fun ExpertLinkedMotionEntry(description: String, enabled: Boolean) {
     val request = injected ?: remember { NanoLinkedMotion() }
     key(description, request) {
         LinkedMotionControl(request, description, enabled)
+    }
+}
+
+@Composable
+internal fun BasicLinkedMotionEntry(description: String, enabled: Boolean) {
+    var showPrompt by remember { mutableStateOf(false) }
+    var animationPrompt by remember { mutableStateOf("") }
+
+    if (description.isNotBlank()) {
+        ExpertLinkedMotionEntry(description, enabled)
+    } else if (showPrompt) {
+        OutlinedTextField(
+            value = animationPrompt,
+            onValueChange = { animationPrompt = it },
+            label = { Text(stringResource(R.string.designer_prompt)) },
+            enabled = enabled,
+            modifier = Modifier.fillMaxWidth().testTag("designer-animation-prompt")
+        )
+        ExpertLinkedMotionEntry(animationPrompt, enabled)
+    } else {
+        OutlinedButton(
+            onClick = { showPrompt = true },
+            enabled = enabled,
+            modifier = Modifier.testTag("designer-open-animation")
+        ) {
+            Text(stringResource(R.string.designer_linked_generate))
+        }
     }
 }
 

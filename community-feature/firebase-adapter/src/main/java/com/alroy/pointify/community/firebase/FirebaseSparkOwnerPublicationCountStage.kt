@@ -19,7 +19,7 @@ internal class FirebaseSparkOwnerPublicationCountStage(
     }
     private val db = FirebaseFirestore.getInstance(app)
 
-    suspend fun run(fence: SparkPrivateBackupErasure.Fence): Boolean {
+    suspend fun run(fence: SparkPrivateBackupErasure.Fence, readOnly: Boolean = false): Boolean {
         if (!UID.matches(fence.uid) || fence.accountCreatedAtMillis <= 0L || readFenceFromServer() != fence) return false
         checkOwner(fence)
         if (!verifyExpertAbsent(fence)) return false
@@ -27,7 +27,7 @@ internal class FirebaseSparkOwnerPublicationCountStage(
             .digest(fence.uid.toByteArray(Charsets.US_ASCII))
             .joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
         val ref = db.collection("expertV2PublicationCounts").document(ownerKey)
-        val removed = db.runTransaction { tx ->
+        val removed = readOnly || db.runTransaction { tx ->
             checkOwner(fence)
             val count = tx.get(ref)
             if (!count.exists()) return@runTransaction true

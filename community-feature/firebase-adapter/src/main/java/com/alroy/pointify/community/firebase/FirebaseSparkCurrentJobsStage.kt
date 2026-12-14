@@ -18,7 +18,7 @@ internal class FirebaseSparkCurrentJobsStage(
     }
     private val db = FirebaseFirestore.getInstance(app)
 
-    suspend fun run(fence: SparkPrivateBackupErasure.Fence): Boolean {
+    suspend fun run(fence: SparkPrivateBackupErasure.Fence, readOnly: Boolean = false): Boolean {
         if (!UID.matches(fence.uid) || fence.accountCreatedAtMillis <= 0L ||
             !HEX.matches(fence.jobId) || readFenceFromServer() != fence
         ) return false
@@ -35,7 +35,7 @@ internal class FirebaseSparkCurrentJobsStage(
             val id = "$ownerKey-$suffix"
             listOf("expertV2TrustedJobs/$id", "expertV2PrivateReviews/$id")
         } + proof.days.map { day -> listOf("expertV2QuotaAccount/$day-$ownerKey") }
-        for (paths in groups) {
+        for (paths in if (readOnly) emptyList() else groups) {
             checkOwner(fence)
             if (readFenceFromServer() != fence) return false
             val targets = paths.map { db.document(it) }

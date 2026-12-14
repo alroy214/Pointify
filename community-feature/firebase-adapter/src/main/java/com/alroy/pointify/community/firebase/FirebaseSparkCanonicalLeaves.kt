@@ -28,7 +28,17 @@ internal class FirebaseSparkCanonicalLeaves(
     suspend fun eraseOwnerRecipeSlots(lease: SparkPrivateBackupErasure.Fence): Boolean =
         erase(lease, Scope.RecipeSlots)
 
-    private suspend fun erase(lease: SparkPrivateBackupErasure.Fence, scope: Scope): Boolean {
+    suspend fun verifyCuratedAndSocialAbsent(lease: SparkPrivateBackupErasure.Fence): Boolean =
+        erase(lease, Scope.CuratedSocial, readOnly = true)
+
+    suspend fun verifyOwnerRecipeSlotsAbsent(lease: SparkPrivateBackupErasure.Fence): Boolean =
+        erase(lease, Scope.RecipeSlots, readOnly = true)
+
+    private suspend fun erase(
+        lease: SparkPrivateBackupErasure.Fence,
+        scope: Scope,
+        readOnly: Boolean = false,
+    ): Boolean {
         if (!UID.matches(lease.uid) || !HEX.matches(lease.jobId) || lease.accountCreatedAtMillis <= 0L) return false
         checkOwner(lease)
         if (readFenceFromServer() != lease) return false
@@ -43,7 +53,7 @@ internal class FirebaseSparkCanonicalLeaves(
         // Each scope is bounded. No directory/list requests; only exact approved IDs.
         val refs = targetPaths.map { db.document(it) }
         // Bound each transaction's Rules access-call budget and keep replay idempotent.
-        for (group in refs.zip(targetPaths).chunked(5)) {
+        for (group in if (readOnly) emptyList() else refs.zip(targetPaths).chunked(5)) {
             val committed = db.runTransaction { tx ->
                 checkOwner(lease)
                 if (parseProof(lease, tx.get(proofRef)) != proof) return@runTransaction false

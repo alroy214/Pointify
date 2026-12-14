@@ -21,7 +21,7 @@ internal class FirebaseSparkCanonicalProfileStage(
     }
     private val store = FirebaseFirestore.getInstance(app)
 
-    suspend fun run(lease: SparkPrivateBackupErasure.Fence): Boolean {
+    suspend fun run(lease: SparkPrivateBackupErasure.Fence, readOnly: Boolean = false): Boolean {
         if (!UID.matches(lease.uid) || !OP.matches(lease.jobId) || lease.accountCreatedAtMillis <= 0L) return false
         requireCurrent(lease)
         if (readFenceFromServer() != lease) return false
@@ -42,7 +42,7 @@ internal class FirebaseSparkCanonicalProfileStage(
                 readFenceFromServer() == lease && requireCurrent(lease)
         }
         val handleRef = store.collection("handles").document(handle)
-        val accepted = store.runTransaction { tx ->
+        val accepted = readOnly || store.runTransaction { tx ->
             requireCurrent(lease)
             // Exact proof also gates the deployed deletion rules; this read pins it to the write.
             if (!proofMatches(lease, tx.get(proofRef).data, handle, proofRevision)) return@runTransaction false

@@ -133,6 +133,7 @@ private fun MountNativeCommunitySession(
     val reconciliation = rememberCoroutineScope()
     if (activity != null && config != null) {
         DisposableEffect(activity, config, state, lifecycle) {
+            val previewApplication = activity.application as? PointifyCommunityPreviewApplication
             state.owner = runCatching {
                 FirebaseCommunityHostSession(
                     activity,
@@ -145,8 +146,7 @@ private fun MountNativeCommunitySession(
                     sparkAssetIds = config.sparkExpertAssetIds.takeIf {
                         config.expertMediaEnabled
                     }.orEmpty(),
-                    nativeSparkApplication =
-                        (activity.application as? PointifyCommunityPreviewApplication)?.nativeSparkErasure,
+                    nativeSparkApplication = previewApplication?.nativeSparkErasure,
                     onSessionInvalidated = state::clearGallery
                 )
             }.getOrNull()

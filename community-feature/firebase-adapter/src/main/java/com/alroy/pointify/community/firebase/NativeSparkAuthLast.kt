@@ -3,7 +3,9 @@ package com.alroy.pointify.community.firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 
 /** Result of an exact authenticated verification of the accepted request and all owner scopes. */
 internal data class NativeSparkTerminalProof(
@@ -56,6 +58,7 @@ internal class NativeSparkAuthLast(
     app: FirebaseApp,
     private val inspectCompleteAbsence: suspend (String) -> NativeSparkTerminalProof?,
     private val progress: NativeSparkAuthProgress,
+    private val localAcknowledgement: NativeSparkLocalAuthAcknowledgement,
 ) {
     private val auth = FirebaseAuth.getInstance(app).also {
         require(app.options.projectId == "pointify-community-preview")
@@ -63,6 +66,7 @@ internal class NativeSparkAuthLast(
 
     suspend fun run(receipt: String): NativeSparkWorkOutcome {
         if (!Regex("[a-f0-9]{64}").matches(receipt)) return NativeSparkWorkOutcome.MoreWorkOrUnresolved
+        if (localAcknowledgement.contains(receipt)) return NativeSparkWorkOutcome.AuthDeletionAcknowledged
         val checkpoint = progress.readCheckpoint(receipt)
             ?: return NativeSparkWorkOutcome.MoreWorkOrUnresolved
         if (checkpoint.receipt != receipt || checkpoint.createdAtMillis <= 0) {
@@ -101,10 +105,11 @@ internal class NativeSparkAuthLast(
                 NativeSparkWorkOutcome.MoreWorkOrUnresolved
             }
         }
-        // Firebase may clear its session on delete. A trusted/exact receipt or
-        // equivalent definitive observation must be readable without normal access.
-        return if (terminalVerified(checkpoint)) {
-            NativeSparkWorkOutcome.VerifiedTerminal
+        // The exact Firebase Auth RPC acknowledged deletion. Persist that fact
+        // locally without retaining a credential or writing a shared receipt as
+        // if an independent privileged observer had verified it.
+        return if (withContext(NonCancellable) { localAcknowledgement.record(receipt) }) {
+            NativeSparkWorkOutcome.AuthDeletionAcknowledged
         } else {
             NativeSparkWorkOutcome.MoreWorkOrUnresolved
         }

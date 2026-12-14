@@ -28,6 +28,7 @@ interface NativeSparkErasureWorkerOwner {
 enum class NativeSparkWorkOutcome {
     MoreWorkOrUnresolved,
     NeedsFreshConfirmation,
+    AuthDeletionAcknowledged,
     // The provider must obtain independent, server-side terminal verification.
     VerifiedTerminal,
 }
@@ -44,6 +45,7 @@ class NativeSparkErasureWorker(
             when (owner.processAcceptedSparkErasure(receipt)) {
                 NativeSparkWorkOutcome.MoreWorkOrUnresolved -> Result.retry()
                 NativeSparkWorkOutcome.NeedsFreshConfirmation -> Result.failure()
+                NativeSparkWorkOutcome.AuthDeletionAcknowledged,
                 NativeSparkWorkOutcome.VerifiedTerminal -> Result.success()
             }
         } catch (cancelled: CancellationException) {

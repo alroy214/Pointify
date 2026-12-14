@@ -32,10 +32,13 @@ internal class FirebaseSparkNativeErasureProvider(
     )
     private val progress = FirebaseSparkOwnerProgress(app)
     private val firebaseApp = app
+    private val localAcknowledgement = NativeSparkLocalAuthAcknowledgement(app.applicationContext)
 
     suspend fun step(receipt: String): NativeSparkWorkOutcome {
         // A loss of the Firebase SDK session is not a completion signal.
+        if (localAcknowledgement.contains(receipt)) return NativeSparkWorkOutcome.AuthDeletionAcknowledged
         authority.reconcileAfterAuthDispatch(receipt)?.let {
+            if (it == NativeSparkWorkOutcome.AuthDeletionAcknowledged) return NativeSparkWorkOutcome.MoreWorkOrUnresolved
             if (it != NativeSparkWorkOutcome.VerifiedTerminal) return it
             // Even a completed reconciliation must still enter Auth-last's
             // independent, receipt/generation-bound verification path.
@@ -64,5 +67,5 @@ internal class FirebaseSparkNativeErasureProvider(
         return runner.step(receipt)
     }
 
-    private fun authLast() = NativeSparkAuthLast(firebaseApp, authority::independentlyVerifyAll, authority.authProgress)
+    private fun authLast() = NativeSparkAuthLast(firebaseApp, authority::independentlyVerifyAll, authority.authProgress, localAcknowledgement)
 }

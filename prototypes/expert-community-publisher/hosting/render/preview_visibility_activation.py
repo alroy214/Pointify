@@ -181,7 +181,7 @@ def verify_preview_publication_inventory(db, tx, *, reviewed_provider_scope, rev
                                       "value":encode(identifier)}}), jobs, 1)
             key, job = next(iter(matches.items()))
             if (not re.fullmatch(r"[a-f0-9]{64}-[a-f0-9]{64}", key)
-                    or key.split("-")[1] != owner or sha256(key.encode()).hexdigest() != identifier
+                    or key.partition("-")[0] != owner or sha256(key.encode()).hexdigest() != identifier
                     or job.get("publicationId") != identifier or job.get("owner") != owner
                     or job.get("status") != "published"
                     or (state == "withdrawn" and job.get("publicationWithdrawn") is not True)

@@ -124,10 +124,10 @@ class PublicationInventoryCoverageTest(TestCase):
     def test_exact_closed_legacy_inventory_and_real_attributed_publication(self):
         from hashlib import sha256
         from firestore_server import fields
+        from publication_gateway import _owner_id
         db = Firestore(_PROJECT, oauth_token=lambda: "never-network")
         hidden_id = "b" * 64
-        owner = "c" * 64
-        job_key = "d" * 64 + "-" + owner
+        owner, job_key = _owner_id("preview-local-fixture-user", "d" * 64)
         public_id = sha256(job_key.encode()).hexdigest()
         root = "expertV2PublicMedia"
         job = "expertV2TrustedJobs"

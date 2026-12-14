@@ -180,6 +180,13 @@ class FirestoreErasureStore:
         return db.transact(plan)
 
     def claim(self, key, now, lease_seconds):
+        return self._claim(key, now, lease_seconds, data_only=False)
+
+    def claim_data(self, key, now, lease_seconds):
+        """Keep the Auth phase available only to the separate terminal claimant."""
+        return self._claim(key, now, lease_seconds, data_only=True)
+
+    def _claim(self, key, now, lease_seconds, *, data_only):
         if type(key) is not str or not _HEX.fullmatch(key) or type(lease_seconds) is not int or lease_seconds != LEASE_SECONDS:
             _fail()
         if type(now) is not int or not 0 <= self._now() - now <= 3:
@@ -196,6 +203,8 @@ class FirestoreErasureStore:
                 return None, []
             current = self._now()
             uid, progress = _checked_owner(data, key), _progress(data)
+            if data_only and progress.phase is Phase.AUTH:
+                return None, []
             if progress.blocked or progress.not_before > current or data.get("leaseUntil", 0) > current:
                 return None, []
             if not _active_fence(*db.read(tx, *_paths(uid)), key):

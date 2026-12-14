@@ -30,6 +30,15 @@ class FirebaseSparkApplicationErasure(
     @Volatile private var hostActivity: WeakReference<Activity>? = null
     @Volatile private var hostFence: (() -> Unit)? = null
 
+    internal fun nativeAuthLast(
+        inspectCompleteAbsence: suspend (String) -> NativeSparkTerminalProof?,
+    ): NativeSparkAuthLast = NativeSparkAuthLast(
+        app,
+        inspectCompleteAbsence,
+        FirebaseSparkAuthProgress(app),
+        acknowledgement,
+    )
+
     internal fun attachForeground(activity: Activity, fence: () -> Unit) {
         hostActivity = WeakReference(activity)
         hostFence = fence

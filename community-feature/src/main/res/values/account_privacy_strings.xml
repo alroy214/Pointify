@@ -16,4 +16,5 @@
     <string name="account_privacy_hide_shapes_body">Hide your profile and shape pointers from Community. Images and animations stay visible.</string>
     <string name="account_privacy_show_shapes_body">Show your profile and these shape pointers again. Pointers you hid individually stay hidden.</string>
     <string name="account_privacy_password">Current password</string>
+    <string name="account_privacy_delete_unavailable">Account deletion is not available right now. Tap Delete Pointify account to check again.</string>
 </resources>

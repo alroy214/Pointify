@@ -35,10 +35,12 @@ internal fun CommunityAccountPrivacyPanel(gateway: CommunityAccountPrivacyGatewa
     var review by remember(gateway) { mutableStateOf<PrivacyReview?>(null) }
     var running by remember(gateway) { mutableStateOf(false) }
     var failed by remember(gateway) { mutableStateOf(false) }
+    var deletionUnavailable by remember(gateway) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     val begin: (PrivacyReview) -> Unit = {
         failed = false
+        deletionUnavailable = false
         review = it
     }
     Column {
@@ -69,16 +71,44 @@ internal fun CommunityAccountPrivacyPanel(gateway: CommunityAccountPrivacyGatewa
             ) { Text(stringResource(action)) }
         }
         when (state.erasure) {
-            CommunityErasureState.Unavailable -> Unit
-            CommunityErasureState.Ready -> TextButton(
-                onClick = { begin(PrivacyReview.Reauthenticate) },
-                enabled = !running,
-                modifier = Modifier.testTag("account-privacy-delete"),
-            ) { Text(stringResource(R.string.account_privacy_delete), color = MaterialTheme.colorScheme.error) }
+            CommunityErasureState.Unavailable, CommunityErasureState.Ready -> {
+                if (gateway.supportsDeletionRequest || state.erasure == CommunityErasureState.Ready) {
+                    TextButton(
+                        onClick = {
+                            if (!running) {
+                                running = true
+                                failed = false
+                                deletionUnavailable = false
+                                scope.launch {
+                                    try {
+                                        if (gateway.refreshDeletionAvailability()) {
+                                            begin(PrivacyReview.Reauthenticate)
+                                        } else if (gateway.state.value.erasure != CommunityErasureState.Received) {
+                                            deletionUnavailable = true
+                                        }
+                                    } finally {
+                                        running = false
+                                    }
+                                }
+                            }
+                        },
+                        enabled = !running,
+                        modifier = Modifier.testTag("account-privacy-delete"),
+                    ) {
+                        Text(
+                            stringResource(R.string.account_privacy_delete),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            }
             CommunityErasureState.Received -> Text(
                 stringResource(R.string.account_privacy_received),
                 modifier = Modifier.testTag("account-privacy-pending"),
             )
+        }
+        if (deletionUnavailable && state.erasure == CommunityErasureState.Unavailable) {
+            Text(stringResource(R.string.account_privacy_delete_unavailable))
         }
         if (failed) Text(stringResource(R.string.account_privacy_failure))
     }

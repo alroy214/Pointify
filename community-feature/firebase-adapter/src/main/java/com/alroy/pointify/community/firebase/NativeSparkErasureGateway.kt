@@ -10,6 +10,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** No credentials are carried by the work payload or put in local preferences. */
@@ -46,11 +48,14 @@ internal class NativeSparkErasureGateway(
     override val shapeVisibilityOnly get() = visibility.shapeVisibilityOnly
     override val canRefreshVisibility get() = visibility.canRefreshVisibility
     override val requiresDeletionPassword get() = session.requiresDeletionPassword
+    override val supportsDeletionRequest = true
+    private val readinessMutex = Mutex()
 
     private var accepted = false
 
     /** Recover between Firestore acknowledgement and WorkManager enqueue after process death. */
-    suspend fun recoverAccepted() {
+    suspend fun recoverAccepted() = readinessMutex.withLock {
+        if (accepted) return@withLock
         val pending = session.readCurrentPending()
         if (pending != null) {
             markInProcess(pending)
@@ -59,6 +64,19 @@ internal class NativeSparkErasureGateway(
             val erasure = if (ready) CommunityErasureState.Ready else CommunityErasureState.Unavailable
             if (!accepted) mutable.value = visibility.state.value.copy(erasure = erasure)
         }
+    }
+
+    override suspend fun refreshDeletionAvailability(): Boolean {
+        try {
+            recoverAccepted()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            if (!accepted) {
+                mutable.value = visibility.state.value.copy(erasure = CommunityErasureState.Unavailable)
+            }
+        }
+        return mutable.value.erasure == CommunityErasureState.Ready
     }
 
     private suspend fun markInProcess(pending: NativeSparkAcceptedErasure) {

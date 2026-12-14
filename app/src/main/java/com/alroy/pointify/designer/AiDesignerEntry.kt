@@ -209,6 +209,12 @@ private fun DesignerSheet(
                             stringResource(R.string.designer_unavailable)
                         )
                     }
+                    BasicLinkedMotionEntry(
+                        description = description.takeIf {
+                            !session.guided && state.phase.promptVisible()
+                        }.orEmpty(),
+                        enabled = state.phase != DesignerPhase.GENERATING
+                    )
                 }
                 if (state.phase == DesignerPhase.READY) {
                     DesignerFooter(state.candidate, description.isNotBlank(), use) {

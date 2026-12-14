@@ -38,6 +38,7 @@ class FirebaseSparkApplicationErasure(
         fenceCommunityAccess = {},
     )
     private val acknowledgement = NativeSparkLocalAuthAcknowledgement(applicationContext)
+    private val preparation = FirebaseSparkNativePreparation(applicationContext, app)
 
     @Volatile private var provider: FirebaseSparkNativeErasureProvider? = null
     @Volatile private var hostActivity: WeakReference<Activity>? = null
@@ -178,6 +179,8 @@ class FirebaseSparkApplicationErasure(
         val accepted = recovery.readCurrentPending()
         // A missing SDK session or foreign receipt must not run any write.
         if (accepted?.receipt != receipt) return NativeSparkWorkOutcome.MoreWorkOrUnresolved
+        // The app prepares the inventory for newly accepted, unprepared requests.
+        preparation.prepare(receipt)
         val outcome = bound.step(receipt)
         if (outcome == NativeSparkWorkOutcome.AuthDeletionAcknowledged ||
             outcome == NativeSparkWorkOutcome.VerifiedTerminal

@@ -78,3 +78,9 @@ unprivileged client under current rules. Do not deploy the preparing route
 until the replacement native cleanup covers every owned scope, including
 unverified accounts and historical attribution. This is an explicit open
 implementation dependency, not a successful deletion result.
+
+## App-owned preparation checkpoint
+
+The native WorkManager path now invokes `FirebaseSparkNativePreparation` for the exact pending owner and receipt. It reads Firestore directly with the owner's Firebase ID token, using metadata-only projections, paginated owner queries, and exact account quota keys. It writes a receipt-bound local no-backup candidate inventory across profile/handles, vector roots/leaves, authored social, current/legacy Expert publications, jobs/quotas, curated/visibility and backup scopes. Failed queries remain unresolved, not empty. No client-generated proof or promotion is performed. Existing prepared operations skip this discovery and retain their existing runner.
+
+Rules and indexing are still required before this route can be deployed: authorize each narrow owner query, maintain and migrate actor attribution for historical social records, resolve genuinely unattributed legacy media, and establish complete writer closure and orphan/history coverage. The client inventory is not an authority. Cleanup from the new plan and its transition to the existing cleanup stages are not implemented in this checkpoint. Do not deploy the preparation intake alone.

@@ -129,8 +129,10 @@ android {
         sourceSets.getByName("test").kotlin.directories += "src/test/githubUpdater/java"
         sourceSets.getByName("androidTest").kotlin.directories +=
             "src/androidTest/githubUpdater/java"
-        sourceSets.getByName("debug").manifest.srcFile("src/githubUpdater/AndroidManifest.xml")
-        sourceSets.getByName("release").manifest.srcFile("src/githubUpdater/AndroidManifest.xml")
+        val updaterManifest =
+            if (prPreview) "src/communityTablet/AndroidManifest.xml" else "src/githubUpdater/AndroidManifest.xml"
+        sourceSets.getByName("debug").manifest.srcFile(updaterManifest)
+        sourceSets.getByName("release").manifest.srcFile(updaterManifest)
     }
     buildTypes {
         getByName("release") {

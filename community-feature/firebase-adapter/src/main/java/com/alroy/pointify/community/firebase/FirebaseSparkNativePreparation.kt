@@ -214,7 +214,8 @@ internal class FirebaseSparkNativePreparation(context: Context, app: FirebaseApp
             if (profile.metadata.isFromCache || !profile.exists()) return false
             val handle = profile.getString("handle")?.takeIf { it.isNotBlank() }?.let { "handles/$it" }
             val pair = listOf(profilePath) + handles.filter { it == handle }
-            if (handle != null && handle !in handles) return false
+            // A missing or reassigned legacy handle must not authorize deleting
+            // another account's claim. The rules can allow removal of our profile alone.
             if (deletePaths(binding, pair) != WriteResult.Committed) return false
             paths.removeAll(pair.toSet())
         }

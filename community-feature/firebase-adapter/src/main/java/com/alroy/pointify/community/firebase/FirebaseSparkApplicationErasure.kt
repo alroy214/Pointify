@@ -177,9 +177,15 @@ class FirebaseSparkApplicationErasure(
         ) return false
         // The old work stopped at a provider-required reauthentication pause.
         // Explicit confirmation schedules a fresh attempt without new consent.
-        NativeSparkErasureWorker.enqueue(applicationContext, receipt, replace = true)
         confirmationReceipt = null
         needsConfirmation.value = false
+        try {
+            NativeSparkErasureWorker.enqueue(applicationContext, receipt, replace = true)
+        } catch (error: Exception) {
+            confirmationReceipt = receipt
+            needsConfirmation.value = true
+            throw error
+        }
         return true
     }
 

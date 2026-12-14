@@ -1,34 +1,42 @@
-# Installed Preview account deletion: one complete acceptance run
+# Native app-owned account deletion: Preview acceptance contract
 
-This app candidate expects the owner-specific server contract below. Nothing in
-the APK grants administrative Firestore or Firebase Auth privileges. Do not
-enable the live contract from a local inspection, an APK build, or this document.
+All signed-in owners can request deletion after fresh authentication and explicit consent, including owners without a verified email, profile, publications, or backup. No account allowlist or manually seeded readiness document is required for the native preparing path. No administrative credentials or new backend are used by Android.
 
-- The Preview Application configures its owner-bound deletion runtime on first
-  work or Community access. Ordinary editions do not load it.
-- Authentication and final confirmation are distinct. All authenticated owners
-  with a supported reauthentication method can request deletion, even before
-  email verification or creation of any trusted proof. Existing prepared owners
-  retain the atomic admission/freeze path. Otherwise the owner creates a paired
-  `preparing` operation and opaque in-process receipt with fresh Auth. This is
-  durable consent, not permission to delete or evidence of completed cleanup.
-- A trusted automatic processor still needs to validate the exact Auth
-  generation, inventory all owned data, fence privileged writers, and promote
-  the same operation/receipt to `requested` with the original request time and
-  exact inventory/freeze revisions. The native worker will wait until these
-  checks succeed. Do not deploy the preparation intake without this processor;
-  the new operation fences ordinary access and would otherwise strand users.
-  The current change does not implement that trusted processor or relax any
-  existing cleanup-stage evidence requirements.
-- Accepted consent closes ordinary Community use immediately in this app.
-  Firebase Auth remains available only for the owner cleanup and the final
-  owner-initiated Auth delete. WorkManager adopts durable pending receipts after
-  restart; missing inventory or Firebase failures must not report success.
-- Cloud removal and public readbacks precede Auth deletion. A successful SDK call
-  is an Auth acknowledgement, not the separate acceptance observer's independent
-  evidence. An ambiguous Auth attempt remains pending for reconciliation.
+## Android implementation
 
-## Server-owned documents expected by this candidate
+- The existing owner-bound Firestore transaction journals consent and the opaque pending receipt. WorkManager retains the receipt across restarts and fences ordinary Community access immediately.
+- New preparing operations enter the native discovery/cleanup runner instead of the older, per-owner-sealed runner. Previously admitted requested operations retain their legacy recovery path.
+- The native runner queries only owned paths on a pinned online Firestore snapshot. An incomplete or denied read remains unresolved, not empty. It validates the path shapes before dispatch and relies on server-side owner checks independently for every mutation.
+- Cleanup order: recipe slots, authored stars and reactions/reports/comments and vector payloads, vector roots, legacy Expert parent/catalog/media bundles, V2 media with atomic shared-feed unlink when required, private reviews/jobs/stages/locks and account-only counters, preset posts/entitlements, backups and visibility/member records, profile blocks, handles and profile.
+- Star removal on another creator's design uses only a paired single decrement. Shared quota and preset registry assets are never in the plan. Other creators' private interactions are not enumerated or deleted by the owner of a post. Public access to the removed post and its child paths must be fenced.
+- New social writes include immutable actorUid, and collection-group index definitions are checked in. Older social documents need their existing authenticated document-key attribution migrated before a query can claim historical coverage.
+- Each retry discovers again. Ambiguous commits are not blindly replayed. A second independent online discovery must observe no owned documents before Auth-last. The app calls Firebase Auth self-delete, records the exact acknowledged response locally, removes the local operational inventory, and clears the pending UI. It never infers success solely from a null local Auth session.
+- If Auth asks for fresh credentials again, the pending UI offers reauthentication of the same account and resumes the same receipt, without reopening normal access or requesting a second deletion.
+
+## Firebase contract to finish separately
+
+The native path is wired in Android but must not be activated against incomplete Firebase Rules or unverified writer/index coverage. Existing uploaded Preview Rules still restrict a number of native paths to administrator-sealed proofs.
+
+The deployment-wide document `config/nativeAccountDeletion` is a read-only schema compatibility contract: `schema: 1`, `ownerIndexVersion: 1`, `writerFenceVersion: 1`, `publicReaderVersion: 1`. All are integers. It must be published only when the corresponding implementation and one-time legacy attribution migration are verified. This is not account-specific eligibility or an allowlist.
+
+Required matching Rules and indexes:
+- Fresh owner-only paired preparing receipt creation, even for unverified-email accounts, and read access to the deployment contract.
+- Owner-scoped queries and exact absent reads for the enumerated paths in FirebaseSparkNativePreparation.kt, including actorUid collection-group indexes, the existing attributed legacy Expert ownership records, exact canonical orphan payloads, and bounded private quota paths. Owners may not read another user's private reports or backup contents.
+- Exact owner-only delete permissions, including missing-parent-safe leaf operations, paired profile/handle and legacy media/catalog cleanup, exact V2 shared-feed unlink, and jobs/reviews/account-only quota/counter deletion. Existing ownership proofs may be deleted only by their verified owner and only after the associated media/feed entry is absent. Do not grant client writes to admin proof or shared quota namespaces.
+- Ordinary client writes and privileged publication/queue writers must honor the permanent operation tombstone and not recreate owner data. Existing public readers must exclude a deleting owner and reject removed direct links and cache refreshes. A Firestore Rule does not constrain Admin SDK writers; verify their existing transaction fence too.
+- Preserve minimal nonpublic operation/receipt tombstone as a late-write fence; it is not a public profile, content or cloud backup. Do not let the owner remove it while late writers can exist.
+
+This commit does not change live Rules, create a deployment contract document, migrate live records, or deploy a new service. Historical data without trustworthy attribution must not be assigned to an owner by guesswork. Without migrated attribution and enforced writer fences the native operation remains pending rather than delete Auth early. These are Firebase-side integration requirements, not per-user provisioning.
+
+## One final installed-app acceptance
+
+Use the exact signed integrated #95 APK and disposable Preview accounts, including a fresh unverified account and one with actual owned publications, authored interactions, profile and backup. Do not manually seed readiness documents. Verify consent cancellation, the same pending receipt after a restart, successful reauthentication when necessary, all owned server paths and the Firebase Auth identity disappearing, guest catalog and direct-link absence, no resurrection by queued jobs, other users and shared assets unchanged, and already-downloaded local files untouched. Do not report acceptance until the live installed-app run confirms these facts.
+
+## Legacy path
+
+Older already-requested sealed operations use their original owner fence, inventory revision, and scope-specific proof contracts for recovery. This is not a prerequisite for the new native path.
+
+Historical sealed-contract reference:
 
 Alongside all existing #218 owner/readiness, scope, freeze, and auth-attempt
 records, install the candidate rules in the actual Preview ruleset **only after
@@ -49,38 +57,3 @@ review**. For the exact operation key and the reviewed disposable generation:
   and after independent direct-vector-public-link and cache checks. Never mint
   this document based on the owner's device, a missing Auth token, or catalog
   absence alone. It must refer to the exact admitted inventory revision.
-
-Do not use a real account. In one installed-app run with a dedicated Firebase
-Preview disposable account, begin from the active in-app Account screen, cancel
-once (no request), reauthenticate and confirm once, confirm pending state and
-ordinary Community sign-out, restart the app in the same run, then
-independently observe covered Firestore/public data and exact Firebase Auth
-generation disappearance. The authorized test observer must verify another
-owner and an already saved local copy are unchanged. This run is not ready
-until the protected live test environment and a complete verified owner
-contract are actually configured.
-
-The application owns orchestration, durable progress, retry and completion.
-After all scoped online absence checks, the exact successful Firebase Auth
-self-delete RPC and its durable local acknowledgement finish native work.
-No extra operator-written completion receipt is necessary for that path.
-A missing local session alone is not success. An independently verified
-server receipt, when available, remains an additional recovery observation.
-Independent Firebase verification remains mandatory for the E2E acceptance
-test, not a manual production step for each user.
-
-The owner has explicitly selected an app-driven Spark implementation, not
-a new server or privileged credentials in the APK. The remaining preparation
-must therefore be redesigned around owner-scoped Firestore rules and
-authoritative discoverable ownership records. The existing administrative
-proof schemas and legacy inventory cannot be truthfully populated by an
-unprivileged client under current rules. Do not deploy the preparing route
-until the replacement native cleanup covers every owned scope, including
-unverified accounts and historical attribution. This is an explicit open
-implementation dependency, not a successful deletion result.
-
-## App-owned preparation checkpoint
-
-The native WorkManager path now invokes `FirebaseSparkNativePreparation` for the exact pending owner and receipt. It reads Firestore directly with the owner's Firebase ID token, using metadata-only projections, paginated owner queries, and exact account quota keys. It writes a receipt-bound local no-backup candidate inventory across profile/handles, vector roots/leaves, authored social, current/legacy Expert publications, jobs/quotas, curated/visibility and backup scopes. Failed queries remain unresolved, not empty. No client-generated proof or promotion is performed. Existing prepared operations skip this discovery and retain their existing runner.
-
-Rules and indexing are still required before this route can be deployed: authorize each narrow owner query, maintain and migrate actor attribution for historical social records, resolve genuinely unattributed legacy media, and establish complete writer closure and orphan/history coverage. The client inventory is not an authority. Cleanup from the new plan and its transition to the existing cleanup stages are not implemented in this checkpoint. Do not deploy the preparation intake alone.

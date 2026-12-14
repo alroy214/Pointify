@@ -64,3 +64,52 @@ def build_owner_manifest(owner_uid: str, manifest_id: str, reviewed, *, now: dat
     }
     result[root] = {**common, "pageCount": len(result), "publicationCount": len(records)}
     return result
+
+def read_owner_manifest(owner_uid: str, *, read, now: datetime):
+    """Read the complete owner-bound generation with authenticated Firebase GETs.
+
+    `read` receives a fixed relative document path and returns typed fields or
+    raises. It must use uncached server reads as the same freshly authenticated
+    owner. A replaced/incomplete manifest must not authorize a partial page.
+    """
+    if (not isinstance(owner_uid, str) or re.fullmatch(r"[A-Za-z0-9_-]{1,128}", owner_uid) is None
+            or not isinstance(now, datetime) or now.tzinfo is None):
+        raise ValueError("invalid manifest reader identity or time")
+    root = f"accountErasureExpertManifests/{owner_uid}"
+    header = read(root)
+    if not isinstance(header, dict):
+        raise ValueError("reviewed manifest is unavailable")
+    ident = header.get("manifestId")
+    expires = header.get("expiresAt")
+    pages = header.get("pageCount")
+    total = header.get("publicationCount")
+    if (header.get("schema") != 1 or not isinstance(ident, str) or _HEX.fullmatch(ident) is None
+            or not isinstance(expires, datetime) or expires.tzinfo is None or expires <= now
+            or type(total) is not int or not 0 <= total <= _MAX_PUBLICATIONS
+            or type(pages) is not int or pages != (total + _PAGE_SIZE - 1)//_PAGE_SIZE):
+        raise ValueError("reviewed manifest is incompatible or expired")
+    entries = []
+    seen = set()
+    for i in range(pages):
+        page = read(f"{root}/pages/{ident}_{i:03d}")
+        if (not isinstance(page, dict) or page.get("schema") != 1
+                or page.get("manifestId") != ident or page.get("expiresAt") != expires):
+            raise ValueError("reviewed manifest generation changed")
+        rows = page.get("publications")
+        if type(rows) is not list or len(rows) != min(_PAGE_SIZE,total-i*_PAGE_SIZE):
+            raise ValueError("reviewed manifest page is incomplete")
+        for row in rows:
+            if not isinstance(row, dict) or row.keys() != {
+                "publicationId", "mediaSha256", "mediaUpdateTime", "inRecentFeed",
+            }:
+                raise ValueError("malformed reviewed publication")
+            entry = ExpertPublication(row["publicationId"], owner_uid, row["mediaSha256"],
+                                      row["mediaUpdateTime"], row["inRecentFeed"])
+            exact_cleanup_writes(entry, owner_uid)
+            if entry.publication_id in seen:
+                raise ValueError("reviewed manifest contains duplicate publications")
+            seen.add(entry.publication_id)
+            entries.append(entry)
+    if read(root) != header:
+        raise ValueError("reviewed manifest generation changed")
+    return tuple(entries)

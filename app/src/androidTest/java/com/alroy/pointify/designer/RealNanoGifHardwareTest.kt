@@ -21,7 +21,8 @@ class RealNanoGifHardwareTest {
     @Test
     fun generateFromDistinctPromptsWithRealNano(): Unit = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
-        assumeTrue(InstrumentationRegistry.getArguments().getString("pointifyRealNanoGif") == "true")
+        val realGifEnabled = InstrumentationRegistry.getArguments().getString("pointifyRealNanoGif")
+        assumeTrue(realGifEnabled == "true")
         assertTrue(
             "Physical ARM64 Android is required",
             Build.SUPPORTED_ABIS.firstOrNull() == "arm64-v8a"

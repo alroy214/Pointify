@@ -132,6 +132,23 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun PrivateExpertContent(state: StudioState?, model: StudioViewModel) {
+        val still = remember(model) {
+            val controller = ActiveStillPointerController(this, model)
+            StillImageCursorControls(
+                startCursor = controller::start,
+                stop = { imageId ->
+                    lifecycleScope.launch {
+                        recoverOperation<Unit>(onFailure = {
+                            Toast.makeText(
+                                this@MainActivity,
+                                R.string.error_rollback_pointer,
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }) { controller.stop(imageId) }
+                    }
+                }
+            )
+        }
         val action = remember(model) { gifTrial.expertActions(model) }
         val importedTrial: (suspend (CursorGif.Clip) -> Boolean)? =
             if (gifTrial.available()) {
@@ -145,6 +162,7 @@ class MainActivity : ComponentActivity() {
             }
         CompositionLocalProvider(
             LocalExpertGifActions provides action,
+            LocalStillImageCursorControls provides still,
             LocalImportedGifTrial provides importedTrial
         ) {
             PointifyExpertMount { StudioWithGifTrial(state, model) }
@@ -166,6 +184,7 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun GifTrialButton(modifier: Modifier, model: StudioViewModel) {
         val active by PointerRequests.gifRequests.state.collectAsStateWithLifecycle()
+        if (active?.continuous == true) return
         val label = if (active == null) "Experimental: Apply GIF" else "Stop GIF trial"
         Button(onClick = { onGifTrialClick(active, model) }, modifier = modifier) {
             Text(label)

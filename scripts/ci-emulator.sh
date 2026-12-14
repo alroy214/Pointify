@@ -28,6 +28,7 @@ gradle_suite() {
 adb shell wm size 1080x2400
 adb shell wm density 360
 if [[ "$api" == 31 ]]; then
+    bash scripts/ci-compose-marker-preflight.sh
     gradle_suite phone
 else
     adb install -r -t ci-apks/app-debug.apk

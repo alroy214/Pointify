@@ -11,6 +11,7 @@ import com.alroy.pointify.engine.CursorGif
 import com.alroy.pointify.engine.PointerRequests
 import com.alroy.pointify.engine.SamsungEngine
 import com.alroy.pointify.engine.ScalingStartResult
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive

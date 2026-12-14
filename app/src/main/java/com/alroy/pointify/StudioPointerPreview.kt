@@ -85,11 +85,7 @@ internal fun Hero(
                 headerActions()
                 tryAction?.invoke()
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(PREVIEW_LIGHT_BG, PREVIEW_DARK_BG).forEachIndexed { i, bg ->
-                    PointerPreviewPanel(d, images, wide, i, bg, Modifier.weight(1f))
-                }
-            }
+            PointerImagePreviews(d, images, wide)
             Text(
                 if (d.imageId ==
                     null
@@ -121,13 +117,39 @@ internal fun Hero(
 }
 
 @Composable
+private fun PointerImagePreviews(d: PointerDesign, images: LocalImages, wide: Boolean) {
+    val showPreviews: @Composable (Modifier) -> Unit = { motion ->
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(PREVIEW_LIGHT_BG, PREVIEW_DARK_BG).forEachIndexed { i, bg ->
+                PointerPreviewPanel(d, images, wide, i, bg, Modifier.weight(1f), motion)
+            }
+        }
+    }
+    val imageId = d.imageId
+    if (imageId == null) {
+        showPreviews(Modifier)
+    } else {
+        val controls = LocalStillImageCursorControls.current
+        StillImageAnimation(
+            imageId,
+            checked = controls?.selected(imageId),
+            onCheckedChange = controls?.let { cursor ->
+                { checked -> cursor.setSelected(imageId, checked) }
+            },
+            content = showPreviews
+        )
+    }
+}
+
+@Composable
 private fun PointerPreviewPanel(
     d: PointerDesign,
     images: LocalImages,
     wide: Boolean,
     i: Int,
     bg: Color,
-    modifier: Modifier
+    modifier: Modifier,
+    motion: Modifier
 ) {
     Box(
         modifier.height(
@@ -136,7 +158,7 @@ private fun PointerPreviewPanel(
         contentAlignment = Alignment.Center
     ) {
         PreviewGrid(i, Modifier.matchParentSize())
-        PointerPreview(d, images, Modifier.size(if (wide)128.dp else 104.dp))
+        PointerPreview(d, images, Modifier.size(if (wide)128.dp else 104.dp).then(motion))
         Text(
             if (i ==
                 0

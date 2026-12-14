@@ -290,6 +290,7 @@ private fun rememberStudioActions(bindings: StudioBindings): StudioActions = wit
         context
     )
     val pointerControls = StudioPointerControls(
+        animation = LocalStillImageCursorControls.current,
         actions = pointerActions,
         editor = editor,
         display = display,
@@ -660,6 +661,7 @@ private fun BindPointerPreviewLifecycle(actions: StudioPointerActions): Lifecycl
 
 /** Converts the current editor selection into native requests without owning layout. */
 private class StudioPointerControls(
+    private val animation: StillImageCursorControls?,
     private val actions: StudioPointerActions,
     private val editor: StudioEditorState,
     private val display: StudioDisplay,
@@ -674,7 +676,8 @@ private class StudioPointerControls(
         val design = if (home) editor.homeDraft.value else editor.draft.value
         val profileId = if (home) editor.homeProfileId.value else editor.activeProfileId.value
         display.logApply(design)
-        actions.apply(PointerRequest(design, display.pointerDensity(design)), profileId) {
+        val animate = animation?.takeIf { it.selected(design.imageId) }?.let { it::start }
+        actions.apply(PointerRequest(design, display.pointerDensity(design)), profileId, animate) {
             editor.markApplied(design, profileId)
             if (currentScreen() != Screen.Editor) editor.restoreFromHome()
         }

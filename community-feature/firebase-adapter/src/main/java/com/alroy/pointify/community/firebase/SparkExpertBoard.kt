@@ -97,7 +97,7 @@ internal class SparkExpertBoard(
         require(entitlement.exists() && entitlement.getBoolean("enabled") == true)
         val slot = requireNotNull(entitlement.getString("slot"))
         require(slot in SLOTS && slot.drop(1).toInt() == expectedSlot)
-        require(approvedMime(assetId) != null)
+        require(approvedMime(assetId) == "image/png")
         check(currentViewer() == owner)
         // Security Rules recheck the canonical preset, entitlement, account hold, and cooldown atomically.
         // Only a content address is sent, never the raster or user-provided metadata.

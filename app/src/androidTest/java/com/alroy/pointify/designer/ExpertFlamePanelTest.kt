@@ -38,7 +38,7 @@ class ExpertFlamePanelTest {
                     LocalOpenCommunityForExpert provides { actions += "open" }
                 ) {
                     Column(Modifier.verticalScroll(rememberScrollState())) {
-                        ExpertGifPanel(draft) { actions += "dismiss" }
+                        ExpertGifPanel(draft)
                     }
                 }
             }
@@ -49,13 +49,11 @@ class ExpertFlamePanelTest {
         compose.runOnIdle { assertEquals(emptyList<String>(), actions) }
         compose.onNodeWithTag("designer-gif-choose-motion").performScrollTo().performClick()
         compose.onNodeWithTag("designer-gif-generate").performScrollTo().performClick()
-        waitForTag("expert-community-gif")
-        compose.onNodeWithTag("expert-community-gif")
-            .performScrollTo().assertIsDisplayed().performClick()
+        waitForTag("designer-gif-preview")
+        compose.onNodeWithTag("expert-community-gif").assertDoesNotExist()
         compose.runOnIdle {
-            assertEquals(listOf("stage", "dismiss", "open"), actions)
-            assertEquals(true, staged.single().animated)
-            assertEquals(13L, staged.single().recipe.seed)
+            assertEquals(emptyList<String>(), actions)
+            assertEquals(emptyList<CommunityExpertRecipe>(), staged)
         }
     }
 
@@ -66,7 +64,7 @@ class ExpertFlamePanelTest {
             MaterialTheme {
                 CompositionLocalProvider(LocalExpertGifActions provides ExpertGifActions(null)) {
                     Column(Modifier.verticalScroll(rememberScrollState())) {
-                        ExpertGifPanel(draft, dismiss = {})
+                        ExpertGifPanel(draft)
                     }
                 }
             }

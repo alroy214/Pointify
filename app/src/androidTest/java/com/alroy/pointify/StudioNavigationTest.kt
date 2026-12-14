@@ -1,5 +1,6 @@
 package com.alroy.pointify
 
+import android.view.KeyEvent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -36,6 +37,7 @@ import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
@@ -205,7 +207,7 @@ class StudioNavigationTest {
             .assertTextContains("Share Image")
             .assertTextContains("Current preview as PNG")
         compose.onNodeWithTag("editor-share").assertDoesNotExist()
-        androidx.test.espresso.Espresso.pressBack()
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
         compose.onNodeWithTag("editor-export-menu").performScrollTo().performClick()
         compose.onNodeWithTag("editor-export-image")
             .assertIsDisplayed()
@@ -385,11 +387,11 @@ class StudioNavigationTest {
             .assertIsEnabled()
             .assertTextContains("Share File")
             .assertTextContains("Last saved design")
-        androidx.test.espresso.Espresso.pressBack()
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
         compose.onNodeWithTag("editor-export-menu").performScrollTo().performClick()
         compose.onNodeWithTag("editor-export-image").assertIsEnabled()
         compose.onNodeWithTag("editor-export").assertIsEnabled()
-        androidx.test.espresso.Espresso.pressBack()
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
         compose.onNodeWithTag("editor-overflow").performScrollTo().performClick()
         compose.onNodeWithTag("editor-remove").assertIsEnabled()
         compose.onNodeWithTag("save-new-design").performClick()

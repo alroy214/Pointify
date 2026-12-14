@@ -30,18 +30,13 @@ internal fun ExpertCommunityStart(
     onCancel: () -> Unit,
     submit: suspend (CommunityExpertRecipe) -> Unit
 ) {
+    if (candidate.animated) return
     val scope = rememberCoroutineScope()
     var busy by remember(candidate) { mutableStateOf(false) }
     var failed by remember(candidate) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         Text(
-            stringResource(
-                if (candidate.animated) {
-                    R.string.expert_community_gif_ready
-                } else {
-                    R.string.expert_community_png_ready
-                }
-            ),
+            stringResource(R.string.expert_community_png_ready),
             style = MaterialTheme.typography.titleMedium
         )
         Text(

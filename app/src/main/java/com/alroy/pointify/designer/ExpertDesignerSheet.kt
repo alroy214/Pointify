@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.R
+import com.alroy.pointify.StillImageAnimation
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerDesign
 import kotlinx.coroutines.CancellationException
@@ -180,9 +181,8 @@ private fun ExpertDesignerSheet(
                         enabled = !state.generating,
                         tag = "designer-expert-prompt"
                     )
-                    ExpertLinkedMotionEntry(description, enabled = !state.generating)
                     state.draft?.let { draft ->
-                        key(draft) { ExpertGifPanel(draft, dismiss) }
+                        key(draft) { ExpertGifPanel(draft) }
                         ExpertPreview(draft)
                         ExpertCommunityReviewButton(draft, animated = false, dismiss = dismiss)
                     }
@@ -221,11 +221,13 @@ private fun ExpertPreview(draft: ExpertRasterDraft) {
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
     }
     if (bitmap != null) {
-        Image(
-            bitmap,
-            stringResource(R.string.designer_candidate),
-            Modifier.size(112.dp).testTag("designer-expert-preview")
-        )
+        StillImageAnimation(draft) { motion ->
+            Image(
+                bitmap,
+                stringResource(R.string.designer_candidate),
+                Modifier.size(112.dp).testTag("designer-expert-preview").then(motion)
+            )
+        }
     }
 }
 

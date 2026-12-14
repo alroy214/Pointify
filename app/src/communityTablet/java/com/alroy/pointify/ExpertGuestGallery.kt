@@ -216,6 +216,13 @@ private fun GuestRecipeDialog(
             when {
                 result == null -> CircularProgressIndicator()
                 result.isFailure -> Text(stringResource(R.string.expert_v2_media_unavailable))
+                record.mime == "image/png" -> StillImageAnimation(record.id) { motion ->
+                    RecipeDrawable(
+                        result.getOrThrow(),
+                        label,
+                        Modifier.testTag("community-expert-v2-media").then(motion)
+                    )
+                }
                 else -> RecipeDrawable(
                     result.getOrThrow(),
                     label,

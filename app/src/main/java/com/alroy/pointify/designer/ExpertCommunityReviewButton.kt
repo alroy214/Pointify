@@ -20,17 +20,16 @@ internal fun ExpertCommunityReviewButton(
 
 @Composable
 internal fun ExpertCommunityHandoff(candidate: CommunityExpertRecipe, dismiss: () -> Unit) {
-    val stage = LocalStageCommunityExpertRecipe.current ?: return
-    val open = LocalOpenCommunityForExpert.current ?: return
+    val stage = LocalStageCommunityExpertRecipe.current
+    val open = LocalOpenCommunityForExpert.current
+    if (candidate.animated || stage == null || open == null) return
     OutlinedButton(
         onClick = {
             stage(candidate)
             dismiss()
             open()
         },
-        modifier = Modifier.testTag(
-            if (candidate.animated) "expert-community-gif" else "expert-community-png"
-        )
+        modifier = Modifier.testTag("expert-community-png")
     ) {
         Text(stringResource(R.string.expert_continue_to_community))
     }

@@ -122,8 +122,8 @@ private class SparkPresetPicker(
         if (board.entitledSlot() == null) return vectors
         return vectors + ids.mapNotNull { id ->
             val media = board.curatedAsset(id)?.expertMedia ?: return@mapNotNull null
-            val label = if (media.mime == "image/gif") "Expert GIF" else "Expert PNG"
-            LocalPublicationSource("expert-preset:$id", label, media)
+            if (media.mime != "image/png") return@mapNotNull null
+            LocalPublicationSource("expert-preset:$id", "Expert PNG", media)
         }
     }
 

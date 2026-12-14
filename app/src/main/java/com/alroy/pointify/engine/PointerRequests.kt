@@ -3,6 +3,7 @@ package com.alroy.pointify.engine
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.os.SystemClock
 import android.util.Log
 import android.view.PointerIcon
@@ -39,7 +40,8 @@ internal object PointerRequests {
     internal class GifSession(
         clip: CursorGif.Clip,
         val request: PointerRequest,
-        val rollback: PointerEngine
+        val rollback: PointerEngine,
+        val continuous: Boolean = false
     ) {
         val width = clip.width
         val height = clip.height
@@ -47,6 +49,24 @@ internal object PointerRequests {
         val startedMs = SystemClock.elapsedRealtime()
         val timeline = CursorGifTimeline(clip, startedMs)
         var attemptedNative = false
+
+        fun renderFrame(index: Int, density: Float): PointerIcon {
+            val image = Bitmap.createBitmap(
+                frames[index].pixels,
+                width,
+                height,
+                Bitmap.Config.ARGB_8888
+            )
+            return try {
+                PointerRenderer.render(
+                    request.design.copy(imageId = "cursor-frame"),
+                    density,
+                    image
+                ).icon()
+            } finally {
+                image.recycle()
+            }
+        }
     }
     val gifRequests = GifRequests()
 
@@ -54,8 +74,13 @@ internal object PointerRequests {
         private val active = MutableStateFlow<GifSession?>(null)
         val state = active.asStateFlow()
 
-        suspend fun begin(session: GifSession) = lock.withLock {
+        suspend fun begin(session: GifSession, store: StudioStore? = null) = lock.withLock {
             if (active.value != null) return@withLock false
+            if (session.continuous &&
+                store?.states?.first()?.lastPointerRequest != session.request
+            ) {
+                return@withLock false
+            }
             active.value = session
             true
         }
@@ -107,7 +132,7 @@ internal object PointerRequests {
                 }
                 nativeRevision++
                 check(result == EngineResult.Submitted) {
-                    "Could not restore cursor after GIF trial"
+                    "Could not restore cursor after animation"
                 }
             }
         }
@@ -259,7 +284,9 @@ internal object PointerRequests {
         onTick: (Int) -> Unit,
         onRollback: (EngineResult) -> Unit
     ): EngineResult = lock.withLock {
-        gifRequests.restoreLocked(store, images)
+        // The shared lock pauses normal animation until this temporary preview ends.
+        if (gifRequests.state.value?.continuous != true) gifRequests.restoreLocked(store, images)
+        val animated = gifRequests.state.value
         val previous = store.states.first().lastPointerRequest
         // Render the rollback before changing the native pointer. If this fails,
         // do not start a preview that cannot reliably be undone.
@@ -282,6 +309,7 @@ internal object PointerRequests {
         } finally {
             if (attempted) {
                 withContext(NonCancellable + Dispatchers.Main.immediate) {
+                    animated?.timeline?.invalidateOutput()
                     val result = withContext(engine.requestDispatcher) {
                         recoverOperation(
                             propagateCancellation = false,

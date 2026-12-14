@@ -1,0 +1,6 @@
+<resources>
+    <string name="still_image_animate_locally">הנפשה בתצוגה מקדימה</string>
+    <string name="status_pointer_animation_requested">נשלחה בקשה להפעלת סמן מונפש</string>
+    <string name="status_pointer_animation_static">ההנפשה אינה זמינה. הוחל סמן סטטי</string>
+    <string name="active_pointer_animation_notification">הנפשת סמן העכבר</string>
+</resources>

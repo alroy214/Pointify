@@ -37,7 +37,7 @@ private enum class Outcome {
 }
 
 @Composable
-internal fun ExpertGifPanel(draft: ExpertRasterDraft, dismiss: () -> Unit) {
+internal fun ExpertGifPanel(draft: ExpertRasterDraft) {
     val actions = LocalExpertGifActions.current ?: return
     val scope = rememberCoroutineScope()
     var preview by remember(draft) { mutableStateOf<ExpertGifPreview?>(null) }
@@ -61,7 +61,12 @@ internal fun ExpertGifPanel(draft: ExpertRasterDraft, dismiss: () -> Unit) {
         ExpertGifChoices(busy, draft.flameMotion != null, generate)
     } else {
         ExpertGifPlayback(candidate)
-        ExpertGifSourceLabel(draft, candidate.localFlameOnly, dismiss)
+        if (candidate.localFlameOnly) {
+            Text(
+                stringResource(R.string.designer_flame_local_only),
+                Modifier.testTag("designer-gif-flame-local")
+            )
+        }
         if (draft.flameMotion != null) {
             TextButton(
                 enabled = !busy,
@@ -115,22 +120,6 @@ private fun ExpertGifChoices(busy: Boolean, canTryFlame: Boolean, generate: (Boo
             }
             Text(stringResource(label))
         }
-    }
-}
-
-@Composable
-private fun ExpertGifSourceLabel(
-    draft: ExpertRasterDraft,
-    localFlameOnly: Boolean,
-    dismiss: () -> Unit
-) {
-    if (localFlameOnly) {
-        Text(
-            stringResource(R.string.designer_flame_local_only),
-            Modifier.testTag("designer-gif-flame-local")
-        )
-    } else {
-        ExpertCommunityReviewButton(draft, animated = true, dismiss = dismiss)
     }
 }
 

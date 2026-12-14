@@ -51,7 +51,7 @@ internal class NativeCommunityStudioBridge(
         }.map { profile ->
             LocalPublicationSource(sourceRevision(profile), validateProfileName(profile.name))
         }
-        vectors + shelf?.list().orEmpty().map { candidate ->
+        vectors + shelf?.list().orEmpty().filter { it.mime == "image/png" }.map { candidate ->
             LocalPublicationSource(
                 candidate.sourceId,
                 expertPublicTitle(candidate.mime),

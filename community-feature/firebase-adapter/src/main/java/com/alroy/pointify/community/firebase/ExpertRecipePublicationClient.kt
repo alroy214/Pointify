@@ -145,7 +145,7 @@ class ExpertRecipePublicationClient(
         val (owner, data) = authenticated("jobs/$job/review", ownerRequired = ownerRequired)
         require(data.getString("status") == "ready_for_review")
         val mime = data.getString("mime")
-        require(mime in setOf("image/png", "image/gif"))
+        require(mime == "image/png")
         val encoded = data.getString("payloadBase64")
         require(encoded.length in 4..349_528)
         val bytes = Base64.getDecoder().decode(encoded)
@@ -159,6 +159,7 @@ class ExpertRecipePublicationClient(
     }
 
     suspend fun confirm(item: ExpertRecipeReview): String {
+        require(item.mime == "image/png")
         val (owner, data) = authenticated(
             "jobs/${receipt(item.jobId)}/publish",
             JSONObject().put("confirmed", true).put("reviewedSha256", item.digest),

@@ -21,7 +21,7 @@ internal class CanonicalExpertPublishFlow(
         pointer: CommunityPointer,
         recipe: ExpertPublishRecipe,
     ): ExpertPublishReview {
-        require(slot in 1..10)
+        require(slot in 1..10 && !recipe.animated)
         // No file, source name, arbitrary caption or image bytes are sent with the private draft.
         val metadata = PublicationRequest("pointify-expert-recipe", "Pointer", "", category)
         val draft = drafts.createDraft(slot, metadata, CommunityDesignPayload(pointer, null))
@@ -35,7 +35,7 @@ internal class CanonicalExpertPublishFlow(
         review: ExpertPublishReview,
         exactReviewedMedia: CommunityExpertMedia,
     ): String {
-        require(review.media.matches(exactReviewedMedia))
+        require(review.media.mime == "image/png" && review.media.matches(exactReviewedMedia))
         currentCoroutineContext().ensureActive()
         return publishReview(review, exactReviewedMedia).also { require(it == review.designId) }
     }

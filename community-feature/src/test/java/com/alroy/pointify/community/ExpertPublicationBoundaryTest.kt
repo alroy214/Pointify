@@ -18,8 +18,8 @@ class ExpertPublicationBoundaryTest {
     )
 
     @Test fun noTrustedGatewayNeverStartsAnExpertWrite() = runBlocking {
-        val transport = PublicationCoordinator(studio(gif), vectorOnly)
-        assertEquals(PublicationOutcome.ExpertPublicationUnavailable, transport.publish(1, draft(gif)))
+        val transport = PublicationCoordinator(studio(png), vectorOnly)
+        assertEquals(PublicationOutcome.ExpertPublicationUnavailable, transport.publish(1, draft(png)))
     }
 
     @Test fun onlyReviewedBytesReachTheTrustedGatewayAfterConsent() = runBlocking {
@@ -31,7 +31,7 @@ class ExpertPublicationBoundaryTest {
             sent += media
             "verified-owner-id"
         }
-        for (media in listOf(png, gif)) {
+        for (media in listOf(png)) {
             val transport = PublicationCoordinator(studio(media), vectorOnly, gateway)
             assertEquals(PublicationOutcome.NeedsReview(1, null, TransferStage.RESOLVE),
                 transport.publish(1, draft(null)))
@@ -39,7 +39,10 @@ class ExpertPublicationBoundaryTest {
             assertEquals(PublicationOutcome.Published("verified-owner-id"),
                 transport.publish(1, draft(media)))
         }
-        assertEquals(listOf(png, gif), sent)
+        assertEquals(listOf(png), sent)
+        val legacy = PublicationCoordinator(studio(gif), vectorOnly, gateway)
+        assertEquals(PublicationOutcome.ImageNotAllowed, legacy.publish(1, draft(gif)))
+        assertEquals(listOf(png), sent)
     }
 
     @Test fun changedTypedMediaOrImportedBytesCannotPublish() = runBlocking {

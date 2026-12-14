@@ -1,0 +1,53 @@
+package com.alroy.pointify.engine
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import com.alroy.pointify.core.PointerRenderer
+import com.alroy.pointify.core.PointerRequest
+
+internal const val STILL_IMAGE_FRAME_MS = 150
+internal val stillImageScales: List<Float> = listOf(1f, .94f, .86f, .82f, .86f, .94f)
+
+/** Render a fixed effect into native cursor frames, without encoding a GIF or changing the image. */
+internal fun stillImagePointerFrames(request: PointerRequest, image: Bitmap): CursorGif.Clip {
+    val edge = 64
+    val design = request.design.validated().copy(opacity = 1f)
+    require(design.imageId != null)
+    val source = PointerRenderer.render(design, edge / design.sizeDp, image)
+    val width = source.bitmap.width
+    val height = source.bitmap.height
+    try {
+        val target = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        try {
+            val canvas = Canvas(target)
+            val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+            val frames = stillImageScales.map { scale ->
+                target.eraseColor(Color.TRANSPARENT)
+                canvas.save()
+                canvas.scale(scale, scale, source.x, source.y)
+                canvas.drawBitmap(source.bitmap, 0f, 0f, paint)
+                canvas.restore()
+                CursorGif.Frame(
+                    IntArray(width * height).also {
+                        target.getPixels(it, 0, width, 0, 0, width, height)
+                    },
+                    STILL_IMAGE_FRAME_MS.toLong()
+                )
+            }
+            return CursorGif.Clip(
+                width,
+                height,
+                frames,
+                frames.size,
+                frames.size * STILL_IMAGE_FRAME_MS.toLong(),
+                true
+            )
+        } finally {
+            target.recycle()
+        }
+    } finally {
+        source.bitmap.recycle()
+    }
+}

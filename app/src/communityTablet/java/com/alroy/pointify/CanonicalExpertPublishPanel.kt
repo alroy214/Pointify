@@ -54,8 +54,8 @@ internal fun CanonicalExpertPublishPanel(publisher: ExpertPreviewPublisher) {
         }
     }
 
-    fun generate(subject: ExpertPreviewSubject, animated: Boolean) = action {
-        review = publisher.generate(checkNotNull(availableSlot), subject, animated)
+    fun generate(subject: ExpertPreviewSubject) = action {
+        review = publisher.generate(checkNotNull(availableSlot), subject)
         step = ExpertPublishStep.REVIEW
     }
 
@@ -96,7 +96,7 @@ private fun ExpertPublishDialog(
     busy: Boolean,
     canGenerate: Boolean,
     item: ExpertPreviewReview?,
-    onGenerate: (ExpertPreviewSubject, Boolean) -> Unit,
+    onGenerate: (ExpertPreviewSubject) -> Unit,
     onPublish: (ExpertPreviewReview) -> Unit,
     onClose: () -> Unit
 ) {
@@ -136,7 +136,7 @@ private fun ExpertPublishDialog(
 }
 
 @Composable
-private fun ExpertRecipeChoices(onGenerate: (ExpertPreviewSubject, Boolean) -> Unit) {
+private fun ExpertRecipeChoices(onGenerate: (ExpertPreviewSubject) -> Unit) {
     var subject by remember { mutableStateOf(ExpertPreviewSubject.DRAGON) }
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text(stringResource(R.string.pointify_expert_publish_review_hint))
@@ -151,11 +151,8 @@ private fun ExpertRecipeChoices(onGenerate: (ExpertPreviewSubject, Boolean) -> U
                 Text(if (it == subject) "✓ " + stringResource(label) else stringResource(label))
             }
         }
-        TextButton(onClick = { onGenerate(subject, false) }) {
+        TextButton(onClick = { onGenerate(subject) }) {
             Text(stringResource(R.string.pointify_expert_prepare_png))
-        }
-        TextButton(onClick = { onGenerate(subject, true) }) {
-            Text(stringResource(R.string.pointify_expert_prepare_gif))
         }
     }
 }

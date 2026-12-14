@@ -7,7 +7,6 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Handler
@@ -111,7 +110,7 @@ internal class AdaptiveScalingService : Service() {
 
     override fun onDestroy() {
         val session = PointerRequests.gifRequests.state.value
-        if (session != null) {
+        if (session != null && !session.continuous) {
             val app = applicationContext
             scope.launch(NonCancellable) {
                 recoverOperation<Unit>(propagateCancellation = false, onFailure = { error ->
@@ -140,12 +139,15 @@ internal class AdaptiveScalingService : Service() {
             Triple(state, displays, gif)
         }.collectLatest { (state, displays, gif) ->
             if (gif != null) {
-                trackGif(
-                    gif,
-                    effectiveDensities(gif.request, displays, state.displayScaleOverrides),
-                    binder,
-                    engine
-                )
+                // Ordinary playback owns native writes until this session ends.
+                if (!gif.continuous) {
+                    trackGif(
+                        gif,
+                        effectiveDensities(gif.request, displays, state.displayScaleOverrides),
+                        binder,
+                        engine
+                    )
+                }
                 return@collectLatest
             }
             val request = state.lastPointerRequest
@@ -192,24 +194,7 @@ internal class AdaptiveScalingService : Service() {
                 val size = PointerRenderer.pixelSize(gif.request.design, density)
                 val index = timeline.next(now, size)
                 if (index != null) {
-                    val icon = withContext(Dispatchers.IO) {
-                        val frame = gif.frames[index]
-                        val image = Bitmap.createBitmap(
-                            frame.pixels,
-                            gif.width,
-                            gif.height,
-                            Bitmap.Config.ARGB_8888
-                        )
-                        try {
-                            PointerRenderer.render(
-                                gif.request.design.copy(imageId = "native-gif-trial"),
-                                density,
-                                image
-                            ).icon()
-                        } finally {
-                            image.recycle()
-                        }
-                    }
+                    val icon = withContext(Dispatchers.Default) { gif.renderFrame(index, density) }
                     if (PointerRequests.gifRequests.submit(gif, icon, engine)) {
                         timeline.submitted(SystemClock.elapsedRealtime(), index, size)
                     }

@@ -47,11 +47,7 @@ internal fun RemoteExpertRecipePanel(
         busy = true
         scope.launch {
             try {
-                block()
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
-                stage = RecipeReviewStage.ERROR
+                attemptExpertReview(onFailure = { stage = RecipeReviewStage.ERROR }, action = block)
             } finally {
                 busy = false
             }
@@ -80,12 +76,8 @@ internal fun RemoteExpertRecipePanel(
     }
     LaunchedEffect(client, slot, pending, refreshGeneration) {
         val original = pending ?: return@LaunchedEffect
-        try {
+        attemptExpertReview(onFailure = { stage = RecipeReviewStage.ERROR }) {
             show(client.awaitReview(slot.slot, slot.ownerUid, original))
-        } catch (error: CancellationException) {
-            throw error
-        } catch (_: Exception) {
-            stage = RecipeReviewStage.ERROR
         }
     }
     TextButton(enabled = !busy, onClick = ::refresh) {
@@ -104,6 +96,16 @@ internal fun RemoteExpertRecipePanel(
             stage = RecipeReviewStage.CLOSED
             review = null
         })
+    }
+}
+
+private suspend fun attemptExpertReview(onFailure: () -> Unit, action: suspend () -> Unit) {
+    try {
+        action()
+    } catch (error: CancellationException) {
+        throw error
+    } catch (_: Exception) {
+        onFailure()
     }
 }
 

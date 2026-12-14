@@ -1,0 +1,83 @@
+name: Pointify live Firebase Preview acceptance
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [labeled]
+    branches: [integration/tablet-preview-all-ready]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pointify-live-firebase-preview-acceptance
+  cancel-in-progress: false
+
+jobs:
+  live-firebase-preview:
+    if: >-
+      github.repository == 'alroy214/Pointify' &&
+      (github.event_name == 'workflow_dispatch' ||
+        (github.event.pull_request.head.repo.full_name == github.repository &&
+         github.event.label.name == 'run-live-firebase-preview'))
+    runs-on: [self-hosted, pointify-android-preview-lab]
+    environment: pointify-live-firebase-preview
+    timeout-minutes: 40
+    env:
+      APP_APK: ${{ vars.POINTIFY_LAB_APP_APK }}
+      TEST_APK: ${{ vars.POINTIFY_LAB_TEST_APK }}
+      APP_SHA256: ${{ vars.POINTIFY_LAB_APP_SHA256 }}
+      TEST_SHA256: ${{ vars.POINTIFY_LAB_TEST_SHA256 }}
+      CERT_SHA256: ${{ vars.POINTIFY_LAB_CERT_SHA256 }}
+      QA_AUTHORIZATION: ${{ vars.POINTIFY_LAB_DISPOSABLE_ACCOUNT_APPROVED }}
+      FIREBASE_PROJECT: pointify-community-preview
+    steps:
+      - name: Verify dedicated runner and exact signed artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$QA_AUTHORIZATION" == "disposable-preview-only" ]]
+          [[ "$APP_APK" == /* && "$TEST_APK" == /* && -f "$APP_APK" && -f "$TEST_APK" ]]
+          [[ "$APP_SHA256" =~ ^[a-f0-9]{64}$ && "$TEST_SHA256" =~ ^[a-f0-9]{64}$ && "$CERT_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          [[ "$APP_SHA256" != "$TEST_SHA256" ]]
+          verify() {
+            local file="$1" expected="$2" cert
+            [[ "$(sha256sum -- "$file" | cut -d' ' -f1)" == "$expected" ]]
+            cert="$(apksigner verify --print-certs "$file" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+            [[ "$cert" == "$CERT_SHA256" ]]
+          }
+          verify "$APP_APK" "$APP_SHA256"
+          verify "$TEST_APK" "$TEST_SHA256"
+          [[ "$(apkanalyzer manifest application-id "$APP_APK")" == com.alroy.pointify.preview ]]
+          [[ "$(apkanalyzer manifest application-id "$TEST_APK")" == com.alroy.pointify.preview.test ]]
+          mapfile -t devices < <(adb devices | awk 'NR>1 && $2=="device" {print $1}')
+          [[ ${#devices[@]} -eq 1 ]]
+          printf 'ANDROID_SERIAL=%s\n' "${devices[0]}" >> "$GITHUB_ENV"
+          [[ "$(adb -s "${devices[0]}" shell getprop ro.product.cpu.abi | tr -d '\r')" == arm64-v8a ]]
+      - name: Install exact Preview and acceptance APKs
+        shell: bash
+        run: |
+          set -euo pipefail
+          adb install -r "$APP_APK"
+          adb install -r -t "$TEST_APK"
+      - name: Run all three installed-app scenarios against live Firebase
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The instrumentation must reject non-Preview and non-disposable identities itself.
+          # A missing, skipped or unverified method must fail, not count as an acceptance result.
+          for scenario in liveGifCreatePublishAndGuestPlayback liveHideRestoreWithDirectLink livePermanentAccountDeletion; do
+            log="$(mktemp)"
+            trap 'rm -f -- "$log"' EXIT
+            adb shell am instrument -w -r \
+              -e class "com.alroy.pointify.LiveFirebasePreviewAcceptanceTest#$scenario" \
+              -e pointifyFirebaseProject "$FIREBASE_PROJECT" \
+              -e pointifyDisposablePreviewOnly true \
+              com.alroy.pointify.preview.test/androidx.test.runner.AndroidJUnitRunner > "$log" 2>&1
+            if grep -Eiq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_STATUS_CODE: (-[1-4])|no tests found' "$log" ||
+              ! grep -Eq '^OK \(1 test\)[[:space:]]*$' "$log"; then
+              printf 'Live scenario failed or did not execute: %s\n' "$scenario" >&2
+              exit 1
+            fi
+            printf 'Live scenario passed: %s\n' "$scenario"
+            rm -f -- "$log"
+          done

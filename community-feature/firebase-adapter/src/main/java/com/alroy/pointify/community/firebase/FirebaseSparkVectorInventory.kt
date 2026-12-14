@@ -24,7 +24,9 @@ internal class FirebaseSparkVectorInventory(
         }
 
     override suspend fun independentCompleteAbsence(fence: SparkPrivateBackupErasure.Fence): Boolean =
-        namespaceClosed(fence) && (1..10).all { slot -> reviewed(fence, slot)?.let { absent(it) } == true }
+        namespaceClosed(fence) && (1..10).all { slot ->
+            readReviewed(fence, slot)?.let { absent(it) } == true
+        }
 
     override suspend fun markSlotVerified(reviewed: FirebaseSparkCanonicalVectorStage.ReviewedSlot): Boolean =
         readReviewed(reviewed.fence, reviewed.slot) == reviewed && absent(reviewed)

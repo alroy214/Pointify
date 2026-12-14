@@ -97,6 +97,28 @@ def _owner_id(uid, job):
     return owner, f"{owner}-{job}"
 
 
+def _visibility_path(owner):
+    return f"communityAccountVisibility/{owner}"
+
+
+def _is_visible(marker):
+    # Only the trusted gateway will own these documents; unknown states fail closed.
+    return marker is None or marker.get("state") == "visible"
+
+
+def _mark_owner_visible(db, expert, records):
+    owners = {record.get("ownerKey") for record in records
+              if record and type(record.get("ownerKey")) is str
+              and re.fullmatch(ID, record["ownerKey"])}
+    keys = sorted(owners)
+    markers = _read(db, tuple(_visibility_path(key) for key in keys)) if keys else []
+    visible = {key for key, marker in zip(keys, markers, strict=True) if _is_visible(marker)}
+    return [bool(record) and (record.get("ownerKey") in visible
+            if type(record.get("ownerKey")) is str and re.fullmatch(ID, record["ownerKey"])
+            else "ownerKey" not in record and expert.get("requireAttributedPublicMedia") is not True)
+            for record in records]
+
+
 def _slot_status(db, uid, slot, clock):
     c, e = _read(db, ("config/community", "config/expertRecipeQueue"))
     _policy(c, e, uid)
@@ -167,12 +189,14 @@ def _publish(db, uid, job, reviewed, clock):
     doc_id = sha256(identifier.encode()).hexdigest()
     paths = ("config/community", "config/expertRecipeQueue", f"expertV2TrustedJobs/{identifier}",
              f"expertV2PrivateReviews/{identifier}", f"expertV2PublicMedia/{doc_id}",
-             f"expertV2PublicationCounts/{owner}", "expertV2PublicFeed/recent")
+             f"expertV2PublicationCounts/{owner}", "expertV2PublicFeed/recent", _visibility_path(owner))
     txn = db.request("beginTransaction", {})["transaction"]
     committed = False
     try:
-        c, e, state, item, public, count, feed = _read(db, paths, txn)
+        c, e, state, item, public, count, feed, visibility = _read(db, paths, txn)
         _policy(c, e, uid, write=True)
+        if not _is_visible(visibility):
+            raise Denied()
         if not state or state.get("owner") != owner:
             raise Unavailable()
         if state.get("status") == "published" and public:
@@ -196,6 +220,7 @@ def _publish(db, uid, job, reviewed, clock):
             raise Conflict()
         reply = {key: item[key] for key in ("payload", "sha256", "mime", "hotspotX", "hotspotY")}
         reply["status"] = "published"
+        reply["ownerKey"] = owner
         def write(path, record, create=False):
             result = {"update": {"name": db.path(path), "fields": fields(record)}}
             if create:
@@ -221,7 +246,8 @@ def _guest(db, identifier):
     c, e, public = _read(db, ("config/community", "config/expertRecipeQueue",
                               f"expertV2PublicMedia/{identifier}"))
     _policy(c, e, public=True)
-    if not public or public.get("status") != "published":
+    if (not public or public.get("status") != "published"
+            or not _mark_owner_visible(db, e, [public])[0]):
         raise Unavailable()
     return _wire_image(public, binary=True)
 
@@ -236,12 +262,13 @@ def _feed(db):
         raise Unavailable()
     if not ids:
         return {"items": []}
-    # One bounded lookup. Do not pull or expose binary payloads, owner identity or prompts for browsing.
+    # One bounded lookup. Do not pull or expose binary payloads, owner identity or prompts in the guest response.
     metadata = _read(db, tuple(f"expertV2PublicMedia/{identifier}" for identifier in ids),
-                     mask=["status", "mime", "sha256", "hotspotX", "hotspotY"])
+                     mask=["status", "mime", "sha256", "hotspotX", "hotspotY", "ownerKey"])
+    visible = _mark_owner_visible(db, e, metadata)
     return {"items": [{"id": identifier} | _public_image_metadata(record)
-                      for identifier, record in zip(ids, metadata, strict=True)
-                      if record and record.get("status") == "published"]}
+                      for identifier, record, allowed in zip(ids, metadata, visible, strict=True)
+                      if allowed and record and record.get("status") == "published"]}
 
 
 def _principal(env, verify):

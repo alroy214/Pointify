@@ -69,8 +69,6 @@ jobs:
           python3 prototypes/expert-repro/preview-firebase-config.py "$config_dir"
           printf 'POINTIFY_PREVIEW_FIREBASE_DIR=%s\n' "$config_dir" >> "$GITHUB_ENV"
       - name: Prepare shared emulator APKs
-        env:
-          POINTIFY_95_LINKED_MOTION_TEST: ${{ github.event_name == 'pull_request' && github.repository == 'alroy214/Pointify' && github.event.pull_request.number == 95 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'integration/tablet-preview-all-ready' }}
         run: |
           set -euo pipefail
           mkdir -p ci-apks
@@ -87,11 +85,7 @@ jobs:
               firebase_build+=("-PpointifyPreviewFirebasePath=$POINTIFY_PREVIEW_FIREBASE_DIR")
               firebase_verify+=(--firebase-config "$POINTIFY_PREVIEW_FIREBASE_DIR/pointify-community-preview.json")
             fi
-            linked_motion=()
-            if [[ "$POINTIFY_95_LINKED_MOTION_TEST" == true ]]; then
-              linked_motion+=("-PpointifyLocalLinkedMotion=true")
-            fi
-            gradle :app:lintRelease :app:assembleRelease -PpointifyPreview=true -PpointifyVersion="$POINTIFY_VERSION" -PpointifyVersionCode="$POINTIFY_VERSION_CODE" "${expert[@]}" "${firebase_build[@]}" "${linked_motion[@]}"
+            gradle :app:lintRelease :app:assembleRelease -PpointifyPreview=true -PpointifyVersion="$POINTIFY_VERSION" -PpointifyVersionCode="$POINTIFY_VERSION_CODE" "${expert[@]}" "${firebase_build[@]}"
             if [[ ${#expert[@]} -ne 0 ]]; then
               python3 prototypes/expert-repro/preview-package.py verify \
                 app/build/outputs/apk/release/app-release.apk ci-apks/app-debug.apk "$ANDROID_HOME/build-tools/37.0.0" --downloadable-sprite "${firebase_verify[@]}"
@@ -103,15 +97,6 @@ jobs:
             gradle :app:lintRelease :app:assembleRelease -PpointifyPreview=true
           fi
           cp app/build/outputs/apk/release/app-release.apk ci-apks/preview-release.apk
-          if [[ "$POINTIFY_95_LINKED_MOTION_TEST" == true ]]; then
-            aapt2="$ANDROID_HOME/build-tools/37.0.0/aapt2"
-            linked_flag=$("$aapt2" dump resources ci-apks/preview-release.apk | awk '/ bool\/pointify_local_linked_motion$/ { getline; print $NF }')
-            [[ "$linked_flag" == true ]] || {
-              echo "::error::Expected packaged linked-motion flag true, found ${linked_flag:-missing}."
-              exit 1
-            }
-            printf 'Packaged linked-motion test flag: %s\n' "$linked_flag"
-          fi
           (cd ci-apks && sha256sum *.apk > SHA256SUMS.txt)
           python3 scripts/ci-instrumentation.py --self-test
       - uses: actions/upload-artifact@v7

@@ -1,6 +1,6 @@
 <resources>
-    <string name="designer_linked_generate">Animar una parte con Nano</string>
+    <string name="designer_linked_generate">Animar</string>
     <string name="designer_linked_local">Vista previa solo en este dispositivo. No se guarda ni se publica nada.</string>
     <string name="designer_linked_unavailable">Nano debe estar listo en este dispositivo. El diseño estático no cambia.</string>
-    <string name="designer_linked_unsupported">No se pudo crear la animación. Prueba a describir una parte que se balancee.</string>
+    <string name="designer_linked_unsupported">No se pudo crear la animación. Describe qué debe moverse y qué debe quedar fijo.</string>
 </resources>

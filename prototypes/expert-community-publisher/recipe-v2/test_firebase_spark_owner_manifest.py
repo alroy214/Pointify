@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 import unittest
 
 from firebase_spark_expert_erasure import ExpertPublication
-from firebase_spark_owner_manifest import ReviewedExpert, build_owner_manifest
+from firebase_spark_owner_manifest import ReviewedExpert, build_owner_manifest, read_owner_manifest
 
 class SparkOwnerManifestTest(unittest.TestCase):
     time = datetime(2026, 12, 14, tzinfo=timezone.utc)
@@ -39,3 +39,27 @@ class SparkOwnerManifestTest(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 self.build(invalid)
+
+    def test_current_generation_roundtrip_and_missing_page_fails(self):
+        review = [self.row(0), self.row(1)]
+        docs = self.build(review)
+        result = read_owner_manifest(self.uid, read=docs.get, now=self.time)
+        self.assertEqual(result, tuple(row.publication for row in review))
+        key = f"accountErasureExpertManifests/{self.uid}/pages/{self.manifest}_000"
+        del docs[key]
+        with self.assertRaises(ValueError):
+            read_owner_manifest(self.uid, read=docs.get, now=self.time)
+
+    def test_replaced_generation_returns_no_cleanup_input(self):
+        docs = self.build([self.row(1)])
+        root = f"accountErasureExpertManifests/{self.uid}"
+        reads = 0
+        def change(path):
+            nonlocal reads
+            if path == root:
+                reads += 1
+                if reads == 2:
+                    return {**docs[root], "manifestId":"c"*64}
+            return docs.get(path)
+        with self.assertRaises(ValueError):
+            read_owner_manifest(self.uid, read=change, now=self.time)

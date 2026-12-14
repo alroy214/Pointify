@@ -77,7 +77,8 @@ internal class FirebaseSparkOwnerProgress(app: FirebaseApp) : NativeSparkVerifie
             checkedFence.getLong("schema") != 1L || checkedFence.getString("uid") != owner.uid ||
             checkedFence.getLong("createdAtMs") != owner.createdAtMs ||
             checkedFence.getString("operation") != owner.operation ||
-            checkedFence.getString("state") != "ready"
+            checkedFence.getString("state") != "ready" ||
+            checkedFence.getString("writerFenceContract") != "pointify-native-erasure-all-writers-v1"
         ) return null
         val ordinal = if (!progress.exists()) 0 else {
             val index = progress.getLong("ordinal") ?: return null

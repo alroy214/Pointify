@@ -97,7 +97,8 @@ internal class FirebaseSparkOwnerErasureSession(
             document.getString("uid") == binding.uid &&
             document.getLong("createdAtMs") == binding.createdAtMs &&
             document.getString("operation") == binding.operation &&
-            document.getString("state") == "ready"
+            document.getString("state") == "ready" &&
+            document.getString("writerFenceContract") == "pointify-native-erasure-all-writers-v1"
 
     internal companion object {
         const val JOBS = "communityAccountErasureOperations"

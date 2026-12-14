@@ -10,6 +10,85 @@ concurrency:
   group: pointify-preview-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
+  firebase-live-readiness:
+    if: github.event.pull_request.number == 218 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/native-spark-account-cleanup'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Read actual Firebase Preview guest catalog and configuration (no writes)
+        env:
+          POINTIFY_PREVIEW_FIREBASE_CLIENT_CONFIG: ${{ vars.POINTIFY_PREVIEW_FIREBASE_CLIENT_CONFIG }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          from urllib import request, error, parse
+          import sys
+
+          config = json.loads(os.environ.get("POINTIFY_PREVIEW_FIREBASE_CLIENT_CONFIG") or "{}")
+          project = "pointify-community-preview"
+          if config.get("projectId") != project:
+              sys.exit("BLOCKED: expected exact Firebase Preview project")
+          key = config.get("apiKey", "")
+          if not re.fullmatch(r"AIza[A-Za-z0-9_-]{35}", key):
+              sys.exit("BLOCKED: missing registered Preview client API key")
+          base = f"https://firestore.googleapis.com/v1/projects/{project}/databases/(default)/documents"
+          class NoRedirect(request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+          opener = request.build_opener(NoRedirect())
+
+          def call(path, label, body=None):
+              url = base + path + "?" + parse.urlencode({"key": key})
+              req = request.Request(url, data=None if body is None else json.dumps(body).encode(),
+                                    headers={"Content-Type": "application/json"})
+              try:
+                  with opener.open(req, timeout=15) as reply:
+                      value = json.loads(reply.read(262144))
+                      print(f"{label}: HTTP {reply.status}", flush=True)
+                      return value
+              except error.HTTPError as exc:
+                  print(f"{label}: HTTP {exc.code}", flush=True)
+                  return None
+              except (OSError, ValueError):
+                  print(f"{label}: network or response failure", flush=True)
+                  return None
+
+          settings = call("/config/community", "Live community configuration")
+          if isinstance(settings, dict):
+              fields = settings.get("fields", {})
+              for name in ("enabled", "writesEnabled"):
+                  flag = fields.get(name, {}).get("booleanValue")
+                  print(f"{name}: {flag if isinstance(flag, bool) else 'not exposed'}")
+          query = {"structuredQuery": {
+              "from": [{"collectionId": "designs"}],
+              "where": {"fieldFilter": {"field": {"fieldPath": "status"}, "op": "EQUAL",
+                                        "value": {"stringValue": "published"}}},
+              "orderBy": [{"field": {"fieldPath": "createdAt"}, "direction": "DESCENDING"}],
+              "limit": 1}}
+          rows = call(":runQuery", "Live guest published design query", query)
+          if not isinstance(rows, list):
+              sys.exit("BLOCKED: guest query was not verified")
+          docs = [row["document"] for row in rows if "document" in row]
+          print(f"Published guest sample count (max one): {len(docs)}")
+          if docs:
+              prefix = f"projects/{project}/databases/(default)/documents/designs/"
+              name = docs[0].get("name", "")
+              if not name.startswith(prefix) or "/" in name[len(prefix):]:
+                  sys.exit("BLOCKED: unexpected document reference")
+              path = "/designs/" + parse.quote(name[len(prefix):], safe="")
+              if call(path, "Live guest direct design read") is None:
+                  sys.exit("BLOCKED: direct guest read failed")
+          else:
+              print("Direct design read not tested: no published sample")
+          print("READ-ONLY readiness only. No Android installation, owner authentication, Hide/Restore, erasure, or GIF acceptance.")
+          PY
   quality:
     uses: ./.github/workflows/code-quality.yml
   validate:

@@ -102,8 +102,17 @@ class Firestore:
                 return json.loads(reply.read(12_000_000))
         except HTTPError as err:
             # No request content, credentials, or upstream diagnostics in user-facing errors.
-            response = json.loads(err.read(8192))
-            raise FirestoreError(response.get("error", {}).get("status", str(err.code))) from None
+            try:
+                response = json.loads(err.read(8192))
+            except (ValueError, UnicodeError):
+                response = None
+            envelopes = response if type(response) is list else [response]
+            statuses = {entry["error"].get("status") for entry in envelopes
+                        if type(entry) is dict and type(entry.get("error")) is dict
+                        and type(entry["error"].get("status")) is str
+                        and re.fullmatch(r"[A-Z_]{3,40}", entry["error"]["status"])}
+            fallback = "PERMISSION_DENIED" if err.code == 403 else str(err.code)
+            raise FirestoreError(next(iter(statuses)) if len(statuses) == 1 else fallback) from None
 
     def path(self, segments):
         require(all(isinstance(s, str) and re.fullmatch(r"[^/\x00-\x1f\x7f]{1,200}", s)

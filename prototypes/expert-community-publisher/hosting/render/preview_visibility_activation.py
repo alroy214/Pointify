@@ -112,8 +112,13 @@ def verify_preview_publication_inventory(db, tx, *, reviewed_provider_scope, rev
         for item in data:
             if type(item) is not dict:
                 raise ValueError("invalid inventory response")
+            if "error" in item:
+                error = item["error"]
+                if type(error) is dict and error.get("status") == "PERMISSION_DENIED":
+                    raise FirestoreError("PERMISSION_DENIED")
+                raise FirestoreError("STREAM_ERROR")
             if "document" not in item:
-                if "readTime" not in item or "error" in item:
+                if "readTime" not in item:
                     raise ValueError("incomplete inventory response")
                 continue
             document = item["document"]
@@ -129,9 +134,11 @@ def verify_preview_publication_inventory(db, tx, *, reviewed_provider_scope, rev
             or any(type(x) is not str or not _KEY.fullmatch(x) for x in reviewed_hidden_ids)
             or not callable(reviewed_provider_scope)):
         return False
+    phase = "provider_scope"
     try:
         if reviewed_provider_scope(db, tx) is not True:
             return False
+        phase = "feed_index"
         name = db.path(("expertV2PublicFeed", "recent"))
         feed, = db.request("POST", ":batchGet", {"documents":[name], "transaction":tx,
                                                 "mask":{"fieldPaths":["ids"]}})
@@ -141,11 +148,14 @@ def verify_preview_publication_inventory(db, tx, *, reviewed_provider_scope, rev
             found = feed["found"]
             if found["name"] != name or "missing" in feed:
                 return False
-            ids = decode_fields(found["fields"])["ids"]
+            # Match the public gateway: an index without an ids field does
+            # not publish anything. Still require the full media census below.
+            ids = decode_fields(found.get("fields", {})).get("ids", [])
         if (type(ids) is not list or len(ids) > 20
                 or any(type(x) is not str or not _KEY.fullmatch(x) for x in ids)
                 or len(set(ids)) != len(ids)):
             return False
+        phase = "media_index"
         media = "expertV2PublicMedia"
         inventory = rows(select(media, 81, ("status", "ownerKey")), media, 80)
         if not set(ids) <= inventory.keys():
@@ -164,6 +174,7 @@ def verify_preview_publication_inventory(db, tx, *, reviewed_provider_scope, rev
                 return False
             if state == "withdrawn" and identifier in ids:
                 return False
+            phase = "job_index"
             jobs = "expertV2TrustedJobs"
             matches = rows(select(jobs, 2, ("owner", "publicationId", "status", "publicationWithdrawn"),
                 where={"fieldFilter":{"field":{"fieldPath":"publicationId"}, "op":"EQUAL",
@@ -178,10 +189,11 @@ def verify_preview_publication_inventory(db, tx, *, reviewed_provider_scope, rev
                 return False
         return observed_hidden == reviewed_hidden_ids
     except FirestoreError as error:
-        note("inventory_read_denied" if error.code == "PERMISSION_DENIED" else "inventory_read_failed")
+        outcome = "read_denied" if error.code == "PERMISSION_DENIED" else "read_failed"
+        note("inventory_" + phase + "_" + outcome)
         return False
     except (RuntimeError, OSError, ValueError, TypeError, KeyError, StopIteration, AttributeError):
-        note("inventory_not_proven")
+        note("inventory_" + phase + "_not_proven")
         return False
 
 

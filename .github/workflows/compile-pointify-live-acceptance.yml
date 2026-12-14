@@ -2,9 +2,7 @@ name: Compile Pointify Preview acceptance pair
 on:
   push:
     branches: [test/pointify-live-firebase-acceptance]
-    paths:
-      - '.github/workflows/compile-pointify-live-acceptance.yml'
-      - 'app/src/communityTablet/androidTest/com/alroy/pointify/LiveFirebasePreviewAcceptanceTest.kt'
+    paths: ['.github/workflows/compile-pointify-live-acceptance.yml']
 permissions:
   contents: read
 jobs:

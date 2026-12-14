@@ -61,12 +61,12 @@ jobs:
           script: |
             adb shell wm size 1080x2400
             adb shell wm density 360
-            gradle :app:connectedDebugAndroidTest
+            bash scripts/ci-gradle-instrumentation.sh :app:connectedDebugAndroidTest
             mkdir -p test-results/phone
             cp -r app/build/outputs/androidTest-results/connected/. test-results/phone/
             adb shell wm size 1920x1200
             adb shell wm density 240
-            gradle :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.alroy.pointify.StudioNavigationTest
+            bash scripts/ci-gradle-instrumentation.sh :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.alroy.pointify.StudioNavigationTest
             mkdir -p test-results/tablet
             cp -r app/build/outputs/androidTest-results/connected/. test-results/tablet/
             adb shell wm size 1080x2400

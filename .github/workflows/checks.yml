@@ -139,6 +139,21 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: Resolve pinned Gradle plugins before booting API 31
+        if: matrix.api == '31'
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$(mktemp)"
+          trap 'rm -f "$log"' EXIT
+          if gradle --no-daemon --console=plain help 2>&1 | tee "$log"; then
+            exit 0
+          fi
+          if ! grep -Fq "Plugin [id: 'org.jetbrains.kotlin.plugin.compose', version: '2.4.21', apply: false] was not found" "$log"; then
+            exit 1
+          fi
+          echo "::warning::Compose plugin resolution failed before instrumentation; retrying dependency resolution once"
+          gradle --no-daemon --console=plain --refresh-dependencies help
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}

@@ -25,7 +25,7 @@ class PreviewExpertPublicationHandoffTest {
 
     @Test
     fun designerLinkDoesNotSubmitRecipeAndReviewRequiresExplicitCommunityAction() {
-        val fixture = candidate(animated = true)
+        val fixture = candidate(animated = false)
         val submissions = AtomicInteger()
         var destination by mutableStateOf(false)
         var ready by mutableStateOf(false)
@@ -47,8 +47,8 @@ class PreviewExpertPublicationHandoffTest {
                 }
             }
         }
-        compose.onNodeWithTag("expert-community-gif").performClick()
-        compose.onNodeWithTag("expert-community-gif").assertDoesNotExist()
+        compose.onNodeWithTag("expert-community-png").performClick()
+        compose.onNodeWithTag("expert-community-png").assertDoesNotExist()
         compose.onNodeWithTag("community-start-expert-review").assertIsNotEnabled()
         assertEquals(0, submissions.get())
         compose.runOnIdle { ready = true }

@@ -1,6 +1,0 @@
-<resources>
-    <string name="designer_linked_generate">Animate one part with Nano</string>
-    <string name="designer_linked_local">Device preview only. Nothing is saved or published.</string>
-    <string name="designer_linked_unavailable">Nano must already be ready on this device. Your still design is unchanged.</string>
-    <string name="designer_linked_unsupported">No usable part animation was created. Try describing one part that swings.</string>
-</resources>

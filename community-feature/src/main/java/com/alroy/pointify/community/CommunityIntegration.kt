@@ -55,6 +55,7 @@ class PublicationCoordinator(
             val publicMetadata = request.copy(title = "Pointer", description = "")
             val reviewed = draft.source?.expertReview
             val media = payload.expertMedia
+            if (media?.mime == "image/gif") return PublicationOutcome.ImageNotAllowed
             if (reviewed != null || media != null) {
                 if (reviewed == null || media == null || !reviewed.matches(media)) {
                     return PublicationOutcome.NeedsReview(slot, null, TransferStage.RESOLVE)

@@ -21,11 +21,10 @@ class ExpertPreviewPublisher internal constructor(
 
     suspend fun generate(
         slot: Int,
-        subject: ExpertPreviewSubject,
-        animated: Boolean
+        subject: ExpertPreviewSubject
     ): ExpertPreviewReview {
         val recipe =
-            ExpertPublishRecipe(subject.recipeId, animated, seeds.nextInt().toUInt().toLong())
+            ExpertPublishRecipe(subject.recipeId, false, seeds.nextInt().toUInt().toLong())
         val placeholder = CommunityPointer("Arrow", -1, -16777216, 32.0, 1.5, 1.0, 0.5, 0.5)
         return ExpertPreviewReview(
             flow.generateForReview(slot, CommunityCategory.OTHER, placeholder, recipe)

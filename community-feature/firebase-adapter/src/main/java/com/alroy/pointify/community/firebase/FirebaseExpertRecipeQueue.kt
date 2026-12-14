@@ -37,6 +37,7 @@ internal class FirebaseExpertRecipeQueue(private val db: FirebaseFirestore) {
         recipe: ExpertRecipeSubmission,
         stillOwner: () -> Boolean
     ): Int {
+        require(!recipe.animated)
         requireLiveFirestore(db)
         val fields = recipe.fields()
         val slots = db.collection("expertRecipeRequests").document(uid).collection("slots")

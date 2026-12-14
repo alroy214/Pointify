@@ -334,6 +334,10 @@ internal class CursorGifTimeline(private val clip: CursorGif.Clip, private val s
         error("GIF cycle has no frame at elapsed time")
     }
 
+    fun invalidateOutput() {
+        lastOutput = null
+    }
+
     fun submitted(nowMs: Long, frame: Int, size: Int) {
         lastSentMs = nowMs
         lastOutput = frame to size

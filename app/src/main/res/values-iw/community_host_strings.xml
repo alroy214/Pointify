@@ -37,4 +37,8 @@
     <string name="community_favorite_in_progress">שומר…</string>
     <string name="community_host_deletion_in_process">מחיקת החשבון מתבצעת.</string>
     <string name="community_host_back_to_studio">חזרה לסטודיו</string>
+    <string name="community_host_deletion_reauth">כדי להשלים את מחיקת החשבון, יש לאמת שוב את הזהות שלך.</string>
+    <string name="community_host_deletion_password">הסיסמה הנוכחית</string>
+    <string name="community_host_deletion_resume">אימות והמשך</string>
+    <string name="community_host_deletion_reauth_failed">אימות הזהות נכשל. אפשר לנסות שוב.</string>
 </resources>

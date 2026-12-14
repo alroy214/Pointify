@@ -66,6 +66,17 @@ class FirebaseCommunityHostSession(
     val accountVisibility = mutablePrivacy.asStateFlow()
     private val mutableDeletionInProcess = MutableStateFlow(false)
     val deletionInProcess = mutableDeletionInProcess.asStateFlow()
+    val deletionNeedsReauthentication = nativeSparkApplication?.deletionNeedsReauthentication
+        ?: MutableStateFlow(false).asStateFlow()
+
+    fun pendingDeletionRequiresPassword(): Boolean =
+        nativeSparkApplication?.pendingRequiresPassword() == true
+
+    suspend fun resumePendingDeletion(password: String?): Boolean {
+        if (closed || !mutableDeletionInProcess.value) return false
+        val receipt = foregroundDeletionReceipt ?: return false
+        return nativeSparkApplication?.resumePendingDeletion(receipt, password) == true
+    }
     private var accountFencedForErasure: String? = null
     private var foregroundDeletionReceipt: String? = null
     private var checkedPendingUid: String? = null

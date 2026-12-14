@@ -60,7 +60,7 @@ class NativeSparkErasureWorker(
         internal val RECEIPT = Regex("[a-f0-9]{64}")
 
         /** WorkManager SQLite owns scheduling/retry across restarts. One job per receipt. */
-        suspend fun enqueue(context: Context, receipt: String) {
+        suspend fun enqueue(context: Context, receipt: String, replace: Boolean = false) {
             require(RECEIPT.matches(receipt))
             val request = OneTimeWorkRequestBuilder<NativeSparkErasureWorker>()
                 .setInputData(workDataOf(RECEIPT_KEY to receipt))
@@ -71,7 +71,9 @@ class NativeSparkErasureWorker(
                 .digest(receipt.toByteArray(Charsets.US_ASCII))
                 .joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
             WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
-                "pointify.spark.erasure.$fingerprint", ExistingWorkPolicy.KEEP, request,
+                "pointify.spark.erasure.$fingerprint",
+                if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
+                request,
             ).await()
         }
     }

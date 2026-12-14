@@ -212,7 +212,7 @@ internal class FirebaseSparkNativePreparation(context: Context, app: FirebaseApp
             val profile = db.document(profilePath).get(Source.SERVER).await()
             checkCurrent(binding)
             if (profile.metadata.isFromCache || !profile.exists()) return false
-            val handle = profile.getString("handle")?.let { "handles/$it" }
+            val handle = profile.getString("handle")?.takeIf { it.isNotBlank() }?.let { "handles/$it" }
             val pair = listOf(profilePath) + handles.filter { it == handle }
             if (handle != null && handle !in handles) return false
             if (deletePaths(binding, pair) != WriteResult.Committed) return false
@@ -328,8 +328,9 @@ internal class FirebaseSparkNativePreparation(context: Context, app: FirebaseApp
         // Pin all discovery queries to the same server snapshot. A local clock
         // or a mix of pages from different snapshots cannot define an inventory.
         val provisional = Binding(owner, receipt, "")
+        val operationName = "$DOCUMENTS/${FirebaseSparkOwnerErasureSession.JOBS}/${owner.operation}"
         val rows = post(provisional, "documents:batchGet", JSONObject()
-            .put("documents", JSONArray(listOf("$DOCUMENTS/${FirebaseSparkOwnerErasureSession.JOBS}/${owner.operation}")))
+            .put("documents", JSONArray(listOf(operationName)))
             .put("mask", JSONObject().put("fieldPaths", JSONArray(listOf("state", "clientReceipt")))))
         check(rows.length() == 1)
         val row = rows.getJSONObject(0)
@@ -609,6 +610,11 @@ internal class FirebaseSparkNativePreparation(context: Context, app: FirebaseApp
             file.failWrite(output)
             throw error
         }
+    }
+
+    suspend fun clear(receipt: String) = withContext(Dispatchers.IO) {
+        check(NativeSparkErasureWorker.RECEIPT.matches(receipt))
+        AtomicFile(File(directory, sha256(receipt) + ".json")).delete()
     }
 
     private fun sha256(value: String): String = MessageDigest.getInstance("SHA-256")

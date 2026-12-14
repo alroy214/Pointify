@@ -39,6 +39,10 @@ class FirebaseSparkApplicationErasure(
     )
     private val acknowledgement = NativeSparkLocalAuthAcknowledgement(applicationContext)
     private val preparation = FirebaseSparkNativePreparation(applicationContext, app)
+    private val needsConfirmation = MutableStateFlow(false)
+    internal val deletionNeedsReauthentication = needsConfirmation.asStateFlow()
+    @Volatile private var confirmationReceipt: String? = null
+    @Volatile private var credentialReauthentication: FirebaseSparkCredentialReauthentication? = null
 
     @Volatile private var provider: FirebaseSparkNativeErasureProvider? = null
     @Volatile private var hostActivity: WeakReference<Activity>? = null
@@ -97,6 +101,7 @@ class FirebaseSparkApplicationErasure(
             activity = { checkNotNull(hostActivity?.get()) },
             webClientId = webClientId,
         )
+        credentialReauthentication = reauth
         val session = FirebaseSparkOwnerErasureSession(
             app,
             reauthenticateUser = { false },
@@ -154,6 +159,39 @@ class FirebaseSparkApplicationErasure(
     internal suspend fun enqueueAccepted(receipt: String) =
         NativeSparkErasureWorker.enqueue(applicationContext, receipt)
 
+    internal fun pendingRequiresPassword(): Boolean =
+        auth.currentUser?.let { credentialReauthentication?.method(it) } ==
+            FirebaseSparkCredentialReauthentication.Method.Password
+
+    internal suspend fun resumePendingDeletion(receipt: String, password: String?): Boolean {
+        if (confirmationReceipt != receipt || !needsConfirmation.value) return false
+        val user = auth.currentUser ?: return false
+        val owner = requestOwner(user) ?: return false
+        if (recovery.readCurrentPending()?.receipt != receipt) return false
+        val reauth = credentialReauthentication ?: return false
+        if (!reauth.authenticate(user, password)) return false
+        if (auth.currentUser?.let(::requestOwner) != owner) return false
+        auth.currentUser?.getIdToken(true)?.await()
+        if (auth.currentUser?.let(::requestOwner) != owner ||
+            recovery.readCurrentPending()?.receipt != receipt
+        ) return false
+        // The old work stopped at a provider-required reauthentication pause.
+        // Explicit confirmation schedules a fresh attempt without new consent.
+        NativeSparkErasureWorker.enqueue(applicationContext, receipt, replace = true)
+        confirmationReceipt = null
+        needsConfirmation.value = false
+        return true
+    }
+
+    private suspend fun finishLocal(receipt: String) {
+        withContext(NonCancellable) {
+            preparation.clear(receipt)
+            confirmationReceipt = null
+            needsConfirmation.value = false
+            completedReceipt.value = receipt
+        }
+    }
+
     private suspend fun terminalObserved(receipt: String): Boolean {
         val result = db.collection(FirebaseSparkOwnerErasureSession.RECEIPTS).document(receipt)
             .get(Source.SERVER).await()
@@ -168,11 +206,11 @@ class FirebaseSparkApplicationErasure(
         // A durable acknowledgement means the exact Firebase Auth delete RPC succeeded;
         // it does not mean an independent E2E observer has verified the backend.
         if (acknowledgement.contains(receipt)) {
-            completedReceipt.value = receipt
+            finishLocal(receipt)
             return NativeSparkWorkOutcome.AuthDeletionAcknowledged
         }
         if (terminalObserved(receipt)) {
-            completedReceipt.value = receipt
+            finishLocal(receipt)
             return NativeSparkWorkOutcome.VerifiedTerminal
         }
         val bound = provider ?: return NativeSparkWorkOutcome.MoreWorkOrUnresolved
@@ -181,11 +219,16 @@ class FirebaseSparkApplicationErasure(
         if (accepted?.receipt != receipt) return NativeSparkWorkOutcome.MoreWorkOrUnresolved
         // Newly accepted requests execute the native owner-scoped pipeline.
         // Previously admitted sealed requests retain their existing runner.
-        val outcome = preparation.process(receipt, acknowledgement) ?: bound.step(receipt)
+        val nativeOutcome = preparation.process(receipt, acknowledgement)
+        val outcome = nativeOutcome ?: bound.step(receipt)
+        if (nativeOutcome == NativeSparkWorkOutcome.NeedsFreshConfirmation) {
+            confirmationReceipt = receipt
+            needsConfirmation.value = true
+        }
         if (outcome == NativeSparkWorkOutcome.AuthDeletionAcknowledged ||
             outcome == NativeSparkWorkOutcome.VerifiedTerminal
         ) {
-            completedReceipt.value = receipt
+            finishLocal(receipt)
         }
         return outcome
     }

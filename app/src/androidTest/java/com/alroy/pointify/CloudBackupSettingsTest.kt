@@ -83,7 +83,8 @@ class CloudBackupSettingsTest {
         clickAccount("account-backup-restore")
         compose.waitUntil(10_000) {
             compose.onAllNodes(
-                hasText(text(R.string.backup_restore_confirm)) and hasClickAction() and hasAnyAncestor(isDialog())
+                hasText(text(R.string.backup_restore_confirm)) and hasClickAction() and
+                    hasAnyAncestor(isDialog())
             ).fetchSemanticsNodes().size == 1
         }
         dialogText(R.string.backup_restore_confirm).assertExists()

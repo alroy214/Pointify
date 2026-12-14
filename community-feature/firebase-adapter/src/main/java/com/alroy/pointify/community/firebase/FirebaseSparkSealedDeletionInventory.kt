@@ -21,31 +21,40 @@ internal class FirebaseSparkSealedDeletionInventory(
         require(app.options.projectId == "pointify-community-preview")
     }
 
-    suspend fun isReady(subject: SparkErasureOwner): Boolean =
-        bound(subject) && admission(subject).get(Source.SERVER).await().let { reviewed(it, subject) } != null &&
-            bound(subject)
+    suspend fun isReady(subject: SparkErasureOwner): Boolean {
+        if (!bound(subject)) return false
+        val document = admission(subject).get(Source.SERVER).await()
+        return reviewed(document, subject) != null && bound(subject)
+    }
 
     fun reviewedRevision(tx: Transaction, subject: SparkErasureOwner): String? =
         if (bound(subject)) reviewed(tx.get(admission(subject)), subject)?.revision else null
 
-    override suspend fun verifyVectorNamespaceClosed(fence: SparkPrivateBackupErasure.Fence): Boolean =
+    override suspend fun verifyVectorNamespaceClosed(
+        fence: SparkPrivateBackupErasure.Fence,
+    ): Boolean =
         readReviewed(fence) != null
 
-    override suspend fun reviewedExpertPublicIds(fence: SparkPrivateBackupErasure.Fence): Set<String>? =
+    override suspend fun reviewedExpertPublicIds(
+        fence: SparkPrivateBackupErasure.Fence,
+    ): Set<String>? =
         readReviewed(fence)?.ids
 
-    override suspend fun verifyVectorPublicLinksAndCachesAbsent(fence: SparkPrivateBackupErasure.Fence): Boolean {
+    override suspend fun verifyVectorPublicLinksAndCachesAbsent(
+        fence: SparkPrivateBackupErasure.Fence,
+    ): Boolean {
         val subject = subject(fence) ?: return false
         val seal = readReviewed(fence) ?: return false
-        val accepted = db.collection(FirebaseSparkOwnerErasureSession.JOBS).document(subject.operation)
-            .get(Source.SERVER).await()
+        val accepted = operation(subject).get(Source.SERVER).await()
         val receipt = accepted.getString("clientReceipt") ?: return false
         val requestedAt = accepted.getTimestamp("requestedAt") ?: return false
         if (accepted.metadata.isFromCache || !bound(subject) ||
-            accepted.getString("uid") != subject.uid || accepted.getLong("createdAtMs") != subject.createdAtMs ||
+            accepted.getString("uid") != subject.uid ||
+            accepted.getLong("createdAtMs") != subject.createdAtMs ||
             accepted.getString("state") != "requested" || !HEX.matches(receipt)
         ) return false
-        val proof = db.collection(VECTOR_COMPLETION).document(subject.operation).get(Source.SERVER).await()
+        val proof = db.collection(VECTOR_COMPLETION).document(subject.operation)
+            .get(Source.SERVER).await()
         val row = proof.data ?: return false
         val observedAt = proof.getTimestamp("observedAt") ?: return false
         return !proof.metadata.isFromCache && row.keys == VECTOR_KEYS &&
@@ -59,9 +68,9 @@ internal class FirebaseSparkSealedDeletionInventory(
     private suspend fun readReviewed(fence: SparkPrivateBackupErasure.Fence): Seal? {
         val subject = subject(fence) ?: return null
         if (!bound(subject)) return null
-        val reviewed = reviewed(admission(subject).get(Source.SERVER).await(), subject) ?: return null
-        val accepted = db.collection(FirebaseSparkOwnerErasureSession.JOBS).document(subject.operation)
-            .get(Source.SERVER).await()
+        val document = admission(subject).get(Source.SERVER).await()
+        val reviewed = reviewed(document, subject) ?: return null
+        val accepted = operation(subject).get(Source.SERVER).await()
         return reviewed.takeIf {
             !accepted.metadata.isFromCache && accepted.getString("uid") == subject.uid &&
                 accepted.getLong("createdAtMs") == subject.createdAtMs &&
@@ -69,13 +78,18 @@ internal class FirebaseSparkSealedDeletionInventory(
         }
     }
 
-    private fun admission(subject: SparkErasureOwner) = db.collection(INVENTORIES).document(subject.operation)
+    private fun admission(subject: SparkErasureOwner) =
+        db.collection(INVENTORIES).document(subject.operation)
+
+    private fun operation(subject: SparkErasureOwner) =
+        db.collection(FirebaseSparkOwnerErasureSession.JOBS).document(subject.operation)
 
     private fun bound(subject: SparkErasureOwner): Boolean =
         auth.currentUser?.let(::owner) == subject
 
     private fun subject(fence: SparkPrivateBackupErasure.Fence): SparkErasureOwner? =
-        SparkErasureOwner(fence.uid, fence.accountCreatedAtMillis).takeIf { it.operation == fence.jobId }
+        SparkErasureOwner(fence.uid, fence.accountCreatedAtMillis)
+            .takeIf { it.operation == fence.jobId }
 
     private fun reviewed(doc: DocumentSnapshot, subject: SparkErasureOwner): Seal? {
         val row = doc.data ?: return null
@@ -107,10 +121,12 @@ internal class FirebaseSparkSealedDeletionInventory(
         const val VECTOR_COMPLETION = "accountErasureRuntimeVectorAbsence"
         val HEX = Regex("[a-f0-9]{64}")
         val INVENTORY_KEYS = setOf(
-            "schema", "uid", "createdAtMs", "operation", "state", "revision", "expertPublicIds", "expertOrigins",
+            "schema", "uid", "createdAtMs", "operation", "state", "revision",
+            "expertPublicIds", "expertOrigins",
         )
         val VECTOR_KEYS = setOf(
-            "schema", "uid", "createdAtMs", "operation", "clientReceipt", "inventoryRevision", "state", "observedAt",
+            "schema", "uid", "createdAtMs", "operation", "clientReceipt",
+            "inventoryRevision", "state", "observedAt",
         )
     }
 }

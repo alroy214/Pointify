@@ -84,7 +84,8 @@ match /communityAccountErasureOperations/{key} {
 
 match /communityAccountErasureClientReceipts/{receipt} {
   // Opaque capability, exact GET only: never returns owner, job ID or timestamps.
-  allow get: if nativeErasureOpaqueReceipt(receipt) && nativeErasureInProcess(resource.data);
+  allow get: if nativeErasureOpaqueReceipt(receipt) && (nativeErasureInProcess(resource.data)
+    || (resource.data.keys().hasOnly(['state']) && resource.data.state == 'verified_deleted'));
   allow create: if nativeErasureFreshOwner() && nativeErasureOpaqueReceipt(receipt)
     && nativeErasureInProcess(request.resource.data)
     && nativeErasureNewPairedRequest(receipt);

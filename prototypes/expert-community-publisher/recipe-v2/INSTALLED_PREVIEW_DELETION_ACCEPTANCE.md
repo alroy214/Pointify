@@ -50,3 +50,10 @@ generation disappearance. The authorized test observer must verify another
 owner and an already saved local copy are unchanged. This run is not ready
 until the protected live test environment and a complete verified owner
 contract are actually configured.
+
+A trusted independent observer can complete the opaque receipt after confirming
+all Firebase Auth and server-side acceptance facts. Its exact document is
+only `{state: "verified_deleted"}`; the owner client still cannot write it.
+The pending WorkManager job checks this exact online receipt, including after
+an SDK deletion acknowledgement. The foreground stops showing pending only
+when its own receipt is terminal online and Firebase Auth is signed out.

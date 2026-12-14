@@ -10,6 +10,12 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import java.net.URI
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import com.alroy.pointify.community.CommunityAccountPrivacyGateway
@@ -27,8 +33,11 @@ class FirebaseCommunityHostSession(
     expertCatalogSource: ExpertPublicCatalogSource? = null,
     sparkAssetIds: List<String> = emptyList(),
     expertPublicationOrigin: String? = null,
+    private val nativeSparkErasure: ((FirebaseAuth, String) -> NativeSparkErasureSession?)? = null,
     private val onSessionInvalidated: () -> Unit
 ) {
+    private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val appContext = activity.applicationContext
     private val environment = FirebaseEnvironment.PREVIEW
     private val app = CommunityFirebaseBootstrap.initialize(activity, environment, config)
     private val auth = FirebaseAuth.getInstance(app)
@@ -61,15 +70,31 @@ class FirebaseCommunityHostSession(
         mutablePrivacy.value = null
         val uid = observedIdentity?.uid ?: return
         if (!privacyForeground || !verifiedViewerOwns(uid)) return
-        var active: FirebaseShapePrivacyGateway? = null
+        var active: CommunityAccountPrivacyGateway? = null
         val isCurrent = {
             active != null && mutablePrivacy.value === active && privacyForeground && verifiedViewerOwns(uid)
         }
-        active = FirebaseShapePrivacyGateway(
+        val shape = FirebaseShapePrivacyGateway(
             FirebaseVectorAccountVisibility(FirebaseFirestore.getInstance(app), auth, uid, isCurrent),
             isCurrent,
         )
+        val spark = if (appContext is NativeSparkErasureWorkerOwner) {
+            nativeSparkErasure?.invoke(auth, uid)
+        } else null
+        active = if (spark == null) shape else NativeSparkErasureGateway(shape, spark) { receipt ->
+            NativeSparkErasureWorker.enqueue(appContext, receipt)
+        }
         mutablePrivacy.value = active
+        val native = active as? NativeSparkErasureGateway
+        if (native != null) cleanupScope.launch {
+            try {
+                if (isCurrent()) native.recoverAccepted()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // No offline/readiness guessing. The persisted work still owns retries.
+            }
+        }
     }
 
     private val backupLease = VerifiedCommunityBackupLease()
@@ -162,6 +187,7 @@ class FirebaseCommunityHostSession(
     fun close() {
         if (closed) return
         closed = true
+        cleanupScope.cancel()
         mutablePrivacy.value = null
         backupLease.reconcile(null)
         backup?.close()

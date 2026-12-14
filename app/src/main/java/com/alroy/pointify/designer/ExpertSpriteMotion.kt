@@ -23,7 +23,7 @@ internal class ExpertSpriteMotion private constructor(
         append("The map uses . for empty and # for unlisted stationary paint.\n")
         for (region in regions) {
             append(region.label).append(" #")
-                .append((region.color and RGB).toString(16).uppercase().padStart(6, '0'))
+                .append((region.color and RGB).toString(HEX_RADIX).uppercase().padStart(RGB_DIGITS, '0'))
                 .append(" area ").append(region.points.size).append('\n')
         }
         val byPoint = regions.flatMap { region -> region.points.map { it to region.label } }.toMap()
@@ -52,7 +52,7 @@ internal class ExpertSpriteMotion private constructor(
     private fun choices(reply: String): List<Choice> {
         require(reply.length <= MAX_REPLY && reply.all { it == '\n' || it in ' '..'~' })
         val rows = reply.trimEnd('\n').split('\n')
-        require(rows.size in 2..3 && rows[0] == "regions-v1")
+        require(rows.size in MIN_PLAN_LINES..MAX_PLAN_LINES && rows[0] == "regions-v1")
         val choices = rows.drop(1).map { line ->
             val match = requireNotNull(PLAN_LINE.matchEntire(line))
             val region = regions.single { it.label.toString() == match.groupValues[1] }
@@ -169,10 +169,13 @@ internal class ExpertSpriteMotion private constructor(
         )
         val decoded = CursorGif.decode(gif.inputStream())
         require(decoded.width == SIDE && decoded.height == SIDE && decoded.exactTiming)
-        require(decoded.frames.size == frames.size && decoded.frames.indices.all { i ->
-            val frame = decoded.frames[i]
-            frame.delayMs == DELAY_MS && frame.pixels.contentEquals(frames[i])
-        })
+        require(decoded.frames.size == frames.size)
+        require(
+            decoded.frames.indices.all { i ->
+                val frame = decoded.frames[i]
+                frame.delayMs == DELAY_MS && frame.pixels.contentEquals(frames[i])
+            }
+        )
         return ExpertAnimatedCursor(gif, anchor.x, anchor.y)
     }
 
@@ -185,6 +188,10 @@ internal class ExpertSpriteMotion private constructor(
         private const val HALF_CYCLE = 4
         private const val MAX_REGIONS = 22
         private const val MAX_REPLY = 100
+        private const val MIN_PLAN_LINES = 2
+        private const val MAX_PLAN_LINES = 3
+        private const val HEX_RADIX = 16
+        private const val RGB_DIGITS = 6
         private const val RGB = 0xffffff
         private const val OPAQUE = 0xff
         private const val ALPHA = 24
@@ -198,8 +205,14 @@ internal class ExpertSpriteMotion private constructor(
         private val OFFSETS = doubleArrayOf(-.34, 0.0, .34)
         private val BEND = doubleArrayOf(0.0, 1.0, 2.0, 1.0, 0.0, -1.0, -2.0, -1.0)
         private val SWING = listOf(
-            1.0 to 0.0, .978148 to -.207912, .927184 to -.374607, .978148 to -.207912,
-            1.0 to 0.0, .978148 to .207912, .927184 to .374607, .978148 to .207912
+            1.0 to 0.0,
+            .978148 to -.207912,
+            .927184 to -.374607,
+            .978148 to -.207912,
+            1.0 to 0.0,
+            .978148 to .207912,
+            .927184 to .374607,
+            .978148 to .207912
         )
         private val PLAN_LINE = Regex("part ([A-V]) (swing|flicker)")
 

@@ -66,7 +66,6 @@ internal fun ExpertDesignerContent(
     var approvedCaption by remember(session, captionSession) { mutableStateOf<String?>(null) }
     var captionRequested by remember(session, captionSession) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val setup = LocalExpertLabSetup.current
     ExpertDesignerSheet(
         state,
         description,
@@ -100,7 +99,7 @@ internal fun ExpertDesignerContent(
             }
         },
         dismiss = dismiss,
-        setup = setup,
+        setup = LocalExpertLabSetup.current,
         spriteMotion = remember(session) { ExpertSpriteLinkedMotion(session) },
         inputPicker = inputPicker,
         captionHelp = {

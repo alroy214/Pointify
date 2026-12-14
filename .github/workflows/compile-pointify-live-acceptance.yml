@@ -1,0 +1,42 @@
+name: Compile Pointify Preview acceptance pair
+on:
+  push:
+    branches: [test/pointify-live-firebase-acceptance]
+    paths: ['.github/workflows/compile-pointify-live-acceptance.yml']
+permissions:
+  contents: read
+jobs:
+  compile:
+    if: github.repository == 'alroy214/Pointify' && github.ref == 'refs/heads/test/pointify-live-firebase-acceptance'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '9.3.1'
+      - uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+      - name: Compile Preview app and instrumentation without live configuration
+        run: gradle :app:assembleDebug :app:assembleDebugAndroidTest -PpointifyPreview=true
+      - name: Verify matching debug signature without publishing either APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          app=app/build/outputs/apk/debug/app-debug.apk
+          test=app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          pin() {
+            "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$1" |
+              awk '/^Signer #[0-9]+ certificate SHA-256 digest: / || /^V[0-9.]+ Signer: certificate SHA-256 digest: / {print $NF}' | sort -u
+          }
+          cert="$(pin "$app")"
+          [[ "$cert" =~ ^[0-9a-f]{64}$ && "$cert" == "$(pin "$test")" ]]
+          sha256sum "$app" "$test"

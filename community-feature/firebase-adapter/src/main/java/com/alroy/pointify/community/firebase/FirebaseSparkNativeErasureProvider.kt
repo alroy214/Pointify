@@ -46,6 +46,7 @@ internal class FirebaseSparkNativeErasureProvider(
         }
         val readFence = suspend { progress.readActiveFence(receipt) }
         val leaves = FirebaseSparkCanonicalLeaves(firebaseApp, readFence)
+        val jobs = FirebaseSparkCurrentJobsStage(firebaseApp, readFence)
         val runner = NativeSparkVerifiedCleanupRunner(
             FirebaseSparkPrivateBackupStage(firebaseApp, readFence),
             FirebaseSparkCanonicalProfileStage(firebaseApp, readFence),
@@ -56,8 +57,10 @@ internal class FirebaseSparkNativeErasureProvider(
                     leaves.eraseCuratedAndSocial(fence) && authority.verifyCuratedAndSocialAbsent(fence)
                 },
                 NativeSparkErasureScope.QuotaAndJobs to { fence ->
-                    // Retire immutable job/recipe lineage before removing its source slot.
-                    authority.cleanupPrivilegedQuotaAndJobs(fence) && leaves.eraseOwnerRecipeSlots(fence)
+                    // Retire exact job/review lineage after public media, before its source slots.
+                    // The aggregate/legacy authority remains independent and cannot be a client phase bit.
+                    jobs.run(fence) && authority.cleanupPrivilegedQuotaAndJobs(fence) &&
+                        leaves.eraseOwnerRecipeSlots(fence)
                 },
                 NativeSparkErasureScope.PublicLinksAndCaches to authority::verifyPublicLinksAndCachesAbsent,
             ),

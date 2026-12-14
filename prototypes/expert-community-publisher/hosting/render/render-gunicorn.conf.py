@@ -6,6 +6,7 @@ if port < 1024 or port > 65535 or port in (18012, 18013, 19099):
 
 bind = f"0.0.0.0:{port}"
 workers = 1
+preload_app = False
 worker_class = "gthread"
 threads = 2
 timeout = 150
@@ -17,6 +18,14 @@ limit_request_line = 2048
 limit_request_fields = 30
 limit_request_field_size = 8190
 
+
+# Gunicorn's post_fork receives the actual arbiter and worker in the child.
+# Pin the process relation there, before application/JVM initialization.
+def post_fork(server, worker):
+    if (worker.pid == os.getpid() and server.pid == os.getppid()
+            and worker.pid != server.pid and server.num_workers == 1
+            and worker.cfg.preload_app is False):
+        worker.pointify_fork_witness = (worker.pid, server.pid)
 
 # The exact Preview service and explicit operator plan are required. The normal
 # Expert worker remains unchanged when privacy cannot safely be mounted.

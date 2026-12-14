@@ -27,7 +27,8 @@ def _scope_is_valid(worker, approval):
         and _SHA.fullmatch(os.getenv("RENDER_GIT_COMMIT", ""))
         and os.getenv("RENDER_GIT_COMMIT") == os.getenv("POINTIFY_RENDER_VISIBILITY_COMMIT")
         and getattr(worker, "pid", None) == os.getpid()
-        and getattr(worker, "ppid", None) == os.getppid()
+        and (getattr(worker, "ppid", None) == os.getppid()
+             or getattr(worker, "pointify_fork_witness", None) == (os.getpid(), os.getppid()))
         and os.getppid() != os.getpid()
         and getattr(worker.cfg, "workers", None) == 1
         and getattr(worker.cfg, "preload_app", None) is False
@@ -44,7 +45,21 @@ def install_reviewed_visibility(worker, approval=None, *, note=lambda _: None):
     phase = "worker_scope"
     try:
         if not _scope_is_valid(worker, approval):
-            note("worker_scope_rejected")
+            if type(approval) is not ReviewedVisibilityStartup:
+                note("worker_scope_approval_type")
+            elif getattr(worker, "pid", None) != os.getpid():
+                note("worker_scope_pid")
+            elif (getattr(worker, "ppid", None) != os.getppid()
+                  and getattr(worker, "pointify_fork_witness", None) != (os.getpid(), os.getppid())):
+                note("worker_scope_fork_witness")
+            elif getattr(worker.cfg, "workers", None) != 1:
+                note("worker_scope_concurrency")
+            elif getattr(worker.cfg, "preload_app", None) is not False:
+                note("worker_scope_preloaded")
+            elif not callable(worker.wsgi):
+                note("worker_scope_wsgi")
+            else:
+                note("worker_scope_environment")
             return False
         phase = "composition_import"
         from atexit import register

@@ -13,6 +13,7 @@ jobs:
     if: >-
       github.repository == 'alroy214/Pointify' &&
       github.event.pull_request.number == 216 &&
+      github.ref == 'refs/pull/216/merge' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.head_ref == 'test/pointify-live-firebase-acceptance' &&
       github.event.label.name == 'run-hosted-live-firebase-preview-shape' &&

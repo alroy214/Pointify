@@ -10,12 +10,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/** One verified account in the foreground. Only Firebase's shape/profile rules are supported. */
+/** One verified account in the foreground, using the atomic Firebase visibility transaction. */
 internal class FirebaseShapePrivacyGateway(
     private val firebase: FirebaseVectorAccountVisibility,
     private val current: () -> Boolean,
 ) : CommunityAccountPrivacyGateway {
-    override val shapeVisibilityOnly = true
     override val canRefreshVisibility = true
     private val mutex = Mutex()
     private val mutableState = MutableStateFlow(CommunityAccountPrivacyState())

@@ -135,9 +135,9 @@ class FirebaseCommunityHostSession(
     /** Server-only recovery; no deletion readiness or completion inferred on missing/offline. */
     suspend fun reconcileAcceptedDeletion() {
         val uid = auth.currentUser?.uid ?: return
-        if (accountFencedForErasure == uid || closed) return
-        if (nativeSparkApplication?.hasAcceptedFor(app, uid) != true || auth.currentUser?.uid != uid || closed) return
-        applyAcceptedDeletion(uid)
+        if (closed) return
+        // Reconcile even after local UI fencing; a prior enqueue may have failed.
+        nativeSparkApplication?.recoverAcceptedFor(app, uid) { applyAcceptedDeletion(uid) }
     }
 
     private fun applyAcceptedDeletion(uid: String) {

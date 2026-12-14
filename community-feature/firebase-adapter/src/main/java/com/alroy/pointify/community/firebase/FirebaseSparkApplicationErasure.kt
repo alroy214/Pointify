@@ -6,6 +6,8 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import java.lang.ref.WeakReference
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 /**
  * Process-scoped native Preview runtime. Recovery may read previously accepted
@@ -94,15 +96,30 @@ class FirebaseSparkApplicationErasure(
     internal fun sessionFor(firebase: FirebaseApp, uid: String): NativeSparkErasureSession? =
         provider?.session?.takeIf { firebase === app && auth.currentUser?.uid == uid }
 
-    internal suspend fun hasAcceptedFor(firebase: FirebaseApp, uid: String): Boolean {
-        if (firebase !== app || auth.currentUser?.uid != uid) return false
-        return try {
-            recovery.readCurrentPending() != null && auth.currentUser?.uid == uid
+    /** Reconcile committed consent even if the process died before the original enqueue. */
+    internal suspend fun recoverAcceptedFor(firebase: FirebaseApp, uid: String, fence: () -> Unit) {
+        if (firebase !== app) return
+        val observed = auth.currentUser?.let(::owner)?.takeIf { it.uid == uid } ?: return
+        val accepted = try {
+            recovery.readCurrentPending()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            // Not visible as active from an offline/denied read; no Ready inference.
-            false
+            // An offline or denied read cannot accept work or arm a Ready state.
+            null
+        } ?: return
+        withContext(NonCancellable) {
+            if (auth.currentUser?.let(::owner) != observed) return@withContext
+            try {
+                fence()
+            } finally {
+                try {
+                    // WorkManager's unique receipt key reconciles a duplicate scheduling attempt.
+                    NativeSparkErasureWorker.enqueue(applicationContext, accepted.receipt)
+                } catch (_: Exception) {
+                    // Firebase's accepted receipt persists. A later host reconciliation retries enqueue.
+                }
+            }
         }
     }
 

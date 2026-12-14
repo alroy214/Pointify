@@ -358,18 +358,32 @@ private fun StarButton(
             stateDescription = stateLabel
         }
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.graphicsLayer {
-                scaleX = pressScale * savedScale
-                scaleY = scaleX
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.sizeIn(minHeight = 30.dp).graphicsLayer {
+                    scaleX = pressScale * savedScale
+                    scaleY = scaleX
+                }
+            ) {
+                StarGlyph(starred, pending)
+                Text(design.rating.toString())
             }
-        ) {
-            StarGlyph(starred, pending)
-            Text(design.rating.toString())
+            CommunityActionCaption(R.string.community_card_star_label)
         }
     }
+}
+
+@Composable
+internal fun CommunityActionCaption(labelRes: Int) {
+    Text(
+        stringResource(labelRes),
+        style = MaterialTheme.typography.labelSmall,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        textAlign = TextAlign.Center
+    )
 }
 
 @Composable

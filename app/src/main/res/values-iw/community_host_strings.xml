@@ -25,6 +25,8 @@
     <string name="community_home_save_failed">לא ניתן לשמור</string>
     <string name="community_home_cached">ללא חיבור · הוצגו בעבר</string>
     <string name="community_home_guest_browse">אפשר לעיין בעיצובים ציבוריים. כדי לפרסם או לדרג בכוכב, יש להתחבר.</string>
+    <string name="community_card_star_label">כוכב</string>
+    <string name="community_card_share_label">שיתוף</string>
     <string name="community_card_add_star">הוספת כוכב</string>
     <string name="community_card_remove_star">הסרת כוכב</string>
     <string name="community_card_star_saving">הכוכב נשמר כעת</string>

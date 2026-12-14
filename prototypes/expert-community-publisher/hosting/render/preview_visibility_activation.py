@@ -332,6 +332,26 @@ _VERIFIED_VERCEL = "dpl_BYVGp8pGULJDc3jdGd9s6m3NFQz6"
 _FIRESTORE_SCOPE = "https://www.googleapis.com/auth/datastore"
 
 
+# This is the last reviewed Render Preview deployment that actually mounted
+# the route. Its non-time approval data can be reused only by explicit opt-in
+# on its replacement deployment; its expired timestamp grants nothing alone.
+_DURABLE_PLAN_PREDECESSOR = "b8dede448f5c760ee75accd939356b22ff8bad3c"
+_DURABLE_APPROVAL = "POINTIFY_RENDER_VISIBILITY_DURABLE"
+
+
+def _approved_plan_mode(plan_commit, valid_until, running_commit, durable_value, now):
+    if durable_value == "1":
+        if (plan_commit == running_commit and valid_until is None) or (
+                plan_commit == _DURABLE_PLAN_PREDECESSOR and running_commit != plan_commit
+                and type(valid_until) is int and valid_until > 0):
+            return "durable"
+        return None
+    if durable_value in ("", "0") and plan_commit == running_commit and (
+            type(valid_until) is int and now < valid_until <= now + 172800):
+        return "finite"
+    return None
+
+
 def compose_render_preview_from_approved_plan(env, note):
     """Connect the real provider dependencies when the exact Preview operator opts in."""
     import json
@@ -367,14 +387,17 @@ def compose_render_preview_from_approved_plan(env, note):
         if (type(plan) is not dict or set(plan) != {"rules", "vercel", "free", "validUntil", "cert", "version",
                                                   "legacyHiddenIds", "renderCommit"}
                 or plan["rules"] != _VERIFIED_RULES or plan["vercel"] != _VERIFIED_VERCEL
-                or plan["renderCommit"] != commit or plan["free"] is not True
-                or type(plan["validUntil"]) is not int or not time() < plan["validUntil"] <= time() + 172800
+                or plan["free"] is not True
                 or type(plan["cert"]) is not str or not _KEY.fullmatch(plan["cert"])
                 or type(plan["version"]) is not int or not 1 <= plan["version"] <= _MAX_VERSION_CODE
                 or type(plan["legacyHiddenIds"]) is not list or len(plan["legacyHiddenIds"]) > 20
                 or any(type(x) is not str or not _KEY.fullmatch(x) for x in plan["legacyHiddenIds"])
                 or len(set(plan["legacyHiddenIds"])) != len(plan["legacyHiddenIds"])):
             return fail("plan_invalid")
+        mode = _approved_plan_mode(plan["renderCommit"], plan["validUntil"], commit,
+                                   env.get(_DURABLE_APPROVAL, ""), time())
+        if mode is None:
+            return fail("plan_inactive")
     except (TypeError, ValueError, KeyError):
         return fail("plan_invalid")
 
@@ -414,7 +437,12 @@ def compose_render_preview_from_approved_plan(env, note):
         # configuration. The builder separately pins and revalidates Firestore
         # policy in this transaction and checks the full bounded startup census.
         return (store.url == db.url and isinstance(tx, str) and bool(tx)
-                and time() < plan["validUntil"] and os.getenv("RENDER_GIT_COMMIT") == commit)
+                and env.get("RENDER_GIT_COMMIT") == commit
+                and env.get("POINTIFY_RENDER_VISIBILITY_COMMIT") == commit
+                and env.get("POINTIFY_RENDER_NATIVE_VISIBILITY") == "1"
+                and env.get("POINTIFY_RENDER_VISIBILITY_PLAN") == raw
+                and mode == _approved_plan_mode(plan["renderCommit"], plan["validUntil"], commit,
+                                                env.get(_DURABLE_APPROVAL, ""), time()))
 
     def reviewed_owner(store, tx, uid):
         # Legacy coverage was checked before mounting; new trusted publications

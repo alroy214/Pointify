@@ -5,7 +5,7 @@ from unittest import TestCase, mock
 
 from firestore_server import Firestore
 from preview_visibility_activation import (
-    ReviewedRenderVisibilityInputs, build_reviewed_render_visibility, reviewed_render_lookup_authority,
+    _approved_plan_mode, _DURABLE_PLAN_PREDECESSOR, ReviewedRenderVisibilityInputs, build_reviewed_render_visibility, reviewed_render_lookup_authority,
     reviewed_free_render_https_ingress, verify_preview_publication_inventory, reviewed_preview_receipt_storage,
 )
 from preview_visibility_firebase_rest import IDENTITY_TOOLKIT_SCOPE, PreviewIdentityToolkitAuthority
@@ -79,6 +79,23 @@ class ActivationTest(TestCase):
             self.assertFalse(deps.prove_attribution(deps.db, _TX, "synthetic_owner"))
         self.firestore_token.assert_not_called()
         self.auth_token.assert_not_called()
+
+
+class RenderApprovalModeTest(TestCase):
+    def test_old_approval_does_not_start_another_deploy_without_explicit_review(self):
+        old, new, now = _DURABLE_PLAN_PREDECESSOR, "a" * 40, 2_000_000_000
+        self.assertIsNone(_approved_plan_mode(old, now - 1, new, "", now))
+        self.assertIsNone(_approved_plan_mode(old, now - 1, old, "1", now))
+        self.assertIsNone(_approved_plan_mode("b" * 40, now - 1, new, "1", now))
+        self.assertEqual(_approved_plan_mode(old, now - 1, new, "1", now), "durable")
+
+    def test_new_plan_can_only_be_durable_by_explicit_opt_in(self):
+        commit, now = "a" * 40, 2_000_000_000
+        self.assertIsNone(_approved_plan_mode(commit, None, commit, "", now))
+        self.assertEqual(_approved_plan_mode(commit, None, commit, "1", now), "durable")
+        self.assertEqual(_approved_plan_mode(commit, now + 1, commit, "0", now), "finite")
+        self.assertIsNone(_approved_plan_mode(commit, now + 172801, commit, "0", now))
+        self.assertIsNone(_approved_plan_mode(commit, now, commit, "0", now))
 
 
 class RenderLookupAuthorityTest(TestCase):

@@ -46,21 +46,11 @@ class LiveFirebasePreviewAcceptanceTest {
         check(args.getString("pointifyFirebaseProject") == "pointify-community-preview")
         val slot = checkNotNull(args.getString("pointifyLiveVisibilitySlot")?.toIntOrNull())
         check(slot in 1..10)
-        val secret = File(target.filesDir, "pointify-live-visibility.json")
-        val credential = try {
-            check(secret.length() in 1L..4096L)
-            JSONObject(secret.readText()).also {
-                check(it.keys().asSequence().toSet() == setOf("email", "password"))
-            }
-        } catch (_: Exception) {
-            error("Protected disposable credentials unavailable")
-        } finally {
-            check(secret.delete()) { "Could not remove disposable credential envelope" }
-        }
+        val credential = readCredential(File(target.filesDir, "pointify-live-visibility.json"))
         val app = CommunityFirebaseBootstrap.initialize(
             target,
             FirebaseEnvironment.PREVIEW,
-            config.firebase,
+            config.firebase
         )
         val auth = FirebaseAuth.getInstance(app)
         check(auth.currentUser == null) { "A fresh disposable Android installation is required" }
@@ -69,7 +59,7 @@ class LiveFirebasePreviewAcceptanceTest {
         // Do not include any semantics tree, screenshot, or raw instrumentation output in CI.
         ui.onNodeWithText("Email").performScrollTo().performTextInput(credential.getString("email"))
         ui.onNodeWithText("Password").performScrollTo().performTextInput(
-            credential.getString("password"),
+            credential.getString("password")
         )
         ui.onNode(hasClickAction() and hasText("Sign in")).performScrollTo().performClick()
         await("Verified disposable Firebase user not observed") { matchesOwner(auth, pin) }
@@ -95,6 +85,19 @@ class LiveFirebasePreviewAcceptanceTest {
             check(hasVisibleText("Hide profile and shapes")) { "Check Restore cleanup" }
             verifyLive(auth, pin, slot, hidden = false)
             runner.sendStatus(2, Bundle().apply { putString("pointifyVerifiedPhase", "Restore") })
+        }
+    }
+
+    private fun readCredential(secret: File): JSONObject {
+        return try {
+            check(secret.length() in 1L..4096L)
+            JSONObject(secret.readText()).also {
+                check(it.keys().asSequence().toSet() == setOf("email", "password"))
+            }
+        } catch (_: Exception) {
+            error("Protected disposable credentials unavailable")
+        } finally {
+            check(secret.delete()) { "Could not remove disposable credential envelope" }
         }
     }
 

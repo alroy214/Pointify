@@ -101,6 +101,7 @@ internal fun ExpertDesignerContent(
         },
         dismiss = dismiss,
         setup = setup,
+        spriteMotion = remember(session) { ExpertSpriteLinkedMotion(session) },
         inputPicker = inputPicker,
         captionHelp = {
             if ((state.unsupported || captionRequested) && captionSession != null) {
@@ -152,6 +153,7 @@ private fun ExpertDesignerSheet(
     use: (ExpertRasterDraft) -> Unit,
     dismiss: () -> Unit,
     setup: ExpertLabSetup?,
+    spriteMotion: LinkedMotionRequest,
     inputPicker: @Composable () -> Unit,
     captionHelp: @Composable () -> Unit
 ) {
@@ -180,7 +182,11 @@ private fun ExpertDesignerSheet(
                         enabled = !state.generating,
                         tag = "designer-expert-prompt"
                     )
-                    ExpertLinkedMotionEntry(description, enabled = !state.generating)
+                    ExpertLinkedMotionEntry(
+                        description,
+                        enabled = !state.generating,
+                        spriteRequest = spriteMotion
+                    )
                     state.draft?.let { draft ->
                         key(draft) { ExpertGifPanel(draft, dismiss) }
                         ExpertPreview(draft)

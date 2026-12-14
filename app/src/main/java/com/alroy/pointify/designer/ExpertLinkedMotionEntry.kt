@@ -22,9 +22,13 @@ import kotlinx.coroutines.launch
 internal val LocalLinkedMotionRequest = staticCompositionLocalOf<LinkedMotionRequest?> { null }
 
 @Composable
-internal fun ExpertLinkedMotionEntry(description: String, enabled: Boolean) {
+internal fun ExpertLinkedMotionEntry(
+    description: String,
+    enabled: Boolean,
+    spriteRequest: LinkedMotionRequest? = null
+) {
     val injected = LocalLinkedMotionRequest.current
-    val request = injected ?: remember { NanoLinkedMotion() }
+    val request = injected ?: spriteRequest ?: remember { NanoLinkedMotion() }
     key(description, request) {
         LinkedMotionControl(request, description, enabled)
     }

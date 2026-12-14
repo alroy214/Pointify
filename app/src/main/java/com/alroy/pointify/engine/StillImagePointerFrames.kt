@@ -30,12 +30,19 @@ internal fun stillImagePointerFrames(request: PointerRequest, image: Bitmap): Cu
                 canvas.drawBitmap(source.bitmap, 0f, 0f, paint)
                 canvas.restore()
                 CursorGif.Frame(
-                    IntArray(width * height).also { target.getPixels(it, 0, width, 0, 0, width, height) },
-                    STILL_IMAGE_FRAME_MS.toLong(),
+                    IntArray(width * height).also {
+                        target.getPixels(it, 0, width, 0, 0, width, height)
+                    },
+                    STILL_IMAGE_FRAME_MS.toLong()
                 )
             }
             return CursorGif.Clip(
-                width, height, frames, frames.size, frames.size * STILL_IMAGE_FRAME_MS.toLong(), true,
+                width,
+                height,
+                frames,
+                frames.size,
+                frames.size * STILL_IMAGE_FRAME_MS.toLong(),
+                true
             )
         } finally {
             target.recycle()

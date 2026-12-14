@@ -123,7 +123,7 @@ class MainActivity : ComponentActivity() {
                     )
                 ) {
                     Surface(Modifier.fillMaxSize()) {
-                        StudioWithPointerAnimation(state, model)
+                        PrivateExpertContent(state, model)
                     }
                 }
             }
@@ -131,7 +131,7 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun StudioWithPointerAnimation(state: StudioState?, model: StudioViewModel) {
+    private fun PrivateExpertContent(state: StudioState?, model: StudioViewModel) {
         val still = remember(model) {
             val controller = ActiveStillPointerController(this, model)
             StillImageCursorControls(
@@ -140,20 +140,15 @@ class MainActivity : ComponentActivity() {
                     lifecycleScope.launch {
                         recoverOperation<Unit>(onFailure = {
                             Toast.makeText(
-                                this@MainActivity, R.string.error_rollback_pointer, Toast.LENGTH_LONG
+                                this@MainActivity,
+                                R.string.error_rollback_pointer,
+                                Toast.LENGTH_LONG
                             ).show()
                         }) { controller.stop(imageId) }
                     }
-                },
+                }
             )
         }
-        CompositionLocalProvider(LocalStillImageCursorControls provides still) {
-            PrivateExpertContent(state, model)
-        }
-    }
-
-    @Composable
-    private fun PrivateExpertContent(state: StudioState?, model: StudioViewModel) {
         val action = remember(model) { gifTrial.expertActions(model) }
         val importedTrial: (suspend (CursorGif.Clip) -> Boolean)? =
             if (gifTrial.available()) {
@@ -167,6 +162,7 @@ class MainActivity : ComponentActivity() {
             }
         CompositionLocalProvider(
             LocalExpertGifActions provides action,
+            LocalStillImageCursorControls provides still,
             LocalImportedGifTrial provides importedTrial
         ) {
             PointifyExpertMount { StudioWithGifTrial(state, model) }

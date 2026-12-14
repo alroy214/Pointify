@@ -85,27 +85,7 @@ internal fun Hero(
                 headerActions()
                 tryAction?.invoke()
             }
-            val showPreviews: @Composable (Modifier) -> Unit = { motion ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(PREVIEW_LIGHT_BG, PREVIEW_DARK_BG).forEachIndexed { i, bg ->
-                        PointerPreviewPanel(d, images, wide, i, bg, Modifier.weight(1f), motion)
-                    }
-                }
-            }
-            val imageId = d.imageId
-            if (imageId == null) {
-                showPreviews(Modifier)
-            } else {
-                val controls = LocalStillImageCursorControls.current
-                StillImageAnimation(
-                    imageId,
-                    checked = controls?.selected(imageId),
-                    onCheckedChange = controls?.let { cursor ->
-                        { checked -> cursor.setSelected(imageId, checked) }
-                    },
-                    content = showPreviews,
-                )
-            }
+            PointerImagePreviews(d, images, wide)
             Text(
                 if (d.imageId ==
                     null
@@ -133,6 +113,31 @@ internal fun Hero(
                 style = MaterialTheme.typography.labelLarge
             )
         }
+    }
+}
+
+@Composable
+private fun PointerImagePreviews(d: PointerDesign, images: LocalImages, wide: Boolean) {
+    val showPreviews: @Composable (Modifier) -> Unit = { motion ->
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(PREVIEW_LIGHT_BG, PREVIEW_DARK_BG).forEachIndexed { i, bg ->
+                PointerPreviewPanel(d, images, wide, i, bg, Modifier.weight(1f), motion)
+            }
+        }
+    }
+    val imageId = d.imageId
+    if (imageId == null) {
+        showPreviews(Modifier)
+    } else {
+        val controls = LocalStillImageCursorControls.current
+        StillImageAnimation(
+            imageId,
+            checked = controls?.selected(imageId),
+            onCheckedChange = controls?.let { cursor ->
+                { checked -> cursor.setSelected(imageId, checked) }
+            },
+            content = showPreviews
+        )
     }
 }
 

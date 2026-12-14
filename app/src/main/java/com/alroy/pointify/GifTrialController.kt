@@ -56,7 +56,7 @@ internal class GifTrialController(private val activity: ComponentActivity) {
         clip: CursorGif.Clip,
         request: PointerRequest,
         model: StudioViewModel,
-        canStart: () -> Boolean,
+        canStart: () -> Boolean
     ): Boolean {
         if (!canStart()) return false
         val session = PointerRequests.GifSession(clip, request, SamsungEngine())

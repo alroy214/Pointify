@@ -52,10 +52,12 @@ internal class StudioPointerActions(
         request: PointerRequest,
         profileId: String?,
         animate: (suspend (PointerRequest) -> Boolean)? = null,
-        onApplied: () -> Unit,
+        onApplied: () -> Unit
     ) {
         var feedback = R.string.status_pointer_sent
-        submit(R.string.error_apply_pointer, R.string.status_pointer_sent, onApplied, { feedback }) {
+        submit(R.string.error_apply_pointer, R.string.status_pointer_sent, onApplied, {
+            feedback
+        }) {
             val result = PointerRequests.apply(request, store, images, engine, profileId)
             if (result == EngineResult.Submitted && animate != null) {
                 var started = false

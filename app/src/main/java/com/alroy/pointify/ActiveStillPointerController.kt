@@ -16,22 +16,33 @@ import kotlinx.coroutines.withContext
 /** Start animation through the same native engine as normal Apply. */
 internal class ActiveStillPointerController(
     private val activity: ComponentActivity,
-    private val model: StudioViewModel,
+    private val model: StudioViewModel
 ) {
     suspend fun start(request: PointerRequest, selected: () -> Boolean): Boolean {
         val engine = SamsungEngine()
-        fun canStart() = selected() && activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        fun canStart() = selected() &&
+            activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
         if (!canStart() || !engine.available) return false
-        val id = request.design.imageId ?: return false
-        val clip = withContext(Dispatchers.Default) {
+        val session = buildSession(request, engine)
+        return session != null && requestPlayback(session, ::canStart)
+    }
+
+    private suspend fun buildSession(request: PointerRequest, engine: SamsungEngine) =
+        withContext(Dispatchers.Default) {
+            val id = request.design.imageId ?: return@withContext null
             val image = model.images.get(id) ?: return@withContext null
             try {
-                stillImagePointerFrames(request, image)
+                val clip = stillImagePointerFrames(request, image)
+                PointerRequests.GifSession(clip, request, engine, continuous = true)
             } finally {
                 image.recycle()
             }
-        } ?: return false
-        val session = PointerRequests.GifSession(clip, request, engine, continuous = true)
+        }
+
+    private suspend fun requestPlayback(
+        session: PointerRequests.GifSession,
+        canStart: () -> Boolean
+    ): Boolean {
         var requested = false
         try {
             if (canStart() && PointerRequests.gifRequests.begin(session, model.store)) {

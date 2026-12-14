@@ -41,7 +41,7 @@ internal object PointerRequests {
         clip: CursorGif.Clip,
         val request: PointerRequest,
         val rollback: PointerEngine,
-        val continuous: Boolean = false,
+        val continuous: Boolean = false
     ) {
         val width = clip.width
         val height = clip.height
@@ -51,9 +51,18 @@ internal object PointerRequests {
         var attemptedNative = false
 
         fun renderFrame(index: Int, density: Float): PointerIcon {
-            val image = Bitmap.createBitmap(frames[index].pixels, width, height, Bitmap.Config.ARGB_8888)
+            val image = Bitmap.createBitmap(
+                frames[index].pixels,
+                width,
+                height,
+                Bitmap.Config.ARGB_8888
+            )
             return try {
-                PointerRenderer.render(request.design.copy(imageId = "cursor-frame"), density, image).icon()
+                PointerRenderer.render(
+                    request.design.copy(imageId = "cursor-frame"),
+                    density,
+                    image
+                ).icon()
             } finally {
                 image.recycle()
             }
@@ -67,7 +76,9 @@ internal object PointerRequests {
 
         suspend fun begin(session: GifSession, store: StudioStore? = null) = lock.withLock {
             if (active.value != null) return@withLock false
-            if (session.continuous && store?.states?.first()?.lastPointerRequest != session.request) {
+            if (session.continuous &&
+                store?.states?.first()?.lastPointerRequest != session.request
+            ) {
                 return@withLock false
             }
             active.value = session

@@ -18,7 +18,7 @@ class StillImagePointerFramesTest {
         try {
             val request = PointerRequest(
                 PointerDesign(imageId = "local-test", hotspotX = 0.25f, hotspotY = 0.75f),
-                1f,
+                1f
             )
             val clip = stillImagePointerFrames(request, image)
             assertEquals(stillImageScales.size, clip.frames.size)

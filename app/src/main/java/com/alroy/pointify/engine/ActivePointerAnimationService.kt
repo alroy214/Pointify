@@ -15,8 +15,8 @@ import com.alroy.pointify.R
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerRenderer
 import com.alroy.pointify.core.StudioStore
+import com.alroy.pointify.core.recoverOperation
 import com.alroy.pointify.notifications.PointifyNotification
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -40,30 +40,31 @@ internal class ActivePointerAnimationService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val session = PointerRequests.gifRequests.state.value?.takeIf { it.continuous }
         latestStartId = startId
-        if (session != null && playing === session && playback?.isActive == true) {
-            return START_NOT_STICKY
-        }
-        playback?.cancel()
         if (session == null) {
+            playback?.cancel()
             stopSelf(startId)
-            return START_NOT_STICKY
+        } else if (playing !== session || playback?.isActive != true) {
+            startPlayback(session)
         }
+        return START_NOT_STICKY
+    }
+
+    private fun startPlayback(session: PointerRequests.GifSession) {
+        playback?.cancel()
         playing = session
         val app = applicationContext
         playback = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
-                promote()
-                play(session)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: RuntimeException) {
-                Log.w(TAG, "Cursor animation stopped", error)
+                recoverOperation<Unit>(onFailure = { Log.w(TAG, "Cursor animation stopped", it) }) {
+                    promote()
+                    play(session)
+                }
             } finally {
                 withContext(NonCancellable) {
-                    try {
+                    recoverOperation<Unit>(propagateCancellation = false, onFailure = {
+                        Log.w(TAG, "Could not restore the static pointer", it)
+                    }) {
                         PointerRequests.gifRequests.end(session, StudioStore(app), LocalImages(app))
-                    } catch (error: RuntimeException) {
-                        Log.w(TAG, "Could not restore the static pointer", error)
                     }
                     if (playing === session) {
                         playing = null
@@ -72,7 +73,6 @@ internal class ActivePointerAnimationService : Service() {
                 }
             }
         }
-        return START_NOT_STICKY
     }
 
     private suspend fun play(session: PointerRequests.GifSession) {
@@ -99,10 +99,14 @@ internal class ActivePointerAnimationService : Service() {
         val kind = PointifyNotification.ACTIVE_POINTER_ANIMATION
         val label = getString(R.string.active_pointer_animation_notification)
         val manager = requireNotNull(getSystemService(NotificationManager::class.java))
-        manager.createNotificationChannel(NotificationChannel(kind.channelId, label, NotificationManager.IMPORTANCE_LOW))
+        manager.createNotificationChannel(
+            NotificationChannel(kind.channelId, label, NotificationManager.IMPORTANCE_LOW)
+        )
         val open = PendingIntent.getActivity(
-            this, kind.notificationId, Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            this,
+            kind.notificationId,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         startForeground(
             kind.notificationId,
@@ -111,7 +115,7 @@ internal class ActivePointerAnimationService : Service() {
                 .setSmallIcon(R.drawable.ic_pointify_tile)
                 .setContentIntent(open)
                 .setOngoing(true)
-                .build(),
+                .build()
         )
     }
 
@@ -120,7 +124,9 @@ internal class ActivePointerAnimationService : Service() {
         private const val POLL_MS = 32L
 
         fun request(context: Context): Boolean = try {
-            context.startForegroundService(Intent(context, ActivePointerAnimationService::class.java))
+            context.startForegroundService(
+                Intent(context, ActivePointerAnimationService::class.java)
+            )
             true
         } catch (error: IllegalStateException) {
             Log.w(TAG, "Cursor animation could not start", error)

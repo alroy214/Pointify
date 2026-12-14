@@ -7,6 +7,9 @@ internal object LinkedPartRecipe {
     private const val MAX_PHASE = 7
     private const val MIN_V2_LINES = 4
     private const val MAX_V2_LINES = 5
+    private const val MIN_V2_PART_TOKENS = 8
+    private const val V2_HINGE_INDEX = 3
+    private const val V2_POLYGON_INDEX = 4
     private val phaseDigit = Regex("[0-7]")
     private const val MIN_VERTICES = 3
     private const val MAX_VERTICES = 10
@@ -36,7 +39,8 @@ internal object LinkedPartRecipe {
     }
 
     private fun movingLayer(line: List<String>): ByteArray {
-        require(line.size >= 8 && line.first() == "part" && phaseDigit.matches(line[2]))
+        require(line.size >= MIN_V2_PART_TOKENS && line.first() == "part")
+        require(phaseDigit.matches(line[2]))
         val kind = when (line[1]) {
             "swing" -> 0
             "flicker" -> 1
@@ -44,8 +48,8 @@ internal object LinkedPartRecipe {
         }
         val phase = line[2].toInt()
         require(phase in 0..MAX_PHASE)
-        return byteArrayOf(kind.toByte(), phase.toByte()) + coordinate(line[3]) +
-            layer(listOf("part") + line.drop(4), "part")
+        return byteArrayOf(kind.toByte(), phase.toByte()) + coordinate(line[V2_HINGE_INDEX]) +
+            layer(listOf("part") + line.drop(V2_POLYGON_INDEX), "part")
     }
 
     private fun layer(line: List<String>, type: String): ByteArray {

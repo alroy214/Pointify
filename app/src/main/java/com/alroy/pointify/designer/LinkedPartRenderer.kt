@@ -156,30 +156,31 @@ internal object LinkedPartRenderer {
         )
         return frames.fold(envelope, ByteArray::plus)
     }
+
     private fun renderV2(cursor: Cursor): ByteArray {
         val count = cursor.number()
         require(count in 1..MAX_PARTS)
         val base = cursor.layer()
-        val parts = List(count) { readMotion(cursor, base) }
+        val parts = List(count) {
+            val kind = cursor.number()
+            val phase = cursor.number()
+            val hinge = cursor.point()
+            val part = cursor.layer()
+            require(kind in 0..1 && phase in turn.indices)
+            require(hinge in part.points && part.points.size >= MIN_PART_AREA)
+            require(base.points.none(part.points::contains))
+            require(adjacent(hinge).any(base.points::contains))
+            MotionLayer(kind, phase, hinge, part)
+        }
         val hotspot = cursor.point()
         require(cursor.done() && hotspot in base.points && connected(base.points))
-        require(parts.flatMap { it.part.points }.distinct().size == parts.sumOf { it.part.points.size })
+        val restingPoints = parts.flatMap { it.part.points }
+        require(restingPoints.distinct().size == restingPoints.size)
         val poses = parts.map { part -> turn.indices.map { movedPose(base, part, it) } }
         require(poses.all { it.distinct().size >= MIN_DISTINCT_POSES })
         val frames = turn.indices.map { index -> drawV2(base, parts, poses.map { it[index] }) }
         require(frames.map { it.toList() }.distinct().size >= MIN_DISTINCT_POSES)
         return envelope(hotspot, frames)
-    }
-
-    private fun readMotion(cursor: Cursor, base: Layer): MotionLayer {
-        val kind = cursor.number()
-        val phase = cursor.number()
-        val hinge = cursor.point()
-        val part = cursor.layer()
-        require(kind in 0..1 && phase in turn.indices)
-        require(hinge in part.points && part.points.size >= MIN_PART_AREA)
-        require(base.points.none(part.points::contains) && adjacent(hinge).any(base.points::contains))
-        return MotionLayer(kind, phase, hinge, part)
     }
 
     private fun movedPose(base: Layer, motion: MotionLayer, frame: Int): Set<Point> {
@@ -190,8 +191,10 @@ internal object LinkedPartRenderer {
         }.toSet()
         require(hinge in moved && connected(moved))
         require(adjacent(hinge).any(base.points::contains))
-        require(moved.size * MINIMUM_MOVED_DENOMINATOR >=
-            motion.part.points.size * MINIMUM_MOVED_NUMERATOR)
+        require(
+            moved.size * MINIMUM_MOVED_DENOMINATOR >=
+                motion.part.points.size * MINIMUM_MOVED_NUMERATOR
+        )
         require(moved.none { it.x in listOf(0, BORDER) || it.y in listOf(0, BORDER) })
         return moved
     }
@@ -211,16 +214,15 @@ internal object LinkedPartRenderer {
         )
     }
 
-    private fun drawV2(
-        base: Layer,
-        parts: List<MotionLayer>,
-        poses: List<Set<Point>>
-    ): ByteArray {
+    private fun drawV2(base: Layer, parts: List<MotionLayer>, poses: List<Set<Point>>): ByteArray {
         require(poses.flatten().distinct().size == poses.sumOf { it.size })
         val frame = ByteArray(SIZE * SIZE * CHANNELS)
         for ((i, p) in pixels.withIndex()) {
-            val layer = if (p in base.points) base else parts.indices
-                .firstOrNull { p in poses[it] }?.let { parts[it].part }
+            val layer = if (p in base.points) {
+                base
+            } else {
+                parts.indices.firstOrNull { p in poses[it] }?.let { parts[it].part }
+            }
             layer?.rgba?.forEachIndexed { j, value -> frame[i * CHANNELS + j] = value.toByte() }
         }
         return frame

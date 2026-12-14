@@ -44,7 +44,8 @@ internal class NanoLinkedMotion(
 
     private companion object {
         const val TIMEOUT_MS = 30_000L
-        const val INSTRUCTION = """Design an 18x18 cursor that moves as described, with a fixed body and hotspot.
+        const val INSTRUCTION = """Design an 18x18 cursor that moves as described.
+Keep the body and hotspot still.
 Use one or two separate moving polygons. Use swing for rotation around a fixed join or flicker
 for side-to-side bending away from the join. Keep the polygons separate and visible through the
 animation. Reply UNSUPPORTED if the request needs a different motion, overlap, or more parts.
@@ -82,6 +83,7 @@ internal object LinkedMotionGif {
     private const val RGBA_SIZE = PIXELS * CHANNELS
     private const val BYTE_MASK = 255
     private const val RGB_MASK = 0xffffff
+    private const val MAX_OPAQUE_COLORS = 3
     private const val ALPHA_SHIFT = 24
     private const val RED_SHIFT = 16
     private const val GREEN_SHIFT = 8
@@ -105,7 +107,7 @@ internal object LinkedMotionGif {
         }
         val palette = frames.asSequence().flatMap { it.asSequence() }.filter { it != 0 }
             .map { it and RGB_MASK }.distinct().sorted().toList()
-        require(palette.size in 1..2)
+        require(palette.size in 1..MAX_OPAQUE_COLORS)
         val indices = palette.withIndex().associate { it.value to it.index + 1 }
         val indexed = frames.map { frame ->
             ByteArray(PIXELS) {

@@ -3,12 +3,14 @@ package com.alroy.pointify.community.firebase
 /** Native scope dispatcher. Progress persists in Firestore, never in WorkManager input. */
 internal class NativeSparkVerifiedCleanupRunner(
     private val backup: FirebaseSparkPrivateBackupStage,
+    private val canonicalProfile: FirebaseSparkCanonicalProfileStage,
     private val otherScopes: Map<NativeSparkErasureScope, suspend (SparkPrivateBackupErasure.Fence) -> Boolean>,
     private val progress: Progress,
     private val authLast: NativeSparkAuthLast,
 ) {
     init {
-        require(otherScopes.keys == NativeSparkErasureScope.entries.toSet() - NativeSparkErasureScope.CloudBackup)
+        require(otherScopes.keys == NativeSparkErasureScope.entries.toSet() -
+            setOf(NativeSparkErasureScope.CloudBackup, NativeSparkErasureScope.ProfileAndHandle))
     }
 
     internal data class Checkpoint(
@@ -32,6 +34,7 @@ internal class NativeSparkVerifiedCleanupRunner(
             val observedAbsent = when (scope) {
                 NativeSparkErasureScope.CloudBackup ->
                     backup.run(current.fence) == SparkPrivateBackupErasure.Phase.PrivateBackupAbsent
+                NativeSparkErasureScope.ProfileAndHandle -> canonicalProfile.run(current.fence)
                 else -> otherScopes.getValue(scope)(current.fence)
             }
             // A lost CAS never skips scope: the next WorkManager run rereads Firestore.

@@ -88,8 +88,8 @@ class LiveFirebasePreviewAcceptanceTest {
         }
     }
 
-    private fun readCredential(secret: File): JSONObject {
-        return try {
+    private fun readCredential(secret: File): JSONObject =
+        try {
             check(secret.length() in 1L..4096L)
             JSONObject(secret.readText()).also {
                 check(it.keys().asSequence().toSet() == setOf("email", "password"))
@@ -99,7 +99,6 @@ class LiveFirebasePreviewAcceptanceTest {
         } finally {
             check(secret.delete()) { "Could not remove disposable credential envelope" }
         }
-    }
 
     private fun verifyLive(auth: FirebaseAuth, pin: String, slot: Int, hidden: Boolean) {
         check(matchesOwner(auth, pin))

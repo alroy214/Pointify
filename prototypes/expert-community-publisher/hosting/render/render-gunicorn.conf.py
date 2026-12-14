@@ -16,3 +16,21 @@ errorlog = "-"
 limit_request_line = 2048
 limit_request_fields = 30
 limit_request_field_size = 8190
+
+
+# Only a separately reviewed source change can provide the actual approved
+# Preview input record here. Operator env flags cannot register authority.
+REVIEWED_VISIBILITY_INPUTS = None
+
+
+def post_worker_init(worker):
+    if REVIEWED_VISIBILITY_INPUTS is None:
+        return
+    try:
+        from preview_visibility_activation import build_reviewed_render_visibility
+        from preview_visibility_startup import install_reviewed_visibility
+
+        install_reviewed_visibility(worker, build_reviewed_render_visibility(REVIEWED_VISIBILITY_INPUTS))
+    except Exception:
+        # Failed optional setup must not disable the existing Expert worker.
+        return

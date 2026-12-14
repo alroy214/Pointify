@@ -15,6 +15,22 @@ def _live_context():
             and not os.getenv("FIRESTORE_EMULATOR_HOST"))
 
 
+def verified_preview_claims(claims, now):
+    if type(claims) is not dict:
+        raise ValueError
+    uid, sub = claims.get("uid"), claims.get("sub")
+    issued, expiry, signed_in = (claims.get(key) for key in ("iat", "exp", "auth_time"))
+    firebase = claims.get("firebase")
+    if (type(uid) is not str or not _UID.fullmatch(uid) or uid != sub
+            or claims.get("aud") != PROJECT or claims.get("iss") != ISSUER
+            or claims.get("email_verified") is not True
+            or any(type(stamp) is not int for stamp in (issued, expiry, signed_in))
+            or not 0 < signed_in <= issued <= now < expiry
+            or type(firebase) is not dict or "tenant" in firebase):
+        raise ValueError
+    return {key: claims[key] for key in ("uid", "sub", "aud", "iss", "email_verified", "iat", "exp", "auth_time")}
+
+
 def preview_revoked_firebase_verifier(app=None, *, enabled=False):
     """Requires a separately initialized named Preview-only Admin app; never initializes credentials."""
     if enabled is not True or not _live_context() or app is None:
@@ -37,21 +53,7 @@ def preview_revoked_firebase_verifier(app=None, *, enabled=False):
             raise PermissionError("Firebase verification unavailable")
         try:
             claims = verify(bearer)
-            if type(claims) is not dict:
-                raise ValueError
-            uid, sub = claims.get("uid"), claims.get("sub")
-            issued, expiry, signed_in = (claims.get(key) for key in ("iat", "exp", "auth_time"))
-            now = int(time())
-            firebase = claims.get("firebase")
-            if (type(uid) is not str or not _UID.fullmatch(uid) or uid != sub
-                    or claims.get("aud") != PROJECT or claims.get("iss") != ISSUER
-                    or claims.get("email_verified") is not True
-                    or any(type(stamp) is not int for stamp in (issued, expiry, signed_in))
-                    or not 0 < signed_in <= issued <= now < expiry
-                    or type(firebase) is not dict or "tenant" in firebase):
-                raise ValueError
-            # Pass only the verified claims required for #188 identity/expiry checks.
-            return {key: claims[key] for key in ("uid", "sub", "aud", "iss", "email_verified", "iat", "exp", "auth_time")}
+            return verified_preview_claims(claims, int(time()))
         except Exception:
             raise PermissionError("Firebase verification unavailable") from None
     return verify_token

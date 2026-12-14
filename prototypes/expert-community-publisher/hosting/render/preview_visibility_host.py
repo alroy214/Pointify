@@ -10,6 +10,7 @@ from preview_google_keystore_provider import google_keystore_provider
 from preview_google_keystore_status import GoogleKeystoreStatusCache
 from preview_native_visibility_function import PreviewNativeVisibilityFunction, _right_transport
 from preview_visibility_firebase_admin import preview_revoked_firebase_verifier
+from preview_visibility_firebase_rest import preview_rest_firebase_verifier
 from preview_visibility_native_ingress import CHALLENGE_ROUTE, ISSUE_ROUTE, PreviewVisibilityNativeIngress
 
 VISIBILITY_PATHS = frozenset((ROUTE, CHALLENGE_ROUTE, ISSUE_ROUTE))
@@ -31,6 +32,7 @@ class PreviewVisibilityDependencies:
     single_worker: bool
     preload: bool
     enabled: bool = False
+    firebase_lookup_authority: object = None
 
 
 class _StatusRefresh:
@@ -65,7 +67,12 @@ def compose_preview_visibility(deps=None):
         return None
 
     # No configuration means no thread and no outbound connection at all.
-    verify_firebase = preview_revoked_firebase_verifier(deps.firebase_admin_app, enabled=True)
+    if deps.firebase_lookup_authority is None:
+        verify_firebase = preview_revoked_firebase_verifier(deps.firebase_admin_app, enabled=True)
+    elif deps.firebase_admin_app is None:
+        verify_firebase = preview_rest_firebase_verifier(deps.firebase_lookup_authority, enabled=True)
+    else:
+        return None  # Never ambiguously choose between two trust sources.
     if verify_firebase is None:
         return None
     cache = GoogleKeystoreStatusCache(enabled=True)

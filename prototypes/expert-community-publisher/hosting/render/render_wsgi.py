@@ -116,16 +116,23 @@ def create_app(*, visibility_dependencies=None):
     visibility = None
     if visibility_dependencies is not None:
         from atexit import register
-        from preview_visibility_host import PreviewVisibilityDependencies, compose_preview_visibility
-        from preview_visibility_jvm import start_worker_runtime
-        deps = visibility_dependencies
-        if type(deps) is PreviewVisibilityDependencies and deps.enabled is True and start_worker_runtime(
-                worker_pid=deps.worker_pid, single_worker=deps.single_worker, preload=deps.preload):
-            visibility = compose_preview_visibility(deps)
-            if visibility is not None:
-                register(visibility.close)
+
+        visibility = open_preview_visibility(visibility_dependencies)
+        if visibility is not None:
+            register(visibility.close)
     return create_render_wsgi(worker, client if enabled() else None,
             check_worker_bearer=trusted_worker_bearer if worker_enabled else None, native_visibility=visibility)
+
+
+def open_preview_visibility(deps):
+    """Single guarded composition path for the optional post-fork mount."""
+    from preview_visibility_host import PreviewVisibilityDependencies, compose_preview_visibility
+    from preview_visibility_jvm import start_worker_runtime
+
+    if type(deps) is PreviewVisibilityDependencies and deps.enabled is True and start_worker_runtime(
+            worker_pid=deps.worker_pid, single_worker=deps.single_worker, preload=deps.preload):
+        return compose_preview_visibility(deps)
+    return None
 
 
 def staged_worker():

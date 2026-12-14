@@ -110,15 +110,42 @@ def _recipe_proof(db, tx, uid, job_id, claimed_digest, expected_mime):
     return None
 
 
+def _feed_excludes(db, tx, publication_id):
+    name = db.path(("expertV2PublicFeed", "recent"))
+    rows = db.request("POST", ":batchGet", {
+        "documents": [name], "transaction": tx, "mask": {"fieldPaths": ["ids"]},
+    })
+    # The generic Firestore reader cannot distinguish an omitted row from
+    # explicit absence. Only an exact response proves exclusion.
+    if type(rows) is not list or len(rows) != 1 or type(rows[0]) is not dict:
+        return False
+    row = rows[0]
+    if "missing" in row:
+        return row["missing"] == name and "found" not in row
+    doc = row.get("found")
+    if type(doc) is not dict or doc.get("name") != name or type(doc.get("fields")) is not dict:
+        return False
+    ids = decode_fields(doc["fields"]).get("ids")
+    return (type(ids) is list and len(ids) <= 20 and all(map(_is_id, ids))
+            and len(set(ids)) == len(ids) and publication_id not in ids)
+
+
 def _attribute(db, tx, publication_id, public):
     def result(status, owner_key=None):
         return Attribution(publication_id, status, owner_key)
 
+    withdrawn = public.get("status") == "withdrawn"
     public_meta = _metadata(public)
-    if public.get("status") != "published" or public_meta is None:
+    if withdrawn:
+        # The audit only reads projected metadata. A valid tombstone proves
+        # retirement for this catalog path, never existence of active media.
+        if set(public) != {"status", "ownerKey"} or not _is_id(public["ownerKey"]):
+            return result("unexpected_public_record")
+    elif public.get("status") != "published" or public_meta is None:
         return result("unexpected_public_record")
     hits = _query(db, tx, _JOBS,
-                  ("owner", "publicationId", "status", "digest", "reviewSha256", "provider", "generation"),
+                  ("owner", "publicationId", "status", "digest", "reviewSha256", "provider", "generation",
+                   "publicationWithdrawn"),
                   2, value=publication_id)
     if not hits:
         return result("missing_trusted_job")
@@ -136,6 +163,14 @@ def _attribute(db, tx, publication_id, public):
     existing = "ownerKey" in public
     if existing and public["ownerKey"] != match[1]:
         return result("existing_owner_mismatch")
+    if withdrawn:
+        if job.get("publicationWithdrawn") is not True:
+            return result("invalid_trusted_job")
+        if not _feed_excludes(db, tx, publication_id):
+            return result("unexpected_public_record")
+        return result("withdrawn_verified")
+    if "publicationWithdrawn" in job:
+        return result("invalid_trusted_job")
     review, = db.read(tx, (_REVIEWS, identifier), mask=["ownerUid", *_PROOF_FIELDS])
     if review is None:
         return result("missing_private_review")

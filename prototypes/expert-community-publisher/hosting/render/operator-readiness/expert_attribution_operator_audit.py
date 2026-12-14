@@ -27,6 +27,7 @@ class AttributionAudit:
     mismatched: int | None = None
     unknown: int | None = None
     missing_owner_key: int | None = None
+    withdrawn: int | None = None
     generations: tuple[tuple[str, int], ...] = ()
     # Never a deployment- or gate-enablement verdict.
 
@@ -45,7 +46,7 @@ def audit_demo(db):
 def _bounded_inventory(db, complete_status, *, note_incomplete=lambda _: None):
     def inspect(tx):
         after = None
-        counts = dict(matched=0, unattributed=0, mismatched=0, unknown=0)
+        counts = dict(matched=0, unattributed=0, mismatched=0, unknown=0, withdrawn=0)
         missing_owner_key = 0
         generations = {key: 0 for key in _BUCKETS.values()}
         for _ in range(MAX_PAGES):
@@ -63,6 +64,8 @@ def _bounded_inventory(db, complete_status, *, note_incomplete=lambda _: None):
                     counts["matched"] += 1
                 elif proof.status == "legacy_owner_verified":
                     counts["unattributed"] += 1
+                elif proof.status == "withdrawn_verified":
+                    counts["withdrawn"] += 1
                 elif proof.status in _MISMATCH:
                     counts["mismatched"] += 1
                 elif proof.status in _UNKNOWN:

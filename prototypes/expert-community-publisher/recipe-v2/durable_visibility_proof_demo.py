@@ -65,10 +65,14 @@ class DurableVisibilityProofDemo(VisibilityAppProofDemo):
                              ident.expires_at), candidate))
         return candidate.expires_at, {"delete": self._db.path(path), "currentDocument": {"updateTime": row.version}}
 
+    def _before_standalone_take(self, tx, ident):
+        pass
+
     def _take(self, kind, token, ident, now):
         self._loopback()
 
         def body(tx):
+            self._before_standalone_take(tx, ident)
             expiry, delete = self._take_plan(tx, kind, token, ident)
             return expiry, [delete]
 

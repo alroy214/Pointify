@@ -31,9 +31,10 @@ def _right_transport(db, demo):
 class _TrustedPreviewProofs(DurableVisibilityProofDemo):
     """Same atomic backend as #186, bound to explicitly configured Preview evidence."""
 
-    def __init__(self, db, *, demo, admission, **providers):
+    def __init__(self, db, *, demo, admission, require_ready, **providers):
         self._demo = demo
         self._admission = admission
+        self._require_ready = require_ready
         super().__init__(db, **providers)
 
     def _loopback(self):
@@ -50,7 +51,14 @@ class _TrustedPreviewProofs(DurableVisibilityProofDemo):
     def _owner_key(self, uid):
         return sha256(uid.encode("ascii")).hexdigest()
 
+    def _before_standalone_take(self, tx, ident):
+        if self._require_ready(self._db, tx, ident.owner) is not True:
+            raise VisibilityUnavailable("visibility attribution unavailable")
+
     def _admit(self, tx, kind, ident, now):
+        # A challenge/ticket must not allocate a receipt or use quota while
+        # the owning account's attribution fence is unavailable.
+        self._before_standalone_take(tx, ident)
         # A mounted service supplies a bounded abuse/record-lifecycle policy
         # in the same transaction; this must return its trusted quota writes.
         owner_key = self._owner_key(ident.owner)
@@ -83,7 +91,7 @@ class PreviewNativeVisibilityFunction:
             return
         try:
             self._proofs = _TrustedPreviewProofs(
-                db, demo=demo, admission=admit_proof, clock=clock,
+                db, demo=demo, admission=admit_proof, require_ready=self._ready, clock=clock,
                 verify_firebase_revoked_checked=verify_firebase_revoked_checked,
                 verify_registered_app=verify_registered_app, registered_cert_sha256=registered_cert_sha256,
             )
@@ -105,7 +113,13 @@ class PreviewNativeVisibilityFunction:
                                                nonce=challenge, attestation=evidence)
 
     def _ready(self, db, tx, uid):
-        policy, = db.read(tx, ("config", "expertRecipeQueue"), mask=["requireAttributedPublicMedia"])
+        try:
+            policy, = db.read(tx, ("config", "expertRecipeQueue"), mask=["requireAttributedPublicMedia"])
+        except KeyError as error:
+            # An existing document with no projected fields can omit 'fields'.
+            if error.args != ("fields",):
+                raise
+            return False
         return bool(policy and policy.fields.get("requireAttributedPublicMedia") is True
                     and self._prove_attribution(db, tx, uid) is True)
 

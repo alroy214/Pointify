@@ -49,25 +49,32 @@ class LiveFirebasePreviewAcceptanceTest {
         val secret = File(target.filesDir, "pointify-live-visibility.json")
         val credential = try {
             check(secret.length() in 1L..4096L)
-            JSONObject(secret.readText()).also { check(it.keys().asSequence().toSet() == setOf("email", "password")) }
+            JSONObject(secret.readText()).also {
+                check(it.keys().asSequence().toSet() == setOf("email", "password"))
+            }
         } catch (_: Exception) {
             error("Protected disposable credentials unavailable")
         } finally {
             check(secret.delete()) { "Could not remove disposable credential envelope" }
         }
-        val auth = FirebaseAuth.getInstance(
-            CommunityFirebaseBootstrap.initialize(target, FirebaseEnvironment.PREVIEW, config.firebase)
+        val app = CommunityFirebaseBootstrap.initialize(
+            target,
+            FirebaseEnvironment.PREVIEW,
+            config.firebase,
         )
+        val auth = FirebaseAuth.getInstance(app)
         check(auth.currentUser == null) { "A fresh disposable Android installation is required" }
         openAccount()
         awaitText("Email", "Guest account did not open the email form")
         // Do not include any semantics tree, screenshot, or raw instrumentation output in CI.
         ui.onNodeWithText("Email").performScrollTo().performTextInput(credential.getString("email"))
-        ui.onNodeWithText("Password").performScrollTo().performTextInput(credential.getString("password"))
+        ui.onNodeWithText("Password").performScrollTo().performTextInput(
+            credential.getString("password"),
+        )
         ui.onNode(hasClickAction() and hasText("Sign in")).performScrollTo().performClick()
         await("Verified disposable Firebase user not observed") { matchesOwner(auth, pin) }
         reread()
-        check(hasText("Hide profile and shapes")) { "Expected a visible disposable profile and the shape-only route" }
+        check(hasVisibleText("Hide profile and shapes")) { "Expected a visible disposable profile" }
         verifyLive(auth, pin, slot, hidden = false)
         try {
             change(auth, pin)
@@ -82,10 +89,10 @@ class LiveFirebasePreviewAcceptanceTest {
             reread()
             if (hidden()) {
                 change(auth, pin)
-                await("Restore was not confirmed by Preview") { hasText("Hide profile and shapes") }
+                await("Restore not confirmed") { hasVisibleText("Hide profile and shapes") }
             }
             reread()
-            check(hasText("Hide profile and shapes")) { "Restore not independently confirmed; operator must check cleanup" }
+            check(hasVisibleText("Hide profile and shapes")) { "Check Restore cleanup" }
             verifyLive(auth, pin, slot, hidden = false)
             runner.sendStatus(2, Bundle().apply { putString("pointifyVerifiedPhase", "Restore") })
         }
@@ -114,7 +121,9 @@ class LiveFirebasePreviewAcceptanceTest {
     private fun reread() {
         ui.activityRule.scenario.recreate()
         await("Account navigation unavailable after reopen") {
-            hasTag("nav-Account") || hasTag("account-privacy-check") || hasTag("account-privacy-visibility")
+            hasTag("nav-Account") ||
+                hasTag("account-privacy-check") ||
+                hasTag("account-privacy-visibility")
         }
         if (!hasTag("account-privacy-check") && !hasTag("account-privacy-visibility")) openAccount()
         review()
@@ -127,7 +136,7 @@ class LiveFirebasePreviewAcceptanceTest {
         if (hasTag("account-privacy-check")) {
             ui.onNodeWithTag("account-privacy-check").performScrollTo().performClick()
         }
-        await("Preview privacy review unavailable; check the deployed Firestore rules and disposable account") {
+        await("Preview privacy review unavailable; check rules and disposable account") {
             hasTag("account-privacy-visibility")
         }
     }
@@ -138,13 +147,14 @@ class LiveFirebasePreviewAcceptanceTest {
         ui.onNodeWithTag("account-privacy-visibility-confirm").performClick()
     }
 
-    private fun hidden() = hasText("Show profile and shapes")
+    private fun hidden() = hasVisibleText("Show profile and shapes")
 
-    private fun hasText(text: String) = ui.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+    private fun hasVisibleText(text: String) =
+        ui.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
 
     private fun hasTag(tag: String) = ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
 
-    private fun awaitText(text: String, problem: String) = await(problem) { hasText(text) }
+    private fun awaitText(text: String, problem: String) = await(problem) { hasVisibleText(text) }
 
     private fun await(problem: String, predicate: () -> Boolean) {
         try {
@@ -156,9 +166,11 @@ class LiveFirebasePreviewAcceptanceTest {
 
     private fun matchesOwner(auth: FirebaseAuth, pin: String): Boolean {
         val user = auth.currentUser ?: return false
-        if (!user.isEmailVerified || auth.app.options.projectId != "pointify-community-preview") return false
-        val actual = MessageDigest.getInstance("SHA-256").digest(user.uid.toByteArray(Charsets.UTF_8))
-            .joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') }
-        return actual == pin
+        val digest = MessageDigest.getInstance("SHA-256")
+        val actual = digest.digest(user.uid.toByteArray(Charsets.UTF_8)).joinToString("") {
+            (it.toInt() and 255).toString(16).padStart(2, '0')
+        }
+        return user.isEmailVerified &&
+            auth.app.options.projectId == "pointify-community-preview" && actual == pin
     }
 }

@@ -3,7 +3,7 @@ import unittest
 
 from account_erasure import DATA_PHASES, PREVIEW, Lease, Page, Phase, Progress, Rejected, VerifiedIdentity
 from erasure_identity import VerifiedErasureAuthentication
-from erasure_store import FirestoreErasureStore, _JOB, _job_key
+from erasure_store import FirestoreErasureStore, _JOB, _USER_RECEIPT, _job_key
 from preview_terminal_ready import COMPLETE_OWNER_SCOPE
 from preview_whole_account_erasure import ScopeObservation, ScopeState, WholeAccountDataErasure
 
@@ -109,11 +109,15 @@ class WholeAccountErasureTest(unittest.TestCase):
         with self.assertRaises(Rejected):
             store.accept_verified(verify, confirm=False)
         self.assertEqual(db.records, {})
-        key = store.accept_verified(verify, confirm=True)
+        accepted = store.accept_verified(verify, confirm=True)
+        key = accepted.operation
         self.assertEqual(key, _job_key(uid))
-        self.assertEqual(set(db.records), {(_JOB, key)})
+        self.assertNotEqual(accepted.receipt, key)
+        self.assertEqual(len(accepted.receipt), 64)
+        self.assertEqual(set(db.records), {(_JOB, key), (_USER_RECEIPT, accepted.receipt)})
+        self.assertEqual(db.records[_USER_RECEIPT,accepted.receipt].fields, {"state": "in_process"})
         self.assertEqual(db.records[_JOB,key].fields["state"], "requested")
-        self.assertEqual(store.accept_verified(verify, confirm=True), key)
+        self.assertEqual(store.accept_verified(verify, confirm=True), accepted)
         generation = 98_000
         with self.assertRaises(Rejected):
             store.promote_requested(key, lambda _: generation)

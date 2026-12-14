@@ -3,6 +3,7 @@ import os
 import re
 import secrets
 import time
+from dataclasses import dataclass, field
 from hashlib import sha256
 
 from account_erasure import (
@@ -12,6 +13,7 @@ from erasure_identity import VerifiedErasureAuthentication
 from firestore_server import encode
 
 _JOB = "communityAccountErasureOperations"
+_USER_RECEIPT = "communityAccountErasureClientReceipts"
 _VECTOR = "communityVectorAccountVisibility"
 _EXPERT = "communityAccountVisibility"
 _HOLD = "accountVisibilityHold"
@@ -20,6 +22,13 @@ _DEMO_PROJECT = "demo-pointify-erasure"
 _UID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 _HEX = re.compile(r"[a-f0-9]{64}")
 _CURSOR = re.compile(r"[A-Za-z0-9_.:-]{1,512}")
+
+
+@dataclass(frozen=True, slots=True)
+class AcceptedErasure:
+    # Only receipt should go to the originating app. Never serialize this object wholesale.
+    operation: str = field(repr=False)
+    receipt: str = field(repr=False)
 
 
 def _fail():
@@ -149,9 +158,12 @@ class FirestoreErasureStore:
         if type(verified) is not VerifiedErasureAuthentication:
             _fail()
         store = self
+        opaque = secrets.token_hex(32)
+        receipt = None
 
         class Intake:
             def begin(self, key, uid):
+                nonlocal receipt
                 generation = verified.created_at_ms
                 if (type(generation) is not int or not 0 < generation // 1000 <= verified.identity.auth_at
                         or _job_key(uid) != key):
@@ -166,17 +178,32 @@ class FirestoreErasureStore:
                         if (current.get("state") not in ("requested", "active")
                                 or current.get("uid") != uid or current.get("createdAtMs") != generation):
                             _fail()
-                        return None, []
+                        old_handle = current.get("clientReceipt")
+                        if type(old_handle) is str and _HEX.fullmatch(old_handle):
+                            status, = db.read(tx, (_USER_RECEIPT, old_handle))
+                            if _data(status) != {"state": "in_process"}:
+                                _fail()
+                            return old_handle, []
+                        return opaque, [
+                            _doc_write(db, path, current | {"clientReceipt": opaque}, row),
+                            _doc_write(db, (_USER_RECEIPT, opaque), {"state": "in_process"}),
+                        ]
                     accepted_at = store._now()
                     if not 0 <= accepted_at - verified.identity.auth_at <= FRESH_SECONDS:
                         _fail()
                     fields = {"state": "requested", "uid": uid, "createdAtMs": generation,
-                              "acceptedAt": accepted_at} | _progress_data(Progress())
-                    return None, [_doc_write(db, path, fields)]
+                              "acceptedAt": accepted_at, "clientReceipt": opaque} | _progress_data(Progress())
+                    return opaque, [
+                        _doc_write(db, path, fields),
+                        _doc_write(db, (_USER_RECEIPT, opaque), {"state": "in_process"}),
+                    ]
 
-                db.transact(plan)
+                receipt = db.transact(plan)
 
-        return start(Intake(), verified.identity, confirm=confirm, now=self._now())
+        key = start(Intake(), verified.identity, confirm=confirm, now=self._now())
+        if type(receipt) is not str or not _HEX.fullmatch(receipt):
+            _fail()
+        return AcceptedErasure(key, receipt)
 
     def promote_requested(self, key, current_generation):
         """Install existing fences after durable intake; called by a trusted worker.
@@ -384,6 +411,15 @@ class FirestoreErasureStore:
             path, row, gates, markers = held
             until = self._now() + _RECEIPT_SECONDS
             writes = [_doc_write(db, path, {"state": "complete", "expiresAt": until}, row)]
+            handle = _data(row).get("clientReceipt")
+            if handle is not None:
+                if type(handle) is not str or not _HEX.fullmatch(handle):
+                    _fail()
+                receipt_path = (_USER_RECEIPT, handle)
+                receipt, = db.read(tx, receipt_path)
+                if _data(receipt) != {"state": "in_process"}:
+                    _fail()
+                writes.append(_doc_write(db, receipt_path, {"state": "complete", "expiresAt": until}, receipt))
             for gate, marker in zip(gates, markers, strict=True):
                 writes.append(_doc_write(
                     db, gate, {"state": "erasing", "operation": lease.key, "expiresAt": until}, marker,

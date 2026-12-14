@@ -5,7 +5,6 @@ import com.google.firebase.FirebaseApp
 /** Read-only authority for data the owner cannot securely enumerate directly. */
 internal interface FirebaseSparkDeletionInventory {
     suspend fun verifyVectorNamespaceClosed(fence: SparkPrivateBackupErasure.Fence): Boolean
-    val expert: FirebaseSparkExpertPublicationStage.Inventory
 
     suspend fun verifyPublicLinksAndCachesAbsent(fence: SparkPrivateBackupErasure.Fence): Boolean
     suspend fun independentlyAbsent(fence: SparkPrivateBackupErasure.Fence): Set<NativeSparkErasureScope>
@@ -25,7 +24,8 @@ internal fun composeFirebaseSparkDeletion(
     val leaves = FirebaseSparkCanonicalLeaves(app, readFence)
     val currentJobs = FirebaseSparkCurrentJobsStage(app, readFence)
     val expertTransport = FirebaseSparkExactExpertCommit(app, readFence)
-    val expertCount = FirebaseSparkOwnerPublicationCountStage(app, readFence, expertTransport, inventory.expert)
+    val expertInventory = FirebaseSparkLegacyExpertInventory(app, readFence, expertTransport)
+    val expertCount = FirebaseSparkOwnerPublicationCountStage(app, readFence, expertTransport, expertInventory)
 
     val terminal = authLast { receipt ->
         val expected = progress.read(receipt) ?: return@authLast null
@@ -42,7 +42,7 @@ internal fun composeFirebaseSparkDeletion(
     return NativeSparkVerifiedCleanupRunner(
         FirebaseSparkPrivateBackupStage(app, readFence),
         FirebaseSparkCanonicalProfileStage(app, readFence),
-        FirebaseSparkExpertPublicationStage(expertTransport, inventory.expert),
+        FirebaseSparkExpertPublicationStage(expertTransport, expertInventory),
         FirebaseSparkCanonicalVectorStage(
             app, readFence, FirebaseSparkVectorInventory(app, readFence, inventory::verifyVectorNamespaceClosed),
         ),

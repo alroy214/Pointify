@@ -141,7 +141,7 @@ private fun MountNativeCommunitySession(
                     sparkAssetIds = config.sparkExpertAssetIds.takeIf {
                         config.expertMediaEnabled
                     }.orEmpty(),
-                    onSessionInvalidated = state::clearGallery,
+                    onSessionInvalidated = state::clearGallery
                 )
             }.getOrNull()
             state.failed = state.owner == null

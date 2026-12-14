@@ -20,6 +20,7 @@ internal class NativeSparkVerifiedCleanupRunner(
         val receipt: String,
         val fence: SparkPrivateBackupErasure.Fence,
         val next: NativeSparkErasureScope?,
+        val ordinal: Int,
     )
 
     internal interface Progress {

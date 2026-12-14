@@ -6,6 +6,7 @@ from unittest import TestCase, mock
 from firestore_server import Firestore
 from preview_visibility_activation import (
     ReviewedRenderVisibilityInputs, build_reviewed_render_visibility, reviewed_render_lookup_authority,
+    reviewed_free_render_https_ingress, verify_preview_publication_inventory, reviewed_preview_receipt_storage,
 )
 from preview_visibility_firebase_rest import IDENTITY_TOOLKIT_SCOPE, PreviewIdentityToolkitAuthority
 from preview_visibility_spark_policy import SparkProofLimits
@@ -60,7 +61,10 @@ class ActivationTest(TestCase):
         ready = SimpleNamespace(version=_FIXED_POLICY, fields={"requireAttributedPublicMedia":True})
         stale = SimpleNamespace(version="2026-12-14T00:01:00Z", fields=ready.fields)
         with mock.patch.object(deps.db, "transact", side_effect=transact), mock.patch.object(
-                deps.db, "read", return_value=[ready]) as read:
+                deps.db, "read", return_value=[ready]) as read, mock.patch.object(
+                deps.db, "request", side_effect=lambda method, path, body: ([{"missing": deps.db.path(
+                    ("expertV2PublicFeed", "recent")), "readTime": _FIXED_POLICY}] if path == ":batchGet"
+                    else [{"readTime":_FIXED_POLICY}])):
             self.assertTrue(startup.verify_readiness(deps))
             read.assert_called_with(_TX, ("config","expertRecipeQueue"), mask=["requireAttributedPublicMedia"])
             self.assertTrue(deps.prove_attribution(deps.db, _TX, "synthetic_owner"))
@@ -97,3 +101,105 @@ class RenderLookupAuthorityTest(TestCase):
             with_scopes.assert_called_once_with((IDENTITY_TOOLKIT_SCOPE,))
             scoped.refresh.assert_not_called()
         signer.assert_not_called()
+
+
+class RenderPublicIngressTest(TestCase):
+    def test_unreviewed_plan_or_wrong_service_cannot_provide_tls_authority(self):
+        service = "srv-dcdmtdnlot8c73926ue0"
+        self.assertIsNone(reviewed_free_render_https_ingress(service_id=service, free_web_service_verified=False))
+        self.assertIsNone(reviewed_free_render_https_ingress(service_id="another", free_web_service_verified=True))
+        route = reviewed_free_render_https_ingress(service_id=service, free_web_service_verified=True)
+        host = "pointify-expert-preview-backup.onrender.com"
+        import os
+        env = dict(RENDER="true", RENDER_SERVICE_ID=service, GOOGLE_CLOUD_PROJECT=_PROJECT)
+        with mock.patch.dict(os.environ, env, clear=True):
+            self.assertTrue(route({"HTTP_HOST":host, "wsgi.url_scheme":"http"}))
+            self.assertFalse(route({"HTTP_HOST":"other", "HTTP_X_FORWARDED_PROTO":"https"}))
+            self.assertFalse(route({"HTTP_X_FORWARDED_HOST":host, "HTTP_X_FORWARDED_PROTO":"https"}))
+        with mock.patch.dict(os.environ, dict(env, GOOGLE_CLOUD_PROJECT="production"), clear=True):
+            self.assertFalse(route({"HTTP_HOST":host, "HTTP_X_FORWARDED_PROTO":"https"}))
+
+
+class PublicationInventoryCoverageTest(TestCase):
+    def test_exact_closed_legacy_inventory_and_real_attributed_publication(self):
+        from hashlib import sha256
+        from firestore_server import fields
+        db = Firestore(_PROJECT, oauth_token=lambda: "never-network")
+        hidden_id = "b" * 64
+        owner = "c" * 64
+        job_key = "d" * 64 + "-" + owner
+        public_id = sha256(job_key.encode()).hexdigest()
+        root = "expertV2PublicMedia"
+        job = "expertV2TrustedJobs"
+        feed = db.path(("expertV2PublicFeed", "recent"))
+        hidden = {"status":"hidden"}
+        active = {"status":"published", "ownerKey":owner}
+        trusted = {"status":"published", "owner":owner, "publicationId":public_id}
+        ids = [public_id]
+        snapshot = [(hidden_id, hidden), (public_id, active)]
+        def document(collection, key, values):
+            return {"document":{"name":db.path((collection, key)), "fields":fields(values)}}
+        def request(method, suffix, body):
+            self.assertEqual(method, "POST")
+            self.assertEqual(body["transaction"], _TX)
+            if suffix == ":batchGet":
+                self.assertEqual(body["documents"], [feed])
+                return [{"found":{"name":feed, "fields":fields({"ids":ids})}}]
+            query = body["structuredQuery"]
+            if query["from"][0]["collectionId"] == root:
+                self.assertEqual(query["select"], {"fields":[{"fieldPath":"status"}, {"fieldPath":"ownerKey"}]})
+                return [document(root, identifier, v) for identifier, v in snapshot]
+            return [document(job, job_key, trusted)]
+        def ready(verified=True):
+            return verify_preview_publication_inventory(db, _TX,
+                reviewed_provider_scope=lambda *_:verified, reviewed_hidden_ids=frozenset({hidden_id}))
+        with mock.patch.object(db, "request", side_effect=request):
+            self.assertTrue(ready())
+            self.assertFalse(ready(False))
+            ids.append(hidden_id)
+            self.assertFalse(ready())
+            ids.remove(hidden_id)
+            trusted["owner"] = "e" * 64
+            self.assertFalse(ready())
+            trusted["owner"] = owner
+            snapshot.append(("f" * 64, {"status":"published"}))
+            self.assertFalse(ready())
+            snapshot.pop()
+            hidden["status"] = "published"
+            self.assertFalse(ready())
+
+
+class ReceiptStorageReadinessTest(TestCase):
+    def test_committed_exact_probe_and_readback_are_required(self):
+        import os
+        commit = "e" * 40
+        ready = reviewed_preview_receipt_storage(reviewed_commit=commit)
+        db = Firestore(_PROJECT, oauth_token=lambda:"not-used")
+        path = ("nativePreviewVisibilityProofReceipts", "operator-storage-probe-v1")
+        row = None
+        def read(tx, *paths):
+            self.assertEqual(paths, (path,))
+            return [row]
+        def transact(callback, *, read_only=False):
+            nonlocal row
+            result, writes = callback(_TX)
+            if read_only:
+                self.assertEqual(writes, [])
+            else:
+                self.assertEqual(len(writes), 1)
+                self.assertEqual(writes[0]["update"]["name"], db.path(path))
+                self.assertEqual(writes[0]["currentDocument"], {"exists":False})
+                from firestore_server import decode_fields
+                row = SimpleNamespace(fields=decode_fields(writes[0]["update"]["fields"]))
+            return result
+        correct = dict(RENDER="true", RENDER_SERVICE_ID="srv-dcdmtdnlot8c73926ue0",
+                       GOOGLE_CLOUD_PROJECT=_PROJECT, RENDER_GIT_COMMIT=commit)
+        with mock.patch.dict(os.environ, dict(correct, RENDER_GIT_COMMIT="x"), clear=True):
+            self.assertFalse(ready(db))
+        with mock.patch.dict(os.environ, correct, clear=True), mock.patch.object(db,"read", side_effect=read), \
+                mock.patch.object(db,"transact", side_effect=transact) as tx:
+            self.assertTrue(ready(db))
+            self.assertTrue(ready(db))
+            self.assertEqual(tx.call_count, 2)
+        with mock.patch.dict(os.environ, correct, clear=True), mock.patch.object(db,"transact", side_effect=PermissionError):
+            self.assertFalse(reviewed_preview_receipt_storage(reviewed_commit=commit)(db))

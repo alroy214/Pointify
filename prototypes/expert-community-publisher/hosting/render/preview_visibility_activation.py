@@ -31,6 +31,8 @@ class ReviewedRenderVisibilityInputs:
     prove_attribution_scope: Callable
     prove_owner_attribution: Callable
     prove_receipt_storage_ready: Callable
+    reviewed_hidden_ids: frozenset[str] = frozenset()
+    report_status: Callable = lambda _: None
 
 
 _RENDER_ACCOUNT = "pointify-render-worker@pointify-community-preview.iam.gserviceaccount.com"
@@ -58,6 +60,181 @@ def reviewed_render_lookup_authority(explicit_credential):
             return scoped.token
 
     return PreviewIdentityToolkitAuthority(PROJECT, IDENTITY_TOOLKIT_SCOPE, obtain)
+
+
+_RENDER_SERVICE = "srv-dcdmtdnlot8c73926ue0"
+_RENDER_HOST = "pointify-expert-preview-backup.onrender.com"
+
+
+def reviewed_free_render_https_ingress(*, service_id, free_web_service_verified):
+    """End-to-edge TLS for the exact reviewed free Preview public service.
+
+    Render redirects public HTTP to HTTPS, terminates TLS at its edge, and
+    does not allow Free web services to receive private-network requests.
+    Review the installed service/plan before configuring; never accept any
+    X-Forwarded-* input as authentication or as TLS evidence.
+    """
+    import os
+
+    if service_id != _RENDER_SERVICE or free_web_service_verified is not True:
+        return None
+
+    def trusted(environ):
+        return (os.getenv("RENDER") == "true"
+                and os.getenv("RENDER_SERVICE_ID") == _RENDER_SERVICE
+                and os.getenv("GOOGLE_CLOUD_PROJECT") == "pointify-community-preview"
+                and environ.get("HTTP_HOST") == _RENDER_HOST)
+
+    return trusted
+
+
+def verify_preview_publication_inventory(db, tx, *, reviewed_provider_scope, reviewed_hidden_ids, note=lambda _: None):
+    """Validate a bounded, exact snapshot; never infer owners of hidden legacy rows.
+
+    reviewed_provider_scope is independent proof that all active public readers
+    use account visibility, and that only attributed writers can publish. It is
+    not a flag supplied by callers or replaced by an empty feed. Query only
+    metadata, with no media bytes or personal account data in the result.
+    """
+    from hashlib import sha256
+    from firestore_server import FirestoreError, decode_fields, encode
+
+    def select(collection, limit, fields, **options):
+        return {"structuredQuery": {"from": [{"collectionId": collection}],
+                 "limit": limit, "select": {"fields": [{"fieldPath": f} for f in fields]},
+                 **options}, "transaction": tx}
+
+    def rows(body, collection, maximum):
+        data = db.request("POST", ":runQuery", body)
+        if type(data) is not list or not data:
+            raise ValueError("no inventory response")
+        result = {}
+        for item in data:
+            if type(item) is not dict:
+                raise ValueError("invalid inventory response")
+            if "document" not in item:
+                if "readTime" not in item or "error" in item:
+                    raise ValueError("incomplete inventory response")
+                continue
+            document = item["document"]
+            name = document["name"].rsplit("/", 1)[-1]
+            if name in result or document["name"] != db.path((collection, name)):
+                raise ValueError("unexpected inventory path")
+            result[name] = decode_fields(document.get("fields", {}))
+            if len(result) > maximum:
+                raise ValueError("inventory exceeded its verified scope")
+        return result
+
+    if (type(reviewed_hidden_ids) is not frozenset or len(reviewed_hidden_ids) > 20
+            or any(type(x) is not str or not _KEY.fullmatch(x) for x in reviewed_hidden_ids)
+            or not callable(reviewed_provider_scope)):
+        return False
+    try:
+        if reviewed_provider_scope(db, tx) is not True:
+            return False
+        name = db.path(("expertV2PublicFeed", "recent"))
+        feed, = db.request("POST", ":batchGet", {"documents":[name], "transaction":tx,
+                                                "mask":{"fieldPaths":["ids"]}})
+        if feed.get("missing") == name and "found" not in feed:
+            ids = []
+        else:
+            found = feed["found"]
+            if found["name"] != name or "missing" in feed:
+                return False
+            ids = decode_fields(found["fields"])["ids"]
+        if (type(ids) is not list or len(ids) > 20
+                or any(type(x) is not str or not _KEY.fullmatch(x) for x in ids)
+                or len(set(ids)) != len(ids)):
+            return False
+        media = "expertV2PublicMedia"
+        inventory = rows(select(media, 81, ("status", "ownerKey")), media, 80)
+        if not set(ids) <= inventory.keys():
+            return False
+        observed_hidden = set()
+        for identifier, row in inventory.items():
+            if not _KEY.fullmatch(identifier):
+                return False
+            state, owner = row.get("status"), row.get("ownerKey")
+            if state == "hidden" and "ownerKey" not in row:
+                if identifier not in reviewed_hidden_ids or identifier in ids:
+                    return False
+                observed_hidden.add(identifier)
+                continue
+            if state not in ("published", "withdrawn") or type(owner) is not str or not _KEY.fullmatch(owner):
+                return False
+            if state == "withdrawn" and identifier in ids:
+                return False
+            jobs = "expertV2TrustedJobs"
+            matches = rows(select(jobs, 2, ("owner", "publicationId", "status", "publicationWithdrawn"),
+                where={"fieldFilter":{"field":{"fieldPath":"publicationId"}, "op":"EQUAL",
+                                      "value":encode(identifier)}}), jobs, 1)
+            key, job = next(iter(matches.items()))
+            if (not re.fullmatch(r"[a-f0-9]{64}-[a-f0-9]{64}", key)
+                    or key.split("-")[1] != owner or sha256(key.encode()).hexdigest() != identifier
+                    or job.get("publicationId") != identifier or job.get("owner") != owner
+                    or job.get("status") != "published"
+                    or (state == "withdrawn" and job.get("publicationWithdrawn") is not True)
+                    or (state == "published" and "publicationWithdrawn" in job)):
+                return False
+        return observed_hidden == reviewed_hidden_ids
+    except FirestoreError as error:
+        note("inventory_read_denied" if error.code == "PERMISSION_DENIED" else "inventory_read_failed")
+        return False
+    except (RuntimeError, OSError, ValueError, TypeError, KeyError, StopIteration, AttributeError):
+        note("inventory_not_proven")
+        return False
+
+
+def reviewed_preview_receipt_storage(*, reviewed_commit):
+    """Verify the service can commit and read its own reserved receipt probe.
+
+    One fixed non-user document, outside challenge/ticket identifier space.
+    Existing private receipt rules deny clients. Unconfigured or stale source
+    cannot mutate storage. This proves the actual worker database grants, not
+    a successful health check. The normal receipt lifecycle is independent.
+    """
+    import os
+    from threading import Lock
+    from time import monotonic
+    from preview_native_visibility_function import LIVE_RECEIPTS, _right_transport
+
+    if type(reviewed_commit) is not str or not re.fullmatch(r"[a-f0-9]{40}", reviewed_commit):
+        return None
+    path = (LIVE_RECEIPTS, "operator-storage-probe-v1")
+    value = {"kind":"operator-storage-probe-v1", "deployment":reviewed_commit}
+    lock = Lock()
+    last_ok = {}
+
+    def ready(db):
+        if (os.getenv("RENDER") != "true" or os.getenv("RENDER_SERVICE_ID") != _RENDER_SERVICE
+                or os.getenv("GOOGLE_CLOUD_PROJECT") != "pointify-community-preview"
+                or os.getenv("RENDER_GIT_COMMIT") != reviewed_commit
+                or not _right_transport(db, False)):
+            return False
+        with lock:
+            if last_ok.get("db") is db and monotonic() < last_ok["until"]:
+                return True
+            try:
+                def commit(tx):
+                    old, = db.read(tx, path)
+                    if old is not None and (old.fields.get("kind") != value["kind"]
+                            or set(old.fields) != set(value)):
+                        return False, []
+                    return True, [db.write(path, value, exists=False if old is None else None,
+                                           version=None if old is None else old.version)]
+
+                def confirm(tx):
+                    doc, = db.read(tx, path)
+                    return doc is not None and doc.fields == value, []
+
+                if db.transact(commit) is not True or db.transact(confirm, read_only=True) is not True:
+                    return False
+                last_ok.update(db=db, until=monotonic() + 600)
+                return True
+            except (RuntimeError, OSError, ValueError, TypeError, KeyError):
+                return False
+
+    return ready
 
 
 def build_reviewed_render_visibility(inputs=None):
@@ -123,6 +300,127 @@ def build_reviewed_render_visibility(inputs=None):
             return False
         if inputs.prove_receipt_storage_ready(deps.db) is not True:
             return False
-        return deps.db.transact(lambda tx: (approved_scope(deps.db, tx), []), read_only=True) is True
+        def proved_inventory(tx):
+            ready = verify_preview_publication_inventory(
+                deps.db, tx, reviewed_provider_scope=approved_scope,
+                reviewed_hidden_ids=inputs.reviewed_hidden_ids, note=inputs.report_status)
+            return ready, []
+
+        return deps.db.transact(proved_inventory, read_only=True) is True
 
     return ReviewedVisibilityStartup(prepare_dependencies=prepare, verify_readiness=verify_ready)
+
+
+_VERIFIED_RULES = "07a33d85579bdd14cf08cdaffecd49c6233c283b30fdac9768f602b0637e7c1b"
+_VERIFIED_VERCEL = "dpl_BYVGp8pGULJDc3jdGd9s6m3NFQz6"
+_FIRESTORE_SCOPE = "https://www.googleapis.com/auth/datastore"
+
+
+def compose_render_preview_from_approved_plan(env, note):
+    """Connect the real provider dependencies when the exact Preview operator opts in."""
+    import json
+    import os
+    from time import time
+
+    commit = env.get("RENDER_GIT_COMMIT", "")
+    if (env is not os.environ or env.get("POINTIFY_RENDER_NATIVE_VISIBILITY") != "1"
+            or env.get("RENDER") != "true" or env.get("RENDER_SERVICE_ID") != _RENDER_SERVICE
+            or env.get("GOOGLE_CLOUD_PROJECT") != "pointify-community-preview"
+            or not isinstance(commit, str) or not re.fullmatch(r"[a-f0-9]{40}", commit)
+            or env.get("POINTIFY_RENDER_VISIBILITY_COMMIT") != commit
+            or env.get("FIRESTORE_EMULATOR_HOST") or env.get("FIREBASE_AUTH_EMULATOR_HOST")):
+        return None
+
+    def unique(pairs):
+        out = {}
+        for key, value in pairs:
+            if key in out:
+                raise ValueError("duplicate activation setting")
+            out[key] = value
+        return out
+
+    def fail(phase):
+        note(phase)
+        return None
+
+    try:
+        raw = env.get("POINTIFY_RENDER_VISIBILITY_PLAN", "")
+        if not isinstance(raw, str) or not 1 <= len(raw) <= 4000:
+            return fail("plan_missing")
+        plan = json.loads(raw, object_pairs_hook=unique)
+        if (type(plan) is not dict or set(plan) != {"rules", "vercel", "free", "validUntil", "cert", "version",
+                                                  "legacyHiddenIds", "renderCommit"}
+                or plan["rules"] != _VERIFIED_RULES or plan["vercel"] != _VERIFIED_VERCEL
+                or plan["renderCommit"] != commit or plan["free"] is not True
+                or type(plan["validUntil"]) is not int or not time() < plan["validUntil"] <= time() + 172800
+                or type(plan["cert"]) is not str or not _KEY.fullmatch(plan["cert"])
+                or type(plan["version"]) is not int or not 1 <= plan["version"] <= _MAX_VERSION_CODE
+                or type(plan["legacyHiddenIds"]) is not list or len(plan["legacyHiddenIds"]) > 20
+                or any(type(x) is not str or not _KEY.fullmatch(x) for x in plan["legacyHiddenIds"])
+                or len(set(plan["legacyHiddenIds"])) != len(plan["legacyHiddenIds"])):
+            return fail("plan_invalid")
+    except (TypeError, ValueError, KeyError):
+        return fail("plan_invalid")
+
+    from account_visibility_transport import PROJECT
+    from firestore_server import Firestore
+    from google.auth import default
+    from google.auth.transport.requests import Request
+    from preview_visibility_spark_policy import SparkProofLimits
+
+    try:
+        creds, project = default(scopes=(_FIRESTORE_SCOPE,))
+        auth_lookup = reviewed_render_lookup_authority(creds)
+        if project != PROJECT or auth_lookup is None:
+            return fail("firebase_identity_unverified")
+        refresh_lock = Lock()
+        request = Request()
+        def firestore_token():
+            with refresh_lock:
+                if not creds.valid:
+                    creds.refresh(request)
+                return creds.token
+        db = Firestore(PROJECT, oauth_token=firestore_token)
+
+        def policy_read(tx):
+            policy, = db.read(tx, _POLICY, mask=["requireAttributedPublicMedia"])
+            if policy is None or policy.fields.get("requireAttributedPublicMedia") is not True:
+                return None, []
+            return policy.version, []
+        policy_version = db.transact(policy_read, read_only=True)
+        if policy_version is None:
+            return fail("attribution_policy_not_ready")
+    except Exception:
+        return fail("firebase_policy_lookup_failed")
+
+    def reviewed_scope(store, tx):
+        # This independent record comes only from the authorized Preview deploy
+        # configuration. The builder separately pins and revalidates Firestore
+        # policy in this transaction and checks the full bounded startup census.
+        return (store.url == db.url and isinstance(tx, str) and bool(tx)
+                and time() < plan["validUntil"] and os.getenv("RENDER_GIT_COMMIT") == commit)
+
+    def reviewed_owner(store, tx, uid):
+        # Legacy coverage was checked before mounting; new trusted publications
+        # are always attributed. The transition itself also independently
+        # validates the owner's complete vector inventory before any mutation.
+        return (reviewed_scope(store, tx) and type(uid) is str
+                and bool(re.fullmatch(r"[A-Za-z0-9_-]{1,128}", uid)))
+
+    ready_storage = reviewed_preview_receipt_storage(reviewed_commit=commit)
+    def prove_storage(store):
+        good = ready_storage(store)
+        if not good:
+            note("receipt_storage_unavailable")
+        return good
+    ready = build_reviewed_render_visibility(ReviewedRenderVisibilityInputs(
+        firestore_oauth_token=firestore_token, firebase_lookup_authority=auth_lookup,
+        signed_preview_cert_sha256=plan["cert"], signed_preview_version_code=plan["version"],
+        expert_policy_update_time=policy_version, proof_limits=SparkProofLimits(300, 12, 90, 20, 600),
+        trusted_https=reviewed_free_render_https_ingress(service_id=_RENDER_SERVICE, free_web_service_verified=True),
+        prove_attribution_scope=reviewed_scope, prove_owner_attribution=reviewed_owner,
+        prove_receipt_storage_ready=prove_storage, reviewed_hidden_ids=frozenset(plan["legacyHiddenIds"]),
+        report_status=note))
+    if ready is None:
+        return fail("activation_inputs_invalid")
+    return ready

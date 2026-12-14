@@ -18,19 +18,23 @@ limit_request_fields = 30
 limit_request_field_size = 8190
 
 
-# Only a separately reviewed source change can provide the actual approved
-# Preview input record here. Operator env flags cannot register authority.
-REVIEWED_VISIBILITY_INPUTS = None
-
-
+# The exact Preview service and explicit operator plan are required. The normal
+# Expert worker remains unchanged when privacy cannot safely be mounted.
 def post_worker_init(worker):
-    if REVIEWED_VISIBILITY_INPUTS is None:
+    import logging
+
+    if os.environ.get("POINTIFY_RENDER_NATIVE_VISIBILITY") != "1":
         return
+    logger = logging.getLogger("gunicorn.error")
+    def note(phase):
+        logger.info("[pointify-visibility] %s", phase)
     try:
-        from preview_visibility_activation import build_reviewed_render_visibility
+        from preview_visibility_activation import compose_render_preview_from_approved_plan
         from preview_visibility_startup import install_reviewed_visibility
 
-        install_reviewed_visibility(worker, build_reviewed_render_visibility(REVIEWED_VISIBILITY_INPUTS))
+        approval = compose_render_preview_from_approved_plan(os.environ, note)
+        if approval is not None:
+            active = install_reviewed_visibility(worker, approval)
+            note("active" if active else "runtime_readiness_not_met")
     except Exception:
-        # Failed optional setup must not disable the existing Expert worker.
-        return
+        note("runtime_initialization_failed")

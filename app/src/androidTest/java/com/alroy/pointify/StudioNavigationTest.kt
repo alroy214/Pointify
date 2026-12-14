@@ -370,14 +370,28 @@ class StudioNavigationTest {
             .assertTextContains("Share File")
             .assertTextContains("Last saved design")
         androidx.test.espresso.Espresso.pressBack()
+        compose.waitForIdle()
         compose.onNodeWithTag("editor-export-menu").performScrollTo().performClick()
         compose.onNodeWithTag("editor-export-image").assertIsEnabled()
         compose.onNodeWithTag("editor-export").assertIsEnabled()
         androidx.test.espresso.Espresso.pressBack()
+        compose.waitForIdle()
         compose.onNodeWithTag("editor-overflow").performScrollTo().performClick()
         compose.onNodeWithTag("editor-remove").assertIsEnabled()
         compose.onNodeWithTag("save-new-design").performClick()
-        compose.onNodeWithText("Mouse Design 1").assertExists()
+        val secondName = hasText("Mouse Design 1") and hasAnyAncestor(isDialog())
+        try {
+            compose.waitUntil(10_000) {
+                compose.onAllNodes(secondName).fetchSemanticsNodes().size == 1
+            }
+        } catch (error: ComposeTimeoutException) {
+            throw AssertionError(
+                "Save as New never opened with Mouse Design 1:\n" +
+                    compose.onRoot().printToString(maxDepth = 5),
+                error
+            )
+        }
+        compose.onNode(secondName).assertExists()
         compose.onAllNodesWithText("Save").filterToOne(hasAnyAncestor(isDialog())).performClick()
         compose.waitUntil(10_000) {
             compose.onAllNodesWithText("Save your design").fetchSemanticsNodes().isEmpty()

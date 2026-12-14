@@ -23,6 +23,8 @@
     <string name="community_home_save_failed">Could not save</string>
     <string name="community_home_cached">Offline · Previously viewed</string>
     <string name="community_home_guest_browse">Browse public designs. Sign in to publish or star.</string>
+    <string name="community_card_star_label">Star</string>
+    <string name="community_card_share_label">Share</string>
     <string name="community_card_add_star">Add star</string>
     <string name="community_card_remove_star">Remove star</string>
     <string name="community_card_star_saving">Saving star</string>

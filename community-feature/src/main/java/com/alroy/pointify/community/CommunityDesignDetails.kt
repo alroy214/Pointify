@@ -72,12 +72,10 @@ fun CommunityDesignDetails(
                 }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(design.title, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
+                Text(communityDesignTitle(design), Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
                 if (allowReport) DesignOptions(design.id, onReport)
             }
-            if (onViewCreator != null || design.creatorName.isNotBlank()) {
-                DesignCreatorRow(design, creator, onViewCreator, preview)
-            }
+            DesignCreatorRow(design, creator, onViewCreator, preview)
             Text(stringResource(design.category.labelResource()))
             if (!hasRatingAction) {
                 Text(pluralStringResource(R.plurals.community_stars, design.rating, design.rating))
@@ -97,12 +95,12 @@ private fun DesignCreatorRow(
     preview: @Composable (GalleryDesign, Modifier) -> Unit,
 ) {
     val matching = profile?.takeIf { it.id == design.creatorId }
-    val handle = publicHandle(matching?.handle).ifBlank {
-        design.creatorName.ifBlank { stringResource(R.string.community_creator_identity) }
-    }
+    val name = publicCreatorDescription(matching?.displayName)
+        .ifBlank { communityCreatorDescription(design) }
     val openLabel = stringResource(R.string.community_creator_open_creations)
-    val action = if (onViewCreator == null) Modifier else
-        Modifier.clickable(onClickLabel = openLabel) { onViewCreator(design.creatorId) }
+    val openCreator = onViewCreator?.takeIf { design.creatorId.isNotBlank() }
+    val action = if (openCreator == null) Modifier else
+        Modifier.clickable(onClickLabel = openLabel) { openCreator(design.creatorId) }
     Row(
         Modifier.fillMaxWidth().testTag("community-detail-creator").then(action).padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -110,8 +108,8 @@ private fun DesignCreatorRow(
     ) {
         CommunityAvatarIcon(matching?.avatar ?: CommunityAvatar(), preview, Modifier.size(40.dp))
         Column(Modifier.weight(1f)) {
-            Text(handle, style = MaterialTheme.typography.titleSmall)
-            if (onViewCreator != null) Text(openLabel, style = MaterialTheme.typography.bodySmall)
+            Text(name, style = MaterialTheme.typography.titleSmall)
+            if (openCreator != null) Text(openLabel, style = MaterialTheme.typography.bodySmall)
         }
     }
 }

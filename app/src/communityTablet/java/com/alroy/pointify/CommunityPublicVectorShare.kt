@@ -1,12 +1,14 @@
 package com.alroy.pointify
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,6 +25,8 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.community.DownloadedDesign
 import com.alroy.pointify.community.GalleryDesign
@@ -73,7 +77,7 @@ internal fun CommunityShareButton(id: String, enabled: Boolean, share: suspend (
     val scope = rememberCoroutineScope()
     val label = stringResource(R.string.share_chooser_title)
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        IconButton(
+        TextButton(
             onClick = {
                 if (!pending && enabled) {
                     pending = true
@@ -92,15 +96,21 @@ internal fun CommunityShareButton(id: String, enabled: Boolean, share: suspend (
                 }
             },
             enabled = !pending && enabled,
+            contentPadding = PaddingValues(horizontal = 2.dp),
             modifier = Modifier.testTag("community-card-share-$id").semantics {
                 contentDescription =
                     label
             }
         ) {
-            if (pending) {
-                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-            } else {
-                Icon(painterResource(R.drawable.ic_action_share), contentDescription = null)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+                    if (pending) {
+                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(painterResource(R.drawable.ic_action_share), contentDescription = null)
+                    }
+                }
+                CommunityActionCaption(R.string.community_card_share_label)
             }
         }
         if (failed) {
@@ -112,4 +122,15 @@ internal fun CommunityShareButton(id: String, enabled: Boolean, share: suspend (
             )
         }
     }
+}
+
+@Composable
+internal fun CommunityActionCaption(labelRes: Int) {
+    Text(
+        stringResource(labelRes),
+        style = MaterialTheme.typography.labelSmall,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        textAlign = TextAlign.Center
+    )
 }

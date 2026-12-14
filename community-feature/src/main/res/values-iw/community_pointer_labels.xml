@@ -1,0 +1,25 @@
+<resources>
+    <string name="community_pointer_label">%1$s · %2$s</string>
+    <string name="community_pointer_arrow">חץ</string>
+    <string name="community_pointer_classic">חץ קלאסי</string>
+    <string name="community_pointer_slim">חץ דק</string>
+    <string name="community_pointer_dex">חץ DeX</string>
+    <string name="community_pointer_hand">יד</string>
+    <string name="community_pointer_text">סמן טקסט</string>
+    <string name="community_pointer_dot">נקודה</string>
+    <string name="community_pointer_diamond">יהלום</string>
+    <string name="community_pointer_ring">טבעת</string>
+    <string name="community_pointer_cross">צלב</string>
+    <string name="community_pointer_triangle">משולש</string>
+    <string name="community_pointer_black">שחור</string>
+    <string name="community_pointer_white">לבן</string>
+    <string name="community_pointer_gray">אפור</string>
+    <string name="community_pointer_red">אדום</string>
+    <string name="community_pointer_orange">כתום</string>
+    <string name="community_pointer_yellow">צהוב</string>
+    <string name="community_pointer_green">ירוק</string>
+    <string name="community_pointer_blue">כחול</string>
+    <string name="community_pointer_purple">סגול</string>
+    <string name="community_pointer_pink">ורוד</string>
+    <string name="community_creator_unknown">יוצר לא ידוע</string>
+</resources>

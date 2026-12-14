@@ -35,6 +35,18 @@ fun publicDesignTitle(slot: Int): String {
 /** Never fall back to a real name, email, or UID for public attribution. */
 fun publicHandle(handle: String?): String = handle?.takeIf(::validHandle)?.let { "@$it" }.orEmpty()
 
+/** Readable presentation of public data only; the stable handle stays unchanged for links. */
+fun publicCreatorDescription(publicName: String?): String {
+    val label = publicName.orEmpty().trim()
+    val handle = label.removePrefix("@")
+    if (validHandle(handle)) {
+        return handle.split('_').take(2).joinToString(" ") { word ->
+            word.replaceFirstChar { it.titlecase(java.util.Locale.ROOT) }
+        }
+    }
+    return label.takeUnless { it.startsWith('@') }.orEmpty()
+}
+
 const val AVATAR_BACKGROUND_COUNT = 8
 
 data class CommunityAvatar(

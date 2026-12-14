@@ -47,6 +47,8 @@ import com.alroy.pointify.community.CommunityUiState
 import com.alroy.pointify.community.CommunityViewModel
 import com.alroy.pointify.community.GalleryDesign
 import com.alroy.pointify.community.GalleryLoadState
+import com.alroy.pointify.community.communityCreatorDescription
+import com.alroy.pointify.community.communityDesignTitle
 
 private const val CARD_ENTRANCE_DURATION_MS = 220
 private const val CARD_START_ALPHA = .72f
@@ -236,19 +238,18 @@ private fun ShowcaseDesign(
                     )
             )
             Text(
-                design.title,
+                communityDesignTitle(design),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.titleSmall
             )
-            if (design.creatorName.isNotBlank()) {
-                Text(
-                    design.creatorName,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.labelMedium
-                )
-            }
+            Text(
+                communityCreatorDescription(design),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             ShowcaseActions(design, host, controller, ui) {
                 CommunityPublicVectorShare(design, host, enabled = ui?.homeFailure == null)
             }

@@ -122,6 +122,9 @@ class PreviewCommunityCardActionsTest {
         val heart = compose.onNodeWithTag("community-card-heart-${fixture.design.id}")
         val star = compose.onNodeWithTag("community-card-star-${fixture.design.id}")
         val share = compose.onNodeWithTag("community-card-share-${fixture.design.id}")
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        star.assertTextContains(context.getString(R.string.community_card_star_label))
+        share.assertTextContains(context.getString(R.string.community_card_share_label))
         val centers = listOf(heart, star, share).map {
             it.fetchSemanticsNode().boundsInRoot.center.x
         }

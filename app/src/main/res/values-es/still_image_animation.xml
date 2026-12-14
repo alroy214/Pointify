@@ -1,3 +1,5 @@
 <resources>
     <string name="still_image_animate_locally">Animar vista previa</string>
+    <string name="status_pointer_animation_requested">Se solicitó el puntero animado</string>
+    <string name="status_pointer_animation_static">Animación no disponible; se aplicó el puntero estático</string>
 </resources>

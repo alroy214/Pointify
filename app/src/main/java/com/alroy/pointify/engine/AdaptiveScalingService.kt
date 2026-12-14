@@ -175,7 +175,7 @@ internal class AdaptiveScalingService : Service() {
         val timeline = gif.timeline
         var previousDisplay: Int? = null
         while (PointerRequests.gifRequests.state.value === gif &&
-            SystemClock.elapsedRealtime() - gif.startedMs < GIF_TRIAL_MS
+            (gif.continuous || SystemClock.elapsedRealtime() - gif.startedMs < GIF_TRIAL_MS)
         ) {
             val id = withContext(Dispatchers.IO) { readPointerDisplay(binder) }
             val density = if (id ==

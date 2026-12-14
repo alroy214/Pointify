@@ -1,3 +1,5 @@
 <resources>
     <string name="still_image_animate_locally">Animate preview</string>
+    <string name="status_pointer_animation_requested">Animated pointer requested</string>
+    <string name="status_pointer_animation_static">Animation unavailable; still pointer applied</string>
 </resources>

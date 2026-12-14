@@ -93,7 +93,19 @@ internal fun Hero(
                 }
             }
             val imageId = d.imageId
-            if (imageId == null) showPreviews(Modifier) else StillImageAnimation(imageId, content = showPreviews)
+            if (imageId == null) {
+                showPreviews(Modifier)
+            } else {
+                val controls = LocalStillImageCursorControls.current
+                StillImageAnimation(
+                    imageId,
+                    checked = controls?.selected(imageId),
+                    onCheckedChange = controls?.let { cursor ->
+                        { checked -> cursor.setSelected(imageId, checked) }
+                    },
+                    content = showPreviews,
+                )
+            }
             Text(
                 if (d.imageId ==
                     null

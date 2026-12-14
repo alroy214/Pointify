@@ -39,7 +39,8 @@ internal object PointerRequests {
     internal class GifSession(
         clip: CursorGif.Clip,
         val request: PointerRequest,
-        val rollback: PointerEngine
+        val rollback: PointerEngine,
+        val continuous: Boolean = false,
     ) {
         val width = clip.width
         val height = clip.height
@@ -54,8 +55,11 @@ internal object PointerRequests {
         private val active = MutableStateFlow<GifSession?>(null)
         val state = active.asStateFlow()
 
-        suspend fun begin(session: GifSession) = lock.withLock {
+        suspend fun begin(session: GifSession, store: StudioStore? = null) = lock.withLock {
             if (active.value != null) return@withLock false
+            if (session.continuous && store?.states?.first()?.lastPointerRequest != session.request) {
+                return@withLock false
+            }
             active.value = session
             true
         }

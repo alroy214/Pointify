@@ -5,6 +5,7 @@ import android.content.Context
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import java.lang.ref.WeakReference
+import java.net.URI
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -32,17 +33,25 @@ class FirebaseSparkApplicationErasure(
     @Volatile private var hostActivity: WeakReference<Activity>? = null
     @Volatile private var hostFence: (() -> Unit)? = null
 
-    /** Only a verified read-only inventory can be attached by the Preview composition root. */
-    internal fun attachVerifiedInventory(
-        inventory: FirebaseSparkDeletionInventory,
-        webClientId: String?,
-    ) {
-        val runner = composeFirebaseSparkDeletion(
-            app, recovery, inventory,
-            authLast = ::nativeAuthLast,
+    /**
+     * Configure from the app's trusted Preview origin, never an owner-supplied URL.
+     * Configuration mounts only the implementation; readiness still needs the same live seal.
+     */
+    fun connectFirestoreDeletion(webClientId: String?, configuredExpertOrigin: String?) {
+        val origin = configuredExpertOrigin?.let { value ->
+            runCatching { URI(value) }.getOrNull()?.takeIf(::allowedExpertOrigin) ?: return
+        }
+        val inventory = FirebaseSparkSealedDeletionInventory(
+            app, origin?.let { setOf(URI("https", it.host, null, null)) }.orEmpty(),
         )
-        attachVerifiedRunner(runner, webClientId)
+        val runner = composeFirebaseSparkDeletion(app, recovery, inventory, authLast = ::nativeAuthLast)
+        attachVerifiedRunner(runner, webClientId, inventory)
     }
+
+    private fun allowedExpertOrigin(origin: URI): Boolean =
+        origin.scheme == "https" && !origin.host.isNullOrBlank() && origin.rawUserInfo == null &&
+            origin.port == -1 && origin.rawPath.orEmpty() in setOf("", "/") &&
+            origin.rawQuery == null && origin.rawFragment == null
 
     private fun nativeAuthLast(
         inspectCompleteAbsence: suspend (String) -> NativeSparkTerminalProof?,
@@ -65,9 +74,10 @@ class FirebaseSparkApplicationErasure(
     }
 
     /** A complete registered runner is prerequisite; this method does not build a placeholder. */
-    internal fun attachVerifiedRunner(
+    private fun attachVerifiedRunner(
         runner: NativeSparkVerifiedCleanupRunner,
         webClientId: String?,
+        inventory: FirebaseSparkSealedDeletionInventory,
     ) {
         val reauth = FirebaseSparkCredentialReauthentication(
             app,
@@ -79,6 +89,7 @@ class FirebaseSparkApplicationErasure(
             reauthenticateUser = { false },
             fenceCommunityAccess = { hostFence?.invoke() },
             credentialReauthentication = reauth,
+            inventory = inventory,
         )
         attachComplete(FirebaseSparkNativeErasureProvider(session, runner))
     }

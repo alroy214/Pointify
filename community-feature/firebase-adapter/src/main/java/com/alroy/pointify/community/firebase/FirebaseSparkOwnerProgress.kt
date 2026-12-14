@@ -74,6 +74,7 @@ internal class FirebaseSparkOwnerProgress(app: FirebaseApp) : NativeSparkVerifie
             operation.getLong("createdAtMs") != owner.createdAtMs ||
             operation.getString("clientReceipt") != receipt ||
             operation.getString("v2FreezeRevision")?.let(FirebaseSparkOwnerErasureSession.HEX::matches) != true ||
+            operation.getString("inventoryRevision")?.let(FirebaseSparkOwnerErasureSession.HEX::matches) != true ||
             operation.getString("state") !in setOf("requested", "active") ||
             checkedFence.getLong("schema") != 1L || checkedFence.getString("uid") != owner.uid ||
             checkedFence.getLong("createdAtMs") != owner.createdAtMs ||

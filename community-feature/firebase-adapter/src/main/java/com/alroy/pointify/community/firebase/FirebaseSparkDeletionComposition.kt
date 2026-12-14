@@ -37,10 +37,12 @@ internal fun composeFirebaseSparkDeletion(
     val profile = FirebaseSparkCanonicalProfileStage(app, readFence)
     val vector = FirebaseSparkVectorInventory(app, readFence, inventory::verifyVectorNamespaceClosed)
     val expert = FirebaseSparkExpertPublicationStage(expertTransport, expertInventory)
-    val visitor = FirebaseSparkGuestExpertObserver(inventory.exactExpertPreviewOrigins)
+    val visitor = inventory.exactExpertPreviewOrigins.takeIf { it.isNotEmpty() }
+        ?.let(::FirebaseSparkGuestExpertObserver)
     val publicAbsence: suspend (SparkPrivateBackupErasure.Fence) -> Boolean = { lease ->
         val ids = inventory.reviewedExpertPublicIds(lease)
-        ids != null && visitor.exactReviewedMediaAbsent(ids) &&
+        val expertPublicAbsent = ids != null && (visitor?.exactReviewedMediaAbsent(ids) ?: ids.isEmpty())
+        expertPublicAbsent &&
             inventory.verifyVectorPublicLinksAndCachesAbsent(lease) &&
             inventory.reviewedExpertPublicIds(lease) == ids && readFence() == lease
     }

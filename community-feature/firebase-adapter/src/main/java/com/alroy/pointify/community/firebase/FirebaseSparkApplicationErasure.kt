@@ -30,7 +30,19 @@ class FirebaseSparkApplicationErasure(
     @Volatile private var hostActivity: WeakReference<Activity>? = null
     @Volatile private var hostFence: (() -> Unit)? = null
 
-    internal fun nativeAuthLast(
+    /** Only a verified read-only inventory can be attached by the Preview composition root. */
+    internal fun attachVerifiedInventory(
+        inventory: FirebaseSparkDeletionInventory,
+        webClientId: String?,
+    ) {
+        val runner = composeFirebaseSparkDeletion(
+            app, recovery, inventory,
+            authLast = ::nativeAuthLast,
+        )
+        attachVerifiedRunner(runner, webClientId)
+    }
+
+    private fun nativeAuthLast(
         inspectCompleteAbsence: suspend (String) -> NativeSparkTerminalProof?,
     ): NativeSparkAuthLast = NativeSparkAuthLast(
         app,

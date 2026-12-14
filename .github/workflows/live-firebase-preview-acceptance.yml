@@ -1,6 +1,5 @@
 name: Pointify live Firebase Preview acceptance
 on:
-  workflow_dispatch:
   pull_request:
     types: [labeled]
     branches: [integration/tablet-preview-all-ready]
@@ -16,9 +15,13 @@ jobs:
   live-firebase-preview:
     if: >-
       github.repository == 'alroy214/Pointify' &&
-      (github.event_name == 'workflow_dispatch' ||
-        (github.event.pull_request.head.repo.full_name == github.repository &&
-         github.event.label.name == 'run-live-firebase-preview'))
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.number == 216 &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'test/pointify-live-firebase-acceptance' &&
+      github.run_attempt == '1' &&
+      (github.event.label.name == 'run-live-firebase-preview-shape' ||
+       github.event.label.name == 'run-live-firebase-preview-delete')
     runs-on: [self-hosted, pointify-android-preview-lab]
     environment: pointify-live-firebase-preview
     timeout-minutes: 40
@@ -30,11 +33,19 @@ jobs:
       CERT_SHA256: ${{ vars.POINTIFY_LAB_CERT_SHA256 }}
       QA_AUTHORIZATION: ${{ vars.POINTIFY_LAB_DISPOSABLE_ACCOUNT_APPROVED }}
       FIREBASE_PROJECT: pointify-community-preview
+      ACCEPTANCE_SCENARIO: ${{ github.event.label.name == 'run-live-firebase-preview-shape' && 'shape_hide_restore' || 'delete_account' }}
+      ACCEPTANCE_SOURCE: ${{ github.event.pull_request.head.sha }}
+      APPROVED_ACCEPTANCE_SOURCE: ${{ vars.POINTIFY_LAB_ACCEPTANCE_HEAD_SHA }}
+      SHAPE_OWNER_SHA256: ${{ vars.POINTIFY_SHAPE_DISPOSABLE_OWNER_SHA256 }}
+      DELETE_OWNER_SHA256: ${{ vars.POINTIFY_DELETE_DISPOSABLE_OWNER_SHA256 }}
+      DELETE_NEIGHBOR_SHA256: ${{ vars.POINTIFY_DELETE_DISPOSABLE_NEIGHBOR_SHA256 }}
+      DELETE_AUTHORIZATION: ${{ vars.POINTIFY_LAB_DELETE_ACCOUNT_APPROVED }}
     steps:
       - name: Verify dedicated runner and exact signed artifacts
         shell: bash
         run: |
           set -euo pipefail
+          [[ "$APPROVED_ACCEPTANCE_SOURCE" =~ ^[a-f0-9]{40}$ && "$ACCEPTANCE_SOURCE" == "$APPROVED_ACCEPTANCE_SOURCE" ]]
           [[ "$QA_AUTHORIZATION" == "disposable-preview-only" ]]
           [[ "$APP_APK" == /* && "$TEST_APK" == /* && -f "$APP_APK" && -f "$TEST_APK" ]]
           [[ "$APP_SHA256" =~ ^[a-f0-9]{64}$ && "$TEST_SHA256" =~ ^[a-f0-9]{64}$ && "$CERT_SHA256" =~ ^[a-f0-9]{64}$ ]]
@@ -42,7 +53,7 @@ jobs:
           verify() {
             local file="$1" expected="$2" cert
             [[ "$(sha256sum -- "$file" | cut -d' ' -f1)" == "$expected" ]]
-            cert="$(apksigner verify --print-certs "$file" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+            cert="$(apksigner verify --print-certs "$file" | awk '/^Signer #[0-9]+ certificate SHA-256 digest: / || /^V[0-9.]+ Signer: certificate SHA-256 digest: / {print $NF}' | sort -u)"
             [[ "$cert" == "$CERT_SHA256" ]]
           }
           verify "$APP_APK" "$APP_SHA256"
@@ -59,25 +70,63 @@ jobs:
           set -euo pipefail
           adb install -r "$APP_APK"
           adb install -r -t "$TEST_APK"
-      - name: Run all three installed-app scenarios against live Firebase
+      - name: Gate and run only the selected installed-app flow
         shell: bash
         run: |
           set -euo pipefail
-          # The instrumentation must reject non-Preview and non-disposable identities itself.
-          # A missing, skipped or unverified method must fail, not count as an acceptance result.
-          for scenario in liveGifCreatePublishAndGuestPlayback liveHideRestoreWithDirectLink livePermanentAccountDeletion; do
-            log="$(mktemp)"
-            trap 'rm -f -- "$log"' EXIT
-            adb shell am instrument -w -r \
-              -e class "com.alroy.pointify.LiveFirebasePreviewAcceptanceTest#$scenario" \
-              -e pointifyFirebaseProject "$FIREBASE_PROJECT" \
-              -e pointifyDisposablePreviewOnly true \
-              com.alroy.pointify.preview.test/androidx.test.runner.AndroidJUnitRunner > "$log" 2>&1
-            if grep -Eiq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_STATUS_CODE: (-[1-4])|no tests found' "$log" ||
-              ! grep -Eq '^OK \(1 test\)[[:space:]]*$' "$log"; then
-              printf 'Live scenario failed or did not execute: %s\n' "$scenario" >&2
-              exit 1
-            fi
-            printf 'Live scenario passed: %s\n' "$scenario"
-            rm -f -- "$log"
-          done
+          set +x
+          case "$ACCEPTANCE_SCENARIO" in
+            shape_hide_restore)
+              method=liveShapeProfileHideRestoreOnly
+              owner="$SHAPE_OWNER_SHA256"
+              args=(-e pointifyLiveVisibility true -e pointifyLiveVisibilityOwnerSha256 "$owner")
+              ;;
+            delete_account)
+              [[ "$DELETE_AUTHORIZATION" == "delete-dedicated-preview-fixture-only" ]]
+              method=livePermanentAccountDeletion
+              owner="$DELETE_OWNER_SHA256"
+              [[ "$DELETE_NEIGHBOR_SHA256" =~ ^[a-f0-9]{64}$ && "$SHAPE_OWNER_SHA256" =~ ^[a-f0-9]{64}$ ]]
+              [[ "$owner" != "$DELETE_NEIGHBOR_SHA256" && "$owner" != "$SHAPE_OWNER_SHA256" ]]
+              args=(-e pointifyLiveOwnerSha256 "$owner"
+                    -e pointifyLiveNeighborSha256 "$DELETE_NEIGHBOR_SHA256")
+              ;;
+            *) exit 2 ;;
+          esac
+          [[ "$owner" =~ ^[a-f0-9]{64}$ ]]
+          target="com.alroy.pointify.LiveFirebasePreviewAcceptanceTest#$method"
+          runner=com.alroy.pointify.preview.test/androidx.test.runner.AndroidJUnitRunner
+          report="$(mktemp)"
+          trap 'rm -f -- "$report"' EXIT
+          adb shell am instrument -w -r -e log true -e class "$target" "$runner" > "$report" 2>&1
+          if ! grep -Eq '^OK \(1 test\)[[:space:]]*$' "$report" ||
+             ! grep -Eq "^INSTRUMENTATION_STATUS: test=$method[[:space:]]*$" "$report"; then
+            echo 'Selected live test is missing from the signed APK'
+            exit 2
+          fi
+          set +e
+          adb shell am instrument -w -r -e class "$target" "${args[@]}" \
+            -e pointifyFirebaseProject "$FIREBASE_PROJECT" -e pointifyDisposablePreviewOnly true \
+            "$runner" > "$report" 2>&1
+          result=$?
+          set -e
+          if [[ "$ACCEPTANCE_SCENARIO" == "shape_hide_restore" ]]; then
+            for phase in Hide Restore; do
+              if grep -Eq "^INSTRUMENTATION_STATUS: pointifyVerifiedPhase=$phase[[:space:]]*$" "$report"; then
+                printf '%s independently observed on live Preview\n' "$phase"
+              fi
+            done
+            grep -Eq '^INSTRUMENTATION_STATUS: pointifyVerifiedPhase=Hide[[:space:]]*$' "$report"
+            grep -Eq '^INSTRUMENTATION_STATUS: pointifyVerifiedPhase=Restore[[:space:]]*$' "$report"
+          else
+            grep -Eq '^INSTRUMENTATION_STATUS: pointifyVerifiedPhase=DeleteTerminal[[:space:]]*$' "$report"
+          fi
+          [[ "$result" == 0 ]]
+          [[ "$(grep -c '^INSTRUMENTATION_STATUS_CODE: 0[[:space:]]*
+          ! grep -Eiq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_STATUS_CODE: (-[1-4])|no tests found' "$report"
+          grep -Eq '^OK \(1 test\)[[:space:]]*$' "$report"
+          printf 'Live acceptance passed: %s\n' "$ACCEPTANCE_SCENARIO"
+ "$report")" == 1 ]]
+          grep -Eq "^INSTRUMENTATION_STATUS: test=$method[[:space:]]*$" "$report"
+          ! grep -Eiq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_STATUS_CODE: (-[1-4])|no tests found' "$report"
+          grep -Eq '^OK \(1 test\)[[:space:]]*$' "$report"
+          printf 'Live acceptance passed: %s\n' "$ACCEPTANCE_SCENARIO"

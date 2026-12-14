@@ -5,6 +5,7 @@ internal class NativeSparkVerifiedCleanupRunner(
     private val backup: FirebaseSparkPrivateBackupStage,
     private val canonicalProfile: FirebaseSparkCanonicalProfileStage,
     private val expert: FirebaseSparkExpertPublicationStage,
+    private val canonicalVector: FirebaseSparkCanonicalVectorStage,
     private val otherScopes: Map<NativeSparkErasureScope, suspend (SparkPrivateBackupErasure.Fence) -> Boolean>,
     private val progress: Progress,
     private val authLast: NativeSparkAuthLast,
@@ -12,7 +13,7 @@ internal class NativeSparkVerifiedCleanupRunner(
     init {
         require(otherScopes.keys == NativeSparkErasureScope.entries.toSet() -
             setOf(NativeSparkErasureScope.CloudBackup, NativeSparkErasureScope.ProfileAndHandle,
-                NativeSparkErasureScope.ExpertCurrentAndLegacy))
+                NativeSparkErasureScope.ExpertCurrentAndLegacy, NativeSparkErasureScope.VectorAndDescendants))
     }
 
     internal data class Checkpoint(
@@ -38,6 +39,7 @@ internal class NativeSparkVerifiedCleanupRunner(
                     backup.run(current.fence) == SparkPrivateBackupErasure.Phase.PrivateBackupAbsent
                 NativeSparkErasureScope.ProfileAndHandle -> canonicalProfile.run(current.fence)
                 NativeSparkErasureScope.ExpertCurrentAndLegacy -> expert.run(current.fence)
+                NativeSparkErasureScope.VectorAndDescendants -> canonicalVector.run(current.fence)
                 else -> otherScopes.getValue(scope)(current.fence)
             }
             // A lost CAS never skips scope: the next WorkManager run rereads Firestore.

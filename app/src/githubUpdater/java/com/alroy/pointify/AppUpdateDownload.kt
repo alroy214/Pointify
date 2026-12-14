@@ -24,7 +24,8 @@ internal data class UpdateDownloadTarget(
         listOf(
             revision,
             channel.name,
-            release.version.toString(),
+            release.displayVersion,
+            release.apkVersionCode?.toString().orEmpty(),
             release.bytes.toString(),
             url,
             release.sha256.orEmpty()
@@ -139,7 +140,11 @@ internal class AppUpdateDownload(private val context: Context) {
             target.revision == current.sourceRevision
         val validAsset = CustomUpdateSource.validate(target.url) != null &&
             UpdateApkPolicy.validSize(target.release.bytes)
-        if (!AppUpdates.canUpdate(context) || !currentSelection || !validAsset) {
+        val newerPinned = (target.release.apkVersionCode ?: 0L) > installedVersion(context) &&
+            target.release.sha256 != null
+        val validPreview = context.packageName != PREVIEW_UPDATE_PACKAGE || newerPinned
+        val supported = AppUpdates.canUpdate(context, target.channel) && validPreview
+        if (!supported || !currentSelection || !validAsset) {
             throw IOException("Update source is no longer valid")
         }
     }

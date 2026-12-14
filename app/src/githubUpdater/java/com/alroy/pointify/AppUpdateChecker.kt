@@ -16,8 +16,12 @@ internal data class AppRelease(
     val bytes: Long,
     val customReleaseUrl: String? = null,
     val customDownloadUrl: String? = null,
-    val sha256: String? = null
+    val sha256: String? = null,
+    val apkVersionName: String? = null,
+    val apkVersionCode: Long? = null
 ) {
+    val displayVersion get() = apkVersionName ?: version.toString()
+
     fun releaseUrl(channel: AppReleaseChannel) =
         customReleaseUrl ?: "${AppUpdateChecker.RELEASES}/tag/${channel.tag(version)}"
 
@@ -42,24 +46,26 @@ internal object AppUpdateChecker {
     private const val DATE_LIMIT = 40
     private const val HTTP_RATE_LIMIT = 429
 
-    suspend fun history(settings: UpdatePreferences): List<AppRelease> =
-        withContext(Dispatchers.IO) {
-            val channel = settings.channel
-            if (channel == AppReleaseChannel.CUSTOM) {
-                val source = CustomUpdateSource.validate(settings.customSource)
-                    ?: throw IOException("Invalid custom update source")
-                return@withContext CustomReleaseManifest.parse(request(source), source)
-            }
-            val found = mutableListOf<AppRelease>()
-            for (page in 1..MAX_PAGES) {
-                val releases = JSONArray(request("$API?per_page=$PAGE_SIZE&page=$page"))
-                for (index in 0 until releases.length()) {
-                    parseRelease(releases.getJSONObject(index), channel)?.let(found::add)
-                }
-                if (releases.length() < PAGE_SIZE) break
-            }
-            found.distinctBy { it.version }.sortedByDescending { it.version }.take(HISTORY_LIMIT)
+    suspend fun history(
+        settings: UpdatePreferences,
+        packageName: String = MAIN_UPDATE_PACKAGE
+    ): List<AppRelease> = withContext(Dispatchers.IO) {
+        val channel = settings.channel
+        if (channel == AppReleaseChannel.CUSTOM) {
+            val source = CustomUpdateSource.validate(settings.customSource)
+                ?: throw IOException("Invalid custom update source")
+            return@withContext CustomReleaseManifest.parse(request(source), source, packageName)
         }
+        val found = mutableListOf<AppRelease>()
+        for (page in 1..MAX_PAGES) {
+            val releases = JSONArray(request("$API?per_page=$PAGE_SIZE&page=$page"))
+            for (index in 0 until releases.length()) {
+                parseRelease(releases.getJSONObject(index), channel)?.let(found::add)
+            }
+            if (releases.length() < PAGE_SIZE) break
+        }
+        found.distinctBy { it.version }.sortedByDescending { it.version }.take(HISTORY_LIMIT)
+    }
 
     private fun request(endpoint: String): String {
         val connection = URL(endpoint).openConnection() as HttpURLConnection

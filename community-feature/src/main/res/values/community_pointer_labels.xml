@@ -21,4 +21,5 @@
     <string name="community_pointer_blue">Blue</string>
     <string name="community_pointer_purple">Purple</string>
     <string name="community_pointer_pink">Pink</string>
+    <string name="community_creator_unknown">Unknown creator</string>
 </resources>

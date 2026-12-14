@@ -25,6 +25,8 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.community.DownloadedDesign
 import com.alroy.pointify.community.GalleryDesign
@@ -120,4 +122,15 @@ internal fun CommunityShareButton(id: String, enabled: Boolean, share: suspend (
             )
         }
     }
+}
+
+@Composable
+internal fun CommunityActionCaption(labelRes: Int) {
+    Text(
+        stringResource(labelRes),
+        style = MaterialTheme.typography.labelSmall,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        textAlign = TextAlign.Center
+    )
 }

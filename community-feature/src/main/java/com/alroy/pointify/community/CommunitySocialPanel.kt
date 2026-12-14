@@ -63,7 +63,7 @@ fun CommunityCreatorProfile(
                     publicCreatorDescription(profile.handle)
                 }
                 Text(
-                    name.ifBlank { stringResource(R.string.community_creator_identity) },
+                    name.ifBlank { stringResource(R.string.community_creator_unknown) },
                     style = MaterialTheme.typography.headlineSmall
                 )
             }

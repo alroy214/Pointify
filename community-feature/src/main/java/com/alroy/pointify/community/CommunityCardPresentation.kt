@@ -21,7 +21,7 @@ fun communityDesignTitle(design: GalleryDesign): String {
 @Composable
 fun communityCreatorDescription(design: GalleryDesign): String =
     publicCreatorDescription(design.creatorName).ifBlank {
-        stringResource(R.string.community_creator_identity)
+        stringResource(R.string.community_creator_unknown)
     }
 
 private fun pointerShapeResource(shape: String): Int = when (shape) {

@@ -21,4 +21,5 @@
     <string name="community_pointer_blue">כחול</string>
     <string name="community_pointer_purple">סגול</string>
     <string name="community_pointer_pink">ורוד</string>
+    <string name="community_creator_unknown">יוצר לא ידוע</string>
 </resources>

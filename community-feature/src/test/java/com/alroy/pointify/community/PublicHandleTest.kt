@@ -25,5 +25,7 @@ class PublicHandleTest {
         assertEquals("Public creator", publicCreatorDescription("Public creator"))
         assertEquals("", publicCreatorDescription("@unrecognized"))
         assertEquals("", publicCreatorDescription(null))
+        assertEquals("", publicCreatorDescription("  "))
+        assertEquals("", publicCreatorDescription(" @ "))
     }
 }

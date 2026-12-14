@@ -376,17 +376,6 @@ private fun StarButton(
 }
 
 @Composable
-internal fun CommunityActionCaption(labelRes: Int) {
-    Text(
-        stringResource(labelRes),
-        style = MaterialTheme.typography.labelSmall,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        textAlign = TextAlign.Center
-    )
-}
-
-@Composable
 private fun confirmedStarScale(id: String, stamp: Int, starred: Boolean): Float {
     val scale = remember(id) { Animatable(1f) }
     var seenStamp by remember(id) { mutableStateOf(stamp) }

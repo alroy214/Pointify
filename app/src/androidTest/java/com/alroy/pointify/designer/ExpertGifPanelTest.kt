@@ -153,7 +153,10 @@ class ExpertGifPanelTest {
         compose.onNodeWithTag("designer-expert-prompt").performTextInput("One sprite")
         compose.runOnIdle {
             val window = compose.activity.window
-            WindowCompat.getInsetsController(window, window.decorView).hide(WindowInsetsCompat.Type.ime())
+            WindowCompat.getInsetsController(
+                window,
+                window.decorView
+            ).hide(WindowInsetsCompat.Type.ime())
         }
         compose.waitForIdle()
         compose.onNodeWithTag("designer-generate")

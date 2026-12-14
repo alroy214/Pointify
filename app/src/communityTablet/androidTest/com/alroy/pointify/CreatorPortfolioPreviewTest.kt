@@ -66,7 +66,7 @@ class CreatorPortfolioPreviewTest {
             compose.onNodeWithText(other.title).assertDoesNotExist()
             compose.onNodeWithText(same.title).performClick()
             compose.onNodeWithTag("community-creator-creations").assertIsDisplayed()
-            pressAndroidBack()
+            compose.onNodeWithTag("community-creator-back").assertHasClickAction().performClick()
             compose.onNodeWithText(same.title).assertIsDisplayed().assertHasClickAction()
             pressAndroidBack()
             compose.onNodeWithTag("community-creator-creations").assertDoesNotExist()

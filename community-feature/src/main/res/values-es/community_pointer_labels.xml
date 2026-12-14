@@ -1,0 +1,24 @@
+<resources>
+    <string name="community_pointer_label">%1$s · %2$s</string>
+    <string name="community_pointer_arrow">Flecha</string>
+    <string name="community_pointer_classic">Flecha clásica</string>
+    <string name="community_pointer_slim">Flecha fina</string>
+    <string name="community_pointer_dex">Flecha DeX</string>
+    <string name="community_pointer_hand">Mano</string>
+    <string name="community_pointer_text">Cursor de texto</string>
+    <string name="community_pointer_dot">Punto</string>
+    <string name="community_pointer_diamond">Rombo</string>
+    <string name="community_pointer_ring">Anillo</string>
+    <string name="community_pointer_cross">Cruz</string>
+    <string name="community_pointer_triangle">Triángulo</string>
+    <string name="community_pointer_black">Negro</string>
+    <string name="community_pointer_white">Blanco</string>
+    <string name="community_pointer_gray">Gris</string>
+    <string name="community_pointer_red">Rojo</string>
+    <string name="community_pointer_orange">Naranja</string>
+    <string name="community_pointer_yellow">Amarillo</string>
+    <string name="community_pointer_green">Verde</string>
+    <string name="community_pointer_blue">Azul</string>
+    <string name="community_pointer_purple">Morado</string>
+    <string name="community_pointer_pink">Rosa</string>
+</resources>

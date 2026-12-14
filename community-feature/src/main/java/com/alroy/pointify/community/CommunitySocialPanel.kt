@@ -59,9 +59,13 @@ fun CommunityCreatorProfile(
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (preview != null) CommunityAvatarIcon(profile.avatar, preview, Modifier.size(64.dp))
             Column(Modifier.weight(1f)) {
-                publicHandle(profile.handle).takeIf { it.isNotBlank() }?.let {
-                    Text(it, style = MaterialTheme.typography.headlineSmall)
+                val name = publicCreatorDescription(profile.displayName).ifBlank {
+                    publicCreatorDescription(profile.handle)
                 }
+                Text(
+                    name.ifBlank { stringResource(R.string.community_creator_identity) },
+                    style = MaterialTheme.typography.headlineSmall
+                )
             }
         }
         if (canIgnore) {

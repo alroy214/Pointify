@@ -14,6 +14,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -26,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -50,14 +53,19 @@ internal fun CommunityCreatorCreations(
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 Column(Modifier.widthIn(max = 720.dp).fillMaxSize().padding(16.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = back) { Text(stringResource(R.string.community_creator_back)) }
+                        IconButton(onClick = back, modifier = Modifier.testTag("community-creator-back")) {
+                            Icon(
+                                painterResource(R.drawable.ic_community_creator_back),
+                                contentDescription = stringResource(R.string.community_creator_back)
+                            )
+                        }
                         Text(
                             stringResource(R.string.community_creator_public_designs),
                             style = MaterialTheme.typography.titleLarge,
                         )
                     }
                     if (item != null) {
-                        Text(item.title, style = MaterialTheme.typography.headlineSmall)
+                        Text(communityDesignTitle(item), style = MaterialTheme.typography.headlineSmall)
                         preview?.invoke(item, Modifier.fillMaxWidth().height(240.dp))
                     } else {
                         CommunityCreatorProfile(author, state.ignored, state.canIgnore,
@@ -83,7 +91,7 @@ private fun CreatorDesignList(
                 Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     preview?.invoke(design, Modifier.size(48.dp))
-                    Text(design.title, style = MaterialTheme.typography.titleMedium)
+                    Text(communityDesignTitle(design), style = MaterialTheme.typography.titleMedium)
                 }
             }
         }

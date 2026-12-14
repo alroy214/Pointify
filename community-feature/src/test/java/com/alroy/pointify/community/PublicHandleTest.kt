@@ -18,4 +18,12 @@ class PublicHandleTest {
         assertEquals("Pointer 1", publicDesignTitle(1))
         assertEquals("Pointer 10", publicDesignTitle(10))
     }
+
+    @Test fun onlyTurnsTheExistingPublicAliasIntoAReadableDescription() {
+        assertEquals("Nova Owl", publicCreatorDescription("@nova_owl_2514"))
+        assertEquals("Nova Owl", publicCreatorDescription("nova_owl_2514"))
+        assertEquals("Public creator", publicCreatorDescription("Public creator"))
+        assertEquals("", publicCreatorDescription("@unrecognized"))
+        assertEquals("", publicCreatorDescription(null))
+    }
 }

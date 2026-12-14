@@ -72,7 +72,7 @@ fun CommunityDesignDetails(
                 }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(design.title, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
+                Text(communityDesignTitle(design), Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
                 if (allowReport) DesignOptions(design.id, onReport)
             }
             if (onViewCreator != null || design.creatorName.isNotBlank()) {
@@ -97,9 +97,8 @@ private fun DesignCreatorRow(
     preview: @Composable (GalleryDesign, Modifier) -> Unit,
 ) {
     val matching = profile?.takeIf { it.id == design.creatorId }
-    val handle = publicHandle(matching?.handle).ifBlank {
-        design.creatorName.ifBlank { stringResource(R.string.community_creator_identity) }
-    }
+    val name = publicCreatorDescription(matching?.displayName)
+        .ifBlank { communityCreatorDescription(design) }
     val openLabel = stringResource(R.string.community_creator_open_creations)
     val action = if (onViewCreator == null) Modifier else
         Modifier.clickable(onClickLabel = openLabel) { onViewCreator(design.creatorId) }
@@ -110,7 +109,7 @@ private fun DesignCreatorRow(
     ) {
         CommunityAvatarIcon(matching?.avatar ?: CommunityAvatar(), preview, Modifier.size(40.dp))
         Column(Modifier.weight(1f)) {
-            Text(handle, style = MaterialTheme.typography.titleSmall)
+            Text(name, style = MaterialTheme.typography.titleSmall)
             if (onViewCreator != null) Text(openLabel, style = MaterialTheme.typography.bodySmall)
         }
     }

@@ -219,9 +219,9 @@ private fun CommunityDesignCard(
             }
             Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(design.title, style = MaterialTheme.typography.titleMedium,
+                Text(communityDesignTitle(design), style = MaterialTheme.typography.titleMedium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (design.creatorName.isNotBlank()) Text(design.creatorName,
+                Text(communityCreatorDescription(design),
                     style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (actions == null) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {

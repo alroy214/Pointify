@@ -15,6 +15,7 @@ Applies to humans and coding agents. Follow [CODE_QUALITY.md](CODE_QUALITY.md) a
 
 ## CI and delivery
 - Fast static quality must pass before the expensive build and four-API emulator matrix. Fail closed; do not publish on failed, missing or stale results.
+- Start independent checks in parallel. In the required emulator matrix, the first failed API cancels queued and running siblings automatically; a cancelled check is not a pass. Fix the failing stage, then verify all four APIs on the exact replacement candidate before signing. Independent workflows are not cancelled by this matrix. A new commit on the same PR supersedes that PR’s older candidate run.
 - Build one versioned optimized Preview candidate, test those same bytes across the supported matrix, and verify byte identity before permanent signing. Signing necessarily changes the APK bytes; verify the final certificate and package/version.
 - Distribute the signed Preview through a direct APK link in Releases, not the ZIP artifact. Keep protected signing credentials and owner approvals unchanged.
 - Retain full functional coverage. Documentation-only changes should avoid redundant builds when separately approved CI routing permits; never silently bypass checks.

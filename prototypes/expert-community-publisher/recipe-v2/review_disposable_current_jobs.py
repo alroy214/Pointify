@@ -76,13 +76,13 @@ def owner_collection(request, collection, owner_field, owner, key, fields, read_
     return result
 
 
-def inspect_current_jobs(request, uid, created_ms):
+def inspect_current_jobs(request, uid, created_ms, read_time=None):
     if not UID.fullmatch(uid) or type(created_ms) is not int or created_ms <= 0:
         raise ValueError("Require exact disposable UID and generation")
     verify_generation(request, uid, created_ms)
     key = sha256(uid.encode("ascii")).hexdigest()
     operation = sha256(f"pointify-preview-erasure:{uid}".encode("ascii")).hexdigest()
-    _, read_time = exact_document(request, f"expertV2PublicationCounts/{key}", ["active"])
+    _, read_time = exact_document(request, f"expertV2PublicationCounts/{key}", ["active"], read_time)
     first = datetime.fromtimestamp(created_ms // 1000, tz=timezone.utc).date()
     snapshot = datetime.fromisoformat(read_time.replace("Z", "+00:00"))
     midnight_count = (snapshot.date() - first).days

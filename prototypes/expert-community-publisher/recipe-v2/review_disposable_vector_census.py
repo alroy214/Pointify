@@ -35,7 +35,7 @@ def page_all(request, field, *, bound=100):
         seen.add(token)
 
 
-def inspect_vector(request, uid, created_ms):
+def inspect_vector(request, uid, created_ms, read_time=None):
     if not UID.fullmatch(uid) or type(created_ms) is not int or created_ms <= 0:
         raise ValueError("Require exact disposable UID and generation")
     owner = request("POST", IDENTITY, payload={"localId": [uid]}).get("users", [])
@@ -43,9 +43,14 @@ def inspect_vector(request, uid, created_ms):
         raise ValueError("Auth generation mismatch")
     op = sha256(f"pointify-preview-erasure:{uid}".encode()).hexdigest()
     # Obtain one exact server timestamp, then pin all candidate discovery to it.
-    probe = request("POST", API + ":batchGet", payload={"documents": [f"{PREFIX}/designs/{uid}_1"], "mask": {"fieldPaths": ["ownerUid", "slot"]}})
+    payload = {"documents": [f"{PREFIX}/designs/{uid}_1"], "mask": {"fieldPaths": ["ownerUid", "slot"]}}
+    if read_time is not None:
+        payload["readTime"] = read_time
+    probe = request("POST", API + ":batchGet", payload=payload)
     if len(probe) != 1 or not isinstance(probe[0].get("readTime"), str):
         raise ValueError("No authoritative read time")
+    if read_time is not None and probe[0]["readTime"] != read_time:
+        raise ValueError("Vector probe changed snapshot")
     read_time = probe[0]["readTime"]
     roots = {f"{PREFIX}/designs/{uid}_{i}": i for i in range(1, 11)}
     owned = request("POST", API + ":runQuery", payload={
@@ -112,7 +117,7 @@ def inspect_vector(request, uid, created_ms):
         slots.append({"slot": slot, **evidence})
     return {
         "state": "read_only_canonical_review_not_a_fence",
-        "operation": op, "uid": uid, "createdAtMs": created_ms,
+        "operation": op, "uid": uid, "createdAtMs": created_ms, "readTime": read_time,
         "slots": slots,
         "unverified": ["legacy roots with no authoritative owner field", "public links and caches", "all writers fenced"],
     }

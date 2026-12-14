@@ -99,12 +99,12 @@ def owned_handles(request, uid, read_time):
     return handles
 
 
-def inspect_profile_backup(request, uid, created_ms):
+def inspect_profile_backup(request, uid, created_ms, read_time=None):
     if not UID.fullmatch(uid) or type(created_ms) is not int or created_ms <= 0:
         raise ValueError("Require exact disposable UID and generation")
     verify_generation(request, uid, created_ms)
     profile_path = "profiles/" + quote(uid)
-    profile, read_time = exact_document(request, profile_path, ["handle", "displayName"])
+    profile, read_time = exact_document(request, profile_path, ["handle", "displayName"], read_time)
     handles = owned_handles(request, uid, read_time)
     if len(handles) > 1:
         raise ValueError("Multiple owned handle claims; aliases require review")

@@ -27,10 +27,16 @@ interface CommunityAccountPrivacyGateway {
     val state: StateFlow<CommunityAccountPrivacyState>
     val shapeVisibilityOnly: Boolean get() = false
     val canRefreshVisibility: Boolean get() = false
+    val requiresDeletionPassword: Boolean get() = false
+    val supportsDeletionRequest: Boolean get() = false
+    suspend fun refreshDeletionAvailability(): Boolean = state.value.erasure == CommunityErasureState.Ready
     suspend fun refreshVisibility(): Boolean = false
 
     suspend fun setCommunityHidden(expected: CommunityVisibilityReview, hidden: Boolean): Boolean
 
     /** Performs provider re-authentication and returns an opaque consent action; no deletion here. */
     suspend fun reauthenticateForDeletion(): CommunityErasureConsent?
+
+    suspend fun reauthenticateForDeletion(password: String?): CommunityErasureConsent? =
+        if (password == null) reauthenticateForDeletion() else null
 }

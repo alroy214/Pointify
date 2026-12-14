@@ -122,6 +122,7 @@ class DurableExpertPublisher:
         ticket = ("expertStages", self.receipt_id(receipt))
 
         def draft_snapshot(tx):
+            require(self.db.native_writer_open(tx, uid), "owner writer unavailable")
             c, e, membership, draft, old, image, entry, media, row = self.db.read(
                 tx, *gates, design, lock, legacy, publication, child, catalog)
             now = self.clock()
@@ -146,6 +147,7 @@ class DurableExpertPublisher:
         version = self.db.transact(draft_snapshot)
 
         def stage(tx):
+            require(self.db.native_writer_open(tx, uid), "owner writer unavailable")
             c, e, membership, draft, old, image, entry, published_media, row = self.db.read(
                 tx, *gates, design, lock, legacy, publication, child, catalog)
             now = self.clock()
@@ -171,6 +173,8 @@ class DurableExpertPublisher:
             return self.db.transact(stage)
         except Exception:
             def release(tx):
+                if not self.db.native_writer_open(tx, uid):
+                    return None, []
                 [old] = self.db.read(tx, lock)
                 item = value(old)
                 writes = ([{"delete": self.db.path(lock), "currentDocument": {"updateTime": old.version}}]
@@ -204,6 +208,7 @@ class DurableExpertPublisher:
         ticket, lock = ("expertStages", receipt_id), ("expertStageLocks", uid)
 
         def consume(tx):
+            require(self.db.native_writer_open(tx, uid), "owner writer unavailable")
             c, e, membership, staged, current_lock = self.db.read(tx, *self.gates(uid), ticket, lock)
             now = self.clock()
             require(active(membership, now), "receipt unavailable")
@@ -250,6 +255,7 @@ class DurableExpertPublisher:
         design_id, _, _, publication, child, catalog = self.paths(uid, slot)
 
         def retract(tx):
+            require(self.db.native_writer_open(tx, uid), "owner writer unavailable")
             parent, media, row = self.db.read(tx, publication, child, catalog)
             item = value(parent)
             require(item.get("ownerUid") == uid and item.get("slot") == str(slot), "publication unavailable")
@@ -273,6 +279,7 @@ class DurableExpertPublisher:
         ticket, lock = ("expertStages", receipt_id), ("expertStageLocks", uid)
 
         def remove(tx):
+            require(self.db.native_writer_open(tx, uid), "owner writer unavailable")
             staged, current_lock = self.db.read(tx, ticket, lock)
             item = value(staged)
             require(item.get("ownerUid") == uid and item.get("state") == "pending", "receipt unavailable")

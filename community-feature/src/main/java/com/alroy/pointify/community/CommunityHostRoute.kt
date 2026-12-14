@@ -304,6 +304,7 @@ fun CommunityAccountDestination(
             account,
             googleAvailable,
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            privacy = privacy,
         )
     }
 }

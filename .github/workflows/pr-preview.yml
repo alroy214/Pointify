@@ -182,6 +182,7 @@ jobs:
           root="$GITHUB_WORKSPACE/prototypes/expert-community-publisher"
           export PYTHONPATH="$root:$root/recipe-v2"
           work="$RUNNER_TEMP/pointify-expert-rehearsal"
+          python -m unittest -v test_native_erasure_writer_fence test_expert_account_visibility
           # Open local emulator only for the trusted worker REST rehearsal.
           # Client permission tests run separately in the canonical #92 rules suite.
           cat > "$work/firestore.rules" <<'RULES'

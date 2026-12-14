@@ -3,6 +3,7 @@ No app instrumentation dependencies are linked into this test.
 Run only against the disposable CI emulator.
 """
 import hashlib
+from pathlib import Path
 import re
 import subprocess
 import time
@@ -148,8 +149,47 @@ def requested_permissions(package_dump):
             return permissions
     return set()
 
+def launch_failure_diagnostics():
+    # This runner is about to stop the emulator. Preserve the native startup
+    # state without changing whether the exact original launch passed.
+    commands = (
+        ("logcat", "-d", "-t", "400"),
+        ("shell", "dumpsys", "activity", "lastanr"),
+        ("shell", "dumpsys", "activity", "activities"),
+        ("shell", "dumpsys", "window"),
+    )
+    sections = []
+    for command in commands:
+        try:
+            result = subprocess.run(
+                ["adb", *command], capture_output=True, text=True, timeout=8, check=False,
+            )
+            output = (result.stdout or "") + (result.stderr or "")
+            if command[-1] == "window":
+                output = "\n".join(line for line in output.splitlines() if any(
+                    key in line for key in ("mCurrentFocus", "mFocusedApp", "mKeyguard", "mDreaming")
+                ))
+            sections.append(f"$ adb {' '.join(command)}\n{output[-40_000:]}")
+        except (OSError, subprocess.SubprocessError) as error:
+            sections.append(f"$ adb {' '.join(command)}\nDiagnostics unavailable: {error}")
+    output = "\n\n".join(sections)
+    try:
+        destination = Path("test-results/optimized-launch-diagnostics.txt")
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_text(output)
+    except OSError as error:
+        print(f"Could not preserve startup diagnostics: {error}", flush=True)
+        print(output, flush=True)
+
+
 def launch():
-    result = adb("shell", "am", "start", "-W", "-n", ACTIVITY)
+    try:
+        result = adb("shell", "am", "start", "-W", "-n", ACTIVITY)
+    except (OSError, subprocess.SubprocessError):
+        launch_failure_diagnostics()
+        raise
+    if "Status: ok" not in result:
+        launch_failure_diagnostics()
     assert "Status: ok" in result, result
     return settings_in_navigation(wait_for("Pointify", "Customize"))
 

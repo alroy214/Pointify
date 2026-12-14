@@ -294,7 +294,9 @@ class FirestoreCommunityRepository internal constructor(
         require(emoji == null || validCommunityReaction(emoji))
         val ref = designs.document(pathSegment(designId)).collection("reactions").document(viewer)
         if (emoji == null) ref.delete().await()
-        else ref.set(mapOf("emoji" to emoji, "updatedAt" to FieldValue.serverTimestamp())).await()
+        else ref.set(mapOf(
+            "actorUid" to viewer, "emoji" to emoji, "updatedAt" to FieldValue.serverTimestamp(),
+        )).await()
         sameSession(viewer)
         return loadSocial(designId)
     }
@@ -313,8 +315,9 @@ class FirestoreCommunityRepository internal constructor(
                 checkedRating(parent.getLong("rating")), current, starred,
             )
             if (change.delta != 0L) {
-                if (starred) tx.set(star, mapOf("createdAt" to FieldValue.serverTimestamp()))
-                else tx.delete(star)
+                if (starred) {
+                    tx.set(star, mapOf("actorUid" to viewer, "createdAt" to FieldValue.serverTimestamp()))
+                } else tx.delete(star)
                 tx.update(design, "rating", FieldValue.increment(change.delta))
             }
             change.result
@@ -341,7 +344,7 @@ class FirestoreCommunityRepository internal constructor(
         val viewer = uid()
         require(details.isEmpty())
         designs.document(pathSegment(designId)).collection("reports").document(viewer)
-            .set(mapOf("reason" to reason.name.lowercase(Locale.ROOT), "details" to details,
+            .set(mapOf("actorUid" to viewer, "reason" to reason.name.lowercase(Locale.ROOT), "details" to details,
                 "createdAt" to FieldValue.serverTimestamp())).await()
         sameSession(viewer)
     }

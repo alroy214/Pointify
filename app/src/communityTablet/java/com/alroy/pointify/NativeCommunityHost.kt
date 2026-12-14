@@ -4,7 +4,9 @@ import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -15,11 +17,16 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -37,6 +44,7 @@ import com.alroy.pointify.core.StudioStore
 import com.alroy.pointify.designer.ExpertCommunityShelf
 import com.alroy.pointify.designer.LocalStageCommunityExpertRecipe
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 internal val LocalNativeCommunityHost = compositionLocalOf<NativeHostState?> { null }
 
@@ -127,8 +135,11 @@ private fun MountNativeCommunitySession(
     state: NativeHostState
 ) {
     // This source set exists only in the explicitly installed Community Preview.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val reconciliation = rememberCoroutineScope()
     if (activity != null && config != null) {
-        DisposableEffect(activity, config, state) {
+        DisposableEffect(activity, config, state, lifecycle) {
+            val previewApplication = activity.application as? PointifyCommunityPreviewApplication
             state.owner = runCatching {
                 FirebaseCommunityHostSession(
                     activity,
@@ -141,11 +152,19 @@ private fun MountNativeCommunitySession(
                     sparkAssetIds = config.sparkExpertAssetIds.takeIf {
                         config.expertMediaEnabled
                     }.orEmpty(),
+                    nativeSparkApplication = previewApplication?.nativeSparkErasure,
                     onSessionInvalidated = state::clearGallery
                 )
             }.getOrNull()
             state.failed = state.owner == null
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    reconciliation.launch { state.owner?.reconcileAcceptedDeletion() }
+                }
+            }
+            lifecycle.addObserver(observer)
             onDispose {
+                lifecycle.removeObserver(observer)
                 state.owner?.close()
                 state.owner = null
                 state.clearGallery()
@@ -184,6 +203,11 @@ private fun NativeCommunityHostContent(
                 }
             }
         } else {
+            val deletionInProcess by owner.deletionInProcess.collectAsState()
+            if (deletionInProcess) {
+                NativePendingDeletionPanel(owner, onExit)
+                return@Surface
+            }
             Column(Modifier.fillMaxSize()) {
                 MountExpertCommunityPublication(state, owner)
                 val feed = rememberExpertGuestFeed(state.recipePublicationOrigin)
@@ -212,6 +236,61 @@ private fun NativeCommunityHostContent(
                     detailFavorite = { design -> NativeCommunityDetailFavorite(state, design) },
                     detailShare = { design -> CommunityPublicVectorShare(design, state) }
                 )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun NativePendingDeletionPanel(owner: FirebaseCommunityHostSession, onExit: () -> Unit) {
+    val needsConfirmation by owner.deletionNeedsReauthentication.collectAsState()
+    val askPassword = needsConfirmation && owner.pendingDeletionRequiresPassword()
+    val scope = rememberCoroutineScope()
+    var password by remember(owner, needsConfirmation) { mutableStateOf("") }
+    var busy by remember(owner) { mutableStateOf(false) }
+    var failed by remember(owner) { mutableStateOf(false) }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(stringResource(R.string.community_host_deletion_in_process))
+            if (needsConfirmation) {
+                Text(stringResource(R.string.community_host_deletion_reauth))
+                if (askPassword) {
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        singleLine = true,
+                        enabled = !busy,
+                        label = { Text(stringResource(R.string.community_host_deletion_password)) },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+                    )
+                }
+                TextButton(
+                    enabled = !busy && (!askPassword || password.isNotEmpty()),
+                    onClick = {
+                        val submitted = password.takeIf { askPassword }
+                        password = ""
+                        busy = true
+                        failed = false
+                        scope.launch {
+                            try {
+                                failed = !owner.resumePendingDeletion(submitted)
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                failed = true
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    }
+                ) {
+                    Text(stringResource(R.string.community_host_deletion_resume))
+                }
+                if (failed) Text(stringResource(R.string.community_host_deletion_reauth_failed))
+            }
+            TextButton(onClick = onExit, enabled = !busy) {
+                Text(stringResource(R.string.community_host_back_to_studio))
             }
         }
     }

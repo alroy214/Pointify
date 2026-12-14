@@ -27,7 +27,8 @@ class MemoryFirestore:
             mask = body.get("mask", {}).get("fieldPaths")
             return [{"found": {"name": name, "fields": fields({
                     k: v for k, v in self.rows[name].items() if mask is None or k in mask
-                })}} for name in body["documents"] if name in self.rows]
+                })}} if name in self.rows else {"missing": name}
+                    for name in body["documents"]]
         if operation == "beginTransaction":
             return {"transaction": "fixture-transaction"}
         if operation == "rollback":

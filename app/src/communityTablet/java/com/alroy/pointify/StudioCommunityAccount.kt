@@ -49,6 +49,9 @@ internal fun StudioCommunityAccountPage(close: () -> Unit, openSettings: () -> U
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(stringResource(R.string.community_host_unavailable))
         }
+    } else if (owner.deletionInProcess.collectAsState().value) {
+        BackHandler(onBack = close)
+        NativePendingDeletionPanel(owner, close)
     } else {
         CommunityAccountDestination(
             owner.account,

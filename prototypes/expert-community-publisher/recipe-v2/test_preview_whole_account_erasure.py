@@ -1,7 +1,9 @@
 """Offline contract tests; none of the observations are live readiness evidence."""
 import unittest
 
-from account_erasure import DATA_PHASES, Lease, Page, Phase, Progress, Rejected
+from account_erasure import DATA_PHASES, PREVIEW, Lease, Page, Phase, Progress, Rejected, VerifiedIdentity
+from erasure_identity import VerifiedErasureAuthentication
+from erasure_store import FirestoreErasureStore, _JOB, _job_key
 from preview_terminal_ready import COMPLETE_OWNER_SCOPE
 from preview_whole_account_erasure import ScopeObservation, ScopeState, WholeAccountDataErasure
 
@@ -69,3 +71,53 @@ class WholeAccountErasureTest(unittest.TestCase):
         with self.assertRaises(Rejected):
             WholeAccountDataErasure(store, phase_workers={}, scope_observers={},
                                     writer_fence=lambda _: True)
+
+    def test_independent_residue_schedules_checkpoint_without_second_consent(self):
+        class Db:
+            def transact(self, callback, *, read_only=False):
+                return callback(object())[0]
+        store = FixtureStore(Phase.VERIFY)
+        store._db = Db()
+        def rewind(lease, phase):
+            store.progress = Progress(phase=phase, not_before=104)
+            return True
+        store.retry_after_residue = rewind
+        worker = self.coordinator(store, state=ScopeState.PRESENT)
+        self.assertEqual(worker.step(store.key, 100), "cleanup_retry_scheduled")
+        self.assertIs(store.progress.phase, Phase.EXPERT_PUBLIC)
+        self.assertEqual(worker.step(store.key, 103), "idle")
+        self.assertEqual(worker.step(store.key, 104), "advanced")
+        self.assertIs(store.progress.phase, Phase.VERIFY)
+
+    def test_real_admission_store_records_request_before_scope_work(self):
+        from types import SimpleNamespace
+        class Db:
+            url = f"https://firestore.googleapis.com/v1/projects/{PREVIEW}/databases/(default)/documents"
+            records = {}
+            def read(self, tx, *paths):
+                return tuple(self.records.get(path) for path in paths)
+            def write(self, path, data, **_):
+                return path, SimpleNamespace(fields=data, version="fixture")
+            def transact(self, callback):
+                result, writes = callback(object())
+                self.records.update(writes)
+                return result
+        db = Db()
+        store = FirestoreErasureStore(db, clock=lambda: 100)
+        uid = "fixture_owner"
+        verify = VerifiedErasureAuthentication(VerifiedIdentity(uid, PREVIEW, True, 99), 99_000)
+        with self.assertRaises(Rejected):
+            store.accept_verified(verify, confirm=False)
+        self.assertEqual(db.records, {})
+        key = store.accept_verified(verify, confirm=True)
+        self.assertEqual(key, _job_key(uid))
+        self.assertEqual(set(db.records), {(_JOB, key)})
+        self.assertEqual(db.records[_JOB,key].fields["state"], "requested")
+        self.assertEqual(store.accept_verified(verify, confirm=True), key)
+        generation = 98_000
+        with self.assertRaises(Rejected):
+            store.promote_requested(key, lambda _: generation)
+        self.assertTrue(store.defer_requested(key))
+        self.assertFalse(store.defer_requested(key))
+        self.assertEqual(db.records[_JOB,key].fields["nextPromotionAt"], 102)
+        self.assertEqual(db.records[_JOB,key].fields["createdAtMs"], 99_000)

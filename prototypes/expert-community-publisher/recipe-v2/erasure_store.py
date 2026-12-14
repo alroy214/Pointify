@@ -144,6 +144,99 @@ class FirestoreErasureStore:
         bound = FirestoreErasureStore(self._db, demo=self._demo, clock=self._clock, _binding=verified)
         return start(bound, verified.identity, confirm=confirm, now=self._now())
 
+    def accept_verified(self, verified, *, confirm):
+        """Durably accept the authenticated user's consent before checking readiness."""
+        if type(verified) is not VerifiedErasureAuthentication:
+            _fail()
+        store = self
+
+        class Intake:
+            def begin(self, key, uid):
+                generation = verified.created_at_ms
+                if (type(generation) is not int or not 0 < generation // 1000 <= verified.identity.auth_at
+                        or _job_key(uid) != key):
+                    _fail()
+                db = store._db
+                path = (_JOB, key)
+
+                def plan(tx):
+                    row, = db.read(tx, path)
+                    current = _data(row)
+                    if row:
+                        if (current.get("state") not in ("requested", "active")
+                                or current.get("uid") != uid or current.get("createdAtMs") != generation):
+                            _fail()
+                        return None, []
+                    accepted_at = store._now()
+                    if not 0 <= accepted_at - verified.identity.auth_at <= FRESH_SECONDS:
+                        _fail()
+                    fields = {"state": "requested", "uid": uid, "createdAtMs": generation,
+                              "acceptedAt": accepted_at} | _progress_data(Progress())
+                    return None, [_doc_write(db, path, fields)]
+
+                db.transact(plan)
+
+        return start(Intake(), verified.identity, confirm=confirm, now=self._now())
+
+    def promote_requested(self, key, current_generation):
+        """Install existing fences after durable intake; called by a trusted worker.
+
+        current_generation(uid) must read the authoritative current Firebase Auth
+        generation. No user-supplied generations or ordinary device claims qualify.
+        """
+        if type(key) is not str or _HEX.fullmatch(key) is None or not callable(current_generation):
+            _fail()
+        db = self._db
+        path = (_JOB, key)
+
+        def plan(tx):
+            row, = db.read(tx, path)
+            current = _data(row)
+            if current.get("state") != "requested" or current.get("nextPromotionAt", 0) > self._now():
+                return False, []
+            uid = current.get("uid")
+            generation = current.get("createdAtMs")
+            if (_job_key(uid) != key or type(generation) is not int or generation <= 0
+                    or current_generation(uid) != generation):
+                _fail()
+            gates = _paths(uid)
+            vector, expert = db.read(tx, *gates)
+            before = tuple(_data(g).get("state", "visible") for g in (vector, expert))
+            if before[0] != before[1] or before[0] not in ("visible", "hidden"):
+                _fail()
+            writes = _vector_fence(db, tx, uid)
+            if current_generation(uid) != generation:
+                _fail()
+            fields = current | {"state": "active", "startedAt": self._now()}
+            writes.append(_doc_write(db, path, fields, row))
+            for gate, previous in zip(gates, (vector, expert), strict=True):
+                writes.append(_doc_write(db, gate, {"state": "erasing", "operation": key}, previous))
+            return True, writes
+
+        return db.transact(plan)
+
+    def defer_requested(self, key):
+        """Bound readiness retries without requiring repeat consent."""
+        if type(key) is not str or _HEX.fullmatch(key) is None:
+            _fail()
+        db = self._db
+        path = (_JOB, key)
+
+        def plan(tx):
+            row, = db.read(tx, path)
+            data = _data(row)
+            now = self._now()
+            previous, next_at = data.get("promotionBackoffStep", 0), data.get("nextPromotionAt", 0)
+            if data.get("state") != "requested" or next_at > now:
+                return False, []
+            if type(previous) is not int or not 0 <= previous <= 9:
+                _fail()
+            step = min(previous + 1, 9)
+            fields = data | {"promotionBackoffStep": step, "nextPromotionAt": now + min(300, 2 ** step)}
+            return True, [_doc_write(db, path, fields, row)]
+
+        return db.transact(plan)
+
     def begin(self, key, uid):
         binding = self._binding
         if (type(binding) is not VerifiedErasureAuthentication or binding.identity.uid != uid
@@ -254,6 +347,28 @@ class FirestoreErasureStore:
             _transition(lease.progress, progress, data["workAt"])
             next_state = {k: v for k, v in data.items() if k not in ("leaseDigest", "leaseUntil", "workAt")}
             return True, [_doc_write(db, path, next_state | _progress_data(progress), row)]
+
+        return db.transact(plan)
+
+    def retry_after_residue(self, lease, phase):
+        if lease.progress.phase is not Phase.VERIFY or phase not in PHASES[1:PHASES.index(Phase.VERIFY)]:
+            _fail()
+        db = self._db
+
+        def plan(tx):
+            held = self._held(tx, lease)
+            if held is None:
+                return False, []
+            path, row, _, _ = held
+            data = _data(row)
+            previous = data.get("residueBackoffStep", 0)
+            if type(previous) is not int or not 0 <= previous <= 9:
+                _fail()
+            step = min(previous + 1, 9)
+            progress = Progress(phase=phase, not_before=self._now() + min(300, 2 ** step))
+            fields = {k: v for k, v in data.items() if k not in ("leaseDigest", "leaseUntil", "workAt")}
+            fields |= _progress_data(progress) | {"residueBackoffStep": step}
+            return True, [_doc_write(db, path, fields, row)]
 
         return db.transact(plan)
 

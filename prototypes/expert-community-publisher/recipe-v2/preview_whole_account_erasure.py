@@ -9,8 +9,18 @@ from dataclasses import dataclass
 from enum import Enum
 import time
 
-from account_erasure import DATA_PHASES, Page, Phase, Rejected, Verification, advance
+from account_erasure import DATA_PHASES, Page, Phase, Rejected, Verification, VerificationResidue, advance
 from preview_terminal_ready import COMPLETE_OWNER_SCOPE, VerifiedCompleteAbsence
+
+_RETRY_PHASE = {
+    "profile_handle_and_social": Phase.PROFILE_HANDLES,
+    "vector_roots_and_descendants": Phase.OWN_VECTORS,
+    "curated_entitlements_and_board": Phase.PROFILE_HANDLES,
+    "current_and_legacy_expert_public_private": Phase.PROFILE_HANDLES,
+    "expert_recipes_quotas_and_lineage": Phase.PROFILE_HANDLES,
+    "private_cloud_backup": Phase.PRIVATE_BACKUP,
+    "known_external_public_reads": Phase.EXPERT_PUBLIC,
+}
 
 class ScopeState(Enum):
     ABSENT = "absent"
@@ -35,6 +45,9 @@ class _DataOperations:
     def save(self, lease, progress):
         return self._store.save(lease, progress)
 
+    def retry_after_residue(self, lease, phase):
+        return self._store.retry_after_residue(lease, phase)
+
     def complete(self, lease):
         raise Rejected("only the separately authorized terminal worker may complete")
 
@@ -49,7 +62,7 @@ class WholeAccountDataErasure:
     UNVERIFIABLE. This class has no Auth mutation or live route.
     """
     def __init__(self, store, *, phase_workers, scope_observers, writer_fence,
-                 clock=time.time):
+                 current_generation=None, clock=time.time):
         if (set(phase_workers) != set(DATA_PHASES)
                 or set(scope_observers) != COMPLETE_OWNER_SCOPE
                 or not callable(writer_fence)
@@ -62,6 +75,7 @@ class WholeAccountDataErasure:
         self._observers = dict(scope_observers)
         self._fence = writer_fence
         self._clock = clock
+        self._current_generation = current_generation
 
     def fence(self, lease):
         return self._fence(lease) is True
@@ -87,8 +101,10 @@ class WholeAccountDataErasure:
                     or observation.operation != lease.key
                     or type(observation.generation) is not int or observation.generation != generation
                     or type(observation.checked_at) is not int or not 0 <= now - observation.checked_at <= 15
-                    or observation.state is not ScopeState.ABSENT):
+                    or observation.state not in (ScopeState.ABSENT, ScopeState.PRESENT)):
                 raise Rejected("whole-account scope not independently verified")
+            if observation.state is ScopeState.PRESENT:
+                raise VerificationResidue(_RETRY_PHASE[scope])
             observed_times.append(observation.checked_at)
         now = int(self._clock())
         if (any(not 0 <= now - checked_at <= 15 for checked_at in observed_times)
@@ -113,5 +129,14 @@ class WholeAccountDataErasure:
     def auth_absent(self, lease):
         raise Rejected("data coordinator has no Auth permission")
 
+    def accept(self, verified, *, confirm):
+        return self._store.accept_verified(verified, confirm=confirm)
+
     def step(self, key, now):
+        if callable(self._current_generation):
+            try:
+                self._store.promote_requested(key, self._current_generation)
+            except Rejected:
+                self._store.defer_requested(key)
+                return "request_waiting_for_fence"
         return advance(self._ops, self, key, now)

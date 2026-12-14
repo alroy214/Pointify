@@ -16,6 +16,14 @@ class Rejected(Exception):
     pass
 
 
+class VerificationResidue(Rejected):
+    """An authenticated independent observer found data in a known retryable scope."""
+
+    def __init__(self, phase):
+        super().__init__("verified account data remains")
+        self.phase = phase
+
+
 class Phase(str, Enum):
     FENCE = "fence"
     PROFILE_HANDLES = "profile_handles"
@@ -159,6 +167,14 @@ def advance(operations: Operations, cleanup: Cleanup, key: str, now: int) -> str
             return "complete" if operations.complete(lease) else "lease_lost"
         else:
             raise Rejected("unknown phase")
+    except VerificationResidue as remaining:
+        rewind = getattr(operations, "retry_after_residue", None)
+        if phase is Phase.VERIFY and callable(rewind) and remaining.phase in DATA_PHASES:
+            return "cleanup_retry_scheduled" if rewind(lease, remaining.phase) else "lease_lost"
+        updated = _retry(progress, now)
+        if not operations.save(lease, updated):
+            return "lease_lost"
+        return "blocked" if updated.blocked else "retry"
     except Exception:
         updated = _retry(progress, now)
         if not operations.save(lease, updated):

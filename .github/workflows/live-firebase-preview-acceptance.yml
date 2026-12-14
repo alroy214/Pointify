@@ -124,11 +124,7 @@ jobs:
             grep -Eq '^INSTRUMENTATION_STATUS: pointifyVerifiedPhase=DeleteTerminal[[:space:]]*$' "$report"
           fi
           [[ "$result" == 0 ]]
-          [[ "$(grep -c '^INSTRUMENTATION_STATUS_CODE: 0[[:space:]]*
-          ! grep -Eiq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_STATUS_CODE: (-[1-4])|no tests found' "$report"
-          grep -Eq '^OK \(1 test\)[[:space:]]*$' "$report"
-          printf 'Live acceptance passed: %s\n' "$ACCEPTANCE_SCENARIO"
- "$report")" == 1 ]]
+          [[ "$(grep -c '^INSTRUMENTATION_STATUS_CODE: 0[[:space:]]*$' "$report")" == 1 ]]
           grep -Eq "^INSTRUMENTATION_STATUS: test=$method[[:space:]]*$" "$report"
           ! grep -Eiq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_STATUS_CODE: (-[1-4])|no tests found' "$report"
           grep -Eq '^OK \(1 test\)[[:space:]]*$' "$report"

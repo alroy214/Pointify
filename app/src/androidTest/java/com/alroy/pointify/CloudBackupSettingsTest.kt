@@ -81,6 +81,11 @@ class CloudBackupSettingsTest {
         click(R.string.cloud_backup_opt_in)
         compose.onNodeWithText(text(R.string.backup_account_copy_available)).assertDoesNotExist()
         clickAccount("account-backup-restore")
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(
+                hasText(text(R.string.backup_restore_confirm)) and hasClickAction() and hasAnyAncestor(isDialog())
+            ).fetchSemanticsNodes().size == 1
+        }
         dialogText(R.string.backup_restore_confirm).assertExists()
         dialogText(android.R.string.cancel).performClick()
         compose.onNodeWithText(text(R.string.backup_account_copy_available)).assertExists()

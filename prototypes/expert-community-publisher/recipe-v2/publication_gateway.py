@@ -13,7 +13,7 @@ ID = r"[0-9a-f]{64}"
 UID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 MAX_BYTES = 262144
 BASE = "/v2/community/expert/"
-OWNER = re.compile(BASE + r"jobs/([0-9a-f]{64})(?:/(review|publish|acceptance-receipt))?")
+OWNER = re.compile(BASE + r"jobs/([0-9a-f]{64})(?:/(review|publish|withdraw|acceptance-receipt))?")
 SLOT = re.compile(BASE + r"slots/(10|[1-9])")
 GUEST = re.compile(BASE + f"public/({ID})")
 MIMES = {"image/png", "image/gif"}
@@ -182,6 +182,8 @@ def _status(db, uid, job, review, clock):
         _recent_review(item, clock())
         return {"status": "ready_for_review", **_wire_image(item)}
     if state == "published":
+        if trusted.get("publicationWithdrawn") is True:
+            return {"status": "withdrawn"}
         return {"status": "published", "id": trusted["publicationId"]}
     if state == "claimed":
         lease = trusted.get("expiresAt")
@@ -279,6 +281,53 @@ def _publish(db, uid, job, reviewed, clock):
                 pass
 
 
+def _withdraw(db, uid, job):
+    """Remove one owned public item. Retain a private tombstone to make retries idempotent."""
+    owner, identifier = _owner_id(uid, job)
+    public_id = sha256(identifier.encode()).hexdigest()
+    paths = ("config/community", "config/expertRecipeQueue",
+             f"expertV2TrustedJobs/{identifier}", f"expertV2PublicMedia/{public_id}",
+             f"expertV2PublicationCounts/{owner}", "expertV2PublicFeed/recent")
+    txn = db.request("beginTransaction", {})["transaction"]
+    committed = False
+    try:
+        community, expert, state, public, count, feed = _read(db, paths, txn)
+        # User withdrawal must not depend on guest visibility or accepting new publications.
+        _policy(community, expert, uid)
+        if (not state or state.get("owner") != owner or state.get("status") != "published"
+                or state.get("publicationId") != public_id):
+            raise Unavailable()
+        if state.get("publicationWithdrawn") is True:
+            if public != {"status": "withdrawn", "ownerKey": owner}:
+                raise Conflict()
+            return
+        if not public or public.get("status") != "published" or _owner_key(public) != owner:
+            raise Conflict()
+        active = (count or {}).get("active")
+        ids = (feed or {}).get("ids", [])
+        if (type(active) is not int or not 1 <= active <= 100 or type(ids) is not list or len(ids) > 20
+                or any(type(value) is not str or re.fullmatch(ID, value) is None for value in ids)
+                or len(set(ids)) != len(ids)):
+            raise Conflict()
+
+        def update(path, record):
+            return {"update": {"name": db.path(path), "fields": fields(record)}}
+
+        writes = [update(paths[2], state | {"publicationWithdrawn": True}),
+                  update(paths[3], {"status": "withdrawn", "ownerKey": owner}),
+                  update(paths[4], count | {"active": active - 1})]
+        if public_id in ids:
+            writes.append(update(paths[5], feed | {"ids": [item for item in ids if item != public_id]}))
+        db.request("commit", {"transaction": txn, "writes": writes})
+        committed = True
+    finally:
+        if not committed:
+            try:
+                db.request("rollback", {"transaction": txn})
+            except Exception:
+                pass
+
+
 def _guest(db, identifier):
     def inspect(txn):
         c, e, public = _read(db, ("config/community", "config/expertRecipeQueue",
@@ -362,10 +411,16 @@ def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezo
             elif slot and method == "GET":
                 actor = _principal(env, verify_firebase)
                 body = json.dumps(_slot_status(db, actor, int(slot[1]), clock)).encode()
-            elif owner and method == ("POST" if owner[2] == "publish" else "GET"):
+            elif owner and method == ("POST" if owner[2] in ("publish", "withdraw") else "GET"):
                 actor = _principal(env, verify_firebase)
                 if owner[2] == "acceptance-receipt":
                     result = _acceptance_receipt(db, actor, owner[1])
+                elif owner[2] == "withdraw":
+                    if (env.get("CONTENT_LENGTH") not in (None, "", "0")
+                            or env.get("HTTP_TRANSFER_ENCODING") or env.get("QUERY_STRING")):
+                        raise ValueError()
+                    _withdraw(db, actor, owner[1])
+                    result = {"status": "withdrawn", "jobId": owner[1]}
                 elif method == "POST":
                     result = {"status": "published", "id": _publish(db, actor, owner[1], _confirmation(env), clock)}
                 else:

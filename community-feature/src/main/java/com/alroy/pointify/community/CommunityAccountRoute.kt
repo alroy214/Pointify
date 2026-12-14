@@ -28,14 +28,16 @@ import androidx.compose.ui.window.Dialog
 fun CommunityAccountRoute(
     controller: CommunityAccountController,
     googleAvailable: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    privacy: CommunityAccountPrivacyGateway? = null,
 ) {
     val state by controller.state.collectAsState()
     CommunityAccountPanel(
         state, googleAvailable,
         controller::emailSignIn, controller::googleSignIn, controller::resetPassword,
         controller::sendVerification, controller::refreshVerification, controller::signOut, modifier,
-        onCreateAccount = controller::createAccount
+        onCreateAccount = controller::createAccount,
+        privacy = privacy,
     )
 }
 

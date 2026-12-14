@@ -6,6 +6,7 @@ import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Source
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -32,39 +33,63 @@ internal class FirebaseSparkOwnerErasureSession(
 
     override suspend fun readyForDeletion(): Boolean {
         val user = auth.currentUser ?: return false
-        val binding = owner(user) ?: return false
-        if (credentialReauthentication?.method(user) == null) return false
-        val readiness = readinessRef(binding).get(Source.SERVER).await()
-        return sealedReady(readiness, binding) && inventory?.isReady(binding) == true &&
-            auth.currentUser?.let(::owner) == binding
+        val binding = requestOwner(user) ?: return false
+        return credentialReauthentication?.method(user) != null &&
+            auth.currentUser?.let(::requestOwner) == binding
     }
 
     override suspend fun reauthenticate(): NativeSparkFreshConsent? = reauthenticate(null)
 
     override suspend fun reauthenticate(password: String?): NativeSparkFreshConsent? {
         val user = auth.currentUser ?: return null
-        val binding = owner(user) ?: return null
-        val readiness = readinessRef(binding).get(Source.SERVER).await()
-        val sameOwner = auth.currentUser?.let(::owner) == binding
-        if (!sealedReady(readiness, binding) || !sameOwner || inventory?.isReady(binding) != true) return null
+        val binding = requestOwner(user) ?: return null
         val deviceAuth = credentialReauthentication
         val reauthenticated = if (deviceAuth != null) deviceAuth.authenticate(user, password)
             else password == null && reauthenticateUser(user)
         if (!reauthenticated) return null
         val current = auth.currentUser ?: return null
-        if (owner(current) != binding) return null
+        if (requestOwner(current) != binding) return null
         val token = current.getIdToken(true).await()
-        if (auth.currentUser?.let(::owner) != binding || token.authTimestamp <= 0) return null
+        if (auth.currentUser?.let(::requestOwner) != binding || token.authTimestamp <= 0) return null
         return NativeSparkFreshConsent { accept(current, binding) }
     }
 
+    private fun sameRequestOwner(user: FirebaseUser, binding: SparkErasureOwner): Boolean =
+        auth.currentUser === user && requestOwner(user) == binding
+
     private suspend fun accept(user: FirebaseUser, binding: SparkErasureOwner): NativeSparkAcceptedErasure? {
-        if (auth.currentUser !== user || owner(user) != binding) return null
+        if (!sameRequestOwner(user, binding)) return null
+        // Preserve the already-prepared path, but missing trusted evidence must
+        // never prevent an authenticated owner from submitting consent.
+        val prepared = if (owner(user) == binding) {
+            try {
+                acceptPrepared(user, binding)
+            } catch (failure: FirebaseFirestoreException) {
+                if (failure.code != FirebaseFirestoreException.Code.PERMISSION_DENIED &&
+                    failure.code != FirebaseFirestoreException.Code.FAILED_PRECONDITION
+                ) throw failure
+                null
+            }
+        } else null
+        val accepted = prepared ?: acceptForPreparation(user, binding) ?: return null
+        if (!sameRequestOwner(user, binding)) return null
+        val job = db.collection(JOBS).document(binding.operation).get(Source.SERVER).await()
+        val observed = readPending(job, binding)
+        val receipt = db.collection(RECEIPTS).document(accepted.receipt).get(Source.SERVER).await()
+        return if (observed == accepted && sameRequestOwner(user, binding) &&
+            !receipt.metadata.isFromCache && receipt.data == mapOf("state" to "in_process")
+        ) accepted else null
+    }
+
+    private suspend fun acceptPrepared(
+        user: FirebaseUser,
+        binding: SparkErasureOwner,
+    ): NativeSparkAcceptedErasure? {
         val ref = db.collection(JOBS).document(binding.operation)
         val opaque = ByteArray(32).also(random::nextBytes).toHex()
         val receiptWrite = db.collection(RECEIPTS).document(opaque)
-        val accepted = db.runTransaction { tx ->
-            check(auth.currentUser === user && owner(user) == binding)
+        return db.runTransaction { tx ->
+            check(sameRequestOwner(user, binding))
             val existing = tx.get(ref)
             if (existing.exists()) return@runTransaction readPending(existing, binding)
             if (!sealedReady(tx.get(readinessRef(binding)), binding)) return@runTransaction null
@@ -83,25 +108,43 @@ internal class FirebaseSparkOwnerErasureSession(
             ))
             tx.set(receiptWrite, mapOf("state" to "in_process"))
             NativeSparkAcceptedErasure(opaque)
-        }.await() ?: return null
-        if (auth.currentUser !== user || owner(user) != binding) return null
-        // Even a transaction ACK is not sufficient: read both records online.
-        val job = ref.get(Source.SERVER).await()
-        val observed = readPending(job, binding)
-        val receipt = db.collection(RECEIPTS).document(accepted.receipt).get(Source.SERVER).await()
-        return if (observed == accepted && auth.currentUser === user &&
-            !receipt.metadata.isFromCache && receipt.data == mapOf("state" to "in_process")
-        ) accepted else null
+        }.await()
+    }
+
+    private suspend fun acceptForPreparation(
+        user: FirebaseUser,
+        binding: SparkErasureOwner,
+    ): NativeSparkAcceptedErasure? {
+        val ref = db.collection(JOBS).document(binding.operation)
+        val opaque = ByteArray(32).also(random::nextBytes).toHex()
+        val receiptWrite = db.collection(RECEIPTS).document(opaque)
+        return db.runTransaction { tx ->
+            check(sameRequestOwner(user, binding))
+            val existing = tx.get(ref)
+            if (existing.exists()) return@runTransaction readPending(existing, binding)
+            // A preparing record is durable consent, not a cleanup authorization.
+            // Only a trusted processor can validate Auth generation and promote it.
+            tx.set(ref, mapOf(
+                "schema" to 1L,
+                "uid" to binding.uid,
+                "createdAtMs" to binding.createdAtMs,
+                "clientReceipt" to opaque,
+                "state" to "preparing",
+                "requestedAt" to FieldValue.serverTimestamp(),
+            ))
+            tx.set(receiptWrite, mapOf("state" to "in_process"))
+            NativeSparkAcceptedErasure(opaque)
+        }.await()
     }
 
     override suspend fun readCurrentPending(): NativeSparkAcceptedErasure? {
         val user = auth.currentUser ?: return null
-        val binding = owner(user) ?: return null
+        val binding = requestOwner(user) ?: return null
         val live = db.collection(JOBS).document(binding.operation).get(Source.SERVER).await()
         val accepted = readPending(live, binding) ?: return null
         val receipt = db.collection(RECEIPTS).document(accepted.receipt).get(Source.SERVER).await()
         return accepted.takeIf {
-            auth.currentUser === user && owner(user) == binding &&
+            sameRequestOwner(user, binding) &&
                 !receipt.metadata.isFromCache && receipt.data == mapOf("state" to "in_process")
         }
     }
@@ -112,7 +155,7 @@ internal class FirebaseSparkOwnerErasureSession(
         if (!snapshot.exists() || snapshot.metadata.isFromCache || snapshot.id != owner.operation ||
             snapshot.getLong("schema") != 1L || snapshot.getString("uid") != owner.uid ||
             snapshot.getLong("createdAtMs") != owner.createdAtMs ||
-            snapshot.getString("state") !in setOf("requested", "active")
+            snapshot.getString("state") !in setOf("preparing", "requested", "active")
         ) return null
         return snapshot.getString("clientReceipt")?.takeIf(HEX::matches)?.let(::NativeSparkAcceptedErasure)
     }
@@ -141,11 +184,16 @@ internal data class SparkErasureOwner(val uid: String, val createdAtMs: Long) {
         .digest("pointify-preview-erasure:$uid".toByteArray(Charsets.US_ASCII)).toHex()
 }
 
-internal fun owner(user: FirebaseUser): SparkErasureOwner? {
+// Consent is available to every authenticated account, including unverified email.
+internal fun requestOwner(user: FirebaseUser): SparkErasureOwner? {
     val time = user.metadata?.creationTimestamp ?: return null
-    if (time <= 0L || !user.isEmailVerified || !Regex("[A-Za-z0-9_-]{1,128}").matches(user.uid)) return null
+    if (time <= 0L || !Regex("[A-Za-z0-9_-]{1,128}").matches(user.uid)) return null
     return SparkErasureOwner(user.uid, time)
 }
+
+// Existing privileged cleanup stages retain the verified owner requirement.
+internal fun owner(user: FirebaseUser): SparkErasureOwner? =
+    if (user.isEmailVerified) requestOwner(user) else null
 
 private fun ByteArray.toHex() =
     joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }

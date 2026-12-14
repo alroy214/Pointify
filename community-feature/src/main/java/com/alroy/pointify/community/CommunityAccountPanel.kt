@@ -60,6 +60,7 @@ fun CommunityAccountPanel(
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
     onCreateAccount: ((String, String) -> Unit)? = null,
+    privacy: CommunityAccountPrivacyGateway? = null,
 ) {
     // Never save a password to SavedStateHandle, persistent preferences or rememberSaveable.
     var email by remember(state.status) { mutableStateOf("") }
@@ -172,6 +173,9 @@ fun CommunityAccountPanel(
                 TextButton(onClick = onRefreshVerification, enabled = !state.busy) { Text(stringResource(R.string.community_refresh_account)) }
             }
             CommunityAccountStatus.VERIFIED -> Text(stringResource(R.string.community_account_ready))
+        }
+        if (state.status == CommunityAccountStatus.UNVERIFIED && privacy != null) {
+            CommunityAccountPrivacyPanel(privacy)
         }
         if (state.status != CommunityAccountStatus.SIGNED_OUT) {
             TextButton(onClick = onSignOut, enabled = !state.busy) { Text(stringResource(R.string.community_sign_out)) }

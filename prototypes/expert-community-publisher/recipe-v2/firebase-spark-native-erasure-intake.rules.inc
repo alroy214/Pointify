@@ -43,8 +43,27 @@ function nativeErasureOpaqueReceipt(receipt) {
   return receipt is string && receipt.matches('^[a-f0-9]{64}$');
 }
 
+// Fresh authentication for consent, without a publication/email-verification gate.
+function nativeErasureFreshRequestOwner() {
+  return request.auth != null
+    && request.auth.token.auth_time is int
+    && timestamp.value(request.auth.token.auth_time * 1000) <= request.time
+    && timestamp.value(request.auth.token.auth_time * 1000) >= request.time - duration.value(5, 'm');
+}
+
+// This is only consent. A client-supplied generation is not trusted cleanup evidence.
+function nativeErasurePreparingRequest(data) {
+  return data.keys().hasAll(['schema','uid','createdAtMs','clientReceipt','state','requestedAt'])
+    && data.keys().hasOnly(['schema','uid','createdAtMs','clientReceipt','state','requestedAt'])
+    && data.schema == 1 && data.uid == request.auth.uid
+    && data.createdAtMs is int && data.createdAtMs > 0
+    && data.state == 'preparing' && data.requestedAt == request.time
+    && nativeErasureOpaqueReceipt(data.clientReceipt);
+}
+
 function nativeErasureValidRequest(data) {
-  return data.keys().hasAll(['schema', 'uid', 'createdAtMs', 'clientReceipt', 'state', 'requestedAt', 'v2FreezeRevision', 'inventoryRevision'])
+  return nativeErasurePreparingRequest(data) || (nativeErasureFreshOwner()
+    && data.keys().hasAll(['schema', 'uid', 'createdAtMs', 'clientReceipt', 'state', 'requestedAt', 'v2FreezeRevision', 'inventoryRevision'])
     && data.keys().hasOnly(['schema', 'uid', 'createdAtMs', 'clientReceipt', 'state', 'requestedAt', 'v2FreezeRevision', 'inventoryRevision'])
     && data.schema == 1
     && data.uid == request.auth.uid
@@ -55,7 +74,7 @@ function nativeErasureValidRequest(data) {
     && data.state == 'requested'
     && data.requestedAt == request.time
     && nativeErasureOpaqueReceipt(data.clientReceipt)
-    && nativeV2FreezeClosedOnAdmission(data);
+    && nativeV2FreezeClosedOnAdmission(data));
 }
 
 function nativeErasureInProcess(data) {
@@ -76,7 +95,7 @@ function nativeErasureNewPairedRequest(receipt) {
 
 match /communityAccountErasureOperations/{key} {
   allow get: if nativeErasureOwnKey(key);
-  allow create: if nativeErasureOwnKey(key) && nativeErasureFreshOwner()
+  allow create: if nativeErasureOwnKey(key) && nativeErasureFreshRequestOwner()
     && nativeErasureValidRequest(request.resource.data)
     && nativeErasureNewPairedReceipt(request.resource.data);
   allow list, update, delete: if false;
@@ -86,7 +105,7 @@ match /communityAccountErasureClientReceipts/{receipt} {
   // Opaque capability, exact GET only: never returns owner, job ID or timestamps.
   allow get: if nativeErasureOpaqueReceipt(receipt) && (nativeErasureInProcess(resource.data)
     || (resource.data.keys().hasOnly(['state']) && resource.data.state == 'verified_deleted'));
-  allow create: if nativeErasureFreshOwner() && nativeErasureOpaqueReceipt(receipt)
+  allow create: if nativeErasureFreshRequestOwner() && nativeErasureOpaqueReceipt(receipt)
     && nativeErasureInProcess(request.resource.data)
     && nativeErasureNewPairedRequest(receipt);
   // The device cannot mark completion, change a receipt, or enumerate receipts.

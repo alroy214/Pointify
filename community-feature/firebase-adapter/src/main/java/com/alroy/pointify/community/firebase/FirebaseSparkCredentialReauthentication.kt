@@ -39,8 +39,8 @@ internal class FirebaseSparkCredentialReauthentication(
     }
 
     suspend fun authenticate(user: FirebaseUser, password: String?): Boolean {
-        val before = owner(user) ?: return false
-        if (owner(auth.currentUser ?: return false) != before) return false
+        val before = requestOwner(user) ?: return false
+        if (requestOwner(auth.currentUser ?: return false) != before) return false
         val credential = when (method(user)) {
             Method.Password -> {
                 val ephemeral = password?.takeIf { it.isNotEmpty() } ?: return false
@@ -63,8 +63,8 @@ internal class FirebaseSparkCredentialReauthentication(
             null -> return false
         }
         val current = auth.currentUser ?: return false
-        if (owner(current) != before) return false
+        if (requestOwner(current) != before) return false
         current.reauthenticate(credential).await()
-        return owner(auth.currentUser ?: return false) == before
+        return requestOwner(auth.currentUser ?: return false) == before
     }
 }

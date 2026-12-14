@@ -74,7 +74,15 @@ def compose_preview(active_bytes, base=HERE):
     staged_intake = read(base / "firebase-spark-native-erasure-intake.rules.inc")
     # Preserve the live fence function and ordinary-writer controls; replace
     # only the admission predicate and opaque completion receipt GET.
-    source = replace_top_block(source, staged_intake, "function nativeErasureValidRequest(")
+    admission_signature = "function nativeErasureValidRequest("
+    admission = top_block(source, admission_signature, "    ")
+    extra = "\n".join(indent(top_block(staged_intake, signature, ""), "    ") for signature in (
+        "function nativeErasureFreshRequestOwner(",
+        "function nativeErasurePreparingRequest(",
+    ))
+    source = exactly_once(source, admission, extra + "\n\n" + admission, "preparation intake helpers")
+    source = replace_top_block(source, staged_intake, admission_signature)
+    source = replace_top_block(source, staged_intake, "match /communityAccountErasureOperations/")
     source = replace_top_block(source, staged_intake, "match /communityAccountErasureClientReceipts/")
     require("fence.writerFenceContract == 'pointify-native-erasure-all-writers-v1'" in source,
             "Writer coverage guard not preserved")

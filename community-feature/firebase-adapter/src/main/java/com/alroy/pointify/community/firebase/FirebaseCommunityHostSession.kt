@@ -20,6 +20,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import com.alroy.pointify.community.CommunityAccountPrivacyGateway
+import com.alroy.pointify.community.CommunityAccountPrivacyState
+import com.alroy.pointify.community.CommunityVisibilityReview
 
 /**
  * One visible Preview host, main-thread confined. Created only after explicit
@@ -78,18 +80,29 @@ class FirebaseCommunityHostSession(
     private fun mountShapePrivacy() {
         mutablePrivacy.value = null
         val uid = observedIdentity?.uid ?: return
-        if (!privacyForeground || !verifiedViewerOwns(uid)) return
+        fun ownsAccount(): Boolean = !closed && accountFencedForErasure != uid &&
+            observedIdentity?.uid == uid && auth.currentUser?.uid == uid
+        if (!privacyForeground || !ownsAccount()) return
         var active: CommunityAccountPrivacyGateway? = null
         val isCurrent = {
-            active != null && mutablePrivacy.value === active && privacyForeground && verifiedViewerOwns(uid)
+            active != null && mutablePrivacy.value === active && privacyForeground && ownsAccount()
         }
-        val shape = FirebaseShapePrivacyGateway(
-            FirebaseVectorAccountVisibility(FirebaseFirestore.getInstance(app), auth, uid, isCurrent),
-            isCurrent,
-        )
+        val shape: CommunityAccountPrivacyGateway = if (verifiedViewerOwns(uid)) {
+            FirebaseShapePrivacyGateway(
+                FirebaseVectorAccountVisibility(FirebaseFirestore.getInstance(app), auth, uid, isCurrent),
+                isCurrent,
+            )
+        } else {
+            object : CommunityAccountPrivacyGateway {
+                override val state = MutableStateFlow(CommunityAccountPrivacyState())
+                override suspend fun setCommunityHidden(expected: CommunityVisibilityReview, hidden: Boolean) = false
+                override suspend fun reauthenticateForDeletion() = null
+            }
+        }
         val spark = if (appContext is NativeSparkErasureWorkerOwner) {
             nativeSparkApplication?.sessionFor(app, uid) ?: nativeSparkErasure?.invoke(auth, uid)
         } else null
+        if (spark == null && !verifiedViewerOwns(uid)) return
         active = if (spark == null) shape else NativeSparkErasureGateway(shape, spark) { receipt ->
             foregroundDeletionReceipt = receipt
             val erasure = nativeSparkApplication

@@ -6,11 +6,20 @@ enable the live contract from a local inspection, an APK build, or this document
 
 - The Preview Application configures its owner-bound deletion runtime on first
   work or Community access. Ordinary editions do not load it.
-- Authentication and final confirmation are distinct. The button remains
-  unavailable unless a fresh Firebase owner-fence record and a sealed inventory
-  match the authenticated account generation. Submission checks the owner fence
-  again, reads the already-existing inventory proof inside the same transaction,
-  atomically journals the pending receipt and exact inventory revision and freezes the identified V2 slot/job writers.
+- Authentication and final confirmation are distinct. All authenticated owners
+  with a supported reauthentication method can request deletion, even before
+  email verification or creation of any trusted proof. Existing prepared owners
+  retain the atomic admission/freeze path. Otherwise the owner creates a paired
+  `preparing` operation and opaque in-process receipt with fresh Auth. This is
+  durable consent, not permission to delete or evidence of completed cleanup.
+- A trusted automatic processor still needs to validate the exact Auth
+  generation, inventory all owned data, fence privileged writers, and promote
+  the same operation/receipt to `requested` with the original request time and
+  exact inventory/freeze revisions. The native worker will wait until these
+  checks succeed. Do not deploy the preparation intake without this processor;
+  the new operation fences ordinary access and would otherwise strand users.
+  The current change does not implement that trusted processor or relax any
+  existing cleanup-stage evidence requirements.
 - Accepted consent closes ordinary Community use immediately in this app.
   Firebase Auth remains available only for the owner cleanup and the final
   owner-initiated Auth delete. WorkManager adopts durable pending receipts after

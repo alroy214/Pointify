@@ -126,7 +126,7 @@ class FirebaseSparkApplicationErasure(
         fence: (String) -> Unit,
     ) {
         if (firebase !== app) return
-        val observed = auth.currentUser?.let(::owner)?.takeIf { it.uid == uid } ?: return
+        val observed = auth.currentUser?.let(::requestOwner)?.takeIf { it.uid == uid } ?: return
         val accepted = try {
             recovery.readCurrentPending()
         } catch (cancelled: CancellationException) {
@@ -136,7 +136,7 @@ class FirebaseSparkApplicationErasure(
             null
         } ?: return
         withContext(NonCancellable) {
-            if (auth.currentUser?.let(::owner) != observed) return@withContext
+            if (auth.currentUser?.let(::requestOwner) != observed) return@withContext
             try {
                 fence(accepted.receipt)
             } finally {

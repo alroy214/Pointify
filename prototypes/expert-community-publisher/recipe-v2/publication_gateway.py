@@ -6,7 +6,7 @@ from hmac import compare_digest
 import json
 import re
 
-from firestore_server import Timestamp, decode_fields, fields
+from firestore_server import Timestamp, decode_fields, fields, native_erasure_operation_path, native_erasure_row_is_absent
 from read_recipe_slot import read_owned_recipe_slot
 
 ID = r"[0-9a-f]{64}"
@@ -32,14 +32,21 @@ class Conflict(Exception):
     pass
 
 
-def _read(db, paths, transaction=None, *, mask=None):
+def _read(db, paths, transaction=None, *, mask=None, native_writer_uid=None):
     names = [db.path(path) for path in paths]
-    body = {"documents": names}
+    extra = []
+    if native_writer_uid is not None:
+        if transaction is None:
+            raise Denied()
+        extra.append(db.path("/".join(native_erasure_operation_path(native_writer_uid))))
+    body = {"documents": names + extra}
     if transaction is not None:
         body["transaction"] = transaction
     if mask is not None:
         body["mask"] = {"fieldPaths": mask}
     rows = db.request("batchGet", body)
+    if extra and not native_erasure_row_is_absent(rows, extra[0]):
+        raise Denied()
     observed = {
         row["found"]["name"]: decode_fields(row["found"].get("fields", {}))
         for row in rows if "found" in row
@@ -193,7 +200,7 @@ def _publish(db, uid, job, reviewed, clock):
     txn = db.request("beginTransaction", {})["transaction"]
     committed = False
     try:
-        c, e, state, item, public, count, feed, visibility = _read(db, paths, txn)
+        c, e, state, item, public, count, feed, visibility = _read(db, paths, txn, native_writer_uid=uid)
         _policy(c, e, uid, write=True)
         if not _is_visible(visibility):
             raise Denied()

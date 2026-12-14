@@ -1,6 +1,7 @@
 """Small Firestore v1 server transport; local magic bearer exists only on demo loopback."""
 from base64 import b64decode, b64encode
 from dataclasses import dataclass
+from hashlib import sha256
 import json
 import os
 import re
@@ -10,6 +11,40 @@ from urllib.error import HTTPError
 from expert_media_ingest import require
 
 STAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z")
+_ERASURE_UID = re.compile(r"[A-Za-z0-9_-]{1,128}")
+
+
+def native_erasure_operation_path(uid):
+    """Canonical native intake key; must match the Firebase client and Rules."""
+    if type(uid) is not str or _ERASURE_UID.fullmatch(uid) is None:
+        raise ValueError("invalid native erasure subject")
+    key = sha256(("pointify-preview-erasure:" + uid).encode("ascii")).hexdigest()
+    return "communityAccountErasureOperations", key
+
+
+def native_erasure_row_is_absent(rows, name):
+    """Only an explicit Firestore missing row opens the writer.
+
+    Present (including an incomplete/unknown receipt), omitted, duplicate or
+    malformed observations all fail closed. The containing transaction must
+    read this row before committing any owner-affiliated write.
+    """
+    if type(rows) is not list:
+        return False
+    missing, found = 0, 0
+    for row in rows:
+        if type(row) is not dict:
+            return False
+        doc, absent = row.get("found"), row.get("missing")
+        if doc is not None:
+            if type(doc) is not dict or type(doc.get("name")) is not str or absent is not None:
+                return False
+            found += doc["name"] == name
+        elif type(absent) is str:
+            missing += absent == name
+        else:
+            return False
+    return missing == 1 and found == 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,6 +159,13 @@ class Firestore:
                 doc = item["found"]
                 found[doc["name"]] = Document(doc["updateTime"], decode_fields(doc["fields"]))
         return [found.get(name) for name in names]
+
+    def native_writer_open(self, transaction, uid):
+        if not transaction:
+            raise ValueError("native erasure writer fence must be read in the write transaction")
+        name = self.path(native_erasure_operation_path(uid))
+        rows = self.request("POST", ":batchGet", {"documents": [name], "transaction": transaction})
+        return native_erasure_row_is_absent(rows, name)
 
     def newest_expert(self, transaction, limit, after_at=None, after_id=None):
         direction = "DESCENDING"

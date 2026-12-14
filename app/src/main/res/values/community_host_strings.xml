@@ -33,4 +33,6 @@
     <string name="community_favorite_save">Save</string>
     <string name="community_favorite_saved">Saved</string>
     <string name="community_favorite_in_progress">Saving…</string>
+    <string name="community_host_deletion_in_process">Account deletion is in progress.</string>
+    <string name="community_host_back_to_studio">Back to studio</string>
 </resources>

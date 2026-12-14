@@ -34,6 +34,7 @@ class FirebaseCommunityHostSession(
     sparkAssetIds: List<String> = emptyList(),
     expertPublicationOrigin: String? = null,
     private val nativeSparkErasure: ((FirebaseAuth, String) -> NativeSparkErasureSession?)? = null,
+    private val nativeSparkApplication: FirebaseSparkApplicationErasure? = null,
     private val onSessionInvalidated: () -> Unit
 ) {
     private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -54,10 +55,16 @@ class FirebaseCommunityHostSession(
 
     @Volatile private var observedIdentity: AccountIdentity? = null
     private val gateway =
-        FirebaseAccountGateway(CommunityAuth(app, environment), { activity }, webClientId)
+        FirebaseAccountGateway(CommunityAuth(app, environment), { activity }, webClientId) {
+            !mutableDeletionInProcess.value
+        }
 
     private val mutablePrivacy = MutableStateFlow<CommunityAccountPrivacyGateway?>(null)
     val accountVisibility = mutablePrivacy.asStateFlow()
+    private val mutableDeletionInProcess = MutableStateFlow(false)
+    val deletionInProcess = mutableDeletionInProcess.asStateFlow()
+    private var accountFencedForErasure: String? = null
+    private var checkedPendingUid: String? = null
     private var privacyForeground = false
 
     fun setAccountVisibilityForeground(value: Boolean) {
@@ -79,7 +86,7 @@ class FirebaseCommunityHostSession(
             isCurrent,
         )
         val spark = if (appContext is NativeSparkErasureWorkerOwner) {
-            nativeSparkErasure?.invoke(auth, uid)
+            nativeSparkApplication?.sessionFor(app, uid) ?: nativeSparkErasure?.invoke(auth, uid)
         } else null
         active = if (spark == null) shape else NativeSparkErasureGateway(shape, spark) { receipt ->
             NativeSparkErasureWorker.enqueue(appContext, receipt)
@@ -108,7 +115,12 @@ class FirebaseCommunityHostSession(
     private val listener = FirebaseAuth.AuthStateListener {
         if (!closed) {
             // Close the old repository immediately even while account UI is busy.
-            updateIdentity(gateway.currentIdentity())
+            val identity = gateway.currentIdentity()
+            if (checkedPendingUid != identity?.uid) {
+                checkedPendingUid = identity?.uid
+                cleanupScope.launch { reconcileAcceptedDeletion() }
+            }
+            updateIdentity(identity)
             account.syncIdentity()
         }
     }
@@ -117,23 +129,38 @@ class FirebaseCommunityHostSession(
         auth.addAuthStateListener(listener)
     }
 
+    /** Server-only recovery; no deletion readiness or completion inferred on missing/offline. */
+    suspend fun reconcileAcceptedDeletion() {
+        val uid = auth.currentUser?.uid ?: return
+        if (accountFencedForErasure == uid || closed) return
+        if (nativeSparkApplication?.hasAcceptedFor(app, uid) != true || auth.currentUser?.uid != uid || closed) return
+        accountFencedForErasure = uid
+        mutableDeletionInProcess.value = true
+        updateIdentity(null)
+        account.syncIdentity()
+        session.close()
+        onSessionInvalidated()
+    }
+
     private fun updateIdentity(next: AccountIdentity?) {
-        if (closed || observedIdentity == next) return
-        observedIdentity = next
+        if (closed) return
+        val permitted = next?.takeUnless { it.uid == accountFencedForErasure }
+        if (observedIdentity == permitted) return
+        observedIdentity = permitted
         mountShapePrivacy()
-        backupLease.reconcile(next)
-        session.identityChanged(next)
+        backupLease.reconcile(permitted)
+        session.identityChanged(permitted)
         onSessionInvalidated()
     }
 
     fun openGallery(): CommunityViewModel {
-        check(!closed)
+        check(!closed && !mutableDeletionInProcess.value)
         updateIdentity(gateway.currentIdentity())
         return session.open()
     }
 
     fun openGallery(studio: CommunityStudioBridge): CommunityHostControllers {
-        check(!closed)
+        check(!closed && !mutableDeletionInProcess.value)
         updateIdentity(gateway.currentIdentity())
         return session.openHost(studio)
     }
@@ -165,7 +192,7 @@ class FirebaseCommunityHostSession(
     fun ownsExpertSlot(uid: String): Boolean = verifiedViewerOwns(uid)
 
     fun verifiedViewerOwns(uid: String): Boolean =
-        !closed && observedIdentity?.uid == uid && auth.currentUser?.uid == uid &&
+        accountFencedForErasure != uid && !closed && observedIdentity?.uid == uid && auth.currentUser?.uid == uid &&
             auth.currentUser?.isEmailVerified == true
 
     private suspend fun publicationSession(): Pair<String, String> {

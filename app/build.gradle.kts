@@ -83,6 +83,8 @@ android {
     }
     defaultConfig {
         applicationId = "com.alroy.pointify"
+        manifestPlaceholders["pointifyApplicationClass"] =
+            if (prPreview) "com.alroy.pointify.PointifyCommunityPreviewApplication" else "android.app.Application"
         manifestPlaceholders["pointifyLabel"] =
             if (expertLab != null || spriteLocalLab) {
                 "Pointify Expert Lab"

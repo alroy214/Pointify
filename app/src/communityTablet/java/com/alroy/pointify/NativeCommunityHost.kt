@@ -16,6 +16,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -37,6 +38,7 @@ import com.alroy.pointify.core.StudioStore
 import com.alroy.pointify.designer.ExpertCommunityShelf
 import com.alroy.pointify.designer.LocalStageCommunityExpertRecipe
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 internal val LocalNativeCommunityHost = compositionLocalOf<NativeHostState?> { null }
 
@@ -127,8 +129,10 @@ private fun MountNativeCommunitySession(
     state: NativeHostState
 ) {
     // This source set exists only in the explicitly installed Community Preview.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val reconciliation = rememberCoroutineScope()
     if (activity != null && config != null) {
-        DisposableEffect(activity, config, state) {
+        DisposableEffect(activity, config, state, lifecycle) {
             state.owner = runCatching {
                 FirebaseCommunityHostSession(
                     activity,
@@ -141,11 +145,20 @@ private fun MountNativeCommunitySession(
                     sparkAssetIds = config.sparkExpertAssetIds.takeIf {
                         config.expertMediaEnabled
                     }.orEmpty(),
+                    nativeSparkApplication =
+                        (activity.application as? PointifyCommunityPreviewApplication)?.nativeSparkErasure,
                     onSessionInvalidated = state::clearGallery
                 )
             }.getOrNull()
             state.failed = state.owner == null
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    reconciliation.launch { state.owner?.reconcileAcceptedDeletion() }
+                }
+            }
+            lifecycle.addObserver(observer)
             onDispose {
+                lifecycle.removeObserver(observer)
                 state.owner?.close()
                 state.owner = null
                 state.clearGallery()
@@ -184,6 +197,18 @@ private fun NativeCommunityHostContent(
                 }
             }
         } else {
+            val deletionInProcess by owner.deletionInProcess.collectAsState()
+            if (deletionInProcess) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(stringResource(R.string.community_host_deletion_in_process))
+                        TextButton(onClick = onExit) {
+                            Text(stringResource(R.string.community_host_back_to_studio))
+                        }
+                    }
+                }
+                return@Surface
+            }
             Column(Modifier.fillMaxSize()) {
                 MountExpertCommunityPublication(state, owner)
                 val feed = rememberExpertGuestFeed(state.recipePublicationOrigin)

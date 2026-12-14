@@ -35,4 +35,6 @@
     <string name="community_favorite_save">שמירה</string>
     <string name="community_favorite_saved">נשמר</string>
     <string name="community_favorite_in_progress">שומר…</string>
+    <string name="community_host_deletion_in_process">מחיקת החשבון מתבצעת.</string>
+    <string name="community_host_back_to_studio">חזרה לסטודיו</string>
 </resources>

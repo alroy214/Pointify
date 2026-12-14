@@ -33,4 +33,6 @@
     <string name="community_favorite_save">Guardar</string>
     <string name="community_favorite_saved">Guardado</string>
     <string name="community_favorite_in_progress">Guardando…</string>
+    <string name="community_host_deletion_in_process">La eliminación de la cuenta está en curso.</string>
+    <string name="community_host_back_to_studio">Volver al estudio</string>
 </resources>

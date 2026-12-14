@@ -251,6 +251,9 @@ dependencies {
     if (prPreview) {
         implementation(project(":community-feature"))
         implementation(project(":community-feature:firebase-adapter"))
+        androidTestImplementation(platform("com.google.firebase:firebase-bom:34.17.0"))
+        androidTestImplementation("com.google.firebase:firebase-auth")
+        androidTestImplementation("com.google.firebase:firebase-firestore")
     }
     implementation(platform("androidx.compose:compose-bom:2025.05.01"))
     implementation("androidx.compose.material3:material3")

@@ -12,7 +12,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import com.alroy.pointify.R
@@ -22,14 +21,10 @@ internal val LocalLinkedMotionRequest = staticCompositionLocalOf<LinkedMotionReq
 
 @Composable
 internal fun ExpertLinkedMotionEntry(description: String, enabled: Boolean) {
-    val context = LocalContext.current
-    val enabledInBuild = context.resources.getBoolean(R.bool.pointify_local_linked_motion)
     val injected = LocalLinkedMotionRequest.current
-    if (enabledInBuild || injected != null) {
-        val request = injected ?: remember { NanoLinkedMotion() }
-        key(description, request) {
-            LinkedMotionControl(request, description, enabled)
-        }
+    val request = injected ?: remember { NanoLinkedMotion() }
+    key(description, request) {
+        LinkedMotionControl(request, description, enabled)
     }
 }
 

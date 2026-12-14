@@ -1,8 +1,10 @@
 package com.alroy.pointify.community.firebase
 
+import android.app.Activity
 import android.content.Context
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
+import java.lang.ref.WeakReference
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -25,6 +27,38 @@ class FirebaseSparkApplicationErasure(
     private val acknowledgement = NativeSparkLocalAuthAcknowledgement(applicationContext)
 
     @Volatile private var provider: FirebaseSparkNativeErasureProvider? = null
+    @Volatile private var hostActivity: WeakReference<Activity>? = null
+    @Volatile private var hostFence: (() -> Unit)? = null
+
+    internal fun attachForeground(activity: Activity, fence: () -> Unit) {
+        hostActivity = WeakReference(activity)
+        hostFence = fence
+    }
+
+    internal fun detachForeground(activity: Activity) {
+        if (hostActivity?.get() !== activity) return
+        hostFence = null
+        hostActivity = null
+    }
+
+    /** A complete registered runner is prerequisite; this method does not build a placeholder. */
+    internal fun attachVerifiedRunner(
+        runner: NativeSparkVerifiedCleanupRunner,
+        webClientId: String?,
+    ) {
+        val reauth = FirebaseSparkCredentialReauthentication(
+            app,
+            activity = { checkNotNull(hostActivity?.get()) },
+            webClientId = webClientId,
+        )
+        val session = FirebaseSparkOwnerErasureSession(
+            app,
+            reauthenticateUser = { false },
+            fenceCommunityAccess = { hostFence?.invoke() },
+            credentialReauthentication = reauth,
+        )
+        attachComplete(FirebaseSparkNativeErasureProvider(session, runner))
+    }
 
     /**
      * This source never binds a placeholder authority. A separate integration

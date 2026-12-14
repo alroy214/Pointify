@@ -1,9 +1,11 @@
 package com.alroy.pointify.community
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -16,6 +18,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -84,13 +88,14 @@ internal fun CommunityAccountPrivacyPanel(gateway: CommunityAccountPrivacyGatewa
             shapeVisibilityOnly = gateway.shapeVisibilityOnly,
             enabled = !running && step.isCurrent(gateway.state.value),
             busy = running,
+            askPassword = step == PrivacyReview.Reauthenticate && gateway.requiresDeletionPassword,
             dismiss = { review = null },
-            proceed = {
+            proceed = { password ->
                 if (!running && step.isCurrent(gateway.state.value)) {
                     running = true
                     scope.launch {
                         try {
-                            val result = submitPrivacyStep(gateway, step)
+                            val result = submitPrivacyStep(gateway, step, password)
                             review = result.first
                             failed = !result.second
                         } finally {
@@ -111,12 +116,13 @@ private fun PrivacyReview.isCurrent(state: CommunityAccountPrivacyState): Boolea
 
 private suspend fun submitPrivacyStep(
     gateway: CommunityAccountPrivacyGateway,
-    step: PrivacyReview
+    step: PrivacyReview,
+    password: String?,
 ): Pair<PrivacyReview?, Boolean> = try {
     when (step) {
         is PrivacyReview.Visibility -> null to gateway.setCommunityHidden(step.expected, !step.expected.hidden)
         PrivacyReview.Reauthenticate -> {
-            val proof = gateway.reauthenticateForDeletion()
+            val proof = gateway.reauthenticateForDeletion(password)
             proof?.let { PrivacyReview.Delete(it) } to (proof != null)
         }
         is PrivacyReview.Delete -> null to step.consent.requestDeletion()
@@ -140,8 +146,9 @@ private fun PrivacyConsentDialog(
     shapeVisibilityOnly: Boolean,
     enabled: Boolean,
     busy: Boolean,
+    askPassword: Boolean,
     dismiss: () -> Unit,
-    proceed: () -> Unit,
+    proceed: (String?) -> Unit,
 ) {
     val title = when (step) {
         is PrivacyReview.Visibility ->
@@ -159,14 +166,39 @@ private fun PrivacyConsentDialog(
         PrivacyReview.Reauthenticate -> R.string.account_privacy_reauth_body
         is PrivacyReview.Delete -> R.string.account_privacy_delete_body
     }
+    var password by remember(step) { mutableStateOf("") }
+    val dismissAndClear = {
+        password = ""
+        dismiss()
+    }
     AlertDialog(
-        onDismissRequest = { if (!busy) dismiss() },
+        onDismissRequest = { if (!busy) dismissAndClear() },
         title = { Text(stringResource(title)) },
-        text = { Text(stringResource(body)) },
+        text = {
+            Column {
+                Text(stringResource(body))
+                if (askPassword) {
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        singleLine = true,
+                        modifier = Modifier.testTag("account-privacy-password"),
+                        enabled = !busy,
+                        label = { Text(stringResource(R.string.account_privacy_password)) },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    )
+                }
+            }
+        },
         confirmButton = {
             TextButton(
-                onClick = proceed,
-                enabled = enabled,
+                onClick = {
+                    val ephemeral = password.takeIf { askPassword }
+                    password = ""
+                    proceed(ephemeral)
+                },
+                enabled = enabled && (!askPassword || password.isNotEmpty()),
                 modifier = Modifier.testTag(
                     when (step) {
                         PrivacyReview.Reauthenticate -> "account-privacy-reauth"
@@ -180,7 +212,7 @@ private fun PrivacyConsentDialog(
         },
         dismissButton = {
             TextButton(
-                onClick = dismiss,
+                onClick = dismissAndClear,
                 enabled = !busy,
                 modifier = Modifier.testTag("account-privacy-cancel"),
             ) { Text(stringResource(R.string.community_cancel)) }

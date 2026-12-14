@@ -26,7 +26,7 @@ import com.alroy.pointify.community.CommunityAccountPrivacyGateway
  * inside this explicitly visible host; access remains subject to server rules.
  */
 class FirebaseCommunityHostSession(
-    activity: Activity,
+    private val activity: Activity,
     config: CommunityFirebaseConfig,
     webClientId: String?,
     enableCloudBackup: Boolean = false,
@@ -126,6 +126,9 @@ class FirebaseCommunityHostSession(
     }
 
     init {
+        nativeSparkApplication?.attachForeground(activity) {
+            auth.currentUser?.uid?.let(::applyAcceptedDeletion)
+        }
         auth.addAuthStateListener(listener)
     }
 
@@ -134,6 +137,11 @@ class FirebaseCommunityHostSession(
         val uid = auth.currentUser?.uid ?: return
         if (accountFencedForErasure == uid || closed) return
         if (nativeSparkApplication?.hasAcceptedFor(app, uid) != true || auth.currentUser?.uid != uid || closed) return
+        applyAcceptedDeletion(uid)
+    }
+
+    private fun applyAcceptedDeletion(uid: String) {
+        if (closed || accountFencedForErasure == uid || auth.currentUser?.uid != uid) return
         accountFencedForErasure = uid
         mutableDeletionInProcess.value = true
         updateIdentity(null)
@@ -214,6 +222,7 @@ class FirebaseCommunityHostSession(
     fun close() {
         if (closed) return
         closed = true
+        nativeSparkApplication?.detachForeground(activity)
         cleanupScope.cancel()
         mutablePrivacy.value = null
         backupLease.reconcile(null)

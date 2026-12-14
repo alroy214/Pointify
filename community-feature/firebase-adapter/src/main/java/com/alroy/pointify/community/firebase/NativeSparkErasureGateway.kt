@@ -17,7 +17,11 @@ data class NativeSparkAcceptedErasure(val receipt: String)
 
 interface NativeSparkErasureSession {
     /** Only present for a complete Preview Firebase deployment; missing scopes are not Ready. */
+    val requiresDeletionPassword: Boolean get() = false
+    suspend fun readyForDeletion(): Boolean = false
     suspend fun reauthenticate(): NativeSparkFreshConsent?
+    suspend fun reauthenticate(password: String?): NativeSparkFreshConsent? =
+        if (password == null) reauthenticate() else null
     suspend fun readCurrentPending(): NativeSparkAcceptedErasure?
 
     /** Hide normal account access immediately; keep the existing Firebase SDK session worker-only. */
@@ -36,18 +40,25 @@ internal class NativeSparkErasureGateway(
     private val enqueue: suspend (String) -> Unit,
 ) : CommunityAccountPrivacyGateway {
     private val mutable = MutableStateFlow(
-        visibility.state.value.copy(erasure = CommunityErasureState.Ready)
+        visibility.state.value.copy(erasure = CommunityErasureState.Unavailable)
     )
     override val state: StateFlow<CommunityAccountPrivacyState> = mutable
     override val shapeVisibilityOnly get() = visibility.shapeVisibilityOnly
     override val canRefreshVisibility get() = visibility.canRefreshVisibility
+    override val requiresDeletionPassword get() = session.requiresDeletionPassword
 
     private var accepted = false
 
     /** Recover between Firestore acknowledgement and WorkManager enqueue after process death. */
     suspend fun recoverAccepted() {
-        val pending = session.readCurrentPending() ?: return
-        markInProcess(pending)
+        val pending = session.readCurrentPending()
+        if (pending != null) {
+            markInProcess(pending)
+        } else if (!accepted) {
+            val ready = session.readyForDeletion()
+            val erasure = if (ready) CommunityErasureState.Ready else CommunityErasureState.Unavailable
+            if (!accepted) mutable.value = visibility.state.value.copy(erasure = erasure)
+        }
     }
 
     private suspend fun markInProcess(pending: NativeSparkAcceptedErasure) {
@@ -70,20 +81,23 @@ internal class NativeSparkErasureGateway(
     override suspend fun refreshVisibility(): Boolean {
         if (accepted) return false
         val updated = visibility.refreshVisibility()
-        if (!accepted) mutable.value = visibility.state.value.copy(erasure = CommunityErasureState.Ready)
+        if (!accepted) mutable.value = visibility.state.value.copy(erasure = mutable.value.erasure)
         return updated
     }
 
     override suspend fun setCommunityHidden(expected: CommunityVisibilityReview, hidden: Boolean): Boolean {
         if (accepted) return false
         val updated = visibility.setCommunityHidden(expected, hidden)
-        if (!accepted) mutable.value = visibility.state.value.copy(erasure = CommunityErasureState.Ready)
+        if (!accepted) mutable.value = visibility.state.value.copy(erasure = mutable.value.erasure)
         return updated
     }
 
-    override suspend fun reauthenticateForDeletion(): CommunityErasureConsent? {
+    override suspend fun reauthenticateForDeletion(): CommunityErasureConsent? =
+        reauthenticateForDeletion(null)
+
+    override suspend fun reauthenticateForDeletion(password: String?): CommunityErasureConsent? {
         if (accepted) return null
-        val proof = session.reauthenticate() ?: return null
+        val proof = session.reauthenticate(password) ?: return null
         val used = AtomicBoolean(false)
         return CommunityErasureConsent {
             if (accepted || !used.compareAndSet(false, true)) return@CommunityErasureConsent false

@@ -44,7 +44,7 @@ internal class FirebaseSparkCurrentJobsStage(
                 if (parseProof(fence, tx.get(proofRef).data) != proof) return@runTransaction false
                 val existing = targets.map { tx.get(it) }
                 if (existing.zip(paths).any { (row, path) ->
-                        row.exists() && !ownsExact(path, row.data.orEmpty(), fence.uid, ownerKey)
+                        row.exists() && !ownsExact(path, row.data.orEmpty(), fence, ownerKey)
                     }
                 ) return@runTransaction false
                 targets.zip(existing).forEach { (target, row) ->
@@ -69,11 +69,14 @@ internal class FirebaseSparkCurrentJobsStage(
         return true
     }
 
-    private fun ownsExact(path: String, data: Map<String, Any?>, uid: String, ownerKey: String): Boolean = when {
+    private fun ownsExact(path: String, data: Map<String, Any?>, fence: SparkPrivateBackupErasure.Fence, ownerKey: String): Boolean = when {
         path.startsWith("expertV2TrustedJobs/") ->
-            data["owner"] == ownerKey && data["status"] in setOf("queued", "ready", "published")
+            data["owner"] == ownerKey &&
+                (data["status"] in setOf("queued", "ready", "published") ||
+                    (data["status"] == "erasing" && data["erasureOperation"] == fence.jobId &&
+                        data["erasurePriorStatus"] in setOf("queued", "claimed", "ready", "published")))
         path.startsWith("expertV2PrivateReviews/") ->
-            data["ownerUid"] == uid
+            data["ownerUid"] == fence.uid
         path.startsWith("expertV2QuotaAccount/") ->
             data.keys == setOf("requests") && (data["requests"] as? Long)?.let { it >= 0 } == true
         else -> false

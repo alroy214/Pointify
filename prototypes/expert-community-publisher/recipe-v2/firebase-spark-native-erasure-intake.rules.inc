@@ -44,8 +44,8 @@ function nativeErasureOpaqueReceipt(receipt) {
 }
 
 function nativeErasureValidRequest(data) {
-  return data.keys().hasAll(['schema', 'uid', 'createdAtMs', 'clientReceipt', 'state', 'requestedAt'])
-    && data.keys().hasOnly(['schema', 'uid', 'createdAtMs', 'clientReceipt', 'state', 'requestedAt'])
+  return data.keys().hasAll(['schema', 'uid', 'createdAtMs', 'clientReceipt', 'state', 'requestedAt', 'v2FreezeRevision'])
+    && data.keys().hasOnly(['schema', 'uid', 'createdAtMs', 'clientReceipt', 'state', 'requestedAt', 'v2FreezeRevision'])
     && data.schema == 1
     && data.uid == request.auth.uid
     && data.createdAtMs is int && data.createdAtMs > 0
@@ -53,7 +53,8 @@ function nativeErasureValidRequest(data) {
     && nativeErasureFenceMatches(nativeErasureKey(data.uid), data.uid, data.createdAtMs)
     && data.state == 'requested'
     && data.requestedAt == request.time
-    && nativeErasureOpaqueReceipt(data.clientReceipt);
+    && nativeErasureOpaqueReceipt(data.clientReceipt)
+    && nativeV2FreezeClosedOnAdmission(data);
 }
 
 function nativeErasureInProcess(data) {

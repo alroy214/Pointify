@@ -41,8 +41,8 @@ internal class FirebaseSparkCanonicalVectorStage(
         if (readFenceFromServer() != fence) return false
         val accepted = inventory.reviewedSlot(fence) ?: return inventory.independentCompleteAbsence(fence)
         if (accepted.fence != fence || accepted.slot !in 1..10 || !SHA.matches(accepted.proofRevision)
-            || accepted.children.size > 20 || accepted.children.toSet().size != accepted.children.size
-            || !accepted.children.all(::canonicalChild)
+            || accepted.children.size > 5 || accepted.children.toSet().size != accepted.children.size
+            || !accepted.children.all { canonicalChild(it, fence.uid) }
         ) return false
         val root = store.collection("designs").document("${fence.uid}_${accepted.slot}")
         val proof = store.collection("accountErasureVectorProofs").document(fence.jobId)
@@ -90,9 +90,9 @@ internal class FirebaseSparkCanonicalVectorStage(
         check(user.isEmailVerified && user.uid == fence.uid && user.metadata?.creationTimestamp == fence.accountCreatedAtMillis)
     }
 
-    private fun canonicalChild(child: Child) = when (child.collection) {
+    private fun canonicalChild(child: Child, uid: String) = when (child.collection) {
         "payload" -> child.id == "icon"
-        "stars", "reactions", "comments", "reports" -> OWNER_UID.matches(child.id)
+        "stars", "reactions", "comments", "reports" -> child.id == uid
         else -> false
     }
 

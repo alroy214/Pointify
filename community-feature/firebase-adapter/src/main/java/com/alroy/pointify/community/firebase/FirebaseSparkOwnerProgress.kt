@@ -100,9 +100,9 @@ internal class FirebaseSparkOwnerProgress(app: FirebaseApp) : NativeSparkVerifie
         const val PROGRESS = "communityAccountErasureOwnerProgress"
         private val STAGES = listOf(
             NativeSparkErasureScope.CuratedAndSocial,
-            NativeSparkErasureScope.QuotaAndJobs,
             NativeSparkErasureScope.VectorAndDescendants,
             NativeSparkErasureScope.ExpertCurrentAndLegacy,
+            NativeSparkErasureScope.QuotaAndJobs,
             NativeSparkErasureScope.ProfileAndHandle,
             NativeSparkErasureScope.CloudBackup,
             NativeSparkErasureScope.PublicLinksAndCaches,

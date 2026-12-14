@@ -24,17 +24,14 @@ function sparkProfileCleanupMayDelete(uid, handle) {
   let key = sparkProfileCleanupOperation(uid);
   let proof = sparkProfileCleanupProof(uid);
   let job = get(/databases/$(database)/documents/communityAccountErasureOperations/$(key)).data;
-  let vector = get(/databases/$(database)/documents/communityVectorAccountVisibility/$(uid)).data;
-  let expertKey = hashing.sha256(uid).toHexString();
-  let expert = get(/databases/$(database)/documents/communityAccountVisibility/$(expertKey)).data;
   return request.auth != null && request.auth.uid == uid
     && request.auth.token.email_verified == true
     && request.auth.token.auth_time is int
     && timestamp.value(request.auth.token.auth_time * 1000) <= request.time
     && timestamp.value(request.auth.token.auth_time * 1000) >= request.time - duration.value(5, 'm')
-    && vector.state == 'erasing' && vector.operation == key
-    && expert.state == 'erasing' && expert.operation == key
-    && job.state == 'active' && job.uid == uid && job.phase == 'profile_handles'
+    && job.schema == 1 && job.state == 'requested' && job.uid == uid
+    && nativeErasureFenceMatches(key, uid, job.createdAtMs)
+    && get(nativeErasureGenerationPath(uid)).data.createdAtMs == job.createdAtMs
     && proof.schema == 1 && proof.operation == key && proof.ownerUid == uid
     && proof.createdAtMs == job.createdAtMs
     && proof.handle == handle && proof.state == 'canonical_only_no_descendants'

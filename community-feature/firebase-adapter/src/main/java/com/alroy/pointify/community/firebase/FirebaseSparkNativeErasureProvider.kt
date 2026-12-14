@@ -23,7 +23,7 @@ internal class FirebaseSparkNativeErasureProvider(
         suspend fun independentlyVerifyAll(receipt: String): NativeSparkTerminalProof?
 
         suspend fun verifyCuratedAndSocialAbsent(fence: SparkPrivateBackupErasure.Fence): Boolean
-        suspend fun verifyQuotaAndJobsAbsent(fence: SparkPrivateBackupErasure.Fence): Boolean
+        suspend fun cleanupPrivilegedQuotaAndJobs(fence: SparkPrivateBackupErasure.Fence): Boolean
         suspend fun verifyPublicLinksAndCachesAbsent(fence: SparkPrivateBackupErasure.Fence): Boolean
     }
 
@@ -42,14 +42,20 @@ internal class FirebaseSparkNativeErasureProvider(
             return authLast().run(receipt)
         }
         val readFence = suspend { progress.readActiveFence(receipt) }
+        val leaves = FirebaseSparkCanonicalLeaves(firebaseApp, readFence)
         val runner = NativeSparkVerifiedCleanupRunner(
             FirebaseSparkPrivateBackupStage(firebaseApp, readFence),
             FirebaseSparkCanonicalProfileStage(firebaseApp, readFence),
             FirebaseSparkExpertPublicationStage(FirebaseSparkExactExpertCommit(firebaseApp, readFence), authority.expert),
             FirebaseSparkCanonicalVectorStage(firebaseApp, readFence, authority.vector),
             mapOf(
-                NativeSparkErasureScope.CuratedAndSocial to authority::verifyCuratedAndSocialAbsent,
-                NativeSparkErasureScope.QuotaAndJobs to authority::verifyQuotaAndJobsAbsent,
+                NativeSparkErasureScope.CuratedAndSocial to { fence ->
+                    leaves.eraseCuratedAndSocial(fence) && authority.verifyCuratedAndSocialAbsent(fence)
+                },
+                NativeSparkErasureScope.QuotaAndJobs to { fence ->
+                    // Retire immutable job/recipe lineage before removing its source slot.
+                    authority.cleanupPrivilegedQuotaAndJobs(fence) && leaves.eraseOwnerRecipeSlots(fence)
+                },
                 NativeSparkErasureScope.PublicLinksAndCaches to authority::verifyPublicLinksAndCachesAbsent,
             ),
             progress,

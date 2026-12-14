@@ -22,8 +22,8 @@ internal class ExpertSpriteMotion private constructor(
     fun plannerInput(): String = buildString {
         append("The map uses . for empty and # for unlisted stationary paint.\n")
         for (region in regions) {
-            append(region.label).append(" #")
-                .append((region.color and RGB).toString(HEX_RADIX).uppercase().padStart(RGB_DIGITS, '0'))
+            val color = (region.color and RGB).toString(HEX_RADIX).uppercase()
+            append(region.label).append(" #").append(color.padStart(RGB_DIGITS, '0'))
                 .append(" area ").append(region.points.size).append('\n')
         }
         val byPoint = regions.flatMap { region -> region.points.map { it to region.label } }.toMap()

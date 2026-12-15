@@ -4,6 +4,18 @@
   "releases": [
     {
       "version": "0.2.29",
+      "versionName": "0.2.29-preview-767",
+      "versionCode": 100767,
+      "title": "Pointify Preview 767",
+      "notes": "Signed PR #95 Preview with GIF export, expanded cursor animation, Enabler guidance, the profile frame, and Library layout and linked publication status. No Firebase settings changes.",
+      "published": "2026-12-15T19:36:04Z",
+      "bytes": 6154714,
+      "sha256": "ad440e24afb970006048cbcc7eeb5496ade8837133dfe59ae51f303fbf1788c2",
+      "downloadUrl": "https://github.com/alroy214/Pointify/releases/download/pointify-pr-95-49624770328-1/Pointify.0.2.29.Preview.767.apk",
+      "releaseUrl": "https://github.com/alroy214/Pointify/releases/tag/pointify-pr-95-49624770328-1"
+    },
+    {
+      "version": "0.2.29",
       "versionName": "0.2.29-preview-764",
       "versionCode": 100764,
       "title": "Pointify Preview 764",

@@ -4,28 +4,38 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import com.alroy.pointify.core.PointerDesign
 import com.alroy.pointify.core.PointerRequest
 
 internal class StillImageCursorControls(
     private val startCursor: suspend (PointerRequest, () -> Boolean) -> Boolean,
-    private val stop: (String) -> Unit
+    private val stop: (Any) -> Unit
 ) {
-    private var selectedImages by mutableStateOf(emptySet<String>())
+    private var selections by mutableStateOf(emptySet<Any>())
 
-    fun selected(id: String?): Boolean = id != null && id in selectedImages
+    fun selected(design: PointerDesign): Boolean = animationKey(design) in selections
 
     suspend fun start(request: PointerRequest): Boolean =
-        startCursor(request) { selected(request.design.imageId) }
+        startCursor(request) { selected(request.design) }
 
-    fun setSelected(id: String, selected: Boolean) {
+    fun setSelected(image: String, selected: Boolean) = updateSelection(image, selected)
+
+    fun setSelected(design: PointerDesign, selected: Boolean) =
+        updateSelection(animationKey(design), selected)
+
+    private fun updateSelection(key: Any, selected: Boolean) {
         if (selected) {
-            selectedImages = selectedImages + id
-        } else if (id in selectedImages) {
-            selectedImages = selectedImages - id
-            stop(id)
+            selections = selections + key
+        } else if (key in selections) {
+            selections = selections - key
+            stop(key)
         }
     }
 }
 
+internal fun animationKey(design: PointerDesign): Any = design.imageId ?: design.validated()
+
 internal val LocalStillImageCursorControls =
     staticCompositionLocalOf<StillImageCursorControls?> { null }
+
+internal val LocalCursorAnimationAvailable = staticCompositionLocalOf { false }

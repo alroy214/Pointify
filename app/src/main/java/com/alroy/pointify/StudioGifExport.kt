@@ -29,7 +29,7 @@ internal fun rememberStudioGifExport(
     enabled: Boolean,
     onMessage: (String) -> Unit
 ): (() -> Unit)? {
-    val selected = LocalStillImageCursorControls.current?.selected(draft.imageId) == true
+    val selected = LocalStillImageCursorControls.current?.selected(draft) == true
     var bytes by remember(draft, images, selected) { mutableStateOf<ByteArray?>(null) }
     LaunchedEffect(draft, images, selected) {
         if (selected) bytes = prepareStudioAnimation(draft, images)
@@ -40,7 +40,7 @@ internal fun rememberStudioGifExport(
 }
 
 @Composable
-private fun rememberGifDocumentLauncher(onMessage: (String) -> Unit): (ByteArray) -> Unit {
+internal fun rememberGifDocumentLauncher(onMessage: (String) -> Unit): (ByteArray) -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var pending by rememberSaveable { mutableStateOf<ByteArray?>(null) }
@@ -83,12 +83,13 @@ private fun rememberGifDocumentLauncher(onMessage: (String) -> Unit): (ByteArray
 
 private suspend fun prepareStudioAnimation(draft: PointerDesign, images: LocalImages): ByteArray? =
     withContext(Dispatchers.Default) {
-        val image = images.get(draft.imageId) ?: return@withContext null
+        val image = images.get(draft.imageId)
+        if (draft.imageId != null && image == null) return@withContext null
         try {
             // The native animation produces a fixed-size frame and ignores request density.
             val clip = stillImagePointerFrames(PointerRequest(draft, density = 1f), image)
             encodeStudioAnimation(clip)
         } finally {
-            image.recycle()
+            image?.recycle()
         }
     }

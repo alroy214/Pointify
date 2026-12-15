@@ -125,21 +125,19 @@ private fun PointerImagePreviews(d: PointerDesign, images: LocalImages, wide: Bo
             }
         }
     }
-    val imageId = d.imageId
-    if (imageId == null) {
-        showPreviews(Modifier)
-    } else {
-        val controls = LocalStillImageCursorControls.current
-        StillImageAnimation(
-            imageId,
-            checked = controls?.selected(imageId),
-            onCheckedChange = controls?.let { cursor ->
-                { checked -> cursor.setSelected(imageId, checked) }
-            },
-            appliesToCursor = controls != null,
-            content = showPreviews
-        )
-    }
+    val controls = LocalStillImageCursorControls.current
+    val design = d.validated()
+    StillImageAnimation(
+        animationKey(design),
+        checked = controls?.selected(design),
+        onCheckedChange = controls?.let { cursor ->
+            { checked -> cursor.setSelected(design, checked) }
+        },
+        appliesToCursor = controls != null && LocalCursorAnimationAvailable.current,
+        hotspotX = design.hotspotX,
+        hotspotY = design.hotspotY,
+        content = showPreviews
+    )
 }
 
 @Composable

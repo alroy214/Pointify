@@ -744,7 +744,7 @@ private class StudioPointerControls(
         val design = if (home) editor.homeDraft.value else editor.draft.value
         val profileId = if (home) editor.homeProfileId.value else editor.activeProfileId.value
         display.logApply(design)
-        val animate = animation?.takeIf { it.selected(design.imageId) }?.let { it::start }
+        val animate = animation?.takeIf { it.selected(design) }?.let { it::start }
         actions.apply(PointerRequest(design, display.pointerDensity(design)), profileId, animate) {
             editor.markApplied(design, profileId)
             if (currentScreen() != Screen.Editor) editor.restoreFromHome()

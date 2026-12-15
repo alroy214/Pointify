@@ -11,10 +11,9 @@ internal const val STILL_IMAGE_FRAME_MS = 150
 internal val stillImageScales: List<Float> = listOf(1f, .94f, .86f, .82f, .86f, .94f)
 
 /** Render a fixed effect into native cursor frames, without encoding a GIF or changing the image. */
-internal fun stillImagePointerFrames(request: PointerRequest, image: Bitmap): CursorGif.Clip {
+internal fun stillImagePointerFrames(request: PointerRequest, image: Bitmap?): CursorGif.Clip {
     val edge = 64
     val design = request.design.validated().copy(opacity = 1f)
-    require(design.imageId != null)
     val source = PointerRenderer.render(design, edge / design.sizeDp, image)
     val width = source.bitmap.width
     val height = source.bitmap.height

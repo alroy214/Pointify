@@ -26,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -43,13 +44,15 @@ internal fun StillImageAnimation(
     checked: Boolean? = null,
     onCheckedChange: ((Boolean) -> Unit)? = null,
     appliesToCursor: Boolean = false,
+    hotspotX: Float = .5f,
+    hotspotY: Float = .5f,
     content: @Composable (Modifier) -> Unit
 ) {
     var localEnabled by remember(imageKey) { mutableStateOf(false) }
     val enabled = checked ?: localEnabled
     val toggle = onCheckedChange ?: { value: Boolean -> localEnabled = value }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        content(stillImageMotion(enabled))
+        content(stillImageMotion(enabled, hotspotX, hotspotY))
         StillImageMotionControl(enabled, appliesToCursor, toggle)
     }
 }
@@ -99,7 +102,7 @@ private fun StillImageMotionControl(
 }
 
 @Composable
-private fun stillImageMotion(enabled: Boolean): Modifier {
+private fun stillImageMotion(enabled: Boolean, hotspotX: Float, hotspotY: Float): Modifier {
     if (!enabled) return Modifier
     val transition = rememberInfiniteTransition(label = "still image preview")
     val scale = transition.animateFloat(
@@ -117,6 +120,7 @@ private fun stillImageMotion(enabled: Boolean): Modifier {
         label = "preview pulse"
     )
     return Modifier.graphicsLayer {
+        transformOrigin = TransformOrigin(hotspotX, hotspotY)
         scaleX = scale.value
         scaleY = scale.value
     }

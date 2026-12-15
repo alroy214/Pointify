@@ -9,3 +9,9 @@ data class CommunityCursorTrial(val hoverModifier: Modifier, val controls: @Comp
 
 val LocalCommunityCursorTrial =
     compositionLocalOf<(@Composable (GalleryDesign) -> CommunityCursorTrial?)?> { null }
+
+/** Local, opt-in artwork preview; does not write or apply Community designs. */
+val LocalCommunityMotionPreview =
+    compositionLocalOf<(@Composable (GalleryDesign, @Composable (Modifier) -> Unit) -> Unit)?> {
+        null
+    }

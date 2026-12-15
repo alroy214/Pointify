@@ -29,13 +29,14 @@ internal class ActiveStillPointerController(
 
     private suspend fun buildSession(request: PointerRequest, engine: SamsungEngine) =
         withContext(Dispatchers.Default) {
-            val id = request.design.imageId ?: return@withContext null
-            val image = model.images.get(id) ?: return@withContext null
+            val id = request.design.imageId
+            val image = model.images.get(id)
+            if (id != null && image == null) return@withContext null
             try {
                 val clip = stillImagePointerFrames(request, image)
                 PointerRequests.GifSession(clip, request, engine, continuous = true)
             } finally {
-                image.recycle()
+                image?.recycle()
             }
         }
 
@@ -59,9 +60,9 @@ internal class ActiveStillPointerController(
         }
     }
 
-    suspend fun stop(imageId: String) {
+    suspend fun stop(key: Any) {
         val session = PointerRequests.gifRequests.state.value ?: return
-        if (session.continuous && session.request.design.imageId == imageId) {
+        if (session.continuous && animationKey(session.request.design) == key) {
             PointerRequests.gifRequests.end(session, model.store, model.images)
         }
     }

@@ -94,7 +94,7 @@ def bare_gloss(sense):
     return value if GLOSS.fullmatch(value) else None
 
 
-def build(source, language, model):
+def build(source, language, model, visual_core=()):
     matches = defaultdict(set)
     ambiguous = set()
     with source.open(encoding="utf-8") as rows:
@@ -121,7 +121,31 @@ def build(source, language, model):
     for word, target in CURATED[language].items():
         if all(part in model for part in target.split()):
             result[normalize(word)] = target
+    column = 1 if language == "he" else 2
+    for row in visual_core:
+        target = row[0]
+        if target not in model:
+            continue
+        for alias in row[column].split("|"):
+            key = source_key(alias, language)
+            if key and key not in model:
+                # Keep preexisting dictionary/curated meanings and English input intact.
+                result.setdefault(key, target)
     return result
+
+
+def load_visual_core():
+    path = Path(__file__).with_name("expert-visual-core.tsv")
+    rows = [
+        line.split("\t")
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if line and not line.startswith("#")
+    ]
+    if any(len(row) != 3 or not re.fullmatch(TOKEN, row[0]) for row in rows):
+        raise SystemExit("Invalid Expert visual glossary row")
+    if len({row[0] for row in rows}) != len(rows):
+        raise SystemExit("Duplicate Expert visual glossary term")
+    return rows
 
 
 def main():
@@ -135,9 +159,10 @@ def main():
     if hashlib.sha256(a.vocab.read_bytes()).hexdigest() != expected:
         raise SystemExit("Pointify Expert vocabulary digest mismatch")
     model = {k for k, v in json.loads(a.vocab.read_bytes()).items() if v >= 3}
+    visual_core = load_visual_core()
     a.output.mkdir(parents=True, exist_ok=True)
     for locale, source in (("he", a.hebrew), ("es", a.spanish)):
-        result = build(source, locale, model)
+        result = build(source, locale, model, visual_core)
         path = a.output / f"{locale}.tsv"
         path.write_text("".join(f"{k}\t{result[k]}\n" for k in sorted(result)), encoding="utf-8")
         print(locale, len(result), path.stat().st_size, source.stat().st_size, hashlib.sha256(source.read_bytes()).hexdigest())

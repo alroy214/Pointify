@@ -28,4 +28,26 @@ class ExpertLanguagePacksInstalledTest {
         assertEquals("blue dragon", lexicon.inspect("dragón azul").modelPrompt)
         assertNull(lexicon.inspect("סמן blorp").modelPrompt)
     }
+
+    @Test
+    fun readsNewVisualTermsFromBothPackagedLanguages() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val aliases = ExpertLanguagePacks.read(context.assets)
+        val vocabulary = listOf("front-view", "three-quarter-view", "iron", "horse", "turtle", "copper-colored")
+            .mapIndexed { index, word -> word to index + 3 }.toMap()
+        val lexicon = ExpertPromptLexicon(vocabulary, aliases)
+        val examples = listOf(
+            Triple("מבט מקדימה", "vista frontal", "front-view"),
+            Triple("מבט משלושה רבעים", "vista de tres cuartos", "three-quarter-view"),
+            Triple("ברזל", "hierro", "iron"),
+            Triple("סוס", "caballo", "horse"),
+            Triple("צב", "tortuga", "turtle"),
+            Triple("בצבע נחושת", "de color cobre", "copper-colored")
+        )
+        for ((hebrew, spanish, expected) in examples) {
+            assertEquals(expected, lexicon.inspect(hebrew).modelPrompt)
+            assertEquals(expected, lexicon.inspect(spanish).modelPrompt)
+        }
+        assertNull(lexicon.inspect("צב blorp").modelPrompt)
+    }
 }

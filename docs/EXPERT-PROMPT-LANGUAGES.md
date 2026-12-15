@@ -21,3 +21,16 @@ gzip -n -9 -f packs/he.tsv packs/es.tsv
 ```
 
 Initial output contains 2,704 Hebrew entries and 24,322 Spanish entries, 106,244 combined gzip asset bytes. This is not one unique translation per model token; conservative gaps are marked unknown. Verify both shipped file sizes and the generated token sets when changing sources.
+
+## Visual vocabulary expansion
+
+`scripts/expert-visual-core.tsv` is an original, reviewed Pointify overlay for the same two offline language packs. It covers common animals, objects, colors, materials, lighting, and documented model view and shape compounds. Existing aliases keep their prior meanings: the overlay does not override an existing translation or an accepted English input. An overlay target absent from the pinned model is not emitted.
+
+The pinned vocabulary contains 10,944 accepted entries, including 10,943 letter-led single-string word or compound entries and one numeric-leading entry. These are model input tokens, not a bilingual dictionary. The coverage below counts distinct whole targets that can be produced **as one exact model token** from a localized alias. This deliberately excludes English fallthrough and words that occur only as parts of a multi-token gloss (for example, an existing alias that produces `an ocean` is still supported).
+
+| Pack | Localized aliases | Distinct whole targets | Of the first 250 model IDs |
+| --- | ---: | ---: | ---: |
+| Hebrew | 3,107 (+399) | 811 (+259) | 234 (+169) |
+| Spanish | 24,734 (+412) | 1,980 (+255) | 238 (+171) |
+
+The overlay names 313 accepted exact targets: 304 are covered as one token in Hebrew and all 313 in Spanish. Remaining gaps include exact forms with only an existing phrase or ambiguous Wiktionary senses, rare corpus compounds, and English-only terms; unknown input remains marked unknown. A reverse audit across the full pinned source found an exact English gloss witness for 961 Hebrew and 3,303 Spanish whole targets before disambiguation, not enough to claim full safe coverage. Both expanded packs total 112,081 bytes gzip and 590,422 bytes decoded; they are still local and require no runtime network.

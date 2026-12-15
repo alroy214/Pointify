@@ -5,6 +5,7 @@ import android.graphics.Color
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasAnyAncestor
@@ -20,7 +21,9 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.alroy.pointify.LocalStillImageCursorControls
 import com.alroy.pointify.R
+import com.alroy.pointify.StillImageCursorControls
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerDesign
 import java.io.ByteArrayOutputStream
@@ -49,9 +52,19 @@ class ExpertRasterTest {
         val images = LocalImages(InstrumentationRegistry.getInstrumentation().targetContext)
         var selected: PointerDesign? = null
         val provider = ExpertRasterSession { png(Color.TRANSPARENT) }
+        val attempts = AtomicInteger()
+        val animation = StillImageCursorControls(
+            startCursor = { _, _ ->
+                attempts.incrementAndGet()
+                true
+            },
+            stop = {}
+        )
         compose.setContent {
             MaterialTheme {
-                ExpertDesignerContent(provider, images, true, { selected = it }, {}, null)
+                CompositionLocalProvider(LocalStillImageCursorControls provides animation) {
+                    ExpertDesignerContent(provider, images, true, { selected = it }, {}, null)
+                }
             }
         }
         compose.onNodeWithTag("designer-expert-prompt").performTextInput("Dragon")
@@ -62,11 +75,17 @@ class ExpertRasterTest {
                 true
             }.getOrDefault(false)
         }
-        compose.runOnIdle { assertNull(selected) }
+        compose.onNodeWithTag("still-image-animation").performScrollTo().performClick()
+        compose.runOnIdle {
+            assertNull(selected)
+            assertEquals(0, attempts.get())
+        }
         compose.onNodeWithTag("designer-use").performClick()
         compose.runOnIdle {
             val id = requireNotNull(selected?.imageId)
             try {
+                assertTrue(animation.selected(id))
+                assertEquals(0, attempts.get())
                 assertNotNull(images.get(id)?.also { it.recycle() })
             } finally {
                 images.remove(id)

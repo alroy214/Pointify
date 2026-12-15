@@ -34,8 +34,10 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.alroy.pointify.LocalStillImageCursorControls
 import com.alroy.pointify.R
 import com.alroy.pointify.StillImageAnimation
+import com.alroy.pointify.StillImageCursorControls
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerDesign
 import kotlinx.coroutines.CancellationException
@@ -47,7 +49,8 @@ private data class ExpertEditorState(
     val draft: ExpertRasterDraft? = null,
     val generating: Boolean = false,
     val failed: Boolean = false,
-    val unsupported: Boolean = false
+    val unsupported: Boolean = false,
+    val animate: Boolean = false
 )
 
 @Composable
@@ -68,6 +71,7 @@ internal fun ExpertDesignerContent(
     var captionRequested by remember(session, captionSession) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val setup = LocalExpertLabSetup.current
+    val cursorMotion = LocalStillImageCursorControls.current
     ExpertDesignerSheet(
         state,
         description,
@@ -80,6 +84,7 @@ internal fun ExpertDesignerContent(
             description = it
         },
         switchToBasic,
+        toggleMotion = { state = state.copy(animate = it) },
         generate = {
             if (captionFirst && captionSession != null && approvedCaption != description) {
                 captionRequested = true
@@ -93,10 +98,10 @@ internal fun ExpertDesignerContent(
         use = { draft ->
             if (enabled) {
                 try {
-                    edit(draft.use(images, PointerDesign(), CENTER_HOTSPOT, CENTER_HOTSPOT))
+                    edit(draft.useWithMotion(images, cursorMotion, state.animate))
                     dismiss()
                 } catch (_: Exception) {
-                    state = ExpertEditorState(draft = draft, failed = true)
+                    state = state.copy(failed = true)
                 }
             }
         },
@@ -120,6 +125,14 @@ internal fun ExpertDesignerContent(
             }
         }
     )
+}
+
+private fun ExpertRasterDraft.useWithMotion(
+    images: LocalImages,
+    controls: StillImageCursorControls?,
+    animate: Boolean
+): PointerDesign = use(images, PointerDesign(), CENTER_HOTSPOT, CENTER_HOTSPOT).also { design ->
+    design.imageId?.let { controls?.setSelected(it, animate) }
 }
 
 @Composable
@@ -149,6 +162,7 @@ private fun ExpertDesignerSheet(
     description: String,
     changeDescription: (String) -> Unit,
     switchToBasic: (() -> Unit)?,
+    toggleMotion: (Boolean) -> Unit,
     generate: () -> Unit,
     use: (ExpertRasterDraft) -> Unit,
     dismiss: () -> Unit,
@@ -182,7 +196,7 @@ private fun ExpertDesignerSheet(
                         tag = "designer-expert-prompt"
                     )
                     state.draft?.let { draft ->
-                        ExpertPreview(draft)
+                        ExpertPreview(draft, state.animate, toggleMotion)
                         ExpertCommunityReviewButton(draft, animated = false, dismiss = dismiss)
                     }
                     DesignerSuggestions(description, changeDescription, enabled = !state.generating)
@@ -214,13 +228,18 @@ private fun ExpertFailureText(state: ExpertEditorState) {
 }
 
 @Composable
-private fun ExpertPreview(draft: ExpertRasterDraft) {
+private fun ExpertPreview(draft: ExpertRasterDraft, animate: Boolean, toggle: (Boolean) -> Unit) {
     val bitmap = remember(draft) {
         val bytes = draft.previewBytes()
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
     }
     if (bitmap != null) {
-        StillImageAnimation(draft) { motion ->
+        StillImageAnimation(
+            draft,
+            checked = animate,
+            onCheckedChange = toggle,
+            appliesToCursor = LocalStillImageCursorControls.current != null
+        ) { motion ->
             Image(
                 bitmap,
                 stringResource(R.string.designer_candidate),

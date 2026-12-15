@@ -136,6 +136,7 @@ private fun PointerImagePreviews(d: PointerDesign, images: LocalImages, wide: Bo
             onCheckedChange = controls?.let { cursor ->
                 { checked -> cursor.setSelected(imageId, checked) }
             },
+            appliesToCursor = controls != null,
             content = showPreviews
         )
     }

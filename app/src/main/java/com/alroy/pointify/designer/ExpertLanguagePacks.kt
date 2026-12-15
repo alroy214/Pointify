@@ -6,18 +6,42 @@ import android.content.res.AssetManager
 internal object ExpertLanguagePacks {
     private const val MAX_ENTRIES_PER_LANGUAGE = 40_000
     private const val MAX_LINE_LENGTH = 160
+    private val locales = listOf("he", "es")
 
     fun read(assets: AssetManager): Map<String, String> = buildMap {
-        for (locale in listOf("he", "es")) {
+        val baseCounts = locales.associateWith { locale ->
             // AAPT decompresses source .tsv.gz files and strips their .gz suffix in the APK.
-            assets.open("pointify-expert-language/$locale.tsv").bufferedReader().useLines { lines ->
-                lines.forEachIndexed { index, line ->
-                    require(index < MAX_ENTRIES_PER_LANGUAGE && line.length <= MAX_LINE_LENGTH)
-                    val tab = line.indexOf('\t')
-                    require(tab > 0 && tab < line.lastIndex)
-                    put(line.substring(0, tab), line.substring(tab + 1))
-                }
+            readEntries(assets, "$locale.tsv", MAX_ENTRIES_PER_LANGUAGE) { source, target ->
+                put(source, target)
             }
         }
+        for (locale in locales) {
+            val remaining = MAX_ENTRIES_PER_LANGUAGE - baseCounts.getValue(locale)
+            readEntries(assets, "dbnary-$locale.tsv", remaining) { source, target ->
+                // The separately attributed add-on never replaces a base-pack alias.
+                if (!containsKey(source)) put(source, target)
+            }
+        }
+    }
+
+    private inline fun readEntries(
+        assets: AssetManager,
+        file: String,
+        limit: Int,
+        add: (source: String, target: String) -> Unit
+    ): Int {
+        var count = 0
+        assets.open(
+            "pointify-expert-language/$file"
+        ).bufferedReader(Charsets.UTF_8).useLines { lines ->
+            for (line in lines) {
+                require(count < limit && line.length <= MAX_LINE_LENGTH)
+                val tab = line.indexOf('\t')
+                require(tab > 0 && tab < line.lastIndex && tab == line.lastIndexOf('\t'))
+                add(line.substring(0, tab), line.substring(tab + 1))
+                count++
+            }
+        }
+        return count
     }
 }

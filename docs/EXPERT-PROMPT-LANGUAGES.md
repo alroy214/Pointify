@@ -34,3 +34,28 @@ The pinned vocabulary contains 10,944 accepted entries, including 10,943 letter-
 | Spanish | 24,734 (+412) | 1,980 (+255) | 238 (+171) |
 
 The overlay names 313 accepted exact targets: 304 are covered as one token in Hebrew and all 313 in Spanish. Remaining gaps include exact forms with only an existing phrase or ambiguous Wiktionary senses, rare corpus compounds, and English-only terms; unknown input remains marked unknown. A reverse audit across the full pinned source found an exact English gloss witness for 961 Hebrew and 3,303 Spanish whole targets before disambiguation, not enough to claim full safe coverage. Both expanded packs total 112,081 bytes gzip and 590,422 bytes decoded; they are still local and require no runtime network.
+
+## Separate DBnary visual-sense overlay
+
+The DBnary English Ontolex snapshot of 2026-10-01 is a separately attributed source, supplied under CC BY-SA 4.0. Its attribution and exact snapshot link ship in `dbnary-NOTICE.txt`; the primary-source references and gloss fingerprints are kept in `scripts/expert-dbnary-visual-manifest.json`. This does not relicence the original CC BY-SA 3.0 dictionary packs.
+
+The overlay only accepts an exact model noun or adjective with one unambiguous forward English target and one explicit visual gloss (such as an animal, material, object, or color). English input and prior aliases are reserved. The pinned reverse Wiktionary files are used to reject affirmative competing glosses, not to assume uncovered translations are incorrect. A manual keep list then removes unsuitable senses, uncertain mappings and unwanted near-synonyms. No translation is generated on-device or uploaded.
+
+| Added overlay | Approved aliases | New distinct exact targets | Total distinct exact targets |
+| --- | ---: | ---: | ---: |
+| Hebrew | 128 | 111 | 922 |
+| Spanish | 246 | 112 | 2092 |
+
+The curated base and overlay together use 597,076 decoded bytes, below the 2 MB limit. Unknown and ambiguous terms still remain unknown; this is not the entire model vocabulary. Overlay rows cannot replace existing aliases.
+
+Rebuild only from local, digest-pinned inputs:
+
+```sh
+python3 scripts/build-expert-dbnary-overlay.py --vocab vocab.json \
+  --dbnary en_dbnary_ontolex_2026-10-01.ttl.bz2 \
+  --hebrew he-source.tsv --spanish es-source.tsv \
+  --base-packs app/src/main/assets/pointify-expert-language \
+  --reviewed scripts/expert-dbnary-visual-reviewed.tsv --output dbnary-output
+```
+
+The command outputs both TSV assets and their manifest for review. The full upstream RDF dictionary never ships.

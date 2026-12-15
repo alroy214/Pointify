@@ -57,4 +57,20 @@ class ExpertLanguagePacksInstalledTest {
         }
         assertNull(lexicon.inspect("צב blorp").modelPrompt)
     }
+
+    @Test
+    fun addsReviewedDbnaryAliasesWithoutChangingTheBasePack() {
+        val assets = InstrumentationRegistry.getInstrumentation().targetContext.assets
+        val aliases = ExpertLanguagePacks.read(assets)
+        val vocabulary = listOf("crocodile", "scissors", "horse")
+            .mapIndexed { index, word -> word to index + 3 }.toMap()
+        val lexicon = ExpertPromptLexicon(vocabulary, aliases)
+
+        assertEquals("crocodile", lexicon.inspect("תנין").modelPrompt)
+        assertEquals("crocodile", lexicon.inspect("cocodrilo").modelPrompt)
+        assertEquals("scissors", lexicon.inspect("מספריים").modelPrompt)
+        assertEquals("scissors", lexicon.inspect("tijeras").modelPrompt)
+        assertEquals("horse", lexicon.inspect("סוס").modelPrompt)
+        assertNull(lexicon.inspect("תנין blorp").modelPrompt)
+    }
 }

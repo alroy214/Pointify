@@ -1,0 +1,20 @@
+Pointify Expert prompt dictionary: DBnary visual-sense overlay
+============================================================
+
+This notice applies only to dbnary-he.tsv and dbnary-es.tsv.
+It does not change the app code license or the original he.tsv.gz / es.tsv.gz license.
+
+Source: DBnary, by Gilles Sérasset and DBnary contributors, derived from
+English Wiktionary by its contributors. Project and license:
+https://kaiko.getalp.org/about-dbnary/dataset/
+Snapshot: English endolexicon Ontolex, 2026-10-01:
+https://kaiko.getalp.org/about-dbnary/ontolex/en/en_dbnary_ontolex_2026-10-01.ttl.bz2
+SHA-256: 747e6fcae089fe102a595ae5497dc444810239d500af708572433203be5abeed
+
+These adapted data files are distributed under CC BY-SA 4.0 International:
+https://creativecommons.org/licenses/by-sa/4.0/
+They retain selected exact model terms, normalize written forms for lookup,
+exclude conflicts and keep only visually grounded, reviewed mappings.
+Original entries and article histories can be found by their English headwords
+on English Wiktionary. The full source entry and gloss references are recorded
+in scripts/expert-dbnary-visual-manifest.json in the Pointify repository.

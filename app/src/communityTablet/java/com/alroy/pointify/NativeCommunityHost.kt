@@ -328,6 +328,8 @@ private fun MountExpertCommunityPublication(
             allowed = client != null && owner.canSubmitExpertRecipe(),
             onCancel = { state.pendingExpertRecipe = null }
         ) { approved ->
+            check(state.pendingExpertRecipe === approved)
+            state.bridge.saveOwnExpertRecipe(approved)
             try {
                 check(state.pendingExpertRecipe === approved)
                 val publisher = requireNotNull(client)

@@ -11,7 +11,7 @@ class ExpertLanguagePacksInstalledTest {
     fun readsPackagedAssetsAndExpandsTheHebrewCursorSuggestion() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val aliases = ExpertLanguagePacks.read(context.assets)
-        val vocabulary = listOf("pointer", "rounded", "and", "cute", "blue", "dragon")
+        val vocabulary = listOf("pointer", "rounded", "and", "cute", "blue", "dragon", "horse")
             .mapIndexed { index, word -> word to index + 3 }.toMap()
         val lexicon = ExpertPromptLexicon(vocabulary, aliases)
 
@@ -22,6 +22,9 @@ class ExpertLanguagePacksInstalledTest {
             suggestion.words.map(ExpertPromptWord::display)
         )
         assertTrue(suggestion.words.all(ExpertPromptWord::supported))
+        assertEquals("horse", aliases["סוס"])
+        assertEquals(lexicon.inspect("horse").modelPrompt, lexicon.inspect("סוס").modelPrompt)
+        assertTrue(lexicon.inspect("סוס").words.single().supported)
         assertEquals("blue dragon", lexicon.inspect("dragón azul").modelPrompt)
         assertNull(lexicon.inspect("סמן blorp").modelPrompt)
     }

@@ -36,6 +36,15 @@ internal class DesignerSession(private val provider: DesignerProvider) : AutoClo
     private val mutex = Mutex()
     private var closed = false
 
+    fun inspectWords(description: String): List<BasicPromptWord>? = provider.inspectWords(description)
+
+    fun clearPromptFeedback() {
+        val current = mutable.value
+        if (current.phase == DesignerPhase.READY && current.noCandidate) {
+            update(current.copy(noCandidate = false))
+        }
+    }
+
     suspend fun check() = operation { refresh() }
 
     fun restorePreview(previous: DesignerState?) {
@@ -71,12 +80,12 @@ internal class DesignerSession(private val provider: DesignerProvider) : AutoClo
         refresh()
     }
 
-    suspend fun generate(description: String) = operation {
+    suspend fun generate(description: String) = operation(generationAttempt = true) {
         require(
             description.isNotBlank() && description.length <= DesignerCandidateParser.MAX_PROMPT
         )
         if (withTimeout(STATUS_TIMEOUT) { provider.availability() } == DesignerAvailability.READY) {
-            update(mutable.value.copy(phase = DesignerPhase.GENERATING))
+            update(mutable.value.copy(phase = DesignerPhase.GENERATING, noCandidate = false))
             val response = withTimeout(GENERATION_TIMEOUT) {
                 provider.generateDescription(description)
             }
@@ -117,7 +126,7 @@ internal class DesignerSession(private val provider: DesignerProvider) : AutoClo
         if (!closed) mutable.value = value
     }
 
-    private suspend fun operation(block: suspend () -> Unit) {
+    private suspend fun operation(generationAttempt: Boolean = false, block: suspend () -> Unit) {
         if (closed || !mutex.tryLock()) return
         val previous = mutable.value
         try {
@@ -128,12 +137,12 @@ internal class DesignerSession(private val provider: DesignerProvider) : AutoClo
                 update(previous)
                 throw e
             }
-            update(DesignerState(DesignerPhase.FAILED))
+            update(DesignerState(DesignerPhase.FAILED, noCandidate = generationAttempt))
         } catch (e: CancellationException) {
             update(previous)
             throw e
         } catch (_: Exception) {
-            update(DesignerState(DesignerPhase.FAILED))
+            update(DesignerState(DesignerPhase.FAILED, noCandidate = generationAttempt))
         } catch (_: LinkageError) {
             update(DesignerState(DesignerPhase.UNAVAILABLE))
         } finally {

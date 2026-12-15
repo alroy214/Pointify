@@ -28,6 +28,9 @@ interface CommunityStudioBridge {
     suspend fun listSources(): List<LocalPublicationSource>
     /** Must resolve current source, verify the user's reviewed revision, normalize and validate its icon. */
     suspend fun resolveReviewedSource(sourceId: String): CommunityDesignPayload
+    suspend fun saveOwnExpertPublication(sourceId: String, payload: CommunityDesignPayload) {
+        error("Local Expert design storage is unavailable")
+    }
     /** Opens a local preview only. The host must validate again before any later explicit save/apply. */
     suspend fun openValidatedPreview(design: DownloadedDesign)
 }
@@ -65,6 +68,8 @@ class PublicationCoordinator(
                     return PublicationOutcome.NeedsReview(slot, null, TransferStage.RESOLVE)
                 }
                 val trusted = trustedExpert ?: return PublicationOutcome.ExpertPublicationUnavailable
+                studio.saveOwnExpertPublication(request.sourceId, payload)
+                currentCoroutineContext().ensureActive()
                 stage = TransferStage.EXPERT_SUBMIT
                 val published = trusted.publish(slot, publicMetadata.category, payload.pointer, media)
                 currentCoroutineContext().ensureActive()

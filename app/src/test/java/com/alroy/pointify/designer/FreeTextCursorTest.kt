@@ -9,6 +9,24 @@ import org.junit.Test
 
 class FreeTextCursorTest {
     @Test
+    fun wordGuidanceUsesActualLocalizedCuesWithoutClaimingOpenModelComprehension() {
+        val words = FreeTextCursor.inspectWords("כחול flecha dragon inventadísimo")
+        assertEquals(
+            listOf(
+                BasicPromptWord("כחול", BasicPromptStatus.RECOGNIZED),
+                BasicPromptWord("flecha", BasicPromptStatus.RECOGNIZED),
+                BasicPromptWord("dragon", BasicPromptStatus.UNSUPPORTED),
+                BasicPromptWord("inventadísimo", BasicPromptStatus.UNVERIFIED)
+            ),
+            words
+        )
+        assertNull(FreeTextCursor.candidate("כחול") { null })
+        val explicit = requireNotNull(FreeTextCursor.candidate("חץ כחול") { null })
+        assertEquals("Arrow", explicit.shape)
+        assertEquals("0000FF", explicit.fillRgb)
+    }
+
+    @Test
     fun understandsHebrewDrawingWithNoModelNetwork() {
         val design = requireNotNull(
             FreeTextCursor.candidate("חץ דק כחול עם מסגרת לבנה בגודל 26 פיקסלים") { null }

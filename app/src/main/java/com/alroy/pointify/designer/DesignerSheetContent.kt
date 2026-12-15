@@ -39,6 +39,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.ActionGlyph
 import com.alroy.pointify.PointerPreview
@@ -86,7 +89,8 @@ internal fun DesignerPrompt(
     clear: () -> Unit,
     guided: Boolean = false,
     noCandidate: Boolean = false,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    words: List<BasicPromptWord>? = null
 ) {
     if (guided) {
         if (candidate != null) DesignerCandidate(candidate, images)
@@ -94,7 +98,14 @@ internal fun DesignerPrompt(
         return
     }
     DesignerPromptField(description, changeDescription, enabled)
-    if (noCandidate) Text(stringResource(R.string.designer_text_try_description))
+    if (noCandidate) {
+        Text(
+            stringResource(R.string.designer_text_try_description),
+            modifier = Modifier.testTag("designer-no-candidate").semantics { liveRegion = LiveRegionMode.Polite },
+            color = MaterialTheme.colorScheme.error
+        )
+    }
+    if (description.isNotBlank()) BasicWordGuidance(words)
     if (candidate != null) DesignerCandidate(candidate, images)
     if (description.isNotEmpty() || candidate != null) {
         TextButton(
@@ -106,6 +117,31 @@ internal fun DesignerPrompt(
         }
     }
     DesignerSuggestions(description, changeDescription, enabled)
+}
+
+@Composable
+private fun BasicWordGuidance(words: List<BasicPromptWord>?) {
+    val message = when {
+        words == null -> R.string.designer_word_check_unavailable
+        words.isEmpty() -> return
+        else -> R.string.designer_word_check_legend
+    }
+    Text(
+        stringResource(message),
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.testTag("designer-word-check")
+    )
+    if (!words.isNullOrEmpty()) {
+        val guidance = words.joinToString("  ") { word ->
+            val symbol = when (word.status) {
+                BasicPromptStatus.RECOGNIZED -> "✓"
+                BasicPromptStatus.UNSUPPORTED -> "✗"
+                BasicPromptStatus.UNVERIFIED -> "?"
+            }
+            "\u2068${word.text} $symbol\u2069"
+        }
+        Text(guidance, style = MaterialTheme.typography.bodySmall)
+    }
 }
 
 @Composable

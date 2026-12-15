@@ -114,7 +114,8 @@ private fun EditorMenuItem(
 internal fun EditorShareMenu(
     profile: SavedPointer?,
     actions: DesignActions,
-    shareImage: () -> Unit
+    shareImage: () -> Unit,
+    shareToCommunity: (() -> Unit)? = null,
 ) {
     EditorTransferMenu(
         R.string.ui_share,
@@ -139,6 +140,16 @@ internal fun EditorShareMenu(
             ) {
                 close()
                 actions.share(profile)
+            }
+        }
+        if (shareToCommunity != null) {
+            EditorMenuItem(
+                R.string.editor_share_to_community,
+                StudioGlyph.Community.drawable,
+                "publish-saved-design"
+            ) {
+                close()
+                shareToCommunity()
             }
         }
     }

@@ -41,7 +41,11 @@ internal fun StudioCommunityAccountAvatar() = Unit
 
 @Composable
 @Suppress("UNUSED_PARAMETER")
-internal fun StudioCommunityAccountPage(close: () -> Unit, openSettings: () -> Unit) = Unit
+internal fun StudioCommunityAccountPage(
+    close: () -> Unit,
+    openSettings: () -> Unit,
+    accountBackup: @Composable () -> Unit
+) = Unit
 
 @Composable
 @Suppress("UNUSED_PARAMETER")

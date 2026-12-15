@@ -366,7 +366,10 @@
     <string name="community_home_showing_previous">Showing previously loaded designs.</string>
     <string name="designer_expert_mode_note">Create a PNG image.</string>
     <string name="designer_text_not_available">Text design is unavailable on this device. You can choose manual design.</string>
-    <string name="designer_text_try_description">Try describing a simple shape and color, such as a thin blue arrow.</string>
+    <string name="designer_text_try_description">No design was created. Try naming one shape and color, for example: blue arrow.</string>
     <string name="community_nav_you">You</string>
     <string name="community_nav_account_short">You</string>
+    <string name="designer_word_check_legend">✓ Recognized cue · ✗ Unsupported · ? Not verified</string>
+    <string name="designer_word_check_unavailable">This input mode cannot verify words individually.</string>
+    <string name="status_system_pointer_enabler_required">To apply a system cursor with this GitHub build, enable Pointify Enabler. You can still design and save cursors.</string>
 </resources>

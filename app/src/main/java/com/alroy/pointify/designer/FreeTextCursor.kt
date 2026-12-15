@@ -55,6 +55,34 @@ internal object FreeTextCursor {
         Regex("""\b(?:hand|finger|glove|mano|dedo)\b|(?<!\p{L})(?:יד|אצבע)(?!\p{L})""")
     private val crosses = Regex("""\b(?:lines|strokes|rayas|trazos|cruz)\b|(?:קווים|פסים|צלב)""")
 
+    private val guidanceToken = Regex("""#[\p{L}\p{N}]+|[\p{L}\p{N}\p{M}]+""")
+
+    /** Explicit parser cues only. An encodable or inferred word is not a confirmed match. */
+    fun inspectWords(input: String): List<BasicPromptWord> {
+        if (input.length > DesignerCandidateParser.MAX_PROMPT) return emptyList()
+        val normalized = normalize(input)
+        val sourceAligned = normalized.length == input.length
+        val knownShapeCues = if (sourceAligned) shapeTerms.findAll(normalized).toList() else emptyList()
+        return guidanceToken.findAll(input).map { token ->
+            val term = normalize(token.value)
+            val knownShape = if (sourceAligned) {
+                knownShapeCues.any { cue ->
+                    token.range.first in cue.range && token.range.last in cue.range
+                }
+            } else {
+                shapeTerms.matches(term)
+            }
+            val knownColor = FreeTextSlots.hasKnownColorCue(term) ||
+                (sourceAligned && FreeTextSlots.isWithinKnownColorCue(normalized, token.range))
+            val status = when {
+                unsupported(term) -> BasicPromptStatus.UNSUPPORTED
+                knownShape || knownColor -> BasicPromptStatus.RECOGNIZED
+                else -> BasicPromptStatus.UNVERIFIED
+            }
+            BasicPromptWord(token.value, status)
+        }.toList()
+    }
+
     fun candidate(input: String, embed: (String) -> FloatArray?): LocalBasicIntentModel.Intent? {
         val (shape, text) = identify(input, embed) ?: return null
         return FreeTextSlots.parse(text, shape)
@@ -88,10 +116,11 @@ internal object FreeTextCursor {
         ) {
             return null
         }
-        val normalized = Normalizer.normalize(input, Normalizer.Form.NFKC)
-            .lowercase(Locale.ROOT).replace('’', '\'')
-        return normalized.takeUnless(::unsupported)?.let(::classifyText)
+        return normalize(input).takeUnless(::unsupported)?.let(::classifyText)
     }
+
+    private fun normalize(input: String): String =
+        Normalizer.normalize(input, Normalizer.Form.NFKC).lowercase(Locale.ROOT).replace('’', '\'')
 
     private fun unsupported(text: String): Boolean =
         outOfScope.containsMatchIn(text) || undecided.containsMatchIn(text)

@@ -371,7 +371,10 @@
     <string name="community_home_showing_previous">מוצגים עיצובים שנטענו קודם.</string>
     <string name="designer_expert_mode_note">יצירת תמונת PNG.</string>
     <string name="designer_text_not_available">עיצוב מטקסט אינו זמין במכשיר הזה. אפשר לבחור בעיצוב ידני.</string>
-    <string name="designer_text_try_description">אפשר לנסות תיאור של צורה וצבע פשוטים, למשל חץ כחול דק.</string>
+    <string name="designer_text_try_description">לא נוצר עיצוב. נסה לציין צורה וצבע, למשל: חץ כחול.</string>
     <string name="community_nav_you">החשבון שלי</string>
     <string name="community_nav_account_short">חשבון</string>
+    <string name="designer_word_check_legend">✓ מילה מזוהה · ✗ לא נתמך · ? לא אומת</string>
+    <string name="designer_word_check_unavailable">מצב הקלט הזה לא יכול לבדוק כל מילה בנפרד.</string>
+    <string name="status_system_pointer_enabler_required">כדי להחיל סמן מערכת בגרסת GitHub, צריך להפעיל את Pointify Enabler. עדיין אפשר לעצב ולשמור סמנים.</string>
 </resources>

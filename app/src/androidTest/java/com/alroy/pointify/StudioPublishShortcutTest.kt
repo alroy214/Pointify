@@ -114,9 +114,12 @@ class StudioPublishShortcutTest {
             }
         }
         val publish = compose.onNodeWithTag("publish-saved-design")
+        compose.onNodeWithTag("editor-share-menu").performScrollTo().performClick()
         publish.assertDoesNotExist()
+        compose.onNodeWithTag("editor-share-image").performClick()
         compose.runOnIdle { unsaved.value = false }
-        publish.performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithTag("editor-share-menu").performScrollTo().performClick()
+        publish.assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(local, chosen.value) }
     }
 

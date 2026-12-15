@@ -42,7 +42,10 @@ import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.core.StudioState
 import com.alroy.pointify.core.StudioStore
 import com.alroy.pointify.core.recoverOperation
+import com.alroy.pointify.designer.ExpertEditorPublication
 import com.alroy.pointify.designer.LocalOpenCommunityForExpert
+import com.alroy.pointify.designer.LocalRememberExpertEditorPublication
+import com.alroy.pointify.designer.LocalStageCommunityExpertRecipe
 import com.alroy.pointify.engine.EngineResult
 import com.alroy.pointify.engine.PointerEngine
 import com.alroy.pointify.engine.PointerRequests
@@ -95,7 +98,8 @@ private fun StudioSessionContent(
     val actions = rememberStudioActions(bindings)
     val navigation = bindings.navigation
     val canNavigate = bindings.runtime.canLeave(bindings.pointerActions.isPreviewing)
-    val account = studioAccountNavigation(navigation, canNavigate)
+    val backup = rememberStudioAccountBackup(state, { bindings.runtime.idle }) { bindings.runtime.busy = it }
+    val account = studioAccountNavigation(navigation, canNavigate, accountBackup = backup)
     val publication = rememberStudioPublication(
         communityPublishShortcutAvailable,
         navigation.page,
@@ -140,7 +144,7 @@ private fun StudioSessionContent(
             home = { content.Home(wide, problem, account.profile) },
             library = { content.Library(wide) },
             editor = { anchor -> content.EditorWithExpertLink(wide, anchor) },
-            settings = { anchor -> content.Settings(anchor) },
+            settings = { anchor -> content.Settings(anchor) { if (!account.showing) backup() } },
             community = {
                 CommunityTabletPage(navigation::back, publication.design, publication::clear)
             }
@@ -402,45 +406,81 @@ private class StudioContent(
             choose = editorActions::select,
             favorite = { p -> changePreference { operations.toggleFavorite(p.id) } },
             importImage = { fileActions.importImage() },
-            importDesign = { fileActions.importDesign() }
+            importDesign = { fileActions.importDesign() },
+            canEditNew = runtime.idle && !bindings.editor.isDirty,
+            editNew = {
+                if (runtime.idle && !bindings.editor.isDirty) {
+                    bindings.editor.select(StudioState().draft, profileId = null, local = true)
+                    navigation.openDetail(Screen.Editor, DetailAnchor.Top)
+                }
+            }
         )
     }
 
     @Composable
     fun Editor(wide: Boolean, anchor: (DetailAnchor) -> Modifier) {
-        StudioCustomizeScreen(
-            draft = draft,
-            images = images,
-            wide = wide,
-            anchor = anchor,
-            profile = state.saved.firstOrNull { it.id == activeProfileId },
-            hasSavedDesign = activeProfileId != null,
-            actions = designActions.copy(publish = publish),
-            canApply = available && runtime.idle,
-            previewSeconds = previewSeconds,
-            reset = resetActions::resetDraft,
-            edit = editorActions::edit,
-            save = editorActions::saveCurrent,
-            saveNew = editorActions::requestSaveNew,
-            apply = pointerControls::apply,
-            preview = pointerControls::preview,
-            cancelPreview = { pointerActions.cancelPreview() },
-            importImage = { fileActions.importImage() },
-            importDesign = { fileActions.importDesign() },
-            shareImage = { fileActions.shareImage(draft) },
-            exportImage = { fileActions.exportImage(draft) },
-            historyActions = {
-                val editor = bindings.editor
-                EditorHistoryActions(
-                    enabled = runtime.idle,
-                    canUndo = editor.history.canUndo,
-                    canRedo = editor.history.canRedo,
-                    undo = editor::undo,
-                    redo = editor::redo
-                )
+        var stagedPublication by remember { mutableStateOf<SavedPointer?>(null) }
+        LaunchedEffect(stagedPublication, runtime.idle) {
+            val saved = stagedPublication
+            if (saved != null && runtime.idle) {
+                stagedPublication = null
+                publish?.invoke(saved)
             }
-        ) {
-            Scaling(anchor)
+        }
+        val publishDraft = if (publish != null && bindings.editor.localAuthoring && draft.imageId == null) {
+            {
+                editorActions.saveForPublication(context.getString(R.string.ui_design)) {
+                    stagedPublication = it
+                }
+            }
+        } else {
+            null
+        }
+        var expertPublication by remember { mutableStateOf<ExpertEditorPublication?>(null) }
+        val stageExpert = LocalStageCommunityExpertRecipe.current
+        val openExpert = LocalOpenCommunityForExpert.current
+        val generated = expertPublication?.takeIf { it.design == draft }?.candidate
+        val shareExpert: (() -> Unit)? = if (generated != null && stageExpert != null && openExpert != null) {
+            { stageExpert(generated); openExpert() }
+        } else {
+            null
+        }
+        CompositionLocalProvider(LocalRememberExpertEditorPublication provides { expertPublication = it }) {
+            StudioCustomizeScreen(
+                draft = draft,
+                images = images,
+                wide = wide,
+                anchor = anchor,
+                profile = state.saved.firstOrNull { it.id == activeProfileId },
+                hasSavedDesign = activeProfileId != null,
+                actions = designActions.copy(publish = publish),
+                canApply = available && runtime.idle,
+                previewSeconds = previewSeconds,
+                reset = resetActions::resetDraft,
+                edit = editorActions::edit,
+                save = editorActions::saveCurrent,
+                saveNew = editorActions::requestSaveNew,
+                apply = pointerControls::apply,
+                preview = pointerControls::preview,
+                cancelPreview = { pointerActions.cancelPreview() },
+                importImage = { fileActions.importImage() },
+                importDesign = { fileActions.importDesign() },
+                shareImage = { fileActions.shareImage(draft) },
+                exportImage = { fileActions.exportImage(draft) },
+                publishDraft = shareExpert ?: publishDraft,
+                historyActions = {
+                    val editor = bindings.editor
+                    EditorHistoryActions(
+                        enabled = runtime.idle,
+                        canUndo = editor.history.canUndo,
+                        canRedo = editor.history.canRedo,
+                        undo = editor::undo,
+                        redo = editor::redo
+                    )
+                }
+            ) {
+                Scaling(anchor)
+            }
         }
     }
 
@@ -464,7 +504,7 @@ private class StudioContent(
     }
 
     @Composable
-    fun Settings(anchor: (DetailAnchor) -> Modifier) {
+    fun Settings(anchor: (DetailAnchor) -> Modifier, accountBackup: @Composable () -> Unit) {
         StudioSettingsScreen(
             state = state,
             anchor = anchor,
@@ -479,7 +519,7 @@ private class StudioContent(
             resetSettings = { if (runtime.idle) dialogs.settingsReset = true },
             factoryReset = { if (runtime.idle) dialogs.factoryReset = true },
             backupPanel = { modifier ->
-                StudioBackupSection(state, modifier, { runtime.idle }) { runtime.busy = it }
+                StudioBackupSection(state, modifier, { runtime.idle }, accountBackup) { runtime.busy = it }
             }
         )
     }
@@ -1012,6 +1052,23 @@ private class StudioEditorActions(
         if (id == null) showSaveDialog(true) else persist(id, null)
     }
 
+    fun saveForPublication(defaultName: String, onSaved: (SavedPointer) -> Unit) {
+        if (!enabled() || !editor.localAuthoring) return
+        val snapshot = editor.draft.value.validated()
+        if (snapshot.imageId != null) return
+        val existing = profiles().firstOrNull { it.canPublishFromStudio && it.design == snapshot }
+        if (existing != null) {
+            editor.markSaved(existing.design, existing.id)
+            onSaved(existing)
+            return
+        }
+        val name = profiles().firstOrNull { it.id == editor.activeProfileId.value }?.name ?: defaultName
+        transactions.saveDesign(UUID.randomUUID().toString(), name, snapshot, true, onSaving) { committed ->
+            editor.markSaved(committed.design, committed.id)
+            onSaved(committed)
+        }
+    }
+
     fun requestSaveNew() {
         if (enabled()) showSaveDialog(true)
     }
@@ -1112,6 +1169,10 @@ private class StudioRuntimeState {
     @Composable
     fun engineProblem(availability: StudioEngineAvailability): StudioPointerMessage? = when {
         engineError != null -> engineError?.let { StudioPointerMessage(it, failure = true) }
+        availability == StudioEngineAvailability.EnablerRequired -> StudioPointerMessage(
+            stringResource(R.string.status_system_pointer_enabler_required),
+            failure = false
+        )
         availability == StudioEngineAvailability.Unavailable -> StudioPointerMessage(
             stringResource(R.string.status_system_pointer_unavailable),
             failure = false

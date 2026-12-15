@@ -37,6 +37,7 @@ internal fun StudioCustomizeScreen(
     historyActions: @Composable () -> Unit = {},
     shareImage: () -> Unit,
     exportImage: () -> Unit,
+    publishDraft: (() -> Unit)? = null,
     displayScaling: @Composable () -> Unit
 ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -58,9 +59,15 @@ internal fun StudioCustomizeScreen(
             importImage,
             importDesign,
             aiDesigner = { AiDesignerEntry(images, actions.enabled, edit) },
-            shareMenu = { EditorShareMenu(profile, actions, shareImage) },
-            exportMenu = { EditorExportMenu(profile, actions, exportImage) },
-            publish = profile?.takeIf { it.design == draft }?.let(actions::publishAction)
+            shareMenu = {
+                EditorShareMenu(
+                    profile,
+                    actions,
+                    shareImage,
+                    publishDraft ?: profile?.takeIf { it.design == draft }?.let(actions::publishAction)
+                )
+            },
+            exportMenu = { EditorExportMenu(profile, actions, exportImage) }
         )
     }
     val tryAction: @Composable () -> Unit = {

@@ -52,7 +52,11 @@ internal fun StudioCommunityAccountAvatar() {
 }
 
 @Composable
-internal fun StudioCommunityAccountPage(close: () -> Unit, openSettings: () -> Unit) {
+internal fun StudioCommunityAccountPage(
+    close: () -> Unit,
+    openSettings: () -> Unit,
+    accountBackup: @Composable () -> Unit
+) {
     val state = LocalNativeCommunityHost.current
     val owner = state?.owner
     if (state == null || owner == null) {
@@ -74,7 +78,8 @@ internal fun StudioCommunityAccountPage(close: () -> Unit, openSettings: () -> U
             onSettings = openSettings,
             privacy = owner.accountVisibility.collectAsState().value,
             retryProfile = state::openGallery,
-            expandableDesigns = true
+            expandableDesigns = true,
+            accountBackup = accountBackup
         )
     }
 }

@@ -19,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -51,6 +52,7 @@ internal fun StudioBackupSection(
     state: StudioState,
     modifier: Modifier,
     canStart: () -> Boolean,
+    accountBackup: (@Composable () -> Unit)? = null,
     onBusy: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
@@ -60,10 +62,7 @@ internal fun StudioBackupSection(
     val current by rememberUpdatedState(state)
     var pending by remember { mutableStateOf<StudioBackupArchive?>(null) }
     var message by remember { mutableStateOf<Int?>(null) }
-    val accountFeedback = remember { AccountBackupFeedback() }
     val executor = BackupActionRunner(scope, canStart, onBusy) { message = it }
-    val accountExecutor =
-        BackupActionRunner(scope, canStart, onBusy) { accountFeedback.message = it }
     val export = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { uri ->
@@ -89,7 +88,7 @@ internal fun StudioBackupSection(
         export = { export.launch(StudioBackupFiles.FILENAME) },
         pick = { restorePicker.launch(arrayOf("*/*")) }
     ) {
-        BackupAccountCard(accountExecutor, canStart, operations, { current }, accountFeedback)
+        if (accountBackup != null) accountBackup() else StudioAccountBackupCard(current, canStart, onBusy)
     }
     pending?.let { archive ->
         BackupRestoreReview(
@@ -110,17 +109,35 @@ internal fun StudioBackupSection(
 }
 
 @Composable
-private fun BackupAccountCard(
-    executor: BackupActionRunner,
+internal fun rememberStudioAccountBackup(
+    state: StudioState,
     canStart: () -> Boolean,
-    operations: StudioBackupOperations,
-    state: () -> StudioState,
-    feedback: AccountBackupFeedback
+    onBusy: (Boolean) -> Unit
+): @Composable () -> Unit {
+    val current by rememberUpdatedState(state)
+    val start by rememberUpdatedState(canStart)
+    val busy by rememberUpdatedState(onBusy)
+    return remember {
+        movableContentOf { StudioAccountBackupCard(current, { start() }, { busy(it) }) }
+    }
+}
+
+@Composable
+private fun StudioAccountBackupCard(
+    state: StudioState,
+    canStart: () -> Boolean,
+    onBusy: (Boolean) -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val operations = remember(context) { StudioBackupOperations(context) }
+    val current by rememberUpdatedState(state)
+    val feedback = remember { AccountBackupFeedback() }
+    val executor = BackupActionRunner(scope, canStart, onBusy) { feedback.message = it }
     PreviewCloudBackup {
         LocalCloudBackupGateway.current?.let { gateway ->
             Panel(stringResource(R.string.backup_account_title)) {
-                StudioCloudBackupActions(gateway, executor, canStart, operations, state, feedback)
+                StudioCloudBackupActions(gateway, executor, canStart, operations, { current }, feedback)
             }
         }
     }

@@ -230,6 +230,7 @@ private fun CommunityProfilePage(
     embedded: Boolean = false,
     retryProfile: (() -> Unit)? = null,
     expandableDesigns: Boolean = false,
+    accountBackup: (@Composable () -> Unit)? = null,
 ) {
     val container = if (embedded) Modifier.fillMaxWidth() else Modifier.fillMaxSize()
     val body = if (embedded) Modifier.fillMaxWidth() else {
@@ -240,8 +241,11 @@ private fun CommunityProfilePage(
             Modifier.widthIn(max = 640.dp).then(body).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text(stringResource(R.string.community_my_profile), style = MaterialTheme.typography.headlineSmall)
-            session?.profile?.let { profile ->
+            if (!embedded) {
+                Text(stringResource(R.string.community_my_profile), style = MaterialTheme.typography.headlineSmall)
+            }
+            val profile = session?.profile
+            if (embedded || profile != null) {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = MaterialTheme.shapes.extraLarge,
@@ -250,7 +254,18 @@ private fun CommunityProfilePage(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                     ),
                 ) {
-                    Box(Modifier.padding(16.dp)) { CommunityProfilePanel(profile, preview) }
+                    Column(
+                        Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        if (embedded) {
+                            Text(
+                                stringResource(R.string.community_my_profile),
+                                style = MaterialTheme.typography.headlineSmall,
+                            )
+                        }
+                        profile?.let { CommunityProfilePanel(it, preview) }
+                    }
                 }
             }
             if (session != null) {
@@ -267,6 +282,7 @@ private fun CommunityProfilePage(
                     }
                 }
             }
+            if (!embedded) accountBackup?.invoke()
             if (settingsLabel != null) {
                 OutlinedButton(
                     onClick = onSettings,
@@ -313,6 +329,7 @@ fun CommunityAccountDestination(
     embedded: Boolean = false,
     retryProfile: (() -> Unit)? = null,
     expandableDesigns: Boolean = false,
+    accountBackup: (@Composable () -> Unit)? = null,
 ) {
     val state by account.state.collectAsState()
     val editable = session?.takeIf { it.gallery.canInteract }
@@ -337,6 +354,7 @@ fun CommunityAccountDestination(
             embedded = embedded,
             retryProfile = retryProfile,
             expandableDesigns = expandableDesigns,
+            accountBackup = accountBackup,
         )
     } else {
         CommunityAccountRoute(

@@ -366,7 +366,10 @@
     <string name="community_home_showing_previous">Se muestran los diseños cargados anteriormente.</string>
     <string name="designer_expert_mode_note">Crea una imagen PNG.</string>
     <string name="designer_text_not_available">El diseño por texto no está disponible en este dispositivo. Puedes elegir el modo manual.</string>
-    <string name="designer_text_try_description">Describe una forma y un color sencillos, como una flecha azul fina.</string>
+    <string name="designer_text_try_description">No se creó un diseño. Prueba con una forma y un color, por ejemplo: flecha azul.</string>
     <string name="community_nav_you">Tú</string>
     <string name="community_nav_account_short">Tú</string>
+    <string name="designer_word_check_legend">✓ Término reconocido · ✗ No admitido · ? Sin verificar</string>
+    <string name="designer_word_check_unavailable">Este modo no puede verificar cada palabra por separado.</string>
+    <string name="status_system_pointer_enabler_required">Para aplicar un cursor del sistema en esta versión de GitHub, activa Pointify Enabler. Aún puedes diseñar y guardar cursores.</string>
 </resources>

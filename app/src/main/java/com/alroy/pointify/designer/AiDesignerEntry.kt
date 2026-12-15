@@ -134,7 +134,9 @@ internal fun BasicDesignerContent(
         images = images,
         description = description,
         changeDescription = {
-            if (session.guided && description != it) session.clearCandidate()
+            if (description != it) {
+                if (session.guided) session.clearCandidate() else session.clearPromptFeedback()
+            }
             description = it
         },
         clear = {
@@ -205,9 +207,14 @@ private fun DesignerSheet(
                             DesignerProgress(state, dismiss) { launchAction { session.check() } }
                         DesignerPhase.CHECKING,
                         DesignerPhase.READY,
-                        DesignerPhase.GENERATING -> fields.SaveableStateProvider(
+                        DesignerPhase.GENERATING,
+                        DesignerPhase.FAILED -> fields.SaveableStateProvider(
                             "designer-fields"
                         ) {
+                            if (state.phase == DesignerPhase.FAILED) {
+                                DesignerRetry { launchAction { session.check() } }
+                            }
+                            val words = remember(session, description) { session.inspectWords(description) }
                             DesignerPrompt(
                                 state.candidate,
                                 images,
@@ -216,10 +223,10 @@ private fun DesignerSheet(
                                 clear,
                                 guided = session.guided,
                                 noCandidate = state.noCandidate,
+                                words = words,
                                 enabled = state.phase != DesignerPhase.GENERATING
                             )
                         }
-                        DesignerPhase.FAILED -> DesignerRetry { launchAction { session.check() } }
                         DesignerPhase.UNAVAILABLE -> Text(
                             stringResource(R.string.designer_unavailable)
                         )

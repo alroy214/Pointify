@@ -115,8 +115,7 @@ internal fun EditorFileActions(
     importDesign: () -> Unit,
     aiDesigner: @Composable () -> Unit,
     shareMenu: @Composable () -> Unit,
-    exportMenu: @Composable () -> Unit,
-    publish: (() -> Unit)? = null
+    exportMenu: @Composable () -> Unit
 ) {
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
@@ -126,15 +125,6 @@ internal fun EditorFileActions(
     ) {
         aiDesigner()
         shareMenu()
-        if (publish != null) {
-            EditorToolButton(
-                stringResource(R.string.editor_publish),
-                StudioGlyph.Community,
-                enabled,
-                publish,
-                Modifier.testTag("publish-saved-design")
-            )
-        }
         EditorImportMenu(enabled, importImage, importDesign)
         exportMenu()
     }
@@ -241,7 +231,8 @@ private fun EditorImportMenu(enabled: Boolean, importImage: () -> Unit, importDe
 internal fun DesignImportActions(
     enabled: Boolean,
     importImage: () -> Unit,
-    importDesign: () -> Unit
+    importDesign: () -> Unit,
+    additionalAction: @Composable () -> Unit = {}
 ) {
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(StudioDimensions.IconGap),
@@ -265,5 +256,6 @@ internal fun DesignImportActions(
             Spacer(Modifier.width(StudioDimensions.IconGap))
             Text(stringResource(R.string.ui_import_design))
         }
+        additionalAction()
     }
 }

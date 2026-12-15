@@ -60,6 +60,11 @@ internal object FreeTextSlots {
     private const val DEFAULT_OPACITY = .9
     private const val PERCENT_SCALE = 100.0
 
+    fun hasKnownColorCue(term: String): Boolean = colorNames.matches(hebrewColor.replace(term, ""))
+
+    fun isWithinKnownColorCue(text: String, range: IntRange): Boolean =
+        colorNames.findAll(text).any { range.first in it.range && range.last in it.range }
+
     fun parse(text: String, shape: String): LocalBasicIntentModel.Intent? = try {
         buildIntent(text, shape)
     } catch (_: IllegalArgumentException) {

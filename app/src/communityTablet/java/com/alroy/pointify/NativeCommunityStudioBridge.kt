@@ -14,13 +14,17 @@ import com.alroy.pointify.core.ProfileFiles
 import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.core.Shape
 import com.alroy.pointify.core.StudioStore
+import com.alroy.pointify.core.saveProfile
 import com.alroy.pointify.core.validateProfileName
+import com.alroy.pointify.designer.CommunityExpertRecipe
 import com.alroy.pointify.designer.ExpertCommunityCandidate
 import com.alroy.pointify.designer.ExpertCommunityShelf
 import com.alroy.pointify.designer.ExpertRasterDraft
 import com.alroy.pointify.engine.CursorGif
 import java.security.MessageDigest
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -105,6 +109,51 @@ internal class NativeCommunityStudioBridge(
             // rejects an image over its size budget rather than silently changing it.
             CommunityDesignPayload(profile.design.toCommunityPointer(), image)
         }
+
+    override suspend fun saveOwnExpertPublication(sourceId: String, payload: CommunityDesignPayload) {
+        val candidate = checkNotNull(shelf?.find(sourceId)) { "Review the current Expert image" }
+        val media = checkNotNull(payload.expertMedia)
+        require(candidate.mime == "image/png" && media.mime == candidate.mime)
+        require(candidate.design.toCommunityPointer() == payload.pointer)
+        require(candidate.bytes().contentEquals(media.bytesCopy()))
+        saveOwnExpertRaster(candidate.editableSource(), candidate.design)
+    }
+
+    suspend fun saveOwnExpertRecipe(candidate: CommunityExpertRecipe) {
+        require(!candidate.animated)
+        val local = checkNotNull(candidate.localSource) { "Review the locally generated image" }
+        require(local.recipe == candidate.recipe)
+        saveOwnExpertRaster(local.previewBytes(), PointerDesign(hotspotX = .5f, hotspotY = .5f))
+    }
+
+    private suspend fun saveOwnExpertRaster(source: ByteArray, design: PointerDesign) {
+        withContext(Dispatchers.IO + NonCancellable) {
+            val normalized = images.normalizedPng(source)
+            val id = UUID.nameUUIDFromBytes("pointify-expert-own:".toByteArray() + normalized).toString()
+            var createdImage: String? = null
+            try {
+                store.change { current ->
+                    val existing = current.saved.firstOrNull { it.id == id }
+                    if (existing != null) {
+                        val image = checkNotNull(existing.design.imageId)
+                        check(existing.design == design.copy(imageId = image).validated())
+                        check(images.exportBytes(image).contentEquals(normalized))
+                        return@change current
+                    }
+                    val image = images.importBytes(source)
+                    createdImage = image
+                    current.saveProfile(id, expertPublicTitle("image/png"), design.copy(imageId = image))
+                }
+            } catch (e: Exception) {
+                createdImage?.let { image ->
+                    runCatching {
+                        if (store.states.first().saved.none { it.design.imageId == image }) images.remove(image)
+                    }
+                }
+                throw e
+            }
+        }
+    }
 
     override suspend fun openValidatedPreview(design: DownloadedDesign) {
         val candidate = withContext(Dispatchers.IO) {

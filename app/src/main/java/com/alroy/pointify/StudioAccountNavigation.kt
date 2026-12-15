@@ -7,12 +7,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 
 @Composable
-internal fun studioAccountNavigation(navigation: StudioNavigationState, canNavigate: Boolean) =
+internal fun studioAccountNavigation(
+    navigation: StudioNavigationState,
+    canNavigate: Boolean,
+    accountBackup: @Composable () -> Unit = {}
+) =
     StudioAccountNavigation(
         navigation,
         rememberStudioAccountEntry(studioCommunityAccountNeedsSignIn()),
         studioCommunityAccountAvailable(),
-        canNavigate
+        canNavigate,
+        accountBackup
     )
 
 internal enum class StudioAccountDestination { Closed, SignIn, Account }
@@ -54,7 +59,8 @@ internal class StudioAccountNavigation(
     private val navigation: StudioNavigationState,
     private val entry: StudioAccountEntry,
     private val available: Boolean,
-    private val canNavigate: Boolean
+    private val canNavigate: Boolean,
+    private val accountBackup: @Composable () -> Unit = {}
 ) {
     val showing: Boolean get() = available && entry.showsAccount
     val avatar: (@Composable () -> Unit)? get() = if (available) accountAvatar else null
@@ -69,7 +75,7 @@ internal class StudioAccountNavigation(
     }
 
     private val accountPage: @Composable () -> Unit = {
-        StudioCommunityAccountPage(close = ::close, openSettings = { expand(Screen.Settings) })
+        StudioCommunityAccountPage(close = ::close, openSettings = { expand(Screen.Settings) }, accountBackup = accountBackup)
     }
 
     @Composable

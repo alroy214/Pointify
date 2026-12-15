@@ -74,6 +74,7 @@ internal fun ExpertDesignerContent(
     }
     val setup = LocalExpertLabSetup.current
     val cursorMotion = LocalStillImageCursorControls.current
+    val rememberPublication = LocalRememberExpertEditorPublication.current
     ExpertDesignerSheet(
         state,
         description,
@@ -102,7 +103,7 @@ internal fun ExpertDesignerContent(
         },
         use = { draft ->
             if (enabled &&
-                !acceptExpertDraft(draft, images, cursorMotion, state.animate, edit, dismiss)
+                !acceptExpertDraft(draft, images, cursorMotion, state.animate, edit, dismiss, rememberPublication)
             ) {
                 state = state.copy(failed = true)
             }
@@ -120,11 +121,16 @@ private fun acceptExpertDraft(
     controls: StillImageCursorControls?,
     animate: Boolean,
     edit: (PointerDesign) -> Unit,
-    dismiss: () -> Unit
+    dismiss: () -> Unit,
+    rememberPublication: ((ExpertEditorPublication) -> Unit)?
 ): Boolean = try {
     val design = draft.use(images, PointerDesign(), CENTER_HOTSPOT, CENTER_HOTSPOT)
     design.imageId?.let { controls?.setSelected(it, animate) }
     edit(design)
+    val recipe = draft.recipe
+    if (recipe != null) {
+        rememberPublication?.invoke(ExpertEditorPublication(design, CommunityExpertRecipe(recipe, false, draft)))
+    }
     dismiss()
     true
 } catch (_: Exception) {

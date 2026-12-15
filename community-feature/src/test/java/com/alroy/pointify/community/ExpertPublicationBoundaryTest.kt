@@ -66,11 +66,33 @@ class ExpertPublicationBoundaryTest {
         }.isFailure)
     }
 
-    private fun studio(media: CommunityExpertMedia?, legacy: ByteArray? = null) =
+    @Test fun expertPublishRequiresLocalSaveBeforeAnyRemoteWrite() = runBlocking {
+        val order = mutableListOf<String>()
+        val gateway = TrustedExpertMediaPublication { _, _, _, _ ->
+            order += "remote"
+            "published"
+        }
+        val failed = PublicationCoordinator(studio(png, save = {
+            order += "local-failed"
+            error("Storage unavailable")
+        }), vectorOnly, gateway)
+        assertEquals(PublicationOutcome.NeedsReview(1, null, TransferStage.RESOLVE), failed.publish(1, draft(png)))
+        assertEquals(listOf("local-failed"), order)
+        val successful = PublicationCoordinator(studio(png, save = { order += "local-saved" }), vectorOnly, gateway)
+        assertEquals(PublicationOutcome.Published("published"), successful.publish(1, draft(png)))
+        assertEquals(listOf("local-failed", "local-saved", "remote"), order)
+    }
+
+    private fun studio(
+        media: CommunityExpertMedia?,
+        legacy: ByteArray? = null,
+        save: () -> Unit = {},
+    ) =
         object : CommunityStudioBridge {
             override suspend fun listSources() = emptyList<LocalPublicationSource>()
             override suspend fun resolveReviewedSource(sourceId: String) =
                 CommunityDesignPayload(pointer, legacy, media)
+            override suspend fun saveOwnExpertPublication(sourceId: String, payload: CommunityDesignPayload) = save()
             override suspend fun openValidatedPreview(design: DownloadedDesign) = Unit
         }
 

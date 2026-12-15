@@ -26,7 +26,7 @@ CURATED = {
         "טבעת": "ring", "עיפרון צהוב": "yellow pencil", "עיפרון": "pencil",
         "חץ לבן": "white arrow", "חץ כחול": "blue arrow", "חץ": "arrow",
         "כוכב": "star", "ירח": "moon", "שמש": "sun", "ענן": "cloud",
-        "חתול": "cat", "חתולה": "cat", "כלב": "dog", "כלבה": "dog",
+        "חתול": "cat", "חתולה": "cat", "כלב": "dog", "כלבה": "dog", "סוס": "horse",
         "פרפר": "butterfly", "ציפור": "bird", "פינגווין": "penguin",
         "פרח": "flower", "עלה": "leaf", "דינוזאור": "dinosaur",
         "חללית": "spaceship", "חרב": "sword", "מגן": "shield",

@@ -15,7 +15,7 @@ internal fun ExpertCommunityReviewButton(
     dismiss: () -> Unit
 ) {
     val recipe = draft.recipe ?: return
-    ExpertCommunityHandoff(CommunityExpertRecipe(recipe, animated), dismiss)
+    ExpertCommunityHandoff(CommunityExpertRecipe(recipe, animated, draft), dismiss)
 }
 
 @Composable

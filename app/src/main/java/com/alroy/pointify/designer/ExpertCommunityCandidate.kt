@@ -42,10 +42,12 @@ internal class ExpertCommunityCandidate private constructor(
     val design: PointerDesign,
     val frameCount: Int,
     val cycleMs: Long,
-    private val encoded: ByteArray
+    private val encoded: ByteArray,
+    private val localSource: ByteArray
 ) {
     val sourceId = "expert:" + UUID.randomUUID()
     fun bytes(): ByteArray = encoded.copyOf()
+    fun editableSource(): ByteArray = localSource.copyOf()
 
     companion object {
         private const val CENTER = .5f
@@ -68,7 +70,7 @@ internal class ExpertCommunityCandidate private constructor(
                 raw.recycle()
             }
             return try {
-                if (animated) makeGif(rendered, design) else makePng(rendered, design)
+                if (animated) makeGif(rendered, design, bytes) else makePng(rendered, design, bytes)
             } finally {
                 rendered.bitmap.recycle()
             }
@@ -76,7 +78,8 @@ internal class ExpertCommunityCandidate private constructor(
 
         private fun makePng(
             rendered: PointerRenderer.Rendered,
-            design: PointerDesign
+            design: PointerDesign,
+            localSource: ByteArray
         ): ExpertCommunityCandidate {
             val bitmap = rendered.bitmap
             val encoded = ByteArrayOutputStream().use { stream ->
@@ -91,13 +94,15 @@ internal class ExpertCommunityCandidate private constructor(
                 design,
                 1,
                 0L,
-                encoded
+                encoded,
+                localSource
             )
         }
 
         private fun makeGif(
             rendered: PointerRenderer.Rendered,
-            design: PointerDesign
+            design: PointerDesign,
+            localSource: ByteArray
         ): ExpertCommunityCandidate {
             val bitmap = rendered.bitmap
             val width = bitmap.width
@@ -128,7 +133,8 @@ internal class ExpertCommunityCandidate private constructor(
                 hot,
                 clip.encodedFrameCount,
                 clip.encodedCycleMs,
-                artifact.gif
+                artifact.gif,
+                localSource
             )
         }
     }

@@ -28,6 +28,7 @@ class DesignerSessionTest {
         provider.output = "invalid"
         session.generate("Blue arrow")
         assertEquals(DesignerPhase.FAILED, session.state.value.phase)
+        assertEquals(true, session.state.value.noCandidate)
         assertNull(session.state.value.candidate)
         session.close()
     }

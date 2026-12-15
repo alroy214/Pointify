@@ -1,6 +1,7 @@
 package com.alroy.pointify
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -96,18 +97,28 @@ internal fun StudioCommunityHomeProfile(nearProfile: Boolean, openAccount: () ->
     val deleting = owner?.deletionInProcess?.collectAsState()?.value == true
     val showProfile = opened && status != CommunityAccountStatus.SIGNED_OUT && !deleting
     if (host != null && owner != null && showProfile) {
-        CommunityAccountDestination(
-            owner.account,
-            owner.googleAvailable,
-            host.controllers,
-            preview = { design, modifier -> CommunityCatalogPreview(design, modifier) },
-            close = {},
-            settingsLabel = null,
-            onSettings = {},
-            privacy = owner.accountVisibility.collectAsState().value,
-            embedded = true,
-            retryProfile = host::openGallery
-        )
+        Box(
+            Modifier.fillMaxWidth()
+                .border(
+                    1.dp,
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f),
+                    MaterialTheme.shapes.extraLarge
+                )
+                .padding(12.dp)
+        ) {
+            CommunityAccountDestination(
+                owner.account,
+                owner.googleAvailable,
+                host.controllers,
+                preview = { design, modifier -> CommunityCatalogPreview(design, modifier) },
+                close = {},
+                settingsLabel = null,
+                onSettings = {},
+                privacy = owner.accountVisibility.collectAsState().value,
+                embedded = true,
+                retryProfile = host::openGallery
+            )
+        }
     } else {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Text(

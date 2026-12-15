@@ -3,6 +3,7 @@ package com.alroy.pointify
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,13 +19,16 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -268,8 +272,43 @@ internal fun StudioProblemBanner(problem: StudioPointerMessage?) {
         color = if (problem.failure) colors.errorContainer else colors.surfaceContainerHigh,
         contentColor = if (problem.failure) colors.onErrorContainer else colors.onSurfaceVariant
     ) {
-        Text(problem.text, Modifier.fillMaxWidth().padding(StudioDimensions.PanelPadding))
+        Column(Modifier.fillMaxWidth().padding(StudioDimensions.PanelPadding)) {
+            Text(problem.text)
+            if (problem.enablerGuide) {
+                EnablerGuideButton()
+            }
+        }
     }
 }
 
-internal data class StudioPointerMessage(val text: String, val failure: Boolean)
+private const val ENABLER_GUIDE_URL =
+    "https://github.com/alroy214/Pointify/blob/main/enabler/README.md"
+
+@Composable
+private fun EnablerGuideButton() {
+    val uri = LocalUriHandler.current
+    val context = LocalContext.current
+    val error = stringResource(R.string.open_system_pointer_enabler_guide_failed)
+    TextButton(
+        onClick = {
+            try {
+                uri.openUri(ENABLER_GUIDE_URL)
+            } catch (_: IllegalArgumentException) {
+                android.widget.Toast.makeText(
+                    context,
+                    error,
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+            }
+        },
+        modifier = Modifier.testTag("open-enabler-guide")
+    ) {
+        Text(stringResource(R.string.open_system_pointer_enabler_guide))
+    }
+}
+
+internal data class StudioPointerMessage(
+    val text: String,
+    val failure: Boolean,
+    val enablerGuide: Boolean = false
+)

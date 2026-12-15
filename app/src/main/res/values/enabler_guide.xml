@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="status_system_pointer_enabler_preview">System cursor changes are unavailable on this device. Pointify Enabler does not work with Preview. You can still design and save cursors.</string>
+    <string name="status_system_pointer_enabler_optional">Pointify can’t change the system cursor right now. On supported Pixel devices, the optional Pointify Enabler may help.</string>
+    <string name="open_system_pointer_enabler_guide">Enabler compatibility guide</string>
+    <string name="open_system_pointer_enabler_guide_failed">The compatibility guide could not be opened.</string>
+</resources>

@@ -13,6 +13,7 @@ data class OwnPublicationsState(
     val busy: Boolean = false,
     val failure: CommunityFailure? = null,
     val loaded: Boolean = false,
+    val publishingId: String? = null,
 )
 
 class OwnPublicationsController(private val repository: OwnPublicationsRepository) : ViewModel() {
@@ -48,10 +49,23 @@ class OwnPublicationsController(private val repository: OwnPublicationsRepositor
         }
     }
 
-    private fun launchAction(action: suspend () -> List<OwnPublication>) {
+    fun publish(id: String, revision: String) {
+        if (mutable.value.items.none {
+            it.id == id && it.status == PublicationStatus.DRAFT && it.draftPublishRevision == revision
+        }) return
+        launchAction(publishingId = id) {
+            repository.publishOwnDraft(id, revision)
+            repository.loadOwnPublications()
+        }
+    }
+
+    private fun launchAction(
+        publishingId: String? = null,
+        action: suspend () -> List<OwnPublication>,
+    ) {
         if (closed || mutable.value.busy) return
         val generation = ++revision
-        mutable.value = mutable.value.copy(busy = true, failure = null)
+        mutable.value = mutable.value.copy(busy = true, failure = null, publishingId = publishingId)
         job = viewModelScope.launch {
             try {
                 val items = action()

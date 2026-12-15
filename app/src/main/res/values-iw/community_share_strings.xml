@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="editor_share_to_community">שתף לקהילה</string>
+    <string name="community_share_publishing">מפרסם לקהילה…</string>
+    <string name="community_retry_action">נסה שוב</string>
+    <string name="community_share_needs_verified_account">כדי לשתף בקהילה, צריך להתחבר עם חשבון מאומת.</string>
 </resources>

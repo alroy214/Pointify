@@ -7,7 +7,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import com.alroy.pointify.core.SavedPointer
+
+/** Captures the account at the explicit Studio Share click, before the local save. */
+internal val LocalBeginStudioVectorShare =
+    staticCompositionLocalOf<(() -> (SavedPointer) -> Unit)?> { null }
 
 /** One saved design handoff; navigation is not consent to publish it. */
 internal class StudioPublication(

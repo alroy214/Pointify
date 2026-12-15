@@ -31,7 +31,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.alroy.pointify.community.CommunityHostRoute
-import com.alroy.pointify.community.CommunityMotion
 import com.alroy.pointify.community.CommunityOwnDesignBadge
 import com.alroy.pointify.community.GalleryDesign
 import com.alroy.pointify.community.GalleryLoadState
@@ -94,14 +93,23 @@ internal fun CommunityStudioScope(
     }
     CompositionLocalProvider(
         LocalNativeCommunityHost provides state.takeIf { config != null && activity != null },
+        LocalBeginStudioVectorShare provides state::beginVectorShare,
         LocalStageCommunityExpertRecipe provides (
-            if (config?.expertRecipeQueueEnabled == true && state.recipePublicationOrigin != null) {
-                { candidate -> state.pendingExpertRecipe = candidate }
+            if (config?.expertRecipeQueueEnabled == true && state.recipePublicationOrigin != null && owner != null) {
+                state::openExpertShare
             } else {
                 null
             }
             ),
-        content = content
+        content = {
+            content()
+            state.owner?.let { owner ->
+                if (!owner.deletionInProcess.collectAsState().value) {
+                    MountExpertCommunityPublication(state, owner)
+                    MountExplicitVectorShare(state, owner)
+                }
+            }
+        }
     )
 }
 
@@ -204,7 +212,6 @@ private fun NativeCommunityHostContent(state: NativeHostState, onExit: () -> Uni
                 return@Surface
             }
             Column(Modifier.fillMaxSize()) {
-                MountExpertCommunityPublication(state, owner)
                 val feed = rememberExpertGuestFeed(state.recipePublicationOrigin)
                 CommunityHostRoute(
                     account = owner.account,
@@ -219,9 +226,6 @@ private fun NativeCommunityHostContent(state: NativeHostState, onExit: () -> Uni
                     showAccountEntry = false,
                     motionCatalog = { motion ->
                         ExpertGuestGallery(feed, state.guestExpertRevision, motion)
-                    },
-                    publicationMotion = state.pendingExpertRecipe?.let {
-                        if (it.animated) CommunityMotion.ANIMATED else CommunityMotion.IMAGES
                     },
                     designActions = { design -> NativeCommunityCardActions(owner, state, design) },
                     detailFavorite = { design -> NativeCommunityDetailFavorite(state, design) },
@@ -318,46 +322,64 @@ private fun MountExpertCommunityPublication(
     state: NativeHostState,
     owner: FirebaseCommunityHostSession
 ) {
-    val candidate = state.pendingExpertRecipe
+    val candidate = state.pendingExpertRecipe ?: return
     val origin = state.recipePublicationOrigin ?: return
+    if (!candidate.publishRequested) return
     val account by owner.account.state.collectAsState()
-    val client = remember(owner, origin, account.status) { owner.recipePublicationClient(origin) }
-    if (candidate != null) {
-        ExpertCommunityStart(
-            candidate = candidate,
-            allowed = client != null && owner.canSubmitExpertRecipe(),
-            onCancel = { state.pendingExpertRecipe = null }
-        ) { approved ->
-            check(state.pendingExpertRecipe === approved)
-            state.bridge.saveOwnExpertRecipe(approved)
-            try {
-                check(state.pendingExpertRecipe === approved)
-                val publisher = requireNotNull(client)
-                val recipe = approved.recipe
-                val slot = owner.submitExpertRecipe(
-                    ExpertRecipeSubmission(recipe.tokens(), recipe.seed, approved.animated)
-                )
-                val submission = NativeExpertReceipt(slot)
-                state.lastExpertReceipt = submission
-                try {
-                    val initial = publisher.state(slot.slot, slot.ownerUid)
-                    val id = submission.pin(initial.id)
-                    publisher.refreshReceipt(slot.slot, slot.ownerUid, id, initial)
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (_: Exception) {
-                    // Keep the pinned submission available for an explicit Community Check.
-                }
-            } finally {
-                if (state.pendingExpertRecipe === approved) state.pendingExpertRecipe = null
+    val expectedOwner = state.expertShareOwner
+    val client = remember(owner, origin, account.status, expectedOwner) { owner.recipePublicationClient(origin) }
+    ExplicitDesignShareDialog(
+        request = candidate,
+        allowed = client != null && expectedOwner != null && owner.ownsExpertSlot(expectedOwner),
+        startPending = state.expertShareStartPending,
+        onStarted = { state.expertShareStartPending = false },
+        onClose = {
+            if (state.pendingExpertRecipe === candidate) {
+                state.pendingExpertRecipe = null
+                state.expertShareStartPending = false
+                state.expertShareOwner = null
             }
         }
-    } else {
-        val submission = state.lastExpertReceipt
-        if (submission != null && client != null &&
-            owner.ownsExpertSlot(submission.slot.ownerUid)
-        ) {
-            RemoteExpertRecipePanel(client, submission) { state.guestExpertRevision += 1 }
+    ) {
+        check(state.pendingExpertRecipe === candidate && expectedOwner != null && owner.ownsExpertSlot(expectedOwner))
+        val publisher = requireNotNull(client)
+        state.bridge.saveOwnExpertRecipe(candidate)
+        val slot = owner.submitExpertRecipe(
+            ExpertRecipeSubmission(candidate.recipe.tokens(), candidate.recipe.seed, animated = false),
+            expectedOwner = expectedOwner
+        )
+        val retained = state.lastExpertReceipt?.takeIf { it.slot == slot && it.recipe?.recipe == candidate.recipe }
+        val submission = retained ?: NativeExpertReceipt(slot, candidate).also { state.lastExpertReceipt = it }
+        publishExactExpertReceipt(publisher, submission, checkNotNull(candidate.localSource).previewBytes())
+        state.guestExpertRevision += 1
+    }
+}
+
+@Composable
+private fun MountExplicitVectorShare(
+    state: NativeHostState,
+    owner: FirebaseCommunityHostSession
+) {
+    val request = state.pendingVectorShare ?: return
+    val uid = request.uid
+    ExplicitDesignShareDialog(
+        request = request,
+        allowed = uid != null && owner.ownsExpertSlot(uid),
+        startPending = !request.started,
+        retryAllowed = false,
+        onStarted = { request.started = true },
+        onClose = { if (state.pendingVectorShare === request) state.pendingVectorShare = null }
+    ) {
+        checkNotNull(uid)
+        check(state.pendingVectorShare === request && owner.ownsExpertSlot(uid))
+        val source = checkNotNull(state.bridge.reviewStudioVector(request.profile))
+        check(owner.ownsExpertSlot(uid))
+        val key = NativeVectorShareKey(uid, source.id)
+        if (key !in state.publishedVectorShares) {
+            val transfer = checkNotNull(state.controllers).transfer
+            check(state.attemptedVectorShares.add(key)) { "Verify the previous Community share" }
+            transfer.publishExplicitOwnedShape(source)
+            state.publishedVectorShares.add(key)
         }
     }
 }

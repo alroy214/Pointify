@@ -1,0 +1,120 @@
+package com.alroy.pointify
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
+import com.alroy.pointify.community.firebase.ExpertRecipePublicationClient
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+private enum class ExpertShareStatus { Stopped, Publishing, Published, Failed }
+
+@Composable
+internal fun ExplicitDesignShareDialog(
+    request: Any,
+    allowed: Boolean,
+    startPending: Boolean,
+    retryAllowed: Boolean = true,
+    onStarted: () -> Unit,
+    onClose: () -> Unit,
+    publish: suspend () -> Unit
+) {
+    var status by remember(request) { mutableStateOf(ExpertShareStatus.Stopped) }
+    val scope = rememberCoroutineScope()
+    fun start() {
+        if (!allowed || status == ExpertShareStatus.Publishing || status == ExpertShareStatus.Published) return
+        onStarted()
+        status = ExpertShareStatus.Publishing
+        scope.launch {
+            try {
+                publish()
+                status = ExpertShareStatus.Published
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                status = ExpertShareStatus.Failed
+            }
+        }
+    }
+    LaunchedEffect(request) {
+        if (startPending && allowed) start() else if (startPending) onStarted()
+    }
+    val busy = status == ExpertShareStatus.Publishing || (startPending && allowed)
+    AlertDialog(
+        onDismissRequest = { if (!busy) onClose() },
+        title = { Text(stringResource(R.string.editor_share_to_community)) },
+        text = {
+            val label = when {
+                !allowed -> R.string.community_share_needs_verified_account
+                busy -> R.string.community_share_publishing
+                status == ExpertShareStatus.Published -> R.string.pointify_expert_publish_done
+                else -> R.string.pointify_expert_publish_error
+            }
+            Text(stringResource(label))
+        },
+        confirmButton = {
+            if (retryAllowed && allowed && !busy && (status == ExpertShareStatus.Stopped || status == ExpertShareStatus.Failed)) {
+                TextButton(onClick = ::start) { Text(stringResource(R.string.community_retry_action)) }
+            }
+        },
+        dismissButton = {
+            TextButton(enabled = !busy, onClick = onClose) { Text(stringResource(R.string.ui_done)) }
+        }
+    )
+}
+
+internal suspend fun publishExactExpertReceipt(
+    client: ExpertRecipePublicationClient,
+    submission: NativeExpertReceipt,
+    local: ByteArray
+) {
+    val slot = submission.slot
+    val initial = client.state(slot.slot, slot.ownerUid)
+    val id = submission.pin(initial.id)
+    if (initial.status == "published") return
+    val refreshed = client.refreshReceipt(slot.slot, slot.ownerUid, id, initial)
+    val ready = client.awaitReview(slot.slot, slot.ownerUid, refreshed)
+    require(submission.pin(ready.id) == id)
+    if (ready.status == "published") return
+    require(ready.status == "ready_for_review")
+    val reviewed = client.review(id, slot.ownerUid)
+    require(reviewed.hotspotX == CANONICAL_EXPERT_HOTSPOT && reviewed.hotspotY == CANONICAL_EXPERT_HOTSPOT)
+    require(canonicalExpertPixelsMatch(local, reviewed.bytes())) { "The hosted render differs from the selected design" }
+    client.confirm(reviewed)
+}
+
+private const val CANONICAL_EXPERT_EDGE = 18
+private const val CANONICAL_EXPERT_HOTSPOT = 9.5 / CANONICAL_EXPERT_EDGE
+
+internal fun canonicalExpertPixelsMatch(local: ByteArray, reviewed: ByteArray): Boolean {
+    val expected = canonicalExpertPixels(local) ?: return false
+    val actual = canonicalExpertPixels(reviewed) ?: return false
+    return expected.contentEquals(actual)
+}
+
+private fun canonicalExpertPixels(png: ByteArray): IntArray? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(png, 0, png.size, bounds)
+    if (bounds.outMimeType != "image/png" || bounds.outWidth != CANONICAL_EXPERT_EDGE ||
+        bounds.outHeight != CANONICAL_EXPERT_EDGE
+    ) return null
+    val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+    val bitmap = BitmapFactory.decodeByteArray(png, 0, png.size, options) ?: return null
+    return try {
+        IntArray(CANONICAL_EXPERT_EDGE * CANONICAL_EXPERT_EDGE).also { pixels ->
+            bitmap.getPixels(pixels, 0, CANONICAL_EXPERT_EDGE, 0, 0, CANONICAL_EXPERT_EDGE, CANONICAL_EXPERT_EDGE)
+        }
+    } finally {
+        bitmap.recycle()
+    }
+}

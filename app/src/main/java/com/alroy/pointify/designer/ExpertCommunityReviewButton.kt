@@ -15,7 +15,7 @@ internal fun ExpertCommunityReviewButton(
     dismiss: () -> Unit
 ) {
     val recipe = draft.recipe ?: return
-    ExpertCommunityHandoff(CommunityExpertRecipe(recipe, animated, draft), dismiss)
+    ExpertCommunityHandoff(CommunityExpertRecipe(recipe, animated, draft, publishRequested = true), dismiss)
 }
 
 @Composable
@@ -26,11 +26,13 @@ internal fun ExpertCommunityHandoff(candidate: CommunityExpertRecipe, dismiss: (
     OutlinedButton(
         onClick = {
             stage(candidate)
-            dismiss()
-            open()
+            if (!candidate.publishRequested) {
+                dismiss()
+                open()
+            }
         },
         modifier = Modifier.testTag("expert-community-png")
     ) {
-        Text(stringResource(R.string.expert_continue_to_community))
+        Text(stringResource(if (candidate.publishRequested) R.string.editor_share_to_community else R.string.expert_continue_to_community))
     }
 }

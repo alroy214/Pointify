@@ -403,14 +403,16 @@ class FirestoreCommunityRepository internal constructor(
                 require(doc.getString("ownerUid") == viewer)
                 val slot = requireNotNull(doc.getString("slot")).toInt()
                 require(doc.id == viewer + "_" + slot)
+                val thumbnail = ownVectorThumbnail({ doc.getBoolean("hasImage") }) { doc.communityPointer() }
                 OwnPublication(
                     doc.id, slot, publicDesignTitle(slot),
                     when (val status = requireNotNull(doc.getString("status"))) {
                         "account_hidden" -> PublicationStatus.HIDDEN
                         else -> PublicationStatus.valueOf(status.uppercase(Locale.ROOT))
                     },
-                    thumbnail = ownVectorThumbnail({ doc.getBoolean("hasImage") }) { doc.communityPointer() },
+                    thumbnail = thumbnail,
                     canRestore = manualHidePrior(doc, generation) != null,
+                    draftPublishRevision = if (thumbnail != null) draftPublishRevision(doc) else null,
                 )
             }
         } catch (e: com.google.firebase.firestore.FirebaseFirestoreException) {
@@ -423,6 +425,31 @@ class FirestoreCommunityRepository internal constructor(
                 else -> CommunityFailure.UNKNOWN
             },e)
         }
+    }
+
+    // Existing owned draft → published transition, only after an explicit detail action.
+    override suspend fun publishOwnDraft(id: String, revision: String) {
+        val viewer = uid()
+        val ref = designs.document(pathSegment(id))
+        db.runTransaction { tx ->
+            sameSession(viewer)
+            val current = tx.get(ref)
+            val slot = current.getString("slot")
+            check(slot?.toIntOrNull()?.let { it in 1..10 } == true)
+            check(current.id == viewer + "_" + slot && current.getString("ownerUid") == viewer)
+            check(draftPublishRevision(current) == revision)
+            tx.update(ref, mapOf("status" to "published", "updatedAt" to FieldValue.serverTimestamp()))
+        }.await()
+        sameSession(viewer)
+    }
+
+    private fun draftPublishRevision(doc: com.google.firebase.firestore.DocumentSnapshot): String? {
+        if (doc.getString("status") != "draft" || doc.getBoolean("hasImage") != false ||
+            doc.getLong("version") != 1L || doc.get("ownerManualHide") != null
+        ) return null
+        val created = doc.getTimestamp("createdAt") ?: return null
+        val updated = doc.getTimestamp("updatedAt") ?: return null
+        return "${created.seconds}:${created.nanoseconds}:${updated.seconds}:${updated.nanoseconds}"
     }
 
     override suspend fun hideOwnDesign(id: String) = changeOwnDesignVisibility(id, restore = false)

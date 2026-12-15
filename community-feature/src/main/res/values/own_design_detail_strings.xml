@@ -1,0 +1,5 @@
+<resources>
+    <string name="community_own_detail_not_published">Not published</string>
+    <string name="community_own_detail_publishing">Publishing…</string>
+    <string name="community_own_detail_publish">Publish to Community</string>
+</resources>

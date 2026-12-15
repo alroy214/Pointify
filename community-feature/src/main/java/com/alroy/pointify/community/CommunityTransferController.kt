@@ -139,6 +139,36 @@ class CommunityTransferController(
         }
     }
 
+    /** Only the explicit Studio Share action enters here. Never retry an ambiguous write. */
+    suspend fun publishExplicitOwnedShape(source: LocalPublicationSource) {
+        check(!closed && !mutable.value.busy && gallery.canInteract)
+        require(source.id.startsWith("studio:") && source.expertReview == null)
+        mutable.value = mutable.value.copy(busy = true, failure = null)
+        try {
+            val items = readPublications()
+            check(!closed && gallery.canInteract)
+            val slot = (1..10).firstOrNull { candidate -> items.none { it.slot == candidate } }
+                ?: throw CommunityOperationException(CommunityFailure.CAPACITY, IllegalStateException("No publication slot"))
+            val draft = PublicationDraft(source = source, title = "Pointer", confirmedPublic = true)
+            val outcome = coordinator.publish(slot, draft)
+            check(!closed)
+            when (outcome) {
+                is PublicationOutcome.Published -> {
+                    onPublicationsChanged()
+                    gallery.refresh()
+                    mutable.value = mutable.value.copy(publications = null)
+                }
+                is PublicationOutcome.NeedsReview -> {
+                    mutable.value = mutable.value.copy(reviewRequired = outcome, publications = null)
+                    error("Check My Designs before another publication")
+                }
+                else -> error("The selected design could not be published")
+            }
+        } finally {
+            if (!closed) mutable.value = mutable.value.copy(busy = false)
+        }
+    }
+
     fun refreshPublications() = action {
         mutable.value = mutable.value.copy(publications = null)
         val items = readPublications()

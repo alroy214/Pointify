@@ -1,0 +1,5 @@
+<resources>
+    <string name="community_own_detail_not_published">לא פורסם</string>
+    <string name="community_own_detail_publishing">מתפרסם…</string>
+    <string name="community_own_detail_publish">פרסם לקהילה</string>
+</resources>

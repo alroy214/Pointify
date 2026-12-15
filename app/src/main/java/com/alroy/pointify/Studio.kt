@@ -427,10 +427,12 @@ private class StudioContent(
                 publish?.invoke(saved)
             }
         }
+        val beginVectorShare = LocalBeginStudioVectorShare.current
         val publishDraft = if (publish != null && bindings.editor.localAuthoring && draft.imageId == null) {
             {
+                val direct = beginVectorShare?.invoke()
                 editorActions.saveForPublication(context.getString(R.string.ui_design)) {
-                    stagedPublication = it
+                    if (direct != null) direct(it) else stagedPublication = it
                 }
             }
         } else {
@@ -438,10 +440,9 @@ private class StudioContent(
         }
         var expertPublication by remember { mutableStateOf<ExpertEditorPublication?>(null) }
         val stageExpert = LocalStageCommunityExpertRecipe.current
-        val openExpert = LocalOpenCommunityForExpert.current
         val generated = expertPublication?.takeIf { it.design == draft }?.candidate
-        val shareExpert: (() -> Unit)? = if (generated != null && stageExpert != null && openExpert != null) {
-            { stageExpert(generated); openExpert() }
+        val shareExpert: (() -> Unit)? = if (generated != null && stageExpert != null) {
+            { stageExpert(generated.copy(publishRequested = true)) }
         } else {
             null
         }

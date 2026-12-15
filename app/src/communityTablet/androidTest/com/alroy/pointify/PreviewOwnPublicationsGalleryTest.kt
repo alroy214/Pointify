@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -19,6 +20,7 @@ import com.alroy.pointify.community.OwnPublicationsRepository
 import com.alroy.pointify.community.PublicationStatus
 import com.alroy.pointify.community.R as CommunityR
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -68,15 +70,49 @@ class PreviewOwnPublicationsGalleryTest {
         }
     }
 
+    @Test
+    fun ownerDraftDetailPublishesOnlyTheSelectedRevisionAndShowsConfirmedStatus() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val repository = PublicationFixture()
+        val controller = OwnPublicationsController(repository)
+        try {
+            compose.setContent { MaterialTheme { OwnPublicationsPanel(controller, onBack = {}) } }
+            compose.onNodeWithTag("community-own-design-fixture1").performScrollTo().performClick()
+            compose.onNodeWithTag("community-own-design-detail").assertIsDisplayed()
+            compose.onNodeWithText(context.getString(CommunityR.string.community_own_detail_not_published))
+                .assertIsDisplayed()
+            compose.onNodeWithText(context.getString(CommunityR.string.community_own_detail_publish)).performClick()
+            compose.onNodeWithText(context.getString(CommunityR.string.community_own_detail_publishing))
+                .assertIsDisplayed()
+            compose.runOnIdle { repository.published.complete(Unit) }
+            compose.waitUntil(5_000) {
+                controller.state.value.items.any { it.id == "fixture1" && it.status == PublicationStatus.PUBLISHED }
+            }
+            compose.onNodeWithText(context.getString(CommunityR.string.community_hide_design)).assertIsDisplayed()
+        } finally {
+            compose.runOnIdle { controller.close() }
+        }
+    }
+
     private class PublicationFixture : OwnPublicationsRepository {
         val hides = AtomicInteger()
+        val published = CompletableDeferred<Unit>()
         override suspend fun loadOwnPublications() = listOf(
-            OwnPublication("fixture1", 1, "Draft fixture", PublicationStatus.DRAFT, candidate()),
+            OwnPublication(
+                "fixture1", 1, "Draft fixture",
+                if (published.isCompleted) PublicationStatus.PUBLISHED else PublicationStatus.DRAFT,
+                candidate(), draftPublishRevision = "revision-one",
+            ),
             OwnPublication("fixture2", 2, "Hidden fixture", PublicationStatus.HIDDEN)
         )
 
         override suspend fun hideOwnDesign(id: String) {
             hides.incrementAndGet()
+        }
+
+        override suspend fun publishOwnDraft(id: String, revision: String) {
+            check(id == "fixture1" && revision == "revision-one")
+            published.await()
         }
 
         @Suppress("MagicNumber")

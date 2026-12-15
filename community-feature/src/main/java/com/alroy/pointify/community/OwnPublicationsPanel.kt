@@ -2,6 +2,7 @@ package com.alroy.pointify.community
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -40,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -65,6 +67,7 @@ internal fun OwnPublicationsSection(
 ) {
     val state by controller.state.collectAsState()
     var pending by remember(controller) { mutableStateOf<OwnPublication?>(null) }
+    var detailId by remember(controller) { mutableStateOf<String?>(null) }
     LaunchedEffect(controller) { controller.ensureLoaded() }
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -97,8 +100,33 @@ internal fun OwnPublicationsSection(
                 state.items.isEmpty() -> OwnDesignsEmpty(onPublish, enabled = !state.busy)
             }
             if (state.items.isNotEmpty()) {
-                OwnDesignsGrid(state.items, preview, canHide = !state.busy) { pending = it }
+                OwnDesignsGrid(
+                    state.items, preview, canHide = !state.busy,
+                    onOpen = { detailId = it.id },
+                    onHide = { pending = it },
+                )
             }
+        }
+    }
+    if (pending == null) detailId?.let { id ->
+        val item = state.items.singleOrNull { it.id == id }
+        if (item == null) {
+            // A failed server refresh invalidates the previous status and available actions.
+            AlertDialog(
+                onDismissRequest = { detailId = null },
+                title = { Text(stringResource(R.string.community_load_failed)) },
+                text = { Text(stringResource(R.string.community_action_failed)) },
+                confirmButton = {
+                    TextButton(onClick = { detailId = null }) { Text(stringResource(R.string.community_close)) }
+                },
+            )
+        } else {
+            OwnDesignDetail(
+                item, preview, state.busy, state.publishingId == id,
+                onClose = { detailId = null },
+                onPublish = { revision -> controller.publish(id, revision) },
+                onVisibility = { pending = item },
+            )
         }
     }
     pending?.let { item ->
@@ -123,6 +151,52 @@ internal fun OwnPublicationsSection(
             },
         )
     }
+}
+
+@Composable
+private fun OwnDesignDetail(
+    item: OwnPublication,
+    preview: (@Composable (GalleryDesign, Modifier) -> Unit)?,
+    busy: Boolean,
+    publishing: Boolean,
+    onClose: () -> Unit,
+    onPublish: (String) -> Unit,
+    onVisibility: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        modifier = Modifier.testTag("community-own-design-detail"),
+        title = { Text(item.title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OwnDesignThumbnail(item, preview)
+                Text(stringResource(when {
+                    publishing -> R.string.community_own_detail_publishing
+                    item.status == PublicationStatus.DRAFT -> R.string.community_own_detail_not_published
+                    item.status == PublicationStatus.PUBLISHED -> R.string.community_status_published
+                    else -> R.string.community_status_hidden
+                }))
+            }
+        },
+        confirmButton = {
+            val revision = item.draftPublishRevision
+            when {
+                item.status == PublicationStatus.DRAFT && revision != null ->
+                    TextButton(enabled = !busy, onClick = { onPublish(revision) }) {
+                        Text(stringResource(R.string.community_own_detail_publish))
+                    }
+                item.status == PublicationStatus.PUBLISHED ->
+                    TextButton(enabled = !busy, onClick = onVisibility) {
+                        Text(stringResource(R.string.community_hide_design))
+                    }
+                item.status == PublicationStatus.HIDDEN && item.canRestore ->
+                    TextButton(enabled = !busy, onClick = onVisibility) {
+                        Text(stringResource(R.string.community_restore_design))
+                    }
+            }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.community_close)) } },
+    )
 }
 
 @Composable
@@ -162,6 +236,7 @@ private fun OwnDesignsGrid(
     items: List<OwnPublication>,
     preview: (@Composable (GalleryDesign, Modifier) -> Unit)?,
     canHide: Boolean,
+    onOpen: (OwnPublication) -> Unit,
     onHide: (OwnPublication) -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -171,7 +246,11 @@ private fun OwnDesignsGrid(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { item ->
                         key(item.id) {
-                            OwnDesignTile(item, preview, canHide, { onHide(item) }, Modifier.weight(1f))
+                            OwnDesignTile(
+                                item, preview, canHide, { onHide(item) },
+                                Modifier.weight(1f).clickable { onOpen(item) }
+                                    .testTag("community-own-design-${item.id}"),
+                            )
                         }
                     }
                     repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }

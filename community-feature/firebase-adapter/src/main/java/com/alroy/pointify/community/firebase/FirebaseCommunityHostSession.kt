@@ -240,8 +240,11 @@ class FirebaseCommunityHostSession(
 
     fun canSubmitExpertRecipe(): Boolean = !closed && observedIdentity?.verified == true
 
-    suspend fun submitExpertRecipe(recipe: ExpertRecipeSubmission): SubmittedExpertSlot {
+    fun expertSubmissionOwner(): String? = observedIdentity?.uid?.takeIf(::verifiedViewerOwns)
+
+    suspend fun submitExpertRecipe(recipe: ExpertRecipeSubmission, expectedOwner: String? = null): SubmittedExpertSlot {
         val (uid, _) = publicationSession()
+        check(expectedOwner == null || uid == expectedOwner)
         val slot = recipeQueue.submit(uid, recipe) { ownsExpertSlot(uid) }
         check(ownsExpertSlot(uid))
         return SubmittedExpertSlot(slot, uid)

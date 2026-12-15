@@ -11,6 +11,7 @@ data class OwnPublication(
     val status: PublicationStatus,
     val thumbnail: CommunityPointer? = null,
     val canRestore: Boolean = false,
+    val draftPublishRevision: String? = null,
 ) {
     init { require(id.isNotBlank() && slot in 1..10 && title.isNotBlank()) }
 }
@@ -18,6 +19,9 @@ data class OwnPublication(
 interface OwnPublicationsRepository {
     suspend fun loadOwnPublications(): List<OwnPublication>
     suspend fun hideOwnDesign(id: String)
+    suspend fun publishOwnDraft(id: String, revision: String) {
+        throw CommunityOperationException(CommunityFailure.ACCESS, IllegalStateException("Publish unavailable"))
+    }
     suspend fun restoreOwnDesign(id: String) {
         throw CommunityOperationException(CommunityFailure.ACCESS, IllegalStateException("Restore unavailable"))
     }

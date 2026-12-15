@@ -60,6 +60,13 @@ internal fun StudioScaffold(
         includeAccount = accountAvatar != null
     )
     val selected = if (page == Screen.Home) visibleSection else page
+    // On Home, a resting capsule should identify the selected tab, not sit between tabs.
+    val bottomProgress = if (page == Screen.Home && requestedSection == null) {
+        glassNavigationOrder(includeAccount = accountAvatar != null)
+            .indexOf(selected).coerceAtLeast(0).toFloat()
+    } else {
+        progress
+    }
     val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= StudioDimensions.WideLayoutBreakpoint
@@ -94,7 +101,7 @@ internal fun StudioScaffold(
                 bottomBar = {
                     if (!rail) {
                         StudioBottomBar(
-                            progress,
+                            bottomProgress,
                             selected,
                             select = onSelect,
                             expand = onExpand,

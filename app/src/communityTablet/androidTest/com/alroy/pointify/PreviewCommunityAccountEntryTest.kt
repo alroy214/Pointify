@@ -229,6 +229,34 @@ class PreviewCommunityAccountEntryTest {
         assertTrue(kotlin.math.abs(indicator.center.x - accountBounds.center.x) < 2f)
     }
 
+    @Test
+    fun rtlHomeScrollKeepsCapsuleCenteredOnTheSelectedLibraryTab() {
+        compose.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                MaterialTheme {
+                    StudioScaffold(
+                        page = Screen.Home,
+                        appearance = Appearance(bottomNavigation = true),
+                        scrollProgress = 1.6f,
+                        visibleSection = Screen.Library,
+                        transitioningSection = null,
+                        previewSeconds = 0,
+                        snackbar = remember { SnackbarHostState() },
+                        onBack = {},
+                        onSelect = {},
+                        onExpand = {},
+                        accountAvatar = { StudioCommunityAccountAvatar() }
+                    ) { _, _, _ -> }
+                }
+            }
+        }
+        val library = compose.onNodeWithTag("nav-Library").assertIsSelected()
+            .fetchSemanticsNode().boundsInRoot
+        val capsule = compose.onNodeWithTag("navigation-indicator")
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue(kotlin.math.abs(library.center.x - capsule.center.x) < 2f)
+    }
+
     private fun verifyOfflineAccountJourney() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val profile = context.getString(CommunityR.string.community_my_profile)

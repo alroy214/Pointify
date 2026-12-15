@@ -76,7 +76,7 @@ jobs:
                   "noMouseHidesTrialButKeepsDesignVisible",
               },
               "PreviewCommunityMotionTest": {
-                  "rtlKeepsThreeExclusiveSectionsAndPublicationOpensItsOwnTab",
+                  "rtlKeepsTwoExclusiveSectionsAndLegacyAnimatedPublicationFallsBackToShapes",
                   "onlyTrustedTypesFitMediaGroupsAndGifPreviewRequiresChangingPixels",
               },
               "StudioPublishShortcutTest": {

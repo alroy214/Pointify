@@ -4,6 +4,18 @@
   "releases": [
     {
       "version": "0.2.29",
+      "versionName": "0.2.29-preview-759",
+      "versionCode": 100759,
+      "title": "Pointify Preview 759",
+      "notes": "Signed consolidated PR 95 Preview. Includes the native account deletion client changes; live operation requires Firebase Preview activation, which is not confirmed.",
+      "published": "2026-12-15T16:51:27Z",
+      "bytes": 6121669,
+      "sha256": "df70fe7e093d51e940300e3488ea9f931d84b2dfe8871b1592166a5fffea88c5",
+      "downloadUrl": "https://github.com/alroy214/Pointify/releases/download/pointify-pr-95-49590276211-1/Pointify.0.2.29.Preview.759.apk",
+      "releaseUrl": "https://github.com/alroy214/Pointify/releases/tag/pointify-pr-95-49590276211-1"
+    },
+    {
+      "version": "0.2.29",
       "versionName": "0.2.29-preview-758",
       "versionCode": 100758,
       "title": "Pointify Preview 758",

@@ -36,7 +36,7 @@ internal enum class Screen(
     Editor(R.string.ui_customize, R.string.ui_customize_nav),
     Settings(R.string.ui_settings),
     Community(R.string.ui_community_tab),
-    Account(R.string.community_nav_you)
+    Account(R.string.community_nav_you, R.string.community_nav_account_short)
 }
 
 internal val homeSections = listOf(Screen.Home, Screen.Library, Screen.Editor, Screen.Settings)

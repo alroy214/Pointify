@@ -197,7 +197,7 @@
     <string name="error_preview_pointer">לא הצלחנו להפעיל את הסמן לניסיון. עדיין אפשר לשמור את העיצוב.</string>
     <string name="error_restore_pointer">לא הצלחנו להחזיר את הסמן. נסה שוב.</string>
     <string name="error_import_design">לא הצלחנו לפתוח את הקובץ. נסה קובץ עיצוב של Pointify, תמונה או GIF נתמך.</string>
-    <string name="error_unsupported_device">אפשר לנסות ולשמור עיצובים, אבל אי אפשר להחליף את סמן המערכת במכשיר הזה.</string>
+    <string name="error_unsupported_device">החלפת סמן המערכת לא זמינה כרגע. עדיין אפשר לעצב ולשמור סמנים.</string>
     <string name="a11y_back">חזרה</string>
     <string name="a11y_expand_section">הרחבת ״%1$s״</string>
     <string name="a11y_reset_section">שחזור ברירות מחדל: %1$s</string>
@@ -373,4 +373,5 @@
     <string name="designer_text_not_available">עיצוב מטקסט אינו זמין במכשיר הזה. אפשר לבחור בעיצוב ידני.</string>
     <string name="designer_text_try_description">אפשר לנסות תיאור של צורה וצבע פשוטים, למשל חץ כחול דק.</string>
     <string name="community_nav_you">החשבון שלי</string>
+    <string name="community_nav_account_short">חשבון</string>
 </resources>

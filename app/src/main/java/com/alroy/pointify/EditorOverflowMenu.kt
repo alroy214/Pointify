@@ -4,6 +4,7 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -115,7 +116,9 @@ internal fun EditorShareMenu(
     profile: SavedPointer?,
     actions: DesignActions,
     shareImage: () -> Unit,
-    shareToCommunity: (() -> Unit)? = null
+    shareToCommunity: (() -> Unit)? = null,
+    @StringRes communityBlocker: Int? = null,
+    @StringRes communityStatus: Int? = null
 ) {
     EditorTransferMenu(
         R.string.ui_share,
@@ -142,15 +145,24 @@ internal fun EditorShareMenu(
                 actions.share(profile)
             }
         }
-        if (shareToCommunity != null) {
-            EditorMenuItem(
-                R.string.editor_share_to_community,
-                StudioGlyph.Community.drawable,
-                "publish-saved-design"
-            ) {
-                close()
-                shareToCommunity()
-            }
+        if (shareToCommunity != null || communityBlocker != null || communityStatus != null) {
+            DropdownMenuItem(
+                text = {
+                    Column {
+                        Text(stringResource(R.string.editor_share_to_community))
+                        (communityStatus ?: communityBlocker)?.let {
+                            Text(stringResource(it), style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                },
+                onClick = {
+                    close()
+                    shareToCommunity?.invoke()
+                },
+                enabled = shareToCommunity != null,
+                leadingIcon = { ActionGlyph(StudioGlyph.Community) },
+                modifier = Modifier.testTag("publish-saved-design")
+            )
         }
     }
 }

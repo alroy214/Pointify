@@ -2,6 +2,7 @@ package com.alroy.pointify
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -42,5 +43,28 @@ class EditorTransferMenuTest {
             .assertTextEquals(context.getString(R.string.editor_share_image))
         compose.onNodeWithTag("editor-share")
             .assertTextEquals(context.getString(R.string.editor_share_design))
+    }
+    @Test
+    fun unavailableCommunityShareRemainsVisibleWithReason() {
+        val actions = DesignActions(emptySet(), true, {}, {}, {})
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        compose.setContent {
+            MaterialTheme {
+                EditorShareMenu(
+                    profile = null,
+                    actions = actions,
+                    shareImage = {},
+                    communityBlocker = R.string.editor_community_raster_unavailable
+                )
+            }
+        }
+
+        compose.onNodeWithTag("editor-share-menu").performClick()
+        compose.onNodeWithTag("publish-saved-design")
+            .assertIsNotEnabled()
+            .assertTextEquals(
+                context.getString(R.string.editor_share_to_community),
+                context.getString(R.string.editor_community_raster_unavailable)
+            )
     }
 }

@@ -442,6 +442,11 @@ private class StudioContent(
         val exportAnimation = rememberStudioGifExport(draft, images, runtime.idle) {
             runtime.status = it
         }
+        val savedProfile = state.saved.firstOrNull { it.id == activeProfileId }
+        val matchedProfile = savedProfile?.takeIf { it.design == draft }
+        val communityStatus = matchedProfile?.let { profile ->
+            LocalPublishedLibraryResolver.current?.invoke(listOf(profile))?.get(profile.id)
+        }
         val publishDraft = rememberVectorPublicationAction()
         var expertPublication by remember { mutableStateOf<ExpertEditorPublication?>(null) }
         val stageExpert = LocalStageCommunityExpertRecipe.current
@@ -461,7 +466,7 @@ private class StudioContent(
                 images = images,
                 wide = wide,
                 anchor = anchor,
-                profile = state.saved.firstOrNull { it.id == activeProfileId },
+                profile = savedProfile,
                 hasSavedDesign = activeProfileId != null,
                 actions = designActions.copy(publish = publish),
                 canApply = available && runtime.idle,
@@ -479,6 +484,19 @@ private class StudioContent(
                 exportImage = { fileActions.exportImage(draft) },
                 exportAnimation = exportAnimation,
                 publishDraft = shareExpert ?: publishDraft,
+                communityBlocker = if (COMMUNITY_TABLET_ENABLED) {
+                    when {
+                        shareExpert != null || publishDraft != null ||
+                            matchedProfile?.let { designActions.copy(publish = publish).publishAction(it) } != null ->
+                            R.string.editor_community_status_unknown
+                        draft.imageId != null -> R.string.editor_community_raster_unavailable
+                        !bindings.editor.localAuthoring -> R.string.editor_community_original_required
+                        else -> R.string.editor_community_account_unavailable
+                    }
+                } else {
+                    null
+                },
+                communityStatus = communityStatus,
                 historyActions = {
                     val editor = bindings.editor
                     EditorHistoryActions(

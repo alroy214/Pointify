@@ -39,6 +39,8 @@ internal fun StudioCustomizeScreen(
     exportImage: () -> Unit,
     exportAnimation: (() -> Unit)? = null,
     publishDraft: (() -> Unit)? = null,
+    communityBlocker: Int? = null,
+    communityStatus: Int? = null,
     displayScaling: @Composable () -> Unit
 ) {
     StudioCustomizeHeader(reset)
@@ -56,8 +58,14 @@ internal fun StudioCustomizeScreen(
                     profile,
                     actions,
                     shareImage,
-                    publishDraft
-                        ?: profile?.takeIf { it.design == draft }?.let(actions::publishAction)
+                    if (communityStatus == null) {
+                        publishDraft
+                            ?: profile?.takeIf { it.design == draft }?.let(actions::publishAction)
+                    } else {
+                        null
+                    },
+                    communityBlocker,
+                    communityStatus
                 )
             },
             exportMenu = { EditorExportMenu(profile, actions, exportImage, exportAnimation) }

@@ -46,6 +46,7 @@ import org.junit.Rule
 import org.junit.Test
 
 private const val STORE_SETTLE_TIMEOUT_MS = 5_000L
+private const val HOLD_BUFFER_MS = 100L
 
 @Suppress("MagicNumber")
 private fun fixturePointer() = CommunityPointer("Arrow", -1, -16777216, 28.0, 1.5, 1.0, 0.16, 0.12)
@@ -86,7 +87,8 @@ class PreviewCommunityCardActionsTest {
             heart.assertIsEnabled().assertIsOff().performTouchInput { down(center) }
             try {
                 // Let the long-press detector fire with the pointer still held.
-                compose.mainClock.advanceTimeBy(ViewConfiguration.getLongPressTimeout().toLong() + 100L)
+                val holdMillis = ViewConfiguration.getLongPressTimeout().toLong() + HOLD_BUFFER_MS
+                compose.mainClock.advanceTimeBy(holdMillis)
                 fixture.assertFavorite(present = true)
             } finally {
                 heart.performTouchInput { up() }

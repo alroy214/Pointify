@@ -9,6 +9,8 @@ import tempfile
 import zipfile
 
 HOST = "com.alroy.pointify"
+PREVIEW_HOST = "com.alroy.pointify.preview"
+PREVIEW_CERT = "5ed9ec9592fec30042bae9b576120d7052b0acdf487f5d33d40b97830fe440fa"
 COMPANION = "com.alroy.pointify.enabler"
 ENGINE = "Lcom/alroy/pointify/engine/"
 RESULT = ENGINE + "EngineResult;"
@@ -124,6 +126,7 @@ def inspect_dex(apk, dexdump):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", type=Path, required=True)
+    parser.add_argument("--preview-host", type=Path)
     parser.add_argument("--companion", type=Path, required=True)
     parser.add_argument("--cert-sha256", required=True, help="Approved PUBLIC certificate SHA-256; never a key")
     parser.add_argument("--java", default="java")
@@ -138,6 +141,10 @@ def main():
         with path.open("rb") as artifact:
             print(package + " SHA256=" + hashlib.file_digest(artifact, "sha256").hexdigest())
     inspect_dex(args.host, args.dexdump)
+    if args.preview_host is not None:
+        verify_signer(args.preview_host, fingerprint(PREVIEW_CERT), args.java, args.apksig_jar)
+        verify_manifest(run(args.aapt2, "dump", "badging", args.preview_host), PREVIEW_HOST, 37)
+        inspect_dex(args.preview_host, args.dexdump)
     print("PASS: exact packages, SDKs, signer pin and retained host DEX ABI; runtime NOT verified")
 
 

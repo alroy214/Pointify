@@ -4,6 +4,18 @@
   "releases": [
     {
       "version": "0.2.29",
+      "versionName": "0.2.29-preview-758",
+      "versionCode": 100758,
+      "title": "Pointify Preview 758",
+      "notes": "Signed consolidated PR 95 Preview with individual Vector publication restore and legacy account visibility repair.",
+      "published": "2026-12-15T15:50:08Z",
+      "bytes": 6125765,
+      "sha256": "e1b9d70a435447dac3d0511fad93bad9b7885f3ad6b3804c6cab1cdf93b5f4f2",
+      "downloadUrl": "https://github.com/alroy214/Pointify/releases/download/pointify-pr-95-49574029506-1/Pointify.0.2.29.Preview.758.apk",
+      "releaseUrl": "https://github.com/alroy214/Pointify/releases/tag/pointify-pr-95-49574029506-1"
+    },
+    {
+      "version": "0.2.29",
       "versionName": "0.2.29-preview-757",
       "versionCode": 100757,
       "title": "Pointify Preview 757",

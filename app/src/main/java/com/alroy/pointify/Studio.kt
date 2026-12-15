@@ -484,33 +484,28 @@ private class StudioContent(
                 exportImage = { fileActions.exportImage(draft) },
                 exportAnimation = exportAnimation,
                 publishDraft = shareExpert ?: publishDraft,
-                communityBlocker = if (COMMUNITY_TABLET_ENABLED) {
-                    when {
-                        shareExpert != null || publishDraft != null ||
-                            matchedProfile?.let { designActions.copy(publish = publish).publishAction(it) } != null ->
-                            R.string.editor_community_status_unknown
-                        draft.imageId != null -> R.string.editor_community_raster_unavailable
-                        !bindings.editor.localAuthoring -> R.string.editor_community_original_required
-                        else -> R.string.editor_community_account_unavailable
-                    }
-                } else {
-                    null
-                },
+                communityBlocker = communityShareBlocker(
+                    shareExpert != null || publishDraft != null,
+                    matchedProfile
+                ),
                 communityStatus = communityStatus,
-                historyActions = {
-                    val editor = bindings.editor
-                    EditorHistoryActions(
-                        enabled = runtime.idle,
-                        canUndo = editor.history.canUndo,
-                        canRedo = editor.history.canRedo,
-                        undo = editor::undo,
-                        redo = editor::redo
-                    )
-                }
+                historyActions = { StudioEditorHistory() }
             ) {
                 Scaling(anchor)
             }
         }
+    }
+
+    @Composable
+    private fun StudioEditorHistory() {
+        val editor = bindings.editor
+        EditorHistoryActions(
+            enabled = runtime.idle,
+            canUndo = editor.history.canUndo,
+            canRedo = editor.history.canRedo,
+            undo = editor::undo,
+            redo = editor::redo
+        )
     }
 
     @Composable

@@ -58,12 +58,7 @@ internal fun StudioCustomizeScreen(
                     profile,
                     actions,
                     shareImage,
-                    if (communityStatus == null) {
-                        publishDraft
-                            ?: profile?.takeIf { it.design == draft }?.let(actions::publishAction)
-                    } else {
-                        null
-                    },
+                    communityShareAction(communityStatus, publishDraft, profile, draft, actions),
                     communityBlocker,
                     communityStatus
                 )
@@ -116,5 +111,31 @@ private fun StudioCustomizeHeader(reset: () -> Unit) {
             )
         }
         ResetButton(stringResource(R.string.ui_design), reset)
+    }
+}
+
+private fun communityShareAction(
+    communityStatus: Int?,
+    publishDraft: (() -> Unit)?,
+    profile: SavedPointer?,
+    draft: PointerDesign,
+    actions: DesignActions
+): (() -> Unit)? {
+    if (communityStatus != null) return null
+    return publishDraft ?: profile?.takeIf { it.design == draft }?.let(actions::publishAction)
+}
+
+internal fun communityShareBlocker(
+    hasShareAction: Boolean,
+    hasSavedAction: Boolean,
+    hasImage: Boolean,
+    localAuthoring: Boolean
+): Int? {
+    if (!COMMUNITY_TABLET_ENABLED) return null
+    return when {
+        hasShareAction || hasSavedAction -> R.string.editor_community_status_unknown
+        hasImage -> R.string.editor_community_raster_unavailable
+        !localAuthoring -> R.string.editor_community_original_required
+        else -> R.string.editor_community_account_unavailable
     }
 }

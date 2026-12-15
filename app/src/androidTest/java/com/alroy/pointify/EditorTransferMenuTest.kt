@@ -44,6 +44,7 @@ class EditorTransferMenuTest {
         compose.onNodeWithTag("editor-share")
             .assertTextEquals(context.getString(R.string.editor_share_design))
     }
+
     @Test
     fun unavailableCommunityShareRemainsVisibleWithReason() {
         val actions = DesignActions(emptySet(), true, {}, {}, {})

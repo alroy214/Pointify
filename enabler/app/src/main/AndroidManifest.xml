@@ -1,5 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <queries><package android:name="com.alroy.pointify"/></queries>
+    <queries>
+        <package android:name="com.alroy.pointify"/>
+        <package android:name="com.alroy.pointify.preview"/>
+    </queries>
     <application android:label="Pointify Enabler" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:allowBackup="false" android:supportsRtl="true" android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <provider android:name=".BridgeProvider" android:authorities="com.alroy.pointify.enabler.bridge" android:exported="true"/>
         <activity android:name=".SetupActivity" android:exported="true">

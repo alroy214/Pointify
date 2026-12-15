@@ -35,6 +35,7 @@ import com.alroy.pointify.community.CommunityOwnDesignBadge
 import com.alroy.pointify.community.GalleryDesign
 import com.alroy.pointify.community.GalleryLoadState
 import com.alroy.pointify.community.LocalCommunityCursorTrial
+import com.alroy.pointify.community.LocalCommunityMotionPreview
 import com.alroy.pointify.community.firebase.ExpertRecipeSubmission
 import com.alroy.pointify.community.firebase.FirebaseCommunityHostSession
 import com.alroy.pointify.community.firebase.HttpsExpertPublicCatalogSource
@@ -182,6 +183,9 @@ internal fun NativeCommunityHost(state: NativeHostState, onExit: () -> Unit) {
     CompositionLocalProvider(
         LocalCommunityCursorTrial provides {
             rememberCommunityCursorTrial(it)
+        },
+        LocalCommunityMotionPreview provides { item, preview ->
+            CommunityVectorMotionPreview(item, preview)
         }
     ) {
         NativeCommunityHostContent(state, onExit)

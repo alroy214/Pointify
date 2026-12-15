@@ -45,6 +45,7 @@ import com.alroy.pointify.designer.PointifyExpertMount
 import com.alroy.pointify.engine.AdaptiveScalingService
 import com.alroy.pointify.engine.CursorGif
 import com.alroy.pointify.engine.PointerRequests
+import com.alroy.pointify.engine.SamsungEngine
 import com.alroy.pointify.notifications.BackupRestoreNotice
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -136,7 +137,7 @@ class MainActivity : ComponentActivity() {
             val controller = ActiveStillPointerController(this, model)
             StillImageCursorControls(
                 startCursor = controller::start,
-                stop = { imageId ->
+                stop = { key ->
                     lifecycleScope.launch {
                         recoverOperation<Unit>(onFailure = {
                             Toast.makeText(
@@ -144,7 +145,7 @@ class MainActivity : ComponentActivity() {
                                 R.string.error_rollback_pointer,
                                 Toast.LENGTH_LONG
                             ).show()
-                        }) { controller.stop(imageId) }
+                        }) { controller.stop(key) }
                     }
                 }
             )
@@ -163,6 +164,7 @@ class MainActivity : ComponentActivity() {
         CompositionLocalProvider(
             LocalExpertGifActions provides action,
             LocalStillImageCursorControls provides still,
+            LocalCursorAnimationAvailable provides remember(model) { SamsungEngine().available },
             LocalImportedGifTrial provides importedTrial
         ) {
             PointifyExpertMount { StudioWithGifTrial(state, model) }

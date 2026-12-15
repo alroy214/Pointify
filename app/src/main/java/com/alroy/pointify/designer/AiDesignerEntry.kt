@@ -225,17 +225,23 @@ private fun DesignerSheet(
                         )
                     }
                 }
-                if (state.phase == DesignerPhase.READY || state.phase == DesignerPhase.GENERATING) {
-                    DesignerFooter(
-                        state.candidate,
-                        description.isNotBlank(),
-                        use,
-                        generating = state.phase == DesignerPhase.GENERATING
-                    ) {
-                        generate(description)
-                    }
-                }
+                BasicDesignActions(state, description, use, generate)
             }
+        }
+    }
+}
+
+@Composable
+private fun BasicDesignActions(
+    state: DesignerState,
+    description: String,
+    use: (PointerDesign) -> Unit,
+    generate: (String) -> Unit
+) {
+    val generating = state.phase == DesignerPhase.GENERATING
+    if (state.phase == DesignerPhase.READY || generating) {
+        DesignerFooter(state.candidate, description.isNotBlank(), use, generating = generating) {
+            generate(description)
         }
     }
 }

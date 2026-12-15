@@ -73,7 +73,8 @@ internal fun StudioCommunityAccountPage(close: () -> Unit, openSettings: () -> U
             settingsLabel = stringResource(R.string.ui_settings),
             onSettings = openSettings,
             privacy = owner.accountVisibility.collectAsState().value,
-            retryProfile = state::openGallery
+            retryProfile = state::openGallery,
+            expandableDesigns = true
         )
     }
 }

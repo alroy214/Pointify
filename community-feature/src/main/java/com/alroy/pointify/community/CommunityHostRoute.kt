@@ -1,6 +1,7 @@
 package com.alroy.pointify.community
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -227,6 +229,7 @@ private fun CommunityProfilePage(
     privacy: CommunityAccountPrivacyGateway? = null,
     embedded: Boolean = false,
     retryProfile: (() -> Unit)? = null,
+    expandableDesigns: Boolean = false,
 ) {
     val container = if (embedded) Modifier.fillMaxWidth() else Modifier.fillMaxSize()
     val body = if (embedded) Modifier.fillMaxWidth() else {
@@ -242,6 +245,7 @@ private fun CommunityProfilePage(
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = MaterialTheme.shapes.extraLarge,
+                    border = if (embedded) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                     ),
@@ -250,7 +254,11 @@ private fun CommunityProfilePage(
                 }
             }
             if (session != null) {
-                OwnPublicationsSection(session.ownPublications, onPublish, preview)
+                if (expandableDesigns) {
+                    ExpandableAccountDesigns(session.ownPublications, preview)
+                } else {
+                    OwnPublicationsSection(session.ownPublications, onPublish, preview)
+                }
             } else {
                 Text(stringResource(R.string.community_load_failed))
                 if (retryProfile != null) {
@@ -276,6 +284,21 @@ private fun CommunityProfilePage(
     }
 }
 
+@Composable
+private fun ExpandableAccountDesigns(
+    controller: OwnPublicationsController,
+    preview: @Composable (GalleryDesign, Modifier) -> Unit,
+) {
+    var expanded by rememberSaveable(controller) { mutableStateOf(false) }
+    OutlinedButton(
+        onClick = { expanded = !expanded },
+        modifier = Modifier.fillMaxWidth().testTag("community-account-designs"),
+    ) {
+        Text(stringResource(if (expanded) R.string.community_close else R.string.community_my_designs))
+    }
+    if (expanded) OwnPublicationsSection(controller, onPublish = null, preview = preview)
+}
+
 /** Account management remains available even when the catalog cannot be loaded. */
 @Composable
 fun CommunityAccountDestination(
@@ -289,6 +312,7 @@ fun CommunityAccountDestination(
     privacy: CommunityAccountPrivacyGateway? = null,
     embedded: Boolean = false,
     retryProfile: (() -> Unit)? = null,
+    expandableDesigns: Boolean = false,
 ) {
     val state by account.state.collectAsState()
     val editable = session?.takeIf { it.gallery.canInteract }
@@ -312,6 +336,7 @@ fun CommunityAccountDestination(
             privacy = privacy,
             embedded = embedded,
             retryProfile = retryProfile,
+            expandableDesigns = expandableDesigns,
         )
     } else {
         CommunityAccountRoute(

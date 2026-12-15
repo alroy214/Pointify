@@ -171,7 +171,7 @@ private fun BasicRoute(
         return
     }
     val state by session.state.collectAsState()
-    key(session) {
+    key(basic.selected) {
         BasicDesignerContent(
             session,
             state,

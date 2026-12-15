@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -84,22 +85,27 @@ internal fun DesignerPrompt(
     changeDescription: (String) -> Unit,
     clear: () -> Unit,
     guided: Boolean = false,
-    noCandidate: Boolean = false
+    noCandidate: Boolean = false,
+    enabled: Boolean = true
 ) {
     if (guided) {
         if (candidate != null) DesignerCandidate(candidate, images)
-        GuidedBasicFields(changeDescription, clear, noCandidate)
+        GuidedBasicFields(changeDescription, clear, noCandidate, enabled)
         return
     }
-    DesignerPromptField(description, changeDescription)
+    DesignerPromptField(description, changeDescription, enabled)
     if (noCandidate) Text(stringResource(R.string.designer_text_try_description))
     if (candidate != null) DesignerCandidate(candidate, images)
     if (description.isNotEmpty() || candidate != null) {
-        TextButton(onClick = clear, modifier = Modifier.testTag("designer-clear")) {
+        TextButton(
+            onClick = clear,
+            enabled = enabled,
+            modifier = Modifier.testTag("designer-clear")
+        ) {
             Text(stringResource(R.string.designer_clear))
         }
     }
-    DesignerSuggestions(description, changeDescription)
+    DesignerSuggestions(description, changeDescription, enabled)
 }
 
 @Composable
@@ -107,9 +113,14 @@ internal fun <T> DesignerFooter(
     candidate: T?,
     canGenerate: Boolean,
     use: (T) -> Unit,
+    generating: Boolean = false,
     generate: () -> Unit
 ) {
-    HorizontalDivider()
+    if (generating) {
+        LinearProgressIndicator(Modifier.fillMaxWidth().height(1.dp).testTag("designer-generating"))
+    } else {
+        HorizontalDivider()
+    }
     Row(
         Modifier.fillMaxWidth().testTag(
             "designer-footer"
@@ -120,7 +131,7 @@ internal fun <T> DesignerFooter(
         if (candidate != null) {
             OutlinedButton(
                 onClick = generate,
-                enabled = canGenerate,
+                enabled = canGenerate && !generating,
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("designer-regenerate")
             ) {
                 Text(stringResource(R.string.designer_regenerate))
@@ -128,7 +139,7 @@ internal fun <T> DesignerFooter(
         }
         Button(
             onClick = { if (candidate != null) use(candidate) else generate() },
-            enabled = candidate != null || canGenerate,
+            enabled = !generating && (candidate != null || canGenerate),
             modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag(
                 if (candidate != null) "designer-use" else "designer-generate"
             )

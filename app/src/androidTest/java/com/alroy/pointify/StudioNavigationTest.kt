@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.filterToOne
 import androidx.compose.ui.test.hasAnyAncestor
@@ -111,7 +112,10 @@ class StudioNavigationTest {
             tab.assertDoesNotExist()
             return
         }
-        tab.performClick()
+        select("Community")
+        mainList().assertIsDisplayed()
+        compose.onNodeWithTag("home-community-showcase").assertIsDisplayed()
+        tab.performSemanticsAction(SemanticsActions.OnLongClick)
         compose.onNodeWithTag("community-offline-demo").assertIsDisplayed()
         val title = compose.activity.getString(R.string.ui_community_arrow)
         compose.onNode(hasText(title) and hasClickAction()).performClick()
@@ -136,14 +140,14 @@ class StudioNavigationTest {
         select("Settings")
         val savedHome = scrollPosition("studio-main-scroll")
         assertTrue(savedHome > pointers)
-        select("Community")
+        compose.onNodeWithTag("nav-Community").performSemanticsAction(SemanticsActions.OnLongClick)
         compose.onNodeWithTag("community-offline-demo").assertIsDisplayed()
         compose.onNodeWithTag("studio-back").performClick()
         mainList()
         compose.waitForIdle()
         assertEquals(savedHome, scrollPosition("studio-main-scroll"), 2f)
 
-        select("Community")
+        compose.onNodeWithTag("nav-Community").performSemanticsAction(SemanticsActions.OnLongClick)
         select("Library")
         mainList()
         compose.onNodeWithTag("studio-home-positioning").assertDoesNotExist()
@@ -164,6 +168,17 @@ class StudioNavigationTest {
         select("Library")
         mainList().assertIsDisplayed()
         assertEquals(pointers, scrollPosition("studio-main-scroll"), 2f)
+
+        if (COMMUNITY_TABLET_ENABLED) {
+            select("Community")
+            mainList().assertIsDisplayed()
+            compose.onNodeWithTag("home-community-showcase").assertIsDisplayed()
+            compose.onNodeWithTag(
+                "nav-Community"
+            ).performSemanticsAction(SemanticsActions.OnLongClick)
+            compose.onNodeWithTag("studio-back").assertIsDisplayed()
+            compose.onNodeWithTag("studio-main-scroll").assertDoesNotExist()
+        }
     }
 
     @Test fun settingsNavigationReachesNaturalContentEnd() {
@@ -191,6 +206,9 @@ class StudioNavigationTest {
         compose.onNodeWithTag("nav-Settings").assertIsSelected()
     }
 
+    private fun editorMenuLabel(resId: Int): String =
+        InstrumentationRegistry.getInstrumentation().targetContext.getString(resId)
+
     private fun enterEditor() {
         mainList()
         select("Editor")
@@ -204,15 +222,14 @@ class StudioNavigationTest {
         compose.onNodeWithTag("editor-share-image")
             .assertIsDisplayed()
             .assertIsEnabled()
-            .assertTextContains("Share Image")
-            .assertTextContains("Current preview as PNG")
+            .assertTextEquals(editorMenuLabel(R.string.editor_share_image))
         compose.onNodeWithTag("editor-share").assertDoesNotExist()
         InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
         compose.onNodeWithTag("editor-export-menu").performScrollTo().performClick()
         compose.onNodeWithTag("editor-export-image")
             .assertIsDisplayed()
             .assertIsEnabled()
-            .assertTextContains("Current preview as PNG; choose where to save")
+            .assertTextEquals(editorMenuLabel(R.string.editor_download_image))
         compose.onNodeWithTag("editor-export").assertDoesNotExist()
     }
 
@@ -385,8 +402,7 @@ class StudioNavigationTest {
         compose.onNodeWithTag("editor-share-image").assertIsEnabled()
         compose.onNodeWithTag("editor-share")
             .assertIsEnabled()
-            .assertTextContains("Share File")
-            .assertTextContains("Last saved design")
+            .assertTextEquals(editorMenuLabel(R.string.editor_share_design))
         InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
         compose.onNodeWithTag("editor-export-menu").performScrollTo().performClick()
         compose.onNodeWithTag("editor-export-image").assertIsEnabled()

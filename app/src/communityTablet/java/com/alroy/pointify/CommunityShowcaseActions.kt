@@ -157,6 +157,8 @@ private fun FavoriteSaveButton(
     )
     val interaction = remember { MutableInteractionSource() }
     val fill = temporaryHeartFill(favorite, pending, interaction)
+    val colors = MaterialTheme.colorScheme
+    val tint = if (enabled || pending != null) colors.primary else colors.onSurfaceVariant
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -180,9 +182,10 @@ private fun FavoriteSaveButton(
                 toggleableState = ToggleableState(favorite)
             }
     ) {
-        FavoriteSaveGlyph(favorite, enabled || pending != null, fill)
+        FavoriteSaveGlyph(favorite, tint, fill)
         Text(
             label,
+            color = tint,
             style = MaterialTheme.typography.labelSmall,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -222,13 +225,8 @@ private fun temporaryHeartFill(
 }
 
 @Composable
-private fun FavoriteSaveGlyph(favorite: Boolean, enabled: Boolean, fill: Float) {
+private fun FavoriteSaveGlyph(favorite: Boolean, tint: Color, fill: Float) {
     val colors = MaterialTheme.colorScheme
-    val tint = when {
-        !enabled -> colors.onSurfaceVariant
-        favorite -> colors.primary
-        else -> colors.onSurface
-    }
     val outline = if (favorite) R.drawable.ic_community_heart_filled else R.drawable.ic_action_heart
     Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
         if (fill > 0f && !favorite) {

@@ -6,6 +6,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -32,7 +33,7 @@ class PreviewCommunityMotionTest {
     val compose = createComposeRule()
 
     @Test
-    fun rtlKeepsThreeExclusiveSectionsAndPublicationOpensItsOwnTab() {
+    fun rtlKeepsTwoExclusiveSectionsAndLegacyAnimatedPublicationFallsBackToShapes() {
         val pending = mutableStateOf<CommunityMotion?>(null)
         val shape =
             GalleryDesign(
@@ -67,10 +68,8 @@ class PreviewCommunityMotionTest {
             val images = compose.onNodeWithTag("community-motion-IMAGES")
             val animated = compose.onNodeWithTag("community-motion-ANIMATED")
             shapes.assertIsSelected()
-            assertTrue(
-                shapes.fetchSemanticsNode().boundsInRoot.center.x >
-                    animated.fetchSemanticsNode().boundsInRoot.center.x
-            )
+            animated.assertDoesNotExist()
+            assertBalancedRtlSegments(shapes, images)
             compose.onNodeWithText(shape.title).assertIsDisplayed()
             compose.onNodeWithText(imported.title).assertDoesNotExist()
             compose.onNodeWithText("IMAGES media source").assertDoesNotExist()
@@ -82,14 +81,15 @@ class PreviewCommunityMotionTest {
             compose.onNodeWithText("ANIMATED media source").assertDoesNotExist()
 
             compose.runOnIdle { pending.value = CommunityMotion.ANIMATED }
-            animated.assertIsSelected()
-            compose.onNodeWithText("ANIMATED media source").assertIsDisplayed()
-            compose.onNodeWithText("IMAGES media source").assertDoesNotExist()
-
-            compose.runOnIdle { pending.value = null }
-            shapes.performClick()
             shapes.assertIsSelected()
+            animated.assertDoesNotExist()
+            compose.onNodeWithText("ANIMATED media source").assertDoesNotExist()
+            compose.onNodeWithText("IMAGES media source").assertDoesNotExist()
             compose.onNodeWithText(shape.title).assertIsDisplayed()
+
+            compose.runOnIdle { pending.value = CommunityMotion.IMAGES }
+            images.assertIsSelected()
+            compose.onNodeWithText("IMAGES media source").assertIsDisplayed()
         } finally {
             compose.runOnIdle { gallery.close() }
         }
@@ -110,6 +110,16 @@ class PreviewCommunityMotionTest {
         assertFalse(hasActualExpertMotion(repeats.toByteArray()))
         assertFalse(hasActualExpertMotion(byteArrayOf(1, 2, 3)))
         assertTrue(hasActualExpertMotion(Base64.decode(MOVING, Base64.DEFAULT)))
+    }
+
+    private fun assertBalancedRtlSegments(
+        shapes: SemanticsNodeInteraction,
+        images: SemanticsNodeInteraction
+    ) {
+        val shapeBounds = shapes.fetchSemanticsNode().boundsInRoot
+        val imageBounds = images.fetchSemanticsNode().boundsInRoot
+        assertTrue(shapeBounds.center.x > imageBounds.center.x)
+        assertTrue(kotlin.math.abs(shapeBounds.width - imageBounds.width) <= 1f)
     }
 
     private object FixtureSocial : CommunitySocialRepository {

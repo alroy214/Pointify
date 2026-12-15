@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -16,11 +16,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +40,7 @@ import com.alroy.pointify.StillImageCursorControls
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerDesign
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 private const val CENTER_HOTSPOT = .5f
@@ -66,6 +67,11 @@ internal fun ExpertDesignerContent(
     val inspection = rememberExpertVocabulary(session, description)
     val accepted = !session.validatesVocabulary || inspection?.modelPrompt != null
     val scope = rememberCoroutineScope()
+    var generation by remember(session) { mutableStateOf<Job?>(null) }
+    val foreground = LocalDesignerForeground.current
+    LaunchedEffect(foreground) {
+        if (!foreground) generation?.cancel()
+    }
     val setup = LocalExpertLabSetup.current
     val cursorMotion = LocalStillImageCursorControls.current
     ExpertDesignerSheet(
@@ -73,18 +79,25 @@ internal fun ExpertDesignerContent(
         description,
         {
             if (description != it) {
-                state = ExpertEditorState()
+                state = state.copy(failed = false, unsupported = false)
             }
             description = it
         },
         switchToBasic,
         toggleMotion = { state = state.copy(animate = it) },
         generate = {
-            if (accepted && !state.generating) {
-                val previous = state.draft
-                state = ExpertEditorState(generating = true)
+            if (foreground && accepted && !state.generating) {
+                val previous = state
                 val prompt = description
-                scope.launch { state = generateExpertDraft(session, prompt, previous) }
+                state = previous.copy(generating = true, failed = false, unsupported = false)
+                generation = scope.launch {
+                    try {
+                        state = generateExpertDraft(session, prompt, previous)
+                    } catch (cancelled: CancellationException) {
+                        state = previous
+                        throw cancelled
+                    }
+                }
             }
         },
         use = { draft ->
@@ -127,16 +140,16 @@ private fun rememberExpertPrompt(session: ExpertRasterSession): MutableState<Str
 private suspend fun generateExpertDraft(
     session: ExpertRasterSession,
     prompt: String,
-    previous: ExpertRasterDraft?
+    previous: ExpertEditorState
 ): ExpertEditorState = try {
     val draft = session.generate(prompt)
-    ExpertEditorState(draft = draft, failed = draft == null)
+    previous.copy(draft = draft ?: previous.draft, failed = draft == null, unsupported = false)
 } catch (_: UnsupportedExpertPrompt) {
-    ExpertEditorState(draft = previous, unsupported = true)
+    previous.copy(unsupported = true, failed = false)
 } catch (e: CancellationException) {
     throw e
 } catch (_: Exception) {
-    ExpertEditorState(failed = true)
+    previous.copy(failed = true, unsupported = false)
 }
 
 @Composable
@@ -153,28 +166,31 @@ private fun ExpertDesignerSheet(
     accepted: Boolean,
     vocabulary: @Composable () -> Unit
 ) {
+    val interactive = LocalDesignerForeground.current && !state.generating
     BoxWithConstraints(
         Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(12.dp),
-        contentAlignment = Alignment.Center
+        contentAlignment = Alignment.TopCenter
     ) {
         Surface(
-            modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth().heightIn(max = maxHeight),
+            modifier = Modifier.widthIn(
+                max = 640.dp
+            ).fillMaxWidth().height(maxHeight.coerceAtMost(720.dp)),
             shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow
         ) {
             Column {
                 DesignerHeader(dismiss)
                 Column(
-                    Modifier.weight(1f, fill = false).fillMaxWidth()
+                    Modifier.weight(1f).fillMaxWidth()
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 20.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    DesignerExpert(switchToBasic.takeUnless { state.generating }, checked = true)
+                    DesignerExpert(switchToBasic.takeIf { interactive }, checked = true)
                     DesignerPromptField(
                         description,
                         changeDescription,
-                        enabled = !state.generating,
+                        enabled = interactive,
                         tag = "designer-expert-prompt"
                     )
                     vocabulary()
@@ -182,14 +198,13 @@ private fun ExpertDesignerSheet(
                         ExpertPreview(draft, state.animate, toggleMotion)
                         ExpertCommunityReviewButton(draft, animated = false, dismiss = dismiss)
                     }
-                    DesignerSuggestions(description, changeDescription, enabled = !state.generating)
+                    DesignerSuggestions(description, changeDescription, enabled = interactive)
                     setup?.content?.invoke()
                     ExpertFailureText(state)
-                    if (state.generating) LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
                 ExpertFooter(
                     state,
-                    accepted && description.isNotBlank() && setup?.ready != false,
+                    interactive && accepted && description.isNotBlank() && setup?.ready != false,
                     generate,
                     use
                 )
@@ -243,6 +258,7 @@ private fun ExpertFooter(
         candidate = draft,
         canGenerate = hasDescription && !state.generating,
         use = use,
+        generating = state.generating,
         generate = generate
     )
 }

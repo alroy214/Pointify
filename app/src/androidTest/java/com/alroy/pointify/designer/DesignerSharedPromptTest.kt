@@ -163,7 +163,8 @@ class DesignerSharedPromptTest {
         awaitPrompt("designer-expert-prompt").assertTextContains("Blue dragon")
 
         compose.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.CREATED }
-        compose.onNodeWithTag("designer-expert-prompt").assertDoesNotExist()
+        compose.onNodeWithTag("designer-expert-prompt").assertIsNotEnabled()
+            .assertTextContains("Blue dragon")
         compose.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.RESUMED }
 
         awaitPrompt("designer-expert-prompt").assertTextContains("Blue dragon")

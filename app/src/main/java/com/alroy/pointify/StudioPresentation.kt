@@ -60,6 +60,8 @@ internal fun StudioScaffold(
         includeAccount = accountAvatar != null
     )
     val selected = if (page == Screen.Home) visibleSection else page
+    val homeTab = selected.takeIf { page == Screen.Home && requestedSection == null }
+    val bottomProgress = bottomIndicatorTarget(homeTab, accountAvatar != null, progress)
     val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= StudioDimensions.WideLayoutBreakpoint
@@ -94,7 +96,7 @@ internal fun StudioScaffold(
                 bottomBar = {
                     if (!rail) {
                         StudioBottomBar(
-                            progress,
+                            bottomProgress,
                             selected,
                             select = onSelect,
                             expand = onExpand,
@@ -183,7 +185,7 @@ internal fun StudioScreenRouter(
     navigation: StudioNavigationState,
     wide: Boolean,
     compact: Boolean,
-    problem: String?,
+    problem: StudioPointerMessage?,
     home: @Composable () -> Unit,
     library: @Composable () -> Unit,
     editor: @Composable ((DetailAnchor) -> Modifier) -> Unit,
@@ -255,13 +257,19 @@ private fun StudioHomeViewport(
 }
 
 @Composable
-private fun StudioProblemBanner(problem: String?) {
+internal fun StudioProblemBanner(problem: StudioPointerMessage?) {
     if (problem == null) return
-    Surface(shape = panelShape, color = MaterialTheme.colorScheme.errorContainer) {
-        Text(
-            problem,
-            Modifier.fillMaxWidth().padding(16.dp),
-            color = MaterialTheme.colorScheme.onErrorContainer
-        )
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.testTag(
+            if (problem.failure) "studio-pointer-error" else "studio-pointer-availability"
+        ),
+        shape = panelShape,
+        color = if (problem.failure) colors.errorContainer else colors.surfaceContainerHigh,
+        contentColor = if (problem.failure) colors.onErrorContainer else colors.onSurfaceVariant
+    ) {
+        Text(problem.text, Modifier.fillMaxWidth().padding(StudioDimensions.PanelPadding))
     }
 }
+
+internal data class StudioPointerMessage(val text: String, val failure: Boolean)

@@ -202,7 +202,7 @@
     <string name="error_preview_pointer">Couldn’t try the pointer. You can still save the design.</string>
     <string name="error_restore_pointer">Couldn’t restore the pointer. Try again.</string>
     <string name="error_import_design">Couldn’t open this file. Try a Pointify design, image, or supported GIF.</string>
-    <string name="error_unsupported_device">System pointer changes are unavailable right now. You can still create and save designs.</string>
+    <string name="status_system_pointer_unavailable">Pointify can’t apply a system pointer right now. You can still create and save designs.</string>
     <string name="a11y_back">Back</string>
     <string name="a11y_expand_section">Expand %1$s</string>
     <string name="a11y_reset_section">Restore defaults: %1$s</string>

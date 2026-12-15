@@ -4,7 +4,6 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -92,28 +91,18 @@ private fun EditorMenuItem(
     @DrawableRes icon: Int,
     tag: String,
     destructive: Boolean = false,
-    @StringRes detail: Int? = null,
     click: () -> Unit
 ) {
     DropdownMenuItem(
         text = {
-            Column {
-                Text(
-                    stringResource(label),
-                    color = if (destructive) {
-                        MaterialTheme.colorScheme.error
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    }
-                )
-                if (detail != null) {
-                    Text(
-                        stringResource(detail),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+            Text(
+                stringResource(label),
+                color = if (destructive) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurface
                 }
-            }
+            )
         },
         leadingIcon = { StudioVectorIcon(icon, StudioDimensions.ActionIcon) },
         modifier = Modifier.testTag(tag),
@@ -137,8 +126,7 @@ internal fun EditorShareMenu(
         EditorMenuItem(
             R.string.editor_share_image,
             StudioGlyph.Image.drawable,
-            "editor-share-image",
-            detail = R.string.editor_transfer_current_preview
+            "editor-share-image"
         ) {
             close()
             shareImage()
@@ -147,8 +135,7 @@ internal fun EditorShareMenu(
             EditorMenuItem(
                 R.string.editor_share_design,
                 StudioGlyph.Share.drawable,
-                "editor-share",
-                detail = R.string.editor_transfer_last_saved
+                "editor-share"
             ) {
                 close()
                 actions.share(profile)
@@ -173,8 +160,7 @@ internal fun EditorExportMenu(
         EditorMenuItem(
             R.string.editor_download_image,
             StudioGlyph.Image.drawable,
-            "editor-export-image",
-            detail = R.string.editor_transfer_png_destination
+            "editor-export-image"
         ) {
             close()
             exportImage()
@@ -183,8 +169,7 @@ internal fun EditorExportMenu(
             EditorMenuItem(
                 R.string.editor_export_design,
                 StudioGlyph.Export.drawable,
-                "editor-export",
-                detail = R.string.editor_transfer_last_saved
+                "editor-export"
             ) {
                 close()
                 actions.export(profile)

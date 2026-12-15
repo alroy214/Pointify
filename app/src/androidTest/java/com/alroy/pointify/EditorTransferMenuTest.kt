@@ -31,12 +31,16 @@ class EditorTransferMenuTest {
         }
 
         compose.onNodeWithTag("editor-export-menu").performClick()
-        compose.onNodeWithTag("editor-export-image").assertTextEquals(context.getString(R.string.editor_download_image))
-        compose.onNodeWithTag("editor-export").assertTextEquals(context.getString(R.string.editor_export_design))
+        compose.onNodeWithTag("editor-export-image")
+            .assertTextEquals(context.getString(R.string.editor_download_image))
+        compose.onNodeWithTag("editor-export")
+            .assertTextEquals(context.getString(R.string.editor_export_design))
         compose.onNodeWithTag("editor-export").performClick()
 
         compose.onNodeWithTag("editor-share-menu").performClick()
-        compose.onNodeWithTag("editor-share-image").assertTextEquals(context.getString(R.string.editor_share_image))
-        compose.onNodeWithTag("editor-share").assertTextEquals(context.getString(R.string.editor_share_design))
+        compose.onNodeWithTag("editor-share-image")
+            .assertTextEquals(context.getString(R.string.editor_share_image))
+        compose.onNodeWithTag("editor-share")
+            .assertTextEquals(context.getString(R.string.editor_share_design))
     }
 }

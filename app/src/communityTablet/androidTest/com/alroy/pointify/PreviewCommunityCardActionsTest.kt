@@ -1,6 +1,5 @@
 package com.alroy.pointify
 
-import android.view.InputDevice
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -14,15 +13,10 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.test.espresso.Espresso.onView
-import androidx.test.espresso.action.CoordinatesProvider
-import androidx.test.espresso.action.GeneralClickAction
-import androidx.test.espresso.action.Press
-import androidx.test.espresso.action.Tap
-import androidx.test.espresso.matcher.ViewMatchers.isRoot
 import androidx.test.platform.app.InstrumentationRegistry
 import com.alroy.pointify.community.CommunityCategory
 import com.alroy.pointify.community.CommunityDesignPayload
@@ -43,7 +37,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -89,9 +83,7 @@ class PreviewCommunityCardActionsTest {
     fun longPressSavesOnceAndARegularTapStillRemovesTheFavorite() {
         withGrid(verified = false) { fixture ->
             val heart = compose.onNodeWithTag("community-card-heart-${fixture.design.id}")
-            heart.assertIsEnabled().assertIsOff()
-            val center = heart.fetchSemanticsNode().boundsInWindow.center
-            performPlatformLongPress(center.x, center.y)
+            heart.assertIsEnabled().assertIsOff().performTouchInput { longClick() }
             fixture.assertFavorite(present = true)
             heart.assertIsOn().assertIsEnabled().performTouchInput { click() }
             fixture.assertFavorite(present = false)
@@ -123,24 +115,6 @@ class PreviewCommunityCardActionsTest {
     @Test
     fun gridActionsMirrorInRtl() = withGrid(verified = false, rtl = true) { fixture ->
         verifyShareRow(fixture, rtl = true)
-    }
-
-    private fun performPlatformLongPress(x: Float, y: Float) {
-        // Exercise a real Android touch hold rather than a Compose test-clock jump.
-        val coordinates = CoordinatesProvider { root ->
-            val screen = IntArray(2).also(root::getLocationOnScreen)
-            val window = IntArray(2).also(root::getLocationInWindow)
-            floatArrayOf(x + screen[0] - window[0], y + screen[1] - window[1])
-        }
-        onView(isRoot()).perform(
-            GeneralClickAction(
-                Tap.LONG,
-                coordinates,
-                Press.FINGER,
-                InputDevice.SOURCE_TOUCHSCREEN,
-                0
-            )
-        )
     }
 
     private fun verifyShareRow(fixture: CardFixture, rtl: Boolean) {
@@ -284,12 +258,13 @@ class PreviewCommunityCardActionsTest {
 
         fun assertFavorite(present: Boolean) = runBlocking {
             val localId = communityLocalId(design.id)
-            val state = withTimeout(STORE_SETTLE_TIMEOUT_MS) {
+            val state = withTimeoutOrNull(STORE_SETTLE_TIMEOUT_MS) {
                 store.states.first { state ->
                     state.saved.any { it.id == localId } &&
                         ((localId in state.favorites) == present)
                 }
             }
+            checkNotNull(state) { "Saved design did not settle with favorite=$present" }
             assertEquals(1, state.saved.count { it.id == localId })
         }
 

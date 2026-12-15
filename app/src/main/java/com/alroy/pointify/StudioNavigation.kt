@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -87,6 +88,7 @@ private val RailIndicatorSideInset = NavigationIndicatorInset / 2
 private val BottomMorphHeight = 2.dp
 private val RailMorphHeight = 4.dp
 private val NavigationIconSize = 22.dp
+private val NavigationIconSlot = 26.dp
 private val NavigationMinTabWidth = 76.dp
 private val NavigationMinTabWidthWithAccount = 52.dp
 private val NavigationTabHeight = 72.dp
@@ -477,11 +479,12 @@ private fun StudioNavigationTab(
         verticalArrangement = Arrangement.Center
     ) {
         Box(
-            transitionMark.graphicsLayer {
+            Modifier.size(NavigationIconSlot).then(transitionMark).graphicsLayer {
                 scaleX = (1f + NAVIGATION_SCALE_GAIN * weight) * feedback
                 scaleY = scaleX
                 translationY = -(0.5.dp.toPx() * weight)
-            }
+            },
+            contentAlignment = Alignment.Center
         ) {
             CompositionLocalProvider(LocalContentColor provides color, content = glyph)
         }
@@ -491,7 +494,7 @@ private fun StudioNavigationTab(
             style = MaterialTheme.typography.labelMedium,
             color = color,
             fontWeight = if (activeSection == tab) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = if (tab == Screen.Editor) 1 else 2,
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
     }

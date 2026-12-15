@@ -365,7 +365,7 @@ private fun StarButton(
                     scaleY = scaleX
                 }
             ) {
-                StarGlyph(starred, pending)
+                StarGlyph(starred, pending, enabled)
                 Text(design.rating.toString())
             }
             CommunityActionCaption(R.string.community_card_star_label)
@@ -390,7 +390,7 @@ private fun confirmedStarScale(id: String, stamp: Int, starred: Boolean): Float 
 }
 
 @Composable
-private fun StarGlyph(starred: Boolean, pending: Boolean) {
+private fun StarGlyph(starred: Boolean, pending: Boolean, enabled: Boolean) {
     if (pending) {
         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
         return
@@ -406,6 +406,6 @@ private fun StarGlyph(starred: Boolean, pending: Boolean) {
         painterResource(image),
         contentDescription = null,
         modifier = Modifier.size(22.dp).background(glow, CircleShape).padding(1.dp),
-        tint = if (starred) colors.primary else colors.onSurfaceVariant
+        tint = if (starred || enabled) colors.primary else colors.onSurfaceVariant
     )
 }

@@ -37,9 +37,6 @@ internal val LocalDesignerPrompt = staticCompositionLocalOf<MutableState<String>
 
 private data class BasicInputState(
     val active: DesignerSession?,
-    val nano: DesignerSession?,
-    val localText: DesignerSession?,
-    val nanoReady: Boolean,
     val options: List<DesignerInput>,
     val selected: DesignerInput?,
     val available: Boolean
@@ -74,9 +71,6 @@ private fun resolveBasicInputs(
     }
     return BasicInputState(
         active,
-        nano,
-        usableText?.takeIf { textPhase == DesignerPhase.READY },
-        nanoReady,
         options,
         selected,
         available || usableText != null || guided != null
@@ -100,7 +94,6 @@ internal fun DesignerLauncher(
     edit: (PointerDesign) -> Unit
 ) {
     var basicChoice by rememberSaveable { mutableStateOf<DesignerInput?>(null) }
-    var expertChoice by rememberSaveable { mutableStateOf<DesignerInput?>(null) }
     val basic = resolveBasicInputs(session, dialog.open, basicChoice)
     val dismiss = {
         dialog.open = false
@@ -132,10 +125,11 @@ internal fun DesignerLauncher(
                 LocalDesignerPromptField provides sharedField
             ) {
                 if (expert.available && dialog.expertMode) {
-                    ExpertRoute(
-                        expert, images, enabled, edit, dismiss, basic, expertChoice,
-                        { expertChoice = it }, { switchMode(false) }
-                    )
+                    key(expert) {
+                        val returnToBasic: (() -> Unit)? =
+                            if (basic.available) ({ switchMode(false) }) else null
+                        ExpertDesignerContent(expert, images, enabled, edit, dismiss, returnToBasic)
+                    }
                 } else {
                     BasicRoute(
                         basic,
@@ -150,40 +144,6 @@ internal fun DesignerLauncher(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun ExpertRoute(
-    expert: ExpertRasterSession,
-    images: LocalImages,
-    enabled: Boolean,
-    edit: (PointerDesign) -> Unit,
-    dismiss: () -> Unit,
-    basic: BasicInputState,
-    choice: DesignerInput?,
-    choose: (DesignerInput) -> Unit,
-    openBasic: () -> Unit
-) {
-    val options = listOfNotNull(
-        DesignerInput.NANO.takeIf { basic.nanoReady },
-        DesignerInput.DIRECT,
-        DesignerInput.FREE_TEXT.takeIf { basic.localText != null }
-    )
-    val selected = selectDesignerInput(options, choice, basic.nanoReady)
-    val captionSession = when (selected) {
-        DesignerInput.NANO -> basic.nano
-        DesignerInput.FREE_TEXT -> basic.localText
-        else -> null
-    }
-    key(expert) {
-        ExpertDesignerContent(
-            expert, images, enabled, edit, dismiss,
-            openBasic.takeIf { basic.available },
-            captionSession = captionSession,
-            captionFirst = captionSession != null,
-            inputPicker = { DesignerInputPicker(options, selected, choose) }
-        )
     }
 }
 

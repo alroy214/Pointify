@@ -74,6 +74,8 @@ class DesignerSharedPromptTest {
                 .performSemanticsAction(SemanticsActions.OnClick)
             val expertPrompt = awaitPrompt("designer-expert-prompt").performScrollTo()
             expertPrompt.assertTextContains("Blue dragon")
+            compose.onNodeWithTag("designer-input-NANO").assertDoesNotExist()
+            compose.onNodeWithTag("designer-input-FREE_TEXT").assertDoesNotExist()
             compose.onNodeWithTag("designer-prompt").assertDoesNotExist()
             compose.onNodeWithTag("designer-refresh-suggestions").performScrollTo().performClick()
             expertPrompt.assertTextContains("Blue dragon")

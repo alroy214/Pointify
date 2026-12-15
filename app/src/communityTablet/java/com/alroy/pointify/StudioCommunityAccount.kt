@@ -2,11 +2,21 @@ package com.alroy.pointify
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -15,6 +25,7 @@ import com.alroy.pointify.community.CommunityAccountDestination
 import com.alroy.pointify.community.CommunityAccountDialog
 import com.alroy.pointify.community.CommunityAccountStatus
 import com.alroy.pointify.community.CommunityNavigationAvatar
+import com.alroy.pointify.community.R as CommunityR
 
 @Composable
 internal fun studioCommunityAccountAvailable(): Boolean = LocalNativeCommunityHost.current != null
@@ -61,7 +72,53 @@ internal fun StudioCommunityAccountPage(close: () -> Unit, openSettings: () -> U
             close = close,
             settingsLabel = stringResource(R.string.ui_settings),
             onSettings = openSettings,
-            privacy = owner.accountVisibility.collectAsState().value
+            privacy = owner.accountVisibility.collectAsState().value,
+            retryProfile = state::openGallery
         )
+    }
+}
+
+@Composable
+internal fun StudioCommunityHomeProfile(nearProfile: Boolean, openAccount: () -> Unit) {
+    val host = LocalNativeCommunityHost.current
+    val owner = host?.owner
+    val status = owner?.account?.state?.collectAsState()?.value?.status
+    var opened by remember(owner, status) { mutableStateOf(false) }
+    LaunchedEffect(nearProfile, owner, status) {
+        if (nearProfile) opened = true
+    }
+    val deleting = owner?.deletionInProcess?.collectAsState()?.value == true
+    val showProfile = opened && status != CommunityAccountStatus.SIGNED_OUT && !deleting
+    if (host != null && owner != null && showProfile) {
+        CommunityAccountDestination(
+            owner.account,
+            owner.googleAvailable,
+            host.controllers,
+            preview = { design, modifier -> CommunityCatalogPreview(design, modifier) },
+            close = {},
+            settingsLabel = null,
+            onSettings = {},
+            privacy = owner.accountVisibility.collectAsState().value,
+            embedded = true,
+            retryProfile = host::openGallery
+        )
+    } else {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Text(
+                stringResource(R.string.community_nav_you),
+                style = MaterialTheme.typography.titleLarge
+            )
+            OutlinedButton(onClick = openAccount, enabled = owner != null) {
+                Text(
+                    stringResource(
+                        if (status == CommunityAccountStatus.SIGNED_OUT) {
+                            CommunityR.string.community_sign_in
+                        } else {
+                            CommunityR.string.community_my_profile
+                        }
+                    )
+                )
+            }
+        }
     }
 }

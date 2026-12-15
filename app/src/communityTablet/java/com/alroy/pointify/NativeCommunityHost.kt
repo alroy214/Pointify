@@ -89,8 +89,7 @@ internal fun CommunityStudioScope(
         val hostReady = state.controllers == null && !state.failed &&
             lifecycleState.isAtLeast(Lifecycle.State.STARTED)
         if (owner != null && accountReady && hostReady) {
-            state.controllers = runCatching { owner.openGallery(state.bridge) }.getOrNull()
-            state.failed = state.controllers == null
+            state.openGallery()
         }
     }
     CompositionLocalProvider(
@@ -180,16 +179,12 @@ internal fun NativeCommunityHost(state: NativeHostState, onExit: () -> Unit) {
             rememberCommunityCursorTrial(it)
         }
     ) {
-        NativeCommunityHostContent(state, state.bridge, onExit)
+        NativeCommunityHostContent(state, onExit)
     }
 }
 
 @Composable
-private fun NativeCommunityHostContent(
-    state: NativeHostState,
-    bridge: NativeCommunityStudioBridge,
-    onExit: () -> Unit
-) {
+private fun NativeCommunityHostContent(state: NativeHostState, onExit: () -> Unit) {
     Surface(Modifier.fillMaxSize()) {
         val owner = state.owner
         if (owner == null) {
@@ -215,11 +210,7 @@ private fun NativeCommunityHostContent(
                     account = owner.account,
                     googleAvailable = owner.googleAvailable,
                     session = state.controllers,
-                    onOpenGallery = {
-                        state.failed = false
-                        state.controllers = runCatching { owner.openGallery(bridge) }.getOrNull()
-                        state.failed = state.controllers == null
-                    },
+                    onOpenGallery = state::openGallery,
                     onExit = onExit,
                     useStudioBack = true,
                     preview = { design, modifier -> CommunityCatalogPreview(design, modifier) },

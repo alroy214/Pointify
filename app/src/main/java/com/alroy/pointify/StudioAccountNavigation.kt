@@ -34,7 +34,7 @@ internal fun rememberStudioAccountEntry(needsSignIn: Boolean): StudioAccountEntr
 
 internal class StudioAccountEntry(
     private val open: MutableState<StudioAccountDestination>,
-    private val needsSignIn: Boolean
+    val needsSignIn: Boolean
 ) {
     val showsAccount: Boolean get() = !needsSignIn && open.value != StudioAccountDestination.Closed
     val showsSignIn: Boolean get() = needsSignIn && open.value == StudioAccountDestination.SignIn
@@ -58,7 +58,14 @@ internal class StudioAccountNavigation(
 ) {
     val showing: Boolean get() = available && entry.showsAccount
     val avatar: (@Composable () -> Unit)? get() = if (available) accountAvatar else null
+    val profile: (@Composable () -> Unit)? get() = if (available) homeProfile else null
     val content: (@Composable () -> Unit)? get() = if (showing) accountPage else null
+
+    private val homeProfile: @Composable () -> Unit = {
+        val nearProfile = navigation.scroll.scrollProgress > homeSections.lastIndex ||
+            navigation.scroll.pendingSection == Screen.Account
+        StudioCommunityHomeProfile(nearProfile, entry::request)
+    }
 
     private val accountPage: @Composable () -> Unit = {
         StudioCommunityAccountPage(close = ::close, openSettings = { expand(Screen.Settings) })
@@ -75,7 +82,15 @@ internal class StudioAccountNavigation(
         if (showing) close() else navigation.back()
     }
 
-    fun select(section: Screen) = switch(section, navigation::select)
+    fun select(section: Screen) {
+        val scrollToProfile = available && canNavigate && !entry.needsSignIn
+        if (section == Screen.Account && scrollToProfile) {
+            close()
+            navigation.select(section)
+        } else {
+            switch(section, navigation::select)
+        }
+    }
 
     fun expand(section: Screen) = switch(section) { navigation.expand(it) }
 

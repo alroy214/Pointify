@@ -225,11 +225,16 @@ private fun CommunityProfilePage(
     settingsLabel: String? = null,
     onSettings: () -> Unit = {},
     privacy: CommunityAccountPrivacyGateway? = null,
+    embedded: Boolean = false,
+    retryProfile: (() -> Unit)? = null,
 ) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    val container = if (embedded) Modifier.fillMaxWidth() else Modifier.fillMaxSize()
+    val body = if (embedded) Modifier.fillMaxWidth() else {
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+    }
+    Box(container, contentAlignment = Alignment.TopCenter) {
         Column(
-            Modifier.widthIn(max = 640.dp).fillMaxSize()
-                .verticalScroll(rememberScrollState()).padding(16.dp),
+            Modifier.widthIn(max = 640.dp).then(body).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(stringResource(R.string.community_my_profile), style = MaterialTheme.typography.headlineSmall)
@@ -248,6 +253,11 @@ private fun CommunityProfilePage(
                 OwnPublicationsSection(session.ownPublications, onPublish, preview)
             } else {
                 Text(stringResource(R.string.community_load_failed))
+                if (retryProfile != null) {
+                    OutlinedButton(onClick = retryProfile) {
+                        Text(stringResource(R.string.community_retry))
+                    }
+                }
             }
             if (settingsLabel != null) {
                 OutlinedButton(
@@ -274,13 +284,15 @@ fun CommunityAccountDestination(
     session: CommunityHostControllers?,
     preview: @Composable (GalleryDesign, Modifier) -> Unit,
     close: () -> Unit,
-    settingsLabel: String,
+    settingsLabel: String?,
     onSettings: () -> Unit,
     privacy: CommunityAccountPrivacyGateway? = null,
+    embedded: Boolean = false,
+    retryProfile: (() -> Unit)? = null,
 ) {
     val state by account.state.collectAsState()
     val editable = session?.takeIf { it.gallery.canInteract }
-    BackHandler {
+    BackHandler(enabled = !embedded) {
         val profile = editable?.profile
         when {
             profile?.state?.value?.sources != null -> profile.closePicker()
@@ -298,12 +310,15 @@ fun CommunityAccountDestination(
             settingsLabel = settingsLabel,
             onSettings = onSettings,
             privacy = privacy,
+            embedded = embedded,
+            retryProfile = retryProfile,
         )
     } else {
         CommunityAccountRoute(
             account,
             googleAvailable,
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            if (embedded) Modifier.fillMaxWidth() else
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
             privacy = privacy,
         )
     }

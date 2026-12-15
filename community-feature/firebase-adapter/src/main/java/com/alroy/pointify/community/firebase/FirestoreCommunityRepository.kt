@@ -6,8 +6,6 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.FirebaseFirestoreSettings
-import com.google.firebase.firestore.MemoryCacheSettings
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.Source
 import kotlinx.coroutines.Dispatchers
@@ -23,7 +21,7 @@ class FirestoreCommunityRepository internal constructor(
     private val expertCatalogSource: ExpertPublicCatalogSource? = null,
 ) : CommunityCatalogRepository, CommunitySocialRepository, CommunityReportsRepository, CommunityTransferRepository, OwnPublicationsRepository, CommunityProfileRepository {
     constructor(app: FirebaseApp, environment: FirebaseEnvironment, expertCatalogSource: ExpertPublicCatalogSource? = null) :
-        this(app, environment, memoryFirestore(app, environment), expertCatalogSource)
+        this(app, environment, CommunityFirebaseBootstrap.memoryFirestore(app, environment), expertCatalogSource)
     init {
         if (environment == null) CommunityBuildIsolation.requireDemo(app, db)
         else {
@@ -510,18 +508,6 @@ class FirestoreCommunityRepository internal constructor(
     }
 
     companion object {
-        private val configured = java.util.WeakHashMap<FirebaseFirestore, Boolean>()
-        @Synchronized private fun memoryFirestore(app: FirebaseApp, environment: FirebaseEnvironment): FirebaseFirestore {
-            requireLiveApp(app, environment)
-            val instance = FirebaseFirestore.getInstance(app)
-            requireLiveFirestore(instance)
-            if (configured[instance] != true) {
-                instance.firestoreSettings = FirebaseFirestoreSettings.Builder()
-                    .setLocalCacheSettings(MemoryCacheSettings.newBuilder().build()).build()
-                configured[instance] = true
-            }
-            return instance
-        }
         private const val PAGE_SIZE = 20L
         private const val MAX_IGNORE_SCAN = 200
     }

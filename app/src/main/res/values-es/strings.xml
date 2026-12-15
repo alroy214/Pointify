@@ -344,7 +344,7 @@
     <string name="designer_downloaded">Se descargó %1$s</string>
     <string name="designer_cancel_generation">Cancelar generación</string>
     <string name="designer_expert_vector">Cambiar a vector</string>
-    <string name="designer_expert_caption_suggest">Sugerir una descripción con Nano</string>
+    <string name="designer_expert_caption_suggest">Sugerir una descripción</string>
     <string name="designer_expert_caption_review">Descripción sugerida: %1$s</string>
     <string name="designer_expert_caption_use">Usar esta descripción</string>
     <string name="designer_expert_caption_failed">No hay sugerencias. Puedes editar la descripción.</string>
@@ -364,7 +364,7 @@
     <string name="community_home_load_problem">No se pudieron cargar los diseños de la comunidad.</string>
     <string name="community_home_retry_catalog">Volver a intentar</string>
     <string name="community_home_showing_previous">Se muestran los diseños cargados anteriormente.</string>
-    <string name="designer_expert_mode_note">Crea un PNG o un GIF animado.</string>
+    <string name="designer_expert_mode_note">Crea una imagen PNG.</string>
     <string name="designer_text_not_available">El diseño por texto no está disponible en este dispositivo. Puedes elegir el modo manual.</string>
     <string name="designer_text_try_description">Describe una forma y un color sencillos, como una flecha azul fina.</string>
     <string name="community_nav_you">Tú</string>

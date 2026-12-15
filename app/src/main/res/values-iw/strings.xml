@@ -349,7 +349,7 @@
         <item quantity="other">%1$d עיצובים</item>
     </plurals>
     <string name="designer_expert_vector">מעבר למצב וקטורי</string>
-    <string name="designer_expert_caption_suggest">להציע ניסוח עם Nano</string>
+    <string name="designer_expert_caption_suggest">להציע ניסוח</string>
     <string name="designer_expert_caption_review">ניסוח מוצע: %1$s</string>
     <string name="designer_expert_caption_use">להשתמש בניסוח הזה</string>
     <string name="designer_expert_caption_failed">לא נמצאה הצעה. עדיין אפשר לערוך את התיאור.</string>
@@ -369,7 +369,7 @@
     <string name="community_home_load_problem">לא הצלחנו לטעון עיצובים מהקהילה.</string>
     <string name="community_home_retry_catalog">לנסות שוב</string>
     <string name="community_home_showing_previous">מוצגים עיצובים שנטענו קודם.</string>
-    <string name="designer_expert_mode_note">יצירת תמונת PNG או GIF מונפש.</string>
+    <string name="designer_expert_mode_note">יצירת תמונת PNG.</string>
     <string name="designer_text_not_available">עיצוב מטקסט אינו זמין במכשיר הזה. אפשר לבחור בעיצוב ידני.</string>
     <string name="designer_text_try_description">אפשר לנסות תיאור של צורה וצבע פשוטים, למשל חץ כחול דק.</string>
     <string name="community_nav_you">החשבון שלי</string>

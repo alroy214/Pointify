@@ -137,7 +137,7 @@ private fun StudioSessionContent(
             wide = wide,
             compact = compact,
             problem = problem,
-            home = { content.Home(wide, problem) },
+            home = { content.Home(wide, problem, account.profile) },
             library = { content.Library(wide) },
             editor = { anchor -> content.EditorWithExpertLink(wide, anchor) },
             settings = { anchor -> content.Settings(anchor) },
@@ -357,7 +357,7 @@ private class StudioContent(
         bindings.transactions.preference(action)
 
     @Composable
-    fun Home(wide: Boolean, problem: String?) {
+    fun Home(wide: Boolean, problem: String?, accountProfile: (@Composable () -> Unit)?) {
         StudioHomeScreen(
             state = state,
             images = images,
@@ -377,7 +377,8 @@ private class StudioContent(
             importImage = { fileActions.importImage() },
             importDesign = { fileActions.importDesign() },
             setRemouse = { enabled -> changePreference { operations.setRemouse(enabled) } },
-            showReset = { if (runtime.idle) dialogs.resetOptions = true }
+            showReset = { if (runtime.idle) dialogs.resetOptions = true },
+            accountProfile = accountProfile
         )
     }
 
@@ -835,9 +836,12 @@ internal class StudioNavigationScroll(
 
     val isPositioningHomeSection: Boolean get() = snapHome.value
     val pendingDetail: DetailAnchor? get() = DetailAnchor.fromKey(detailAnchor.value)
-    val pendingSection: Screen? get() = homeSections.firstOrNull { it.name == sectionName.value }
+    val pendingSection: Screen? get() = homeSectionsWithProfile.firstOrNull {
+        it.name ==
+            sectionName.value
+    }
     val scrollProgress: Float get() = geometry.progress(homeScroll.value)
-    val visibleSection: Screen get() = homeSections[geometry.active(homeScroll.value)]
+    val visibleSection: Screen get() = homeSectionsWithProfile[geometry.active(homeScroll.value)]
 
     fun updateGeometry(value: StageGeometry) {
         if (geometry != value) geometry = value
@@ -947,7 +951,8 @@ private fun BindHomeSectionScroll(navigation: StudioNavigationState) {
         // Wait for the scroll modifier to publish the same natural extent.
         val extentReady = geometry.ready && extent != Int.MAX_VALUE && extent == geometry.maxScroll
         if (page == Screen.Home && target != null && extentReady) {
-            val offset = geometry.targets[homeSections.indexOf(target)]
+            val offset = geometry.targets.getOrNull(homeSectionsWithProfile.indexOf(target))
+                ?: return@LaunchedEffect
             if (snap) {
                 navigation.scroll.positionHomeSection(target, offset)
             } else {

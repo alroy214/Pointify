@@ -326,8 +326,10 @@ internal fun StudioRail(
     val step = NavigationRailStep * fontScale.coerceAtMost(1.6f)
     BoxWithConstraints(
         Modifier.width(120.dp * fontScale.coerceAtMost(MAX_RAIL_WIDTH_SCALE)).fillMaxHeight()
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical))
-            .padding(4.dp),
+            .windowInsetsPadding(
+                WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start)
+            )
+            .padding(horizontal = 8.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center
     ) {
         val available = minOf(maxHeight, step * tabs.size + NavigationTrackInset * 2)

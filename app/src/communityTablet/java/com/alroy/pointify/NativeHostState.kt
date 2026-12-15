@@ -28,6 +28,13 @@ internal class NativeHostState(
     var guestExpertRevision by mutableIntStateOf(0)
     var failed by mutableStateOf(false)
 
+    fun openGallery() {
+        val session = owner ?: return
+        if (session.deletionInProcess.value) return
+        controllers = runCatching { session.openGallery(bridge) }.getOrNull()
+        failed = controllers == null
+    }
+
     fun clearGallery() {
         controllers = null
         candidate = null

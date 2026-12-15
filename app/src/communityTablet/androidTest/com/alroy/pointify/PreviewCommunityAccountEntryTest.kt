@@ -287,6 +287,11 @@ class PreviewCommunityAccountEntryTest {
         account.performTouchInput { click() }
         val email = compose.onNodeWithText(context.getString(CommunityR.string.community_email))
         email.performScrollTo().assertIsDisplayed()
+        val dialogBounds = compose.onNodeWithTag(
+            "community-account-dialog"
+        ).fetchSemanticsNode().boundsInRoot
+        val maxDialogWidth = with(compose.density) { 440.dp.toPx() }
+        assertTrue(dialogBounds.width <= maxDialogWidth + 1f)
         compose.onNodeWithContentDescription(context.getString(CommunityR.string.community_close))
             .performClick()
         email.assertDoesNotExist()

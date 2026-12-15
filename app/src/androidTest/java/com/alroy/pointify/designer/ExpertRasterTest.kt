@@ -105,6 +105,8 @@ class ExpertRasterTest {
         prompt.performTextInput("Dragon")
         clickGenerate()
         waitForTag("designer-expert-preview")
+        compose.onNodeWithTag("designer-gif-preview").assertDoesNotExist()
+        compose.onNodeWithTag("designer-gif-generate").assertDoesNotExist()
         prompt.assertIsDisplayed()
         compose.onNodeWithTag("designer-use").assertIsDisplayed()
         compose.onNodeWithTag("designer-regenerate").assertIsDisplayed()

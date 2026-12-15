@@ -2,6 +2,7 @@ package com.alroy.pointify
 
 import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -34,7 +35,7 @@ import com.alroy.pointify.core.StudioState
 import kotlin.math.roundToInt
 
 /**
- * Emit the four natural stage children directly into StudioStageLayout.
+ * Emit each natural stage directly into StudioStageLayout.
  * Do not wrap them in a Column: the stage geometry measures each separately.
  */
 @Composable
@@ -57,7 +58,8 @@ internal fun StudioHomeScreen(
     importImage: () -> Unit,
     importDesign: () -> Unit,
     setRemouse: (Boolean) -> Unit,
-    showReset: () -> Unit
+    showReset: () -> Unit,
+    accountProfile: (@Composable () -> Unit)? = null
 ) {
     HomePointerStage(images, wide, homeDraft, problem, busy, canApply, apply, openDetail)
     HomeLibraryStage(
@@ -66,6 +68,9 @@ internal fun StudioHomeScreen(
     )
     HomeEditorStage(draft, edit, openDetail)
     HomeSettingsStage(state, openDetail, setRemouse, showReset)
+    if (accountProfile != null) {
+        Box(Modifier.fillMaxWidth().testTag("studio-home-profile")) { accountProfile() }
+    }
 }
 
 @Composable

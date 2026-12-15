@@ -2,8 +2,8 @@ package com.alroy.pointify
 
 import kotlin.math.roundToInt
 
-private const val STAGE_COUNT = 4
-private const val LAST_STAGE = STAGE_COUNT - 1
+private const val REQUIRED_STAGE_COUNT = 4
+private const val MAX_STAGE_COUNT = 5
 private const val TRANSITION_STEPS = 11
 private const val INTERMEDIATE_STEPS = TRANSITION_STEPS - 1
 private const val VERTICAL_PADDING_EDGES = 2
@@ -17,16 +17,16 @@ internal data class StageGeometry(
     val ready: Boolean get() = contentHeight > 0 && viewportHeight > 0
     val maxScroll: Int get() = (contentHeight - viewportHeight).coerceAtLeast(0)
 
-    // Preserve reachable section starts. Settings always targets the natural end.
+    // Preserve reachable section starts. The last visible section targets the natural end.
     // If several starts are beyond the end on a large viewport, distribute only
     // those remaining navigation targets inside the remaining scroll distance.
     val targets: List<Int> get() {
         val end = maxScroll
-        if (end == 0) return listOf(0, 0, 0, 0)
+        if (end == 0) return List(anchors.size) { 0 }
         val result = mutableListOf(0)
-        for (i in 1 until LAST_STAGE) {
+        for (i in 1 until anchors.lastIndex) {
             val previous = result.last()
-            val remaining = LAST_STAGE - i
+            val remaining = anchors.lastIndex - i
             val latest = (end - remaining).coerceAtLeast(previous)
             val desired = anchors[i]
             val target = if (desired <= latest) {
@@ -48,7 +48,7 @@ internal data class StageGeometry(
     // Exactly ten intermediate positions (1/11 through 10/11) per transition.
     fun step(position: Int): Int {
         val i = active(position)
-        if (!ready || maxScroll == 0 || i == LAST_STAGE) return i * TRANSITION_STEPS
+        if (!ready || maxScroll == 0 || i == anchors.lastIndex) return i * TRANSITION_STEPS
         val points = targets
         val distance = (points[i + 1] - points[i]).coerceAtLeast(1)
         val fraction = (position - points[i]).toFloat() / distance
@@ -59,10 +59,10 @@ internal data class StageGeometry(
 
     companion object {
         fun fromSizes(sizes: List<Int>, spacing: Int, padding: Int, viewport: Int): StageGeometry {
-            require(sizes.size == STAGE_COUNT && sizes.all { it >= 0 })
+            require(sizes.size in REQUIRED_STAGE_COUNT..MAX_STAGE_COUNT && sizes.all { it >= 0 })
             val anchors = sizes.runningFold(0) { sum, size -> sum + size + spacing }.dropLast(1)
             val contentHeight =
-                sizes.sum() + LAST_STAGE * spacing + VERTICAL_PADDING_EDGES * padding
+                sizes.sum() + sizes.lastIndex * spacing + VERTICAL_PADDING_EDGES * padding
             return StageGeometry(anchors, contentHeight, viewport)
         }
     }

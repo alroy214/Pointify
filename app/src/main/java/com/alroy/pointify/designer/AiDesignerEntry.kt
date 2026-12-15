@@ -180,7 +180,7 @@ private fun DesignerSheet(
                         .padding(horizontal = 20.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    if (!state.phase.promptVisible()) openExpert?.let { DesignerExpert(it) }
+                    openExpert?.let { DesignerExpert(it) }
                     inputPicker()
                     when (state.phase) {
                         DesignerPhase.DOWNLOAD_REQUIRED ->
@@ -199,7 +199,6 @@ private fun DesignerSheet(
                                 description,
                                 changeDescription,
                                 clear,
-                                openExpert,
                                 guided = session.guided,
                                 noCandidate = state.noCandidate
                             )
@@ -219,9 +218,6 @@ private fun DesignerSheet(
         }
     }
 }
-
-private fun DesignerPhase.promptVisible() =
-    this == DesignerPhase.READY || this == DesignerPhase.CHECKING
 
 @Composable
 private fun DesignerRetry(retry: () -> Unit) {

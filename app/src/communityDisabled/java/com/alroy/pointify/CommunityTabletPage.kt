@@ -44,6 +44,10 @@ internal fun StudioCommunityAccountAvatar() = Unit
 internal fun StudioCommunityAccountPage(close: () -> Unit, openSettings: () -> Unit) = Unit
 
 @Composable
+@Suppress("UNUSED_PARAMETER")
+internal fun StudioCommunityHomeProfile(nearProfile: Boolean, openAccount: () -> Unit) = Unit
+
+@Composable
 internal fun studioCommunityAccountNeedsSignIn(): Boolean = COMMUNITY_TABLET_ENABLED
 
 @Composable

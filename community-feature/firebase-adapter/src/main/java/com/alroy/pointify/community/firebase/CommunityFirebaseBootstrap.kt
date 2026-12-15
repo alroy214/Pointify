@@ -3,6 +3,10 @@ package com.alroy.pointify.community.firebase
 import android.content.Context
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreSettings
+import com.google.firebase.firestore.MemoryCacheSettings
+import java.util.WeakHashMap
 
 /**
  * Call only following explicit community opt-in and after live pilot approval.
@@ -10,6 +14,7 @@ import com.google.firebase.FirebaseOptions
  * No device attestation is required. Authentication and server rules govern access.
  */
 object CommunityFirebaseBootstrap {
+    private val memoryConfigured = WeakHashMap<FirebaseFirestore, Boolean>()
     @Synchronized
     fun initialize(
         context: Context,
@@ -40,7 +45,22 @@ object CommunityFirebaseBootstrap {
                 .build(),
             name,
         )
-        requireLiveApp(app, environment)
+        memoryFirestore(app, environment)
         return app
+    }
+
+    // Cache settings are immutable once any caller has opened Firestore. Configure here
+    // before Auth listeners, recovery workers, or profile queries can start the shared SDK.
+    @Synchronized
+    internal fun memoryFirestore(app: FirebaseApp, environment: FirebaseEnvironment): FirebaseFirestore {
+        requireLiveApp(app, environment)
+        val instance = FirebaseFirestore.getInstance(app)
+        requireLiveFirestore(instance)
+        if (memoryConfigured[instance] != true) {
+            instance.firestoreSettings = FirebaseFirestoreSettings.Builder()
+                .setLocalCacheSettings(MemoryCacheSettings.newBuilder().build()).build()
+            memoryConfigured[instance] = true
+        }
+        return instance
     }
 }

@@ -8,6 +8,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -17,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -158,47 +160,44 @@ class ExpertRasterTest {
     }
 
     @Test
-    fun nanoWordingNeedsExplicitAcceptanceBeforeRendering() {
-        val images = LocalImages(InstrumentationRegistry.getInstrumentation().targetContext)
+    fun foreignPromptStaysVisibleAndOnlySupportedTokensReachTheImageModel() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val images = LocalImages(context)
         val original = "דרקון כחול"
+        val lexicon =
+            ExpertPromptLexicon(mapOf("blue" to 3, "dragon" to 4), mapOf(original to "blue dragon"))
         val rendered = java.util.concurrent.CopyOnWriteArrayList<String>()
-        val suggestions = java.util.concurrent.atomic.AtomicInteger()
-        val provider = ExpertRasterSession { description ->
-            rendered += description
-            if (description == original) throw UnsupportedExpertPrompt()
-            png(Color.TRANSPARENT)
-        }
-        val nano = DesignerSession(object : DesignerProvider {
-            override suspend fun availability() = DesignerAvailability.READY
-            override suspend fun download(onProgress: (Long) -> Unit) = error("Must not download")
-            override suspend fun generate(prompt: String): String {
-                suggestions.incrementAndGet()
-                return "blue dragon"
+        val provider = ExpertRasterSession(object : ExpertRasterBackend {
+            override val validatesVocabulary: Boolean get() = true
+
+            override fun inspectPrompt(description: String) = lexicon.inspect(description)
+
+            override suspend fun generate(description: String): ByteArray {
+                rendered += description
+                return png(Color.TRANSPARENT)
             }
-            override fun close() = Unit
         })
-        try {
-            runBlocking { nano.check() }
-            compose.setContent {
-                MaterialTheme {
-                    ExpertDesignerContent(provider, images, true, {
-                    }, {}, null, nano, captionFirst = true)
-                }
-            }
-            compose.onNodeWithTag("designer-expert-prompt").performTextInput(original)
-            clickGenerate()
-            waitForTag("designer-expert-accept-caption")
-            assertEquals(1, suggestions.get())
-            assertTrue(rendered.isEmpty())
-            compose.onNodeWithTag("designer-expert-accept-caption").performScrollTo().performClick()
-            assertTrue(rendered.isEmpty())
-            clickGenerate()
-            waitForTag("designer-use")
-            assertEquals(listOf("blue dragon"), rendered.toList())
-            assertEquals(1, suggestions.get())
-        } finally {
-            nano.close()
+        compose.setContent {
+            MaterialTheme { ExpertDesignerContent(provider, images, true, {}, {}, null) }
         }
+        val field = compose.onNodeWithTag("designer-expert-prompt")
+        field.performTextInput("$original blorp")
+        val unknown = context.getString(R.string.expert_vocabulary_unknown, "blorp")
+        compose.waitUntil(10_000) {
+            runCatching {
+                compose.onNodeWithContentDescription(unknown).fetchSemanticsNode()
+            }.isSuccess
+        }
+        compose.onNodeWithTag("designer-generate").assertIsNotEnabled()
+        assertTrue(rendered.isEmpty())
+        field.performTextReplacement(original)
+        compose.waitUntil(10_000) {
+            runCatching { compose.onNodeWithTag("designer-generate").assertIsEnabled() }.isSuccess
+        }
+        clickGenerate()
+        waitForTag("designer-use")
+        compose.onNodeWithText(original).assertExists()
+        assertEquals(listOf("blue dragon"), rendered.toList())
     }
 
     private fun clickGenerate() {

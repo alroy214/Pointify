@@ -23,7 +23,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -60,15 +59,12 @@ internal fun ExpertDesignerContent(
     enabled: Boolean,
     edit: (PointerDesign) -> Unit,
     dismiss: () -> Unit,
-    switchToBasic: (() -> Unit)?,
-    captionSession: DesignerSession? = null,
-    captionFirst: Boolean = false,
-    inputPicker: @Composable () -> Unit = {}
+    switchToBasic: (() -> Unit)?
 ) {
     var description by rememberExpertPrompt(session)
     var state by remember(session) { mutableStateOf(ExpertEditorState()) }
-    var approvedCaption by remember(session, captionSession) { mutableStateOf<String?>(null) }
-    var captionRequested by remember(session, captionSession) { mutableStateOf(false) }
+    val inspection = rememberExpertVocabulary(session, description)
+    val accepted = !session.validatesVocabulary || inspection?.modelPrompt != null
     val scope = rememberCoroutineScope()
     val setup = LocalExpertLabSetup.current
     val cursorMotion = LocalStillImageCursorControls.current
@@ -77,18 +73,14 @@ internal fun ExpertDesignerContent(
         description,
         {
             if (description != it) {
-                state = state.copy(unsupported = false)
-                approvedCaption = null
-                captionRequested = false
+                state = ExpertEditorState()
             }
             description = it
         },
         switchToBasic,
         toggleMotion = { state = state.copy(animate = it) },
         generate = {
-            if (captionFirst && captionSession != null && approvedCaption != description) {
-                captionRequested = true
-            } else if (!state.generating) {
+            if (accepted && !state.generating) {
                 val previous = state.draft
                 state = ExpertEditorState(generating = true)
                 val prompt = description
@@ -96,30 +88,16 @@ internal fun ExpertDesignerContent(
             }
         },
         use = { draft ->
-            if (enabled) {
-                val applied = acceptExpertDraft(draft, images, cursorMotion, state.animate, edit, dismiss)
-                if (!applied) state = state.copy(failed = true)
+            if (enabled &&
+                !acceptExpertDraft(draft, images, cursorMotion, state.animate, edit, dismiss)
+            ) {
+                state = state.copy(failed = true)
             }
         },
         dismiss = dismiss,
         setup = setup,
-        inputPicker = inputPicker,
-        captionHelp = {
-            if ((state.unsupported || captionRequested) && captionSession != null) {
-                key(captionSession, description, captionRequested) {
-                    ExpertCaptionHelp(
-                        captionSession,
-                        description,
-                        autoSuggest = captionRequested
-                    ) { caption ->
-                        approvedCaption = caption
-                        captionRequested = false
-                        state = state.copy(unsupported = false)
-                        description = caption
-                    }
-                }
-            }
-        }
+        accepted = accepted,
+        vocabulary = { inspection?.let { ExpertVocabularyFeedback(it) } }
     )
 }
 
@@ -172,8 +150,8 @@ private fun ExpertDesignerSheet(
     use: (ExpertRasterDraft) -> Unit,
     dismiss: () -> Unit,
     setup: ExpertLabSetup?,
-    inputPicker: @Composable () -> Unit,
-    captionHelp: @Composable () -> Unit
+    accepted: Boolean,
+    vocabulary: @Composable () -> Unit
 ) {
     BoxWithConstraints(
         Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(12.dp),
@@ -193,13 +171,13 @@ private fun ExpertDesignerSheet(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     DesignerExpert(switchToBasic.takeUnless { state.generating }, checked = true)
-                    inputPicker()
                     DesignerPromptField(
                         description,
                         changeDescription,
                         enabled = !state.generating,
                         tag = "designer-expert-prompt"
                     )
+                    vocabulary()
                     state.draft?.let { draft ->
                         ExpertPreview(draft, state.animate, toggleMotion)
                         ExpertCommunityReviewButton(draft, animated = false, dismiss = dismiss)
@@ -207,12 +185,11 @@ private fun ExpertDesignerSheet(
                     DesignerSuggestions(description, changeDescription, enabled = !state.generating)
                     setup?.content?.invoke()
                     ExpertFailureText(state)
-                    captionHelp()
                     if (state.generating) LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
                 ExpertFooter(
                     state,
-                    description.isNotBlank() && setup?.ready != false,
+                    accepted && description.isNotBlank() && setup?.ready != false,
                     generate,
                     use
                 )

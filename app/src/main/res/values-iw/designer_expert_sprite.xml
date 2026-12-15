@@ -1,4 +1,9 @@
 <resources>
-    <string name="designer_expert_sprite_hint">כדאי לנסות תיאור קצר באנגלית, למשל red dragon או green ring.</string>
+    <string name="designer_expert_sprite_hint">כדאי לכתוב תיאור קצר, למשל דרקון אדום או טבעת ירוקה.</string>
     <string name="designer_expert_sprite_words">מודל הפיקסל־ארט לא מזהה את התיאור הזה. נסה ביטוי קצר באנגלית.</string>
+    <string name="expert_vocabulary_replace">יש להחליף את המילים שהמודל לא מכיר.</string>
+    <string name="expert_vocabulary_limit">אפשר להשתמש בעד 12 מילים אחרי התרגום.</string>
+    <string name="expert_vocabulary_unavailable">לא הצלחנו לבדוק את אוצר המילים של המודל.</string>
+    <string name="expert_vocabulary_supported">%1$s, המודל מזהה</string>
+    <string name="expert_vocabulary_unknown">%1$s, המודל לא מזהה</string>
 </resources>

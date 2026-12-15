@@ -18,6 +18,14 @@ internal class EmbeddedSpriteBackend(
             json.keys().asSequence().associateWith { json.getInt(it) }
         }
     }
+    private val promptLexicon by lazy {
+        ExpertPromptLexicon(vocabulary, ExpertLanguagePacks.read(assets))
+    }
+    override val validatesVocabulary: Boolean get() = true
+
+    override fun inspectPrompt(description: String): ExpertPromptReport =
+        promptLexicon.inspect(description)
+
     private val palette by lazy { readPinned(PALETTE) }
     private val model by lazy {
         downloaded?.invoke()?.also { verify(it, MODEL) }

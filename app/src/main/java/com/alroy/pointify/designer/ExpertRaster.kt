@@ -15,6 +15,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /** Optional local backend. It owns cancellation and must never make network requests. */
 internal fun interface ExpertRasterBackend {
+    val validatesVocabulary: Boolean get() = false
+    fun inspectPrompt(description: String): ExpertPromptReport? = null
+
     suspend fun generate(description: String): ByteArray?
 
     suspend fun generateWithRecipe(description: String): ExpertRecipeRender? = null
@@ -127,6 +130,10 @@ internal class ExpertRasterSession(
 
     private val lock = Mutex()
     val available: Boolean get() = backend != null
+    val validatesVocabulary: Boolean get() = backend?.validatesVocabulary == true
+
+    suspend fun inspectPrompt(description: String): ExpertPromptReport? =
+        withContext(Dispatchers.IO) { backend?.inspectPrompt(description) }
 
     suspend fun generate(description: String): ExpertRasterDraft? =
         runGeneration(description, capture = false)
@@ -143,11 +150,12 @@ internal class ExpertRasterSession(
         try {
             return withTimeoutOrNull(generationTimeoutMs) {
                 withContext(Dispatchers.IO) {
-                    val rendered = provider.generateWithRecipe(description)
+                    val input = provider.modelInput(description)
+                    val rendered = provider.generateWithRecipe(input)
                     val draft = if (rendered != null) {
                         ExpertRasterDraft.fromRender(rendered)
                     } else if (!capture) {
-                        provider.generate(description)?.let(ExpertRasterDraft::from)
+                        provider.generate(input)?.let(ExpertRasterDraft::from)
                     } else {
                         null
                     }
@@ -159,6 +167,14 @@ internal class ExpertRasterSession(
             lock.unlock()
         }
     }
+
+    private fun ExpertRasterBackend.modelInput(description: String): String =
+        if (validatesVocabulary) {
+            inspectPrompt(description)?.modelPrompt
+                ?: throw UnsupportedExpertPrompt()
+        } else {
+            description
+        }
 
     private companion object {
         const val GENERATION_TIMEOUT_MS = 180_000L

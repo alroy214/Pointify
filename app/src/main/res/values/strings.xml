@@ -202,7 +202,7 @@
     <string name="error_preview_pointer">Couldn’t try the pointer. You can still save the design.</string>
     <string name="error_restore_pointer">Couldn’t restore the pointer. Try again.</string>
     <string name="error_import_design">Couldn’t open this file. Try a Pointify design, image, or supported GIF.</string>
-    <string name="error_unsupported_device">You can try and save designs, but this device can’t change the system pointer.</string>
+    <string name="error_unsupported_device">System pointer changes are unavailable right now. You can still create and save designs.</string>
     <string name="a11y_back">Back</string>
     <string name="a11y_expand_section">Expand %1$s</string>
     <string name="a11y_reset_section">Restore defaults: %1$s</string>
@@ -368,4 +368,5 @@
     <string name="designer_text_not_available">Text design is unavailable on this device. You can choose manual design.</string>
     <string name="designer_text_try_description">Try describing a simple shape and color, such as a thin blue arrow.</string>
     <string name="community_nav_you">You</string>
+    <string name="community_nav_account_short">You</string>
 </resources>

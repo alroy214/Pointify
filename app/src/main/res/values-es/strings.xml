@@ -202,7 +202,7 @@
     <string name="error_preview_pointer">No se pudo probar el puntero. Aún puedes guardar el diseño.</string>
     <string name="error_restore_pointer">No se pudo restaurar el puntero. Inténtalo de nuevo.</string>
     <string name="error_import_design">No se pudo abrir el archivo. Prueba con un diseño de Pointify, una imagen o un GIF compatible.</string>
-    <string name="error_unsupported_device">Puedes probar y guardar diseños, pero este dispositivo no permite cambiar el puntero del sistema.</string>
+    <string name="error_unsupported_device">El cambio del puntero del sistema no está disponible en este momento. Aún puedes crear y guardar diseños.</string>
     <string name="a11y_back">Atrás</string>
     <string name="a11y_expand_section">Ampliar %1$s</string>
     <string name="a11y_reset_section">Restaurar valores predeterminados: %1$s</string>
@@ -368,4 +368,5 @@
     <string name="designer_text_not_available">El diseño por texto no está disponible en este dispositivo. Puedes elegir el modo manual.</string>
     <string name="designer_text_try_description">Describe una forma y un color sencillos, como una flecha azul fina.</string>
     <string name="community_nav_you">Tú</string>
+    <string name="community_nav_account_short">Tú</string>
 </resources>

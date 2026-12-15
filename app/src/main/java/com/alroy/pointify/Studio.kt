@@ -423,6 +423,9 @@ private class StudioContent(
 
     @Composable
     fun Editor(wide: Boolean, anchor: (DetailAnchor) -> Modifier) {
+        val exportAnimation = rememberStudioGifExport(draft, images, runtime.idle) {
+            runtime.status = it
+        }
         val publishDraft = rememberVectorPublicationAction()
         var expertPublication by remember { mutableStateOf<ExpertEditorPublication?>(null) }
         val stageExpert = LocalStageCommunityExpertRecipe.current
@@ -458,6 +461,7 @@ private class StudioContent(
                 importDesign = { fileActions.importDesign() },
                 shareImage = { fileActions.shareImage(draft) },
                 exportImage = { fileActions.exportImage(draft) },
+                exportAnimation = exportAnimation,
                 publishDraft = shareExpert ?: publishDraft,
                 historyActions = {
                     val editor = bindings.editor

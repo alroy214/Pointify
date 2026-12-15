@@ -159,7 +159,8 @@ internal fun EditorShareMenu(
 internal fun EditorExportMenu(
     profile: SavedPointer?,
     actions: DesignActions,
-    exportImage: () -> Unit
+    exportImage: () -> Unit,
+    exportAnimation: (() -> Unit)? = null
 ) {
     EditorTransferMenu(
         R.string.ui_export,
@@ -175,6 +176,16 @@ internal fun EditorExportMenu(
         ) {
             close()
             exportImage()
+        }
+        if (exportAnimation != null) {
+            EditorMenuItem(
+                R.string.editor_export_animation,
+                StudioGlyph.Image.drawable,
+                "editor-export-animation"
+            ) {
+                close()
+                exportAnimation()
+            }
         }
         if (profile != null) {
             EditorMenuItem(

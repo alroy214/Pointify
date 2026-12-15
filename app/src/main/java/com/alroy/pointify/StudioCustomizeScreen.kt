@@ -37,6 +37,7 @@ internal fun StudioCustomizeScreen(
     historyActions: @Composable () -> Unit = {},
     shareImage: () -> Unit,
     exportImage: () -> Unit,
+    exportAnimation: (() -> Unit)? = null,
     publishDraft: (() -> Unit)? = null,
     displayScaling: @Composable () -> Unit
 ) {
@@ -59,7 +60,7 @@ internal fun StudioCustomizeScreen(
                         ?: profile?.takeIf { it.design == draft }?.let(actions::publishAction)
                 )
             },
-            exportMenu = { EditorExportMenu(profile, actions, exportImage) }
+            exportMenu = { EditorExportMenu(profile, actions, exportImage, exportAnimation) }
         )
     }
     val tryAction: @Composable () -> Unit = {

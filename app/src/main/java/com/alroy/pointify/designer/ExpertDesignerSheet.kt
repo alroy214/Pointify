@@ -97,7 +97,8 @@ internal fun ExpertDesignerContent(
         },
         use = { draft ->
             if (enabled) {
-                val applied = acceptExpertDraft(draft, images, cursorMotion, state.animate, edit, dismiss)
+                val applied =
+                    acceptExpertDraft(draft, images, cursorMotion, state.animate, edit, dismiss)
                 if (!applied) state = state.copy(failed = true)
             }
         },

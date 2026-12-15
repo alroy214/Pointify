@@ -4,15 +4,15 @@
   "releases": [
     {
       "version": "0.2.29",
-      "versionName": "0.2.29-preview-710",
-      "versionCode": 100710,
-      "title": "Pointify Preview 710",
-      "notes": "Signed Preview for PR 95.",
-      "published": "2026-12-14T22:58:40Z",
-      "bytes": 5998509,
-      "sha256": "a12dd53717fe18a9271bc35815e6ac3e39c0843d005fe49887d98b9fd37821b4",
-      "downloadUrl": "https://github.com/alroy214/Pointify/releases/download/pointify-pr-95-49410147939-1/Pointify.0.2.29.Preview.710.apk",
-      "releaseUrl": "https://github.com/alroy214/Pointify/releases/tag/pointify-pr-95-49410147939-1"
+      "versionName": "0.2.29-preview-717",
+      "versionCode": 100717,
+      "title": "Pointify Preview 717",
+      "notes": "Signed Preview for PR 95, including same-package Custom updates.",
+      "published": "2026-12-15T00:08:35Z",
+      "bytes": 6006757,
+      "sha256": "950a9d519a58fd1116fce0b62bc3c51d09296a48907b2b590e7e7eb7baefa771",
+      "downloadUrl": "https://github.com/alroy214/Pointify/releases/download/pointify-pr-95-49423149836-1/Pointify.0.2.29.Preview.717.apk",
+      "releaseUrl": "https://github.com/alroy214/Pointify/releases/tag/pointify-pr-95-49423149836-1"
     }
   ]
 }

@@ -71,7 +71,8 @@ fun CommunityScreenHost(
 ) {
     val state by controller.state.collectAsState()
     val retainedGallery = rememberSaveableStateHolder()
-    var motion by rememberSaveable { mutableStateOf(publicationMotion ?: CommunityMotion.SHAPES) }
+    var savedMotion by rememberSaveable { mutableStateOf(publicationMotion.visibleTab()) }
+    val motion = savedMotion.visibleTab()
     LaunchedEffect(controller, motion, motionCatalog != null) {
         if (motionCatalog == null || motion == CommunityMotion.SHAPES) controller.ensureLoaded()
     }
@@ -79,12 +80,12 @@ fun CommunityScreenHost(
         if (motionCatalog != null && controller.state.value.collection != CatalogCollection.DESIGNS) {
             controller.collection(CatalogCollection.DESIGNS)
         }
-        if (publicationMotion != null) motion = publicationMotion
+        if (publicationMotion != null) savedMotion = publicationMotion.visibleTab()
     }
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     Column(Modifier.widthIn(max = 960.dp).fillMaxSize()) {
         if (state.screen == CommunityScreen.GALLERY && motionCatalog != null) {
-            CommunityMotionTabs(motion) { motion = it }
+            CommunityMotionTabs(motion) { savedMotion = it }
         }
         if (state.actionFailed && (state.screen != CommunityScreen.GALLERY ||
                 motionCatalog == null || motion == CommunityMotion.SHAPES)) {
@@ -261,13 +262,17 @@ private fun GalleryRefreshButton(onRefresh: () -> Unit, enabled: Boolean) {
 
 enum class CommunityMotion { SHAPES, IMAGES, ANIMATED }
 
+// Animated is retained for compatibility with saved selections and legacy publication routes.
+private fun CommunityMotion?.visibleTab(): CommunityMotion =
+    if (this == CommunityMotion.IMAGES) CommunityMotion.IMAGES else CommunityMotion.SHAPES
+
 @Composable
 internal fun CommunityMotionTabs(selected: CommunityMotion, onSelect: (CommunityMotion) -> Unit) {
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        CommunityMotion.entries.forEach { motion ->
+        listOf(CommunityMotion.SHAPES, CommunityMotion.IMAGES).forEach { motion ->
             val label = when (motion) {
                 CommunityMotion.SHAPES -> R.string.community_motion_shapes
                 CommunityMotion.IMAGES -> R.string.community_motion_images

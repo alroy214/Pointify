@@ -32,7 +32,7 @@ class PreviewCommunityMotionTest {
     val compose = createComposeRule()
 
     @Test
-    fun rtlKeepsThreeExclusiveSectionsAndPublicationOpensItsOwnTab() {
+    fun rtlKeepsTwoExclusiveSectionsAndLegacyAnimatedPublicationFallsBackToShapes() {
         val pending = mutableStateOf<CommunityMotion?>(null)
         val shape =
             GalleryDesign(
@@ -67,9 +67,10 @@ class PreviewCommunityMotionTest {
             val images = compose.onNodeWithTag("community-motion-IMAGES")
             val animated = compose.onNodeWithTag("community-motion-ANIMATED")
             shapes.assertIsSelected()
+            animated.assertDoesNotExist()
             assertTrue(
                 shapes.fetchSemanticsNode().boundsInRoot.center.x >
-                    animated.fetchSemanticsNode().boundsInRoot.center.x
+                    images.fetchSemanticsNode().boundsInRoot.center.x
             )
             compose.onNodeWithText(shape.title).assertIsDisplayed()
             compose.onNodeWithText(imported.title).assertDoesNotExist()
@@ -82,14 +83,15 @@ class PreviewCommunityMotionTest {
             compose.onNodeWithText("ANIMATED media source").assertDoesNotExist()
 
             compose.runOnIdle { pending.value = CommunityMotion.ANIMATED }
-            animated.assertIsSelected()
-            compose.onNodeWithText("ANIMATED media source").assertIsDisplayed()
-            compose.onNodeWithText("IMAGES media source").assertDoesNotExist()
-
-            compose.runOnIdle { pending.value = null }
-            shapes.performClick()
             shapes.assertIsSelected()
+            animated.assertDoesNotExist()
+            compose.onNodeWithText("ANIMATED media source").assertDoesNotExist()
+            compose.onNodeWithText("IMAGES media source").assertDoesNotExist()
             compose.onNodeWithText(shape.title).assertIsDisplayed()
+
+            compose.runOnIdle { pending.value = CommunityMotion.IMAGES }
+            images.assertIsSelected()
+            compose.onNodeWithText("IMAGES media source").assertIsDisplayed()
         } finally {
             compose.runOnIdle { gallery.close() }
         }

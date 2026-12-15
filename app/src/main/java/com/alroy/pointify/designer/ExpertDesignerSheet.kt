@@ -96,13 +96,8 @@ internal fun ExpertDesignerContent(
             }
         },
         use = { draft ->
-            if (enabled) {
-                try {
-                    edit(draft.useWithMotion(images, cursorMotion, state.animate))
-                    dismiss()
-                } catch (_: Exception) {
-                    state = state.copy(failed = true)
-                }
+            if (enabled && !acceptExpertDraft(draft, images, cursorMotion, state.animate, edit, dismiss)) {
+                state = state.copy(failed = true)
             }
         },
         dismiss = dismiss,
@@ -127,12 +122,21 @@ internal fun ExpertDesignerContent(
     )
 }
 
-private fun ExpertRasterDraft.useWithMotion(
+private fun acceptExpertDraft(
+    draft: ExpertRasterDraft,
     images: LocalImages,
     controls: StillImageCursorControls?,
-    animate: Boolean
-): PointerDesign = use(images, PointerDesign(), CENTER_HOTSPOT, CENTER_HOTSPOT).also { design ->
+    animate: Boolean,
+    edit: (PointerDesign) -> Unit,
+    dismiss: () -> Unit
+): Boolean = try {
+    val design = draft.use(images, PointerDesign(), CENTER_HOTSPOT, CENTER_HOTSPOT)
     design.imageId?.let { controls?.setSelected(it, animate) }
+    edit(design)
+    dismiss()
+    true
+} catch (_: Exception) {
+    false
 }
 
 @Composable

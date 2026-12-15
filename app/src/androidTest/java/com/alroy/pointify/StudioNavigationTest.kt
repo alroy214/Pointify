@@ -172,7 +172,9 @@ class StudioNavigationTest {
             select("Community")
             mainList().assertIsDisplayed()
             compose.onNodeWithTag("home-community-showcase").assertIsDisplayed()
-            compose.onNodeWithTag("nav-Community").performSemanticsAction(SemanticsActions.OnLongClick)
+            compose.onNodeWithTag(
+                "nav-Community"
+            ).performSemanticsAction(SemanticsActions.OnLongClick)
             compose.onNodeWithTag("studio-back").assertIsDisplayed()
             compose.onNodeWithTag("studio-main-scroll").assertDoesNotExist()
         }

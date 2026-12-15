@@ -4,8 +4,12 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -19,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
@@ -36,8 +41,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
@@ -233,28 +238,46 @@ class PreviewCommunityAccountEntryTest {
     fun rtlHomeScrollKeepsCapsuleCenteredOnTheSelectedLibraryTab() {
         compose.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                MaterialTheme {
-                    StudioScaffold(
-                        page = Screen.Home,
-                        appearance = Appearance(bottomNavigation = true),
-                        scrollProgress = 1.6f,
-                        visibleSection = Screen.Library,
-                        transitioningSection = null,
-                        previewSeconds = 0,
-                        snackbar = remember { SnackbarHostState() },
-                        onBack = {},
-                        onSelect = {},
-                        onExpand = {},
-                        accountAvatar = { StudioCommunityAccountAvatar() }
-                    ) { _, _, _ -> }
-                }
+                MaterialTheme { HomeScrollFixture() }
             }
+        }
+        compose.onNodeWithTag("nav-Home").assertIsSelected()
+        compose.onNodeWithTag(
+            "fixture-home-scroll"
+        ).performSemanticsAction(SemanticsActions.ScrollBy) {
+            it(0f, 160f)
         }
         val library = compose.onNodeWithTag("nav-Library").assertIsSelected()
             .fetchSemanticsNode().boundsInRoot
         val capsule = compose.onNodeWithTag("navigation-indicator")
             .fetchSemanticsNode().boundsInRoot
         assertTrue(kotlin.math.abs(library.center.x - capsule.center.x) < 2f)
+    }
+
+    @Composable
+    private fun HomeScrollFixture() {
+        val scroll = rememberScrollState()
+        val geometry = scrollFixtureGeometry
+        StudioScaffold(
+            page = Screen.Home,
+            appearance = Appearance(bottomNavigation = true),
+            scrollProgress = geometry.progress(scroll.value),
+            visibleSection = homeNavigationSections[geometry.active(scroll.value)],
+            transitioningSection = null,
+            previewSeconds = 0,
+            snackbar = remember { SnackbarHostState() },
+            onBack = {},
+            onSelect = {},
+            onExpand = {},
+            accountAvatar = { StudioCommunityAccountAvatar() }
+        ) { insets, _, _ ->
+            Box(
+                Modifier.padding(insets).fillMaxWidth().height(240.dp)
+                    .verticalScroll(scroll).testTag("fixture-home-scroll")
+            ) {
+                Box(Modifier.height(1_000.dp))
+            }
+        }
     }
 
     private fun verifyOfflineAccountJourney() {
@@ -547,6 +570,7 @@ class PreviewCommunityAccountEntryTest {
 
     private companion object {
         const val RESTORED_GRID_INDEX = 10
+        val scrollFixtureGeometry = StageGeometry(listOf(0, 100, 200, 300, 400, 500), 1_000, 250)
     }
 
     private class ProfileRepositoryFixture :

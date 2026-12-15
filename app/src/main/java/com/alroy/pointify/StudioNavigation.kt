@@ -419,7 +419,13 @@ private fun Modifier.navActivation(
     role = Role.Tab,
     onClick = { select(tab) },
     // Account and Community keep an immediate single tap; only a hold expands them.
-    onDoubleClick = if (tab == Screen.Account || tab == Screen.Community) null else ({ expand(tab) }),
+    onDoubleClick = if (tab == Screen.Account ||
+        tab == Screen.Community
+    ) {
+        null
+    } else {
+        ({ expand(tab) })
+    },
     onLongClick = { expand(tab) },
     onLongClickLabel = stringResource(R.string.ui_expand)
 )

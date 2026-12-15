@@ -73,6 +73,21 @@ internal fun studioIndicatorTarget(
     }
 }
 
+/** A Home bottom capsule follows the selected stage during manual content scrolling. */
+internal fun bottomIndicatorTarget(
+    page: Screen,
+    requestedSection: Screen?,
+    selected: Screen,
+    includeAccount: Boolean,
+    progress: Float
+): Float = if (page == Screen.Home && requestedSection == null) {
+    glassNavigationOrder(
+        includeAccount = includeAccount
+    ).indexOf(selected).coerceAtLeast(0).toFloat()
+} else {
+    progress
+}
+
 private const val SECTION_SCROLL_MIN_MILLIS = 240
 private const val SECTION_SCROLL_DISTANCE_BUDGET_MILLIS = 100
 

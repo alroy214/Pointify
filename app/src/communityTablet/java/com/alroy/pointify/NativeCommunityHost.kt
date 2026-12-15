@@ -395,10 +395,16 @@ private fun MountExplicitVectorShare(state: NativeHostState, owner: FirebaseComm
         if (key !in state.publishedVectorShares) {
             val transfer = checkNotNull(state.controllers).transfer
             check(state.attemptedVectorShares.add(key)) { "Verify the previous Community share" }
-            val published = transfer.publishExplicitOwnedShape(source)
-            state.publishedVectorShares.add(key)
-            if (owner.ownsExpertSlot(uid)) {
-                savePublishedLibraryLink(context, uid, request.profile.id, source.id, published)
+            state.activeVectorShare = request
+            try {
+                val published = transfer.publishExplicitOwnedShape(source)
+                state.publishedVectorShares.add(key)
+                if (owner.ownsExpertSlot(uid) && published.incarnation != null) {
+                    savePublishedLibraryLink(context, uid, request.profile.id, source.id, published)
+                    state.libraryLinkRevision += 1
+                }
+            } finally {
+                if (state.activeVectorShare === request) state.activeVectorShare = null
             }
         }
     }

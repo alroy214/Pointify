@@ -399,13 +399,21 @@ private class StudioContent(
     @Composable
     fun Library(wide: Boolean) {
         val labels = LocalPublishedLibraryResolver.current?.invoke(state.saved).orEmpty()
+        val beginShare = LocalBeginStudioVectorShare.current
+        val publishFromLibrary: ((SavedPointer) -> Unit)? = if (publish != null &&
+            beginShare != null
+        ) {
+            { profile -> if (runtime.idle) beginShare().invoke(profile) }
+        } else {
+            null
+        }
         CompositionLocalProvider(LocalPublishedLibraryLabels provides labels) {
-            LibraryContent(wide)
+            LibraryContent(wide, publishFromLibrary)
         }
     }
 
     @Composable
-    private fun LibraryContent(wide: Boolean) {
+    private fun LibraryContent(wide: Boolean, publishFromLibrary: ((SavedPointer) -> Unit)?) {
         StudioLibraryScreen(
             state = state,
             images = images,
@@ -414,7 +422,7 @@ private class StudioContent(
             suggestedFilter = library.suggestedFilter,
             onFilter = { library.filter = it },
             onSuggestedFilter = { library.suggestedFilter = it },
-            actions = designActions.copy(publish = publish),
+            actions = designActions.copy(publish = publishFromLibrary),
             choose = editorActions::select,
             favorite = { p -> changePreference { operations.toggleFavorite(p.id) } },
             importImage = { fileActions.importImage() },

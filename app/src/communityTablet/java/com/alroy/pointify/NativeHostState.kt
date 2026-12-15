@@ -40,13 +40,17 @@ internal class NativeHostState(
         pendingExpertRecipe = candidate
     }
     var pendingVectorShare by mutableStateOf<NativeVectorShare?>(null)
+    var activeVectorShare by mutableStateOf<NativeVectorShare?>(null)
+    var libraryLinkRevision by mutableIntStateOf(0)
     val attemptedVectorShares = mutableSetOf<NativeVectorShareKey>()
     val publishedVectorShares = mutableSetOf<NativeVectorShareKey>()
 
     fun beginVectorShare(): (SavedPointer) -> Unit {
         val uid = owner?.expertSubmissionOwner()
         return { profile ->
-            if (profile.canPublishFromStudio) pendingVectorShare = NativeVectorShare(profile, uid)
+            if (profile.canPublishFromStudio && pendingVectorShare == null) {
+                pendingVectorShare = NativeVectorShare(profile, uid)
+            }
         }
     }
 
@@ -63,6 +67,7 @@ internal class NativeHostState(
     fun clearGallery() {
         controllers = null
         candidate = null
+        activeVectorShare = null
         failed = false
     }
 }

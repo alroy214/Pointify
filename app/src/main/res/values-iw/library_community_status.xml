@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="library_community_published">פורסם בקהילה</string>
-    <string name="library_community_hidden">מוסתר בקהילה</string>
+    <string name="library_community_publish">לפרסם</string>
+    <string name="library_community_published">פורסם</string>
+    <string name="library_community_publishing">מתפרסם</string>
+    <string name="library_community_hidden">מוסתר</string>
 </resources>

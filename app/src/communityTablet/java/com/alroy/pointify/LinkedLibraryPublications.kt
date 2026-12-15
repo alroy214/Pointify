@@ -53,7 +53,14 @@ internal fun linkedLibraryLabels(
     val uid = if (account != null && !account.busy) owner?.expertSubmissionOwner() else null
     val controller = state.controllers?.ownPublications
     return if (uid != null && controller != null) {
-        LinkedLibraryLabelsForOwner(uid, state.bridge, profiles, controller)
+        val reachable = rememberValidatedNetwork(LocalContext.current)
+        val labels = LinkedLibraryLabelsForOwner(uid, state, profiles, controller, reachable)
+        val publishing = state.activeVectorShare?.takeIf { it.uid == uid }?.profile
+        if (reachable && publishing != null && publishing in profiles) {
+            labels + (publishing.id to R.string.library_community_publishing)
+        } else {
+            labels
+        }
     } else {
         emptyMap()
     }
@@ -62,18 +69,19 @@ internal fun linkedLibraryLabels(
 @Composable
 private fun LinkedLibraryLabelsForOwner(
     uid: String,
-    bridge: NativeCommunityStudioBridge,
+    state: NativeHostState,
     profiles: List<SavedPointer>,
-    controller: OwnPublicationsController
+    controller: OwnPublicationsController,
+    reachable: Boolean
 ): Map<String, Int> {
     val context = LocalContext.current
     var links by remember(context, uid, profiles) {
         mutableStateOf<Map<String, LocalPublicationLink>>(emptyMap())
     }
-    LaunchedEffect(context, uid, profiles) {
-        links = withContext(Dispatchers.IO) { readLinks(context, uid, profiles, bridge) }
+    val linkRevision = state.libraryLinkRevision
+    LaunchedEffect(context, uid, profiles, linkRevision) {
+        links = withContext(Dispatchers.IO) { readLinks(context, uid, profiles, state.bridge) }
     }
-    val reachable = rememberValidatedNetwork(context)
     val snapshot by controller.state.collectAsState()
     var refreshed by remember(uid, controller, reachable, links) { mutableStateOf(false) }
     LaunchedEffect(uid, controller, reachable, links) {

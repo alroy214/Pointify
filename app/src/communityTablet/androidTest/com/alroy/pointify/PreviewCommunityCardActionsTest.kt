@@ -5,7 +5,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
@@ -32,7 +36,9 @@ import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.ProfileFiles
 import com.alroy.pointify.core.StudioStore
 import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -79,13 +85,85 @@ class PreviewCommunityCardActionsTest {
     }
 
     @Test
+    fun longPressEmitsOneSaveIntentBeforeReleaseAndRegularTapEmitsRemove() {
+        val requests = CopyOnWriteArrayList<Boolean>()
+        val id = "favorite-touch-fixture"
+        compose.setContent {
+            MaterialTheme {
+                var favorite by remember { mutableStateOf(false) }
+                FavoriteSaveButton(id, favorite, pending = null, enabled = true) { requested ->
+                    requests += requested
+                    favorite = requested
+                }
+            }
+        }
+        val heart = compose.onNodeWithTag("community-card-heart-$id")
+        heart.assertIsDisplayed().assertIsEnabled().assertIsOff().performTouchInput {
+            down(center)
+        }
+        try {
+            compose.mainClock.advanceTimeBy(1_000)
+            compose.waitUntil(STORE_SETTLE_TIMEOUT_MS) { requests.isNotEmpty() }
+            assertEquals(listOf(true), requests.toList())
+        } finally {
+            heart.performTouchInput { up() }
+        }
+        compose.runOnIdle { assertEquals(listOf(true), requests.toList()) }
+        heart.assertIsOn().performTouchInput { click() }
+        compose.runOnIdle { assertEquals(listOf(true, false), requests.toList()) }
+        heart.assertIsOff()
+    }
+
+    @Test
+    fun repeatedFavoriteIntentSavesOneLocalCopyAndRemovalKeepsTheCopy() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val fixture = CardFixture(StudioStore(context), LocalImages(context), verified = false)
+        try {
+            val downloads = AtomicInteger()
+            runBlocking {
+                repeat(2) {
+                    val committed = fixture.host.favorites.setFavorite(fixture.design.id, true) {
+                        downloads.incrementAndGet()
+                        DownloadedDesign(
+                            fixture.design.id,
+                            fixture.design.title,
+                            fixture.design.creatorId,
+                            CommunityDesignPayload(checkNotNull(fixture.design.pointer), null)
+                        )
+                    }
+                    assertTrue(committed)
+                }
+            }
+            assertEquals(1, downloads.get())
+            fixture.assertFavorite(present = true)
+            runBlocking {
+                val committed = fixture.host.favorites.setFavorite(fixture.design.id, false) {
+                    error("Removing a favorite must not download")
+                }
+                assertEquals(false, committed)
+            }
+            fixture.assertFavorite(present = false)
+            assertEquals(0, fixture.opens.get())
+            assertTrue(fixture.social.writes.isEmpty())
+        } finally {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { fixture.gallery.close() }
+            fixture.cleanUp()
+        }
+    }
+
+    @Test
     fun longPressSavesOnceAndARegularTapStillRemovesTheFavorite() {
         withGrid(verified = false) { fixture ->
             val heart = compose.onNodeWithTag("community-card-heart-${fixture.design.id}")
-            heart.assertIsEnabled().assertIsOff().performTouchInput { down(center) }
+            heart.assertIsDisplayed().assertIsEnabled().assertIsOff().performTouchInput {
+                down(center)
+            }
             try {
                 compose.mainClock.advanceTimeBy(1_000)
-                fixture.assertFavorite(present = true)
+                compose.waitUntil(STORE_SETTLE_TIMEOUT_MS) {
+                    fixture.observedFavorite.get()?.second == true
+                }
+                assertEquals(1, fixture.observedFavorite.get()?.first)
             } finally {
                 heart.performTouchInput { up() }
             }
@@ -206,6 +284,7 @@ class PreviewCommunityCardActionsTest {
                 MaterialTheme {
                     val ui by fixture.gallery.state.collectAsState()
                     LaunchedEffect(fixture) { fixture.gallery.ensureLoaded() }
+                    LaunchedEffect(fixture) { fixture.observeFavorite() }
                     val direction = if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr
                     CompositionLocalProvider(LocalLayoutDirection provides direction) {
                         CommunityGallery(
@@ -259,6 +338,17 @@ class PreviewCommunityCardActionsTest {
             )
         val host =
             NativeHostState(store, images, expertShelf = null, recipePublicationOrigin = null)
+
+        val observedFavorite = AtomicReference<Pair<Int, Boolean>?>(null)
+
+        suspend fun observeFavorite() {
+            val localId = communityLocalId(design.id)
+            store.states.collect { state ->
+                observedFavorite.set(
+                    state.saved.count { it.id == localId } to (localId in state.favorites)
+                )
+            }
+        }
 
         fun assertFavorite(present: Boolean) = runBlocking {
             val localId = communityLocalId(design.id)

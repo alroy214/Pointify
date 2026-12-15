@@ -23,18 +23,18 @@ internal class NativeCommunityFavorites(
         id: String,
         favorite: Boolean,
         download: suspend () -> DownloadedDesign
-    ) = mutex.withLock {
+    ): Boolean = mutex.withLock {
         val localId = communityLocalId(id)
         val existing = store.states.first().saved.any { it.id == localId }
         if (!favorite || existing) {
-            store.change { current ->
+            localId in store.changeAndRead { current ->
                 val favorites = if (favorite && current.saved.any { it.id == localId }) {
                     current.favorites + localId
                 } else {
                     current.favorites - localId
                 }
                 current.copy(favorites = favorites)
-            }
+            }.favorites
         } else {
             val remote = download()
             require(remote.id == id)
@@ -42,21 +42,21 @@ internal class NativeCommunityFavorites(
         }
     }
 
-    private suspend fun save(remote: DownloadedDesign, localId: String) {
+    private suspend fun save(remote: DownloadedDesign, localId: String): Boolean {
         val pointer = remote.payload.pointer.toNativePointer()
         val expert = remote.payload.expertMedia
         // SavedPointer has no animated slot; do not silently save GIFs as a static/vector cursor.
         require(expert?.mime != "image/gif") { "Use the animated preview to review this cursor" }
         var imageId: String? = null
         var retained = false
-        try {
+        return try {
             withContext(Dispatchers.IO) {
                 val bytes = expert?.bytesCopy()?.also { expert.validateExpertAsset(it) }
                     ?: remote.payload.imageCopy()
                 imageId = bytes?.let(images::importBytes)
             }
             withContext(NonCancellable) {
-                store.change { current ->
+                val committed = store.changeAndRead { current ->
                     if (current.saved.any { it.id == localId }) {
                         current.copy(favorites = current.favorites + localId)
                     } else {
@@ -72,6 +72,7 @@ internal class NativeCommunityFavorites(
                 retained = store.states.first().saved.any {
                     it.id == localId && it.design.imageId == imageId
                 }
+                localId in committed.favorites
             }
         } finally {
             if (!retained) {

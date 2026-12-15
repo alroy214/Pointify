@@ -139,6 +139,12 @@ class StudioStore(context: Context) {
                 encode(transform(decode(p[key])))
         }
     }
+
+    internal suspend fun changeAndRead(transform: (StudioState) -> StudioState): StudioState {
+        val committed = data.edit { p -> p[key] = encode(transform(decode(p[key]))) }
+        return decode(committed[key])
+    }
+
     internal fun encodeDraftSnapshot(draft: PointerDesign): String =
         design(draft.validated()).toString()
 

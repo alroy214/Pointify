@@ -100,35 +100,37 @@ internal fun CommunityFavoriteAction(
     val favorite = localId in local?.favorites.orEmpty()
     var pending by remember(design.id) { mutableStateOf<Boolean?>(null) }
     var failed by remember(design.id) { mutableStateOf(false) }
+    var writing by remember(design.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(favorite, pending) {
-        if (favorite == pending) pending = null
-    }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         FavoriteSaveButton(
             id = design.id,
             favorite = favorite,
             pending = pending,
-            enabled = local != null && pending == null && (available || isSaved)
-        ) {
-            if (pending == null) {
-                val selected = !favorite
+            enabled = local != null && pending == null && !writing && (available || isSaved)
+        ) { selected ->
+            if (pending == null && !writing && selected != favorite) {
+                writing = true
                 pending = selected
                 failed = false
                 scope.launch {
                     try {
-                        host.favorites.setFavorite(design.id, selected) {
+                        val committed = host.favorites.setFavorite(design.id, selected) {
                             saveableVector(design).takeIf { useVisibleVector }
                                 ?: requireNotNull(
                                     host.controllers
                                 ).transfer.downloadForFavorite(design.id)
                         }
+                        check(committed == selected) {
+                            "Local favorite did not retain the requested state"
+                        }
                     } catch (e: CancellationException) {
-                        pending = null
                         throw e
                     } catch (_: Exception) {
-                        pending = null
                         failed = true
+                    } finally {
+                        pending = null
+                        writing = false
                     }
                 }
             }
@@ -138,12 +140,12 @@ internal fun CommunityFavoriteAction(
 }
 
 @Composable
-private fun FavoriteSaveButton(
+internal fun FavoriteSaveButton(
     id: String,
     favorite: Boolean,
     pending: Boolean?,
     enabled: Boolean,
-    toggle: () -> Unit
+    onRequestFavorite: (Boolean) -> Unit
 ) {
     val action = stringResource(
         if (favorite) R.string.community_home_unfavorite else R.string.community_home_favorite
@@ -172,8 +174,8 @@ private fun FavoriteSaveButton(
                 role = Role.Checkbox,
                 onClickLabel = action,
                 onLongClickLabel = action,
-                onLongClick = toggle,
-                onClick = toggle
+                onLongClick = { onRequestFavorite(!favorite) },
+                onClick = { onRequestFavorite(!favorite) }
             )
             .testTag("community-card-heart-$id")
             .semantics {

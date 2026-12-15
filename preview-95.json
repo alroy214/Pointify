@@ -4,6 +4,18 @@
   "releases": [
     {
       "version": "0.2.29",
+      "versionName": "0.2.29-preview-764",
+      "versionCode": 100764,
+      "title": "Pointify Preview 764",
+      "notes": "Signed consolidated PR 95 Preview with Studio and Community fixes, prompt feedback, and reviewed Hebrew/Spanish Expert aliases. This release does not change Firebase settings.",
+      "published": "2026-12-15T18:33:54Z",
+      "bytes": 6142426,
+      "sha256": "cd4044dec155bf4f14e23968b0197b1426edaca4acafd06f936c9d4f07ef70b1",
+      "downloadUrl": "https://github.com/alroy214/Pointify/releases/download/pointify-pr-95-49611703652-1/Pointify.0.2.29.Preview.764.apk",
+      "releaseUrl": "https://github.com/alroy214/Pointify/releases/tag/pointify-pr-95-49611703652-1"
+    },
+    {
+      "version": "0.2.29",
       "versionName": "0.2.29-preview-759",
       "versionCode": 100759,
       "title": "Pointify Preview 759",

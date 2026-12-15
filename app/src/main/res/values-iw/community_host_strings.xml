@@ -34,8 +34,8 @@
     <string name="community_card_star_not_selected">ללא כוכב</string>
     <string name="community_card_star_failed">לא הצלחנו לשמור את הכוכב. אפשר לנסות שוב.</string>
     <string name="community_share_current_failed">לא הצלחנו לשתף את העיצוב. כדאי לנסות שוב.</string>
-    <string name="community_favorite_save">שמירה</string>
-    <string name="community_favorite_saved">נשמר</string>
+    <string name="community_favorite_save">שמור</string>
+    <string name="community_favorite_saved">במועדפים</string>
     <string name="community_favorite_in_progress">שומר…</string>
     <string name="community_host_deletion_in_process">מחיקת החשבון מתבצעת.</string>
     <string name="community_host_back_to_studio">חזרה לסטודיו</string>

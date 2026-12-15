@@ -1,5 +1,6 @@
 package com.alroy.pointify
 
+import android.util.Log
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -13,7 +14,6 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.LayoutDirection
@@ -83,8 +83,16 @@ class PreviewCommunityCardActionsTest {
     fun longPressSavesOnceAndARegularTapStillRemovesTheFavorite() {
         withGrid(verified = false) { fixture ->
             val heart = compose.onNodeWithTag("community-card-heart-${fixture.design.id}")
-            heart.assertIsEnabled().assertIsOff().performTouchInput { longClick() }
-            fixture.assertFavorite(present = true)
+            heart.assertIsEnabled().assertIsOff().performTouchInput { down(center) }
+            Log.i("PointifyGestureProbe", "down dispatched")
+            try {
+                compose.mainClock.advanceTimeBy(1_000)
+                fixture.assertFavorite(present = true)
+                Log.i("PointifyGestureProbe", "favorite confirmed before up")
+            } finally {
+                heart.performTouchInput { up() }
+                Log.i("PointifyGestureProbe", "up dispatched")
+            }
             heart.assertIsOn().assertIsEnabled().performTouchInput { click() }
             fixture.assertFavorite(present = false)
             heart.assertIsOff()

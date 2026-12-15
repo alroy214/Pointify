@@ -398,6 +398,14 @@ private class StudioContent(
 
     @Composable
     fun Library(wide: Boolean) {
+        val labels = LocalPublishedLibraryResolver.current?.invoke(state.saved).orEmpty()
+        CompositionLocalProvider(LocalPublishedLibraryLabels provides labels) {
+            LibraryContent(wide)
+        }
+    }
+
+    @Composable
+    private fun LibraryContent(wide: Boolean) {
         StudioLibraryScreen(
             state = state,
             images = images,

@@ -98,6 +98,7 @@ internal fun CommunityStudioScope(
     CompositionLocalProvider(
         LocalNativeCommunityHost provides state.takeIf { config != null && activity != null },
         LocalBeginStudioVectorShare provides state::beginVectorShare,
+        LocalPublishedLibraryResolver provides { profiles -> linkedLibraryLabels(state, profiles) },
         LocalStageCommunityExpertRecipe provides recipeShare,
         content = {
             content()
@@ -375,6 +376,7 @@ private fun MountExpertCommunityPublication(
 
 @Composable
 private fun MountExplicitVectorShare(state: NativeHostState, owner: FirebaseCommunityHostSession) {
+    val context = LocalContext.current
     val request = state.pendingVectorShare ?: return
     val uid = request.uid
     ExplicitDesignShareDialog(
@@ -393,8 +395,11 @@ private fun MountExplicitVectorShare(state: NativeHostState, owner: FirebaseComm
         if (key !in state.publishedVectorShares) {
             val transfer = checkNotNull(state.controllers).transfer
             check(state.attemptedVectorShares.add(key)) { "Verify the previous Community share" }
-            transfer.publishExplicitOwnedShape(source)
+            val published = transfer.publishExplicitOwnedShape(source)
             state.publishedVectorShares.add(key)
+            if (owner.ownsExpertSlot(uid)) {
+                savePublishedLibraryLink(context, uid, request.profile.id, source.id, published)
+            }
         }
     }
 }

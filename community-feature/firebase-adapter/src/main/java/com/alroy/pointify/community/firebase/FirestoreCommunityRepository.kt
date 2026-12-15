@@ -392,6 +392,27 @@ class FirestoreCommunityRepository internal constructor(
         sameSession(viewer)
     }
 
+    override suspend fun publishDraftWithIncarnation(id: String, expected: CommunityPointer): String {
+        val viewer = uid()
+        val ref = designs.document(pathSegment(id))
+        val incarnation = db.runTransaction { tx ->
+            sameSession(viewer)
+            val draft = tx.get(ref)
+            val slot = checkNotNull(draft.getString("slot"))
+            check(slot.toIntOrNull()?.let { it in 1..10 } == true)
+            check(draft.id == viewer + "_" + slot && draft.getString("ownerUid") == viewer)
+            check(draftPublishRevision(draft) != null && draft.communityPointer() == expected)
+            val created = checkNotNull(publicationIncarnation(draft))
+            tx.update(ref, mapOf("status" to "published", "updatedAt" to FieldValue.serverTimestamp()))
+            created
+        }.await()
+        sameSession(viewer)
+        return incarnation
+    }
+
+    private fun publicationIncarnation(doc: com.google.firebase.firestore.DocumentSnapshot): String? =
+        doc.getTimestamp("createdAt")?.let { "${it.seconds}:${it.nanoseconds}" }
+
     override suspend fun loadOwnPublications(): List<OwnPublication> {
         val viewer = uid()
         val generation = auth.currentUser?.metadata?.creationTimestamp?.takeIf { it > 0 }
@@ -413,6 +434,7 @@ class FirestoreCommunityRepository internal constructor(
                     thumbnail = thumbnail,
                     canRestore = manualHidePrior(doc, generation) != null,
                     draftPublishRevision = if (thumbnail != null) draftPublishRevision(doc) else null,
+                    incarnation = publicationIncarnation(doc),
                 )
             }
         } catch (e: com.google.firebase.firestore.FirebaseFirestoreException) {

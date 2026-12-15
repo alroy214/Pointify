@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
@@ -68,15 +67,7 @@ internal fun StudioLibraryScreen(
     if (filter == LibraryFilter.All ||
         filter == LibraryFilter.MyDesigns
     ) {
-        DesignImportActions(actions.enabled, importImage, importDesign) {
-            OutlinedButton(
-                onClick = editNew,
-                enabled = canEditNew,
-                modifier = Modifier.testTag("library-edit-new")
-            ) {
-                Text(stringResource(R.string.ui_library_edit_new_cursor))
-            }
-        }
+        LibraryImportAndEditActions(actions.enabled, importImage, importDesign, canEditNew, editNew)
     }
     val columns = if (wide) 4 else 2
     val entries = libraryEntries(state, filter, suggestedFilter)

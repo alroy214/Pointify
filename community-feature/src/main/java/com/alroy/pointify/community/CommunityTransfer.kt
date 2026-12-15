@@ -34,6 +34,10 @@ interface CommunityTransferRepository {
     suspend fun createDraft(slot: Int, request: PublicationRequest, payload: CommunityDesignPayload): String
     suspend fun uploadDraftIcon(id: String, image: ByteArray)
     suspend fun publishDraft(id: String)
+    suspend fun publishDraftWithIncarnation(id: String, expected: CommunityPointer): String? {
+        publishDraft(id)
+        return null
+    }
     suspend fun hideOwnDesign(id: String)
     suspend fun downloadPublished(id: String): DownloadedDesign
     suspend fun downloadPublishedExpert(id: String): DownloadedDesign =

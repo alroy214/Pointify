@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_community_published">Publicado en la comunidad</string>
+    <string name="library_community_hidden">Oculto en la comunidad</string>
+</resources>

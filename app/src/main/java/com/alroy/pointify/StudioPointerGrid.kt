@@ -141,6 +141,13 @@ import com.alroy.pointify.core.SavedPointer
                 }
             }
             PointerTileFooter(displayName, fav, onChoose, onFavorite)
+            LocalPublishedLibraryLabels.current[p.id]?.let { label ->
+                Text(
+                    stringResource(label),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }

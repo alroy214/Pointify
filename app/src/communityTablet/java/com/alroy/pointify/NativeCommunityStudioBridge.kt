@@ -201,7 +201,7 @@ internal class NativeCommunityStudioBridge(
         )
     }
 
-    private fun sourceRevision(profile: SavedPointer): String =
+    fun sourceRevision(profile: SavedPointer): String =
         reviewedSourceId(profile.id, ProfileFiles.encode(profile, images))
 }
 

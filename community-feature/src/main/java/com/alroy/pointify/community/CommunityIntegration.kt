@@ -12,6 +12,7 @@ data class OwnPublication(
     val thumbnail: CommunityPointer? = null,
     val canRestore: Boolean = false,
     val draftPublishRevision: String? = null,
+    val incarnation: String? = null,
 ) {
     init { require(id.isNotBlank() && slot in 1..10 && title.isNotBlank()) }
 }
@@ -41,7 +42,7 @@ interface CommunityStudioBridge {
 
 enum class TransferStage { RESOLVE, CREATE_DRAFT, PUBLISH, EXPERT_SUBMIT }
 sealed interface PublicationOutcome {
-    data class Published(val id: String) : PublicationOutcome
+    data class Published(val id: String, val incarnation: String? = null) : PublicationOutcome
     data object ImageNotAllowed : PublicationOutcome
     data object ExpertPublicationUnavailable : PublicationOutcome
     /** A failed request may have committed. Refresh My designs before doing anything else. */
@@ -53,7 +54,11 @@ class PublicationCoordinator(
     private val remote: CommunityTransferRepository,
     private val trustedExpert: TrustedExpertMediaPublication? = null,
 ) {
-    suspend fun publish(slot: Int, draft: PublicationDraft): PublicationOutcome {
+    suspend fun publish(
+        slot: Int,
+        draft: PublicationDraft,
+        receipt: Boolean = false,
+    ): PublicationOutcome {
         require(slot in 1..10)
         val request = requireNotNull(publicationRequest(draft))
         var stage = TransferStage.RESOLVE
@@ -85,9 +90,14 @@ class PublicationCoordinator(
             id = created
             currentCoroutineContext().ensureActive()
             stage = TransferStage.PUBLISH
-            remote.publishDraft(created)
+            val incarnation = if (receipt) {
+                remote.publishDraftWithIncarnation(created, payload.pointer)
+            } else {
+                remote.publishDraft(created)
+                null
+            }
             currentCoroutineContext().ensureActive()
-            PublicationOutcome.Published(created)
+            PublicationOutcome.Published(created, incarnation)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (_: Exception) {

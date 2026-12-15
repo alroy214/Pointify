@@ -8,7 +8,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -21,6 +21,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -45,9 +46,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 
+internal val LocalDesignerForeground = staticCompositionLocalOf { true }
 internal val LocalExpertRasterBackend = staticCompositionLocalOf<ExpertRasterBackend?> { null }
 
-/** Session exists only while the editor is visible and started. */
+/** Keep the dialog mounted across a stop; release the Nano provider while it is not in use. */
 @Composable
 internal fun AiDesignerEntry(
     images: LocalImages,
@@ -61,12 +63,6 @@ internal fun AiDesignerEntry(
     val provisioning = LocalExpertLabSetup.current?.ready == false
     val dialog = remember { DesignerDialogState() }
     val inputChoices = rememberSaveableStateHolder()
-    // Preserve the wrapping toolbar's height while acquiring or suspending the AI session.
-    // The system picker may stop the Activity. Keep provisioning mounted, not the Nano session.
-    if (!started && !provisioning) {
-        DesignerActionButton(enabled = false, open = {})
-        return
-    }
     val expertBackend = LocalExpertRasterBackend.current
     val expert = remember(expertBackend) { ExpertRasterSession(expertBackend) }
     var session by remember { mutableStateOf<DesignerSession?>(null) }
@@ -76,16 +72,28 @@ internal fun AiDesignerEntry(
         try {
             // Resolve availability before enabling the tool, not before measuring it.
             next.check()
-            if (next.state.value.phase == DesignerPhase.UNAVAILABLE) return@LaunchedEffect
+            if (next.state.value.phase == DesignerPhase.UNAVAILABLE) {
+                session = null
+                return@LaunchedEffect
+            }
+            next.restorePreview(session?.state?.value)
             session = next
             awaitCancellation()
         } finally {
-            session = null
             next.close()
         }
     }
     inputChoices.SaveableStateProvider("designer-entry") {
-        DesignerLauncher(session, expert, images, enabled, dialog, edit)
+        CompositionLocalProvider(LocalDesignerForeground provides started) {
+            DesignerLauncher(
+                session,
+                expert,
+                images,
+                enabled && (started || provisioning),
+                dialog,
+                edit
+            )
+        }
     }
 }
 
@@ -116,6 +124,10 @@ internal fun BasicDesignerContent(
     var description by (sharedPrompt ?: localPrompt)
     val scope = rememberCoroutineScope()
     var generation by remember { mutableStateOf<Job?>(null) }
+    val foreground = LocalDesignerForeground.current
+    LaunchedEffect(foreground) {
+        if (!foreground) generation?.cancel()
+    }
     DesignerSheet(
         session = session,
         state = state,
@@ -131,7 +143,9 @@ internal fun BasicDesignerContent(
         },
         launchAction = { action -> scope.launch { action() } },
         generate = { text ->
-            if (generation?.isActive != true) generation = scope.launch { session.generate(text) }
+            if (foreground && generation?.isActive != true) {
+                generation = scope.launch { session.generate(text) }
+            }
         },
         openExpert = openExpert,
         inputPicker = inputPicker,
@@ -167,14 +181,16 @@ private fun DesignerSheet(
         contentAlignment = Alignment.Center
     ) {
         Surface(
-            modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth().heightIn(max = maxHeight),
+            modifier = Modifier.widthIn(
+                max = 640.dp
+            ).fillMaxWidth().height(maxHeight.coerceAtMost(720.dp)),
             shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow
         ) {
             Column {
                 DesignerHeader(dismiss)
                 Column(
-                    Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(
+                    Modifier.weight(1f).fillMaxWidth().verticalScroll(
                         rememberScrollState()
                     )
                         .padding(horizontal = 20.dp, vertical = 12.dp),
@@ -185,12 +201,11 @@ private fun DesignerSheet(
                     when (state.phase) {
                         DesignerPhase.DOWNLOAD_REQUIRED ->
                             DesignerModelSetup(dismiss) { launchAction { session.download() } }
-                        DesignerPhase.DOWNLOADING,
-                        DesignerPhase.GENERATING -> {
+                        DesignerPhase.DOWNLOADING ->
                             DesignerProgress(state, dismiss) { launchAction { session.check() } }
-                        }
                         DesignerPhase.CHECKING,
-                        DesignerPhase.READY -> fields.SaveableStateProvider(
+                        DesignerPhase.READY,
+                        DesignerPhase.GENERATING -> fields.SaveableStateProvider(
                             "designer-fields"
                         ) {
                             DesignerPrompt(
@@ -200,7 +215,8 @@ private fun DesignerSheet(
                                 changeDescription,
                                 clear,
                                 guided = session.guided,
-                                noCandidate = state.noCandidate
+                                noCandidate = state.noCandidate,
+                                enabled = state.phase != DesignerPhase.GENERATING
                             )
                         }
                         DesignerPhase.FAILED -> DesignerRetry { launchAction { session.check() } }
@@ -209,8 +225,13 @@ private fun DesignerSheet(
                         )
                     }
                 }
-                if (state.phase == DesignerPhase.READY) {
-                    DesignerFooter(state.candidate, description.isNotBlank(), use) {
+                if (state.phase == DesignerPhase.READY || state.phase == DesignerPhase.GENERATING) {
+                    DesignerFooter(
+                        state.candidate,
+                        description.isNotBlank(),
+                        use,
+                        generating = state.phase == DesignerPhase.GENERATING
+                    ) {
                         generate(description)
                     }
                 }

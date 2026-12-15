@@ -25,7 +25,8 @@ import com.alroy.pointify.displayLabel
 internal fun GuidedBasicFields(
     onRequest: (String) -> Unit,
     clear: () -> Unit,
-    unsupported: Boolean
+    unsupported: Boolean,
+    enabled: Boolean = true
 ) {
     var shape by rememberSaveable { mutableStateOf("") }
     var fill by rememberSaveable { mutableStateOf("") }
@@ -43,14 +44,17 @@ internal fun GuidedBasicFields(
             color = MaterialTheme.colorScheme.error
         )
     }
-    GuidedShapePicker(shape) { shape = it }
-    GuidedColorPicker(fill, { fill = it }, R.string.designer_guided_fill, "fill", allowNone = false)
+    GuidedShapePicker(shape, enabled) { shape = it }
+    GuidedColorPicker(fill, {
+        fill = it
+    }, R.string.designer_guided_fill, "fill", allowNone = false, enabled = enabled)
     GuidedColorPicker(
         outline,
         { outline = it },
         R.string.designer_guided_outline,
         "outline",
-        allowNone = true
+        allowNone = true,
+        enabled = enabled
     )
     if (request.isNotEmpty()) {
         TextButton(
@@ -60,6 +64,7 @@ internal fun GuidedBasicFields(
                 outline = ""
                 clear()
             },
+            enabled = enabled,
             modifier = Modifier.testTag("designer-clear")
         ) { Text(stringResource(R.string.designer_clear)) }
     }
@@ -109,13 +114,15 @@ private fun GuidedColorPicker(
     set: (String) -> Unit,
     label: Int,
     tag: String,
-    allowNone: Boolean
+    allowNone: Boolean,
+    enabled: Boolean
 ) {
     var selecting by remember { mutableStateOf(false) }
     Text(stringResource(label))
     Box {
         TextButton(
             onClick = { selecting = true },
+            enabled = enabled,
             modifier = Modifier.fillMaxWidth().testTag("designer-guided-$tag")
         ) { Text(stringResource(manualColors.getValue(value))) }
         DropdownMenu(expanded = selecting, onDismissRequest = { selecting = false }) {
@@ -135,12 +142,13 @@ private fun GuidedColorPicker(
 }
 
 @Composable
-private fun GuidedShapePicker(shape: String, setShape: (String) -> Unit) {
+private fun GuidedShapePicker(shape: String, enabled: Boolean, setShape: (String) -> Unit) {
     var selecting by remember { mutableStateOf(false) }
     val selected = Shape.entries.firstOrNull { it.name == shape }
     Box {
         TextButton(
             onClick = { selecting = true },
+            enabled = enabled,
             modifier = Modifier.testTag("designer-guided-shape-select")
         ) {
             Text(

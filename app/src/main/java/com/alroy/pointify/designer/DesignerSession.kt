@@ -38,6 +38,17 @@ internal class DesignerSession(private val provider: DesignerProvider) : AutoClo
 
     suspend fun check() = operation { refresh() }
 
+    fun restorePreview(previous: DesignerState?) {
+        if (previous != null && mutable.value.phase == DesignerPhase.READY) {
+            update(
+                mutable.value.copy(
+                    candidate = previous.candidate,
+                    noCandidate = previous.noCandidate
+                )
+            )
+        }
+    }
+
     fun clearCandidate() {
         val current = mutable.value
         if (current.phase ==
@@ -65,7 +76,7 @@ internal class DesignerSession(private val provider: DesignerProvider) : AutoClo
             description.isNotBlank() && description.length <= DesignerCandidateParser.MAX_PROMPT
         )
         if (withTimeout(STATUS_TIMEOUT) { provider.availability() } == DesignerAvailability.READY) {
-            update(DesignerState(DesignerPhase.GENERATING))
+            update(mutable.value.copy(phase = DesignerPhase.GENERATING))
             val response = withTimeout(GENERATION_TIMEOUT) {
                 provider.generateDescription(description)
             }

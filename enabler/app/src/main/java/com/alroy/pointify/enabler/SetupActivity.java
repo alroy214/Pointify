@@ -117,12 +117,13 @@ public final class SetupActivity extends Activity {
         long hostReadyAt = -1L;
         String bridgeError = null;
         PackageManager pm = getPackageManager();
-        try {
-            pm.getPackageInfo(BridgeProvider.MAIN, 0);
-            installed = true;
-            signed = pm.checkSignatures(BridgeProvider.MAIN, getPackageName())
-                    == PackageManager.SIGNATURE_MATCH;
-        } catch (PackageManager.NameNotFoundException absent) { /* Host missing. */ }
+        for (String host : new String[] {BridgeProvider.MAIN, BridgeProvider.PREVIEW}) {
+            try {
+                pm.getPackageInfo(host, 0);
+                installed = true;
+                signed |= BridgeProvider.trustedHostSigner(pm, host);
+            } catch (PackageManager.NameNotFoundException absent) { /* Host missing. */ }
+        }
         try {
             PointerIcon.class.getMethod("semSetDefaultPointerIcon", int.class, PointerIcon.class);
             samsungApi = true;

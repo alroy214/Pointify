@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -35,6 +36,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -246,7 +248,8 @@ class PreviewCommunityAccountEntryTest {
         compose.onNodeWithContentDescription(expand).performClick()
         compose.onNodeWithTag("nav-Community").assertIsSelected()
         compose.onNodeWithContentDescription(profile).assertDoesNotExist()
-        account.performTouchInput { click() }.assertIsSelected()
+        account.performSemanticsAction(SemanticsActions.OnLongClick) { it() }
+        account.assertIsSelected()
         compose.onNodeWithText(signOut).assertIsDisplayed()
         compose.onNodeWithTag("studio-back").performClick()
         compose.onNodeWithTag("nav-Community").assertIsSelected()

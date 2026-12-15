@@ -4,7 +4,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -414,25 +413,16 @@ private fun Modifier.navActivation(
     interaction: MutableInteractionSource,
     select: (Screen) -> Unit,
     expand: (Screen) -> Unit
-): Modifier = if (tab == Screen.Account) {
-    // A single action: don't wait for an identical double tap before opening sign-in.
-    clickable(
-        interactionSource = interaction,
-        indication = ripple(),
-        role = Role.Tab,
-        onClick = { select(tab) }
-    )
-} else {
-    combinedClickable(
-        interactionSource = interaction,
-        indication = ripple(),
-        role = Role.Tab,
-        onClick = { select(tab) },
-        onDoubleClick = { expand(tab) },
-        onLongClick = { expand(tab) },
-        onLongClickLabel = stringResource(R.string.ui_expand)
-    )
-}
+): Modifier = combinedClickable(
+    interactionSource = interaction,
+    indication = ripple(),
+    role = Role.Tab,
+    onClick = { select(tab) },
+    // Account keeps an immediate single tap; only a hold expands it.
+    onDoubleClick = if (tab == Screen.Account) null else ({ expand(tab) }),
+    onLongClick = { expand(tab) },
+    onLongClickLabel = stringResource(R.string.ui_expand)
+)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable

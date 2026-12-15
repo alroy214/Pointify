@@ -1,0 +1,28 @@
+package com.alroy.pointify.designer
+
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ExpertLanguagePacksInstalledTest {
+    @Test
+    fun readsPackagedAssetsAndExpandsTheHebrewCursorSuggestion() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val aliases = ExpertLanguagePacks.read(context.assets)
+        val vocabulary = listOf("pointer", "rounded", "and", "cute", "blue", "dragon")
+            .mapIndexed { index, word -> word to index + 3 }.toMap()
+        val lexicon = ExpertPromptLexicon(vocabulary, aliases)
+
+        val suggestion = lexicon.inspect("סמן מעוגל וחמוד")
+        assertEquals("pointer rounded and cute", suggestion.modelPrompt)
+        assertEquals(
+            listOf("סמן", "מעוגל", "וחמוד"),
+            suggestion.words.map(ExpertPromptWord::display)
+        )
+        assertTrue(suggestion.words.all(ExpertPromptWord::supported))
+        assertEquals("blue dragon", lexicon.inspect("dragón azul").modelPrompt)
+        assertNull(lexicon.inspect("סמן blorp").modelPrompt)
+    }
+}

@@ -40,6 +40,7 @@ CURATED = {
         "כסף": "silver", "כסוף": "silver", "זכוכית": "glass",
         "בדולח": "crystal", "קרח": "ice", "מתכת": "metal", "עץ": "tree",
         "נייר": "paper", "חמוד": "cute", "חמודה": "cute",
+        "סמן": "pointer", "מעוגל": "rounded", "וחמוד": "and cute",
         "זוהר": "glowing", "זוהרת": "glowing", "קווי מתאר": "outline",
         "מבט מלמעלה": "top-down", "מבט מהצד": "side-view",
         "עם": "with", "ו": "and", "קטן": "small", "קטנה": "small", "גדול": "large",

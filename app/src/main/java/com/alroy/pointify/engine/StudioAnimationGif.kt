@@ -17,7 +17,7 @@ internal fun encodeStudioAnimation(clip: CursorGif.Clip): ByteArray? {
         val delays = clip.frames.map { frame ->
             (frame.delayMs / MS_PER_CENTISECOND).coerceIn(1, MAX_DELAY_CS).toInt()
         }.toIntArray()
-        val palette = colors?.let { intArrayOf(0) + it.keys.toIntArray() }
+        val palette = colors?.keys?.toIntArray()
         GifPulseEncoder.encode(clip.width, clip.height, indexed, palette, delays)
     } else {
         null

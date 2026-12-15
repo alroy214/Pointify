@@ -4,6 +4,18 @@
   "releases": [
     {
       "version": "0.2.29",
+      "versionName": "0.2.29-preview-736",
+      "versionCode": 100736,
+      "title": "Pointify Preview 736",
+      "notes": "Signed consolidated Preview for PR 95.",
+      "published": "2026-12-15T02:52:24Z",
+      "bytes": 6105285,
+      "sha256": "a495ba912a71f87625b33e90d800f62967ac605e4b21169148ddaa4ac98df6b5",
+      "downloadUrl": "https://github.com/alroy214/Pointify/releases/download/pointify-pr-95-49443322758-1/Pointify.0.2.29.Preview.736.apk",
+      "releaseUrl": "https://github.com/alroy214/Pointify/releases/tag/pointify-pr-95-49443322758-1"
+    },
+    {
+      "version": "0.2.29",
       "versionName": "0.2.29-preview-717",
       "versionCode": 100717,
       "title": "Pointify Preview 717",

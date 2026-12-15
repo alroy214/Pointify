@@ -40,6 +40,14 @@ class OwnPublicationsController(private val repository: OwnPublicationsRepositor
             repository.loadOwnPublications()
         }
     }
+    fun restore(id: String) {
+        if (mutable.value.items.none { it.id == id && it.status == PublicationStatus.HIDDEN && it.canRestore }) return
+        launchAction {
+            repository.restoreOwnDesign(id)
+            repository.loadOwnPublications()
+        }
+    }
+
     private fun launchAction(action: suspend () -> List<OwnPublication>) {
         if (closed || mutable.value.busy) return
         val generation = ++revision

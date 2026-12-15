@@ -394,6 +394,7 @@ class FirestoreCommunityRepository internal constructor(
 
     override suspend fun loadOwnPublications(): List<OwnPublication> {
         val viewer = uid()
+        val generation = auth.currentUser?.metadata?.creationTimestamp?.takeIf { it > 0 }
         try {
             val docs = designs.whereEqualTo("ownerUid",viewer)
                 .orderBy("createdAt",Query.Direction.DESCENDING).limit(10L).get(Source.SERVER).await().documents
@@ -409,6 +410,9 @@ class FirestoreCommunityRepository internal constructor(
                         else -> PublicationStatus.valueOf(status.uppercase(Locale.ROOT))
                     },
                     thumbnail = ownVectorThumbnail({ doc.getBoolean("hasImage") }) { doc.communityPointer() },
+                    canRestore = doc.getString("status") == "hidden" && generation != null &&
+                        doc.getLong("ownerManualHide.generationMs") == generation &&
+                        isManualHidePrior(doc.getString("ownerManualHide.prior")),
                 )
             }
         } catch (e: com.google.firebase.firestore.FirebaseFirestoreException) {
@@ -423,11 +427,41 @@ class FirestoreCommunityRepository internal constructor(
         }
     }
 
-    override suspend fun hideOwnDesign(id: String) {
+    override suspend fun hideOwnDesign(id: String) = changeOwnDesignVisibility(id, restore = false)
+
+    override suspend fun restoreOwnDesign(id: String) = changeOwnDesignVisibility(id, restore = true)
+
+    private suspend fun changeOwnDesignVisibility(id: String, restore: Boolean) {
         val viewer = uid()
-        designs.document(pathSegment(id)).update(mapOf("status" to "hidden", "updatedAt" to FieldValue.serverTimestamp())).await()
+        val generation = auth.currentUser?.metadata?.creationTimestamp?.takeIf { it > 0 }
+            ?: throw CommunityOperationException(CommunityFailure.ACCESS, IllegalStateException("Restore unavailable"))
+        val ref = designs.document(pathSegment(id))
+        db.runTransaction { tx ->
+            sameSession(viewer)
+            check(auth.currentUser?.metadata?.creationTimestamp == generation)
+            val current = tx.get(ref)
+            val slot = current.getString("slot")
+            check(slot?.toIntOrNull()?.let { it in 1..10 } == true)
+            check(current.id == viewer + "_" + slot && current.getString("ownerUid") == viewer)
+            val status = current.getString("status")
+            val change = if (restore) {
+                val prior = current.getString("ownerManualHide.prior")
+                check(status == "hidden" && isManualHidePrior(prior))
+                check(current.getLong("ownerManualHide.generationMs") == generation)
+                mapOf("status" to requireNotNull(prior), "ownerManualHide" to FieldValue.delete())
+            } else {
+                check(isManualHidePrior(status) && current.get("ownerManualHide") == null)
+                mapOf(
+                    "status" to "hidden",
+                    "ownerManualHide" to mapOf("prior" to requireNotNull(status), "generationMs" to generation),
+                )
+            }
+            tx.update(ref, change + ("updatedAt" to FieldValue.serverTimestamp()))
+        }.await()
         sameSession(viewer)
     }
+
+    private fun isManualHidePrior(status: String?): Boolean = status == "draft" || status == "published"
 
     override suspend fun downloadPublished(id: String): DownloadedDesign {
         val viewer = viewer()

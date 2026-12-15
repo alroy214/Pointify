@@ -10,6 +10,7 @@ data class OwnPublication(
     val title: String,
     val status: PublicationStatus,
     val thumbnail: CommunityPointer? = null,
+    val canRestore: Boolean = false,
 ) {
     init { require(id.isNotBlank() && slot in 1..10 && title.isNotBlank()) }
 }
@@ -17,6 +18,9 @@ data class OwnPublication(
 interface OwnPublicationsRepository {
     suspend fun loadOwnPublications(): List<OwnPublication>
     suspend fun hideOwnDesign(id: String)
+    suspend fun restoreOwnDesign(id: String) {
+        throw CommunityOperationException(CommunityFailure.ACCESS, IllegalStateException("Restore unavailable"))
+    }
 }
 
 /** Explicit adapter boundary to the existing local studio. Never applies a pointer automatically. */

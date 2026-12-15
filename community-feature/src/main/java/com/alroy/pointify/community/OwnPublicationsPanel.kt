@@ -102,13 +102,20 @@ internal fun OwnPublicationsSection(
         }
     }
     pending?.let { item ->
+        val restore = item.status == PublicationStatus.HIDDEN && item.canRestore
+        val action = if (restore) R.string.community_restore_design else R.string.community_hide_design
         AlertDialog(
             onDismissRequest = { pending = null },
-            title = { Text(stringResource(R.string.community_hide_design)) },
-            text = { Text(stringResource(R.string.community_hide_confirmation)) },
+            title = { Text(stringResource(action)) },
+            text = {
+                Text(stringResource(if (restore) R.string.community_restore_design_confirmation else R.string.community_hide_confirmation))
+            },
             confirmButton = {
-                TextButton(onClick = { pending = null; controller.hide(item.id) }) {
-                    Text(stringResource(R.string.community_hide_design))
+                TextButton(onClick = {
+                    pending = null
+                    if (restore) controller.restore(item.id) else controller.hide(item.id)
+                }) {
+                    Text(stringResource(action))
                 }
             },
             dismissButton = {
@@ -213,7 +220,7 @@ private fun OwnDesignTile(
                     },
                 )
             }
-            if (item.status != PublicationStatus.HIDDEN) OwnDesignOverflow(item, canHide, onHide)
+            if (item.status != PublicationStatus.HIDDEN || item.canRestore) OwnDesignOverflow(item, canHide, onHide)
         }
     }
 }
@@ -260,7 +267,10 @@ private fun OwnDesignOverflow(item: OwnPublication, enabled: Boolean, onHide: ()
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(
-                text = { Text(stringResource(R.string.community_hide_design)) },
+                text = {
+                    val action = if (item.canRestore) R.string.community_restore_design else R.string.community_hide_design
+                    Text(stringResource(action))
+                },
                 onClick = { open = false; onHide() },
             )
         }

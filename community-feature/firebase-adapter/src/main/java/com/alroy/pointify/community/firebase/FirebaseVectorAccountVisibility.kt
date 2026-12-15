@@ -75,8 +75,10 @@ internal class FirebaseVectorAccountVisibility(
             checkAccount()
             if (vectorAlreadyMatches && state(expertSnapshot) == after) return@runTransaction true
             val fields = mapOf("state" to after, "updatedAt" to FieldValue.serverTimestamp())
+            // Upgrade a legacy Shapes-only hide with the same timestamp on both markers.
+            val legacyHide = vectorAlreadyMatches && hidden && !expertSnapshot.exists()
+            if (!vectorAlreadyMatches || legacyHide) tx.set(vector, fields)
             if (!vectorAlreadyMatches) {
-                tx.set(vector, fields)
                 slots.filter { it.getString("status") == fromStatus }
                     .forEach { row -> tx.update(row.reference, fields - "state" + ("status" to toStatus)) }
             }

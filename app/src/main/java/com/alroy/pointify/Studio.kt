@@ -457,9 +457,7 @@ private class StudioContent(
             null
         }
         CompositionLocalProvider(
-            LocalRememberExpertEditorPublication provides {
-                expertPublication = it
-            }
+            LocalRememberExpertEditorPublication provides { expertPublication = it }
         ) {
             StudioCustomizeScreen(
                 draft = draft,
@@ -485,8 +483,12 @@ private class StudioContent(
                 exportAnimation = exportAnimation,
                 publishDraft = shareExpert ?: publishDraft,
                 communityBlocker = communityShareBlocker(
-                    shareExpert != null || publishDraft != null,
-                    matchedProfile
+                    hasShareAction = shareExpert != null || publishDraft != null,
+                    hasSavedAction = matchedProfile?.let {
+                        designActions.copy(publish = publish).publishAction(it)
+                    } != null,
+                    hasImage = draft.imageId != null,
+                    localAuthoring = bindings.editor.localAuthoring
                 ),
                 communityStatus = communityStatus,
                 historyActions = { StudioEditorHistory() }

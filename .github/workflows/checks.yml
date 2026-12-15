@@ -142,6 +142,10 @@ jobs:
           set -euo pipefail
           cd ci-apks
           sha256sum -c SHA256SUMS.txt
+      # Resolve the pinned compiler before QEMU starts on the same Gradle runner.
+      - name: Resolve the pinned Gradle plugin before API 31 emulator boot
+        if: matrix.api == '31'
+        run: bash scripts/ci-compose-marker-preflight.sh
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

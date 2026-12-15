@@ -84,11 +84,11 @@ class PreviewCommunityCardActionsTest {
         withGrid(verified = false) { fixture ->
             val heart = compose.onNodeWithTag("community-card-heart-${fixture.design.id}")
             heart.assertIsEnabled().assertIsOff().performTouchInput { longClick() }
-            heart.assertIsOn()
+            // Favorite changes are committed asynchronously, outside the Compose test clock.
             fixture.assertFavorite(present = true)
-            heart.performTouchInput { click() }
-            heart.assertIsOff()
+            heart.assertIsOn().assertIsEnabled().performTouchInput { click() }
             fixture.assertFavorite(present = false)
+            heart.assertIsOff()
             assertEquals(0, fixture.opens.get())
             assertTrue(fixture.social.writes.isEmpty())
         }

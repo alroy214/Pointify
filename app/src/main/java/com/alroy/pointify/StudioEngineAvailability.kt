@@ -13,22 +13,32 @@ import kotlinx.coroutines.isActive
 
 private const val AVAILABILITY_POLL_MS = 2_000L
 
+internal enum class StudioEngineAvailability {
+    Checking,
+    Available,
+    Unavailable;
+
+    companion object {
+        fun resolved(available: Boolean) = if (available) Available else Unavailable
+    }
+}
+
 /** The injected engine can perform Binder I/O; never query it during composition. */
 @Composable
-internal fun rememberEngineAvailable(engine: PointerEngine): Boolean {
-    if (!engine.requiresBackgroundIpc) return engine.available
+internal fun rememberEngineAvailability(engine: PointerEngine): StudioEngineAvailability {
+    if (!engine.requiresBackgroundIpc) return StudioEngineAvailability.resolved(engine.available)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val available by produceState(false, engine, lifecycle) {
+    val availability by produceState(StudioEngineAvailability.Checking, engine, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             try {
                 while (isActive) {
-                    value = engine.readAvailability()
+                    value = StudioEngineAvailability.resolved(engine.readAvailability())
                     delay(AVAILABILITY_POLL_MS)
                 }
             } finally {
-                value = false
+                value = StudioEngineAvailability.Checking
             }
         }
     }
-    return available
+    return availability
 }

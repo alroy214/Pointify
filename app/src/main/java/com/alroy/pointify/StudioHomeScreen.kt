@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -45,7 +44,7 @@ internal fun StudioHomeScreen(
     wide: Boolean,
     homeDraft: PointerDesign,
     draft: PointerDesign,
-    problem: String?,
+    problem: StudioPointerMessage?,
     busy: Boolean,
     canApply: Boolean,
     actions: DesignActions,
@@ -78,7 +77,7 @@ private fun HomePointerStage(
     images: LocalImages,
     wide: Boolean,
     homeDraft: PointerDesign,
-    problem: String?,
+    problem: StudioPointerMessage?,
     busy: Boolean,
     canApply: Boolean,
     apply: () -> Unit,
@@ -130,7 +129,7 @@ private fun HomePointerStage(
 }
 
 @Composable
-internal fun HomePointerHeading(problem: String?) {
+internal fun HomePointerHeading(problem: StudioPointerMessage?) {
     Column {
         Column(
             Modifier.fillMaxWidth().testTag(
@@ -140,13 +139,7 @@ internal fun HomePointerHeading(problem: String?) {
             }
         ) {
             if (problem != null) {
-                Surface(shape = panelShape, color = MaterialTheme.colorScheme.errorContainer) {
-                    Text(
-                        problem,
-                        Modifier.fillMaxWidth().padding(StudioDimensions.PanelPadding),
-                        color = MaterialTheme.colorScheme.onErrorContainer
-                    )
-                }
+                StudioProblemBanner(problem)
                 Spacer(Modifier.height(StudioDimensions.ContentGap))
             }
         }

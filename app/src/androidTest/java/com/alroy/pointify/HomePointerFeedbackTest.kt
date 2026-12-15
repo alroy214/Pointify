@@ -19,7 +19,7 @@ class HomePointerFeedbackTest {
 
     @Test
     fun errorUpdatesStayInOnePoliteLiveRegionAndClearWithRecovery() {
-        val problem = mutableStateOf<String?>(null)
+        val problem = mutableStateOf<StudioPointerMessage?>(null)
         compose.setContent {
             MaterialTheme {
                 HomePointerHeading(problem.value)
@@ -32,8 +32,21 @@ class HomePointerFeedbackTest {
             LiveRegionMode.Polite
         )
         feedback.assert(polite)
-        compose.runOnIdle { problem.value = "Pointer could not be applied" }
+        compose.runOnIdle { problem.value = StudioPointerMessage("Pointer unavailable", false) }
+        feedback.assert(polite).assertTextContains("Pointer unavailable")
+        compose.onNodeWithTag("studio-pointer-availability", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("studio-pointer-error", useUnmergedTree = true).assertDoesNotExist()
+
+        compose.runOnIdle {
+            problem.value =
+                StudioPointerMessage("Pointer could not be applied", true)
+        }
         feedback.assert(polite).assertTextContains("Pointer could not be applied")
+        compose.onNodeWithTag("studio-pointer-error", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag(
+            "studio-pointer-availability",
+            useUnmergedTree = true
+        ).assertDoesNotExist()
 
         compose.runOnIdle { problem.value = null }
         feedback.assert(polite)

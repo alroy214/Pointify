@@ -130,7 +130,7 @@ private fun StudioSessionContent(
         accountAvatar = account.avatar,
         accountContent = account.content
     ) { inset, wide, compact ->
-        val problem = bindings.runtime.engineProblem(bindings.available)
+        val problem = bindings.runtime.engineProblem(bindings.engineAvailability)
         StudioScreenRouter(
             modifier = Modifier.fillMaxSize().padding(inset).then(keyboard),
             navigation = navigation,
@@ -154,7 +154,7 @@ private class StudioBindings(
     val state: StudioState,
     val images: LocalImages,
     val engine: PointerEngine,
-    val available: Boolean,
+    val engineAvailability: StudioEngineAvailability,
     val context: android.content.Context,
     val operations: StudioPersistence,
     val files: StudioFileOperations,
@@ -168,6 +168,8 @@ private class StudioBindings(
     val library: StudioLibraryState,
     val display: StudioDisplay
 ) {
+    val available: Boolean get() = engineAvailability == StudioEngineAvailability.Available
+
     @Composable
     fun HandleBackupRequest(
         requested: Boolean,
@@ -221,7 +223,7 @@ private fun rememberStudioBindings(
             StudioEditorState(state)
         }
     val runtime = remember { StudioRuntimeState() }
-    val available = rememberEngineAvailable(engine)
+    val engineAvailability = rememberEngineAvailability(engine)
     val pointerActions = remember(scope, store, images, engine, context) {
         StudioPointerActions(
             scope,
@@ -255,7 +257,7 @@ private fun rememberStudioBindings(
     val library = rememberStudioLibraryState()
     val display = rememberStudioDisplay()
     return StudioBindings(
-        state, images, engine, available, context, operations, files, editor, runtime,
+        state, images, engine, engineAvailability, context, operations, files, editor, runtime,
         pointerActions, navigation, lifecycle, transactions, dialogs, library, display
     )
 }
@@ -357,7 +359,11 @@ private class StudioContent(
         bindings.transactions.preference(action)
 
     @Composable
-    fun Home(wide: Boolean, problem: String?, accountProfile: (@Composable () -> Unit)?) {
+    fun Home(
+        wide: Boolean,
+        problem: StudioPointerMessage?,
+        accountProfile: (@Composable () -> Unit)?
+    ) {
         StudioHomeScreen(
             state = state,
             images = images,
@@ -1105,8 +1111,14 @@ private class StudioRuntimeState {
     fun canLeave(previewing: Boolean): Boolean = !savingDesign && (!busy || previewing)
 
     @Composable
-    fun engineProblem(available: Boolean): String? =
-        if (available) engineError else stringResource(R.string.error_unsupported_device)
+    fun engineProblem(availability: StudioEngineAvailability): StudioPointerMessage? = when {
+        engineError != null -> engineError?.let { StudioPointerMessage(it, failure = true) }
+        availability == StudioEngineAvailability.Unavailable -> StudioPointerMessage(
+            stringResource(R.string.status_system_pointer_unavailable),
+            failure = false
+        )
+        else -> null
+    }
 }
 
 @Composable

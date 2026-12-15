@@ -83,14 +83,12 @@ internal fun DesignerPrompt(
     description: String,
     changeDescription: (String) -> Unit,
     clear: () -> Unit,
-    openExpert: (() -> Unit)?,
     guided: Boolean = false,
     noCandidate: Boolean = false
 ) {
     if (guided) {
         if (candidate != null) DesignerCandidate(candidate, images)
         GuidedBasicFields(changeDescription, clear, noCandidate)
-        DesignerExpert(openExpert)
         return
     }
     DesignerPromptField(description, changeDescription)
@@ -102,7 +100,6 @@ internal fun DesignerPrompt(
         }
     }
     DesignerSuggestions(description, changeDescription)
-    DesignerExpert(openExpert)
 }
 
 @Composable

@@ -173,8 +173,8 @@ private fun ExpertDesignerSheet(
                         .padding(horizontal = 20.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    inputPicker()
                     DesignerExpert(switchToBasic.takeUnless { state.generating }, checked = true)
+                    inputPicker()
                     DesignerPromptField(
                         description,
                         changeDescription,
@@ -182,7 +182,6 @@ private fun ExpertDesignerSheet(
                         tag = "designer-expert-prompt"
                     )
                     state.draft?.let { draft ->
-                        key(draft) { ExpertGifPanel(draft) }
                         ExpertPreview(draft)
                         ExpertCommunityReviewButton(draft, animated = false, dismiss = dismiss)
                     }

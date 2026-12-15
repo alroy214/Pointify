@@ -87,7 +87,12 @@ private suspend fun prepareStudioAnimation(draft: PointerDesign, images: LocalIm
         if (draft.imageId != null && image == null) return@withContext null
         try {
             // The native animation produces a fixed-size frame and ignores request density.
-            val clip = stillImagePointerFrames(PointerRequest(draft, density = 1f), image)
+            val clip =
+                stillImagePointerFrames(
+                    PointerRequest(draft, density = 1f),
+                    image,
+                    bakeOpacity = true
+                )
             encodeStudioAnimation(clip)
         } finally {
             image?.recycle()

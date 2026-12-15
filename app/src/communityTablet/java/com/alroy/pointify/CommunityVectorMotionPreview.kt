@@ -42,7 +42,9 @@ internal fun CommunityVectorMotionPreview(
     LaunchedEffect(item.id, pointer, enabled) {
         if (enabled) {
             gif = withContext(Dispatchers.Default) {
-                encodeStudioAnimation(stillImagePointerFrames(PointerRequest(design, 1f), null))
+                val clip =
+                    stillImagePointerFrames(PointerRequest(design, 1f), null, bakeOpacity = true)
+                encodeStudioAnimation(clip)
             }
         }
     }

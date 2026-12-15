@@ -750,9 +750,8 @@ internal class StudioNavigationState(
     fun back() = requestExit(StudioDestination.Home(null))
 
     fun select(section: Screen) {
-        if (section == Screen.Community) {
-            if (COMMUNITY_TABLET_ENABLED) expand(section)
-        } else if (page == Screen.Home) {
+        if (section == Screen.Community && !COMMUNITY_TABLET_ENABLED) return
+        if (page == Screen.Home) {
             sectionName.value = section.name
         } else if (section != page) {
             requestExit(StudioDestination.Home(section))
@@ -836,12 +835,12 @@ internal class StudioNavigationScroll(
 
     val isPositioningHomeSection: Boolean get() = snapHome.value
     val pendingDetail: DetailAnchor? get() = DetailAnchor.fromKey(detailAnchor.value)
-    val pendingSection: Screen? get() = homeSectionsWithProfile.firstOrNull {
+    val pendingSection: Screen? get() = homeNavigationSections.firstOrNull {
         it.name ==
             sectionName.value
     }
     val scrollProgress: Float get() = geometry.progress(homeScroll.value)
-    val visibleSection: Screen get() = homeSectionsWithProfile[geometry.active(homeScroll.value)]
+    val visibleSection: Screen get() = homeNavigationSections[geometry.active(homeScroll.value)]
 
     fun updateGeometry(value: StageGeometry) {
         if (geometry != value) geometry = value
@@ -951,7 +950,7 @@ private fun BindHomeSectionScroll(navigation: StudioNavigationState) {
         // Wait for the scroll modifier to publish the same natural extent.
         val extentReady = geometry.ready && extent != Int.MAX_VALUE && extent == geometry.maxScroll
         if (page == Screen.Home && target != null && extentReady) {
-            val offset = geometry.targets.getOrNull(homeSectionsWithProfile.indexOf(target))
+            val offset = geometry.targets.getOrNull(homeNavigationSections.indexOf(target))
                 ?: return@LaunchedEffect
             if (snap) {
                 navigation.scroll.positionHomeSection(target, offset)

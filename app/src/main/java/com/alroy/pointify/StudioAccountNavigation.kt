@@ -62,7 +62,7 @@ internal class StudioAccountNavigation(
     val content: (@Composable () -> Unit)? get() = if (showing) accountPage else null
 
     private val homeProfile: @Composable () -> Unit = {
-        val nearProfile = navigation.scroll.scrollProgress > homeSections.lastIndex ||
+        val nearProfile = navigation.scroll.scrollProgress > homeNavigationSections.indexOf(Screen.Settings) ||
             navigation.scroll.pendingSection == Screen.Account
         StudioCommunityHomeProfile(nearProfile, entry::request)
     }

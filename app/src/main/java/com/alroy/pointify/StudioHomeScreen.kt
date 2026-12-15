@@ -63,10 +63,12 @@ internal fun StudioHomeScreen(
 ) {
     HomePointerStage(images, wide, homeDraft, problem, busy, canApply, apply, openDetail)
     HomeLibraryStage(
-        state, images, wide, actions, openLibrary, choose, favorite, importImage, importDesign,
-        openCommunity = { openDetail(Screen.Community, null) }
+        state, images, wide, actions, openLibrary, choose, favorite, importImage, importDesign
     )
     HomeEditorStage(draft, edit, openDetail)
+    if (COMMUNITY_TABLET_ENABLED) {
+        CommunityHomeShowcase { openDetail(Screen.Community, null) }
+    }
     HomeSettingsStage(state, openDetail, setRemouse, showReset)
     if (accountProfile != null) {
         Box(Modifier.fillMaxWidth().testTag("studio-home-profile")) { accountProfile() }
@@ -168,8 +170,7 @@ private fun HomeLibraryStage(
     choose: (SavedPointer) -> Unit,
     favorite: (SavedPointer) -> Unit,
     importImage: () -> Unit,
-    importDesign: () -> Unit,
-    openCommunity: () -> Unit
+    importDesign: () -> Unit
 ) {
     Column(
         modifier = Modifier.fillMaxWidth().testTag("stage-Library"),
@@ -215,7 +216,6 @@ private fun HomeLibraryStage(
             MiniDivider()
             HomeSuggestedDesigns(state, columns, images, openLibrary, choose, favorite)
         }
-        CommunityHomeShowcase(openCommunity)
     }
 }
 

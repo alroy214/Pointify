@@ -3,7 +3,7 @@ package com.alroy.pointify
 import kotlin.math.roundToInt
 
 private const val REQUIRED_STAGE_COUNT = 4
-private const val MAX_STAGE_COUNT = 5
+private const val MAX_STAGE_COUNT = 6
 private const val TRANSITION_STEPS = 11
 private const val INTERMEDIATE_STEPS = TRANSITION_STEPS - 1
 private const val VERTICAL_PADDING_EDGES = 2

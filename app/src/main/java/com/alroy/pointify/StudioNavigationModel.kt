@@ -40,7 +40,6 @@ internal enum class Screen(
 }
 
 internal val homeSections = listOf(Screen.Home, Screen.Library, Screen.Editor, Screen.Settings)
-internal val homeSectionsWithProfile = homeSections + Screen.Account
 
 internal fun glassNavigationOrder(
     communityEnabled: Boolean = COMMUNITY_TABLET_ENABLED,
@@ -52,11 +51,8 @@ internal fun glassNavigationOrder(
     homeSections
 }
 
-internal fun glassNavigationProgress(progress: Float, communityEnabled: Boolean) = when {
-    !communityEnabled || progress <= 2f -> progress
-    progress <= homeSections.lastIndex -> 2f + (progress - 2f) * 2f
-    else -> progress + 1f
-}
+// Preview Home measures the same natural stages as the tabs, with Account optionally last.
+internal val homeNavigationSections = glassNavigationOrder(includeAccount = true)
 
 /** Explicit rail navigation owns the indicator; manual Home scrolling tracks the viewport. */
 internal fun studioIndicatorTarget(
@@ -68,7 +64,7 @@ internal fun studioIndicatorTarget(
 ): Float {
     val page = requestedSection ?: presentationPage
     return if (page == Screen.Home && requestedSection == null) {
-        glassNavigationProgress(scrollProgress, communityEnabled)
+        scrollProgress
     } else {
         glassNavigationOrder(
             communityEnabled,

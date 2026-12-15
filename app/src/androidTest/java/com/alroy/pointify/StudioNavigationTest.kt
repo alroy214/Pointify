@@ -111,7 +111,10 @@ class StudioNavigationTest {
             tab.assertDoesNotExist()
             return
         }
-        tab.performClick()
+        select("Community")
+        mainList().assertIsDisplayed()
+        compose.onNodeWithTag("home-community-showcase").assertIsDisplayed()
+        tab.performSemanticsAction(SemanticsActions.OnLongClick)
         compose.onNodeWithTag("community-offline-demo").assertIsDisplayed()
         val title = compose.activity.getString(R.string.ui_community_arrow)
         compose.onNode(hasText(title) and hasClickAction()).performClick()
@@ -136,14 +139,14 @@ class StudioNavigationTest {
         select("Settings")
         val savedHome = scrollPosition("studio-main-scroll")
         assertTrue(savedHome > pointers)
-        select("Community")
+        compose.onNodeWithTag("nav-Community").performSemanticsAction(SemanticsActions.OnLongClick)
         compose.onNodeWithTag("community-offline-demo").assertIsDisplayed()
         compose.onNodeWithTag("studio-back").performClick()
         mainList()
         compose.waitForIdle()
         assertEquals(savedHome, scrollPosition("studio-main-scroll"), 2f)
 
-        select("Community")
+        compose.onNodeWithTag("nav-Community").performSemanticsAction(SemanticsActions.OnLongClick)
         select("Library")
         mainList()
         compose.onNodeWithTag("studio-home-positioning").assertDoesNotExist()
@@ -164,6 +167,15 @@ class StudioNavigationTest {
         select("Library")
         mainList().assertIsDisplayed()
         assertEquals(pointers, scrollPosition("studio-main-scroll"), 2f)
+
+        if (COMMUNITY_TABLET_ENABLED) {
+            select("Community")
+            mainList().assertIsDisplayed()
+            compose.onNodeWithTag("home-community-showcase").assertIsDisplayed()
+            compose.onNodeWithTag("nav-Community").performSemanticsAction(SemanticsActions.OnLongClick)
+            compose.onNodeWithTag("studio-back").assertIsDisplayed()
+            compose.onNodeWithTag("studio-main-scroll").assertDoesNotExist()
+        }
     }
 
     @Test fun settingsNavigationReachesNaturalContentEnd() {

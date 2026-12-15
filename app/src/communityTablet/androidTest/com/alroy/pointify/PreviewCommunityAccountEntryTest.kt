@@ -169,6 +169,7 @@ class PreviewCommunityAccountEntryTest {
                 MaterialTheme { ProfileTestScaffold(account, session) }
             }
             verifyProfileAndBack(gallery)
+            verifyDedicatedDesigns()
             verifySignOutAndExit()
         } finally {
             compose.runOnIdle {
@@ -399,19 +400,37 @@ class PreviewCommunityAccountEntryTest {
         val dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
         SideEffect { dispatchAndroidBack = dispatcher?.let { { it.onBackPressed() } } }
         var page by remember { mutableStateOf(Screen.Community) }
+        var dedicatedAccount by remember { mutableStateOf(false) }
         val leave: () -> Unit = { page = Screen.Home }
-        BackHandler(enabled = page == Screen.Community, onBack = leave)
+        BackHandler(enabled = page == Screen.Community && !dedicatedAccount, onBack = leave)
         StudioScaffold(
-            page = page,
+            page = if (dedicatedAccount) Screen.Account else page,
             appearance = Appearance(),
             scrollProgress = 0f,
             visibleSection = Screen.Home,
             transitioningSection = null,
             previewSeconds = 0,
             snackbar = remember { SnackbarHostState() },
-            onBack = leave,
+            onBack = { if (dedicatedAccount) dedicatedAccount = false else leave() },
             onSelect = {},
-            onExpand = {}
+            onExpand = { if (it == Screen.Account) dedicatedAccount = true },
+            accountAvatar = { StudioCommunityAccountAvatar() },
+            accountContent = if (dedicatedAccount) {
+                {
+                    CommunityAccountDestination(
+                        account,
+                        googleAvailable = false,
+                        session = session,
+                        preview = { _, _ -> Unit },
+                        close = { dedicatedAccount = false },
+                        settingsLabel = null,
+                        onSettings = {},
+                        expandableDesigns = true
+                    )
+                }
+            } else {
+                null
+            }
         ) { insets, _, _ ->
             if (page == Screen.Community) {
                 CommunityHostRoute(
@@ -467,6 +486,20 @@ class PreviewCommunityAccountEntryTest {
         compose.onNodeWithTag("studio-back").performClick()
         assertEquals("Fixture", gallery.state.value.gallery.filter.search)
         compose.onNodeWithText("Fixture pointer 9").assertIsDisplayed()
+    }
+
+    private fun verifyDedicatedDesigns() {
+        val account = compose.onNodeWithTag("nav-Account")
+        account.performSemanticsAction(SemanticsActions.OnLongClick) { it() }
+        account.assertIsSelected()
+        val designs = compose.onNodeWithTag("community-account-designs")
+        compose.onNodeWithText("My fixture publication").assertDoesNotExist()
+        designs.performScrollTo().performClick()
+        compose.onNodeWithText("My fixture publication").performScrollTo().assertIsDisplayed()
+        designs.performScrollTo().performClick()
+        compose.onNodeWithText("My fixture publication").assertDoesNotExist()
+        compose.onNodeWithTag("studio-back").performClick()
+        compose.onNodeWithTag("nav-Community").assertIsSelected()
     }
 
     private fun verifySignOutAndExit() {

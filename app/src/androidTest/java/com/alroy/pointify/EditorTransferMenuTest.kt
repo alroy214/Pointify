@@ -24,7 +24,7 @@ class EditorTransferMenuTest {
         compose.setContent {
             MaterialTheme {
                 Column {
-                    EditorExportMenu(profile, actions) {}
+                    EditorExportMenu(profile, actions, exportImage = {})
                     EditorShareMenu(profile, actions, shareImage = {})
                 }
             }

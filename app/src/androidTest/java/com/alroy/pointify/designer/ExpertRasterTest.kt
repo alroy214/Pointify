@@ -85,9 +85,10 @@ class ExpertRasterTest {
         }
         compose.onNodeWithTag("designer-use").performClick()
         compose.runOnIdle {
-            val id = requireNotNull(selected?.imageId)
+            val design = requireNotNull(selected)
+            val id = requireNotNull(design.imageId)
             try {
-                assertTrue(animation.selected(id))
+                assertTrue(animation.selected(design))
                 assertEquals(0, attempts.get())
                 assertNotNull(images.get(id)?.also { it.recycle() })
             } finally {

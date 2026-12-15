@@ -19,7 +19,7 @@ private const val AVAILABILITY_POLL_MS = 2_000L
 internal enum class StudioEngineAvailability {
     Checking,
     Available,
-    PreviewWithoutEnabler,
+    PreviewEnablerHelp,
     OptionalEnablerHelp,
     Unavailable;
 
@@ -27,7 +27,7 @@ internal enum class StudioEngineAvailability {
         fun resolved(available: Boolean, preview: Boolean = false, mayUseEnabler: Boolean = false) =
             when {
                 available -> Available
-                preview -> PreviewWithoutEnabler
+                preview && mayUseEnabler -> PreviewEnablerHelp
                 mayUseEnabler -> OptionalEnablerHelp
                 else -> Unavailable
             }

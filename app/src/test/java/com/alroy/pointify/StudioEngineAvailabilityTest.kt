@@ -5,10 +5,14 @@ import org.junit.Test
 
 class StudioEngineAvailabilityTest {
     @Test
-    fun previewHelpExplicitlyDoesNotPromiseEnablerSupport() {
+    fun previewOnlyOffersEnablerHelpForPotentiallyCompatibleDevices() {
         assertEquals(
-            StudioEngineAvailability.PreviewWithoutEnabler,
+            StudioEngineAvailability.PreviewEnablerHelp,
             StudioEngineAvailability.resolved(false, preview = true, mayUseEnabler = true)
+        )
+        assertEquals(
+            StudioEngineAvailability.Unavailable,
+            StudioEngineAvailability.resolved(false, preview = true)
         )
     }
 

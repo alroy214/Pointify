@@ -1229,7 +1229,7 @@ private class StudioRuntimeState {
     @Composable
     fun engineProblem(availability: StudioEngineAvailability): StudioPointerMessage? = when {
         engineError != null -> engineError?.let { StudioPointerMessage(it, failure = true) }
-        availability == StudioEngineAvailability.PreviewWithoutEnabler -> StudioPointerMessage(
+        availability == StudioEngineAvailability.PreviewEnablerHelp -> StudioPointerMessage(
             stringResource(R.string.status_system_pointer_enabler_preview),
             failure = false,
             enablerGuide = true

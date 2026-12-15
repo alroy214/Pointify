@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="status_system_pointer_enabler_preview">No se puede cambiar el puntero del sistema en este dispositivo. Pointify Enabler no funciona con Preview. Puedes seguir diseñando y guardando punteros.</string>
+    <string name="status_system_pointer_enabler_preview">Pointify no puede cambiar el puntero del sistema ahora. En un Pixel compatible con Vector configurado, Pointify Enabler v3 o posterior admite Preview.</string>
     <string name="status_system_pointer_enabler_optional">Pointify no puede cambiar el puntero del sistema ahora. En dispositivos Pixel compatibles, Pointify Enabler puede ayudar.</string>
     <string name="open_system_pointer_enabler_guide">Guía de compatibilidad de Enabler</string>
     <string name="open_system_pointer_enabler_guide_failed">No se pudo abrir la guía de compatibilidad.</string>

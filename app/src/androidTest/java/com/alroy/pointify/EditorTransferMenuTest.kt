@@ -25,7 +25,7 @@ class EditorTransferMenuTest {
             MaterialTheme {
                 Column {
                     EditorExportMenu(profile, actions) {}
-                    EditorShareMenu(profile, actions) {}
+                    EditorShareMenu(profile, actions, shareImage = {})
                 }
             }
         }

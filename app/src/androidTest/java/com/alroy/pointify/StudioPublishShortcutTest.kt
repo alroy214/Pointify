@@ -55,7 +55,9 @@ class StudioPublishShortcutTest {
                         choose = {},
                         favorite = {},
                         importImage = {},
-                        importDesign = {}
+                        importDesign = {},
+                        canEditNew = true,
+                        editNew = {}
                     )
                     Text(chosen.value?.id.orEmpty())
                 }

@@ -9,6 +9,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -196,7 +197,7 @@ class ExpertRasterTest {
         }
         clickGenerate()
         waitForTag("designer-use")
-        compose.onNodeWithText(original).assertExists()
+        compose.onNodeWithTag("designer-expert-prompt").assertTextContains(original)
         assertEquals(listOf("blue dragon"), rendered.toList())
     }
 

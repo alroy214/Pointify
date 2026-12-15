@@ -1,6 +1,5 @@
 package com.alroy.pointify.community
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +23,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
@@ -266,20 +268,23 @@ enum class CommunityMotion { SHAPES, IMAGES, ANIMATED }
 private fun CommunityMotion?.visibleTab(): CommunityMotion =
     if (this == CommunityMotion.IMAGES) CommunityMotion.IMAGES else CommunityMotion.SHAPES
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CommunityMotionTabs(selected: CommunityMotion, onSelect: (CommunityMotion) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        listOf(CommunityMotion.SHAPES, CommunityMotion.IMAGES).forEach { motion ->
-            val label = when (motion) {
-                CommunityMotion.SHAPES -> R.string.community_motion_shapes
-                CommunityMotion.IMAGES -> R.string.community_motion_images
-                CommunityMotion.ANIMATED -> R.string.community_motion_animated
+    val tabs = listOf(
+        CommunityMotion.SHAPES to R.string.community_motion_shapes,
+        CommunityMotion.IMAGES to R.string.community_motion_images
+    )
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        tabs.forEachIndexed { index, (motion, label) ->
+            SegmentedButton(
+                selected = selected == motion,
+                onClick = { onSelect(motion) },
+                shape = SegmentedButtonDefaults.itemShape(index, tabs.size),
+                modifier = Modifier.testTag("community-motion-" + motion.name)
+            ) {
+                Text(stringResource(label))
             }
-            FilterChip(selected == motion, { onSelect(motion) }, { Text(stringResource(label)) },
-                modifier = Modifier.testTag("community-motion-" + motion.name))
         }
     }
 }

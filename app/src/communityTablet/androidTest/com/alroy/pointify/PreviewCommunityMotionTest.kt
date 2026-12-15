@@ -68,10 +68,10 @@ class PreviewCommunityMotionTest {
             val animated = compose.onNodeWithTag("community-motion-ANIMATED")
             shapes.assertIsSelected()
             animated.assertDoesNotExist()
-            assertTrue(
-                shapes.fetchSemanticsNode().boundsInRoot.center.x >
-                    images.fetchSemanticsNode().boundsInRoot.center.x
-            )
+            val shapeBounds = shapes.fetchSemanticsNode().boundsInRoot
+            val imageBounds = images.fetchSemanticsNode().boundsInRoot
+            assertTrue(shapeBounds.center.x > imageBounds.center.x)
+            assertTrue(kotlin.math.abs(shapeBounds.width - imageBounds.width) <= 1f)
             compose.onNodeWithText(shape.title).assertIsDisplayed()
             compose.onNodeWithText(imported.title).assertDoesNotExist()
             compose.onNodeWithText("IMAGES media source").assertDoesNotExist()

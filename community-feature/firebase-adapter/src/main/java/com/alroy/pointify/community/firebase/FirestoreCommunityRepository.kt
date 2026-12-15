@@ -410,9 +410,7 @@ class FirestoreCommunityRepository internal constructor(
                         else -> PublicationStatus.valueOf(status.uppercase(Locale.ROOT))
                     },
                     thumbnail = ownVectorThumbnail({ doc.getBoolean("hasImage") }) { doc.communityPointer() },
-                    canRestore = doc.getString("status") == "hidden" && generation != null &&
-                        doc.getLong("ownerManualHide.generationMs") == generation &&
-                        isManualHidePrior(doc.getString("ownerManualHide.prior")),
+                    canRestore = manualHidePrior(doc, generation) != null,
                 )
             }
         } catch (e: com.google.firebase.firestore.FirebaseFirestoreException) {
@@ -434,31 +432,60 @@ class FirestoreCommunityRepository internal constructor(
     private suspend fun changeOwnDesignVisibility(id: String, restore: Boolean) {
         val viewer = uid()
         val generation = auth.currentUser?.metadata?.creationTimestamp?.takeIf { it > 0 }
-            ?: throw CommunityOperationException(CommunityFailure.ACCESS, IllegalStateException("Restore unavailable"))
         val ref = designs.document(pathSegment(id))
-        db.runTransaction { tx ->
+        suspend fun attempt(proofGeneration: Long?) {
+            db.runTransaction { tx ->
+                sameSession(viewer)
+                check(auth.currentUser?.metadata?.creationTimestamp?.takeIf { it > 0 } == generation)
+                val current = tx.get(ref)
+                val slot = current.getString("slot")
+                check(slot?.toIntOrNull()?.let { it in 1..10 } == true)
+                check(current.id == viewer + "_" + slot && current.getString("ownerUid") == viewer)
+                val updatedAt = FieldValue.serverTimestamp()
+                val change: Map<String, Any> = if (restore) {
+                    val prior = checkNotNull(manualHidePrior(current, generation))
+                    mapOf("status" to prior, "ownerManualHide" to FieldValue.delete())
+                } else {
+                    val status = current.getString("status")
+                    check(isManualHidePrior(status) && current.get("ownerManualHide") == null)
+                    val incarnation = checkNotNull(current.get("createdAt") as? com.google.firebase.Timestamp)
+                    val proof: Map<String, Any?> = mapOf(
+                        "prior" to checkNotNull(status),
+                        "generationMs" to proofGeneration,
+                        "incarnation" to incarnation,
+                        "hiddenAt" to updatedAt,
+                    )
+                    mapOf("status" to "hidden", "ownerManualHide" to proof)
+                }
+                tx.update(ref, change + ("updatedAt" to updatedAt))
+            }.await()
+        }
+        try {
+            attempt(null)
+        } catch (e: com.google.firebase.firestore.FirebaseFirestoreException) {
+            if (restore || generation == null ||
+                e.code != com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED
+            ) throw e
             sameSession(viewer)
-            check(auth.currentUser?.metadata?.creationTimestamp == generation)
-            val current = tx.get(ref)
-            val slot = current.getString("slot")
-            check(slot?.toIntOrNull()?.let { it in 1..10 } == true)
-            check(current.id == viewer + "_" + slot && current.getString("ownerUid") == viewer)
-            val status = current.getString("status")
-            val change = if (restore) {
-                val prior = current.getString("ownerManualHide.prior")
-                check(status == "hidden" && isManualHidePrior(prior))
-                check(current.getLong("ownerManualHide.generationMs") == generation)
-                mapOf("status" to requireNotNull(prior), "ownerManualHide" to FieldValue.delete())
-            } else {
-                check(isManualHidePrior(status) && current.get("ownerManualHide") == null)
-                mapOf(
-                    "status" to "hidden",
-                    "ownerManualHide" to mapOf("prior" to requireNotNull(status), "generationMs" to generation),
-                )
-            }
-            tx.update(ref, change + ("updatedAt" to FieldValue.serverTimestamp()))
-        }.await()
+            attempt(generation)
+        }
         sameSession(viewer)
+    }
+
+    private fun manualHidePrior(current: com.google.firebase.firestore.DocumentSnapshot, generation: Long?): String? {
+        if (current.getString("status") != "hidden") return null
+        val proof = current.get("ownerManualHide") as? Map<*, *> ?: return null
+        if (proof.keys != setOf("prior", "generationMs", "incarnation", "hiddenAt")) return null
+        val prior = proof["prior"] as? String ?: return null
+        if (!isManualHidePrior(prior)) return null
+        val incarnation = proof["incarnation"] as? com.google.firebase.Timestamp ?: return null
+        val hiddenAt = proof["hiddenAt"] as? com.google.firebase.Timestamp ?: return null
+        if (incarnation != current.get("createdAt") || hiddenAt != current.get("updatedAt")) return null
+        val boundGeneration = proof["generationMs"]
+        if (boundGeneration != null && (boundGeneration !is Long || boundGeneration <= 0 || boundGeneration != generation)) {
+            return null
+        }
+        return prior
     }
 
     private fun isManualHidePrior(status: String?): Boolean = status == "draft" || status == "published"

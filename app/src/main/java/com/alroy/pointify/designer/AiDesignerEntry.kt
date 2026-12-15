@@ -178,7 +178,7 @@ private fun DesignerSheet(
     val fields = rememberSaveableStateHolder()
     BoxWithConstraints(
         Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(12.dp),
-        contentAlignment = Alignment.Center
+        contentAlignment = Alignment.TopCenter
     ) {
         Surface(
             modifier = Modifier.widthIn(

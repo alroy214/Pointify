@@ -169,7 +169,7 @@ private fun ExpertDesignerSheet(
     val interactive = LocalDesignerForeground.current && !state.generating
     BoxWithConstraints(
         Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(12.dp),
-        contentAlignment = Alignment.Center
+        contentAlignment = Alignment.TopCenter
     ) {
         Surface(
             modifier = Modifier.widthIn(

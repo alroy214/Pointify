@@ -88,7 +88,13 @@ internal fun StudioBackupSection(
         export = { export.launch(StudioBackupFiles.FILENAME) },
         pick = { restorePicker.launch(arrayOf("*/*")) }
     ) {
-        if (accountBackup != null) accountBackup() else StudioAccountBackupCard(current, canStart, onBusy)
+        if (accountBackup !=
+            null
+        ) {
+            accountBackup()
+        } else {
+            StudioAccountBackupCard(current, canStart, onBusy)
+        }
     }
     pending?.let { archive ->
         BackupRestoreReview(
@@ -137,7 +143,9 @@ private fun StudioAccountBackupCard(
     PreviewCloudBackup {
         LocalCloudBackupGateway.current?.let { gateway ->
             Panel(stringResource(R.string.backup_account_title)) {
-                StudioCloudBackupActions(gateway, executor, canStart, operations, { current }, feedback)
+                StudioCloudBackupActions(gateway, executor, canStart, operations, {
+                    current
+                }, feedback)
             }
         }
     }

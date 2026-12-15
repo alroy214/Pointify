@@ -91,16 +91,13 @@ internal fun CommunityStudioScope(
             state.openGallery()
         }
     }
+    val canShareRecipe = config?.expertRecipeQueueEnabled == true &&
+        state.recipePublicationOrigin != null && owner != null
+    val recipeShare = if (canShareRecipe) state::openExpertShare else null
     CompositionLocalProvider(
         LocalNativeCommunityHost provides state.takeIf { config != null && activity != null },
         LocalBeginStudioVectorShare provides state::beginVectorShare,
-        LocalStageCommunityExpertRecipe provides (
-            if (config?.expertRecipeQueueEnabled == true && state.recipePublicationOrigin != null && owner != null) {
-                state::openExpertShare
-            } else {
-                null
-            }
-            ),
+        LocalStageCommunityExpertRecipe provides recipeShare,
         content = {
             content()
             state.owner?.let { owner ->
@@ -322,12 +319,14 @@ private fun MountExpertCommunityPublication(
     state: NativeHostState,
     owner: FirebaseCommunityHostSession
 ) {
-    val candidate = state.pendingExpertRecipe ?: return
+    val candidate = state.pendingExpertRecipe?.takeIf { it.publishRequested } ?: return
     val origin = state.recipePublicationOrigin ?: return
-    if (!candidate.publishRequested) return
     val account by owner.account.state.collectAsState()
     val expectedOwner = state.expertShareOwner
-    val client = remember(owner, origin, account.status, expectedOwner) { owner.recipePublicationClient(origin) }
+    val client =
+        remember(owner, origin, account.status, expectedOwner) {
+            owner.recipePublicationClient(origin)
+        }
     ExplicitDesignShareDialog(
         request = candidate,
         allowed = client != null && expectedOwner != null && owner.ownsExpertSlot(expectedOwner),
@@ -341,25 +340,37 @@ private fun MountExpertCommunityPublication(
             }
         }
     ) {
-        check(state.pendingExpertRecipe === candidate && expectedOwner != null && owner.ownsExpertSlot(expectedOwner))
+        check(
+            state.pendingExpertRecipe === candidate && expectedOwner != null &&
+                owner.ownsExpertSlot(expectedOwner)
+        )
         val publisher = requireNotNull(client)
         state.bridge.saveOwnExpertRecipe(candidate)
         val slot = owner.submitExpertRecipe(
-            ExpertRecipeSubmission(candidate.recipe.tokens(), candidate.recipe.seed, animated = false),
+            ExpertRecipeSubmission(
+                candidate.recipe.tokens(),
+                candidate.recipe.seed,
+                animated = false
+            ),
             expectedOwner = expectedOwner
         )
-        val retained = state.lastExpertReceipt?.takeIf { it.slot == slot && it.recipe?.recipe == candidate.recipe }
-        val submission = retained ?: NativeExpertReceipt(slot, candidate).also { state.lastExpertReceipt = it }
-        publishExactExpertReceipt(publisher, submission, checkNotNull(candidate.localSource).previewBytes())
+        val retained = state.lastExpertReceipt?.takeIf {
+            it.slot == slot &&
+                it.recipe?.recipe == candidate.recipe
+        }
+        val submission =
+            retained ?: NativeExpertReceipt(slot, candidate).also { state.lastExpertReceipt = it }
+        publishExactExpertReceipt(
+            publisher,
+            submission,
+            checkNotNull(candidate.localSource).previewBytes()
+        )
         state.guestExpertRevision += 1
     }
 }
 
 @Composable
-private fun MountExplicitVectorShare(
-    state: NativeHostState,
-    owner: FirebaseCommunityHostSession
-) {
+private fun MountExplicitVectorShare(state: NativeHostState, owner: FirebaseCommunityHostSession) {
     val request = state.pendingVectorShare ?: return
     val uid = request.uid
     ExplicitDesignShareDialog(

@@ -72,7 +72,6 @@ internal fun ExpertDesignerContent(
     LaunchedEffect(foreground) {
         if (!foreground) generation?.cancel()
     }
-    val setup = LocalExpertLabSetup.current
     val cursorMotion = LocalStillImageCursorControls.current
     val rememberPublication = LocalRememberExpertEditorPublication.current
     ExpertDesignerSheet(
@@ -103,13 +102,21 @@ internal fun ExpertDesignerContent(
         },
         use = { draft ->
             if (enabled &&
-                !acceptExpertDraft(draft, images, cursorMotion, state.animate, edit, dismiss, rememberPublication)
+                !acceptExpertDraft(
+                    draft,
+                    images,
+                    cursorMotion,
+                    state.animate,
+                    edit,
+                    dismiss,
+                    rememberPublication
+                )
             ) {
                 state = state.copy(failed = true)
             }
         },
         dismiss = dismiss,
-        setup = setup,
+        setup = LocalExpertLabSetup.current,
         accepted = accepted,
         vocabulary = { inspection?.let { ExpertVocabularyFeedback(it) } }
     )
@@ -129,7 +136,8 @@ private fun acceptExpertDraft(
     edit(design)
     val recipe = draft.recipe
     if (recipe != null) {
-        rememberPublication?.invoke(ExpertEditorPublication(design, CommunityExpertRecipe(recipe, false, draft)))
+        val candidate = CommunityExpertRecipe(recipe, false, draft)
+        rememberPublication?.invoke(ExpertEditorPublication(design, candidate))
     }
     dismiss()
     true

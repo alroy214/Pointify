@@ -8,10 +8,13 @@ internal data class CommunityExpertRecipe(
     val recipe: SpriteRecipeV2,
     val animated: Boolean,
     val localSource: ExpertRasterDraft? = null,
-    val publishRequested: Boolean = false,
+    val publishRequested: Boolean = false
 )
 
-internal data class ExpertEditorPublication(val design: PointerDesign, val candidate: CommunityExpertRecipe)
+internal data class ExpertEditorPublication(
+    val design: PointerDesign,
+    val candidate: CommunityExpertRecipe
+)
 
 internal val LocalRememberExpertEditorPublication =
     staticCompositionLocalOf<((ExpertEditorPublication) -> Unit)?> { null }

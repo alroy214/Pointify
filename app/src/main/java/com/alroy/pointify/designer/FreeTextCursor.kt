@@ -62,7 +62,8 @@ internal object FreeTextCursor {
         if (input.length > DesignerCandidateParser.MAX_PROMPT) return emptyList()
         val normalized = normalize(input)
         val sourceAligned = normalized.length == input.length
-        val knownShapeCues = if (sourceAligned) shapeTerms.findAll(normalized).toList() else emptyList()
+        val knownShapeCues =
+            if (sourceAligned) shapeTerms.findAll(normalized).toList() else emptyList()
         return guidanceToken.findAll(input).map { token ->
             val term = normalize(token.value)
             val knownShape = if (sourceAligned) {
@@ -107,9 +108,6 @@ internal object FreeTextCursor {
     private fun conflictsWithCross(prompt: String): Boolean =
         hand.containsMatchIn(prompt) && !crosses.containsMatchIn(prompt)
 
-    private fun invalidCharacter(char: Char): Boolean =
-        char.isISOControl() || Character.getType(char) == Character.FORMAT.toInt()
-
     private fun clean(input: String): Triple<Set<String>, String, String>? {
         if (input.isBlank() || input.length > DesignerCandidateParser.MAX_PROMPT ||
             input.any(::invalidCharacter)
@@ -118,9 +116,6 @@ internal object FreeTextCursor {
         }
         return normalize(input).takeUnless(::unsupported)?.let(::classifyText)
     }
-
-    private fun normalize(input: String): String =
-        Normalizer.normalize(input, Normalizer.Form.NFKC).lowercase(Locale.ROOT).replace('’', '\'')
 
     private fun unsupported(text: String): Boolean =
         outOfScope.containsMatchIn(text) || undecided.containsMatchIn(text)
@@ -171,3 +166,9 @@ internal object FreeTextCursor {
         }
     }
 }
+
+private fun invalidCharacter(char: Char): Boolean =
+    char.isISOControl() || Character.getType(char) == Character.FORMAT.toInt()
+
+private fun normalize(input: String): String =
+    Normalizer.normalize(input, Normalizer.Form.NFKC).lowercase(Locale.ROOT).replace('’', '\'')

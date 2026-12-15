@@ -48,7 +48,8 @@ internal class FreeTextDesignerProvider(private val assets: AssetManager) : Desi
         candidate?.wire()
     }
 
-    override fun inspectWords(description: String): List<BasicPromptWord> = FreeTextCursor.inspectWords(description)
+    override fun inspectWords(description: String): List<BasicPromptWord> =
+        FreeTextCursor.inspectWords(description)
 
     override suspend fun generateDescription(description: String): String? = generate(description)
 

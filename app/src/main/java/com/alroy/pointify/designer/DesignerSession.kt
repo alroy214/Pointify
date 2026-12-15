@@ -36,7 +36,7 @@ internal class DesignerSession(private val provider: DesignerProvider) : AutoClo
     private val mutex = Mutex()
     private var closed = false
 
-    fun inspectWords(description: String): List<BasicPromptWord>? = provider.inspectWords(description)
+    val inspectWords: (String) -> List<BasicPromptWord>? = provider::inspectWords
 
     fun clearPromptFeedback() {
         val current = mutable.value

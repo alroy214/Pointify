@@ -115,7 +115,7 @@ internal fun EditorShareMenu(
     profile: SavedPointer?,
     actions: DesignActions,
     shareImage: () -> Unit,
-    shareToCommunity: (() -> Unit)? = null,
+    shareToCommunity: (() -> Unit)? = null
 ) {
     EditorTransferMenu(
         R.string.ui_share,

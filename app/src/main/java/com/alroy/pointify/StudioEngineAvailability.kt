@@ -27,7 +27,7 @@ internal enum class StudioEngineAvailability {
     companion object {
         fun resolved(available: Boolean, enabler: EnablerStatus.Snapshot? = null) = when {
             available -> Available
-            enabler != null && (!enabler.installed || enabler.supported && !enabler.active) -> EnablerRequired
+            enabler?.let { !it.installed || it.supported && !it.active } == true -> EnablerRequired
             else -> Unavailable
         }
     }
@@ -39,12 +39,19 @@ internal fun rememberEngineAvailability(engine: PointerEngine): StudioEngineAvai
     if (!engine.requiresBackgroundIpc) return StudioEngineAvailability.resolved(engine.available)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val context = LocalContext.current.applicationContext
-    val availability by produceState(StudioEngineAvailability.Checking, engine, lifecycle, context) {
+    val availability by produceState(
+        StudioEngineAvailability.Checking,
+        engine,
+        lifecycle,
+        context
+    ) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             try {
                 while (isActive) {
                     val available = engine.readAvailability()
-                    val enabler = if (!available && engine is SamsungEngine && GITHUB_ENABLER_HELP) {
+                    val enabler = if (!available && engine is SamsungEngine &&
+                        GITHUB_ENABLER_HELP
+                    ) {
                         withContext(Dispatchers.IO) { EnablerStatus.read(context) }
                     } else {
                         null

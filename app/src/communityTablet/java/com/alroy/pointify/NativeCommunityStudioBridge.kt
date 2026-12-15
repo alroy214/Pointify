@@ -110,7 +110,10 @@ internal class NativeCommunityStudioBridge(
             CommunityDesignPayload(profile.design.toCommunityPointer(), image)
         }
 
-    override suspend fun saveOwnExpertPublication(sourceId: String, payload: CommunityDesignPayload) {
+    override suspend fun saveOwnExpertPublication(
+        sourceId: String,
+        payload: CommunityDesignPayload
+    ) {
         val candidate = checkNotNull(shelf?.find(sourceId)) { "Review the current Expert image" }
         val media = checkNotNull(payload.expertMedia)
         require(candidate.mime == "image/png" && media.mime == candidate.mime)
@@ -129,8 +132,11 @@ internal class NativeCommunityStudioBridge(
     private suspend fun saveOwnExpertRaster(source: ByteArray, design: PointerDesign) {
         withContext(Dispatchers.IO + NonCancellable) {
             val normalized = images.normalizedPng(source)
-            val id = UUID.nameUUIDFromBytes("pointify-expert-own:".toByteArray() + normalized).toString()
+            val id = UUID.nameUUIDFromBytes(
+                "pointify-expert-own:".toByteArray() + normalized
+            ).toString()
             var createdImage: String? = null
+            var committed = false
             try {
                 store.change { current ->
                     val existing = current.saved.firstOrNull { it.id == id }
@@ -142,16 +148,24 @@ internal class NativeCommunityStudioBridge(
                     }
                     val image = images.importBytes(source)
                     createdImage = image
-                    current.saveProfile(id, expertPublicTitle("image/png"), design.copy(imageId = image))
+                    current.saveProfile(
+                        id,
+                        expertPublicTitle("image/png"),
+                        design.copy(imageId = image)
+                    )
                 }
-            } catch (e: Exception) {
-                createdImage?.let { image ->
-                    runCatching {
-                        if (store.states.first().saved.none { it.design.imageId == image }) images.remove(image)
-                    }
-                }
-                throw e
+                committed = true
+            } finally {
+                if (!committed) createdImage?.let { image -> removeUncommittedImage(image) }
             }
+        }
+    }
+
+    private suspend fun removeUncommittedImage(image: String) {
+        try {
+            if (store.states.first().saved.none { it.design.imageId == image }) images.remove(image)
+        } catch (_: java.io.IOException) {
+            // Preserve the failure from saving the design.
         }
     }
 

@@ -30,7 +30,11 @@ internal class NativeHostState(
     var expertShareStartPending by mutableStateOf(false)
 
     fun openExpertShare(candidate: CommunityExpertRecipe) {
-        if (!candidate.publishRequested || candidate.animated || candidate.localSource == null) return
+        if (!candidate.publishRequested || candidate.animated ||
+            candidate.localSource == null
+        ) {
+            return
+        }
         expertShareOwner = owner?.expertSubmissionOwner()
         expertShareStartPending = expertShareOwner != null
         pendingExpertRecipe = candidate
@@ -70,7 +74,10 @@ internal class NativeVectorShare(val profile: SavedPointer, val uid: String?) {
 internal data class NativeVectorShareKey(val uid: String, val sourceId: String)
 
 /** A single owner-approved submission, even if its numeric slot is later reused. */
-internal class NativeExpertReceipt(val slot: SubmittedExpertSlot, val recipe: CommunityExpertRecipe? = null) {
+internal class NativeExpertReceipt(
+    val slot: SubmittedExpertSlot,
+    val recipe: CommunityExpertRecipe? = null
+) {
     private var id: String? = null
 
     fun pin(observedId: String): String {

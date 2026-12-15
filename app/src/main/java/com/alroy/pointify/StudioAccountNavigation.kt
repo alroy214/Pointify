@@ -11,14 +11,13 @@ internal fun studioAccountNavigation(
     navigation: StudioNavigationState,
     canNavigate: Boolean,
     accountBackup: @Composable () -> Unit = {}
-) =
-    StudioAccountNavigation(
-        navigation,
-        rememberStudioAccountEntry(studioCommunityAccountNeedsSignIn()),
-        studioCommunityAccountAvailable(),
-        canNavigate,
-        accountBackup
-    )
+) = StudioAccountNavigation(
+    navigation,
+    rememberStudioAccountEntry(studioCommunityAccountNeedsSignIn()),
+    studioCommunityAccountAvailable(),
+    canNavigate,
+    accountBackup
+)
 
 internal enum class StudioAccountDestination { Closed, SignIn, Account }
 
@@ -75,7 +74,9 @@ internal class StudioAccountNavigation(
     }
 
     private val accountPage: @Composable () -> Unit = {
-        StudioCommunityAccountPage(close = ::close, openSettings = { expand(Screen.Settings) }, accountBackup = accountBackup)
+        StudioCommunityAccountPage(close = ::close, openSettings = {
+            expand(Screen.Settings)
+        }, accountBackup = accountBackup)
     }
 
     @Composable

@@ -79,16 +79,27 @@ class PreviewOwnPublicationsGalleryTest {
             compose.setContent { MaterialTheme { OwnPublicationsPanel(controller, onBack = {}) } }
             compose.onNodeWithTag("community-own-design-fixture1").performScrollTo().performClick()
             compose.onNodeWithTag("community-own-design-detail").assertIsDisplayed()
-            compose.onNodeWithText(context.getString(CommunityR.string.community_own_detail_not_published))
+            compose.onNodeWithText(
+                context.getString(CommunityR.string.community_own_detail_not_published)
+            )
                 .assertIsDisplayed()
-            compose.onNodeWithText(context.getString(CommunityR.string.community_own_detail_publish)).performClick()
-            compose.onNodeWithText(context.getString(CommunityR.string.community_own_detail_publishing))
+            compose.onNodeWithText(
+                context.getString(CommunityR.string.community_own_detail_publish)
+            ).performClick()
+            compose.onNodeWithText(
+                context.getString(CommunityR.string.community_own_detail_publishing)
+            )
                 .assertIsDisplayed()
             compose.runOnIdle { repository.published.complete(Unit) }
             compose.waitUntil(5_000) {
-                controller.state.value.items.any { it.id == "fixture1" && it.status == PublicationStatus.PUBLISHED }
+                controller.state.value.items.any {
+                    it.id == "fixture1" &&
+                        it.status == PublicationStatus.PUBLISHED
+                }
             }
-            compose.onNodeWithText(context.getString(CommunityR.string.community_hide_design)).assertIsDisplayed()
+            compose.onNodeWithText(
+                context.getString(CommunityR.string.community_hide_design)
+            ).assertIsDisplayed()
         } finally {
             compose.runOnIdle { controller.close() }
         }
@@ -99,9 +110,12 @@ class PreviewOwnPublicationsGalleryTest {
         val published = CompletableDeferred<Unit>()
         override suspend fun loadOwnPublications() = listOf(
             OwnPublication(
-                "fixture1", 1, "Draft fixture",
+                "fixture1",
+                1,
+                "Draft fixture",
                 if (published.isCompleted) PublicationStatus.PUBLISHED else PublicationStatus.DRAFT,
-                candidate(), draftPublishRevision = "revision-one",
+                candidate(),
+                draftPublishRevision = "revision-one"
             ),
             OwnPublication("fixture2", 2, "Hidden fixture", PublicationStatus.HIDDEN)
         )

@@ -40,16 +40,7 @@ internal fun StudioCustomizeScreen(
     publishDraft: (() -> Unit)? = null,
     displayScaling: @Composable () -> Unit
 ) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f)) {
-            SectionTitle(
-                stringResource(R.string.ui_pointer_studio),
-                stringResource(R.string.ui_make_it_yours),
-                stringResource(R.string.ui_fine_tune_the_shape_color_and_precision)
-            )
-        }
-        ResetButton(stringResource(R.string.ui_design), reset)
-    }
+    StudioCustomizeHeader(reset)
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         DesignSaveActions(hasSavedDesign, actions.enabled, save, saveNew, canApply, apply) {
             EditorOverflowMenu(profile, hasSavedDesign, actions, saveNew)
@@ -64,7 +55,8 @@ internal fun StudioCustomizeScreen(
                     profile,
                     actions,
                     shareImage,
-                    publishDraft ?: profile?.takeIf { it.design == draft }?.let(actions::publishAction)
+                    publishDraft
+                        ?: profile?.takeIf { it.design == draft }?.let(actions::publishAction)
                 )
             },
             exportMenu = { EditorExportMenu(profile, actions, exportImage) }
@@ -101,5 +93,19 @@ internal fun StudioCustomizeScreen(
         EditorControls(draft, edit, anchor(DetailAnchor.Shape))
         Precision(draft, images, edit, anchor(DetailAnchor.Precision))
         displayScaling()
+    }
+}
+
+@Composable
+private fun StudioCustomizeHeader(reset: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) {
+            SectionTitle(
+                stringResource(R.string.ui_pointer_studio),
+                stringResource(R.string.ui_make_it_yours),
+                stringResource(R.string.ui_fine_tune_the_shape_color_and_precision)
+            )
+        }
+        ResetButton(stringResource(R.string.ui_design), reset)
     }
 }

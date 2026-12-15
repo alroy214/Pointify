@@ -214,17 +214,13 @@ private fun DesignerSheet(
                             if (state.phase == DesignerPhase.FAILED) {
                                 DesignerRetry { launchAction { session.check() } }
                             }
-                            val words = remember(session, description) { session.inspectWords(description) }
-                            DesignerPrompt(
-                                state.candidate,
+                            PromptWithFeedback(
+                                session,
+                                state,
                                 images,
                                 description,
                                 changeDescription,
-                                clear,
-                                guided = session.guided,
-                                noCandidate = state.noCandidate,
-                                words = words,
-                                enabled = state.phase != DesignerPhase.GENERATING
+                                clear
                             )
                         }
                         DesignerPhase.UNAVAILABLE -> Text(
@@ -236,6 +232,29 @@ private fun DesignerSheet(
             }
         }
     }
+}
+
+@Composable
+private fun PromptWithFeedback(
+    session: DesignerSession,
+    state: DesignerState,
+    images: LocalImages,
+    description: String,
+    changeDescription: (String) -> Unit,
+    clear: () -> Unit
+) {
+    val words = remember(session, description) { session.inspectWords(description) }
+    DesignerPrompt(
+        state.candidate,
+        images,
+        description,
+        changeDescription,
+        clear,
+        guided = session.guided,
+        noCandidate = state.noCandidate,
+        words = words,
+        enabled = state.phase != DesignerPhase.GENERATING
+    )
 }
 
 @Composable

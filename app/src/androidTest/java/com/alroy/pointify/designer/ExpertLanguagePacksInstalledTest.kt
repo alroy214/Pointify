@@ -33,7 +33,14 @@ class ExpertLanguagePacksInstalledTest {
     fun readsNewVisualTermsFromBothPackagedLanguages() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val aliases = ExpertLanguagePacks.read(context.assets)
-        val vocabulary = listOf("front-view", "three-quarter-view", "iron", "horse", "turtle", "copper-colored")
+        val vocabulary = listOf(
+            "front-view",
+            "three-quarter-view",
+            "iron",
+            "horse",
+            "turtle",
+            "copper-colored"
+        )
             .mapIndexed { index, word -> word to index + 3 }.toMap()
         val lexicon = ExpertPromptLexicon(vocabulary, aliases)
         val examples = listOf(

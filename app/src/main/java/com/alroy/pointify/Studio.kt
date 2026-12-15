@@ -98,7 +98,7 @@ private fun StudioSessionContent(
     val actions = rememberStudioActions(bindings)
     val navigation = bindings.navigation
     val canNavigate = bindings.runtime.canLeave(bindings.pointerActions.isPreviewing)
-    val backup = rememberStudioAccountBackup(state, { bindings.runtime.idle }) { bindings.runtime.busy = it }
+    val backup = bindings.rememberAccountBackup()
     val account = studioAccountNavigation(navigation, canNavigate, accountBackup = backup)
     val publication = rememberStudioPublication(
         communityPublishShortcutAvailable,
@@ -173,6 +173,10 @@ private class StudioBindings(
     val display: StudioDisplay
 ) {
     val available: Boolean get() = engineAvailability == StudioEngineAvailability.Available
+
+    @Composable
+    fun rememberAccountBackup(): @Composable () -> Unit =
+        rememberStudioAccountBackup(state, { runtime.idle }) { runtime.busy = it }
 
     @Composable
     fun HandleBackupRequest(
@@ -419,25 +423,7 @@ private class StudioContent(
 
     @Composable
     fun Editor(wide: Boolean, anchor: (DetailAnchor) -> Modifier) {
-        var stagedPublication by remember { mutableStateOf<SavedPointer?>(null) }
-        LaunchedEffect(stagedPublication, runtime.idle) {
-            val saved = stagedPublication
-            if (saved != null && runtime.idle) {
-                stagedPublication = null
-                publish?.invoke(saved)
-            }
-        }
-        val beginVectorShare = LocalBeginStudioVectorShare.current
-        val publishDraft = if (publish != null && bindings.editor.localAuthoring && draft.imageId == null) {
-            {
-                val direct = beginVectorShare?.invoke()
-                editorActions.saveForPublication(context.getString(R.string.ui_design)) {
-                    if (direct != null) direct(it) else stagedPublication = it
-                }
-            }
-        } else {
-            null
-        }
+        val publishDraft = rememberVectorPublicationAction()
         var expertPublication by remember { mutableStateOf<ExpertEditorPublication?>(null) }
         val stageExpert = LocalStageCommunityExpertRecipe.current
         val generated = expertPublication?.takeIf { it.design == draft }?.candidate
@@ -446,7 +432,11 @@ private class StudioContent(
         } else {
             null
         }
-        CompositionLocalProvider(LocalRememberExpertEditorPublication provides { expertPublication = it }) {
+        CompositionLocalProvider(
+            LocalRememberExpertEditorPublication provides {
+                expertPublication = it
+            }
+        ) {
             StudioCustomizeScreen(
                 draft = draft,
                 images = images,
@@ -486,6 +476,29 @@ private class StudioContent(
     }
 
     @Composable
+    private fun rememberVectorPublicationAction(): (() -> Unit)? {
+        var stagedPublication by remember { mutableStateOf<SavedPointer?>(null) }
+        LaunchedEffect(stagedPublication, runtime.idle) {
+            val saved = stagedPublication
+            if (saved != null && runtime.idle) {
+                stagedPublication = null
+                publish?.invoke(saved)
+            }
+        }
+        val beginVectorShare = LocalBeginStudioVectorShare.current
+        return if (publish != null && bindings.editor.localAuthoring && draft.imageId == null) {
+            {
+                val direct = beginVectorShare?.invoke()
+                editorActions.saveForPublication(context.getString(R.string.ui_design)) {
+                    if (direct != null) direct(it) else stagedPublication = it
+                }
+            }
+        } else {
+            null
+        }
+    }
+
+    @Composable
     private fun Scaling(anchor: (DetailAnchor) -> Modifier) {
         DisplayScalingPanel(
             modifier = anchor(DetailAnchor.Scaling),
@@ -520,7 +533,10 @@ private class StudioContent(
             resetSettings = { if (runtime.idle) dialogs.settingsReset = true },
             factoryReset = { if (runtime.idle) dialogs.factoryReset = true },
             backupPanel = { modifier ->
-                StudioBackupSection(state, modifier, { runtime.idle }, accountBackup) { runtime.busy = it }
+                StudioBackupSection(state, modifier, { runtime.idle }, accountBackup) {
+                    runtime.busy =
+                        it
+                }
             }
         )
     }
@@ -1061,12 +1077,20 @@ private class StudioEditorActions(
         if (existing != null) {
             editor.markSaved(existing.design, existing.id)
             onSaved(existing)
-            return
-        }
-        val name = profiles().firstOrNull { it.id == editor.activeProfileId.value }?.name ?: defaultName
-        transactions.saveDesign(UUID.randomUUID().toString(), name, snapshot, true, onSaving) { committed ->
-            editor.markSaved(committed.design, committed.id)
-            onSaved(committed)
+        } else {
+            val name =
+                profiles().firstOrNull { it.id == editor.activeProfileId.value }?.name
+                    ?: defaultName
+            transactions.saveDesign(
+                UUID.randomUUID().toString(),
+                name,
+                snapshot,
+                true,
+                onSaving
+            ) { committed ->
+                editor.markSaved(committed.design, committed.id)
+                onSaved(committed)
+            }
         }
     }
 

@@ -32,7 +32,7 @@ internal fun ExplicitDesignShareDialog(
     var status by remember(request) { mutableStateOf(ExpertShareStatus.Stopped) }
     val scope = rememberCoroutineScope()
     fun start() {
-        if (!allowed || status == ExpertShareStatus.Publishing || status == ExpertShareStatus.Published) return
+        if (!allowed || !status.canStart()) return
         onStarted()
         status = ExpertShareStatus.Publishing
         scope.launch {
@@ -47,9 +47,33 @@ internal fun ExplicitDesignShareDialog(
         }
     }
     LaunchedEffect(request) {
-        if (startPending && allowed) start() else if (startPending) onStarted()
+        if (startPending) {
+            if (allowed) start() else onStarted()
+        }
     }
     val busy = status == ExpertShareStatus.Publishing || (startPending && allowed)
+    ExplicitDesignShareStatus(
+        allowed = allowed,
+        busy = busy,
+        status = status,
+        showRetry = retryAllowed && allowed && status.canStart(),
+        onRetry = ::start,
+        onClose = onClose
+    )
+}
+
+private fun ExpertShareStatus.canStart(): Boolean =
+    this == ExpertShareStatus.Stopped || this == ExpertShareStatus.Failed
+
+@Composable
+private fun ExplicitDesignShareStatus(
+    allowed: Boolean,
+    busy: Boolean,
+    status: ExpertShareStatus,
+    showRetry: Boolean,
+    onRetry: () -> Unit,
+    onClose: () -> Unit
+) {
     AlertDialog(
         onDismissRequest = { if (!busy) onClose() },
         title = { Text(stringResource(R.string.editor_share_to_community)) },
@@ -63,12 +87,16 @@ internal fun ExplicitDesignShareDialog(
             Text(stringResource(label))
         },
         confirmButton = {
-            if (retryAllowed && allowed && !busy && (status == ExpertShareStatus.Stopped || status == ExpertShareStatus.Failed)) {
-                TextButton(onClick = ::start) { Text(stringResource(R.string.community_retry_action)) }
+            if (showRetry && !busy) {
+                TextButton(onClick = onRetry) {
+                    Text(stringResource(R.string.community_retry_action))
+                }
             }
         },
         dismissButton = {
-            TextButton(enabled = !busy, onClick = onClose) { Text(stringResource(R.string.ui_done)) }
+            TextButton(enabled = !busy, onClick = onClose) {
+                Text(stringResource(R.string.ui_done))
+            }
         }
     )
 }
@@ -88,8 +116,13 @@ internal suspend fun publishExactExpertReceipt(
     if (ready.status == "published") return
     require(ready.status == "ready_for_review")
     val reviewed = client.review(id, slot.ownerUid)
-    require(reviewed.hotspotX == CANONICAL_EXPERT_HOTSPOT && reviewed.hotspotY == CANONICAL_EXPERT_HOTSPOT)
-    require(canonicalExpertPixelsMatch(local, reviewed.bytes())) { "The hosted render differs from the selected design" }
+    require(
+        reviewed.hotspotX == CANONICAL_EXPERT_HOTSPOT &&
+            reviewed.hotspotY == CANONICAL_EXPERT_HOTSPOT
+    )
+    require(canonicalExpertPixelsMatch(local, reviewed.bytes())) {
+        "The hosted render differs from the selected design"
+    }
     client.confirm(reviewed)
 }
 
@@ -97,9 +130,9 @@ private const val CANONICAL_EXPERT_EDGE = 18
 private const val CANONICAL_EXPERT_HOTSPOT = 9.5 / CANONICAL_EXPERT_EDGE
 
 internal fun canonicalExpertPixelsMatch(local: ByteArray, reviewed: ByteArray): Boolean {
-    val expected = canonicalExpertPixels(local) ?: return false
-    val actual = canonicalExpertPixels(reviewed) ?: return false
-    return expected.contentEquals(actual)
+    val expected = canonicalExpertPixels(local)
+    val actual = canonicalExpertPixels(reviewed)
+    return expected != null && actual != null && expected.contentEquals(actual)
 }
 
 private fun canonicalExpertPixels(png: ByteArray): IntArray? {
@@ -107,14 +140,26 @@ private fun canonicalExpertPixels(png: ByteArray): IntArray? {
     BitmapFactory.decodeByteArray(png, 0, png.size, bounds)
     if (bounds.outMimeType != "image/png" || bounds.outWidth != CANONICAL_EXPERT_EDGE ||
         bounds.outHeight != CANONICAL_EXPERT_EDGE
-    ) return null
-    val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
-    val bitmap = BitmapFactory.decodeByteArray(png, 0, png.size, options) ?: return null
-    return try {
-        IntArray(CANONICAL_EXPERT_EDGE * CANONICAL_EXPERT_EDGE).also { pixels ->
-            bitmap.getPixels(pixels, 0, CANONICAL_EXPERT_EDGE, 0, 0, CANONICAL_EXPERT_EDGE, CANONICAL_EXPERT_EDGE)
-        }
-    } finally {
-        bitmap.recycle()
+    ) {
+        return null
     }
+    val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+    val bitmap = BitmapFactory.decodeByteArray(png, 0, png.size, options)
+    return bitmap?.let(::readCanonicalPixels)
+}
+
+private fun readCanonicalPixels(bitmap: Bitmap): IntArray = try {
+    IntArray(CANONICAL_EXPERT_EDGE * CANONICAL_EXPERT_EDGE).also { pixels ->
+        bitmap.getPixels(
+            pixels,
+            0,
+            CANONICAL_EXPERT_EDGE,
+            0,
+            0,
+            CANONICAL_EXPERT_EDGE,
+            CANONICAL_EXPERT_EDGE
+        )
+    }
+} finally {
+    bitmap.recycle()
 }

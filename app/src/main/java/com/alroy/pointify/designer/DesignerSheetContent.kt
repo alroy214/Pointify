@@ -101,7 +101,9 @@ internal fun DesignerPrompt(
     if (noCandidate) {
         Text(
             stringResource(R.string.designer_text_try_description),
-            modifier = Modifier.testTag("designer-no-candidate").semantics { liveRegion = LiveRegionMode.Polite },
+            modifier = Modifier.testTag("designer-no-candidate").semantics {
+                liveRegion = LiveRegionMode.Polite
+            },
             color = MaterialTheme.colorScheme.error
         )
     }

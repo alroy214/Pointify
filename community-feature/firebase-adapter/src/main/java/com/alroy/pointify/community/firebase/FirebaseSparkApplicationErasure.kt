@@ -62,7 +62,7 @@ class FirebaseSparkApplicationErasure(
         val runner = composeFirebaseSparkDeletion(
             app, recovery, inventory, authLast = ::nativeAuthLast,
         )
-        attachVerifiedRunner(runner, webClientId, inventory)
+        attachVerifiedRunner(runner, webClientId)
     }
 
     private fun allowedExpertOrigin(origin: URI): Boolean =
@@ -94,7 +94,6 @@ class FirebaseSparkApplicationErasure(
     private fun attachVerifiedRunner(
         runner: NativeSparkVerifiedCleanupRunner,
         webClientId: String?,
-        inventory: FirebaseSparkSealedDeletionInventory,
     ) {
         val reauth = FirebaseSparkCredentialReauthentication(
             app,
@@ -107,7 +106,6 @@ class FirebaseSparkApplicationErasure(
             reauthenticateUser = { false },
             fenceCommunityAccess = { hostFence?.invoke() },
             credentialReauthentication = reauth,
-            inventory = inventory,
         )
         attachComplete(FirebaseSparkNativeErasureProvider(session, runner))
     }

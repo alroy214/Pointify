@@ -64,15 +64,27 @@ internal class FirebaseSparkNativePreparation(context: Context, app: FirebaseApp
         acknowledgement: NativeSparkLocalAuthAcknowledgement,
     ): NativeSparkWorkOutcome? {
         val binding = currentPreparation(receipt) ?: return null
-        if (!deploymentContractAvailable(binding)) return NativeSparkWorkOutcome.MoreWorkOrUnresolved
-        val plan = prepare(binding) ?: return NativeSparkWorkOutcome.MoreWorkOrUnresolved
+        if (!pairedErasureMarkersPresent(binding) || !deploymentContractAvailable(binding)) return NativeSparkWorkOutcome.MoreWorkOrUnresolved
+        // Remove the bounded owner receipts before pinning the sweep snapshot.
+        // Writer rules must already fence new receipts at admission, and the
+        // trusted publisher checks the original receipt before storing results.
+        val slotPaths = SLOTS.map { "expertRecipeRequests/${binding.owner.uid}/slots/$it" }
+        val observedSlots = exact(binding, slotPaths)
+        if (deletePaths(binding, observedSlots.sorted()) != WriteResult.Committed) {
+            return NativeSparkWorkOutcome.MoreWorkOrUnresolved
+        }
+        val sweep = currentPreparation(receipt) ?: return NativeSparkWorkOutcome.MoreWorkOrUnresolved
+        if (exact(sweep, slotPaths).isNotEmpty()) return NativeSparkWorkOutcome.MoreWorkOrUnresolved
+        val plan = prepare(sweep) ?: return NativeSparkWorkOutcome.MoreWorkOrUnresolved
         if (!clean(plan)) return NativeSparkWorkOutcome.MoreWorkOrUnresolved
 
         // A new server snapshot, not the original candidate or a write ACK,
         // must find no remaining owned records in any supported scope.
         val verification = currentPreparation(receipt) ?: return NativeSparkWorkOutcome.MoreWorkOrUnresolved
         val remaining = prepare(verification) ?: return NativeSparkWorkOutcome.MoreWorkOrUnresolved
-        if (remaining.paths.isNotEmpty() || !deploymentContractAvailable(verification)) {
+        if (remaining.paths.isNotEmpty() || exact(verification, slotPaths).isNotEmpty() ||
+            !pairedErasureMarkersPresent(verification) || !deploymentContractAvailable(verification)
+        ) {
             return NativeSparkWorkOutcome.MoreWorkOrUnresolved
         }
         checkCurrent(verification)
@@ -102,6 +114,17 @@ internal class FirebaseSparkNativePreparation(context: Context, app: FirebaseApp
         return !snapshot.metadata.isFromCache && snapshot.getLong("schema") == 1L &&
             snapshot.getLong("ownerIndexVersion") == 1L && snapshot.getLong("writerFenceVersion") == 1L &&
             snapshot.getLong("publicReaderVersion") == 1L
+    }
+
+    private suspend fun pairedErasureMarkersPresent(binding: Binding): Boolean {
+        checkCurrent(binding)
+        val expected = FirebaseSparkOwnerErasureSession.ERASING_MARKER
+        val vector = db.document(binding.owner.vectorErasureMarker).get(Source.SERVER).await()
+        checkCurrent(binding)
+        val expert = db.document(binding.owner.expertErasureMarker).get(Source.SERVER).await()
+        checkCurrent(binding)
+        return !vector.metadata.isFromCache && !expert.metadata.isFromCache &&
+            vector.data == expected && expert.data == expected
     }
 
     private suspend fun prepare(binding: Binding): Plan? {
@@ -142,11 +165,8 @@ internal class FirebaseSparkNativePreparation(context: Context, app: FirebaseApp
             return ok
         }
 
-        // Stop queued publications first. Trusted workers must honor the
-        // durable operation fence, even when their writes bypass Firestore Rules.
-        for (path in paths.filter { it.startsWith("expertRecipeRequests/") }.sorted()) {
-            if (!remove(path)) return false
-        }
+        // A later receipt means the admission fence is not established.
+        if (paths.any { it.startsWith("expertRecipeRequests/") }) return false
 
         // Stars are the sole shared counter mutation. Do not read peer reports
         // or a hidden design: rules validate the exact decrement atomically.
@@ -192,8 +212,7 @@ internal class FirebaseSparkNativePreparation(context: Context, app: FirebaseApp
             "expertV2PrivateReviews/", "expertV2TrustedJobs/", "expertStages/",
             "expertStageLocks/", "expertV2QuotaAccount/", "expertV2PublicationCounts/",
             "expertPresetBoard/", "expertPresetEntitlements/", "pointifyPrivateBackups/",
-            "communityVectorOwnerVisibility/", "communityVectorAccountVisibility/",
-            "communityAccountVisibility/", "members/",
+            "communityVectorOwnerVisibility/", "members/",
         )
         for (prefix in prefixes) {
             for (path in paths.filter { it.startsWith(prefix) }.sortedByDescending { it.length }) {
@@ -432,8 +451,6 @@ internal class FirebaseSparkNativePreparation(context: Context, app: FirebaseApp
                     exact(binding, listOf(
                         "expertPresetEntitlements/$uid",
                         "communityVectorOwnerVisibility/$uid",
-                        "communityVectorAccountVisibility/$uid",
-                        "communityAccountVisibility/$ownerKey",
                         "members/$uid",
                     ))
             Scope.CloudBackup ->

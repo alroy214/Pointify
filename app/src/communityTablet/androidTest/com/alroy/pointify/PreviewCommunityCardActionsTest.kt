@@ -1,11 +1,13 @@
 package com.alroy.pointify
 
+import android.util.Log
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
@@ -33,6 +35,7 @@ import com.alroy.pointify.core.ProfileFiles
 import com.alroy.pointify.core.StudioStore
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -79,15 +82,37 @@ class PreviewCommunityCardActionsTest {
     }
 
     @Test
-    fun longPressSavesOnceAndARegularTapStillRemovesTheFavorite() {
-        withGrid(verified = false) { fixture ->
+    fun longPressSavesOnceAndARegularTapStillRemovesTheFavorite() =
+        verifyHeldSave(composeAware = false)
+
+    @Test
+    fun longPressWithComposeAwareWaitSavesThenRegularTapRemovesFavorite() =
+        verifyHeldSave(composeAware = true)
+
+    private fun verifyHeldSave(composeAware: Boolean) {
+        val mode = if (composeAware) "aware" else "blocking"
+        withGrid(verified = false, diagnostic = {
+            Log.i("PointifyGestureProbe", "$mode $it")
+        }) { fixture ->
             val heart = compose.onNodeWithTag("community-card-heart-${fixture.design.id}")
-            heart.assertIsEnabled().assertIsOff().performTouchInput { down(center) }
+            heart.assertIsDisplayed().assertIsEnabled().assertIsOff().performTouchInput {
+                down(center)
+            }
+            Log.i("PointifyGestureProbe", "$mode down dispatched")
             try {
                 compose.mainClock.advanceTimeBy(1_000)
-                fixture.assertFavorite(present = true)
+                if (composeAware) {
+                    compose.waitUntil(STORE_SETTLE_TIMEOUT_MS) {
+                        fixture.observedFavorite.get()?.second == true
+                    }
+                    assertEquals(1, fixture.observedFavorite.get()?.first)
+                } else {
+                    fixture.assertFavorite(present = true)
+                }
+                Log.i("PointifyGestureProbe", "$mode save asserted while held")
             } finally {
                 heart.performTouchInput { up() }
+                Log.i("PointifyGestureProbe", "$mode up dispatched")
             }
             heart.assertIsOn().assertIsEnabled().performTouchInput { click() }
             fixture.assertFavorite(present = false)
@@ -198,7 +223,12 @@ class PreviewCommunityCardActionsTest {
         }
     }
 
-    private fun withGrid(verified: Boolean, rtl: Boolean = false, verify: (CardFixture) -> Unit) {
+    private fun withGrid(
+        verified: Boolean,
+        rtl: Boolean = false,
+        diagnostic: ((String) -> Unit)? = null,
+        verify: (CardFixture) -> Unit
+    ) {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val fixture = CardFixture(StudioStore(context), LocalImages(context), verified)
         try {
@@ -206,8 +236,12 @@ class PreviewCommunityCardActionsTest {
                 MaterialTheme {
                     val ui by fixture.gallery.state.collectAsState()
                     LaunchedEffect(fixture) { fixture.gallery.ensureLoaded() }
+                    LaunchedEffect(fixture) { fixture.observeFavorite(diagnostic) }
                     val direction = if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr
-                    CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                    CompositionLocalProvider(
+                        LocalLayoutDirection provides direction,
+                        LocalFavoriteGestureDiagnostic provides diagnostic
+                    ) {
                         CommunityGallery(
                             state = ui.gallery,
                             onSearchChange = fixture.gallery::search,
@@ -259,6 +293,21 @@ class PreviewCommunityCardActionsTest {
             )
         val host =
             NativeHostState(store, images, expertShelf = null, recipePublicationOrigin = null)
+
+        val observedFavorite = AtomicReference<Pair<Int, Boolean>?>(null)
+
+        suspend fun observeFavorite(diagnostic: ((String) -> Unit)?) {
+            val localId = communityLocalId(design.id)
+            store.states.collect { state ->
+                val next = state.saved.count { it.id == localId } to (localId in state.favorites)
+                val previous = observedFavorite.getAndSet(next)
+                if (previous != next && next.first == 1) {
+                    diagnostic?.invoke(
+                        if (next.second) "favorite committed" else "unfavorite committed"
+                    )
+                }
+            }
+        }
 
         fun assertFavorite(present: Boolean) = runBlocking {
             val localId = communityLocalId(design.id)

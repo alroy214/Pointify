@@ -86,6 +86,9 @@ internal fun ShowcaseActions(
     }
 }
 
+internal val LocalFavoriteGestureDiagnostic =
+    androidx.compose.runtime.staticCompositionLocalOf<((String) -> Unit)?> { null }
+
 /** A private local save, separate from the public account’s star. */
 @Composable
 internal fun CommunityFavoriteAction(
@@ -157,6 +160,7 @@ private fun FavoriteSaveButton(
     )
     val interaction = remember { MutableInteractionSource() }
     val fill = temporaryHeartFill(favorite, pending, interaction)
+    val diagnostic = LocalFavoriteGestureDiagnostic.current
     val colors = MaterialTheme.colorScheme
     val tint = if (enabled || pending != null) colors.primary else colors.onSurfaceVariant
     Column(
@@ -172,8 +176,14 @@ private fun FavoriteSaveButton(
                 role = Role.Checkbox,
                 onClickLabel = action,
                 onLongClickLabel = action,
-                onLongClick = toggle,
-                onClick = toggle
+                onLongClick = {
+                    diagnostic?.invoke("hold handler")
+                    toggle()
+                },
+                onClick = {
+                    diagnostic?.invoke("tap handler")
+                    toggle()
+                }
             )
             .testTag("community-card-heart-$id")
             .semantics {

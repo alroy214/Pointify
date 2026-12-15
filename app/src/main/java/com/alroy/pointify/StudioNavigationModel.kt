@@ -75,15 +75,13 @@ internal fun studioIndicatorTarget(
 
 /** A Home bottom capsule follows the selected stage during manual content scrolling. */
 internal fun bottomIndicatorTarget(
-    page: Screen,
-    requestedSection: Screen?,
-    selected: Screen,
+    homeTab: Screen?,
     includeAccount: Boolean,
     progress: Float
-): Float = if (page == Screen.Home && requestedSection == null) {
+): Float = if (homeTab != null) {
     glassNavigationOrder(
         includeAccount = includeAccount
-    ).indexOf(selected).coerceAtLeast(0).toFloat()
+    ).indexOf(homeTab).coerceAtLeast(0).toFloat()
 } else {
     progress
 }

@@ -4,13 +4,15 @@ import androidx.activity.ComponentActivity
 import androidx.lifecycle.Lifecycle
 import com.alroy.pointify.core.PointerRequest
 import com.alroy.pointify.engine.ActivePointerAnimationService
+import com.alroy.pointify.engine.PointerEngine
 import com.alroy.pointify.engine.PointerRequests
-import com.alroy.pointify.engine.SamsungEngine
+import com.alroy.pointify.engine.readAvailability
 import com.alroy.pointify.engine.stillImagePointerFrames
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 /** Start animation through the same native engine as normal Apply. */
@@ -19,15 +21,15 @@ internal class ActiveStillPointerController(
     private val model: StudioViewModel
 ) {
     suspend fun start(request: PointerRequest, selected: () -> Boolean): Boolean {
-        val engine = SamsungEngine()
+        val engine = model.engine
         fun canStart() = selected() &&
             activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-        if (!canStart() || !engine.available) return false
+        if (!canStart() || !engine.readAvailability()) return false
         val session = buildSession(request, engine)
         return session != null && requestPlayback(session, ::canStart)
     }
 
-    private suspend fun buildSession(request: PointerRequest, engine: SamsungEngine) =
+    private suspend fun buildSession(request: PointerRequest, engine: PointerEngine) =
         withContext(Dispatchers.Default) {
             val id = request.design.imageId
             val image = model.images.get(id)
@@ -58,6 +60,11 @@ internal class ActiveStillPointerController(
                 }
             }
         }
+    }
+
+    suspend fun startIfApplied(key: Any, selected: (PointerRequest) -> Boolean) {
+        val request = model.store.states.first().lastPointerRequest ?: return
+        if (animationKey(request.design) == key) start(request) { selected(request) }
     }
 
     suspend fun stop(key: Any) {

@@ -45,7 +45,6 @@ import com.alroy.pointify.designer.PointifyExpertMount
 import com.alroy.pointify.engine.AdaptiveScalingService
 import com.alroy.pointify.engine.CursorGif
 import com.alroy.pointify.engine.PointerRequests
-import com.alroy.pointify.engine.SamsungEngine
 import com.alroy.pointify.notifications.BackupRestoreNotice
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -135,7 +134,8 @@ class MainActivity : ComponentActivity() {
     private fun PrivateExpertContent(state: StudioState?, model: StudioViewModel) {
         val still = remember(model) {
             val controller = ActiveStillPointerController(this, model)
-            StillImageCursorControls(
+            lateinit var controls: StillImageCursorControls
+            controls = StillImageCursorControls(
                 startCursor = controller::start,
                 stop = { key ->
                     lifecycleScope.launch {
@@ -147,8 +147,22 @@ class MainActivity : ComponentActivity() {
                             ).show()
                         }) { controller.stop(key) }
                     }
+                },
+                onSelected = { key ->
+                    lifecycleScope.launch {
+                        recoverOperation<Unit>(onFailure = {
+                            Toast.makeText(
+                                this@MainActivity,
+                                R.string.status_pointer_animation_static,
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }) {
+                            controller.startIfApplied(key) { controls.selected(it.design) }
+                        }
+                    }
                 }
             )
+            controls
         }
         val action = remember(model) { gifTrial.expertActions(model) }
         val importedTrial: (suspend (CursorGif.Clip) -> Boolean)? =
@@ -164,7 +178,7 @@ class MainActivity : ComponentActivity() {
         CompositionLocalProvider(
             LocalExpertGifActions provides action,
             LocalStillImageCursorControls provides still,
-            LocalCursorAnimationAvailable provides remember(model) { SamsungEngine().available },
+            LocalCursorAnimationAvailable provides remember(model) { model.engine.available },
             LocalImportedGifTrial provides importedTrial
         ) {
             PointifyExpertMount { StudioWithGifTrial(state, model) }

@@ -42,6 +42,13 @@ internal class ActivePointerAnimationService : Service() {
         latestStartId = startId
         if (session == null) {
             playback?.cancel()
+            // A toggle/restore may retire the session before Android delivers its start.
+            // Complete the foreground-service handshake even though there is nothing to play.
+            try {
+                promote()
+            } catch (error: RuntimeException) {
+                Log.w(TAG, "Could not promote retired animation start", error)
+            }
             stopSelf(startId)
         } else if (playing !== session || playback?.isActive != true) {
             startPlayback(session)
@@ -88,10 +95,15 @@ internal class ActivePointerAnimationService : Service() {
                     if (!announced) {
                         // Report an active animation only after the backend accepts a frame.
                         val kind = PointifyNotification.ACTIVE_POINTER_ANIMATION
-                        getSystemService(NotificationManager::class.java)?.notify(
-                            kind.notificationId,
-                            notification(getString(R.string.active_pointer_animation_notification))
-                        )
+                        try {
+                            getSystemService(NotificationManager::class.java)?.notify(
+                                kind.notificationId,
+                                notification(getString(R.string.active_pointer_animation_notification))
+                            )
+                        } catch (error: SecurityException) {
+                            // Notification permission must not stop an already-applied cursor.
+                            Log.w(TAG, "Active cursor notification unavailable", error)
+                        }
                         announced = true
                     }
                 }

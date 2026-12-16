@@ -66,7 +66,16 @@ class AppUpdateJob : JobService() {
                     settings,
                     store.settings(),
                     StableReleaseVersion.parse(AppUpdates.installedName(this@AppUpdateJob)),
-                    result.releases.firstOrNull()
+                    result.releases.firstOrNull(),
+                    installedOfficialPreviewCode = if (OfficialPreviewUpdateSource.selected(
+                            packageName,
+                            settings.channel
+                        )
+                    ) {
+                        packageManager.getPackageInfo(packageName, 0).longVersionCode
+                    } else {
+                        null
+                    }
                 )
                 if (release != null) {
                     UpdateNotification.show(this@AppUpdateJob, store, settings, release)
@@ -100,7 +109,7 @@ internal object UpdateNotification {
         release: AppRelease
     ) {
         if (!BackgroundWorkNotifications.enabled(context) ||
-            store.wasNotified(settings, release.version)
+            store.wasNotified(settings, release)
         ) {
             return
         }
@@ -116,6 +125,6 @@ internal object UpdateNotification {
                 Intent(context, MainActivity::class.java)
             )
         )
-        if (posted) store.markNotified(settings, release.version)
+        if (posted) store.markNotified(settings, release)
     }
 }

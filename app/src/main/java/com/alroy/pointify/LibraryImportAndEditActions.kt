@@ -28,7 +28,8 @@ internal fun LibraryImportAndEditActions(
     importImage: () -> Unit,
     importDesign: () -> Unit,
     canEditNew: Boolean,
-    editNew: () -> Unit
+    editNew: () -> Unit,
+    editNewTag: String = "library-edit-new"
 ) {
     val actions = listOf(
         LibraryAction(
@@ -48,7 +49,7 @@ internal fun LibraryImportAndEditActions(
         LibraryAction(
             R.string.ui_library_edit_new_cursor,
             R.drawable.ic_pointify_tile,
-            "library-edit-new",
+            editNewTag,
             canEditNew,
             editNew
         )

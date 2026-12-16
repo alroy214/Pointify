@@ -1,0 +1,95 @@
+package com.alroy.pointify.engine
+
+import android.graphics.Bitmap
+import android.graphics.Color
+import androidx.test.platform.app.InstrumentationRegistry
+import com.alroy.pointify.animationKey
+import com.alroy.pointify.core.MicroPointer
+import com.alroy.pointify.core.PointerDesign
+import com.alroy.pointify.core.PointerRenderer
+import com.alroy.pointify.core.PointerRequest
+import com.alroy.pointify.core.StudioStore
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MicroPointerRasterTest {
+    @Test
+    fun microTipIsPhysicalTopLeftAcrossDensitiesAndDoesNotChangeStoredHotspot() {
+        val original = PointerDesign(hotspotX = .99f, hotspotY = .99f)
+        listOf(.1f, 1f, 3f).forEach { density ->
+            val normal = PointerRenderer.render(original, density)
+            val explicitlyOff = PointerRenderer.render(original.copy(microPointer = false), density)
+            val tagged = PointerRenderer.render(original.copy(microPointer = true), density)
+            try {
+                assertEquals(normal.x, explicitlyOff.x, 0f)
+                assertEquals(normal.y, explicitlyOff.y, 0f)
+                assertArrayEquals(pixels(normal.bitmap), pixels(explicitlyOff.bitmap))
+                val side = tagged.bitmap.width
+                assertEquals(normal.bitmap.width, side)
+                assertEquals(MicroPointer.tip(side.toFloat()), tagged.x, 0f)
+                assertEquals(tagged.x, tagged.y, 0f)
+                assertTrue(tagged.x < normal.x)
+                assertTrue(tagged.y < normal.y)
+            } finally {
+                normal.bitmap.recycle()
+                explicitlyOff.bitmap.recycle()
+                tagged.bitmap.recycle()
+            }
+        }
+        assertEquals(.99f, original.hotspotX, 0f)
+        assertEquals(.99f, original.hotspotY, 0f)
+    }
+
+    @Test
+    fun localSnapshotRoundTripsButDefaultKeepsLegacyShapeAndAnimationSelection() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val store = StudioStore(context)
+        val old = PointerDesign()
+        val enabled = old.copy(microPointer = true)
+        val legacy = store.encodeDraftSnapshot(old)
+        assertFalse(legacy.contains("microPointer"))
+        assertEquals(old, store.decodeDraftSnapshot(legacy))
+        assertEquals(enabled, store.decodeDraftSnapshot(store.encodeDraftSnapshot(enabled)))
+        assertEquals(animationKey(old), animationKey(enabled))
+    }
+
+    @Test
+    fun animationMovesContentAroundTheFixedTagAndNativeSourceDoesNotBakeItIn() {
+        val image = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+        try {
+            for (y in 27..37) for (x in 27..37) image.setPixel(x, y, Color.RED)
+            val design = PointerDesign(imageId = "test-pattern")
+            val tagged = PointerRequest(design.copy(microPointer = true), 1f)
+            val exported = stillImagePointerFrames(tagged, image, bakeOpacity = true)
+            val nativeSource = stillImagePointerFrames(tagged, image)
+            val off = stillImagePointerFrames(PointerRequest(design, 1f), image, bakeOpacity = true)
+            val marker = markerPixels(exported.frames.first().pixels, exported.width)
+            assertTrue(marker.any { it ushr 24 != 0 })
+            assertFalse(
+                exported.frames.first().pixels.contentEquals(exported.frames[3].pixels)
+            )
+            exported.frames.forEach {
+                assertArrayEquals(marker, markerPixels(it.pixels, exported.width))
+            }
+            (off.frames + nativeSource.frames).forEach {
+                assertTrue(markerPixels(it.pixels, exported.width).all { p -> p == 0 })
+            }
+            // Raster generation must not burn any marker into the user's original image.
+            assertTrue(markerPixels(pixels(image), image.width).all { it == 0 })
+        } finally {
+            image.recycle()
+        }
+    }
+
+    private fun pixels(bitmap: Bitmap) = IntArray(bitmap.width * bitmap.height).also {
+        bitmap.getPixels(it, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+    }
+
+    private fun markerPixels(pixels: IntArray, width: Int): IntArray {
+        val region = 21
+        return IntArray(region * region) { i -> pixels[(i / region) * width + i % region] }
+    }
+}

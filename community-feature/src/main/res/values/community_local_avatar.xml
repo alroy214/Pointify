@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="community_avatar_expert_local">Expert avatar · on this device only</string>
+    <string name="community_avatar_expert_source">%1$s · on this device only</string>
+</resources>

@@ -95,6 +95,7 @@ internal fun EditorControls(
             }
         }
         EditorSizeVisibility(d, onEdit)
+        MicroPointerOption(d, onEdit)
     }
 }
 
@@ -219,10 +220,12 @@ internal fun ValueSlider(
             contentAlignment = Alignment.Center
         ) {
             PointerPreview(d, images, Modifier.fillMaxSize())
-            Canvas(Modifier.fillMaxSize()) {
-                val p = Offset(size.width * d.hotspotX, size.height * d.hotspotY)
-                drawCircle(Color.White, 7.dp.toPx(), p)
-                drawCircle(HOTSPOT_MARKER, 4.dp.toPx(), p)
+            if (!d.microPointer) {
+                Canvas(Modifier.fillMaxSize()) {
+                    val p = Offset(size.width * d.hotspotX, size.height * d.hotspotY)
+                    drawCircle(Color.White, 7.dp.toPx(), p)
+                    drawCircle(HOTSPOT_MARKER, 4.dp.toPx(), p)
+                }
             }
         }
         ValueSlider(

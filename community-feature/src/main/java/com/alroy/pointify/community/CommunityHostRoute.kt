@@ -202,7 +202,8 @@ private fun CommunityProfileEntry(
     onOpen: () -> Unit,
     modifier: Modifier,
 ) {
-    val savedAvatar = profile?.state?.collectAsState()?.value?.saved?.avatar
+    val profileState = profile?.state?.collectAsState()?.value
+    val savedAvatar = profileState?.saved?.avatar
     val label = stringResource(R.string.community_my_profile)
     IconButton(
         onClick = onOpen,
@@ -213,6 +214,7 @@ private fun CommunityProfileEntry(
             savedAvatar ?: CommunityAvatar(),
             preview,
             Modifier.size(36.dp).clearAndSetSemantics { },
+            localAvatar = profileState?.savedLocalAvatar,
         )
     }
 }
@@ -373,6 +375,12 @@ fun CommunityNavigationAvatar(
     preview: @Composable (GalleryDesign, Modifier) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val avatar = profile?.state?.collectAsState()?.value?.saved?.avatar ?: CommunityAvatar()
-    CommunityAvatarIcon(avatar, preview, modifier.clearAndSetSemantics { })
+    val state = profile?.state?.collectAsState()?.value
+    LaunchedEffect(profile) { profile?.loadLocalAvatarPreview() }
+    CommunityAvatarIcon(
+        state?.saved?.avatar ?: CommunityAvatar(),
+        preview,
+        modifier.clearAndSetSemantics { },
+        localAvatar = state?.savedLocalAvatar,
+    )
 }

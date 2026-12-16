@@ -3,6 +3,7 @@ package com.alroy.pointify
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -42,7 +43,7 @@ internal fun CommunityCatalogPreview(design: GalleryDesign, modifier: Modifier) 
     DisposableEffect(bitmap) {
         onDispose { bitmap?.recycle() }
     }
-    Box(modifier, contentAlignment = Alignment.Center) {
+    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         if (bitmap == null) {
             Text(
                 design.expertMime?.substringAfter('/')?.uppercase(java.util.Locale.ROOT)
@@ -53,7 +54,9 @@ internal fun CommunityCatalogPreview(design: GalleryDesign, modifier: Modifier) 
             Image(
                 bitmap = bitmap.asImageBitmap(),
                 contentDescription = design.title,
-                modifier = Modifier.fillMaxSize().padding(24.dp)
+                modifier = Modifier.fillMaxSize().padding(
+                    minOf(24.dp, minOf(maxWidth, maxHeight) * .18f)
+                )
             )
         }
     }

@@ -23,6 +23,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import com.alroy.pointify.notifications.BackgroundWorkKind
+import com.alroy.pointify.notifications.BackgroundWorkNotifications
 import java.io.IOException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -31,7 +33,8 @@ private const val POLL_MILLIS = 600L
 
 @Composable
 internal fun UpdateDownloadControls(target: UpdateDownloadTarget) {
-    val context = LocalContext.current.applicationContext
+    val activityContext = LocalContext.current
+    val context = activityContext.applicationContext
     val transfer = remember(context) { AppUpdateDownload(context) }
     val scope = rememberCoroutineScope()
     val title = stringResource(R.string.updates_download)
@@ -52,6 +55,11 @@ internal fun UpdateDownloadControls(target: UpdateDownloadTarget) {
                     transfer.start(target, title)
                     transfer.progress(target)
                 } ?: UpdateProgress(UpdateTransfer.FAILED)
+                if (status.stage == UpdateTransfer.RUNNING ||
+                    status.stage == UpdateTransfer.WAITING
+                ) {
+                    BackgroundWorkNotifications.offer(activityContext, BackgroundWorkKind.DOWNLOAD)
+                }
             }
         }
         UpdateTransfer.READY -> InstallUpdateButton(

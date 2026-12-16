@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="micro_pointer_option">Micropuntero</string>
+    <string name="micro_pointer_hint">Flecha pequeña arriba a la izquierda. Su punta marca el punto de clic.</string>
+</resources>

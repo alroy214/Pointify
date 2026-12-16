@@ -31,6 +31,10 @@ interface OwnPublicationsRepository {
 /** Explicit adapter boundary to the existing local studio. Never applies a pointer automatically. */
 interface CommunityStudioBridge {
     suspend fun listSources(): List<LocalPublicationSource>
+    /** The private avatar picker is independent from publication eligibility. */
+    suspend fun listAvatarSources(): List<LocalPublicationSource> = listSources()
+    suspend fun resolveAvatarSource(sourceId: String): CommunityDesignPayload =
+        resolveReviewedSource(sourceId)
     /** Must resolve current source, verify the user's reviewed revision, normalize and validate its icon. */
     suspend fun resolveReviewedSource(sourceId: String): CommunityDesignPayload
     suspend fun saveOwnExpertPublication(sourceId: String, payload: CommunityDesignPayload) {

@@ -27,6 +27,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.alroy.pointify.notifications.BackgroundWorkKind
+import com.alroy.pointify.notifications.BackgroundWorkNotifications
 import java.io.IOException
 import kotlinx.coroutines.launch
 import org.json.JSONException
@@ -74,6 +76,7 @@ private class UpdateScreenState(context: Context) {
         val requested = settings
         status = CheckStatus.CHECKING
         try {
+            BackgroundWorkNotifications.offer(context, BackgroundWorkKind.UPDATE)
             val result = AppUpdates.check(context, requested)
             if (settings.isCurrentSource(requested)) {
                 snapshot = result

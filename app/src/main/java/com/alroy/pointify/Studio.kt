@@ -100,15 +100,15 @@ private fun StudioSessionContent(
     val canNavigate = bindings.runtime.canLeave(bindings.pointerActions.isPreviewing)
     val backup = bindings.rememberAccountBackup()
     val account = studioAccountNavigation(navigation, canNavigate, accountBackup = backup)
-    val publication = rememberStudioPublication(
-        communityPublishShortcutAvailable,
-        navigation.page,
-        bindings::canStagePublication,
-        bindings::openCommunity
-    )
+    val publication = bindings.sessionPublication()
     val content =
         StudioContent(bindings, actions, publication.publisher(communityPublishShortcutAvailable))
-    bindings.HandleBackupRequest(backupRequested, canNavigate, account::close, onBackupRequestHandled)
+    bindings.HandleBackupRequest(
+        backupRequested,
+        canNavigate,
+        account::close,
+        onBackupRequestHandled
+    )
     val snack = remember { SnackbarHostState() }
     StudioStatusEffect(bindings.runtime, snack)
     val keyboard = bindings.EditorKeyboard(!account.showing, actions.editorActions::saveCurrent)
@@ -172,6 +172,14 @@ private class StudioBindings(
     val display: StudioDisplay
 ) {
     val available: Boolean get() = engineAvailability == StudioEngineAvailability.Available
+
+    @Composable
+    fun sessionPublication() = rememberStudioPublication(
+        communityPublishShortcutAvailable,
+        navigation.page,
+        ::canStagePublication,
+        ::openCommunity
+    )
 
     @Composable
     fun rememberAccountBackup(): @Composable () -> Unit =
@@ -390,6 +398,8 @@ private class StudioContent(
             importImage = { fileActions.importImage() },
             importDesign = { fileActions.importDesign() },
             setRemouse = { enabled -> changePreference { operations.setRemouse(enabled) } },
+            canEditNew = canEditNewDesign,
+            editNew = ::editNewDesign,
             showReset = { if (runtime.idle) dialogs.resetOptions = true },
             accountProfile = accountProfile
         )
@@ -426,14 +436,17 @@ private class StudioContent(
             favorite = { p -> changePreference { operations.toggleFavorite(p.id) } },
             importImage = { fileActions.importImage() },
             importDesign = { fileActions.importDesign() },
-            canEditNew = runtime.idle && !bindings.editor.isDirty,
-            editNew = {
-                if (runtime.idle && !bindings.editor.isDirty) {
-                    bindings.editor.select(StudioState().draft, profileId = null, local = true)
-                    navigation.openDetail(Screen.Editor, DetailAnchor.Top)
-                }
-            }
+            canEditNew = canEditNewDesign,
+            editNew = ::editNewDesign
         )
+    }
+
+    private val canEditNewDesign: Boolean get() = runtime.idle && !bindings.editor.isDirty
+
+    private fun editNewDesign() {
+        if (!canEditNewDesign) return
+        bindings.editor.select(StudioState().draft, profileId = null, local = true)
+        navigation.openDetail(Screen.Editor, DetailAnchor.Top)
     }
 
     @Composable

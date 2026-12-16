@@ -29,8 +29,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -163,9 +161,7 @@ private fun PointerPreviewPanel(
         val sizeModifier = Modifier.size(if (wide) 128.dp else 104.dp)
         if (d.microPointer) {
             PointerPreview(d.copy(microPointer = false), images, sizeModifier.then(motion))
-            Canvas(sizeModifier) {
-                drawIntoCanvas { MicroPointer.draw(it.nativeCanvas, size.minDimension, d.opacity) }
-            }
+            MicroPointerMarker(sizeModifier, d.opacity)
         } else {
             PointerPreview(d, images, sizeModifier.then(motion))
         }

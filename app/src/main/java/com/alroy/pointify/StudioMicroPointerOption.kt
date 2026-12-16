@@ -1,5 +1,6 @@
 package com.alroy.pointify
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -8,10 +9,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import com.alroy.pointify.core.MicroPointer
 import com.alroy.pointify.core.PointerDesign
 
 @Composable
@@ -32,5 +36,13 @@ internal fun MicroPointerOption(design: PointerDesign, onEdit: (PointerDesign) -
                 }
             )
         }
+    }
+}
+
+/** Outside the animated layer; the native Canvas origin is physical top-left in either locale. */
+@Composable
+internal fun MicroPointerMarker(modifier: Modifier, opacity: Float) {
+    Canvas(modifier) {
+        drawIntoCanvas { MicroPointer.draw(it.nativeCanvas, size.minDimension, opacity) }
     }
 }

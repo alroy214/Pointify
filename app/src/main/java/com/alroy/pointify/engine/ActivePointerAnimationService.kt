@@ -106,7 +106,7 @@ internal class ActivePointerAnimationService : Service() {
 
     private fun announceActiveFrame() {
         val kind = PointifyNotification.ACTIVE_POINTER_ANIMATION
-        val title = getString(R.string.active_pointer_animation_notification)
+        val title = getString(R.string.pointer_animation_sending_frames)
         try {
             getSystemService(NotificationManager::class.java)?.notify(
                 kind.notificationId,

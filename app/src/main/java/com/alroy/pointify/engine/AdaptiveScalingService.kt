@@ -17,6 +17,8 @@ import android.os.RemoteException
 import android.os.SystemClock
 import android.util.Log
 import android.view.Display
+import androidx.activity.ComponentActivity
+import androidx.lifecycle.Lifecycle
 import com.alroy.pointify.MainActivity
 import com.alroy.pointify.R
 import com.alroy.pointify.core.LocalImages
@@ -25,7 +27,10 @@ import com.alroy.pointify.core.PointerRequest
 import com.alroy.pointify.core.StudioState
 import com.alroy.pointify.core.StudioStore
 import com.alroy.pointify.core.recoverOperation
+import com.alroy.pointify.notifications.BackgroundWorkKind
+import com.alroy.pointify.notifications.BackgroundWorkNotifications
 import com.alroy.pointify.notifications.PointifyNotification
+import java.lang.ref.WeakReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -255,6 +260,7 @@ internal class AdaptiveScalingService : Service() {
                 if (revision != null) {
                     applied = true
                     handoff.submitted(size, revision)
+                    offerAfterAcceptedDisplaySize(request)
                     Log.i(TAG, "Applied display=$display size=$size")
                 }
             }
@@ -369,6 +375,22 @@ internal class AdaptiveScalingService : Service() {
                     PointerRenderer.pixelSize(request.design, it)
                 }.distinct().size > 1
 
+        private data class DisplayOffer(
+            val owner: WeakReference<ComponentActivity>,
+            val request: PointerRequest
+        )
+
+        private var displayOffer: DisplayOffer? = null
+
+        private fun offerAfterAcceptedDisplaySize(request: PointerRequest) {
+            val offer = displayOffer?.takeIf { it.request == request } ?: return
+            displayOffer = null
+            val owner = offer.owner.get() ?: return
+            if (owner.lifecycle.currentState == Lifecycle.State.RESUMED) {
+                BackgroundWorkNotifications.offer(owner, BackgroundWorkKind.DISPLAY_SIZE)
+            }
+        }
+
         fun startIfNeeded(context: Context, state: StudioState): ScalingStartResult {
             val request = state.lastPointerRequest?.takeIf {
                 isSupported() && state.adaptiveScalingEnabled
@@ -378,10 +400,15 @@ internal class AdaptiveScalingService : Service() {
                 ConnectedDisplays.read(context),
                 state.displayScaleOverrides
             )
-            return if (needsTracking(request, densities)) {
-                requestForegroundStart(context)
-            } else {
-                ScalingStartResult.AWAITING_DISPLAY
+            if (!needsTracking(request, densities)) return ScalingStartResult.AWAITING_DISPLAY
+            val pending = (context as? ComponentActivity)
+                ?.takeIf { it.lifecycle.currentState == Lifecycle.State.RESUMED }
+                ?.let { DisplayOffer(WeakReference(it), request) }
+            displayOffer = pending
+            return requestForegroundStart(context).also { result ->
+                if (result != ScalingStartResult.REQUESTED && displayOffer === pending) {
+                    displayOffer = null
+                }
             }
         }
 

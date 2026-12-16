@@ -49,7 +49,7 @@ internal class ActiveStillPointerController(
         try {
             if (canStart() && PointerRequests.gifRequests.begin(session, model.store)) {
                 currentCoroutineContext().ensureActive()
-                requested = canStart() && ActivePointerAnimationService.request(activity)
+                requested = canStart() && ActivePointerAnimationService.request(activity, session)
             }
             return requested
         } finally {

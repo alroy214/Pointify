@@ -5,18 +5,22 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
-import android.content.Context
 import android.content.Intent
 import android.os.IBinder
 import android.os.SystemClock
 import android.util.Log
+import androidx.activity.ComponentActivity
+import androidx.lifecycle.Lifecycle
 import com.alroy.pointify.MainActivity
 import com.alroy.pointify.R
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerRenderer
 import com.alroy.pointify.core.StudioStore
 import com.alroy.pointify.core.recoverOperation
+import com.alroy.pointify.notifications.BackgroundWorkKind
+import com.alroy.pointify.notifications.BackgroundWorkNotifications
 import com.alroy.pointify.notifications.PointifyNotification
+import java.lang.ref.WeakReference
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -76,6 +80,8 @@ internal class ActivePointerAnimationService : Service() {
     }
 
     private suspend fun play(session: PointerRequests.GifSession) {
+        var offerOwner = pendingOffer?.takeIf { it.session.get() === session }?.activity
+        pendingOffer = null
         val density = session.request.density
         val size = PointerRenderer.pixelSize(session.request.design, density)
         while (PointerRequests.gifRequests.state.value === session) {
@@ -84,6 +90,11 @@ internal class ActivePointerAnimationService : Service() {
                 val icon = withContext(Dispatchers.Default) { session.renderFrame(index, density) }
                 if (PointerRequests.gifRequests.submit(session, icon, session.rollback)) {
                     session.timeline.submitted(SystemClock.elapsedRealtime(), index, size)
+                    val activity = offerOwner?.get()
+                    offerOwner = null
+                    if (activity != null && activity.lifecycle.currentState == Lifecycle.State.RESUMED) {
+                        BackgroundWorkNotifications.offer(activity, BackgroundWorkKind.ANIMATION)
+                    }
                 }
             }
             delay(POLL_MS)
@@ -123,15 +134,26 @@ internal class ActivePointerAnimationService : Service() {
         private const val TAG = "PointifyPointerAnimation"
         private const val POLL_MS = 32L
 
-        fun request(context: Context): Boolean = try {
-            context.startForegroundService(
-                Intent(context, ActivePointerAnimationService::class.java)
+        private data class PendingOffer(
+            val activity: WeakReference<ComponentActivity>,
+            val session: WeakReference<PointerRequests.GifSession>
+        )
+
+        private var pendingOffer: PendingOffer? = null
+
+        // Called from the visible Studio action; no Activity is retained by the service.
+        fun request(activity: ComponentActivity, session: PointerRequests.GifSession): Boolean = try {
+            pendingOffer = PendingOffer(WeakReference(activity), WeakReference(session))
+            activity.startForegroundService(
+                Intent(activity, ActivePointerAnimationService::class.java)
             )
             true
         } catch (error: IllegalStateException) {
+            pendingOffer = null
             Log.w(TAG, "Cursor animation could not start", error)
             false
         } catch (error: SecurityException) {
+            pendingOffer = null
             Log.w(TAG, "Cursor animation start denied", error)
             false
         }

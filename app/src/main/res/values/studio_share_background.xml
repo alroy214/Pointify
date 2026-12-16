@@ -2,4 +2,9 @@
     <string name="library_community_share_failed">Could not publish</string>
     <string name="library_community_share_verify">Publication unconfirmed. Check My Designs before sharing again.</string>
     <string name="library_community_share_retry">Retry publishing</string>
+    <string name="studio_community_status">Community status</string>
+    <string name="studio_community_checking">Checking…</string>
+    <string name="studio_community_not_published">Not published</string>
+    <string name="studio_community_status_unavailable">Could not verify. Tap to try again.</string>
+    <string name="studio_share_local_error">Could not save this design. It was not published.</string>
 </resources>

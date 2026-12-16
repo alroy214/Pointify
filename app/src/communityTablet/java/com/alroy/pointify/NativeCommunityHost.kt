@@ -98,6 +98,7 @@ internal fun CommunityStudioScope(
         LocalNativeCommunityHost provides state.takeIf { config != null && activity != null },
         LocalBeginStudioVectorShare provides state::beginVectorShare,
         LocalRetryStudioPublication provides state::retryPublication,
+        LocalStudioCommunityStatus provides { profile -> StudioCommunityStatus(state, profile) },
         LocalPublishedLibraryResolver provides { profiles -> linkedLibraryLabels(state, profiles) },
         LocalStageCommunityExpertRecipe provides recipeShare,
         content = {
@@ -317,4 +318,3 @@ private fun NativeCommunityDetailFavorite(state: NativeHostState, design: Galler
         useVisibleVector = true
     )
 }
-

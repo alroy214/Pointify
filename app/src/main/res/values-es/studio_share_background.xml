@@ -2,4 +2,9 @@
     <string name="library_community_share_failed">No se pudo publicar</string>
     <string name="library_community_share_verify">Publicación sin confirmar. Consulta Mis diseños antes de volver a compartir.</string>
     <string name="library_community_share_retry">Reintentar publicación</string>
+    <string name="studio_community_status">Estado en la comunidad</string>
+    <string name="studio_community_checking">Comprobando…</string>
+    <string name="studio_community_not_published">Sin publicar</string>
+    <string name="studio_community_status_unavailable">No se pudo verificar. Pulsa para reintentar.</string>
+    <string name="studio_share_local_error">No se pudo guardar el diseño. No se publicó.</string>
 </resources>

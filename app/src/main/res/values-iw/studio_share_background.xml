@@ -2,4 +2,9 @@
     <string name="library_community_share_failed">הפרסום לא הצליח</string>
     <string name="library_community_share_verify">הפרסום לא אומת. בדוק בעיצובים שלי לפני ניסיון נוסף.</string>
     <string name="library_community_share_retry">נסה לפרסם שוב</string>
+    <string name="studio_community_status">מצב קהילה</string>
+    <string name="studio_community_checking">בודק</string>
+    <string name="studio_community_not_published">לא פורסם</string>
+    <string name="studio_community_status_unavailable">לא הצלחנו לבדוק. לחץ כדי לנסות שוב.</string>
+    <string name="studio_share_local_error">לא הצלחנו לשמור את העיצוב. הוא לא פורסם.</string>
 </resources>

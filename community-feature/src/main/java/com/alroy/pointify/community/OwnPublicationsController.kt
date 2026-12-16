@@ -13,7 +13,7 @@ data class OwnPublicationsState(
     val busy: Boolean = false,
     val failure: CommunityFailure? = null,
     val loaded: Boolean = false,
-    val publishingId: String? = null,
+    val publishingId: String? = null
 )
 
 class OwnPublicationsController(private val repository: OwnPublicationsRepository) : ViewModel() {
@@ -29,20 +29,39 @@ class OwnPublicationsController(private val repository: OwnPublicationsRepositor
     }
     fun refresh() = launchAction { repository.loadOwnPublications() }
 
+    /** Explicit read for a revision-bound local label; never reads from a cached controller snapshot. */
+    suspend fun readForLocalLink(id: String): OwnPublication? {
+        check(!closed)
+        val item = repository.loadOwnPublications().singleOrNull { it.id == id }
+        check(!closed)
+        return item
+    }
+
     /** Do not lose a confirmed publication update while another own-list operation is running. */
     fun publicationsChanged() {
         if (closed) return
         if (mutable.value.busy) refreshPending = true else refresh()
     }
     fun hide(id: String) {
-        if (mutable.value.items.none { it.id == id && it.status != PublicationStatus.HIDDEN }) return
+        if (mutable.value.items.none {
+                it.id == id && it.status != PublicationStatus.HIDDEN
+            }
+        ) {
+            return
+        }
         launchAction {
             repository.hideOwnDesign(id)
             repository.loadOwnPublications()
         }
     }
     fun restore(id: String) {
-        if (mutable.value.items.none { it.id == id && it.status == PublicationStatus.HIDDEN && it.canRestore }) return
+        if (mutable.value.items.none {
+                it.id == id && it.status == PublicationStatus.HIDDEN &&
+                    it.canRestore
+            }
+        ) {
+            return
+        }
         launchAction {
             repository.restoreOwnDesign(id)
             repository.loadOwnPublications()
@@ -51,8 +70,12 @@ class OwnPublicationsController(private val repository: OwnPublicationsRepositor
 
     fun publish(id: String, revision: String) {
         if (mutable.value.items.none {
-            it.id == id && it.status == PublicationStatus.DRAFT && it.draftPublishRevision == revision
-        }) return
+                it.id == id && it.status == PublicationStatus.DRAFT &&
+                    it.draftPublishRevision == revision
+            }
+        ) {
+            return
+        }
         launchAction(publishingId = id) {
             repository.publishOwnDraft(id, revision)
             repository.loadOwnPublications()
@@ -61,7 +84,7 @@ class OwnPublicationsController(private val repository: OwnPublicationsRepositor
 
     private fun launchAction(
         publishingId: String? = null,
-        action: suspend () -> List<OwnPublication>,
+        action: suspend () -> List<OwnPublication>
     ) {
         if (closed || mutable.value.busy) return
         val generation = ++revision
@@ -70,11 +93,20 @@ class OwnPublicationsController(private val repository: OwnPublicationsRepositor
             try {
                 val items = action()
                 require(items.size <= 10 && items.map { it.slot }.distinct().size == items.size)
-                if (generation == revision) mutable.value = OwnPublicationsState(items.sortedBy { it.slot }, loaded = true)
+                if (generation ==
+                    revision
+                ) {
+                    mutable.value =
+                        OwnPublicationsState(items.sortedBy { it.slot }, loaded = true)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (generation == revision) mutable.value = OwnPublicationsState(failure = communityFailure(e))
+                if (generation ==
+                    revision
+                ) {
+                    mutable.value = OwnPublicationsState(failure = communityFailure(e))
+                }
             } finally {
                 if (!closed && generation == revision && refreshPending) {
                     refreshPending = false

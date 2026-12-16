@@ -30,7 +30,12 @@ internal class StudioBackgroundShares {
         jobs.values.toList().forEach { it.cancel() }
     }
 
-    fun start(scope: CoroutineScope, uid: String?, profile: SavedPointer, send: suspend (() -> Unit) -> Unit) {
+    fun start(
+        scope: CoroutineScope,
+        uid: String?,
+        profile: SavedPointer,
+        send: suspend (() -> Unit) -> Unit
+    ) {
         val key = Key(uid, profile)
         if (phases[key] != null && phases[key] != StudioSharePhase.Retry) return
         phases[key] = StudioSharePhase.Publishing

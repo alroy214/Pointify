@@ -110,7 +110,7 @@ private fun publicationLabels(
     }.toMap()
 }
 
-private fun readLinks(
+internal fun readLinks(
     context: Context,
     uid: String,
     profiles: List<SavedPointer>,

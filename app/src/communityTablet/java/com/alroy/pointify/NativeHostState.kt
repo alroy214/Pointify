@@ -31,8 +31,9 @@ internal class NativeHostState(
     val studioShares = StudioBackgroundShares()
 
     fun openExpertShare(candidate: CommunityExpertRecipe) {
+        if (pendingExpertRecipe != null) return
         if (!candidate.publishRequested || candidate.animated ||
-            candidate.localSource == null || pendingExpertRecipe != null
+            candidate.localSource == null
         ) {
             return
         }
@@ -42,7 +43,7 @@ internal class NativeHostState(
     var pendingVectorShare by mutableStateOf<NativeVectorShare?>(null)
     var libraryLinkRevision by mutableIntStateOf(0)
     fun retryPublication(profile: SavedPointer): (() -> Unit)? =
-        studioShares.retry(owner?.expertSubmissionOwner(), profile)
+        owner?.expertSubmissionOwner()?.let { studioShares.retry(it, profile) }
 
     fun beginVectorShare(): (SavedPointer) -> Unit {
         val uid = owner?.expertSubmissionOwner()

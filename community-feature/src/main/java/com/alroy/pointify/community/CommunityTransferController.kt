@@ -16,7 +16,7 @@ data class CommunityTransferUi(
     val freeSlots: List<Int> = emptyList(),
     val reviewRequired: PublicationOutcome.NeedsReview? = null,
     val publications: List<OwnPublication>? = null,
-    val failure: CommunityFailure? = null,
+    val failure: CommunityFailure? = null
 )
 
 /** Session-scoped host actions. Never retry an ambiguous write automatically. */
@@ -26,7 +26,7 @@ class CommunityTransferController(
     private val remote: CommunityTransferRepository,
     private val own: OwnPublicationsRepository,
     private val onPublicationsChanged: () -> Unit = {},
-    private val trustedExpert: TrustedExpertMediaPublication? = null,
+    private val trustedExpert: TrustedExpertMediaPublication? = null
 ) : ViewModel() {
     private val coordinator = PublicationCoordinator(studio, remote, trustedExpert)
     private val mutable = MutableStateFlow(CommunityTransferUi())
@@ -56,12 +56,19 @@ class CommunityTransferController(
 
     fun chooseSource() {
         if (closed || gallery.state.value.screen != CommunityScreen.PUBLISH ||
-            mutable.value.reviewRequired != null) return
+            mutable.value.reviewRequired != null
+        ) {
+            return
+        }
         action {
             val sources = studio.listSources()
             if (!closed && gallery.state.value.screen == CommunityScreen.PUBLISH) {
                 mutable.value = mutable.value.copy(
-                    sources = sources, choosingSource = true, reviewedRequest = null, freeSlots = emptyList())
+                    sources = sources,
+                    choosingSource = true,
+                    reviewedRequest = null,
+                    freeSlots = emptyList()
+                )
             }
         }
     }
@@ -69,39 +76,68 @@ class CommunityTransferController(
     fun selectSource(id: String) {
         val ui = mutable.value
         if (closed || ui.busy || !ui.choosingSource ||
-            gallery.state.value.screen != CommunityScreen.PUBLISH) return
+            gallery.state.value.screen != CommunityScreen.PUBLISH
+        ) {
+            return
+        }
         val source = ui.sources.singleOrNull { it.id == id } ?: return
         val draft = gallery.state.value.publication
-        gallery.publication(draft.copy(source = source,
-            title = "Pointer", description = "", confirmedPublic = false))
-        mutable.value = ui.copy(sources = emptyList(), choosingSource = false,
-            reviewedRequest = null, freeSlots = emptyList())
+        gallery.publication(
+            draft.copy(
+                source = source,
+                title = "Pointer",
+                description = "",
+                confirmedPublic = false
+            )
+        )
+        mutable.value = ui.copy(
+            sources = emptyList(),
+            choosingSource = false,
+            reviewedRequest = null,
+            freeSlots = emptyList()
+        )
     }
 
     fun preparePublication(request: PublicationRequest) {
         if (closed || request != currentRequest() || mutable.value.reviewRequired != null) return
         if (gallery.state.value.publication.source?.expertReview != null && trustedExpert == null) {
-            mutable.value = mutable.value.copy(failure = CommunityFailure.EXPERT_PUBLICATION_UNAVAILABLE)
+            mutable.value =
+                mutable.value.copy(failure = CommunityFailure.EXPERT_PUBLICATION_UNAVAILABLE)
             return
         }
         action {
             mutable.value = mutable.value.copy(reviewedRequest = null, freeSlots = emptyList())
             if (gallery.state.value.publication.source?.expertReview != null &&
-                trustedExpert?.requiresFixedSlot == true) {
+                trustedExpert?.requiresFixedSlot == true
+            ) {
                 val fixed = trustedExpert.fixedSlot()
                 if (!closed && request == currentRequest()) {
                     mutable.value = mutable.value.copy(
                         reviewedRequest = request,
                         freeSlots = listOfNotNull(fixed),
-                        failure = if (fixed == null) CommunityFailure.EXPERT_PUBLICATION_UNAVAILABLE else null,
+                        failure = if (fixed ==
+                            null
+                        ) {
+                            CommunityFailure.EXPERT_PUBLICATION_UNAVAILABLE
+                        } else {
+                            null
+                        }
                     )
                 }
                 return@action
             }
             val items = readPublications()
             if (!closed && request == currentRequest()) {
-                mutable.value = mutable.value.copy(reviewedRequest = request,
-                    publications = items, freeSlots = (1..10).filter { slot -> items.none { it.slot == slot } })
+                mutable.value = mutable.value.copy(
+                    reviewedRequest = request,
+                    publications = items,
+                    freeSlots = (1..10).filter { slot ->
+                        items.none {
+                            it.slot ==
+                                slot
+                        }
+                    }
+                )
             }
         }
     }
@@ -110,7 +146,10 @@ class CommunityTransferController(
         val ui = mutable.value
         val request = ui.reviewedRequest ?: return
         if (closed || ui.busy || ui.reviewRequired != null || slot !in ui.freeSlots ||
-            request != currentRequest()) return
+            request != currentRequest()
+        ) {
+            return
+        }
         val draft = gallery.state.value.publication
         action {
             mutable.value = mutable.value.copy(reviewedRequest = null, freeSlots = emptyList())
@@ -123,14 +162,17 @@ class CommunityTransferController(
                         mutable.value = mutable.value.copy(publications = null)
                     }
                     PublicationOutcome.ImageNotAllowed -> {
-                        mutable.value = mutable.value.copy(failure = CommunityFailure.IMAGE_NOT_ALLOWED)
+                        mutable.value =
+                            mutable.value.copy(failure = CommunityFailure.IMAGE_NOT_ALLOWED)
                     }
                     PublicationOutcome.ExpertPublicationUnavailable -> {
                         mutable.value = mutable.value.copy(
-                            failure = CommunityFailure.EXPERT_PUBLICATION_UNAVAILABLE)
+                            failure = CommunityFailure.EXPERT_PUBLICATION_UNAVAILABLE
+                        )
                     }
                     is PublicationOutcome.NeedsReview -> {
-                        mutable.value = mutable.value.copy(reviewRequired = outcome, publications = null)
+                        mutable.value =
+                            mutable.value.copy(reviewRequired = outcome, publications = null)
                         // A fresh server read and a new confirmation are required before another write.
                         gallery.publication(draft.copy(confirmedPublic = false))
                     }
@@ -142,7 +184,7 @@ class CommunityTransferController(
     /** Only the explicit Studio Share action enters here. Never retry an ambiguous write. */
     suspend fun publishExplicitOwnedShape(
         source: LocalPublicationSource,
-        beforeWrite: () -> Unit = {},
+        beforeWrite: () -> Unit = {}
     ): PublicationOutcome.Published {
         check(!closed && !mutable.value.busy && gallery.canInteract)
         require(source.id.startsWith("studio:") && source.expertReview == null)
@@ -151,7 +193,10 @@ class CommunityTransferController(
             val items = readPublications()
             check(!closed && gallery.canInteract)
             val slot = (1..10).firstOrNull { candidate -> items.none { it.slot == candidate } }
-                ?: throw CommunityOperationException(CommunityFailure.CAPACITY, IllegalStateException("No publication slot"))
+                ?: throw CommunityOperationException(
+                    CommunityFailure.CAPACITY,
+                    IllegalStateException("No publication slot")
+                )
             val draft = PublicationDraft(source = source, title = "Pointer", confirmedPublic = true)
             beforeWrite()
             val outcome = coordinator.publish(slot, draft, receipt = true)
@@ -164,7 +209,8 @@ class CommunityTransferController(
                     outcome
                 }
                 is PublicationOutcome.NeedsReview -> {
-                    mutable.value = mutable.value.copy(reviewRequired = outcome, publications = null)
+                    mutable.value =
+                        mutable.value.copy(reviewRequired = outcome, publications = null)
                     error("Check My Designs before another publication")
                 }
                 else -> error("The selected design could not be published")
@@ -183,7 +229,8 @@ class CommunityTransferController(
     fun acknowledgeReview() {
         val ui = mutable.value
         if (closed || ui.busy || ui.reviewRequired == null || ui.publications == null) return
-        mutable.value = ui.copy(reviewRequired = null, reviewedRequest = null, freeSlots = emptyList())
+        mutable.value =
+            ui.copy(reviewRequired = null, reviewedRequest = null, freeSlots = emptyList())
         onPublicationsChanged()
     }
 
@@ -196,15 +243,22 @@ class CommunityTransferController(
 
     fun preview(id: String) {
         if (closed || gallery.state.value.screen != CommunityScreen.DETAILS ||
-            selectedDesign(gallery.state.value.gallery)?.id != id) return
+            selectedDesign(gallery.state.value.gallery)?.id != id
+        ) {
+            return
+        }
         val expert = gallery.state.value.collection == CatalogCollection.EXPERT
         action { coordinator.preview(id, expert) }
     }
 
     fun cancelSelection() {
         if (closed || mutable.value.busy) return
-        mutable.value = mutable.value.copy(sources = emptyList(), choosingSource = false,
-            reviewedRequest = null, freeSlots = emptyList())
+        mutable.value = mutable.value.copy(
+            sources = emptyList(),
+            choosingSource = false,
+            reviewedRequest = null,
+            freeSlots = emptyList()
+        )
     }
 
     fun dismissFailure() {
@@ -220,7 +274,9 @@ class CommunityTransferController(
 
     private suspend fun readPublications(): List<OwnPublication> =
         own.loadOwnPublications().also { items ->
-            require(items.size <= 10 && items.map { it.slot }.distinct().size == items.size &&
-                items.map { it.id }.distinct().size == items.size)
+            require(
+                items.size <= 10 && items.map { it.slot }.distinct().size == items.size &&
+                    items.map { it.id }.distinct().size == items.size
+            )
         }
 }

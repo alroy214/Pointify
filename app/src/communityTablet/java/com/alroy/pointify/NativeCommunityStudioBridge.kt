@@ -126,40 +126,45 @@ internal class NativeCommunityStudioBridge(
         require(!candidate.animated)
         val local = checkNotNull(candidate.localSource) { "Review the locally generated image" }
         require(local.recipe == candidate.recipe)
-        return saveOwnExpertRaster(local.previewBytes(), PointerDesign(hotspotX = .5f, hotspotY = .5f))
+        return saveOwnExpertRaster(
+            local.previewBytes(),
+            PointerDesign(hotspotX = .5f, hotspotY = .5f)
+        )
     }
 
-    private suspend fun saveOwnExpertRaster(source: ByteArray, design: PointerDesign): SavedPointer =
-        withContext(Dispatchers.IO + NonCancellable) {
-            val normalized = images.normalizedPng(source)
-            val id = UUID.nameUUIDFromBytes(
-                "pointify-expert-own:".toByteArray() + normalized
-            ).toString()
-            var createdImage: String? = null
-            var committed = false
-            try {
-                val snapshot = store.changeAndRead { current ->
-                    val existing = current.saved.firstOrNull { it.id == id }
-                    if (existing != null) {
-                        val image = checkNotNull(existing.design.imageId)
-                        check(existing.design == design.copy(imageId = image).validated())
-                        check(images.exportBytes(image).contentEquals(normalized))
-                        return@changeAndRead current
-                    }
-                    val image = images.importBytes(source)
-                    createdImage = image
-                    current.saveProfile(
-                        id,
-                        expertPublicTitle("image/png"),
-                        design.copy(imageId = image)
-                    )
+    private suspend fun saveOwnExpertRaster(
+        source: ByteArray,
+        design: PointerDesign
+    ): SavedPointer = withContext(Dispatchers.IO + NonCancellable) {
+        val normalized = images.normalizedPng(source)
+        val id = UUID.nameUUIDFromBytes(
+            "pointify-expert-own:".toByteArray() + normalized
+        ).toString()
+        var createdImage: String? = null
+        var committed = false
+        try {
+            val snapshot = store.changeAndRead { current ->
+                val existing = current.saved.firstOrNull { it.id == id }
+                if (existing != null) {
+                    val image = checkNotNull(existing.design.imageId)
+                    check(existing.design == design.copy(imageId = image).validated())
+                    check(images.exportBytes(image).contentEquals(normalized))
+                    return@changeAndRead current
                 }
-                committed = true
-                snapshot.saved.single { it.id == id }
-            } finally {
-                if (!committed) createdImage?.let { image -> removeUncommittedImage(image) }
+                val image = images.importBytes(source)
+                createdImage = image
+                current.saveProfile(
+                    id,
+                    expertPublicTitle("image/png"),
+                    design.copy(imageId = image)
+                )
             }
+            committed = true
+            snapshot.saved.single { it.id == id }
+        } finally {
+            if (!committed) createdImage?.let { image -> removeUncommittedImage(image) }
         }
+    }
 
     private suspend fun removeUncommittedImage(image: String) {
         try {

@@ -12,7 +12,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 
 @Composable
-internal fun MountBackgroundStudioShares(state: NativeHostState, owner: FirebaseCommunityHostSession) {
+internal fun MountBackgroundStudioShares(
+    state: NativeHostState,
+    owner: FirebaseCommunityHostSession
+) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val vector = state.pendingVectorShare

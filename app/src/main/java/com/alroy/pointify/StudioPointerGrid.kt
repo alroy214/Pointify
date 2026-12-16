@@ -149,11 +149,11 @@ import com.alroy.pointify.core.SavedPointer
 @Composable
 private fun StudioPublicationFooter(p: SavedPointer) {
     LocalPublishedLibraryLabels.current[p.id]?.let { label ->
-                Text(
-                    stringResource(label),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+        Text(
+            stringResource(label),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
     LocalRetryStudioPublication.current?.invoke(p)?.let { retry ->
         androidx.compose.material3.TextButton(onClick = retry) {

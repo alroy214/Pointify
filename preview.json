@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "packageName": "com.alroy.pointify.preview",
+  "releases": [
+    {
+      "version": "0.2.29",
+      "versionName": "0.2.29-preview-782",
+      "versionCode": 100782,
+      "title": "Pointify Preview 782",
+      "notes": "Signed consolidated Preview from PR #251 with the accepted Community, editor, account and updater baseline. This is the Preview app, not Stable.",
+      "published": "2026-12-16T02:14:34Z",
+      "bytes": 6158810,
+      "sha256": "74ace8e96fb80645ce2a1b911d0313b2b8371fee24ec50c9f7e888f3e734b3bb",
+      "downloadUrl": "https://github.com/alroy214/Pointify/releases/download/pointify-pr-251-49696689198-1/Pointify.0.2.29.Preview.782.apk",
+      "releaseUrl": "https://github.com/alroy214/Pointify/releases/tag/pointify-pr-251-49696689198-1"
+    }
+  ]
+}

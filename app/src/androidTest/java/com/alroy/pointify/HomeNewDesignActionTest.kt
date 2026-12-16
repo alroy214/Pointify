@@ -24,9 +24,14 @@ class HomeNewDesignActionTest {
             .assertIsEnabled()
             .performClick()
 
+        // A new design has no saved-profile overflow; its Save as New action is inline.
         compose.waitUntil(10_000) {
-            compose.onAllNodesWithTag("editor-overflow").fetchSemanticsNodes().size == 1
+            compose.onAllNodesWithTag("save-new-design").fetchSemanticsNodes().size == 1
         }
-        compose.onNodeWithTag("save-new-design").assertIsDisplayed()
+        compose.onNodeWithTag("save-new-design")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertIsEnabled()
+        compose.onNodeWithTag("editor-overflow").assertDoesNotExist()
     }
 }

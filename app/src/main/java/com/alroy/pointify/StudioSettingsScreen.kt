@@ -74,6 +74,8 @@ internal fun StudioSettingsScreen(
             }
             if (state.adaptiveScalingEnabled) ScalingNotificationPermission()
         }
+        MiniDivider()
+        AnimationNotificationControl()
     }
     if (AdaptiveScalingService.isSupported()) {
         ConnectedDisplayScales(state, changeAppearance)

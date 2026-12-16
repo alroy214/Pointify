@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="animation_notification_settings">Notificación de animación</string>
+    <string name="animation_notification_settings_hint">Cambia esta notificación sin detener la animación del cursor.</string>
+    <string name="animation_notification_settings_unavailable">No se pudo abrir la configuración de esta notificación en Android.</string>
+</resources>

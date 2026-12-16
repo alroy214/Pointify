@@ -1,7 +1,6 @@
 package com.alroy.pointify.engine
 
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
@@ -17,6 +16,7 @@ import com.alroy.pointify.core.PointerRenderer
 import com.alroy.pointify.core.StudioStore
 import com.alroy.pointify.core.recoverOperation
 import com.alroy.pointify.notifications.PointifyNotification
+import com.alroy.pointify.notifications.ensureAnimationNotificationChannel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -125,11 +125,7 @@ internal class ActivePointerAnimationService : Service() {
 
     private fun promote() {
         val kind = PointifyNotification.ACTIVE_POINTER_ANIMATION
-        val label = getString(R.string.active_pointer_animation_notification)
-        val manager = requireNotNull(getSystemService(NotificationManager::class.java))
-        manager.createNotificationChannel(
-            NotificationChannel(kind.channelId, label, NotificationManager.IMPORTANCE_LOW)
-        )
+        ensureAnimationNotificationChannel(this)
         startForeground(
             kind.notificationId,
             notification(getString(R.string.status_pointer_animation_requested))

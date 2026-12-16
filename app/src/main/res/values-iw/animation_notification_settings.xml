@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="animation_notification_settings">התראת הנפשה</string>
+    <string name="animation_notification_settings_hint">אפשר לשנות את ההתראה בלי לעצור את הנפשת הסמן.</string>
+    <string name="animation_notification_settings_unavailable">לא ניתן לפתוח את הגדרות ההתראה באנדרואיד.</string>
+</resources>

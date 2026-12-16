@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="animation_notification_settings">Animation notification</string>
+    <string name="animation_notification_settings_hint">Change this notification without stopping cursor animation.</string>
+    <string name="animation_notification_settings_unavailable">Could not open this notification’s Android settings.</string>
+</resources>

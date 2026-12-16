@@ -194,7 +194,7 @@ class CommunityProfileController(
     }
 
     fun choosePointer() = action {
-        val sources = studio.listSources().filter { source ->
+        val sources = studio.listAvatarSources().filter { source ->
             source.expertReview == null || (localAvatars != null && source.expertReview.mime == "image/png")
         }
         if (!closed) mutable.value = mutable.value.copy(sources = sources)
@@ -203,7 +203,7 @@ class CommunityProfileController(
     fun pickPointer(id: String) {
         val source = mutable.value.sources?.singleOrNull { it.id == id } ?: return
         action {
-            val design = studio.resolveReviewedSource(id)
+            val design = studio.resolveAvatarSource(id)
             require(!design.hasCustomImage) { "Imported images are not profile avatars" }
             if (closed) return@action
             val current = mutable.value

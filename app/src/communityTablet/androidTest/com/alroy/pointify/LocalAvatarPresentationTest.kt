@@ -25,6 +25,9 @@ import com.alroy.pointify.community.GalleryDesign
 import com.alroy.pointify.community.LocalExpertAvatarStore
 import com.alroy.pointify.community.LocalPublicationSource
 import com.alroy.pointify.community.ProfileDraft
+import com.alroy.pointify.core.LocalImages
+import com.alroy.pointify.core.PointerDesign
+import com.alroy.pointify.core.SavedPointer
 import java.io.ByteArrayOutputStream
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
@@ -109,6 +112,26 @@ class LocalAvatarPresentationTest {
         } finally {
             compose.runOnIdle { controller.close() }
             runBlocking { storage.write(null) }
+        }
+    }
+
+    @Test
+    fun savedExpertSourceVerifiesItsBytesAndDoesNotAdmitAnOrdinaryImport() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val images = LocalImages(context)
+        val bytes = png().bytesCopy()
+        val storedId = images.importBytes(bytes)
+        try {
+            val expertId = UUID.nameUUIDFromBytes(
+                "pointify-expert-own:".toByteArray() + images.normalizedPng(bytes)
+            ).toString()
+            val profile = SavedPointer(expertId, "Test Expert", PointerDesign(imageId = storedId))
+            assertNotNull(localExpertAvatarSource(profile, images)?.expertReview)
+            assertNull(
+                localExpertAvatarSource(profile.copy(id = UUID.randomUUID().toString()), images)
+            )
+        } finally {
+            images.remove(storedId)
         }
     }
 

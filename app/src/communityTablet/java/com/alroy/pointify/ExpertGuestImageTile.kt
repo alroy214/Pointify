@@ -42,6 +42,11 @@ internal class ExpertGuestThumbnails(private val client: ExpertRecipePublication
     private val cache = LruCache<ExpertGuestRecipe, Bitmap>(THUMBNAIL_CACHE_SIZE)
     private val active = Semaphore(2)
 
+    suspend fun verifiedPng(record: ExpertGuestRecipe): ByteArray {
+        require(record.mime == "image/png")
+        return active.withPermit { client.guest(record) }
+    }
+
     suspend fun load(record: ExpertGuestRecipe): Bitmap = active.withPermit {
         cache.get(record) ?: run {
             require(record.mime == "image/png")
@@ -53,12 +58,17 @@ internal class ExpertGuestThumbnails(private val client: ExpertRecipePublication
     }
 }
 
-private fun decodeGuestThumbnail(bytes: ByteArray): Bitmap {
+internal fun guestPngBounds(bytes: ByteArray): BitmapFactory.Options {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
     require(bounds.outMimeType == "image/png")
     require(bounds.outWidth in 1..THUMBNAIL_MAX_SOURCE_SIDE)
     require(bounds.outHeight in 1..THUMBNAIL_MAX_SOURCE_SIDE)
+    return bounds
+}
+
+internal fun decodeGuestThumbnail(bytes: ByteArray): Bitmap {
+    val bounds = guestPngBounds(bytes)
     val options = BitmapFactory.Options().apply {
         val side = maxOf(bounds.outWidth, bounds.outHeight)
         inSampleSize = (side / THUMBNAIL_TARGET_SIDE).coerceAtLeast(1)
@@ -71,7 +81,8 @@ internal fun ExpertGuestImageTile(
     label: String,
     thumbnail: Result<Bitmap>?,
     open: () -> Unit,
-    share: () -> Unit
+    share: (() -> Unit)?,
+    favorite: ExpertImageFavoriteAction? = null
 ) {
     Surface(
         modifier = Modifier.width(120.dp),
@@ -103,12 +114,22 @@ internal fun ExpertGuestImageTile(
                     )
                 }
             }
-            TextButton(
-                onClick = share,
-                enabled = thumbnail?.isSuccess == true,
-                modifier = Modifier.testTag("expert-image-share")
-            ) {
-                Text(stringResource(R.string.ui_share))
+            if (favorite != null) {
+                TextButton(
+                    onClick = favorite.run,
+                    enabled = favorite.canRun(thumbnail?.isSuccess == true)
+                ) {
+                    Text(stringResource(favorite.label))
+                }
+            }
+            if (share != null) {
+                TextButton(
+                    onClick = share,
+                    enabled = thumbnail?.isSuccess == true,
+                    modifier = Modifier.testTag("expert-image-share")
+                ) {
+                    Text(stringResource(R.string.ui_share))
+                }
             }
         }
     }

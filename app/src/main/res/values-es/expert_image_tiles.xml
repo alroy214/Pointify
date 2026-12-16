@@ -1,3 +1,7 @@
 <resources>
-    <string name="expert_image_reactions_unavailable">Las estrellas y los favoritos aún no están disponibles para las imágenes de la comunidad.</string>
+    <string name="expert_image_reactions_unavailable">Las estrellas no están disponibles para las imágenes de la comunidad.</string>
+    <string name="expert_image_favorite_add">Guardar</string>
+    <string name="expert_image_favorite_remove">Quitar</string>
+    <string name="expert_image_favorite_section">Imágenes favoritas</string>
+    <string name="expert_image_favorite_failed">No se pudieron actualizar los favoritos. Reintenta o quita una imagen para liberar espacio.</string>
 </resources>

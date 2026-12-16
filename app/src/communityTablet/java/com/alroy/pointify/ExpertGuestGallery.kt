@@ -4,6 +4,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.Drawable
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -96,6 +97,7 @@ internal fun rememberExpertGuestFeed(origin: String?): ExpertGuestFeed {
 @Composable
 internal fun ExpertGuestGallery(feed: ExpertGuestFeed, revision: Int, motion: CommunityMotion) {
     LaunchedEffect(feed, revision) { feed.load(revision) }
+    val favorites = rememberExpertImageFavorites()
     val client = feed.client
     val recent = feed.recent
     var selected by remember(feed, motion) { mutableStateOf<ExpertGuestRecipe?>(null) }
@@ -130,6 +132,7 @@ internal fun ExpertGuestGallery(feed: ExpertGuestFeed, revision: Int, motion: Co
             stringResource(R.string.expert_v2_recent_only),
             style = MaterialTheme.typography.bodySmall
         )
+        if (motion == CommunityMotion.IMAGES) ExpertImageFavoritesShelf(favorites)
         when {
             client == null -> Text(stringResource(R.string.expert_v2_source_disabled))
             recent == null -> CircularProgressIndicator()
@@ -143,7 +146,7 @@ internal fun ExpertGuestGallery(feed: ExpertGuestFeed, revision: Int, motion: Co
                 val records = recent.getOrThrow().filter {
                     motion.acceptsTrustedArt(it.mime) && it.id !in feed.invalidAnimations
                 }
-                GuestRecipeCards(client, records, motion, recent) { selected = it }
+                GuestRecipeCards(client, records, motion, recent, favorites) { selected = it }
             }
         }
     }
@@ -160,6 +163,7 @@ private fun GuestRecipeCards(
     records: List<ExpertGuestRecipe>,
     motion: CommunityMotion,
     revision: Result<List<ExpertGuestRecipe>>,
+    favorites: ExpertImageFavoritesUi,
     onSelect: (ExpertGuestRecipe) -> Unit
 ) {
     if (records.isEmpty()) {
@@ -171,7 +175,7 @@ private fun GuestRecipeCards(
         Text(stringResource(empty))
         return
     }
-    val context = LocalContext.current
+    val share = rememberExpertImageShare(client)
     val thumbnails = remember(client, revision) { ExpertGuestThumbnails(client) }
     if (motion == CommunityMotion.IMAGES) {
         Text(
@@ -182,10 +186,8 @@ private fun GuestRecipeCards(
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         itemsIndexed(records, key = { _, item -> item.id }) { index, item ->
             if (item.mime == "image/png") {
-                GuestPngCard(thumbnails, index, item, { onSelect(item) }) {
-                    val link = Intent(Intent.ACTION_SEND).setType("text/plain")
-                        .putExtra(Intent.EXTRA_TEXT, client.publicMediaLink(item))
-                    context.startActivity(Intent.createChooser(link, null))
+                GuestPngCard(thumbnails, index, item, favorites, { onSelect(item) }) {
+                    share(item)
                 }
             } else {
                 OutlinedButton(
@@ -200,10 +202,44 @@ private fun GuestRecipeCards(
 }
 
 @Composable
+private fun rememberExpertImageShare(
+    client: ExpertRecipePublicationClient
+): (ExpertGuestRecipe) -> Unit {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var checking by remember(client) { mutableStateOf(false) }
+    return { item ->
+        if (!checking) {
+            checking = true
+            scope.launch {
+                try {
+                    val verified = guestRead { client.guest(item) }
+                    if (verified.isSuccess) {
+                        val link = Intent(Intent.ACTION_SEND).setType("text/plain")
+                            .putExtra(Intent.EXTRA_TEXT, client.publicMediaLink(item))
+                        context.startActivity(Intent.createChooser(link, null))
+                    } else {
+                        Toast.makeText(
+                            context,
+                            R.string.expert_v2_media_unavailable,
+                            Toast.LENGTH_SHORT
+                        )
+                            .show()
+                    }
+                } finally {
+                    checking = false
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun GuestPngCard(
     thumbnails: ExpertGuestThumbnails,
     index: Int,
     item: ExpertGuestRecipe,
+    favorites: ExpertImageFavoritesUi,
     open: () -> Unit,
     share: () -> Unit
 ) {
@@ -214,7 +250,8 @@ private fun GuestPngCard(
         label = stringResource(guestLabel(item), index + 1),
         thumbnail = thumbnail,
         open = open,
-        share = share
+        share = share,
+        favorite = favorites.action(item, thumbnails)
     )
 }
 

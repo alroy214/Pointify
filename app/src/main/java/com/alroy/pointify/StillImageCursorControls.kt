@@ -33,7 +33,8 @@ internal class StillImageCursorControls(
     }
 }
 
-internal fun animationKey(design: PointerDesign): Any = design.imageId ?: design.validated()
+internal fun animationKey(design: PointerDesign): Any =
+    design.imageId ?: design.copy(microPointer = false).validated()
 
 internal val LocalStillImageCursorControls =
     staticCompositionLocalOf<StillImageCursorControls?> { null }

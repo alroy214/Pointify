@@ -29,12 +29,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.alroy.pointify.core.LocalImages
+import com.alroy.pointify.core.MicroPointer
 import com.alroy.pointify.core.PointerDesign
 import com.alroy.pointify.core.PointerLimits
 import com.alroy.pointify.core.PointerRenderer
@@ -134,8 +137,8 @@ private fun PointerImagePreviews(d: PointerDesign, images: LocalImages, wide: Bo
             { checked -> cursor.setSelected(design, checked) }
         },
         appliesToCursor = controls != null && LocalCursorAnimationAvailable.current,
-        hotspotX = design.hotspotX,
-        hotspotY = design.hotspotY,
+        hotspotX = if (design.microPointer) MicroPointer.tip(1f) else design.hotspotX,
+        hotspotY = if (design.microPointer) MicroPointer.tip(1f) else design.hotspotY,
         content = showPreviews
     )
 }
@@ -157,7 +160,15 @@ private fun PointerPreviewPanel(
         contentAlignment = Alignment.Center
     ) {
         PreviewGrid(i, Modifier.matchParentSize())
-        PointerPreview(d, images, Modifier.size(if (wide)128.dp else 104.dp).then(motion))
+        val sizeModifier = Modifier.size(if (wide) 128.dp else 104.dp)
+        if (d.microPointer) {
+            PointerPreview(d.copy(microPointer = false), images, sizeModifier.then(motion))
+            Canvas(sizeModifier) {
+                drawIntoCanvas { MicroPointer.draw(it.nativeCanvas, size.minDimension, d.opacity) }
+            }
+        } else {
+            PointerPreview(d, images, sizeModifier.then(motion))
+        }
         Text(
             if (i ==
                 0

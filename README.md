@@ -11,7 +11,7 @@ Design your mouse pointer on Android. Apply it system-wide on compatible Samsung
 [![Android](https://img.shields.io/badge/Android-10%2B-3DDC84?style=flat-square&logo=android&logoColor=white)](#compatibility)
 [![Root](https://img.shields.io/badge/Galaxy-root%20not%20required-6582A0?style=flat-square)](#compatibility)
 
-[Features](#features) · [Downloads](#downloads) · [Compatibility](#compatibility) · [Development](#development)
+[Features](#features) · [Cursor gallery](#cursor-gallery) · [Downloads](#downloads) · [Compatibility](#compatibility) · [Development](#development)
 
 </div>
 
@@ -33,6 +33,23 @@ Start with a preset, customize the shape and click point, then save it to your l
 | Display sizing | Set tablet and external-display size preferences. The stable app uses one system pointer; it does not keep independently sized pointers on both displays at once. |
 | Native control | Apply, temporarily preview for five seconds, or restore the system pointer; optionally reapply the last request after reboot. |
 | Local controls | Reset app preferences without deleting designs, or factory-reset Pointify with confirmation. |
+
+## Cursor gallery
+
+### Featured cursors
+
+| **Neon Edge** | **Amethyst** | **Phantom** |
+| :---: | :---: | :---: |
+| <img src="docs/cursors/neon-edge.svg" alt="Neon Edge pointer" width="104"> | <img src="docs/cursors/amethyst.svg" alt="Amethyst pointer" width="104"> | <img src="docs/cursors/phantom.svg" alt="Phantom pointer" width="104"> |
+| [Download](docs/cursors/neon-edge.pointify?raw=true) | [Download](docs/cursors/amethyst.pointify?raw=true) | [Download](docs/cursors/phantom.pointify?raw=true) |
+
+Download a `.pointify` file and choose **Import design** in the app to add it to your library.
+
+### Latest community cursors
+
+<!-- community-gallery:begin -->
+Community previews are not available on GitHub yet.
+<!-- community-gallery:end -->
 
 ## Getting started
 

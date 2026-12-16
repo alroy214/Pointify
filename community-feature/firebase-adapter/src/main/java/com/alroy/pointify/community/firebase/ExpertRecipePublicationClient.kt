@@ -18,7 +18,8 @@ data class ExpertRecipeJob(val id: String, val status: String, val publicId: Str
 
 private val awaitingExpertReceipt = setOf("submitted", "queued", "rendering", "waiting_for_retry")
 
-internal class ExpertExactDispatchRejected(val httpCode: Int) : IllegalStateException("Exact Expert dispatch rejected")
+internal class ExpertExactDispatchRejected(val httpCode: Int) :
+    IllegalStateException("Exact Expert dispatch rejected")
 
 internal suspend fun refreshPinnedExpertReceipt(
     pinnedId: String,
@@ -80,8 +81,12 @@ class ExpertRecipePublicationClient(
         require(ownerRequired == owner)
         val job = receipt(expectedId)
         val result = exchange(
-            "slots/$slot/dispatch-exact-v1", token, null, "application/json",
-            emptyPost = true, expectedDispatchId = job
+            "slots/$slot/dispatch-exact-v1",
+            token,
+            null,
+            "application/json",
+            emptyPost = true,
+            expectedDispatchId = job
         )
         require(session().first == owner)
         if (result.code !in setOf(200, 202, 503)) throw ExpertExactDispatchRejected(result.code)
@@ -104,8 +109,14 @@ class ExpertRecipePublicationClient(
         require(receipt(data.getString("jobId")) == job)
     }
 
-    suspend fun refreshReceipt(slot: Int, owner: String, pinnedId: String, current: ExpertRecipeJob): ExpertRecipeJob =
-        refreshPinnedExpertReceipt(pinnedId, current, { dispatchExact(slot, owner, it) }, { state(slot, owner) })
+    suspend fun refreshReceipt(
+        slot: Int,
+        owner: String,
+        pinnedId: String,
+        current: ExpertRecipeJob
+    ): ExpertRecipeJob = refreshPinnedExpertReceipt(pinnedId, current, {
+        dispatchExact(slot, owner, it)
+    }, { state(slot, owner) })
 
     suspend fun state(slot: Int, ownerRequired: String? = null): ExpertRecipeJob {
         require(slot in 1..10)
@@ -195,6 +206,9 @@ class ExpertRecipePublicationClient(
         }.also { list -> require(list.distinctBy { it.id }.size == list.size) }
     }
 
+    fun publicMediaLink(record: ExpertGuestRecipe): String =
+        base.resolve("/api/expert/v2/public/${receipt(record.id)}").toString()
+
     suspend fun guest(record: ExpertGuestRecipe): ByteArray {
         require(record.mime in setOf("image/png", "image/gif"))
         return read("public/${receipt(record.id)}", null, null, record.mime).also {
@@ -249,7 +263,10 @@ class ExpertRecipePublicationClient(
             if (token != null) conn.setRequestProperty("Authorization", "Bearer $token")
             if (expectedDispatchId != null) {
                 check(base.toString() == "https://pointify-expert-preview-backup.onrender.com")
-                check(path.matches(Regex("slots/(10|[1-9])/dispatch-exact-v1")) && emptyPost && token != null)
+                check(
+                    path.matches(Regex("slots/(10|[1-9])/dispatch-exact-v1")) && emptyPost &&
+                        token != null
+                )
                 conn.setRequestProperty("X-Pointify-Expected-Job", expectedDispatchId)
             }
             if (body != null || emptyPost) {

@@ -34,7 +34,8 @@ data class PointerDesign(
     val hotspotY: Float = PointerLimits.DEFAULT_HOTSPOT_Y,
     val imageId: String? = null,
     val defaultScale: Float = PointerLimits.DEFAULT_DISPLAY_SCALE,
-    val externalScaleOverride: Float? = null
+    val externalScaleOverride: Float? = null,
+    val microPointer: Boolean = false
 ) {
     val externalScale: Float get() = externalScaleOverride ?: defaultScale
     internal val baseSizeDp: Float get() = sizeDp * defaultScale

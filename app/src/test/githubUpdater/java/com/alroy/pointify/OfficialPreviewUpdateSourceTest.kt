@@ -16,10 +16,18 @@ class OfficialPreviewUpdateSourceTest {
 
     @Test
     fun onlyThePreviewPackageUsesTheOfficialPreviewFeed() {
-        assertTrue(OfficialPreviewUpdateSource.selected(PREVIEW_UPDATE_PACKAGE, AppReleaseChannel.PREVIEW))
-        assertFalse(OfficialPreviewUpdateSource.selected(MAIN_UPDATE_PACKAGE, AppReleaseChannel.PREVIEW))
-        assertFalse(OfficialPreviewUpdateSource.selected(PREVIEW_UPDATE_PACKAGE, AppReleaseChannel.CUSTOM))
-        assertFalse(OfficialPreviewUpdateSource.selected(PREVIEW_UPDATE_PACKAGE, AppReleaseChannel.STABLE))
+        assertTrue(
+            OfficialPreviewUpdateSource.selected(PREVIEW_UPDATE_PACKAGE, AppReleaseChannel.PREVIEW)
+        )
+        assertFalse(
+            OfficialPreviewUpdateSource.selected(MAIN_UPDATE_PACKAGE, AppReleaseChannel.PREVIEW)
+        )
+        assertFalse(
+            OfficialPreviewUpdateSource.selected(PREVIEW_UPDATE_PACKAGE, AppReleaseChannel.CUSTOM)
+        )
+        assertFalse(
+            OfficialPreviewUpdateSource.selected(PREVIEW_UPDATE_PACKAGE, AppReleaseChannel.STABLE)
+        )
     }
 
     @Test
@@ -27,7 +35,10 @@ class OfficialPreviewUpdateSourceTest {
         val release = OfficialPreviewUpdateSource.parse(manifest(row())).single()
         assertEquals(100782L, release.apkVersionCode)
         assertEquals(digest, release.sha256)
-        assertEquals("$root/download/$tag/Pointify.0.2.29.Preview.782.apk", release.customDownloadUrl)
+        assertEquals(
+            "$root/download/$tag/Pointify.0.2.29.Preview.782.apk",
+            release.customDownloadUrl
+        )
     }
 
     @Test

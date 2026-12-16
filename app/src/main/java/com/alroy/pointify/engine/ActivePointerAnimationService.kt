@@ -78,12 +78,22 @@ internal class ActivePointerAnimationService : Service() {
     private suspend fun play(session: PointerRequests.GifSession) {
         val density = session.request.density
         val size = PointerRenderer.pixelSize(session.request.design, density)
+        var announced = false
         while (PointerRequests.gifRequests.state.value === session) {
             val index = session.timeline.next(SystemClock.elapsedRealtime(), size)
             if (index != null) {
                 val icon = withContext(Dispatchers.Default) { session.renderFrame(index, density) }
                 if (PointerRequests.gifRequests.submit(session, icon, session.rollback)) {
                     session.timeline.submitted(SystemClock.elapsedRealtime(), index, size)
+                    if (!announced) {
+                        // Report an active animation only after the backend accepts a frame.
+                        val kind = PointifyNotification.ACTIVE_POINTER_ANIMATION
+                        getSystemService(NotificationManager::class.java)?.notify(
+                            kind.notificationId,
+                            notification(getString(R.string.active_pointer_animation_notification))
+                        )
+                        announced = true
+                    }
                 }
             }
             delay(POLL_MS)
@@ -102,21 +112,27 @@ internal class ActivePointerAnimationService : Service() {
         manager.createNotificationChannel(
             NotificationChannel(kind.channelId, label, NotificationManager.IMPORTANCE_LOW)
         )
+        startForeground(
+            kind.notificationId,
+            notification(getString(R.string.status_pointer_animation_requested))
+        )
+    }
+
+    private fun notification(title: String): Notification {
+        val kind = PointifyNotification.ACTIVE_POINTER_ANIMATION
         val open = PendingIntent.getActivity(
             this,
             kind.notificationId,
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        startForeground(
-            kind.notificationId,
-            Notification.Builder(this, kind.channelId)
-                .setContentTitle(label)
-                .setSmallIcon(R.drawable.ic_pointify_tile)
-                .setContentIntent(open)
-                .setOngoing(true)
-                .build()
-        )
+        return Notification.Builder(this, kind.channelId)
+            .setContentTitle(title)
+            .setSmallIcon(R.drawable.ic_pointify_tile)
+            .setContentIntent(open)
+            .setOnlyAlertOnce(true)
+            .setOngoing(true)
+            .build()
     }
 
     companion object {

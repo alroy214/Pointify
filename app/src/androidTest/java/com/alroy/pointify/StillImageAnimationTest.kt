@@ -10,11 +10,43 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import com.alroy.pointify.core.PointerDesign
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 
 class StillImageAnimationTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun enabledPreviewNotifiesNativeControllerOnlyOnSelectionChange() {
+        val design = PointerDesign()
+        val selected = mutableListOf<Any>()
+        val stopped = mutableListOf<Any>()
+        val controls = StillImageCursorControls(
+            startCursor = { _, _ -> false },
+            stop = { stopped.add(it) },
+            onSelected = { selected.add(it) }
+        )
+        compose.setContent {
+            MaterialTheme {
+                StillImageAnimation(
+                    animationKey(design),
+                    checked = controls.selected(design),
+                    onCheckedChange = { controls.setSelected(design, it) }
+                ) { Text("Preview") }
+            }
+        }
+        val checkbox = compose.onNodeWithTag("still-image-animation")
+        checkbox.assertIsOff().performClick().assertIsOn()
+        compose.runOnIdle {
+            controls.setSelected(design, true)
+            assertEquals(listOf(animationKey(design)), selected)
+            assertEquals(emptyList<Any>(), stopped)
+        }
+        checkbox.performClick().assertIsOff()
+        compose.runOnIdle { assertEquals(listOf(animationKey(design)), stopped) }
+    }
 
     @Test
     fun checkboxIsOptionalAndDoesNotCarryToAnotherImage() {

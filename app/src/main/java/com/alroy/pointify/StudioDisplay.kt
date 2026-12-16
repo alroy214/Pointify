@@ -17,15 +17,20 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import com.alroy.pointify.core.PointerDesign
 import com.alroy.pointify.core.PointerRenderer
+import com.alroy.pointify.engine.ConnectedDisplays
 import com.alroy.pointify.engine.PointerEngine
 import com.alroy.pointify.engine.SamsungEngine
+import com.alroy.pointify.engine.displayPointerDensity
+import com.alroy.pointify.engine.displayPointerFactor
+import com.alroy.pointify.engine.exactDisplayScaleOverride
 
 internal data class DisplaySpec(
     val id: Int,
     val name: String,
     val density: Float,
     val flags: Int,
-    val state: Int
+    val state: Int,
+    val fingerprint: String? = null
 )
 
 /** Public Android flags identify candidates, not proof of a physical display. */
@@ -42,16 +47,17 @@ internal data class StudioDisplay(
     val observedDisplays: List<DisplaySpec>,
     val current: Display?,
     val external: Boolean,
-    val density: Float
+    val density: Float,
+    val scaleOverride: Float? = null
 ) {
     fun pointerDensity(design: PointerDesign): Float =
-        PointerRenderer.profileDensity(density, external, design.defaultScale, design.externalScale)
+        displayPointerDensity(design, density, external, scaleOverride)
 
     private fun bitmapPixels(design: PointerDesign): Int =
         PointerRenderer.pixelSize(design, pointerDensity(design))
 
     fun logApply(design: PointerDesign) {
-        val factor = if (external) design.externalScale else design.defaultScale
+        val factor = displayPointerFactor(design, external, scaleOverride)
         Log.i(
             "Pointify",
             "Apply: display=${current?.displayId} " +
@@ -78,27 +84,33 @@ internal data class StudioDisplay(
                 "external override=${design.externalScaleOverride}"
         )
         appendLine("Current display=${current?.displayId}; automatic Apply reference")
+        appendLine(
+            "Selected display factor=${displayPointerFactor(design, external, scaleOverride)}"
+        )
         appendLine("Requested bitmap=${bitmapPixels(design)} px")
         if (engine is SamsungEngine) appendLine(engine.describePointerApis())
     }
 }
 
-private fun readDisplays(context: Context, manager: DisplayManager): List<DisplaySpec> =
-    manager.displays.mapNotNull { display ->
+private fun readDisplays(context: Context, manager: DisplayManager): List<DisplaySpec> {
+    val identified = runCatching { ConnectedDisplays.read(context) }.getOrDefault(emptyMap())
+    return manager.displays.mapNotNull { display ->
         runCatching {
             DisplaySpec(
                 display.displayId,
                 display.name,
                 context.createDisplayContext(display).resources.displayMetrics.density,
                 display.flags,
-                display.state
+                display.state,
+                identified[display.displayId]?.fingerprint
             )
         }.getOrNull()
     }
+}
 
 /** Own the display listener for exactly the lifetime of the visible composition. */
 @Composable
-internal fun rememberStudioDisplay(): StudioDisplay {
+internal fun rememberStudioDisplay(scaleOverrides: Map<String, Float>): StudioDisplay {
     val context = LocalContext.current
     val manager =
         remember(context) { requireNotNull(context.getSystemService(DisplayManager::class.java)) }
@@ -129,6 +141,7 @@ internal fun rememberStudioDisplay(): StudioDisplay {
         displays,
         current,
         external,
-        currentSpec?.density ?: context.resources.displayMetrics.density
+        currentSpec?.density ?: context.resources.displayMetrics.density,
+        exactDisplayScaleOverride(currentSpec?.fingerprint, scaleOverrides)
     )
 }

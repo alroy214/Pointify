@@ -267,7 +267,7 @@ private fun rememberStudioBindings(
     }
     val dialogs = rememberStudioDialogState()
     val library = rememberStudioLibraryState()
-    val display = rememberStudioDisplay()
+    val display = rememberStudioDisplay(state.displayScaleOverrides)
     return StudioBindings(
         state, images, engine, engineAvailability, context, operations, files, editor, runtime,
         pointerActions, navigation, lifecycle, transactions, dialogs, library, display

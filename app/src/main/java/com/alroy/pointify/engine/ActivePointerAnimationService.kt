@@ -46,8 +46,10 @@ internal class ActivePointerAnimationService : Service() {
             // Complete the foreground-service handshake even though there is nothing to play.
             try {
                 promote()
-            } catch (error: RuntimeException) {
+            } catch (error: IllegalStateException) {
                 Log.w(TAG, "Could not promote retired animation start", error)
+            } catch (error: SecurityException) {
+                Log.w(TAG, "Retired animation promotion denied", error)
             }
             stopSelf(startId)
         } else if (playing !== session || playback?.isActive != true) {
@@ -93,22 +95,26 @@ internal class ActivePointerAnimationService : Service() {
                 if (PointerRequests.gifRequests.submit(session, icon, session.rollback)) {
                     session.timeline.submitted(SystemClock.elapsedRealtime(), index, size)
                     if (!announced) {
-                        // Report an active animation only after the backend accepts a frame.
-                        val kind = PointifyNotification.ACTIVE_POINTER_ANIMATION
-                        try {
-                            getSystemService(NotificationManager::class.java)?.notify(
-                                kind.notificationId,
-                                notification(getString(R.string.active_pointer_animation_notification))
-                            )
-                        } catch (error: SecurityException) {
-                            // Notification permission must not stop an already-applied cursor.
-                            Log.w(TAG, "Active cursor notification unavailable", error)
-                        }
+                        announceActiveFrame()
                         announced = true
                     }
                 }
             }
             delay(POLL_MS)
+        }
+    }
+
+    private fun announceActiveFrame() {
+        val kind = PointifyNotification.ACTIVE_POINTER_ANIMATION
+        val title = getString(R.string.active_pointer_animation_notification)
+        try {
+            getSystemService(NotificationManager::class.java)?.notify(
+                kind.notificationId,
+                notification(title)
+            )
+        } catch (error: SecurityException) {
+            // Notification permission must not stop an already-applied cursor.
+            Log.w(TAG, "Active cursor notification unavailable", error)
         }
     }
 

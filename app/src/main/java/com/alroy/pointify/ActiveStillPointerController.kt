@@ -4,8 +4,8 @@ import androidx.activity.ComponentActivity
 import androidx.lifecycle.Lifecycle
 import com.alroy.pointify.core.PointerRequest
 import com.alroy.pointify.engine.ActivePointerAnimationService
-import com.alroy.pointify.engine.PointerRequests
 import com.alroy.pointify.engine.PointerEngine
+import com.alroy.pointify.engine.PointerRequests
 import com.alroy.pointify.engine.readAvailability
 import com.alroy.pointify.engine.stillImagePointerFrames
 import kotlinx.coroutines.Dispatchers

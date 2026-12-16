@@ -63,3 +63,27 @@ They do not exercise actual owner state transitions.
    step. Missing/denied reads must never republish a cached snapshot. A quota,
    cache, or permission failure is an unavailable gallery, not a demonstration
    that all records are nonpublic.
+
+## Anonymous asset revocation acceptance runner
+
+Use a synthetic, independently approved distribution experiment only. This
+runner does not upload, delete, purge, authenticate, or change settings.
+For a disposable GitHub release with a `community-gallery-revocation-...`
+tag, supply a local JSON manifest with keys `preview`, `github_image`, and
+`download`, each containing `url` and the SHA-256 of its fixture bytes.
+Use the exact Camo URL observed on a rendered GitHub page, not a constructed
+URL. Its encoded source must match the preview URL and both image hashes must
+match. Never attach the manifest as a workflow artifact.
+
+1. Run `python3 scripts/verify-gallery-revocation.py published fixture.json`
+   to establish all three originally served the expected bytes.
+2. Hide the test cursor, run gallery reconciliation, check the rendered
+   README has no matching entry, and run the same command with `hidden`.
+   All three original URLs must return 404 or 410, not a quota/error response.
+3. Restore with fresh asset names. Verify the restored fixture and check the
+   original URLs remain retired. Delete the restored fixture, reconcile and
+   repeat with `deleted` using the restored fixture's original URLs.
+
+The test deliberately rejects an origin 404 if Camo still serves the image.
+Tests simulate network responses; they do not establish actual GitHub CDN
+revocation, Firestore visibility changes, or hourly synchronization.

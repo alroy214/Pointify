@@ -100,12 +100,7 @@ private fun StudioSessionContent(
     val canNavigate = bindings.runtime.canLeave(bindings.pointerActions.isPreviewing)
     val backup = bindings.rememberAccountBackup()
     val account = studioAccountNavigation(navigation, canNavigate, accountBackup = backup)
-    val publication = rememberStudioPublication(
-        communityPublishShortcutAvailable,
-        navigation.page,
-        bindings::canStagePublication,
-        bindings::openCommunity
-    )
+    val publication = bindings.sessionPublication()
     val content =
         StudioContent(bindings, actions, publication.publisher(communityPublishShortcutAvailable))
     bindings.HandleBackupRequest(
@@ -177,6 +172,14 @@ private class StudioBindings(
     val display: StudioDisplay
 ) {
     val available: Boolean get() = engineAvailability == StudioEngineAvailability.Available
+
+    @Composable
+    fun sessionPublication() = rememberStudioPublication(
+        communityPublishShortcutAvailable,
+        navigation.page,
+        ::canStagePublication,
+        ::openCommunity
+    )
 
     @Composable
     fun rememberAccountBackup(): @Composable () -> Unit =

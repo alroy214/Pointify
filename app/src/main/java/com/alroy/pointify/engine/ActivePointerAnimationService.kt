@@ -92,7 +92,9 @@ internal class ActivePointerAnimationService : Service() {
                     session.timeline.submitted(SystemClock.elapsedRealtime(), index, size)
                     val activity = offerOwner?.get()
                     offerOwner = null
-                    if (activity != null && activity.lifecycle.currentState == Lifecycle.State.RESUMED) {
+                    if (activity != null &&
+                        activity.lifecycle.currentState == Lifecycle.State.RESUMED
+                    ) {
                         BackgroundWorkNotifications.offer(activity, BackgroundWorkKind.ANIMATION)
                     }
                 }
@@ -142,20 +144,21 @@ internal class ActivePointerAnimationService : Service() {
         private var pendingOffer: PendingOffer? = null
 
         // Called from the visible Studio action; no Activity is retained by the service.
-        fun request(activity: ComponentActivity, session: PointerRequests.GifSession): Boolean = try {
-            pendingOffer = PendingOffer(WeakReference(activity), WeakReference(session))
-            activity.startForegroundService(
-                Intent(activity, ActivePointerAnimationService::class.java)
-            )
-            true
-        } catch (error: IllegalStateException) {
-            pendingOffer = null
-            Log.w(TAG, "Cursor animation could not start", error)
-            false
-        } catch (error: SecurityException) {
-            pendingOffer = null
-            Log.w(TAG, "Cursor animation start denied", error)
-            false
-        }
+        fun request(activity: ComponentActivity, session: PointerRequests.GifSession): Boolean =
+            try {
+                pendingOffer = PendingOffer(WeakReference(activity), WeakReference(session))
+                activity.startForegroundService(
+                    Intent(activity, ActivePointerAnimationService::class.java)
+                )
+                true
+            } catch (error: IllegalStateException) {
+                pendingOffer = null
+                Log.w(TAG, "Cursor animation could not start", error)
+                false
+            } catch (error: SecurityException) {
+                pendingOffer = null
+                Log.w(TAG, "Cursor animation start denied", error)
+                false
+            }
     }
 }

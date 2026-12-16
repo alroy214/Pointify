@@ -400,7 +400,17 @@ internal class AdaptiveScalingService : Service() {
                 ConnectedDisplays.read(context),
                 state.displayScaleOverrides
             )
-            if (!needsTracking(request, densities)) return ScalingStartResult.AWAITING_DISPLAY
+            return if (needsTracking(request, densities)) {
+                requestForegroundWithNotice(context, request)
+            } else {
+                ScalingStartResult.AWAITING_DISPLAY
+            }
+        }
+
+        private fun requestForegroundWithNotice(
+            context: Context,
+            request: PointerRequest
+        ): ScalingStartResult {
             val pending = (context as? ComponentActivity)
                 ?.takeIf { it.lifecycle.currentState == Lifecycle.State.RESUMED }
                 ?.let { DisplayOffer(WeakReference(it), request) }

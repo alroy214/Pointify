@@ -55,7 +55,9 @@ internal fun UpdateDownloadControls(target: UpdateDownloadTarget) {
                     transfer.start(target, title)
                     transfer.progress(target)
                 } ?: UpdateProgress(UpdateTransfer.FAILED)
-                if (status.stage == UpdateTransfer.RUNNING || status.stage == UpdateTransfer.WAITING) {
+                if (status.stage == UpdateTransfer.RUNNING ||
+                    status.stage == UpdateTransfer.WAITING
+                ) {
                     BackgroundWorkNotifications.offer(activityContext, BackgroundWorkKind.DOWNLOAD)
                 }
             }

@@ -101,7 +101,9 @@ internal object UpdateNotification {
     ) {
         if (!BackgroundWorkNotifications.enabled(context) ||
             store.wasNotified(settings, release.version)
-        ) return
+        ) {
+            return
+        }
         val posted = PointifyNoticeDispatcher.post(
             context,
             PointifyNotice(

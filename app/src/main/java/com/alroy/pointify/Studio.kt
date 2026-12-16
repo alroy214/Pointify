@@ -391,6 +391,8 @@ private class StudioContent(
             importImage = { fileActions.importImage() },
             importDesign = { fileActions.importDesign() },
             setRemouse = { enabled -> changePreference { operations.setRemouse(enabled) } },
+            canEditNew = canEditNewDesign,
+            editNew = ::editNewDesign,
             showReset = { if (runtime.idle) dialogs.resetOptions = true },
             accountProfile = accountProfile
         )
@@ -427,14 +429,17 @@ private class StudioContent(
             favorite = { p -> changePreference { operations.toggleFavorite(p.id) } },
             importImage = { fileActions.importImage() },
             importDesign = { fileActions.importDesign() },
-            canEditNew = runtime.idle && !bindings.editor.isDirty,
-            editNew = {
-                if (runtime.idle && !bindings.editor.isDirty) {
-                    bindings.editor.select(StudioState().draft, profileId = null, local = true)
-                    navigation.openDetail(Screen.Editor, DetailAnchor.Top)
-                }
-            }
+            canEditNew = canEditNewDesign,
+            editNew = ::editNewDesign
         )
+    }
+
+    private val canEditNewDesign: Boolean get() = runtime.idle && !bindings.editor.isDirty
+
+    private fun editNewDesign() {
+        if (!canEditNewDesign) return
+        bindings.editor.select(StudioState().draft, profileId = null, local = true)
+        navigation.openDetail(Screen.Editor, DetailAnchor.Top)
     }
 
     @Composable

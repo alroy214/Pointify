@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""Read-only Preview guest query proof. Never publishes, identifies or downloads cursors."""
+
+import datetime
+import json
+import re
+import urllib.error
+import urllib.request
+
+
+PROJECT = "pointify-community-preview"
+DATABASE = f"projects/{PROJECT}/databases/(default)/documents"
+URL = f"https://firestore.googleapis.com/v1/{DATABASE}:runQuery"
+LIMIT = 3
+MAX_BYTES = 16_384
+TIMEOUT_SECONDS = 10
+TIMESTAMP = re.compile(r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?Z")
+
+
+class Unavailable(Exception):
+    """A denied, invalid, or unavailable result is not an empty gallery."""
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def request():
+    # The existing public vector gallery uses published status and createdAt, without a category
+    # filter for All. Explicit document-name ordering stabilizes exact timestamp ties.
+    query = {
+        "select": {"fields": [{"fieldPath": "status"}, {"fieldPath": "createdAt"}]},
+        "from": [{"collectionId": "designs"}],
+        "where": {"fieldFilter": {
+            "field": {"fieldPath": "status"},
+            "op": "EQUAL",
+            "value": {"stringValue": "published"},
+        }},
+        "orderBy": [
+            {"field": {"fieldPath": "createdAt"}, "direction": "DESCENDING"},
+            {"field": {"fieldPath": "__name__"}, "direction": "DESCENDING"},
+        ],
+        "limit": LIMIT,
+    }
+    return urllib.request.Request(
+        URL,
+        data=json.dumps({"structuredQuery": query}).encode("utf-8"),
+        headers={"Content-Type": "application/json", "Accept": "application/json"},
+        method="POST",
+    )
+
+
+def checked_timestamp(value):
+    match = TIMESTAMP.fullmatch(value) if isinstance(value, str) else None
+    if not match:
+        raise Unavailable()
+    seconds, fraction = match.groups()
+    try:
+        datetime.datetime.strptime(seconds, "%Y-%m-%dT%H:%M:%S")
+    except ValueError as error:
+        raise Unavailable() from error
+    return seconds, (fraction or "").ljust(9, "0")
+
+
+def count_public_rows(body):
+    if len(body) > MAX_BYTES:
+        raise Unavailable()
+    try:
+        rows = json.loads(body)
+    except (UnicodeError, ValueError) as error:
+        raise Unavailable() from error
+    if not isinstance(rows, list) or not rows or len(rows) > LIMIT + 1:
+        raise Unavailable()
+
+    seen = set()
+    previous = None
+    prefix = DATABASE + "/designs/"
+    for index, row in enumerate(rows):
+        if not isinstance(row, dict) or set(row) - {"document", "readTime", "done"}:
+            raise Unavailable()
+        checked_timestamp(row.get("readTime"))
+        if "done" in row and row["done"] is not True:
+            raise Unavailable()
+        if "document" not in row:
+            # An empty results marker or a final completion marker is valid, not a partial row.
+            if index != len(rows) - 1:
+                raise Unavailable()
+            continue
+        doc = row["document"]
+        if not isinstance(doc, dict) or set(doc) - {"name", "fields", "createTime", "updateTime"}:
+            raise Unavailable()
+        name = doc.get("name")
+        if not isinstance(name, str) or not name.startswith(prefix):
+            raise Unavailable()
+        suffix = name.removeprefix(prefix)
+        if not suffix or "/" in suffix or name in seen:
+            raise Unavailable()
+        fields = doc.get("fields")
+        if not isinstance(fields, dict) or set(fields) != {"status", "createdAt"}:
+            raise Unavailable()
+        if fields["status"] != {"stringValue": "published"}:
+            raise Unavailable()
+        created = fields["createdAt"]
+        if not isinstance(created, dict) or set(created) != {"timestampValue"}:
+            raise Unavailable()
+        order = (checked_timestamp(created["timestampValue"]), name)
+        if previous is not None and order >= previous:
+            raise Unavailable()
+        previous = order
+        seen.add(name)
+        if len(seen) > LIMIT:
+            raise Unavailable()
+    return len(seen)
+
+
+def check_preview(opener=None):
+    # No Firebase ID token, API key, account credential, mutations, retries or cached fallback.
+    guest = opener or urllib.request.build_opener(NoRedirect())
+    try:
+        with guest.open(request(), timeout=TIMEOUT_SECONDS) as response:
+            if response.status != 200 or response.headers.get_content_type() != "application/json":
+                raise Unavailable()
+            return count_public_rows(response.read(MAX_BYTES + 1))
+    except (OSError, urllib.error.URLError) as error:
+        raise Unavailable() from error
+
+
+def main():
+    try:
+        count = check_preview()
+    except Unavailable:
+        # Never print HTTP response bodies, exception details, document IDs or values.
+        print("Preview guest vector projection unavailable; no gallery publication.")
+        return 1
+    print(f"Preview guest vector projection returned {count} published rows; no gallery publication.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

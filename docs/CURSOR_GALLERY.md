@@ -18,3 +18,48 @@ No GitHub Pages, Firebase Hosting, new backend, Blaze, or GitHub credential insi
 - Test with synthetic guest-visible records: publish, edit, hide design, hide account, restore, delete design, account deletion, zero/fewer than three, deterministic ties, failed/denied queries, overlapping runs, obsolete asset cleanup, actual anonymous preview/download, and existing update-feed isolation. A successful test must verify old URLs after removal; previously downloaded copies cannot be recalled.
 
 Current slice: static featured gallery and explicit unavailable state for the community section. No live synchronization, Firebase writes, hosting, release creation or activation.
+
+## Read-only Preview guest query proof
+
+Run `python3 scripts/check-readme-gallery-guest.py` manually. This does **not** run
+on a schedule, fetch media, publish, edit the README, or contact the production
+project. It sends one credential-free, bounded query against the known Preview
+project: guest `designs`, `status == published`, `createdAt DESC`, then Firestore
+document name descending for ties, limited to three. It requests only the status
+and creation timestamp fields, uses implicit document names in memory to verify
+the tie order, and prints only a count or generic unavailability. It never
+prints an identifier or URL for an individual design. No authenticated fallback
+or stored response is used. This is a [Security Rules guest request](https://firebase.google.com/docs/firestore/use-rest-api#authentication_and_authorization),
+not an IAM/Admin request.
+
+The deployed **Preview vector** projection returned two published rows at the
+time of validation. That confirms list access and the observed ordering, not
+owner hide/delete/restore behavior, the production catalog, data eligibility for
+external publication, or a shared order across vector and Expert results.
+
+Run the synthetic guard tests without networking:
+`python3 -m unittest discover -s scripts -p test_check_readme_gallery_guest.py`.
+They cover ties, fewer than three, empty and denial/malformed/timeout handling.
+They do not exercise actual owner state transitions.
+
+## Live publication gates
+
+1. The Expert listing has its own trusted guest contract, separate from
+   vector Firestore. The existing public client projection does not expose a
+   comparable creation/publication timestamp. A vector-only result cannot be
+   advertised as the newest three across the whole community. Require a
+   reviewed common ordering contract or an explicit product decision to label
+   the result vector-only; do not read the internal Expert index to fill in
+   missing data.
+2. Verify current anonymous visibility and removal against synthetic data on a
+   separate, approved mutable distribution surface. An origin 404 alone is not
+   enough: GitHub [proxies and caches rendered external images](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/about-anonymized-urls).
+   Before enabling, test that the rendered image stops serving through that
+   proxy, and that old direct download URLs stop serving the removed bytes.
+   Do not reuse an old item URL for another design. Previously downloaded or
+   independently cached copies cannot be recalled.
+3. Only after those gates and the synthetic hide/restore and deletion lifecycle
+   pass, add the serialized hourly schedule and a separate reviewed publishing
+   step. Missing/denied reads must never republish a cached snapshot. A quota,
+   cache, or permission failure is an unavailable gallery, not a demonstration
+   that all records are nonpublic.

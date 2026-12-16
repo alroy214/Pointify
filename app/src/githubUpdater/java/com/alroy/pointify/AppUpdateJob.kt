@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import com.alroy.pointify.notifications.BackgroundWorkNotifications
 import com.alroy.pointify.notifications.PointifyNotice
 import com.alroy.pointify.notifications.PointifyNoticeDispatcher
 import com.alroy.pointify.notifications.PointifyNotification
@@ -98,7 +99,9 @@ internal object UpdateNotification {
         settings: UpdatePreferences,
         release: AppRelease
     ) {
-        if (store.wasNotified(settings, release.version)) return
+        if (!BackgroundWorkNotifications.enabled(context) ||
+            store.wasNotified(settings, release.version)
+        ) return
         val posted = PointifyNoticeDispatcher.post(
             context,
             PointifyNotice(

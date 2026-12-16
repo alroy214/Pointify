@@ -15,6 +15,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.alroy.pointify.R
+import com.alroy.pointify.notifications.BackgroundWorkKind
+import com.alroy.pointify.notifications.BackgroundWorkNotifications
 import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -65,6 +67,7 @@ internal fun PointifyExpertMount(content: @Composable () -> Unit) {
 
 @Composable
 private fun DownloadSpriteSetup(transfer: ExpertSpriteTransfer, onReady: () -> Unit) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var status by remember(transfer) {
         mutableStateOf(ExpertTransferStatus(ExpertTransferState.IDLE))
@@ -105,6 +108,9 @@ private fun DownloadSpriteSetup(transfer: ExpertSpriteTransfer, onReady: () -> U
                 scope.launch {
                     status = transfer.start()
                     changing = false
+                    if (status.state == ExpertTransferState.ACTIVE) {
+                        BackgroundWorkNotifications.offer(context, BackgroundWorkKind.DOWNLOAD)
+                    }
                 }
             }
         ) { Text(stringResource(R.string.designer_expert_pack_download)) }

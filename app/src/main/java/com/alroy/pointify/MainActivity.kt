@@ -254,12 +254,14 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun Content(state: StudioState, model: StudioViewModel) {
-        Studio(
-            state,
-            model.store,
-            model.images,
-            model.engine,
-            backupRequested = backupRequested
-        ) { backupRequested = false }
+        BackgroundWorkNotificationHost {
+            Studio(
+                state,
+                model.store,
+                model.images,
+                model.engine,
+                backupRequested = backupRequested
+            ) { backupRequested = false }
+        }
     }
 }

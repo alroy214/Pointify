@@ -1,0 +1,12 @@
+<resources>
+    <string name="work_notices_title">התראות על פעילות ברקע</string>
+    <string name="work_notices_summary">התראות לבחירתך על עדכונים, הורדות, הנפשת הסמן והתאמת גודל התצוגה. הבחירה לא משנה איך הפעולות עובדות.</string>
+    <string name="work_notices_system_blocked">אנדרואיד חוסמת את ההתראות של פוינטיפיי.</string>
+    <string name="work_notices_question">לקבל התראות על פעילות ברקע?</string>
+    <string name="work_notices_offer_update">התחלת לבדוק עדכונים. לקבל התראות ברקע, למשל כשיש עדכון זמין? הבדיקה תמשיך בכל מקרה.</string>
+    <string name="work_notices_offer_download">התחלת הורדה. לקבל התראות ברקע? ההורדה תמשיך בכל מקרה.</string>
+    <string name="work_notices_offer_animation">הפעלת הנפשת סמן. לקבל התראות ברקע? ההנפשה תמשיך בכל מקרה.</string>
+    <string name="work_notices_offer_display_size">שינית את גודל התצוגה. לקבל התראות ברקע? ההתאמה תפעל בכל מקרה.</string>
+    <string name="work_notices_enable">להפעיל</string>
+    <string name="work_notices_skip">להשאיר כבוי</string>
+</resources>

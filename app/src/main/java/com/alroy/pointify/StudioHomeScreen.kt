@@ -408,6 +408,8 @@ private fun HomeSettingsStage(
                 setRemouse(enabled)
             }
             MiniDivider()
+            BackgroundWorkNotificationSetting()
+            MiniDivider()
             SectionLink(
                 stringResource(R.string.ui_app_appearance),
                 if (Build.VERSION.SDK_INT >=

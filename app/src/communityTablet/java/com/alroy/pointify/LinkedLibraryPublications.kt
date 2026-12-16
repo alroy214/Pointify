@@ -52,18 +52,17 @@ internal fun linkedLibraryLabels(
     val account = owner?.account?.state?.collectAsState()?.value
     val uid = if (account != null && !account.busy) owner?.expertSubmissionOwner() else null
     val controller = state.controllers?.ownPublications
-    return if (uid != null && controller != null) {
+    val labels = if (uid != null && controller != null) {
         val reachable = rememberValidatedNetwork(LocalContext.current)
-        val labels = LinkedLibraryLabelsForOwner(uid, state, profiles, controller, reachable)
-        val publishing = state.activeVectorShare?.takeIf { it.uid == uid }?.profile
-        if (reachable && publishing != null && publishing in profiles) {
-            labels + (publishing.id to R.string.library_community_publishing)
-        } else {
-            labels
-        }
+        LinkedLibraryLabelsForOwner(uid, state, profiles, controller, reachable)
     } else {
         emptyMap()
     }
+    return labels + profiles.mapNotNull { profile ->
+        val phase = state.studioShares.phase(uid, profile) ?: return@mapNotNull null
+        if (profile.id in labels && phase != StudioSharePhase.Publishing) return@mapNotNull null
+        profile.id to phase.label
+    }.toMap()
 }
 
 @Composable
@@ -123,6 +122,16 @@ private fun readLinks(
         val link = decodeLink(raw) ?: return@mapNotNull null
         (profile.id to link).takeIf { link.revision == "studio:" + bridge.sourceRevision(profile) }
     }.toMap()
+}
+
+internal fun hasKnownPublishedLink(
+    context: Context,
+    uid: String,
+    localId: String,
+    revision: String
+): Boolean {
+    val prefs = context.getSharedPreferences(LINK_PREFS, Context.MODE_PRIVATE)
+    return prefs.getString(linkKey(uid, localId), null)?.let(::decodeLink)?.revision == revision
 }
 
 private fun decodeLink(raw: String): LocalPublicationLink? = try {

@@ -1,0 +1,108 @@
+package com.alroy.pointify
+
+import android.content.Context
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import com.alroy.pointify.community.firebase.ExpertRecipeSubmission
+import com.alroy.pointify.community.firebase.FirebaseCommunityHostSession
+import com.alroy.pointify.designer.CommunityExpertRecipe
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+
+@Composable
+internal fun MountBackgroundStudioShares(state: NativeHostState, owner: FirebaseCommunityHostSession) {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val vector = state.pendingVectorShare
+    val expert = state.pendingExpertRecipe
+    LaunchedEffect(state, owner, vector) {
+        if (vector != null) {
+            state.pendingVectorShare = null
+            startVectorShare(scope, context, state, owner, vector)
+        }
+    }
+    LaunchedEffect(state, owner, expert) {
+        if (expert != null && expert.publishRequested) {
+            prepareExpertShare(scope, state, owner, expert, state.expertShareOwner)
+        }
+    }
+}
+
+private fun startVectorShare(
+    scope: CoroutineScope,
+    context: Context,
+    state: NativeHostState,
+    owner: FirebaseCommunityHostSession,
+    request: NativeVectorShare
+) {
+    state.studioShares.start(scope, request.uid, request.profile) { beforeWrite ->
+        val uid = checkNotNull(request.uid)
+        state.requireShareOwner(owner, uid)
+        val source = checkNotNull(state.bridge.reviewStudioVector(request.profile))
+        if (hasKnownPublishedLink(context, uid, request.profile.id, source.id)) {
+            beforeWrite()
+            error("Verify the existing publication rather than creating a duplicate")
+        }
+        val transfer = checkNotNull(state.controllers).transfer
+        val published = transfer.publishExplicitOwnedShape(source) {
+            state.requireShareOwner(owner, uid)
+            beforeWrite()
+        }
+        state.requireShareOwner(owner, uid)
+        if (published.incarnation != null) {
+            savePublishedLibraryLink(context, uid, request.profile.id, source.id, published)
+            state.libraryLinkRevision += 1
+        }
+    }
+}
+
+private suspend fun prepareExpertShare(
+    scope: CoroutineScope,
+    state: NativeHostState,
+    owner: FirebaseCommunityHostSession,
+    request: CommunityExpertRecipe,
+    uid: String?
+) {
+    val profile = try {
+        state.bridge.saveOwnExpertRecipe(request)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        state.localShareSaveFailed = true
+        return
+    } finally {
+        if (state.pendingExpertRecipe === request) state.pendingExpertRecipe = null
+    }
+    state.localShareSaveFailed = false
+    state.studioShares.start(scope, uid, profile) { beforeWrite ->
+        publishStudioExpert(state, owner, request, checkNotNull(uid), beforeWrite)
+    }
+}
+
+private suspend fun publishStudioExpert(
+    state: NativeHostState,
+    owner: FirebaseCommunityHostSession,
+    request: CommunityExpertRecipe,
+    uid: String,
+    beforeWrite: () -> Unit
+) {
+    state.requireShareOwner(owner, uid)
+    val origin = checkNotNull(state.recipePublicationOrigin)
+    val client = checkNotNull(owner.recipePublicationClient(origin))
+    val local = checkNotNull(request.localSource).previewBytes()
+    beforeWrite()
+    val slot = owner.submitExpertRecipe(
+        ExpertRecipeSubmission(request.recipe.tokens(), request.recipe.seed, animated = false),
+        expectedOwner = uid
+    )
+    state.requireShareOwner(owner, uid)
+    val receipt = NativeExpertReceipt(slot, request).also { state.lastExpertReceipt = it }
+    publishExactExpertReceipt(client, receipt, local)
+    state.guestExpertRevision += 1
+}
+
+private fun NativeHostState.requireShareOwner(owner: FirebaseCommunityHostSession, uid: String) {
+    check(this.owner === owner && !owner.deletionInProcess.value && owner.ownsExpertSlot(uid))
+}

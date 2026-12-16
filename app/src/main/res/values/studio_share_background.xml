@@ -1,0 +1,5 @@
+<resources>
+    <string name="library_community_share_failed">Could not publish</string>
+    <string name="library_community_share_verify">Publication unconfirmed. Check My Designs before sharing again.</string>
+    <string name="library_community_share_retry">Retry publishing</string>
+</resources>

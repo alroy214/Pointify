@@ -1,0 +1,5 @@
+<resources>
+    <string name="library_community_share_failed">הפרסום לא הצליח</string>
+    <string name="library_community_share_verify">הפרסום לא אומת. בדוק בעיצובים שלי לפני ניסיון נוסף.</string>
+    <string name="library_community_share_retry">נסה לפרסם שוב</string>
+</resources>

@@ -27,23 +27,22 @@ internal class NativeHostState(
     var pendingExpertRecipe by mutableStateOf<CommunityExpertRecipe?>(null)
     var lastExpertReceipt by mutableStateOf<NativeExpertReceipt?>(null)
     var expertShareOwner by mutableStateOf<String?>(null)
-    var expertShareStartPending by mutableStateOf(false)
+    var localShareSaveFailed by mutableStateOf(false)
+    val studioShares = StudioBackgroundShares()
 
     fun openExpertShare(candidate: CommunityExpertRecipe) {
         if (!candidate.publishRequested || candidate.animated ||
-            candidate.localSource == null
+            candidate.localSource == null || pendingExpertRecipe != null
         ) {
             return
         }
         expertShareOwner = owner?.expertSubmissionOwner()
-        expertShareStartPending = expertShareOwner != null
         pendingExpertRecipe = candidate
     }
     var pendingVectorShare by mutableStateOf<NativeVectorShare?>(null)
-    var activeVectorShare by mutableStateOf<NativeVectorShare?>(null)
     var libraryLinkRevision by mutableIntStateOf(0)
-    val attemptedVectorShares = mutableSetOf<NativeVectorShareKey>()
-    val publishedVectorShares = mutableSetOf<NativeVectorShareKey>()
+    fun retryPublication(profile: SavedPointer): (() -> Unit)? =
+        studioShares.retry(owner?.expertSubmissionOwner(), profile)
 
     fun beginVectorShare(): (SavedPointer) -> Unit {
         val uid = owner?.expertSubmissionOwner()
@@ -67,16 +66,12 @@ internal class NativeHostState(
     fun clearGallery() {
         controllers = null
         candidate = null
-        activeVectorShare = null
+        studioShares.cancel()
         failed = false
     }
 }
 
-internal class NativeVectorShare(val profile: SavedPointer, val uid: String?) {
-    var started by mutableStateOf(false)
-}
-
-internal data class NativeVectorShareKey(val uid: String, val sourceId: String)
+internal data class NativeVectorShare(val profile: SavedPointer, val uid: String?)
 
 /** A single owner-approved submission, even if its numeric slot is later reused. */
 internal class NativeExpertReceipt(

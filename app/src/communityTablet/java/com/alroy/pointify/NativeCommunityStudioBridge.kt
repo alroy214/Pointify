@@ -122,14 +122,14 @@ internal class NativeCommunityStudioBridge(
         saveOwnExpertRaster(candidate.editableSource(), candidate.design)
     }
 
-    suspend fun saveOwnExpertRecipe(candidate: CommunityExpertRecipe) {
+    suspend fun saveOwnExpertRecipe(candidate: CommunityExpertRecipe): SavedPointer {
         require(!candidate.animated)
         val local = checkNotNull(candidate.localSource) { "Review the locally generated image" }
         require(local.recipe == candidate.recipe)
-        saveOwnExpertRaster(local.previewBytes(), PointerDesign(hotspotX = .5f, hotspotY = .5f))
+        return saveOwnExpertRaster(local.previewBytes(), PointerDesign(hotspotX = .5f, hotspotY = .5f))
     }
 
-    private suspend fun saveOwnExpertRaster(source: ByteArray, design: PointerDesign) {
+    private suspend fun saveOwnExpertRaster(source: ByteArray, design: PointerDesign): SavedPointer =
         withContext(Dispatchers.IO + NonCancellable) {
             val normalized = images.normalizedPng(source)
             val id = UUID.nameUUIDFromBytes(
@@ -138,13 +138,13 @@ internal class NativeCommunityStudioBridge(
             var createdImage: String? = null
             var committed = false
             try {
-                store.change { current ->
+                val snapshot = store.changeAndRead { current ->
                     val existing = current.saved.firstOrNull { it.id == id }
                     if (existing != null) {
                         val image = checkNotNull(existing.design.imageId)
                         check(existing.design == design.copy(imageId = image).validated())
                         check(images.exportBytes(image).contentEquals(normalized))
-                        return@change current
+                        return@changeAndRead current
                     }
                     val image = images.importBytes(source)
                     createdImage = image
@@ -155,11 +155,11 @@ internal class NativeCommunityStudioBridge(
                     )
                 }
                 committed = true
+                snapshot.saved.single { it.id == id }
             } finally {
                 if (!committed) createdImage?.let { image -> removeUncommittedImage(image) }
             }
         }
-    }
 
     private suspend fun removeUncommittedImage(image: String) {
         try {

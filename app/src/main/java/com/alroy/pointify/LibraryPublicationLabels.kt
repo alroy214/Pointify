@@ -8,3 +8,6 @@ internal val LocalPublishedLibraryResolver =
     compositionLocalOf<(@Composable (List<SavedPointer>) -> Map<String, Int>)?> { null }
 
 internal val LocalPublishedLibraryLabels = compositionLocalOf<Map<String, Int>> { emptyMap() }
+
+internal val LocalRetryStudioPublication =
+    compositionLocalOf<((SavedPointer) -> (() -> Unit)?)?> { null }

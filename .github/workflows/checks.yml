@@ -110,7 +110,7 @@ jobs:
     timeout-minutes: 25
     strategy:
       # A required API failure already blocks the candidate. Stop its siblings.
-      fail-fast: true
+      fail-fast: false
       matrix:
         api: ['29', '31', '35', '37.0']
     runs-on: ubuntu-latest

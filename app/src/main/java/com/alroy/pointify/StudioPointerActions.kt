@@ -21,8 +21,7 @@ import kotlinx.coroutines.launch
 
 /** Resolve user-facing text at the presentation boundary. */
 internal data class PointerFeedback(@StringRes val resource: Int, val detail: String? = null) {
-    fun resolve(context: Context): String =
-        if (detail == null) context.getString(resource) else context.getString(resource, detail)
+    fun resolve(context: Context): String = context.getString(resource)
 }
 
 /**
@@ -49,9 +48,27 @@ internal class StudioPointerActions(
         previewJob?.cancel()
     }
 
-    fun apply(request: PointerRequest, profileId: String?, onApplied: () -> Unit) {
-        submit(R.string.error_apply_pointer, R.string.status_pointer_sent, onApplied) {
-            PointerRequests.apply(request, store, images, engine, profileId)
+    fun apply(
+        request: PointerRequest,
+        profileId: String?,
+        animate: (suspend (PointerRequest) -> Boolean)? = null,
+        onApplied: () -> Unit
+    ) {
+        var feedback = R.string.status_pointer_sent
+        submit(R.string.error_apply_pointer, R.string.status_pointer_sent, onApplied, {
+            feedback
+        }) {
+            val result = PointerRequests.apply(request, store, images, engine, profileId)
+            if (result == EngineResult.Submitted && animate != null) {
+                var started = false
+                recoverOperation(onFailure = {}) { started = animate(request) }
+                feedback = if (started) {
+                    R.string.status_pointer_animation_requested
+                } else {
+                    R.string.status_pointer_animation_static
+                }
+            }
+            result
         }
     }
 
@@ -65,6 +82,7 @@ internal class StudioPointerActions(
         @StringRes errorResource: Int,
         @StringRes successResource: Int,
         onSuccess: () -> Unit,
+        successOverride: (() -> Int)? = null,
         request: suspend () -> EngineResult
     ) {
         onBusy(true)
@@ -80,7 +98,7 @@ internal class StudioPointerActions(
                         EngineResult.Submitted -> {
                             onSuccess()
                             onError(null)
-                            onMessage(PointerFeedback(successResource))
+                            onMessage(PointerFeedback(successOverride?.invoke() ?: successResource))
                         }
                         is EngineResult.Failed -> onError(
                             PointerFeedback(errorResource, result.reason)

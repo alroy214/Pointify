@@ -1,0 +1,2624 @@
+{
+  "es": {
+    "abubilla": [
+      "hoopoe",
+      "hoopoe__Noun__1",
+      "__en_gloss_5bQ1cg--_hoopoe__Noun__1",
+      "animal",
+      "9eec5c4600885a386d16fde68771920d65ea7354ccd20d849213160522d92b2b"
+    ],
+    "achuela": [
+      "adze",
+      "adze__Noun__1",
+      "__en_gloss_cjZVDw--_adze__Noun__1",
+      "physical-object",
+      "84d278e0388ea0ea4c668707a4d7d2229145181102165dc3a2b6f31d548440d5"
+    ],
+    "afinacion": [
+      "tuning",
+      "tuning__Noun__1",
+      "__en_gloss_HmftAg--_tuning__Noun__1",
+      "physical-object",
+      "77038229b905a1c7b46dafef2bcf60b62dbcd4e1a7a63723cb15fbf2c61d70df"
+    ],
+    "aguila pescadora": [
+      "osprey",
+      "osprey__Noun__1",
+      "__en_gloss_DDdT-w--_osprey__Noun__1",
+      "animal",
+      "43e79a2d10ec786c81e3d757e61e1d6f942b11f857cfef2a3b216c3b34f6299b"
+    ],
+    "al rojo vivo": [
+      "red-hot",
+      "red-hot__Adjective__1",
+      "__en_gloss_m4aqnQ--_red-hot__Adjective__1",
+      "color",
+      "a15586e1c13287434103770523ae5ea95e48c6766704533969c336e7eac0aace"
+    ],
+    "alambre": [
+      "wire",
+      "wire__Noun__1",
+      "__en_gloss_4MXcVA--_wire__Noun__1",
+      "material",
+      "f513fa170bcf58ef666a1863870f66cd30b1a4febd5c2cfb97cf7e330bf0db73"
+    ],
+    "alforn": [
+      "alphorn",
+      "alphorn__Noun__1",
+      "__en_gloss_39te-g--_alphorn__Noun__1",
+      "physical-object",
+      "94da65cda803c30e852f5ab29d4a9f6375e5284f30c249a9b687eb636a0adf10"
+    ],
+    "alicate": [
+      "pliers",
+      "pliers__Noun__1",
+      "__en_gloss_xSPJCA--_pliers__Noun__1",
+      "physical-object",
+      "ed99e50dba87f22c32e6fb22a02027b9bcff0ece737d8cce20bca6f9b18f65f4"
+    ],
+    "aljaba": [
+      "quiver",
+      "quiver__Noun__1",
+      "__en_gloss_pmpNsQ--_quiver__Noun__1",
+      "physical-object",
+      "6fd883048acdecd1f8a81d2559f6faef62c7d6f78f90462da5396ad7a565edad"
+    ],
+    "ambrela": [
+      "umbrella",
+      "umbrella__Noun__1",
+      "__en_gloss_deidRg--_umbrella__Noun__1",
+      "material",
+      "d69ada338ee33f035ea3dea12e6b24eec9a00c26f68b3d568b9df9f1d8f1317a"
+    ],
+    "ancora": [
+      "anchor",
+      "anchor__Noun__1",
+      "__en_gloss_okDO9g--_anchor__Noun__1",
+      "physical-object",
+      "28ec3385e75d928bafa54ddda9b0cf35658083371aed482151fbb5994a316468"
+    ],
+    "anidamiento": [
+      "nesting",
+      "nesting__Noun__1",
+      "__en_gloss_U2Z7Rg--_nesting__Noun__1",
+      "animal",
+      "dd955588700c4cb5bd6c8b5b6023146616f1fe98333eaa04f367b70384af662e"
+    ],
+    "arbolito": [
+      "sapling",
+      "sapling__Noun__1",
+      "__en_gloss_z98fLQ--_sapling__Noun__1",
+      "botany",
+      "256f77e2af2706a9c7a410dc3334a022df05df2ea7d79845109087f6e1bb39ac"
+    ],
+    "argilla": [
+      "clay",
+      "clay__Noun__1",
+      "__en_gloss_LgT0QQ--_clay__Noun__1",
+      "material",
+      "0dd7abff09612dc3b815a7d92df95489a7f0d350cb427e0ab7d881a8b3015c8f"
+    ],
+    "arriaz": [
+      "crossguard",
+      "crossguard__Noun__1",
+      "__en_gloss_xqhK9A--_crossguard__Noun__1",
+      "material",
+      "35f86439ee4e641eb5961123325f712ee3e3d3043adc3bd5ea6fb1e67e76b8f5"
+    ],
+    "asalmonado": [
+      "salmon",
+      "salmon__Adjective__1",
+      "__en_gloss_Uwa9Uw--_salmon__Adjective__1",
+      "color",
+      "d6838c357444c5ad16992daa4e21303cb3bca71e3b17a3dbdc4c91613d2fe0c6"
+    ],
+    "atornillador": [
+      "screwdriver",
+      "screwdriver__Noun__1",
+      "__en_gloss_xWujHw--_screwdriver__Noun__1",
+      "physical-object",
+      "7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
+    ],
+    "avambrazo": [
+      "vambrace",
+      "vambrace__Noun__1",
+      "__en_gloss_Q-1ibA--_vambrace__Noun__1",
+      "physical-object",
+      "1d35e3fa8925ed9bf327d644326ebabc9319b82e9cba796974b0097516c796c2"
+    ],
+    "azabara": [
+      "aloe",
+      "aloe__Noun__1",
+      "__en_gloss_P07G3Q--_aloe__Noun__1",
+      "botany",
+      "de1eae37c39d4fcfef7ef6befc60ff778c3e30cda4d323757a41f4d6cb9f7020"
+    ],
+    "balano": [
+      "barnacle",
+      "barnacle__Noun__1",
+      "__en_gloss_xhD8rg--_barnacle__Noun__1",
+      "animal",
+      "e20fd1c4d0c7ce68ab210f63b6df14d3ec0ac470fec659f06bc5dbbe4bac34f6"
+    ],
+    "banyo": [
+      "banjo",
+      "banjo__Noun__1",
+      "__en_gloss_oqWpnQ--_banjo__Noun__1",
+      "physical-object",
+      "bb4a24ba466543ac528550659c03a16dee53e002d8762b3f8879a79a7167bb58"
+    ],
+    "barrica": [
+      "barrel",
+      "barrel__Noun__1",
+      "__en_gloss_NWbhbQ--_barrel__Noun__1",
+      "physical-object",
+      "dbd695f8c38e9282b3ba5d88e4462867febe87af87bd8981023ffa50cf3671e5"
+    ],
+    "bateaguas": [
+      "umbrella",
+      "umbrella__Noun__1",
+      "__en_gloss_deidRg--_umbrella__Noun__1",
+      "material",
+      "d69ada338ee33f035ea3dea12e6b24eec9a00c26f68b3d568b9df9f1d8f1317a"
+    ],
+    "baupres": [
+      "bowsprit",
+      "bowsprit__Noun__1",
+      "__en_gloss_0VMQ9A--_bowsprit__Noun__1",
+      "physical-object",
+      "c534e151cf22d1069ee65295661a6655cfe906b0047a4907987e5078509fca35"
+    ],
+    "bellota": [
+      "acorn",
+      "acorn__Noun__1",
+      "__en_gloss_kfIJ-A--_acorn__Noun__1",
+      "botany",
+      "22799ea6213e61ee135a0e343c3d68855778d041229d3c5725d38cc3fcb1711f"
+    ],
+    "bielda": [
+      "pitchfork",
+      "pitchfork__Noun__1",
+      "__en_gloss_FCP9uA--_pitchfork__Noun__1",
+      "physical-object",
+      "cd9339581a66b1eac79923622324a7d591e824a32eb9d8698a4bbbed5567cc1f"
+    ],
+    "bieldo": [
+      "pitchfork",
+      "pitchfork__Noun__1",
+      "__en_gloss_FCP9uA--_pitchfork__Noun__1",
+      "physical-object",
+      "cd9339581a66b1eac79923622324a7d591e824a32eb9d8698a4bbbed5567cc1f"
+    ],
+    "bielgo": [
+      "pitchfork",
+      "pitchfork__Noun__1",
+      "__en_gloss_FCP9uA--_pitchfork__Noun__1",
+      "physical-object",
+      "cd9339581a66b1eac79923622324a7d591e824a32eb9d8698a4bbbed5567cc1f"
+    ],
+    "blonda": [
+      "lace",
+      "lace__Noun__1",
+      "__en_gloss_jr5nrA--_lace__Noun__1",
+      "material",
+      "ad2a542c84c7060f1f2ec92f6f7d2d675cf1fc8b47e0c75071d86380efabbb53"
+    ],
+    "boca de dragon": [
+      "snapdragon",
+      "snapdragon__Noun__1",
+      "__en_gloss_hEjJiQ--_snapdragon__Noun__1",
+      "botany",
+      "9d2f8d963252bf126467473c60bec3c82ffb658f9b264a6118f7fa14e0b1ff8c"
+    ],
+    "bolchaca": [
+      "pocket",
+      "pocket__Noun__1",
+      "__en_gloss_IcXOEQ--_pocket__Noun__1",
+      "physical-object",
+      "631d063902c90c0f29b050dee214f6cd2cd3205e48db9a3488b1a84c398fad07"
+    ],
+    "bolsico": [
+      "pocket",
+      "pocket__Noun__1",
+      "__en_gloss_IcXOEQ--_pocket__Noun__1",
+      "physical-object",
+      "631d063902c90c0f29b050dee214f6cd2cd3205e48db9a3488b1a84c398fad07"
+    ],
+    "bolsillo": [
+      "pocket",
+      "pocket__Noun__1",
+      "__en_gloss_IcXOEQ--_pocket__Noun__1",
+      "physical-object",
+      "631d063902c90c0f29b050dee214f6cd2cd3205e48db9a3488b1a84c398fad07"
+    ],
+    "cachicamo": [
+      "armadillo",
+      "armadillo__Noun__1",
+      "__en_gloss_TW1tcA--_armadillo__Noun__1",
+      "animal",
+      "0e34406ce9d9a6005cac1978592427d18a0e06f9e643acc94f5d0fa2d8883429"
+    ],
+    "caite": [
+      "sandal",
+      "sandal__Noun__1",
+      "__en_gloss_hCAatw--_sandal__Noun__1",
+      "physical-object",
+      "d2c4fa40e4be3bc7e94fefe952f092307dddb23472eec7676b0208b62bafc121"
+    ],
+    "caja de la yesca": [
+      "tinderbox",
+      "tinderbox__Noun__1",
+      "__en_gloss_iGSW5A--_tinderbox__Noun__1",
+      "physical-object",
+      "613240246a6b9ab9285b0829580925d9963953295a18da0f4167a127d2cb1c36"
+    ],
+    "caju": [
+      "cashew",
+      "cashew__Noun__1",
+      "__en_gloss_3WY-oA--_cashew__Noun__1",
+      "botany",
+      "46f57f9464e9be339ce4701b5b025cfe255c6b6b57f91088129b9e2f6571fbc4"
+    ],
+    "calzon de bano": [
+      "swimsuit",
+      "swimsuit__Noun__1",
+      "__en_gloss_YZ12-Q--_swimsuit__Noun__1",
+      "physical-object",
+      "dab4028d6b96704cefe675e35e9fd06f2051712750df8d7f4144e715c7ef1a22"
+    ],
+    "calzonera": [
+      "swimsuit",
+      "swimsuit__Noun__1",
+      "__en_gloss_YZ12-Q--_swimsuit__Noun__1",
+      "physical-object",
+      "dab4028d6b96704cefe675e35e9fd06f2051712750df8d7f4144e715c7ef1a22"
+    ],
+    "calzoneta": [
+      "swimsuit",
+      "swimsuit__Noun__1",
+      "__en_gloss_YZ12-Q--_swimsuit__Noun__1",
+      "physical-object",
+      "dab4028d6b96704cefe675e35e9fd06f2051712750df8d7f4144e715c7ef1a22"
+    ],
+    "canastillo": [
+      "basket",
+      "basket__Noun__1",
+      "__en_gloss_dUjpiA--_basket__Noun__1",
+      "physical-object",
+      "a42d519714d616e9411dbceec4b52808bd6b1ee53e6f6497a281d655357d8b71"
+    ],
+    "capeta": [
+      "cape",
+      "cape__Noun__2",
+      "__en_gloss_WlIyvQ--_cape__Noun__2",
+      "physical-object",
+      "7a8b166e62b835fc5547f0f3c437e31e34a463da34bf6c37ef360d859f21412e"
+    ],
+    "capisayo": [
+      "cape",
+      "cape__Noun__2",
+      "__en_gloss_WlIyvQ--_cape__Noun__2",
+      "physical-object",
+      "7a8b166e62b835fc5547f0f3c437e31e34a463da34bf6c37ef360d859f21412e"
+    ],
+    "capotillo": [
+      "cape",
+      "cape__Noun__2",
+      "__en_gloss_WlIyvQ--_cape__Noun__2",
+      "physical-object",
+      "7a8b166e62b835fc5547f0f3c437e31e34a463da34bf6c37ef360d859f21412e"
+    ],
+    "casa del arbol": [
+      "treehouse",
+      "treehouse__Noun__1",
+      "__en_gloss_O7fWGg--_treehouse__Noun__1",
+      "botany",
+      "054c8f44c78f8b30878416aac396aa7e0d3f3ab546fa7feb930be82155f20414"
+    ],
+    "cedro": [
+      "cedar",
+      "cedar__Noun__1",
+      "__en_gloss_AIaXvw--_cedar__Noun__1",
+      "botany",
+      "cc40163e6fb8da0c2186a568174dfd3df2f29ab1df2228272fcdd5712a4bf5bc"
+    ],
+    "cerequeque": [
+      "woodpecker",
+      "woodpecker__Noun__1",
+      "__en_gloss_tjb-vA--_woodpecker__Noun__1",
+      "animal",
+      "964cdf530a7ea869fc3933e1473efb0b20a575fc934e89bfee94a42c24290381"
+    ],
+    "chalina": [
+      "scarf",
+      "scarf__Noun__1",
+      "__en_gloss_qdsfag--_scarf__Noun__1",
+      "physical-object",
+      "cefdffc599482293f376fc53c6c17bdca9d241016c640e459ef5678392652e57"
+    ],
+    "chancho": [
+      "pig",
+      "pig__Noun__1",
+      "__en_gloss_XIyxXA--_pig__Noun__1",
+      "animal",
+      "8ce0f04034da46d4777c1120ea61ddf0649e18adb3e78e77ae579d0f93f5727d"
+    ],
+    "chelo": [
+      "cello",
+      "cello__Noun__1",
+      "__en_gloss_39te-g--_cello__Noun__1",
+      "physical-object",
+      "94da65cda803c30e852f5ab29d4a9f6375e5284f30c249a9b687eb636a0adf10"
+    ],
+    "chochin": [
+      "wren",
+      "wren__Noun__1",
+      "__en_gloss_ShbO8g--_wren__Noun__1",
+      "animal",
+      "fd12534219490780e8dc6dccb86f149185863c53767c486ac5f0259be41d40b4"
+    ],
+    "chompipe": [
+      "turkey",
+      "turkey__Noun__1",
+      "__en_gloss_Cobslw--_turkey__Noun__1",
+      "animal",
+      "b414e7d2d455dd54f53e10d799d0d5afab99de40a5df09d2dd3e55214fbed49c"
+    ],
+    "chumpe": [
+      "turkey",
+      "turkey__Noun__1",
+      "__en_gloss_Cobslw--_turkey__Noun__1",
+      "animal",
+      "b414e7d2d455dd54f53e10d799d0d5afab99de40a5df09d2dd3e55214fbed49c"
+    ],
+    "ciguena": [
+      "stork",
+      "stork__Noun__1",
+      "__en_gloss_v4qW6w--_stork__Noun__1",
+      "animal",
+      "0f6814ed55195d3affd85907aa59f889312328af5a53f9ef9a5b2e5844b35c05"
+    ],
+    "cinife": [
+      "mosquito",
+      "mosquito__Noun__1",
+      "__en_gloss_ShfIPA--_mosquito__Noun__1",
+      "animal",
+      "d0e2b91a1a549930a7e461e8a8a62733ccbe476b981a74869acc9600ad9f5c95"
+    ],
+    "cipres": [
+      "cypress",
+      "cypress__Noun__1",
+      "__en_gloss_k-0x9g--_cypress__Noun__1",
+      "botany",
+      "5a32b77ddc866e0c68d6ce2f0c9adfcdcf464c48f0379b088989294072b17d36"
+    ],
+    "cocodrilo": [
+      "crocodile",
+      "crocodile__Noun__1",
+      "__en_gloss_D0bc0g--_crocodile__Noun__1",
+      "animal",
+      "6a64551c19303783af0f8a9d18e776cc24ecdccf602b631bd69130f6a8864114"
+    ],
+    "color avellana": [
+      "hazel",
+      "hazel__Noun__1",
+      "__en_gloss_Uwa9Uw--_hazel__Noun__1",
+      "color",
+      "d6838c357444c5ad16992daa4e21303cb3bca71e3b17a3dbdc4c91613d2fe0c6"
+    ],
+    "color ciruela": [
+      "plum",
+      "plum__Noun__1",
+      "__en_gloss_Uwa9Uw--_plum__Noun__1",
+      "color",
+      "d6838c357444c5ad16992daa4e21303cb3bca71e3b17a3dbdc4c91613d2fe0c6"
+    ],
+    "comejen": [
+      "termite",
+      "termite__Noun__1",
+      "__en_gloss_IAnSbw--_termite__Noun__1",
+      "animal",
+      "db7304319ed7d941faf3deccd35e8ce38dadc68ea9e8e1d9511b12317bc5b688"
+    ],
+    "concha de nacar": [
+      "seashell",
+      "seashell__Adjective__1",
+      "__en_gloss_Uwa9Uw--_seashell__Adjective__1",
+      "color",
+      "d6838c357444c5ad16992daa4e21303cb3bca71e3b17a3dbdc4c91613d2fe0c6"
+    ],
+    "corbata": [
+      "necktie",
+      "necktie__Noun__1",
+      "__en_gloss_AfI0ZQ--_necktie__Noun__1",
+      "material",
+      "1f5de2dc5586113b3b03c45f5e9a827e7515a948df671536fd524b896f09466c"
+    ],
+    "corbata de humita": [
+      "bowtie",
+      "bowtie__Noun__1",
+      "__en_gloss_sWb2Fw--_bowtie__Noun__1",
+      "appearance",
+      "ed39258aaebf96fe39a48d05043b94afac402b8480dd7df2f22c84085bef96a5"
+    ],
+    "corbata de lacito": [
+      "bowtie",
+      "bowtie__Noun__1",
+      "__en_gloss_sWb2Fw--_bowtie__Noun__1",
+      "appearance",
+      "ed39258aaebf96fe39a48d05043b94afac402b8480dd7df2f22c84085bef96a5"
+    ],
+    "corbata de mono": [
+      "bowtie",
+      "bowtie__Noun__1",
+      "__en_gloss_sWb2Fw--_bowtie__Noun__1",
+      "appearance",
+      "ed39258aaebf96fe39a48d05043b94afac402b8480dd7df2f22c84085bef96a5"
+    ],
+    "corbata de pajarito": [
+      "bowtie",
+      "bowtie__Noun__1",
+      "__en_gloss_sWb2Fw--_bowtie__Noun__1",
+      "appearance",
+      "ed39258aaebf96fe39a48d05043b94afac402b8480dd7df2f22c84085bef96a5"
+    ],
+    "corbatin": [
+      "bowtie",
+      "bowtie__Noun__1",
+      "__en_gloss_sWb2Fw--_bowtie__Noun__1",
+      "appearance",
+      "ed39258aaebf96fe39a48d05043b94afac402b8480dd7df2f22c84085bef96a5"
+    ],
+    "corderoy": [
+      "corduroy",
+      "corduroy__Noun__1",
+      "__en_gloss_gHnnIQ--_corduroy__Noun__1",
+      "material",
+      "a0b92117a2ce030bae18b319d3ba471ccadb5af8e5f0b91b6b1fdf34d283e2a5"
+    ],
+    "corse": [
+      "corset",
+      "corset__Noun__1",
+      "__en_gloss_IIE9yw--_corset__Noun__1",
+      "physical-object",
+      "d02c222e0e5f02d2f6dc412c4e818fcfc57277b9c57900910d01884270652e2b"
+    ],
+    "crocodilo": [
+      "crocodile",
+      "crocodile__Noun__1",
+      "__en_gloss_D0bc0g--_crocodile__Noun__1",
+      "animal",
+      "6a64551c19303783af0f8a9d18e776cc24ecdccf602b631bd69130f6a8864114"
+    ],
+    "cuarzo": [
+      "quartz",
+      "quartz__Noun__1",
+      "__en_gloss_gvAPcQ--_quartz__Noun__1",
+      "material",
+      "df5878eedaa9a3b2e67e6a442acf4418b26b55adba9c156b70ff0883ed8a2d0f"
+    ],
+    "cuchara de albanil": [
+      "trowel",
+      "trowel__Noun__1",
+      "__en_gloss_ANO9VQ--_trowel__Noun__1",
+      "physical-object",
+      "c87cf6c999c8e190042e07943c1f8593560e22044bbe875872b8147a9d779eb7"
+    ],
+    "curiana": [
+      "cockroach",
+      "cockroach__Noun__1",
+      "__en_gloss_ybd18g--_cockroach__Noun__1",
+      "animal",
+      "6c38025332b7dcc700756db0a9a6516074236b4db54669da0df33e25de8cda58"
+    ],
+    "cusuco": [
+      "armadillo",
+      "armadillo__Noun__1",
+      "__en_gloss_TW1tcA--_armadillo__Noun__1",
+      "animal",
+      "0e34406ce9d9a6005cac1978592427d18a0e06f9e643acc94f5d0fa2d8883429"
+    ],
+    "dalla": [
+      "scythe",
+      "scythe__Noun__1",
+      "__en_gloss_kZqHyQ--_scythe__Noun__1",
+      "physical-object",
+      "b508ecdd575d658bc6180d39c5aee22978f0e493bd4171546cc75a6c4f48af88"
+    ],
+    "datil": [
+      "date",
+      "date__Noun__1",
+      "__en_gloss_QpTI-w--_date__Noun__1",
+      "botany",
+      "44c1e4e03797f3bef36326646f91e60fb3e404ecf1c57b43a6361c6ef3c17d5c"
+    ],
+    "decantador": [
+      "decanter",
+      "decanter__Noun__1",
+      "__en_gloss_A2Ibow--_decanter__Noun__1",
+      "physical-object",
+      "09125a1e153b2049aa1a96fa854d1a3579f109afc0c734c238fba964df616f06"
+    ],
+    "desatornillador": [
+      "screwdriver",
+      "screwdriver__Noun__1",
+      "__en_gloss_xWujHw--_screwdriver__Noun__1",
+      "physical-object",
+      "7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
+    ],
+    "desplantador": [
+      "trowel",
+      "trowel__Noun__1",
+      "__en_gloss_1Iue7g--_trowel__Noun__1",
+      "physical-object",
+      "ab59d12febaac2177be37061e8eab19aec2d09245da1c77318f95f9132b04d92"
+    ],
+    "destornillador": [
+      "screwdriver",
+      "screwdriver__Noun__1",
+      "__en_gloss_xWujHw--_screwdriver__Noun__1",
+      "physical-object",
+      "7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
+    ],
+    "didjeridu": [
+      "didgeridoo",
+      "didgeridoo__Noun__1",
+      "__en_gloss_-sh0UA--_didgeridoo__Noun__1",
+      "physical-object",
+      "36d4c930c3047c9e27db999655d19af2a37533a9dda58c70b9eca4e5f045724a"
+    ],
+    "diyiridu": [
+      "didgeridoo",
+      "didgeridoo__Noun__1",
+      "__en_gloss_-sh0UA--_didgeridoo__Noun__1",
+      "physical-object",
+      "36d4c930c3047c9e27db999655d19af2a37533a9dda58c70b9eca4e5f045724a"
+    ],
+    "doga": [
+      "stave",
+      "stave__Noun__1",
+      "__en_gloss_BrByPg--_stave__Noun__1",
+      "physical-object",
+      "801f12940e205eb79f7b410caeb34e15551b1d7d1ad5f00a0c5a5d635bf774d8"
+    ],
+    "dos piezas": [
+      "two-piece",
+      "two-piece__Noun__1",
+      "__en_gloss_fMq4Og--_two-piece__Noun__1",
+      "physical-object",
+      "208ed62fa3911d07f62a1b5fa58b87475da73971c1bc2cbbf69333cc148c1727"
+    ],
+    "drakkar": [
+      "longship",
+      "longship__Noun__1",
+      "__en_gloss_TFos0A--_longship__Noun__1",
+      "physical-object",
+      "b3f6cdf4441f4eacc8a9b2ec44cac76a01108cd4d69d39c34842256dd12f30c6"
+    ],
+    "dria": [
+      "dryad",
+      "dryad__Noun__1",
+      "__en_gloss_nAXF5g--_dryad__Noun__1",
+      "botany",
+      "7b72ef50e8929a58a1d3f4ed1780efed54f5a13fd9106bf3c4ce66d9153f836d"
+    ],
+    "driada": [
+      "dryad",
+      "dryad__Noun__1",
+      "__en_gloss_nAXF5g--_dryad__Noun__1",
+      "botany",
+      "7b72ef50e8929a58a1d3f4ed1780efed54f5a13fd9106bf3c4ce66d9153f836d"
+    ],
+    "driade": [
+      "dryad",
+      "dryad__Noun__1",
+      "__en_gloss_nAXF5g--_dryad__Noun__1",
+      "botany",
+      "7b72ef50e8929a58a1d3f4ed1780efed54f5a13fd9106bf3c4ce66d9153f836d"
+    ],
+    "echarpe": [
+      "shawl",
+      "shawl__Noun__1",
+      "__en_gloss_JON0iQ--_shawl__Noun__1",
+      "material",
+      "333ee47d1c15c8c65330427b195ab31bfeeeb748c3334ec5b3aee1f87ccf498c"
+    ],
+    "entornillador": [
+      "screwdriver",
+      "screwdriver__Noun__1",
+      "__en_gloss_xWujHw--_screwdriver__Noun__1",
+      "physical-object",
+      "7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
+    ],
+    "escrino": [
+      "basket",
+      "basket__Noun__1",
+      "__en_gloss_dUjpiA--_basket__Noun__1",
+      "physical-object",
+      "a42d519714d616e9411dbceec4b52808bd6b1ee53e6f6497a281d655357d8b71"
+    ],
+    "estipe": [
+      "stipe",
+      "stipe__Noun__1",
+      "__en_gloss_ZkwXEA--_stipe__Noun__1",
+      "botany",
+      "4f223f4c756ff72fe3a3d15c1f389a4c6d2e83c724e1949f9bcfda9dd5a33ea7"
+    ],
+    "estola": [
+      "stole",
+      "stole__Noun__1",
+      "__en_gloss_6WGhUA--_stole__Noun__1",
+      "physical-object",
+      "60b27b719e54a2bb16b390fb0fee54a3667c51357fcd163156fb5c9c57210b16"
+    ],
+    "fajin": [
+      "waistband",
+      "waistband__Noun__1",
+      "__en_gloss_VxSHSw--_waistband__Noun__1",
+      "material",
+      "96dd1f2899881b75d00213ede4d7c6cfc9a8404604092b18cb971e372bf9db0f"
+    ],
+    "fazaleja": [
+      "towel",
+      "towel__Noun__1",
+      "__en_gloss_0T3iPw--_towel__Noun__1",
+      "material",
+      "ef324ae65bd9f1ce8c78a6ac90aa10aaca8b10b66d2936dff58acd32a76232b7"
+    ],
+    "felpa": [
+      "plush",
+      "plush__Noun__1",
+      "__en_gloss_0JShVw--_plush__Noun__1",
+      "material",
+      "fa11a0dbcbc26d0064d4d5d7b81001e93c54e5aecaee464517220da049a5f56b"
+    ],
+    "fenice": [
+      "phoenix",
+      "phoenix__Noun__1",
+      "__en_gloss_7SfpRg--_phoenix__Noun__1",
+      "animal",
+      "d7b6765ddd4f18e0819d1b72902e368ffa510883e0936236b49af4691577e64a"
+    ],
+    "flauta de pico": [
+      "recorder",
+      "recorder__Noun__2",
+      "__en_gloss_39te-g--_recorder__Noun__2",
+      "physical-object",
+      "94da65cda803c30e852f5ab29d4a9f6375e5284f30c249a9b687eb636a0adf10"
+    ],
+    "flauta dulce": [
+      "recorder",
+      "recorder__Noun__2",
+      "__en_gloss_39te-g--_recorder__Noun__2",
+      "physical-object",
+      "94da65cda803c30e852f5ab29d4a9f6375e5284f30c249a9b687eb636a0adf10"
+    ],
+    "formon": [
+      "chisel",
+      "chisel__Noun__1",
+      "__en_gloss_6oSDvw--_chisel__Noun__1",
+      "material+physical-object",
+      "2628dc69cd08dfceba92a577ed1cbd7fc6a39bdb2ed1f75a0fa937aa83b3b1d9"
+    ],
+    "forro polar": [
+      "fleece",
+      "fleece__Noun__1",
+      "__en_gloss_2zO6XA--_fleece__Noun__1",
+      "material",
+      "96663ba66fcd63665423d7d23b5fbdc46520b6c094b68d917b06e6c942a6fe2c"
+    ],
+    "forsitia": [
+      "forsythia",
+      "forsythia__Noun__1",
+      "__en_gloss_XAFGPQ--_forsythia__Noun__1",
+      "botany",
+      "41d3e770d1b1424e392defbfe36aa391bcef9c13eae4d87ad7549588d850f5da"
+    ],
+    "frasquera": [
+      "flask",
+      "flask__Noun__1",
+      "__en_gloss_HHojNQ--_flask__Noun__1",
+      "physical-object",
+      "925fae8daf526006c62a948daab78537ac8895f565b491e640c346f1b3e38935"
+    ],
+    "frazada": [
+      "blanket",
+      "blanket__Noun__1",
+      "__en_gloss_jr5nrA--_blanket__Noun__1",
+      "material",
+      "ad2a542c84c7060f1f2ec92f6f7d2d675cf1fc8b47e0c75071d86380efabbb53"
+    ],
+    "gavilan pescador": [
+      "osprey",
+      "osprey__Noun__1",
+      "__en_gloss_DDdT-w--_osprey__Noun__1",
+      "animal",
+      "43e79a2d10ec786c81e3d757e61e1d6f942b11f857cfef2a3b216c3b34f6299b"
+    ],
+    "genista": [
+      "broom",
+      "broom__Noun__1",
+      "__en_gloss_hGhB0Q--_broom__Noun__1",
+      "botany",
+      "65df08dfcf74e400226ac715eb4cb74c8603a5579be7060e3489e438a6b074a7"
+    ],
+    "gocho": [
+      "pig",
+      "pig__Noun__1",
+      "__en_gloss_XIyxXA--_pig__Noun__1",
+      "animal",
+      "8ce0f04034da46d4777c1120ea61ddf0649e18adb3e78e77ae579d0f93f5727d"
+    ],
+    "gorguera": [
+      "ruff",
+      "ruff__Noun__1",
+      "__en_gloss_-pk2aA--_ruff__Noun__1",
+      "physical-object",
+      "33e45535343bd3eeab2a1847ce386275a42323505b1d461841273ab441ebf7d2"
+    ],
+    "graja": [
+      "rook",
+      "rook__Noun__1",
+      "__en_gloss_Pt7lwA--_rook__Noun__1",
+      "animal",
+      "7a5179eecc0fe18760ba615f92603372ae3fe302860098a019e15927551fee3b"
+    ],
+    "grajo": [
+      "rook",
+      "rook__Noun__1",
+      "__en_gloss_Pt7lwA--_rook__Noun__1",
+      "animal",
+      "7a5179eecc0fe18760ba615f92603372ae3fe302860098a019e15927551fee3b"
+    ],
+    "grillo": [
+      "cricket",
+      "cricket__Noun__1",
+      "__en_gloss_IAnSbw--_cricket__Noun__1",
+      "animal",
+      "db7304319ed7d941faf3deccd35e8ce38dadc68ea9e8e1d9511b12317bc5b688"
+    ],
+    "grulla": [
+      "crane",
+      "crane__Noun__1",
+      "__en_gloss_Pt7lwA--_crane__Noun__1",
+      "animal",
+      "7a5179eecc0fe18760ba615f92603372ae3fe302860098a019e15927551fee3b"
+    ],
+    "guadana": [
+      "scythe",
+      "scythe__Noun__1",
+      "__en_gloss_kZqHyQ--_scythe__Noun__1",
+      "physical-object",
+      "b508ecdd575d658bc6180d39c5aee22978f0e493bd4171546cc75a6c4f48af88"
+    ],
+    "guanajo": [
+      "turkey",
+      "turkey__Noun__1",
+      "__en_gloss_Cobslw--_turkey__Noun__1",
+      "animal",
+      "b414e7d2d455dd54f53e10d799d0d5afab99de40a5df09d2dd3e55214fbed49c"
+    ],
+    "guinga": [
+      "gingham",
+      "gingham__Noun__1",
+      "__en_gloss_EVnL9A--_gingham__Noun__1",
+      "material",
+      "f391b9c1ef1fe8dd90cac7d527097ff3b1772cbbe8e21f86cc63a597642ce842"
+    ],
+    "gurre": [
+      "armadillo",
+      "armadillo__Noun__1",
+      "__en_gloss_TW1tcA--_armadillo__Noun__1",
+      "animal",
+      "0e34406ce9d9a6005cac1978592427d18a0e06f9e643acc94f5d0fa2d8883429"
+    ],
+    "halieto": [
+      "osprey",
+      "osprey__Noun__1",
+      "__en_gloss_DDdT-w--_osprey__Noun__1",
+      "animal",
+      "43e79a2d10ec786c81e3d757e61e1d6f942b11f857cfef2a3b216c3b34f6299b"
+    ],
+    "harpa": [
+      "harp",
+      "harp__Noun__1",
+      "__en_gloss_39te-g--_harp__Noun__1",
+      "physical-object",
+      "94da65cda803c30e852f5ab29d4a9f6375e5284f30c249a9b687eb636a0adf10"
+    ],
+    "hiniesta": [
+      "broom",
+      "broom__Noun__1",
+      "__en_gloss_hGhB0Q--_broom__Noun__1",
+      "botany",
+      "65df08dfcf74e400226ac715eb4cb74c8603a5579be7060e3489e438a6b074a7"
+    ],
+    "hongo del arbol shii": [
+      "shiitake",
+      "shiitake__Noun__1",
+      "__en_gloss_s8kqSw--_shiitake__Noun__1",
+      "botany",
+      "7ec91cc757cdf3a47ca73b64148206c8829f98995fd896fddd9e9230b95bee83"
+    ],
+    "huarache": [
+      "sandal",
+      "sandal__Noun__1",
+      "__en_gloss_hCAatw--_sandal__Noun__1",
+      "physical-object",
+      "d2c4fa40e4be3bc7e94fefe952f092307dddb23472eec7676b0208b62bafc121"
+    ],
+    "jaiba": [
+      "crab",
+      "crab__Noun__1",
+      "__en_gloss_i-G-kA--_crab__Noun__1",
+      "animal",
+      "afcabd80cc36dd34d72f7086cf4b6a29da419e278a8f5fd91f1a2ebd0594b32e"
+    ],
+    "jalador": [
+      "squeegee",
+      "squeegee__Noun__1",
+      "__en_gloss_xuLaUg--_squeegee__Noun__1",
+      "physical-object",
+      "b4edc72eac432b3648cb8e16e0c6fb611ff8e84449aa4401534682d6342116e3"
+    ],
+    "jarron": [
+      "vase",
+      "vase__Noun__1",
+      "__en_gloss_0VLILA--_vase__Noun__1",
+      "physical-object",
+      "67848ebcd8da1aaa586ea9c9a58aabc6d18d2808e88c1ade3db2cadf5ab48757"
+    ],
+    "jorongo": [
+      "poncho",
+      "poncho__Noun__1",
+      "__en_gloss_2cLY8A--_poncho__Noun__1",
+      "material+physical-object",
+      "25939eee8929c154941549692a1e78fcff556a26900ffcbfb38d4d3a3a9d9449"
+    ],
+    "labor de punto": [
+      "knitting",
+      "knitting__Noun__1",
+      "__en_gloss_rSFTJw--_knitting__Noun__1",
+      "material",
+      "3daffef15126c284f530c272fcd1ce8b8b787deae580dbb5bdfcb1d8d1ba6ffa"
+    ],
+    "lamina de metal": [
+      "foil",
+      "foil__Noun__1",
+      "__en_gloss_TTVUDQ--_foil__Noun__1",
+      "material",
+      "d722079c6b33a37ebe34e9a3d593eb17e179531f8add9e68a918eacffa3d69cf"
+    ],
+    "lampa": [
+      "hoe",
+      "hoe__Noun__1",
+      "__en_gloss_7s2SQA--_hoe__Noun__1",
+      "physical-object",
+      "dc22571537db72c535834e85dcc546cab67ed5e9850c34b2a2c6b36238baa441"
+    ],
+    "lapiz de pasta": [
+      "pen",
+      "pen__Noun__2",
+      "__en_gloss_T4HB4w--_pen__Noun__2",
+      "physical-object",
+      "97cdc9e302ec8dc8abe1389aa60ece8fe2e5744bb38b34e7b7738934ec067451"
+    ],
+    "lilo": [
+      "lilac",
+      "lilac__Noun__1",
+      "__en_gloss_Kf5AkQ--_lilac__Noun__1",
+      "botany",
+      "3b72e591cda2d41fa9da4ef9180a5659505b99be4df535f25414e6780c94a7d2"
+    ],
+    "limaton": [
+      "file",
+      "file__Noun__3",
+      "__en_gloss_txofuA--_file__Noun__3",
+      "physical-object",
+      "7728f6fb46e33d1eb05b9a77d00f1b32da07e8cd12ed91752a12083a9f18934f"
+    ],
+    "linge": [
+      "linen",
+      "linen__Noun__1",
+      "__en_gloss_XxVLyA--_linen__Noun__1",
+      "material",
+      "84488312a7d340f341fd83e411921605d0ddee95d0dee2f5b7bdabba33cd630f"
+    ],
+    "llamingo": [
+      "llama",
+      "llama__Noun__1",
+      "__en_gloss_30gsZg--_llama__Noun__1",
+      "animal",
+      "7831e551e4410126476727460cb783db2f590dadca4dbc14eef81946b4aa6398"
+    ],
+    "llave de tuerca": [
+      "wrench",
+      "wrench__Noun__1",
+      "__en_gloss_hHjPsA--_wrench__Noun__1",
+      "physical-object",
+      "10a4862c9b81254946edbcb79eecba3c91da92c505fbdc7e8c96c50a6ac76cc1"
+    ],
+    "lliclla": [
+      "shawl",
+      "shawl__Noun__1",
+      "__en_gloss_JON0iQ--_shawl__Noun__1",
+      "material",
+      "333ee47d1c15c8c65330427b195ab31bfeeeb748c3334ec5b3aee1f87ccf498c"
+    ],
+    "llijlla": [
+      "shawl",
+      "shawl__Noun__1",
+      "__en_gloss_JON0iQ--_shawl__Noun__1",
+      "material",
+      "333ee47d1c15c8c65330427b195ab31bfeeeb748c3334ec5b3aee1f87ccf498c"
+    ],
+    "lobagante": [
+      "lobster",
+      "lobster__Noun__1",
+      "__en_gloss_i-G-kA--_lobster__Noun__1",
+      "animal",
+      "afcabd80cc36dd34d72f7086cf4b6a29da419e278a8f5fd91f1a2ebd0594b32e"
+    ],
+    "loseta": [
+      "tile",
+      "tile__Noun__1",
+      "__en_gloss_6Q5XmQ--_tile__Noun__1",
+      "material",
+      "0a5ddffb7868e5f773cd0e14091a3190309fe59418abe6dd946764aa238ec87f"
+    ],
+    "lubigante": [
+      "lobster",
+      "lobster__Noun__1",
+      "__en_gloss_i-G-kA--_lobster__Noun__1",
+      "animal",
+      "afcabd80cc36dd34d72f7086cf4b6a29da419e278a8f5fd91f1a2ebd0594b32e"
+    ],
+    "ludria": [
+      "otter",
+      "otter__Noun__1",
+      "__en_gloss_ncZTZg--_otter__Noun__1",
+      "animal",
+      "e645af8e0e4e3646cd24bc3eaf937cbd652e2dc7ad47be36f2c50fa8cbc23810"
+    ],
+    "lutria": [
+      "otter",
+      "otter__Noun__1",
+      "__en_gloss_ncZTZg--_otter__Noun__1",
+      "animal",
+      "e645af8e0e4e3646cd24bc3eaf937cbd652e2dc7ad47be36f2c50fa8cbc23810"
+    ],
+    "malaquita": [
+      "malachite",
+      "malachite__Noun__1",
+      "__en_gloss_gvAPcQ--_malachite__Noun__1",
+      "material",
+      "df5878eedaa9a3b2e67e6a442acf4418b26b55adba9c156b70ff0883ed8a2d0f"
+    ],
+    "mamut": [
+      "mammoth",
+      "mammoth__Noun__1",
+      "__en_gloss_gZEY0w--_mammoth__Noun__1",
+      "animal",
+      "cfebac76921cfb0b86c0d1486fefa8fa57c85bbb3a5eafb0da41c1e7d6632b6b"
+    ],
+    "mastodonte": [
+      "mastodon",
+      "mastodon__Noun__1",
+      "__en_gloss_wdpEmQ--_mastodon__Noun__1",
+      "animal",
+      "23093df3c8050af6e64364fe3396b8c81cdee535f5d56ec634cc35edf2e51e4c"
+    ],
+    "mechita": [
+      "highlight",
+      "highlight__Noun__1",
+      "__en_gloss_IRGF1g--_highlight__Noun__1",
+      "color",
+      "6559cc9baa8c98d3350815e9b02cd061fbdb1a415f8ad4e1a867fe22e250266e"
+    ],
+    "megafono": [
+      "megaphone",
+      "megaphone__Noun__1",
+      "__en_gloss_mIta7A--_megaphone__Noun__1",
+      "physical-object",
+      "723f939ff3ba49e59c705feaeeec62e19bc51c7031a6604e2e1f4db07fb0db11"
+    ],
+    "metalizado": [
+      "metallic",
+      "metallic__Adjective__1",
+      "__en_gloss_nnYWiQ--_metallic__Adjective__1",
+      "color+material",
+      "4d6592c464d7ca27f0aa3898e1e6bf86191a0076ec3614785bf82787ac318253"
+    ],
+    "mirlo acuatico": [
+      "dipper",
+      "dipper__Noun__1",
+      "__en_gloss_Pt7lwA--_dipper__Noun__1",
+      "animal",
+      "7a5179eecc0fe18760ba615f92603372ae3fe302860098a019e15927551fee3b"
+    ],
+    "mochuelo": [
+      "owl",
+      "owl__Noun__1",
+      "__en_gloss_Pt7lwA--_owl__Noun__1",
+      "animal",
+      "7a5179eecc0fe18760ba615f92603372ae3fe302860098a019e15927551fee3b"
+    ],
+    "molcajete": [
+      "mortar",
+      "mortar__Noun__1",
+      "__en_gloss_aQea8Q--_mortar__Noun__1",
+      "physical-object",
+      "10cffa23b5ada23590acda819aa7d3095ab87b14e2c2cc3a9c0faf2abd0679ff"
+    ],
+    "monocolor": [
+      "monochrome",
+      "monochrome__Adjective__1",
+      "__en_gloss_KaVRxg--_monochrome__Adjective__1",
+      "color",
+      "af491da075bf95098fbbec24fd3b2d87c87bb92273e0f2daf5e72e5080e9f128"
+    ],
+    "monocromo": [
+      "monochrome",
+      "monochrome__Adjective__1",
+      "__en_gloss_KaVRxg--_monochrome__Adjective__1",
+      "color",
+      "af491da075bf95098fbbec24fd3b2d87c87bb92273e0f2daf5e72e5080e9f128"
+    ],
+    "moquero": [
+      "handkerchief",
+      "handkerchief__Noun__1",
+      "__en_gloss_94V8xg--_handkerchief__Noun__1",
+      "material",
+      "c51d0cd494e7487af9ce8e29bd3bff1c53bc1a3931ce6bda158e8aca62eada24"
+    ],
+    "morrocota": [
+      "tortoise",
+      "tortoise__Noun__1",
+      "__en_gloss_nhKKxA--_tortoise__Noun__1",
+      "animal",
+      "b0bcc054a7d7757a6a7293aad6da0080fcee332ccacdd09febb5b217153e77b7"
+    ],
+    "morrocoy": [
+      "tortoise",
+      "tortoise__Noun__1",
+      "__en_gloss_nhKKxA--_tortoise__Noun__1",
+      "animal",
+      "b0bcc054a7d7757a6a7293aad6da0080fcee332ccacdd09febb5b217153e77b7"
+    ],
+    "morrocoyo": [
+      "tortoise",
+      "tortoise__Noun__1",
+      "__en_gloss_nhKKxA--_tortoise__Noun__1",
+      "animal",
+      "b0bcc054a7d7757a6a7293aad6da0080fcee332ccacdd09febb5b217153e77b7"
+    ],
+    "mosasaurido": [
+      "mosasaur",
+      "mosasaur__Noun__1",
+      "__en_gloss_9-QCbA--_mosasaur__Noun__1",
+      "animal",
+      "47d7ec4c7c11d2b15c58562a082e0bd161901cb709808f6df7b812ccd8cb1029"
+    ],
+    "mosasaurio": [
+      "mosasaur",
+      "mosasaur__Noun__1",
+      "__en_gloss_9-QCbA--_mosasaur__Noun__1",
+      "animal",
+      "47d7ec4c7c11d2b15c58562a082e0bd161901cb709808f6df7b812ccd8cb1029"
+    ],
+    "mosqueton": [
+      "carabiner",
+      "carabiner__Noun__1",
+      "__en_gloss_-LY4ng--_carabiner__Noun__1",
+      "material",
+      "cc9fe4365c20a6682a7d03e97eac004104090e940609ac251cbb5559cedcddf0"
+    ],
+    "naranjado": [
+      "orange",
+      "orange__Adjective__1",
+      "__en_gloss_76pPcw--_orange__Adjective__1",
+      "color+botany",
+      "5faa190bb0faacdbbe980059ef857d70151ddfcbd1acf94ec28ca3ce92296846"
+    ],
+    "nidificacion": [
+      "nesting",
+      "nesting__Noun__1",
+      "__en_gloss_U2Z7Rg--_nesting__Noun__1",
+      "animal",
+      "dd955588700c4cb5bd6c8b5b6023146616f1fe98333eaa04f367b70384af662e"
+    ],
+    "noguera": [
+      "walnut",
+      "walnut__Noun__1",
+      "__en_gloss_Uqs6JQ--_walnut__Noun__1",
+      "botany",
+      "dc9c5edb8b2d479e697b4b0b8ab874f32b325138598ce9e7b759eb8292110622"
+    ],
+    "nomeolvides": [
+      "forget-me-not",
+      "forget-me-not__Noun__1",
+      "__en_gloss_EMfIew--_forget-me-not__Noun__1",
+      "botany",
+      "a2b4ddab2ea52bb40c2d2504b1a818f4b8c9c3958c5aafdb20ed48147d03e8ad"
+    ],
+    "ollado": [
+      "grommet",
+      "grommet__Noun__1",
+      "__en_gloss_Rtk5Mw--_grommet__Noun__1",
+      "material",
+      "3cee90876107374694f5ab33996edd06dfd3953a97507ba824846e4314a46785"
+    ],
+    "pajarita": [
+      "bowtie",
+      "bowtie__Noun__1",
+      "__en_gloss_sWb2Fw--_bowtie__Noun__1",
+      "appearance",
+      "ed39258aaebf96fe39a48d05043b94afac402b8480dd7df2f22c84085bef96a5"
+    ],
+    "pala de jardineria": [
+      "trowel",
+      "trowel__Noun__1",
+      "__en_gloss_1Iue7g--_trowel__Noun__1",
+      "physical-object",
+      "ab59d12febaac2177be37061e8eab19aec2d09245da1c77318f95f9132b04d92"
+    ],
+    "paleta de albanil": [
+      "trowel",
+      "trowel__Noun__1",
+      "__en_gloss_ANO9VQ--_trowel__Noun__1",
+      "physical-object",
+      "c87cf6c999c8e190042e07943c1f8593560e22044bbe875872b8147a9d779eb7"
+    ],
+    "palomo": [
+      "pigeon",
+      "pigeon__Noun__1",
+      "__en_gloss_c7fDYA--_pigeon__Noun__1",
+      "animal",
+      "2fcd97098dd86456230f03ffc77444145b3e0138af6da4395d06027f468d5fe4"
+    ],
+    "pantalon": [
+      "pants",
+      "pants__Noun__1",
+      "__en_gloss_2u85Ow--_pants__Noun__1",
+      "physical-object",
+      "740823089895da940d1644cde935d64caf6894fd4883326981035c10db6176c4"
+    ],
+    "pantalon corto": [
+      "shorts",
+      "shorts__Noun__2",
+      "__en_gloss_TE-bqw--_shorts__Noun__2",
+      "physical-object",
+      "7538952462e87773ce57cefceb720c54f5f6b6b46a9c58720cb17090b50412b9"
+    ],
+    "pantaloncito": [
+      "shorts",
+      "shorts__Noun__2",
+      "__en_gloss_TE-bqw--_shorts__Noun__2",
+      "physical-object",
+      "7538952462e87773ce57cefceb720c54f5f6b6b46a9c58720cb17090b50412b9"
+    ],
+    "pantalones": [
+      "pants",
+      "pants__Noun__1",
+      "__en_gloss_2u85Ow--_pants__Noun__1",
+      "physical-object",
+      "740823089895da940d1644cde935d64caf6894fd4883326981035c10db6176c4"
+    ],
+    "pantaloneta": [
+      "shorts",
+      "shorts__Noun__2",
+      "__en_gloss_TE-bqw--_shorts__Noun__2",
+      "physical-object",
+      "7538952462e87773ce57cefceb720c54f5f6b6b46a9c58720cb17090b50412b9"
+    ],
+    "pantaloneta de bano": [
+      "swimsuit",
+      "swimsuit__Noun__1",
+      "__en_gloss_YZ12-Q--_swimsuit__Noun__1",
+      "physical-object",
+      "dab4028d6b96704cefe675e35e9fd06f2051712750df8d7f4144e715c7ef1a22"
+    ],
+    "pardal": [
+      "sparrow",
+      "sparrow__Noun__1",
+      "__en_gloss_HpLx7w--_sparrow__Noun__1",
+      "animal",
+      "c0c31eb838df12ddaa7fee6ab9d3ad9f6a71f42c6e038e81aa17ab7779ac8e92"
+    ],
+    "parriza": [
+      "vine",
+      "vine__Noun__1",
+      "__en_gloss_vgGK0Q--_vine__Noun__1",
+      "botany",
+      "56a467815e827ff4b05daa1c1ac2b98090addd62ec0681412054307debf4110a"
+    ],
+    "parron": [
+      "vine",
+      "vine__Noun__1",
+      "__en_gloss_vgGK0Q--_vine__Noun__1",
+      "botany",
+      "56a467815e827ff4b05daa1c1ac2b98090addd62ec0681412054307debf4110a"
+    ],
+    "paserido": [
+      "sparrow",
+      "sparrow__Noun__1",
+      "__en_gloss_HpLx7w--_sparrow__Noun__1",
+      "animal",
+      "c0c31eb838df12ddaa7fee6ab9d3ad9f6a71f42c6e038e81aa17ab7779ac8e92"
+    ],
+    "peltre": [
+      "pewter",
+      "pewter__Noun__1",
+      "__en_gloss_GxsxjQ--_pewter__Noun__1",
+      "material",
+      "bf8fcfd6149a460050fbd15091f14c62b2a9b1cee94f0f3f95d29298eafea8c7"
+    ],
+    "pendentif": [
+      "pendant",
+      "pendant__Noun__1",
+      "__en_gloss_UmDaSw--_pendant__Noun__1",
+      "physical-object",
+      "4ea9780269b741013fd9b4712e36016789f064d9d5ab8caa20cee7bb9cf887b6"
+    ],
+    "perro salchicha": [
+      "dachshund",
+      "dachshund__Noun__1",
+      "__en_gloss_mjN9pg--_dachshund__Noun__1",
+      "animal",
+      "5688126e5f84996c14e4c3d666fc2695e71a472cc5c55021a9e1ec77835d79db"
+    ],
+    "piedra de luna": [
+      "moonstone",
+      "moonstone__Noun__1",
+      "__en_gloss_cuGGZA--_moonstone__Noun__1",
+      "material",
+      "c50bd2a98641390b54a22e1324dcc83680d6cff9143dad78c86c7b60cafad5d6"
+    ],
+    "pigua fluvial": [
+      "crayfish",
+      "crayfish__Noun__1",
+      "__en_gloss_5q-nRA--_crayfish__Noun__1",
+      "animal",
+      "3f2860f8f051d2a229c6880fda894888bb11154c09b0dee3c35b65f0e9176743"
+    ],
+    "piltra": [
+      "bed",
+      "bed__Noun__1",
+      "__en_gloss_FJRA4g--_bed__Noun__1",
+      "physical-object",
+      "3a436961511c068e52be935077db1c3a3b7d84f5a69a221a6381f087e5a6748e"
+    ],
+    "pinzon": [
+      "finch",
+      "finch__Noun__1",
+      "__en_gloss_hMgt0A--_finch__Noun__1",
+      "animal",
+      "9a288d6e2f57d6e79694957d728ebbe8adcbd6563718c4153b02e1ec69dcab37"
+    ],
+    "pipilacha": [
+      "dragonfly",
+      "dragonfly__Noun__1",
+      "__en_gloss_dAwt4Q--_dragonfly__Noun__1",
+      "animal",
+      "0d990fac2fb4e61a0c8ab91bca2a6b5c46fbd0932bd60fa38f36f7903fc63edc"
+    ],
+    "pitero": [
+      "armadillo",
+      "armadillo__Noun__1",
+      "__en_gloss_TW1tcA--_armadillo__Noun__1",
+      "animal",
+      "0e34406ce9d9a6005cac1978592427d18a0e06f9e643acc94f5d0fa2d8883429"
+    ],
+    "placa conmemorativa": [
+      "plaque",
+      "plaque__Noun__1",
+      "__en_gloss_RVjt2Q--_plaque__Noun__1",
+      "material",
+      "2b9e0af18c4c51da4bb8e195efd244cc10a9d98823f7f8dc9f87d8687f2011f5"
+    ],
+    "plantin": [
+      "sapling",
+      "sapling__Noun__1",
+      "__en_gloss_z98fLQ--_sapling__Noun__1",
+      "botany",
+      "256f77e2af2706a9c7a410dc3334a022df05df2ea7d79845109087f6e1bb39ac"
+    ],
+    "planton": [
+      "sapling",
+      "sapling__Noun__1",
+      "__en_gloss_z98fLQ--_sapling__Noun__1",
+      "botany",
+      "256f77e2af2706a9c7a410dc3334a022df05df2ea7d79845109087f6e1bb39ac"
+    ],
+    "plesiosaurio": [
+      "plesiosaur",
+      "plesiosaur__Noun__1",
+      "__en_gloss_ZJR8PQ--_plesiosaur__Noun__1",
+      "animal",
+      "ba23b6e83123c95f5b9548b42ba96ece70d26af33fbe1ca4e9cd33ebd4e0d76a"
+    ],
+    "portacomidas": [
+      "lunchbox",
+      "lunchbox__Noun__1",
+      "__en_gloss_fs3rhg--_lunchbox__Noun__1",
+      "physical-object",
+      "c3eb6fd252543a64d056f1d2b4e902e3daa2c84f8de0d7fc77454f66233e8d69"
+    ],
+    "pozal": [
+      "bucket",
+      "bucket__Noun__1",
+      "__en_gloss_dUjpiA--_bucket__Noun__1",
+      "physical-object",
+      "a42d519714d616e9411dbceec4b52808bd6b1ee53e6f6497a281d655357d8b71"
+    ],
+    "propela": [
+      "propeller",
+      "propeller__Noun__1",
+      "__en_gloss_8NpDTA--_propeller__Noun__1",
+      "physical-object",
+      "03f64e8d8ee9a33c061514b861e412d7ee0a397cc90218fb5f59720c7e7acc4c"
+    ],
+    "puente de gobierno": [
+      "wheelhouse",
+      "wheelhouse__Noun__1",
+      "__en_gloss_c471Ng--_wheelhouse__Noun__1",
+      "physical-object",
+      "2433c3e287c058534a5866420c1ddee722fc01c29d675e185c45cea38760a73f"
+    ],
+    "purpurino": [
+      "purple",
+      "purple__Adjective__1",
+      "__en_gloss_Uwa9Uw--_purple__Adjective__1",
+      "color",
+      "d6838c357444c5ad16992daa4e21303cb3bca71e3b17a3dbdc4c91613d2fe0c6"
+    ],
+    "quirquincho": [
+      "armadillo",
+      "armadillo__Noun__1",
+      "__en_gloss_TW1tcA--_armadillo__Noun__1",
+      "animal",
+      "0e34406ce9d9a6005cac1978592427d18a0e06f9e643acc94f5d0fa2d8883429"
+    ],
+    "quitaguas": [
+      "umbrella",
+      "umbrella__Noun__1",
+      "__en_gloss_deidRg--_umbrella__Noun__1",
+      "material",
+      "d69ada338ee33f035ea3dea12e6b24eec9a00c26f68b3d568b9df9f1d8f1317a"
+    ],
+    "rascon": [
+      "rail",
+      "rail__Noun__2",
+      "__en_gloss_jrh1VQ--_rail__Noun__2",
+      "animal",
+      "33a696502d70dd2c61f9ec8233ee08db9e792963984d399886c43554191ed617"
+    ],
+    "rayito": [
+      "highlight",
+      "highlight__Noun__1",
+      "__en_gloss_IRGF1g--_highlight__Noun__1",
+      "color",
+      "6559cc9baa8c98d3350815e9b02cd061fbdb1a415f8ad4e1a867fe22e250266e"
+    ],
+    "riel": [
+      "rail",
+      "rail__Noun__1",
+      "__en_gloss_E3xQAQ--_rail__Noun__1",
+      "material",
+      "2a8f2668a64db68d584e925eaf2224184863bb8ad50ed9aaff48fe38cef5c45f"
+    ],
+    "ropa de banar": [
+      "swimsuit",
+      "swimsuit__Noun__1",
+      "__en_gloss_YZ12-Q--_swimsuit__Noun__1",
+      "physical-object",
+      "dab4028d6b96704cefe675e35e9fd06f2051712750df8d7f4144e715c7ef1a22"
+    ],
+    "rosmaro": [
+      "walrus",
+      "walrus__Noun__1",
+      "__en_gloss_k6CrxQ--_walrus__Noun__1",
+      "animal",
+      "1ef43c465cbffd6a168067cf41f80fcdc4db3087d429e349794510f09b49b3d6"
+    ],
+    "ruibarbo": [
+      "rhubarb",
+      "rhubarb__Noun__1",
+      "__en_gloss_tsON_rhubarb__Noun__1",
+      "botany",
+      "4ba45aa28acfaea7a9d8026b1dc2aebebb69cfb25ff1d043b637100333fe57b0"
+    ],
+    "samuro": [
+      "vulture",
+      "vulture__Noun__1",
+      "__en_gloss_Pt7lwA--_vulture__Noun__1",
+      "animal",
+      "7a5179eecc0fe18760ba615f92603372ae3fe302860098a019e15927551fee3b"
+    ],
+    "sapallo": [
+      "squash",
+      "squash__Noun__2",
+      "__en_gloss_XrCNgQ--_squash__Noun__2",
+      "botany",
+      "972af7d13cc69fbddd231355f8b2b9b3f3d66048e8abe4bf2bc84cff585adef2"
+    ],
+    "savila": [
+      "aloe",
+      "aloe__Noun__1",
+      "__en_gloss_P07G3Q--_aloe__Noun__1",
+      "botany",
+      "de1eae37c39d4fcfef7ef6befc60ff778c3e30cda4d323757a41f4d6cb9f7020"
+    ],
+    "seta venenosa": [
+      "toadstool",
+      "toadstool__Noun__1",
+      "__en_gloss_pVAJwA--_toadstool__Noun__1",
+      "botany",
+      "144826bebb016ab0f94d7d8e66dd50c702bcb25c3fc58f0fcb39abdfe8e1637f"
+    ],
+    "shitake": [
+      "shiitake",
+      "shiitake__Noun__1",
+      "__en_gloss_s8kqSw--_shiitake__Noun__1",
+      "botany",
+      "7ec91cc757cdf3a47ca73b64148206c8829f98995fd896fddd9e9230b95bee83"
+    ],
+    "sopilote": [
+      "vulture",
+      "vulture__Noun__1",
+      "__en_gloss_Pt7lwA--_vulture__Noun__1",
+      "animal",
+      "7a5179eecc0fe18760ba615f92603372ae3fe302860098a019e15927551fee3b"
+    ],
+    "tajugo": [
+      "badger",
+      "badger__Noun__1",
+      "__en_gloss_sFRv4g--_badger__Noun__1",
+      "animal",
+      "577e1a2b383b67547c2ccab9336edcce0d6bf424b1b80311330f36300ce6e3ea"
+    ],
+    "taparrabo": [
+      "loincloth",
+      "loincloth__Noun__1",
+      "__en_gloss_WlIyvQ--_loincloth__Noun__1",
+      "physical-object",
+      "7a8b166e62b835fc5547f0f3c437e31e34a463da34bf6c37ef360d859f21412e"
+    ],
+    "tatu": [
+      "armadillo",
+      "armadillo__Noun__1",
+      "__en_gloss_TW1tcA--_armadillo__Noun__1",
+      "animal",
+      "0e34406ce9d9a6005cac1978592427d18a0e06f9e643acc94f5d0fa2d8883429"
+    ],
+    "tecolote": [
+      "owl",
+      "owl__Noun__1",
+      "__en_gloss_Pt7lwA--_owl__Noun__1",
+      "animal",
+      "7a5179eecc0fe18760ba615f92603372ae3fe302860098a019e15927551fee3b"
+    ],
+    "tela tejana": [
+      "denim",
+      "denim__Noun__1",
+      "__en_gloss_3JQbuw--_denim__Noun__1",
+      "material",
+      "e2dcf2a2f11a62d4edfd40a0b300bab0c7f1e0751d4c9e076be7790b3ca264c1"
+    ],
+    "telon": [
+      "curtain",
+      "curtain__Noun__1",
+      "__en_gloss_h6tfGw--_curtain__Noun__1",
+      "material",
+      "20acd8e08c6432b9232d60831e11765aeade6c50c160e6ff41190d04493294fe"
+    ],
+    "terliz": [
+      "ticking",
+      "ticking__Noun__1",
+      "__en_gloss_PFVXhA--_ticking__Noun__1",
+      "material",
+      "1e0a611f626154cde8ae0cae86cda894ab6f15eef127455068da7e25af7f1d9a"
+    ],
+    "termes": [
+      "termite",
+      "termite__Noun__1",
+      "__en_gloss_IAnSbw--_termite__Noun__1",
+      "animal",
+      "db7304319ed7d941faf3deccd35e8ce38dadc68ea9e8e1d9511b12317bc5b688"
+    ],
+    "terno de bano": [
+      "swimsuit",
+      "swimsuit__Noun__1",
+      "__en_gloss_YZ12-Q--_swimsuit__Noun__1",
+      "physical-object",
+      "dab4028d6b96704cefe675e35e9fd06f2051712750df8d7f4144e715c7ef1a22"
+    ],
+    "tijeras": [
+      "scissors",
+      "scissors__Noun__1",
+      "__en_gloss_BHOoBQ--_scissors__Noun__1",
+      "physical-object",
+      "b212c496745af5bf314a3e02be2fc4d590b77da4bea1376f3ce03e273d8bd973"
+    ],
+    "timonera": [
+      "wheelhouse",
+      "wheelhouse__Noun__1",
+      "__en_gloss_c471Ng--_wheelhouse__Noun__1",
+      "physical-object",
+      "2433c3e287c058534a5866420c1ddee722fc01c29d675e185c45cea38760a73f"
+    ],
+    "tintero": [
+      "inkwell",
+      "inkwell__Noun__1",
+      "__en_gloss_b-uI9w--_inkwell__Noun__1",
+      "physical-object",
+      "990516bf179097ce077e74b59f0f91e95b038db33d493fefd5abc11b36259c2e"
+    ],
+    "tipoi": [
+      "tunic",
+      "tunic__Noun__1",
+      "__en_gloss_WlIyvQ--_tunic__Noun__1",
+      "physical-object",
+      "7a8b166e62b835fc5547f0f3c437e31e34a463da34bf6c37ef360d859f21412e"
+    ],
+    "tipoy": [
+      "tunic",
+      "tunic__Noun__1",
+      "__en_gloss_WlIyvQ--_tunic__Noun__1",
+      "physical-object",
+      "7a8b166e62b835fc5547f0f3c437e31e34a463da34bf6c37ef360d859f21412e"
+    ],
+    "tobo": [
+      "bucket",
+      "bucket__Noun__1",
+      "__en_gloss_dUjpiA--_bucket__Noun__1",
+      "physical-object",
+      "a42d519714d616e9411dbceec4b52808bd6b1ee53e6f6497a281d655357d8b71"
+    ],
+    "torcaza": [
+      "pigeon",
+      "pigeon__Noun__1",
+      "__en_gloss_c7fDYA--_pigeon__Noun__1",
+      "animal",
+      "2fcd97098dd86456230f03ffc77444145b3e0138af6da4395d06027f468d5fe4"
+    ],
+    "traje de bano": [
+      "swimsuit",
+      "swimsuit__Noun__1",
+      "__en_gloss_YZ12-Q--_swimsuit__Noun__1",
+      "physical-object",
+      "dab4028d6b96704cefe675e35e9fd06f2051712750df8d7f4144e715c7ef1a22"
+    ],
+    "tunco": [
+      "pig",
+      "pig__Noun__1",
+      "__en_gloss_XIyxXA--_pig__Noun__1",
+      "animal",
+      "8ce0f04034da46d4777c1120ea61ddf0649e18adb3e78e77ae579d0f93f5727d"
+    ],
+    "unicolor": [
+      "monochrome",
+      "monochrome__Adjective__1",
+      "__en_gloss_KaVRxg--_monochrome__Adjective__1",
+      "color",
+      "af491da075bf95098fbbec24fd3b2d87c87bb92273e0f2daf5e72e5080e9f128"
+    ],
+    "urna mortuoria": [
+      "urn",
+      "urn__Noun__1",
+      "__en_gloss_E7An-Q--_urn__Noun__1",
+      "physical-object",
+      "9b966d6c48dedf5b7c1d9e2a0984c61e6827fb0801576cdd5428e039e334901b"
+    ],
+    "urubu": [
+      "vulture",
+      "vulture__Noun__1",
+      "__en_gloss_Pt7lwA--_vulture__Noun__1",
+      "animal",
+      "7a5179eecc0fe18760ba615f92603372ae3fe302860098a019e15927551fee3b"
+    ],
+    "vaso de precipitacion": [
+      "beaker",
+      "beaker__Noun__1",
+      "__en_gloss_K6KkiA--_beaker__Noun__1",
+      "physical-object",
+      "f2dcf3acaf7398f568276b0c87bc751a454c06969dc884c94be82966a0853040"
+    ],
+    "vaso de precipitados": [
+      "beaker",
+      "beaker__Noun__1",
+      "__en_gloss_K6KkiA--_beaker__Noun__1",
+      "physical-object",
+      "f2dcf3acaf7398f568276b0c87bc751a454c06969dc884c94be82966a0853040"
+    ],
+    "vellon polar": [
+      "fleece",
+      "fleece__Noun__1",
+      "__en_gloss_2zO6XA--_fleece__Noun__1",
+      "material",
+      "96663ba66fcd63665423d7d23b5fbdc46520b6c094b68d917b06e6c942a6fe2c"
+    ],
+    "veludillo": [
+      "velvet",
+      "velvet__Noun__1",
+      "__en_gloss_jr5nrA--_velvet__Noun__1",
+      "material",
+      "ad2a542c84c7060f1f2ec92f6f7d2d675cf1fc8b47e0c75071d86380efabbb53"
+    ],
+    "veludo": [
+      "velvet",
+      "velvet__Noun__1",
+      "__en_gloss_jr5nrA--_velvet__Noun__1",
+      "material",
+      "ad2a542c84c7060f1f2ec92f6f7d2d675cf1fc8b47e0c75071d86380efabbb53"
+    ],
+    "vencejo": [
+      "swift",
+      "swift__Noun__1",
+      "__en_gloss_Pt7lwA--_swift__Noun__1",
+      "animal",
+      "7a5179eecc0fe18760ba615f92603372ae3fe302860098a019e15927551fee3b"
+    ],
+    "verde esmeralda": [
+      "emerald",
+      "emerald__Noun__1",
+      "__en_gloss_Uwa9Uw--_emerald__Noun__1",
+      "color",
+      "d6838c357444c5ad16992daa4e21303cb3bca71e3b17a3dbdc4c91613d2fe0c6"
+    ],
+    "vestido de bano": [
+      "swimsuit",
+      "swimsuit__Noun__1",
+      "__en_gloss_YZ12-Q--_swimsuit__Noun__1",
+      "physical-object",
+      "dab4028d6b96704cefe675e35e9fd06f2051712750df8d7f4144e715c7ef1a22"
+    ],
+    "vincha": [
+      "headband",
+      "headband__Noun__1",
+      "__en_gloss_x4sVdw--_headband__Noun__1",
+      "material",
+      "eb878137cddbde3b308f39ad21997be63c84c787111a5afc7842abc411c20669"
+    ],
+    "violoncelo": [
+      "cello",
+      "cello__Noun__1",
+      "__en_gloss_39te-g--_cello__Noun__1",
+      "physical-object",
+      "94da65cda803c30e852f5ab29d4a9f6375e5284f30c249a9b687eb636a0adf10"
+    ],
+    "violonchelo": [
+      "cello",
+      "cello__Noun__1",
+      "__en_gloss_39te-g--_cello__Noun__1",
+      "physical-object",
+      "94da65cda803c30e852f5ab29d4a9f6375e5284f30c249a9b687eb636a0adf10"
+    ],
+    "virgulto": [
+      "sapling",
+      "sapling__Noun__1",
+      "__en_gloss_z98fLQ--_sapling__Noun__1",
+      "botany",
+      "256f77e2af2706a9c7a410dc3334a022df05df2ea7d79845109087f6e1bb39ac"
+    ],
+    "yac": [
+      "yak",
+      "yak__Noun__1",
+      "__en_gloss_MkRDqw--_yak__Noun__1",
+      "animal",
+      "1ca41de2ee7635f480692bbcbe4c50664bc88e54efc36a85d9f1665d7a67e779"
+    ],
+    "yacija": [
+      "bed",
+      "bed__Noun__1",
+      "__en_gloss_FJRA4g--_bed__Noun__1",
+      "physical-object",
+      "3a436961511c068e52be935077db1c3a3b7d84f5a69a221a6381f087e5a6748e"
+    ],
+    "zapallo": [
+      "squash",
+      "squash__Noun__2",
+      "__en_gloss_XrCNgQ--_squash__Noun__2",
+      "botany",
+      "972af7d13cc69fbddd231355f8b2b9b3f3d66048e8abe4bf2bc84cff585adef2"
+    ]
+  },
+  "he": {
+    "אבזם": [
+      "buckle",
+      "buckle__Noun__1",
+      "__en_gloss_8ieeGw--_buckle__Noun__1",
+      "material",
+      "58bc550556baecaa7d303ecb0d2bd13e8edf75af8c6f5ddfef3c3d19217f2b01"
+    ],
+    "אגרטל": [
+      "vase",
+      "vase__Noun__1",
+      "__en_gloss_0VLILA--_vase__Noun__1",
+      "physical-object",
+      "67848ebcd8da1aaa586ea9c9a58aabc6d18d2808e88c1ade3db2cadf5ab48757"
+    ],
+    "אולמוס": [
+      "elm",
+      "elm__Noun__1",
+      "__en_gloss_Oc7lAg--_elm__Noun__1",
+      "botany",
+      "a48821119103fa4edcad90425acb67c31942a1d26ebed817b18056b66e0100a1"
+    ],
+    "אוקרינה": [
+      "ocarina",
+      "ocarina__Noun__1",
+      "__en_gloss_39te-g--_ocarina__Noun__1",
+      "physical-object",
+      "94da65cda803c30e852f5ab29d4a9f6375e5284f30c249a9b687eb636a0adf10"
+    ],
+    "אורגן": [
+      "organ",
+      "organ__Noun__1",
+      "__en_gloss_39te-g--_organ__Noun__1",
+      "physical-object",
+      "94da65cda803c30e852f5ab29d4a9f6375e5284f30c249a9b687eb636a0adf10"
+    ],
+    "אירוס": [
+      "iris",
+      "iris__Noun__1",
+      "__en_gloss_skXGrw--_iris__Noun__1",
+      "botany",
+      "ffdcb9d5c9ae843c67afa58df895ca61808a5528e5c1b894da973dc733c72c44"
+    ],
+    "אנפה": [
+      "heron",
+      "heron__Noun__1",
+      "__en_gloss_Pt7lwA--_heron__Noun__1",
+      "animal",
+      "7a5179eecc0fe18760ba615f92603372ae3fe302860098a019e15927551fee3b"
+    ],
+    "אנקור": [
+      "sparrow",
+      "sparrow__Noun__1",
+      "__en_gloss_HpLx7w--_sparrow__Noun__1",
+      "animal",
+      "c0c31eb838df12ddaa7fee6ab9d3ad9f6a71f42c6e038e81aa17ab7779ac8e92"
+    ],
+    "אריח": [
+      "tile",
+      "tile__Noun__1",
+      "__en_gloss_6Q5XmQ--_tile__Noun__1",
+      "material",
+      "0a5ddffb7868e5f773cd0e14091a3190309fe59418abe6dd946764aa238ec87f"
+    ],
+    "ארמדיל": [
+      "armadillo",
+      "armadillo__Noun__1",
+      "__en_gloss_TW1tcA--_armadillo__Noun__1",
+      "animal",
+      "0e34406ce9d9a6005cac1978592427d18a0e06f9e643acc94f5d0fa2d8883429"
+    ],
+    "אשוחית": [
+      "spruce",
+      "spruce__Noun__1",
+      "__en_gloss_xKwBeA--_spruce__Noun__1",
+      "botany",
+      "9eb56cbafe3951c4c9deb9c85707886395da28e533f328e159f2242fda221c65"
+    ],
+    "בולדוג": [
+      "bulldog",
+      "bulldog__Noun__1",
+      "__en_gloss_mjN9pg--_bulldog__Noun__1",
+      "animal",
+      "5688126e5f84996c14e4c3d666fc2695e71a472cc5c55021a9e1ec77835d79db"
+    ],
+    "בנג'ו": [
+      "banjo",
+      "banjo__Noun__1",
+      "__en_gloss_oqWpnQ--_banjo__Noun__1",
+      "physical-object",
+      "bb4a24ba466543ac528550659c03a16dee53e002d8762b3f8879a79a7167bb58"
+    ],
+    "בסון": [
+      "bassoon",
+      "bassoon__Noun__1",
+      "__en_gloss_kSrIVQ--_bassoon__Noun__1",
+      "physical-object",
+      "e76a8ddcc9536cf5ce4ba7b4e4fe648db61eae47b3ba2e844f2764a155c105ed"
+    ],
+    "בקלה": [
+      "cod",
+      "cod__Noun__1",
+      "__en_gloss_JTM2Dg--_cod__Noun__1",
+      "animal",
+      "6c3d6bdd49474d5b1b0b063600ed409eecae66d35254934c59cbece7ec02d9ba"
+    ],
+    "גבתון": [
+      "bunting",
+      "bunting__Noun__2",
+      "__en_gloss_Pt7lwA--_bunting__Noun__2",
+      "animal",
+      "7a5179eecc0fe18760ba615f92603372ae3fe302860098a019e15927551fee3b"
+    ],
+    "גופיה": [
+      "singlet",
+      "singlet__Noun__1",
+      "__en_gloss_cV5Ypw--_singlet__Noun__1",
+      "physical-object",
+      "a1489852e017e19fd0a9643b008ed15fddf2ba22d4e75383214b5895b6225382"
+    ],
+    "גיגית": [
+      "tub",
+      "tub__Noun__1",
+      "__en_gloss_mJeDtQ--_tub__Noun__1",
+      "physical-object",
+      "7dbfab5bc2491ddaecb69c34350d17e53ca8b15849957572fa340d5688589134"
+    ],
+    "גירית": [
+      "badger",
+      "badger__Noun__1",
+      "__en_gloss_sFRv4g--_badger__Noun__1",
+      "animal",
+      "577e1a2b383b67547c2ccab9336edcce0d6bf424b1b80311330f36300ce6e3ea"
+    ],
+    "גלגל הגה": [
+      "helm",
+      "helm__Noun__1",
+      "__en_gloss_2lRNWQ--_helm__Noun__1",
+      "physical-object",
+      "d4c249614e8c0e9d2877ecb0a2b740c3400b47bcfbeecbca2e570f1b1849b104"
+    ],
+    "דוב נמלים": [
+      "anteater",
+      "anteater__Noun__1",
+      "__en_gloss_ncZTZg--_anteater__Noun__1",
+      "animal",
+      "e645af8e0e4e3646cd24bc3eaf937cbd652e2dc7ad47be36f2c50fa8cbc23810"
+    ],
+    "דיה": [
+      "kite",
+      "kite__Noun__1",
+      "__en_gloss_KaNaUQ--_kite__Noun__1",
+      "animal",
+      "5b94cfd56d4f6c65e90e900523a8abd37747d9d4cfaeee686bbba9148a96d1b3"
+    ],
+    "ואזה": [
+      "vase",
+      "vase__Noun__1",
+      "__en_gloss_0VLILA--_vase__Noun__1",
+      "physical-object",
+      "67848ebcd8da1aaa586ea9c9a58aabc6d18d2808e88c1ade3db2cadf5ab48757"
+    ],
+    "וילון": [
+      "curtain",
+      "curtain__Noun__1",
+      "__en_gloss_ycYK7g--_curtain__Noun__1",
+      "material",
+      "079251666c10bf9f912cfeb5c64481b97e2b5340e9b90c0f69db9d7d0a34f304"
+    ],
+    "וסט": [
+      "waistcoat",
+      "waistcoat__Noun__1",
+      "__en_gloss_9IJLJw--_waistcoat__Noun__1",
+      "physical-object",
+      "b3fc70d1d78adb485b68a29f27f4493305ec2e5bcbbc86c322ef852d4619ecc5"
+    ],
+    "זבוב": [
+      "fly",
+      "fly__Noun__1",
+      "__en_gloss_Xch2mg--_fly__Noun__1",
+      "animal",
+      "ab90a246cf801cfead4f6178357f88a3664a5286c10cc1cfa033f9f3a4d68f98"
+    ],
+    "זרזיר": [
+      "starling",
+      "starling__Noun__1",
+      "__en_gloss_Pt7lwA--_starling__Noun__1",
+      "animal",
+      "7a5179eecc0fe18760ba615f92603372ae3fe302860098a019e15927551fee3b"
+    ],
+    "חסילון": [
+      "shrimp",
+      "shrimp__Noun__1",
+      "__en_gloss_446Uqg--_shrimp__Noun__1",
+      "animal",
+      "663a2ef3e0649d9e1e535c7bd2677802693c6c49621b8252d690bbce65a3b293"
+    ],
+    "חשוק": [
+      "hoop",
+      "hoop__Noun__1",
+      "__en_gloss_Ss-3lQ--_hoop__Noun__1",
+      "material",
+      "90019f04ec58133e058d55b680950a326c4cc87089c786a09f00ffbab1fae3a7"
+    ],
+    "טרומבון": [
+      "trombone",
+      "trombone__Noun__1",
+      "__en_gloss_HK9nGg--_trombone__Noun__1",
+      "physical-object",
+      "75454a0b337fb1b5ded81995de8737759de880db1453dd4e90fb3a497fc2532e"
+    ],
+    "טרמיט": [
+      "termite",
+      "termite__Noun__1",
+      "__en_gloss_IAnSbw--_termite__Noun__1",
+      "animal",
+      "db7304319ed7d941faf3deccd35e8ce38dadc68ea9e8e1d9511b12317bc5b688"
+    ],
+    "יאק": [
+      "yak",
+      "yak__Noun__1",
+      "__en_gloss_MkRDqw--_yak__Noun__1",
+      "animal",
+      "1ca41de2ee7635f480692bbcbe4c50664bc88e54efc36a85d9f1665d7a67e779"
+    ],
+    "יכטה": [
+      "yacht",
+      "yacht__Noun__1",
+      "__en_gloss_fLgGVw--_yacht__Noun__1",
+      "physical-object",
+      "0462c533dc8018b487c640af5b3ca2ffd6e5b922e239526f9570b80540fe2b9c"
+    ],
+    "יען": [
+      "ostrich",
+      "ostrich__Noun__1",
+      "__en_gloss_92Ctkg--_ostrich__Noun__1",
+      "animal",
+      "f9494cdb9bc1a96081cce8cd0de71d8a426454fdab64bb3698a559a53b16c1d2"
+    ],
+    "יקינתון": [
+      "hyacinth",
+      "hyacinth__Noun__1",
+      "__en_gloss_4-xkxg--_hyacinth__Noun__1",
+      "botany",
+      "a40d494a3af4c0ff507f195d18476de640d1527906e38ca80736370641e426a7"
+    ],
+    "יתוש": [
+      "mosquito",
+      "mosquito__Noun__1",
+      "__en_gloss_ShfIPA--_mosquito__Noun__1",
+      "animal",
+      "d0e2b91a1a549930a7e461e8a8a62733ccbe476b981a74869acc9600ad9f5c95"
+    ],
+    "כולכית": [
+      "mosquito",
+      "mosquito__Noun__1",
+      "__en_gloss_ShfIPA--_mosquito__Noun__1",
+      "animal",
+      "d0e2b91a1a549930a7e461e8a8a62733ccbe476b981a74869acc9600ad9f5c95"
+    ],
+    "כלי חרס": [
+      "pottery",
+      "pottery__Noun__1",
+      "__en_gloss_C2X-MA--_pottery__Noun__1",
+      "material",
+      "1ef7ea37b19b76c908b0c7a057fac0f08c8b7fc88897777dee5629272d1f2777"
+    ],
+    "כליבה": [
+      "clamp",
+      "clamp__Noun__1",
+      "__en_gloss_Ztcr2w--_clamp__Noun__1",
+      "physical-object",
+      "24c8508d8c065bd971a9609ad22462f03f9b1afae3d8e18b9c3f1575b87b013e"
+    ],
+    "כנרית": [
+      "canary",
+      "canary__Noun__1",
+      "__en_gloss_wbPOWw--_canary__Noun__1",
+      "animal",
+      "7c71f9ef1bf191efc4b4c5d3e7d501e680969b6d5229a50a9f231c41035ccad0"
+    ],
+    "כר": [
+      "cushion",
+      "cushion__Noun__1",
+      "__en_gloss_nvofMQ--_cushion__Noun__1",
+      "material",
+      "b85834b24e28ae7ad33e0c1b93d87f7e238efee38d8e31f33053d0468d198775"
+    ],
+    "לובסטר": [
+      "lobster",
+      "lobster__Noun__1",
+      "__en_gloss_i-G-kA--_lobster__Noun__1",
+      "animal",
+      "afcabd80cc36dd34d72f7086cf4b6a29da419e278a8f5fd91f1a2ebd0594b32e"
+    ],
+    "מברג": [
+      "screwdriver",
+      "screwdriver__Noun__1",
+      "__en_gloss_xWujHw--_screwdriver__Noun__1",
+      "physical-object",
+      "7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
+    ],
+    "מגב": [
+      "squeegee",
+      "squeegee__Noun__1",
+      "__en_gloss_xuLaUg--_squeegee__Noun__1",
+      "physical-object",
+      "b4edc72eac432b3648cb8e16e0c6fb611ff8e84449aa4401534682d6342116e3"
+    ],
+    "מגפון": [
+      "megaphone",
+      "megaphone__Noun__1",
+      "__en_gloss_mIta7A--_megaphone__Noun__1",
+      "physical-object",
+      "723f939ff3ba49e59c705feaeeec62e19bc51c7031a6604e2e1f4db07fb0db11"
+    ],
+    "מגרדה": [
+      "grater",
+      "grater__Noun__1",
+      "__en_gloss_PJ7XoQ--_grater__Noun__1",
+      "physical-object",
+      "bf03fd3c493b092acad298e1fb3142db54168895f3754245d4971440db29da30"
+    ],
+    "מגרדת": [
+      "grater",
+      "grater__Noun__1",
+      "__en_gloss_PJ7XoQ--_grater__Noun__1",
+      "physical-object",
+      "bf03fd3c493b092acad298e1fb3142db54168895f3754245d4971440db29da30"
+    ],
+    "מגררת": [
+      "grater",
+      "grater__Noun__1",
+      "__en_gloss_PJ7XoQ--_grater__Noun__1",
+      "physical-object",
+      "bf03fd3c493b092acad298e1fb3142db54168895f3754245d4971440db29da30"
+    ],
+    "מדחף": [
+      "propeller",
+      "propeller__Noun__1",
+      "__en_gloss_8NpDTA--_propeller__Noun__1",
+      "physical-object",
+      "03f64e8d8ee9a33c061514b861e412d7ee0a397cc90218fb5f59720c7e7acc4c"
+    ],
+    "מדפסת": [
+      "printer",
+      "printer__Noun__1",
+      "__en_gloss_Oy6HDg--_printer__Noun__1",
+      "physical-object",
+      "e634a5bc8692ae1cd15c384840b7d004ec7e1bde6f3e726d4617501ab20ea31e"
+    ],
+    "מדרג": [
+      "gradient",
+      "gradient__Noun__1",
+      "__en_gloss_FsmMnw--_gradient__Noun__1",
+      "color",
+      "b58d8464172dda7e4f712fa52fcd46bbcf235b88f23829018367311ba9e6b801"
+    ],
+    "מונוכרומטי": [
+      "monochrome",
+      "monochrome__Adjective__1",
+      "__en_gloss_KaVRxg--_monochrome__Adjective__1",
+      "color",
+      "af491da075bf95098fbbec24fd3b2d87c87bb92273e0f2daf5e72e5080e9f128"
+    ],
+    "מחוך": [
+      "corset",
+      "corset__Noun__1",
+      "__en_gloss_IIE9yw--_corset__Noun__1",
+      "physical-object",
+      "d02c222e0e5f02d2f6dc412c4e818fcfc57277b9c57900910d01884270652e2b"
+    ],
+    "מחרטה": [
+      "lathe",
+      "lathe__Noun__2",
+      "__en_gloss_pbFxtg--_lathe__Noun__2",
+      "physical-object",
+      "a133d1cabfca332861784b6f4076b7ca99a92e95f1dd814efb9e43df404f558b"
+    ],
+    "מטיל": [
+      "ingot",
+      "ingot__Noun__1",
+      "__en_gloss_eZ-2Og--_ingot__Noun__1",
+      "material",
+      "a3408110fb90145821e24d85953e50c7c97da8557a4f3dc7ecafd2b09a9dafaa"
+    ],
+    "מכוש": [
+      "pickaxe",
+      "pickaxe__Noun__1",
+      "__en_gloss_blir3g--_pickaxe__Noun__1",
+      "physical-object",
+      "a676d7400ff1bafb7fe8f25eacf46994b3b35ca89f5cfea426facea603542cc2"
+    ],
+    "מכנסיים": [
+      "pants",
+      "pants__Noun__1",
+      "__en_gloss_2u85Ow--_pants__Noun__1",
+      "physical-object",
+      "740823089895da940d1644cde935d64caf6894fd4883326981035c10db6176c4"
+    ],
+    "מכנסיים קצרים": [
+      "shorts",
+      "shorts__Noun__2",
+      "__en_gloss_TE-bqw--_shorts__Noun__2",
+      "physical-object",
+      "7538952462e87773ce57cefceb720c54f5f6b6b46a9c58720cb17090b50412b9"
+    ],
+    "ממותה": [
+      "mammoth",
+      "mammoth__Noun__1",
+      "__en_gloss_gZEY0w--_mammoth__Noun__1",
+      "animal",
+      "cfebac76921cfb0b86c0d1486fefa8fa57c85bbb3a5eafb0da41c1e7d6632b6b"
+    ],
+    "ממחטה": [
+      "handkerchief",
+      "handkerchief__Noun__1",
+      "__en_gloss_94V8xg--_handkerchief__Noun__1",
+      "material",
+      "c51d0cd494e7487af9ce8e29bd3bff1c53bc1a3931ce6bda158e8aca62eada24"
+    ],
+    "מנעלן": [
+      "shoebill",
+      "shoebill__Noun__1",
+      "__en_gloss_uFFAGA--_shoebill__Noun__1",
+      "animal",
+      "a22509b1b44524cfae82c56615a334db822a9b6e3c272f6537b717c3872b9ac5"
+    ],
+    "מסמר": [
+      "nail",
+      "nail__Noun__1",
+      "__en_gloss_d114sQ--_nail__Noun__1",
+      "material",
+      "87dc12280a5eb9bdcbec50ba1b23691a441b8d0ff52015d288d32171fd92e657"
+    ],
+    "מספריים": [
+      "scissors",
+      "scissors__Noun__1",
+      "__en_gloss_BHOoBQ--_scissors__Noun__1",
+      "physical-object",
+      "b212c496745af5bf314a3e02be2fc4d590b77da4bea1376f3ce03e273d8bd973"
+    ],
+    "מעדר": [
+      "hoe",
+      "hoe__Noun__1",
+      "__en_gloss_7s2SQA--_hoe__Noun__1",
+      "physical-object",
+      "dc22571537db72c535834e85dcc546cab67ed5e9850c34b2a2c6b36238baa441"
+    ],
+    "מעיל": [
+      "coat",
+      "coat__Noun__1",
+      "__en_gloss_PPoNxw--_coat__Noun__1",
+      "physical-object",
+      "b777515f40b11296e483987b67da15dcde3f34ddfd9fd8715fd26e4c034ce7a8"
+    ],
+    "מעצד": [
+      "adze",
+      "adze__Noun__1",
+      "__en_gloss_cjZVDw--_adze__Noun__1",
+      "physical-object",
+      "84d278e0388ea0ea4c668707a4d7d2229145181102165dc3a2b6f31d548440d5"
+    ],
+    "מפוחית יד": [
+      "concertina",
+      "concertina__Noun__1",
+      "__en_gloss_39te-g--_concertina__Noun__1",
+      "physical-object",
+      "94da65cda803c30e852f5ab29d4a9f6375e5284f30c249a9b687eb636a0adf10"
+    ],
+    "מקדחה": [
+      "drill",
+      "drill__Noun__1",
+      "__en_gloss_xWujHw--_drill__Noun__1",
+      "physical-object",
+      "7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
+    ],
+    "מתכתי": [
+      "metallic",
+      "metallic__Adjective__1",
+      "__en_gloss_ynwbMA--_metallic__Adjective__1",
+      "material",
+      "8c8a7c61d34b4576f07302fa96aa17dc55adc720cf21c1dbb95100647d15eefb"
+    ],
+    "נטיף": [
+      "stalactite",
+      "stalactite__Noun__1",
+      "__en_gloss_xK81rQ--_stalactite__Noun__1",
+      "material",
+      "e70a3b67b82da198cd47a61932604dfa7767aa97bd13a4ba23da72ebc5838f0a"
+    ],
+    "ניבתן": [
+      "walrus",
+      "walrus__Noun__1",
+      "__en_gloss_k6CrxQ--_walrus__Noun__1",
+      "animal",
+      "1ef43c465cbffd6a168067cf41f80fcdc4db3087d429e349794510f09b49b3d6"
+    ],
+    "סוודר": [
+      "sweater",
+      "sweater__Noun__1",
+      "__en_gloss_n2d-ZA--_sweater__Noun__1",
+      "physical-object",
+      "d09c7a1918709ce66206d1d5bc4935addc2e87db67c1f819e6e1433062a3afc5"
+    ],
+    "סוריקטה": [
+      "meerkat",
+      "meerkat__Noun__1",
+      "__en_gloss_NT91vA--_meerkat__Noun__1",
+      "animal",
+      "84c81de06d1e5c61d17461c9288f4920bd6c1f5f23e3457fa9088b82f10f0faf"
+    ],
+    "סנדל": [
+      "sandal",
+      "sandal__Noun__1",
+      "__en_gloss_hCAatw--_sandal__Noun__1",
+      "physical-object",
+      "d2c4fa40e4be3bc7e94fefe952f092307dddb23472eec7676b0208b62bafc121"
+    ],
+    "סנה": [
+      "bramble",
+      "bramble__Noun__1",
+      "__en_gloss_YBDRBw--_bramble__Noun__1",
+      "botany",
+      "d15cd92c032b18fcd8dcf8b0b71a7b6dae25c98edd993ec648392c2bff45796f"
+    ],
+    "סנונית": [
+      "swallow",
+      "swallow__Noun__2",
+      "__en_gloss_Pt7lwA--_swallow__Noun__2",
+      "animal",
+      "7a5179eecc0fe18760ba615f92603372ae3fe302860098a019e15927551fee3b"
+    ],
+    "סס": [
+      "moth",
+      "moth__Noun__1",
+      "__en_gloss_TBv34w--_moth__Noun__1",
+      "animal",
+      "bf29a99eb9826d20da29ccaceafc8720c3712c8b97b789e01a59f7f192644b66"
+    ],
+    "סקסופון": [
+      "saxophone",
+      "saxophone__Noun__1",
+      "__en_gloss_LPqFiA--_saxophone__Noun__1",
+      "physical-object",
+      "6ac50a5282ebf1ddc81ad0170190e8d6f37efb02a8351c853cceac949b4dd141"
+    ],
+    "סרטן הנהרות": [
+      "crayfish",
+      "crayfish__Noun__1",
+      "__en_gloss_5q-nRA--_crayfish__Noun__1",
+      "animal",
+      "3f2860f8f051d2a229c6880fda894888bb11154c09b0dee3c35b65f0e9176743"
+    ],
+    "עגור": [
+      "crane",
+      "crane__Noun__1",
+      "__en_gloss_Pt7lwA--_crane__Noun__1",
+      "animal",
+      "7a5179eecc0fe18760ba615f92603372ae3fe302860098a019e15927551fee3b"
+    ],
+    "עוף חול": [
+      "phoenix",
+      "phoenix__Noun__1",
+      "__en_gloss_7SfpRg--_phoenix__Noun__1",
+      "animal",
+      "d7b6765ddd4f18e0819d1b72902e368ffa510883e0936236b49af4691577e64a"
+    ],
+    "עורב מזרע": [
+      "rook",
+      "rook__Noun__1",
+      "__en_gloss_Pt7lwA--_rook__Noun__1",
+      "animal",
+      "7a5179eecc0fe18760ba615f92603372ae3fe302860098a019e15927551fee3b"
+    ],
+    "עורבני": [
+      "jay",
+      "jay__Noun__1",
+      "__en_gloss_Pt7lwA--_jay__Noun__1",
+      "animal",
+      "7a5179eecc0fe18760ba615f92603372ae3fe302860098a019e15927551fee3b"
+    ],
+    "עזניה": [
+      "vulture",
+      "vulture__Noun__1",
+      "__en_gloss_Pt7lwA--_vulture__Noun__1",
+      "animal",
+      "7a5179eecc0fe18760ba615f92603372ae3fe302860098a019e15927551fee3b"
+    ],
+    "עט": [
+      "pen",
+      "pen__Noun__2",
+      "__en_gloss_T4HB4w--_pen__Noun__2",
+      "physical-object",
+      "97cdc9e302ec8dc8abe1389aa60ece8fe2e5744bb38b34e7b7738934ec067451"
+    ],
+    "ערמוני": [
+      "maroon",
+      "maroon__Noun__2",
+      "__en_gloss_hIkcng--_maroon__Noun__2",
+      "color",
+      "03592a5d64b5ff9e26f756af40f078e2582e8500efedb34304304dd20a2cdbb2"
+    ],
+    "פיילה": [
+      "tub",
+      "tub__Noun__1",
+      "__en_gloss_mJeDtQ--_tub__Noun__1",
+      "physical-object",
+      "7dbfab5bc2491ddaecb69c34350d17e53ca8b15849957572fa340d5688589134"
+    ],
+    "פינגוין": [
+      "penguin",
+      "penguin__Noun__1",
+      "__en_gloss_gWurKA--_penguin__Noun__1",
+      "animal",
+      "f683f11b6bc4e96b28610ed8fb0e795d6dac138ba8428cd848d50becf0d34ca9"
+    ],
+    "פינצטה": [
+      "tweezers",
+      "tweezers__Noun__1",
+      "__en_gloss_eNsvQA--_tweezers__Noun__1",
+      "material",
+      "ba959cbae84b0470c766dc53b9d53cb816cedf87ac86a878bf12a55085aaee58"
+    ],
+    "פלומה": [
+      "plume",
+      "plume__Noun__1",
+      "__en_gloss_BSzjMQ--_plume__Noun__1",
+      "animal",
+      "6d5574dcf83c8c42bdd8e713d8bb1a1b6f99572f5528c30739e7e5d686d9edfa"
+    ],
+    "פלטינה": [
+      "platinum",
+      "platinum__Noun__1",
+      "__en_gloss_wPiVDg--_platinum__Noun__1",
+      "material",
+      "03ecab669ba200ba17f994677e88894400fd627e6f70439247ce0cbda8ca9a20"
+    ],
+    "פלס": [
+      "level",
+      "level__Noun__1",
+      "__en_gloss_xWujHw--_level__Noun__1",
+      "physical-object",
+      "7c9bbe5ec9b3fb774e8fa0f54247e93c34ddf8e5d16fe3073420de0ae81a262d"
+    ],
+    "פצירה": [
+      "file",
+      "file__Noun__3",
+      "__en_gloss_txofuA--_file__Noun__3",
+      "physical-object",
+      "7728f6fb46e33d1eb05b9a77d00f1b32da07e8cd12ed91752a12083a9f18934f"
+    ],
+    "פרווה": [
+      "fur",
+      "fur__Noun__1",
+      "__en_gloss_mL323Q--_fur__Noun__1",
+      "animal",
+      "0a8da725ff18fc220f4976bb119c9b763034196851213b94e6437c4921654ee6"
+    ],
+    "צ'מבלו": [
+      "harpsichord",
+      "harpsichord__Noun__1",
+      "__en_gloss_39te-g--_harpsichord__Noun__1",
+      "physical-object",
+      "94da65cda803c30e852f5ab29d4a9f6375e5284f30c249a9b687eb636a0adf10"
+    ],
+    "ציאן": [
+      "cyan",
+      "cyan__Noun__1",
+      "__en_gloss_dWncqA--_cyan__Noun__1",
+      "color",
+      "bf1f9ac44d0b42946d5f06f0561b2abc0c773cde396e815c89092f44bed29a24"
+    ],
+    "ציצית ראש": [
+      "crest",
+      "crest__Noun__1",
+      "__en_gloss_9lzSUA--_crest__Noun__1",
+      "animal",
+      "d840b0d0c9704ea2205454fbf5093102deabd3b2f0fb7ee36bb4bf01aefe4e9f"
+    ],
+    "ציתר": [
+      "zither",
+      "zither__Noun__1",
+      "__en_gloss_39te-g--_zither__Noun__1",
+      "physical-object",
+      "94da65cda803c30e852f5ab29d4a9f6375e5284f30c249a9b687eb636a0adf10"
+    ],
+    "צרצר": [
+      "cricket",
+      "cricket__Noun__1",
+      "__en_gloss_IAnSbw--_cricket__Noun__1",
+      "animal",
+      "db7304319ed7d941faf3deccd35e8ce38dadc68ea9e8e1d9511b12317bc5b688"
+    ],
+    "קונאי": [
+      "kunai",
+      "kunai__Noun__1",
+      "__en_gloss_zD-3FA--_kunai__Noun__1",
+      "physical-object",
+      "aef7979ccdac3203dfadc960350900110dea16cf535aefa05fc23634a5b70650"
+    ],
+    "קופסית קישוט": [
+      "locket",
+      "locket__Noun__1",
+      "__en_gloss_wl4huw--_locket__Noun__1",
+      "physical-object",
+      "a3e2b5b6f2617ab1ecdd9bde14f8e689036c2c5e6590a03170f0269659cf3011"
+    ],
+    "קוקייה": [
+      "cuckoo",
+      "cuckoo__Noun__1",
+      "__en_gloss_Ic30jw--_cuckoo__Noun__1",
+      "animal",
+      "c18ddbc3b1076ac5f9569aeac2ed822efaf996277b7e668203c1fd71764d320f"
+    ],
+    "קוקייה רצנית": [
+      "roadrunner",
+      "roadrunner__Noun__1",
+      "__en_gloss_KALZ-A--_roadrunner__Noun__1",
+      "animal",
+      "a3b016faa7bbfb48fc913553138bd5d65e1766a71081f69a76066d1d99e92339"
+    ],
+    "קורדרוי": [
+      "corduroy",
+      "corduroy__Noun__1",
+      "__en_gloss_gHnnIQ--_corduroy__Noun__1",
+      "material",
+      "a0b92117a2ce030bae18b319d3ba471ccadb5af8e5f0b91b6b1fdf34d283e2a5"
+    ],
+    "קלרנית": [
+      "clarinet",
+      "clarinet__Noun__1",
+      "__en_gloss_yJvDSQ--_clarinet__Noun__1",
+      "physical-object",
+      "3d718d2ecf1b1135c6aa32ad3c79284854705422323c66f3ce7de2bc80394d76"
+    ],
+    "קן": [
+      "nest",
+      "nest__Noun__1",
+      "__en_gloss_KLgERA--_nest__Noun__1",
+      "animal",
+      "1204990f234dda190e542931fc8dbfd644be814b22d77ada74b41829f3fe4fd2"
+    ],
+    "קנבס": [
+      "canvas",
+      "canvas__Noun__1",
+      "__en_gloss_O8TZsw--_canvas__Noun__1",
+      "material",
+      "4cf9b3253da82f1e25d922555a80d0456494af907b5acd179add036792123dec"
+    ],
+    "קנקן": [
+      "jug",
+      "jug__Noun__1",
+      "__en_gloss_DOYtUQ--_jug__Noun__1",
+      "physical-object",
+      "5a5ac0e10b70933a3bc2b2936619ea13f02ed12e4bde0412b298ef528142d1ed"
+    ],
+    "קסת": [
+      "inkwell",
+      "inkwell__Noun__1",
+      "__en_gloss_b-uI9w--_inkwell__Noun__1",
+      "physical-object",
+      "990516bf179097ce077e74b59f0f91e95b038db33d493fefd5abc11b36259c2e"
+    ],
+    "קקדו": [
+      "cockatoo",
+      "cockatoo__Noun__1",
+      "__en_gloss_V0Cinw--_cockatoo__Noun__1",
+      "animal",
+      "9e5b3d53982c82e689e184e5b5774740a5b75cc8b66d3757b7de83c489ee2bb7"
+    ],
+    "קרוולה": [
+      "caravel",
+      "caravel__Noun__1",
+      "__en_gloss_gg1nkw--_caravel__Noun__1",
+      "physical-object",
+      "583b5b01de548d15ec94c7a78776f59a02cfafbf9fd4021c3a046aa8c0942a53"
+    ],
+    "רב חובל": [
+      "captain",
+      "captain__Noun__1",
+      "__en_gloss_WmU61Q--_captain__Noun__1",
+      "physical-object",
+      "df07f928d7974a23423736f4f0cb0726f2e203f061870c3976e9fa44c0b9f389"
+    ],
+    "רוזמרין": [
+      "rosemary",
+      "rosemary__Noun__1",
+      "__en_gloss_Kf5AkQ--_rosemary__Noun__1",
+      "botany",
+      "3b72e591cda2d41fa9da4ef9180a5659505b99be4df535f25414e6780c94a7d2"
+    ],
+    "שבוט": [
+      "cod",
+      "cod__Noun__1",
+      "__en_gloss_JTM2Dg--_cod__Noun__1",
+      "animal",
+      "6c3d6bdd49474d5b1b0b063600ed409eecae66d35254934c59cbece7ec02d9ba"
+    ],
+    "שבטבט": [
+      "horsetail",
+      "horsetail__Noun__1",
+      "__en_gloss_Qo8KbQ--_horsetail__Noun__1",
+      "botany",
+      "31a5e95da214ca52489d5c9c519abeb1f4194e53be19bf482d6a89be73018dc6"
+    ],
+    "שופין": [
+      "file",
+      "file__Noun__3",
+      "__en_gloss_txofuA--_file__Noun__3",
+      "physical-object",
+      "7728f6fb46e33d1eb05b9a77d00f1b32da07e8cd12ed91752a12083a9f18934f"
+    ],
+    "שוקת": [
+      "trough",
+      "trough__Noun__1",
+      "__en_gloss_4UP5tA--_trough__Noun__1",
+      "physical-object",
+      "9f2a7f20afd9044c048a5d8bff4f83932d06ae68e1b6b5388898ea3a2285334d"
+    ],
+    "שמיכה": [
+      "blanket",
+      "blanket__Noun__1",
+      "__en_gloss_jr5nrA--_blanket__Noun__1",
+      "material",
+      "ad2a542c84c7060f1f2ec92f6f7d2d675cf1fc8b47e0c75071d86380efabbb53"
+    ],
+    "שפרירית": [
+      "damselfly",
+      "damselfly__Noun__1",
+      "__en_gloss_IAnSbw--_damselfly__Noun__1",
+      "animal",
+      "db7304319ed7d941faf3deccd35e8ce38dadc68ea9e8e1d9511b12317bc5b688"
+    ],
+    "שקיטן": [
+      "flamingo",
+      "flamingo__Noun__1",
+      "__en_gloss_Pt7lwA--_flamingo__Noun__1",
+      "animal",
+      "7a5179eecc0fe18760ba615f92603372ae3fe302860098a019e15927551fee3b"
+    ],
+    "שרימפ": [
+      "shrimp",
+      "shrimp__Noun__1",
+      "__en_gloss_446Uqg--_shrimp__Noun__1",
+      "animal",
+      "663a2ef3e0649d9e1e535c7bd2677802693c6c49621b8252d690bbce65a3b293"
+    ],
+    "שרימפס": [
+      "shrimp",
+      "shrimp__Noun__1",
+      "__en_gloss_446Uqg--_shrimp__Noun__1",
+      "animal",
+      "663a2ef3e0649d9e1e535c7bd2677802693c6c49621b8252d690bbce65a3b293"
+    ],
+    "תוף": [
+      "drum",
+      "drum__Noun__1",
+      "__en_gloss_39te-g--_drum__Noun__1",
+      "physical-object",
+      "94da65cda803c30e852f5ab29d4a9f6375e5284f30c249a9b687eb636a0adf10"
+    ],
+    "תחרה": [
+      "lace",
+      "lace__Noun__1",
+      "__en_gloss_jr5nrA--_lace__Noun__1",
+      "material",
+      "ad2a542c84c7060f1f2ec92f6f7d2d675cf1fc8b47e0c75071d86380efabbb53"
+    ],
+    "תימין": [
+      "thyme",
+      "thyme__Noun__1",
+      "__en_gloss_OO6dAg--_thyme__Noun__1",
+      "botany",
+      "2e3587cb022778640a3adf33693ef660e4c44c067ad91fa1828695e27d3ce4e3"
+    ],
+    "תליון": [
+      "pendant",
+      "pendant__Noun__1",
+      "__en_gloss_UmDaSw--_pendant__Noun__1",
+      "physical-object",
+      "4ea9780269b741013fd9b4712e36016789f064d9d5ab8caa20cee7bb9cf887b6"
+    ],
+    "תמסח": [
+      "crocodile",
+      "crocodile__Noun__1",
+      "__en_gloss_D0bc0g--_crocodile__Noun__1",
+      "animal",
+      "6a64551c19303783af0f8a9d18e776cc24ecdccf602b631bd69130f6a8864114"
+    ],
+    "תנין": [
+      "crocodile",
+      "crocodile__Noun__1",
+      "__en_gloss_D0bc0g--_crocodile__Noun__1",
+      "animal",
+      "6a64551c19303783af0f8a9d18e776cc24ecdccf602b631bd69130f6a8864114"
+    ]
+  }
+}

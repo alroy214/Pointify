@@ -1,0 +1,16 @@
+<resources>
+    <string name="designer_guided_title">Manual design</string>
+    <string name="designer_guided_invalid">Couldn’t create this design. Try another shape or color.</string>
+    <string name="designer_guided_help">Choose a shape and colors.</string>
+    <string name="designer_guided_fill">Fill</string>
+    <string name="designer_guided_outline">Outline</string>
+    <string name="designer_guided_choose">Choose shape</string>
+    <string name="designer_guided_color_default">Default</string>
+    <string name="designer_guided_color_black">Black</string>
+    <string name="designer_guided_color_white">White</string>
+    <string name="designer_guided_color_blue">Blue</string>
+    <string name="designer_guided_color_red">Red</string>
+    <string name="designer_guided_color_green">Green</string>
+    <string name="designer_guided_color_purple">Purple</string>
+    <string name="designer_guided_color_none">None</string>
+</resources>

@@ -46,6 +46,10 @@ class AppLanguageTest {
             val size = localized.getString(R.string.ui_pointer_size_summary, "Pointify", 42)
             assertTrue(tag, size.contains("Pointify"))
             assertTrue(tag, size.contains("42"))
+            if (tag == "he") {
+                assertEquals("עיצוב", localized.getString(Screen.Editor.navLabelRes))
+                assertEquals("התאמה אישית", localized.getString(Screen.Editor.titleRes))
+            }
         }
     }
 }

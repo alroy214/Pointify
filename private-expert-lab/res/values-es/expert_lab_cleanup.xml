@@ -1,0 +1,5 @@
+<resources>
+    <string name="expert_lab_remove">Eliminar modelos locales de Expert</string>
+    <string name="expert_lab_remove_note">Se liberarán unos 1,9 GB. Tus diseños guardados se conservarán.</string>
+    <string name="expert_lab_remove_failed">No se pudieron eliminar los modelos. Si Expert está generando un cursor, detén la generación y vuelve a intentarlo.</string>
+</resources>

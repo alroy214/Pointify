@@ -6,8 +6,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -46,7 +44,6 @@ import kotlin.math.roundToInt
 
 private val HOTSPOT_MARKER = Color(0xffd23b57)
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun EditorControls(
     d: PointerDesign,
@@ -57,7 +54,7 @@ internal fun EditorControls(
         Panel(stringResource(R.string.ui_shape), reset = {
             onEdit(d.withShape(StudioState().draft.shape))
         }) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BalancedShapeChips {
                 PointerShape.entries.forEach { s ->
                     FilterChip(
                         selected =
@@ -105,16 +102,18 @@ internal fun EditorControls(
 private fun EditorSizeVisibility(d: PointerDesign, onEdit: (PointerDesign) -> Unit) {
     Panel(stringResource(R.string.ui_size_visibility), reset = {
         onEdit(
-            d.copy(sizeDp = PointerLimits.DEFAULT_SIZE_DP, opacity = PointerLimits.MAX_OPACITY)
+            d.withBaseSizeDp(PointerLimits.DEFAULT_SIZE_DP).copy(
+                opacity = PointerLimits.MAX_OPACITY
+            )
         )
     }) {
         ValueSlider(
             stringResource(R.string.ui_size),
-            d.sizeDp,
-            PointerLimits.SIZE,
+            d.baseSizeDp,
+            d.baseSizeRange,
             SliderValueFormat.SizeDp
         ) {
-            onEdit(d.copy(sizeDp = it))
+            onEdit(d.withBaseSizeDp(it))
         }
         ValueSlider(
             stringResource(R.string.ui_transparency),

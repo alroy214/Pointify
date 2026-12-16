@@ -7,6 +7,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -48,8 +50,16 @@ private val PREVIEW_DARK_GRID = Color(0xff333438)
 private val PREVIEW_LIGHT_LABEL = Color(0xff546175)
 private val PREVIEW_DARK_LABEL = Color(0xffc0c9da)
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun Hero(d: PointerDesign, images: LocalImages, wide: Boolean, labelTag: String? = null) {
+internal fun Hero(
+    d: PointerDesign,
+    images: LocalImages,
+    wide: Boolean,
+    labelTag: String? = null,
+    headerActions: @Composable () -> Unit = {},
+    tryAction: (@Composable () -> Unit)? = null
+) {
     Card(
         shape = panelShape,
         colors = CardDefaults.cardColors(
@@ -61,9 +71,10 @@ internal fun Hero(d: PointerDesign, images: LocalImages, wide: Boolean, labelTag
             Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(StudioDimensions.ContentGap)
         ) {
-            Row(
+            FlowRow(
                 Modifier.fillMaxWidth().padding(horizontal = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     stringResource(R.string.ui_preview),
@@ -71,12 +82,10 @@ internal fun Hero(d: PointerDesign, images: LocalImages, wide: Boolean, labelTag
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.weight(1f)
                 )
+                headerActions()
+                tryAction?.invoke()
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(PREVIEW_LIGHT_BG, PREVIEW_DARK_BG).forEachIndexed { i, bg ->
-                    PointerPreviewPanel(d, images, wide, i, bg, Modifier.weight(1f))
-                }
-            }
+            PointerImagePreviews(d, images, wide)
             Text(
                 if (d.imageId ==
                     null
@@ -84,12 +93,12 @@ internal fun Hero(d: PointerDesign, images: LocalImages, wide: Boolean, labelTag
                     stringResource(
                         R.string.ui_pointer_size_summary,
                         d.shape.displayLabel(),
-                        d.sizeDp.roundToInt()
+                        d.baseSizeDp.roundToInt()
                     )
                 } else {
                     stringResource(
                         R.string.ui_imported_size_summary,
-                        d.sizeDp.roundToInt()
+                        d.baseSizeDp.roundToInt()
                     )
                 },
                 Modifier.padding(horizontal = 6.dp).then(
@@ -108,13 +117,38 @@ internal fun Hero(d: PointerDesign, images: LocalImages, wide: Boolean, labelTag
 }
 
 @Composable
+private fun PointerImagePreviews(d: PointerDesign, images: LocalImages, wide: Boolean) {
+    val showPreviews: @Composable (Modifier) -> Unit = { motion ->
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(PREVIEW_LIGHT_BG, PREVIEW_DARK_BG).forEachIndexed { i, bg ->
+                PointerPreviewPanel(d, images, wide, i, bg, Modifier.weight(1f), motion)
+            }
+        }
+    }
+    val controls = LocalStillImageCursorControls.current
+    val design = d.validated()
+    StillImageAnimation(
+        animationKey(design),
+        checked = controls?.selected(design),
+        onCheckedChange = controls?.let { cursor ->
+            { checked -> cursor.setSelected(design, checked) }
+        },
+        appliesToCursor = controls != null && LocalCursorAnimationAvailable.current,
+        hotspotX = design.hotspotX,
+        hotspotY = design.hotspotY,
+        content = showPreviews
+    )
+}
+
+@Composable
 private fun PointerPreviewPanel(
     d: PointerDesign,
     images: LocalImages,
     wide: Boolean,
     i: Int,
     bg: Color,
-    modifier: Modifier
+    modifier: Modifier,
+    motion: Modifier
 ) {
     Box(
         modifier.height(
@@ -123,7 +157,7 @@ private fun PointerPreviewPanel(
         contentAlignment = Alignment.Center
     ) {
         PreviewGrid(i, Modifier.matchParentSize())
-        PointerPreview(d, images, Modifier.size(if (wide)128.dp else 104.dp))
+        PointerPreview(d, images, Modifier.size(if (wide)128.dp else 104.dp).then(motion))
         Text(
             if (i ==
                 0

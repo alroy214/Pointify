@@ -48,9 +48,9 @@ Start with a preset, customize the shape and click point, then save it to your l
 | Build | Who should install it | Where to get it |
 | :--- | :--- | :--- |
 | **Stable** (`com.alroy.pointify`) | Most users, including supported Enabler setups. | [Open the latest signed release](https://github.com/alroy214/Pointify/releases/latest) and choose the `.apk` under **Assets**. |
-| **PR Preview** (`com.alroy.pointify.preview`) | Testers verifying a specific change. | Use the **Download signed APK** link on that [pull request](https://github.com/alroy214/Pointify/pulls). Check the PR number; a higher number does not mean it contains the changes from another PR. |
+| **PR Preview** (`com.alroy.pointify.preview`) | Testers verifying a specific change. | [Download final #95 Preview 778](https://github.com/alroy214/Pointify/releases/tag/pointify-pr-95-49677469474-1), or use the signed release linked from the PR you want to test. Check the PR number; a higher number does not mean it contains the changes from another PR. |
 
-PR Preview installs alongside Stable with its own signing certificate; it does not update the stable app and does not work with Enabler. Export important designs before switching builds or replacing an old debug-signed installation.
+PR Preview installs alongside Stable with its own signing certificate; it does not update the stable app. Export important designs before switching builds or replacing an old debug-signed installation.
 
 Verify each published APK against the SHA-256 file in its release. When updating an existing PR Preview, use a newer signed APK with the same application ID and certificate. New Preview builds use a global build number across PRs; gaps are normal, and a higher build number does not imply a combined feature set.
 
@@ -74,7 +74,7 @@ The planned Galaxy Store build (`-gx`) has no GitHub or custom updater and uses 
 
 **Want to use Pointify on a non-Samsung device?** Pointify Enabler is an add-on for rooted devices that lets you change the system pointer.
 
-Already running **Vector (API 102)**? Use the matching signed releases of Pointify and Enabler, not Pointify Preview. [Latest Enabler releases](https://github.com/alroy214/Pointify/releases?q=%22Independent+Enable+release%22&expanded=true) · [Compatibility and setup](enabler/README.md)
+Already running **Vector (API 102)**? Use Enabler v3 with the official signed Pointify app or official signed Preview. [Latest Enabler releases](https://github.com/alroy214/Pointify/releases?q=%22Independent+Enable+release%22&expanded=true) · [Compatibility and setup](enabler/README.md)
 
 **On a compatible Samsung Galaxy**, install Pointify only. No root or Enabler needed.
 
@@ -97,7 +97,7 @@ The native engine applies one system-wide pointer. Separate size preferences do 
 
 ## Privacy
 
-In the current stable release, the studio has no internet permission, analytics, accessibility service, pointer overlay or persistent background service. Designs and imported images stay in private app storage unless you choose to export or share them. This describes the stable release, not experimental Preview work.
+The current stable release does not use analytics, an accessibility service, or a pointer overlay. Designs and imported images stay in private app storage unless you choose to export or share them. This describes the stable release, not experimental Preview work.
 
 Community is not in the stable release. See the [privacy policy](PRIVACY.md).
 

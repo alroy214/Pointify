@@ -1,0 +1,25 @@
+<resources>
+    <string name="community_pointer_label">%1$s · %2$s</string>
+    <string name="community_pointer_arrow">Arrow</string>
+    <string name="community_pointer_classic">Classic arrow</string>
+    <string name="community_pointer_slim">Slim arrow</string>
+    <string name="community_pointer_dex">DeX arrow</string>
+    <string name="community_pointer_hand">Hand</string>
+    <string name="community_pointer_text">Text cursor</string>
+    <string name="community_pointer_dot">Dot</string>
+    <string name="community_pointer_diamond">Diamond</string>
+    <string name="community_pointer_ring">Ring</string>
+    <string name="community_pointer_cross">Cross</string>
+    <string name="community_pointer_triangle">Triangle</string>
+    <string name="community_pointer_black">Black</string>
+    <string name="community_pointer_white">White</string>
+    <string name="community_pointer_gray">Gray</string>
+    <string name="community_pointer_red">Red</string>
+    <string name="community_pointer_orange">Orange</string>
+    <string name="community_pointer_yellow">Yellow</string>
+    <string name="community_pointer_green">Green</string>
+    <string name="community_pointer_blue">Blue</string>
+    <string name="community_pointer_purple">Purple</string>
+    <string name="community_pointer_pink">Pink</string>
+    <string name="community_creator_unknown">Unknown creator</string>
+</resources>

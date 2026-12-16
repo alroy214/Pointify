@@ -141,6 +141,13 @@ import com.alroy.pointify.core.SavedPointer
                 }
             }
             PointerTileFooter(displayName, fav, onChoose, onFavorite)
+            LocalPublishedLibraryLabels.current[p.id]?.let { label ->
+                Text(
+                    stringResource(label),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }
@@ -219,6 +226,10 @@ private fun PointerTileMenu(
                 setMenuOpen(false)
                 actions.share(p)
             })
+            val knownCommunityStatus = LocalPublishedLibraryLabels.current[p.id] != null
+            if (!knownCommunityStatus) {
+                PublishTileMenuItem(actions.publishAction(p), onDismiss = { setMenuOpen(false) })
+            }
             MiniDivider()
             DropdownMenuItem(text = {
                 Text(
@@ -237,4 +248,18 @@ private fun PointerTileMenu(
             })
         }
     }
+}
+
+@Composable
+private fun PublishTileMenuItem(publish: (() -> Unit)?, onDismiss: () -> Unit) {
+    if (publish == null) return
+    DropdownMenuItem(
+        text = { Text(stringResource(R.string.library_community_publish)) },
+        leadingIcon = { ActionGlyph(StudioGlyph.Community) },
+        onClick = {
+            onDismiss()
+            publish()
+        },
+        modifier = Modifier.testTag("publish-library-design")
+    )
 }

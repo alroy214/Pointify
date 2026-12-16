@@ -1,0 +1,4 @@
+<resources>
+    <string name="community_expert_publication_unavailable">No se pueden publicar imágenes de Experto.</string>
+    <string name="community_expert_media_review">Cursor de Experto para publicar</string>
+</resources>

@@ -13,7 +13,15 @@ import org.json.JSONObject
 
 private val Context.studioData by preferencesDataStore("studio")
 enum class ThemeMode { System, Light, Dark }
-data class SavedPointer(val id: String, val name: String, val design: PointerDesign)
+data class SavedPointer(
+    val id: String,
+    val name: String,
+    val design: PointerDesign,
+    val createdLocally: Boolean = false
+) {
+    internal val canPublishFromStudio: Boolean
+        get() = createdLocally && design.imageId == null
+}
 data class StudioState(
     val draft: PointerDesign = PointerDesign(
         fill = 0xfffafafa.toInt(),
@@ -25,26 +33,36 @@ data class StudioState(
     val theme: ThemeMode = ThemeMode.System,
     val dynamic: Boolean = false,
     val densityDisplay: Int? = null,
-    val externalScale: Float = PointerLimits.DEFAULT_DISPLAY_SCALE,
-    val tabletScale: Float = PointerLimits.DEFAULT_DISPLAY_SCALE,
     val appearance: Appearance = Appearance(),
     val remouseOnBoot: Boolean = false,
     val lastPointerRequest: PointerRequest? = null,
     val customColors: List<Int> = emptyList(),
     val savedDraft: PointerDesign? = null,
-    val activeProfileId: String? = null
+    val activeProfileId: String? = null,
+    val adaptiveScalingEnabled: Boolean = true,
+    val displayScaleOverrides: Map<String, Float> = emptyMap(),
+    val disabledPointerRequest: PointerRequest? = null
 )
 
 internal fun StudioState.saveProfile(
     id: String,
     name: String?,
-    snapshot: PointerDesign
+    snapshot: PointerDesign,
+    localAuthoring: Boolean = false
 ): StudioState {
     val existing = saved.firstOrNull { it.id == id }
     val profile = if (existing != null) {
-        existing.copy(design = snapshot.validated())
+        existing.copy(
+            design = snapshot.validated(),
+            createdLocally = existing.createdLocally && localAuthoring && snapshot.imageId == null
+        )
     } else {
-        SavedPointer(id, validateProfileName(requireNotNull(name)), snapshot.validated())
+        SavedPointer(
+            id,
+            validateProfileName(requireNotNull(name)),
+            snapshot.validated(),
+            createdLocally = localAuthoring && snapshot.imageId == null
+        )
     }
     // Saving a library entry is not applying it to the Home pointer.
     return copy(
@@ -121,6 +139,17 @@ class StudioStore(context: Context) {
                 encode(transform(decode(p[key])))
         }
     }
+
+    internal suspend fun changeAndRead(transform: (StudioState) -> StudioState): StudioState {
+        val committed = data.edit { p -> p[key] = encode(transform(decode(p[key]))) }
+        return decode(committed[key])
+    }
+
+    internal fun encodeDraftSnapshot(draft: PointerDesign): String =
+        design(draft.validated()).toString()
+
+    internal fun decodeDraftSnapshot(snapshot: String): PointerDesign = parse(JSONObject(snapshot))
+
     private fun design(d: PointerDesign) =
         JSONObject().put("shape", d.shape.name).put("fill", d.fill).put("outline", d.outline)
             .put(
@@ -130,8 +159,14 @@ class StudioStore(context: Context) {
             .put("x", d.hotspotX.toDouble()).put("y", d.hotspotY.toDouble()).put(
                 "image",
                 d.imageId ?: JSONObject.NULL
-            )
-    private fun parse(o: JSONObject): PointerDesign {
+            ).put("defaultScale", d.defaultScale.toDouble())
+            .put("externalScaleOverride", d.externalScaleOverride?.toDouble() ?: JSONObject.NULL)
+
+    private fun parse(
+        o: JSONObject,
+        legacyDefault: Float = PointerLimits.DEFAULT_DISPLAY_SCALE,
+        legacyExternal: Float? = null
+    ): PointerDesign {
         val d = PointerDesign()
         return PointerDesign(
             runCatching {
@@ -158,6 +193,16 @@ class StudioStore(context: Context) {
                 o.optString("image").takeIf {
                     it.matches(Regex("[a-f0-9-]{36}"))
                 }
+            },
+            defaultScale = o.optDouble("defaultScale", legacyDefault.toDouble()).toFloat(),
+            externalScaleOverride = if (o.has("externalScaleOverride")) {
+                if (o.isNull("externalScaleOverride")) {
+                    null
+                } else {
+                    o.optDouble("externalScaleOverride").toFloat()
+                }
+            } else {
+                legacyExternal
             }
         ).validated()
     }
@@ -170,6 +215,7 @@ class StudioStore(context: Context) {
                         "id",
                         it.id
                     ).put("name", it.name).put("design", design(it.design))
+                        .put("createdLocally", it.createdLocally)
                 )
             }
         }
@@ -180,17 +226,21 @@ class StudioStore(context: Context) {
         .put(
             "display",
             s.densityDisplay ?: JSONObject.NULL
-        ).put(
-            "externalScale",
-            s.externalScale.toDouble()
-        ).put("tabletScale", s.tabletScale.toDouble())
+        )
         .put("appearance", s.appearance.encode()).put("remouseOnBoot", s.remouseOnBoot)
+        .put("adaptiveScalingEnabled", s.adaptiveScalingEnabled)
+        .put("displayScaleOverrides", JSONObject(s.displayScaleOverrides))
         .put("customColors", JSONArray(s.customColors))
         .put("activeProfileId", s.activeProfileId ?: JSONObject.NULL)
         .put("savedDraft", s.savedDraft?.let { design(it) } ?: JSONObject.NULL)
         .put(
             "lastPointerRequest",
             s.lastPointerRequest?.let {
+                JSONObject().put("design", design(it.design)).put("density", it.density.toDouble())
+            } ?: JSONObject.NULL
+        ).put(
+            "disabledPointerRequest",
+            s.disabledPointerRequest?.let {
                 JSONObject().put("design", design(it.design)).put("density", it.density.toDouble())
             } ?: JSONObject.NULL
         ).toString()
@@ -205,14 +255,17 @@ class StudioStore(context: Context) {
             o.optJSONArray("saved") ?: JSONArray()
         val fav =
             o.optJSONArray("favorites") ?: JSONArray()
+        val legacyDefault = displayScale(o, "tabletScale")
+        val legacyExternal = displayScale(o, "externalScale").takeUnless { it == legacyDefault }
         StudioState(
-            parse(o.optJSONObject("draft") ?: JSONObject()),
+            parse(o.optJSONObject("draft") ?: JSONObject(), legacyDefault, legacyExternal),
             (0 until saved.length()).map {
                 val item = saved.getJSONObject(it)
                 SavedPointer(
                     item.getString("id"),
                     item.getString("name"),
-                    parse(item.getJSONObject("design"))
+                    parse(item.getJSONObject("design"), legacyDefault, legacyExternal),
+                    item.opt("createdLocally") == true
                 )
             },
             (
@@ -226,8 +279,6 @@ class StudioStore(context: Context) {
             }.getOrDefault(ThemeMode.System),
             o.optBoolean("dynamic", false),
             densityDisplay = if (o.isNull("display")) null else o.optInt("display"),
-            externalScale = displayScale(o, "externalScale"),
-            tabletScale = displayScale(o, "tabletScale"),
             appearance = Appearance.decode(o.optJSONObject("appearance")),
             customColors = o.optJSONArray("customColors")?.let { colors ->
                 (0 until minOf(colors.length(), PointerLimits.MAX_PERSONAL_COLORS)).map {
@@ -236,7 +287,9 @@ class StudioStore(context: Context) {
                 }.distinct()
             } ?: emptyList(),
             remouseOnBoot = o.optBoolean("remouseOnBoot"),
-            savedDraft = o.optJSONObject("savedDraft")?.let { parse(it) },
+            savedDraft = o.optJSONObject("savedDraft")?.let {
+                parse(it, legacyDefault, legacyExternal)
+            },
             activeProfileId = if (o.isNull("activeProfileId")) {
                 null
             } else {
@@ -247,9 +300,24 @@ class StudioStore(context: Context) {
                         ).any { saved.getJSONObject(it).getString("id") == id }
                 }
             },
-            lastPointerRequest = decodeRequest(o.optJSONObject("lastPointerRequest"))
+            lastPointerRequest = decodeRequest(o.optJSONObject("lastPointerRequest")),
+            adaptiveScalingEnabled = o.optBoolean("adaptiveScalingEnabled", true),
+            displayScaleOverrides = decodeDisplayScales(o.optJSONObject("displayScaleOverrides")),
+            disabledPointerRequest = decodeRequest(o.optJSONObject("disabledPointerRequest"))
         )
     }.getOrDefault(StudioState())
+
+    private fun decodeDisplayScales(json: JSONObject?): Map<String, Float> {
+        if (json == null) return emptyMap()
+        return json.keys().asSequence().mapNotNull { key ->
+            val scale = json.optDouble(key).toFloat()
+            if (key.matches(Regex("v1:[a-f0-9]{64}")) && scale in PointerLimits.DISPLAY_SCALE) {
+                key to scale
+            } else {
+                null
+            }
+        }.toMap()
+    }
 
     private fun decodeRequest(request: JSONObject?): PointerRequest? {
         if (request == null) return null

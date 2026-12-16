@@ -1,0 +1,278 @@
+package com.alroy.pointify.designer
+
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.alroy.pointify.LocalStillImageCursorControls
+import com.alroy.pointify.R
+import com.alroy.pointify.StillImageAnimation
+import com.alroy.pointify.StillImageCursorControls
+import com.alroy.pointify.core.LocalImages
+import com.alroy.pointify.core.PointerDesign
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+
+private const val CENTER_HOTSPOT = .5f
+
+private data class ExpertEditorState(
+    val draft: ExpertRasterDraft? = null,
+    val generating: Boolean = false,
+    val failed: Boolean = false,
+    val unsupported: Boolean = false,
+    val animate: Boolean = false
+)
+
+@Composable
+internal fun ExpertDesignerContent(
+    session: ExpertRasterSession,
+    images: LocalImages,
+    enabled: Boolean,
+    edit: (PointerDesign) -> Unit,
+    dismiss: () -> Unit,
+    switchToBasic: (() -> Unit)?
+) {
+    var description by rememberExpertPrompt(session)
+    var state by remember(session) { mutableStateOf(ExpertEditorState()) }
+    val inspection = rememberExpertVocabulary(session, description)
+    val accepted = !session.validatesVocabulary || inspection?.modelPrompt != null
+    val scope = rememberCoroutineScope()
+    var generation by remember(session) { mutableStateOf<Job?>(null) }
+    val foreground = LocalDesignerForeground.current
+    LaunchedEffect(foreground) {
+        if (!foreground) generation?.cancel()
+    }
+    val cursorMotion = LocalStillImageCursorControls.current
+    val rememberPublication = LocalRememberExpertEditorPublication.current
+    ExpertDesignerSheet(
+        state,
+        description,
+        {
+            if (description != it) {
+                state = state.copy(failed = false, unsupported = false)
+            }
+            description = it
+        },
+        switchToBasic,
+        toggleMotion = { state = state.copy(animate = it) },
+        generate = {
+            if (foreground && accepted && !state.generating) {
+                val previous = state
+                val prompt = description
+                state = previous.copy(generating = true, failed = false, unsupported = false)
+                generation = scope.launch {
+                    try {
+                        state = generateExpertDraft(session, prompt, previous)
+                    } catch (cancelled: CancellationException) {
+                        state = previous
+                        throw cancelled
+                    }
+                }
+            }
+        },
+        use = { draft ->
+            if (enabled &&
+                !acceptExpertDraft(
+                    draft,
+                    images,
+                    cursorMotion,
+                    state.animate,
+                    edit,
+                    dismiss,
+                    rememberPublication
+                )
+            ) {
+                state = state.copy(failed = true)
+            }
+        },
+        dismiss = dismiss,
+        setup = LocalExpertLabSetup.current,
+        accepted = accepted,
+        vocabulary = { inspection?.let { ExpertVocabularyFeedback(it) } }
+    )
+}
+
+private fun acceptExpertDraft(
+    draft: ExpertRasterDraft,
+    images: LocalImages,
+    controls: StillImageCursorControls?,
+    animate: Boolean,
+    edit: (PointerDesign) -> Unit,
+    dismiss: () -> Unit,
+    rememberPublication: ((ExpertEditorPublication) -> Unit)?
+): Boolean = try {
+    val design = draft.use(images, PointerDesign(), CENTER_HOTSPOT, CENTER_HOTSPOT)
+    design.imageId?.let { controls?.setSelected(it, animate) }
+    edit(design)
+    val recipe = draft.recipe
+    if (recipe != null) {
+        val candidate = CommunityExpertRecipe(recipe, false, draft)
+        rememberPublication?.invoke(ExpertEditorPublication(design, candidate))
+    }
+    dismiss()
+    true
+} catch (_: Exception) {
+    false
+}
+
+@Composable
+private fun rememberExpertPrompt(session: ExpertRasterSession): MutableState<String> {
+    val fallback = remember(session) { mutableStateOf("") }
+    return LocalDesignerPrompt.current ?: fallback
+}
+
+private suspend fun generateExpertDraft(
+    session: ExpertRasterSession,
+    prompt: String,
+    previous: ExpertEditorState
+): ExpertEditorState = try {
+    val draft = session.generate(prompt)
+    previous.copy(draft = draft ?: previous.draft, failed = draft == null, unsupported = false)
+} catch (_: UnsupportedExpertPrompt) {
+    previous.copy(unsupported = true, failed = false)
+} catch (e: CancellationException) {
+    throw e
+} catch (_: Exception) {
+    previous.copy(failed = true, unsupported = false)
+}
+
+@Composable
+private fun ExpertDesignerSheet(
+    state: ExpertEditorState,
+    description: String,
+    changeDescription: (String) -> Unit,
+    switchToBasic: (() -> Unit)?,
+    toggleMotion: (Boolean) -> Unit,
+    generate: () -> Unit,
+    use: (ExpertRasterDraft) -> Unit,
+    dismiss: () -> Unit,
+    setup: ExpertLabSetup?,
+    accepted: Boolean,
+    vocabulary: @Composable () -> Unit
+) {
+    val interactive = LocalDesignerForeground.current && !state.generating
+    BoxWithConstraints(
+        Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(12.dp),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Surface(
+            modifier = Modifier.widthIn(
+                max = 640.dp
+            ).fillMaxWidth().height(maxHeight.coerceAtMost(720.dp)),
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow
+        ) {
+            Column {
+                DesignerHeader(dismiss)
+                Column(
+                    Modifier.weight(1f).fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    DesignerExpert(switchToBasic.takeIf { interactive }, checked = true)
+                    DesignerPromptField(
+                        description,
+                        changeDescription,
+                        enabled = interactive,
+                        tag = "designer-expert-prompt"
+                    )
+                    vocabulary()
+                    state.draft?.let { draft ->
+                        ExpertPreview(draft, state.animate, toggleMotion)
+                        ExpertCommunityReviewButton(draft, animated = false, dismiss = dismiss)
+                    }
+                    DesignerSuggestions(description, changeDescription, enabled = interactive)
+                    setup?.content?.invoke()
+                    ExpertFailureText(state)
+                }
+                ExpertFooter(
+                    state,
+                    interactive && accepted && description.isNotBlank() && setup?.ready != false,
+                    generate,
+                    use
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExpertFailureText(state: ExpertEditorState) {
+    when {
+        state.unsupported -> Text(
+            stringResource(R.string.designer_expert_sprite_words),
+            Modifier.testTag("designer-expert-unsupported")
+        )
+        state.failed -> Text(stringResource(R.string.designer_failed))
+    }
+}
+
+@Composable
+private fun ExpertPreview(draft: ExpertRasterDraft, animate: Boolean, toggle: (Boolean) -> Unit) {
+    val bitmap = remember(draft) {
+        val bytes = draft.previewBytes()
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+    }
+    if (bitmap != null) {
+        StillImageAnimation(
+            draft,
+            checked = animate,
+            onCheckedChange = toggle,
+            appliesToCursor = LocalStillImageCursorControls.current != null
+        ) { motion ->
+            Image(
+                bitmap,
+                stringResource(R.string.designer_candidate),
+                Modifier.size(112.dp).testTag("designer-expert-preview").then(motion)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ExpertFooter(
+    state: ExpertEditorState,
+    hasDescription: Boolean,
+    generate: () -> Unit,
+    use: (ExpertRasterDraft) -> Unit
+) {
+    val draft = state.draft
+    DesignerFooter(
+        candidate = draft,
+        canGenerate = hasDescription && !state.generating,
+        use = use,
+        generating = state.generating,
+        generate = generate
+    )
+}

@@ -1,0 +1,16 @@
+<resources>
+    <string name="designer_guided_title">עיצוב ידני</string>
+    <string name="designer_guided_invalid">לא ניתן ליצור את העיצוב הזה. כדאי לנסות צורה או צבע אחרים.</string>
+    <string name="designer_guided_help">בוחרים צורה וצבעים.</string>
+    <string name="designer_guided_fill">מילוי</string>
+    <string name="designer_guided_outline">מסגרת</string>
+    <string name="designer_guided_choose">בחירת צורה</string>
+    <string name="designer_guided_color_default">ברירת מחדל</string>
+    <string name="designer_guided_color_black">שחור</string>
+    <string name="designer_guided_color_white">לבן</string>
+    <string name="designer_guided_color_blue">כחול</string>
+    <string name="designer_guided_color_red">אדום</string>
+    <string name="designer_guided_color_green">ירוק</string>
+    <string name="designer_guided_color_purple">סגול</string>
+    <string name="designer_guided_color_none">ללא</string>
+</resources>

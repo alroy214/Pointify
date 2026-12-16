@@ -1,0 +1,266 @@
+package com.alroy.pointify
+
+import android.graphics.drawable.AnimatedImageDrawable
+import android.graphics.drawable.Drawable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.alroy.pointify.community.CommunityMotion
+import com.alroy.pointify.community.firebase.ExpertGuestRecipe
+import com.alroy.pointify.community.firebase.ExpertRecipePublicationClient
+import com.alroy.pointify.engine.CursorGif
+import java.io.IOException
+import java.net.URI
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONException
+
+internal fun CommunityMotion.acceptsTrustedArt(mime: String): Boolean = when (this) {
+    CommunityMotion.SHAPES -> false
+    CommunityMotion.IMAGES -> mime == "image/png"
+    CommunityMotion.ANIMATED -> mime == "image/gif"
+}
+
+/** Only the trusted Expert V2 guest endpoint can supply entries with an AI badge. */
+internal class ExpertGuestFeed(
+    val client: ExpertRecipePublicationClient?,
+    private val scope: CoroutineScope
+) {
+    var recent by mutableStateOf<Result<List<ExpertGuestRecipe>>?>(null)
+        private set
+    var invalidAnimations by mutableStateOf(setOf<String>())
+        private set
+    private var revision: Int? = null
+    private var pending: Job? = null
+
+    fun load(wantedRevision: Int, force: Boolean = false) {
+        val active = client ?: return
+        if (revision == wantedRevision && !force) return
+        pending?.cancel()
+        if (revision != wantedRevision) invalidAnimations = emptySet()
+        revision = wantedRevision
+        recent = null
+        pending = scope.launch { recent = guestRead { active.recent() } }
+    }
+
+    fun markInvalidAnimation(id: String) {
+        invalidAnimations = invalidAnimations + id
+    }
+}
+
+@Composable
+internal fun rememberExpertGuestFeed(origin: String?): ExpertGuestFeed {
+    val scope = rememberCoroutineScope()
+    return remember(origin, scope) {
+        val client = origin?.let { candidate ->
+            runCatching {
+                ExpertRecipePublicationClient(URI(candidate)) { error("Guest read only.") }
+            }
+                .getOrNull()
+        }
+        ExpertGuestFeed(client, scope)
+    }
+}
+
+@Composable
+internal fun ExpertGuestGallery(feed: ExpertGuestFeed, revision: Int, motion: CommunityMotion) {
+    LaunchedEffect(feed, revision) { feed.load(revision) }
+    val client = feed.client
+    val recent = feed.recent
+    var selected by remember(feed, motion) { mutableStateOf<ExpertGuestRecipe?>(null) }
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("community-expert-v2-gallery"),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                stringResource(R.string.expert_v2_recent),
+                style = MaterialTheme.typography.titleMedium
+            )
+            if (recent?.isSuccess == true) {
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.secondaryContainer
+                ) {
+                    Text(
+                        stringResource(R.string.expert_v2_ai_badge),
+                        Modifier.testTag(
+                            "community-trusted-ai"
+                        ).padding(horizontal = 8.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+            }
+        }
+        Text(
+            stringResource(R.string.expert_v2_recent_only),
+            style = MaterialTheme.typography.bodySmall
+        )
+        when {
+            client == null -> Text(stringResource(R.string.expert_v2_source_disabled))
+            recent == null -> CircularProgressIndicator()
+            recent.isFailure -> {
+                Text(stringResource(R.string.expert_v2_unavailable))
+                TextButton(onClick = { feed.load(revision, force = true) }) {
+                    Text(stringResource(R.string.expert_v2_retry))
+                }
+            }
+            else -> {
+                val records = recent.getOrThrow().filter {
+                    motion.acceptsTrustedArt(it.mime) && it.id !in feed.invalidAnimations
+                }
+                GuestRecipeCards(records, motion) { selected = it }
+            }
+        }
+    }
+    if (client != null) {
+        selected?.let { current ->
+            GuestRecipeDialog(client, current, feed::markInvalidAnimation) { selected = null }
+        }
+    }
+}
+
+@Composable
+private fun GuestRecipeCards(
+    records: List<ExpertGuestRecipe>,
+    motion: CommunityMotion,
+    onSelect: (ExpertGuestRecipe) -> Unit
+) {
+    if (records.isEmpty()) {
+        val empty = if (motion == CommunityMotion.ANIMATED) {
+            R.string.expert_v2_empty_animated
+        } else {
+            R.string.expert_v2_empty_images
+        }
+        Text(stringResource(empty))
+        return
+    }
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        itemsIndexed(records, key = { _, item -> item.id }) { index, item ->
+            OutlinedButton(
+                onClick = { onSelect(item) },
+                modifier = Modifier.testTag("community-expert-v2-entry")
+            ) {
+                Text(stringResource(guestLabel(item), index + 1))
+            }
+        }
+    }
+}
+
+@Composable
+private fun GuestRecipeDialog(
+    client: ExpertRecipePublicationClient,
+    record: ExpertGuestRecipe,
+    invalidAnimation: (String) -> Unit,
+    close: () -> Unit
+) {
+    val preview by produceState<Result<Drawable>?>(null, client, record) {
+        value = guestRead {
+            val bytes = client.guest(record)
+            withContext(Dispatchers.Default) {
+                if (record.mime == "image/gif" && !hasActualExpertMotion(bytes)) {
+                    throw InvalidPublishedAnimation()
+                }
+                val decoded = requireNotNull(decodeExpertCommunityMedia(bytes, record.mime))
+                if (record.mime == "image/gif") require(decoded is AnimatedImageDrawable)
+                decoded
+            }
+        }
+    }
+    val result = preview
+    LaunchedEffect(record.id, result) {
+        if (result?.exceptionOrNull() is InvalidPublishedAnimation) invalidAnimation(record.id)
+    }
+    val label = stringResource(
+        if (record.mime == "image/gif") {
+            R.string.expert_v2_preview_gif
+        } else {
+            R.string.expert_v2_preview_png
+        }
+    )
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text(label) },
+        text = {
+            when {
+                result == null -> CircularProgressIndicator()
+                result.isFailure -> Text(stringResource(R.string.expert_v2_media_unavailable))
+                record.mime == "image/png" -> StillImageAnimation(record.id) { motion ->
+                    RecipeDrawable(
+                        result.getOrThrow(),
+                        label,
+                        Modifier.testTag("community-expert-v2-media").then(motion)
+                    )
+                }
+                else -> RecipeDrawable(
+                    result.getOrThrow(),
+                    label,
+                    Modifier.testTag("community-expert-v2-media")
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = close) { Text(stringResource(R.string.ui_done)) }
+        }
+    )
+}
+
+private class InvalidPublishedAnimation : IllegalArgumentException()
+
+internal fun hasActualExpertMotion(bytes: ByteArray): Boolean = try {
+    val clip = CursorGif.decode(bytes.inputStream())
+    val first = clip.frames.firstOrNull()
+    first != null && clip.frames.drop(1).any { !it.pixels.contentEquals(first.pixels) }
+} catch (_: IllegalArgumentException) {
+    false
+} catch (_: IOException) {
+    false
+} catch (_: IllegalStateException) {
+    false
+}
+
+private fun guestLabel(record: ExpertGuestRecipe): Int =
+    if (record.mime == "image/gif") R.string.expert_v2_card_gif else R.string.expert_v2_card_png
+
+private suspend fun <T> guestRead(block: suspend () -> T): Result<T> = try {
+    Result.success(block())
+} catch (error: CancellationException) {
+    throw error
+} catch (error: IOException) {
+    Result.failure(error)
+} catch (error: JSONException) {
+    Result.failure(error)
+} catch (error: IllegalArgumentException) {
+    Result.failure(error)
+}

@@ -1,0 +1,490 @@
+package com.alroy.pointify.community
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+enum class CommunityScreen { GALLERY, DETAILS, PUBLISH }
+
+data class CommunityUiState(
+    val screen: CommunityScreen = CommunityScreen.GALLERY,
+    val gallery: GalleryState = GalleryState(),
+    val order: CatalogOrder = CatalogOrder.NEWEST,
+    val canLoadMore: Boolean = false,
+    val loadingMore: Boolean = false,
+    val actionFailed: Boolean = false,
+    val social: DesignSocialState? = null,
+    val publication: PublicationDraft = PublicationDraft(),
+    val homeCatalog: List<GalleryDesign>? = null,
+    val homeLoading: Boolean = false,
+    val homeFailure: CommunityFailure? = null,
+    val homeStars: Map<String, Boolean> = emptyMap(),
+    val homeStarBusy: Set<String> = emptySet(),
+    val homeStarFailures: Set<String> = emptySet(),
+    val homeStarCommits: Map<String, Int> = emptyMap(),
+    val publicCatalog: Boolean = false,
+    val collection: CatalogCollection = CatalogCollection.DESIGNS,
+)
+
+fun mergeCatalog(current: List<GalleryDesign>, page: List<GalleryDesign>): List<GalleryDesign> =
+    (current + page).associateBy { it.id }.values.toList()
+
+/** One ViewModel per authenticated session. Dispose/reset on logout or account change. */
+private const val HOME_CACHE_NANOS = 60_000_000_000L
+
+class CommunityViewModel(
+    private val catalog: CommunityCatalogRepository,
+    private val socialRepository: CommunitySocialRepository,
+    val canInteract: Boolean = true,
+    val canBrowseExpert: Boolean = false,
+) : ViewModel() {
+    private val mutable = MutableStateFlow(CommunityUiState())
+    val state = mutable.asStateFlow()
+    private var cursor: CatalogCursor? = null
+    // At most one first page per collection/category/order, scoped to this authenticated host.
+    private val recentPages = mutableMapOf<CatalogQuery, List<GalleryDesign>>()
+    private var galleryJob: Job? = null
+    private val homeStarJobs = mutableMapOf<String, Job>()
+    private val homeStarRetryTargets = mutableMapOf<String, Boolean>()
+    private val cardStarVersions = mutableMapOf<String, Long>()
+    private var homeJob: Job? = null
+    private var homeRevision = 0L
+    private var homeLoadedAt: Long? = null
+    private var galleryInitialized = false
+    private var socialJob: Job? = null
+    private var revision = 0L
+    private var socialRevision = 0L
+    private var closed = false
+
+    internal suspend fun detailCreator(design: GalleryDesign): CreatorProfile? {
+        val current = mutable.value
+        if (closed || !canInteract || current.collection != CatalogCollection.DESIGNS ||
+            current.screen != CommunityScreen.DETAILS || selectedDesign(current.gallery)?.id != design.id) return null
+        val profile = try {
+            socialRepository.loadCreator(design.creatorId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        return profile?.takeIf { !closed && it.id == design.creatorId && validCreatorProfile(it) &&
+            selectedDesign(mutable.value.gallery)?.id == design.id }
+    }
+
+    fun ensureLoaded() {
+        if (!galleryInitialized && galleryJob?.isActive != true) refresh()
+    }
+
+    fun refresh() {
+        if (closed) return
+        homeJob?.cancel()
+        homeRevision++
+        homeStarJobs.values.forEach { it.cancel() }
+        homeStarJobs.clear()
+        homeStarRetryTargets.clear()
+        cardStarVersions.clear()
+        galleryJob?.cancel()
+        socialJob?.cancel()
+        socialJob = null
+        socialRevision++
+        val generation = ++revision
+        cursor = null
+        val old = mutable.value
+        val query = CatalogQuery(old.gallery.filter.category, old.order, old.collection)
+        val hadReady = old.gallery.loadState == GalleryLoadState.Ready && recentPages.isNotEmpty()
+        mutable.value = old.copy(screen = CommunityScreen.GALLERY, gallery = old.gallery.copy(
+            designs = if (hadReady) recentPages[query].orEmpty() else emptyList(),
+            selectedDesignId = null,
+            loadState = if (hadReady) GalleryLoadState.Ready else GalleryLoadState.Loading,
+            refreshing = hadReady, failure = null),
+            canLoadMore = false, loadingMore = false, social = null, actionFailed = false,
+            publication = PublicationDraft(), homeLoading = false, homeStars = emptyMap(), homeStarBusy = emptySet(),
+            homeStarFailures = emptySet(), homeStarCommits = emptyMap())
+        galleryJob = viewModelScope.launch {
+            try {
+                val ignored = catalog.loadIgnoredCreators()
+                val page = catalog.loadPage(query)
+                val publicCatalog = catalog.isPublicCatalog()
+                if (generation == revision) {
+                    cursor = page.next
+                    galleryInitialized = true
+                    recentPages[query] = page.designs
+                    if (query == CatalogQuery()) homeLoadedAt = System.nanoTime()
+                    val now = mutable.value
+                    mutable.value = now.copy(gallery = now.gallery.copy(
+                        filter = now.gallery.filter.copy(ignoredCreators = ignored),
+                        designs = mergeCatalog(emptyList(), page.designs), loadState = GalleryLoadState.Ready,
+                        refreshing = false),
+                        canLoadMore = cursor != null,
+                        homeCatalog = if (query == CatalogQuery()) page.designs else now.homeCatalog,
+                        homeFailure = if (query == CatalogQuery()) null else now.homeFailure,
+                        publicCatalog = if (query == CatalogQuery()) publicCatalog else now.publicCatalog)
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                if (generation == revision) mutable.value = mutable.value.let {
+                    val failure = communityFailure(e)
+                    val failedGallery = it.gallery.copy(designs = emptyList(), refreshing = false,
+                        loadState = GalleryLoadState.Failed, failure = failure)
+                    if (query != CatalogQuery()) {
+                        if (query.collection == CatalogCollection.EXPERT) {
+                            recentPages.keys.removeAll { key -> key.collection == CatalogCollection.EXPERT }
+                        } else {
+                            recentPages.remove(query)
+                        }
+                        it.copy(gallery = failedGallery)
+                    } else {
+                        val keepPublic = it.publicCatalog && failure == CommunityFailure.CONNECTION
+                        recentPages.clear()
+                        homeLoadedAt = null
+                        it.copy(homeCatalog = it.homeCatalog.takeIf { keepPublic }, homeFailure = failure,
+                            publicCatalog = keepPublic, gallery = failedGallery)
+                    }
+                }
+            }
+        }
+    }
+
+    /** A bounded, shared first page; never start duplicate reads while the gallery is loading. */
+    fun ensureHomeLoaded() = loadHome(retry = false)
+
+    fun retryHome() = loadHome(retry = true)
+
+    private fun loadHome(retry: Boolean) {
+        val old = mutable.value
+        if (closed || homeJob?.isActive == true || galleryJob?.isActive == true ||
+            old.gallery.refreshing || old.homeStarBusy.isNotEmpty()) return
+        if (retry != (old.homeFailure != null)) return
+        val isDefaultGallery = CatalogQuery(old.gallery.filter.category, old.order, old.collection) == CatalogQuery()
+        if (!retry && !galleryInitialized && old.gallery.loadState == GalleryLoadState.Loading &&
+            old.screen == CommunityScreen.GALLERY && isDefaultGallery
+        ) {
+            ensureLoaded()
+            return
+        }
+        if (!retry && homeLoadedAt?.let { System.nanoTime() - it < HOME_CACHE_NANOS } == true) return
+        val generation = ++homeRevision
+        mutable.value = old.copy(homeLoading = true)
+        homeJob = viewModelScope.launch {
+            try {
+                val ignored = catalog.loadIgnoredCreators()
+                val page = catalog.loadPage(CatalogQuery())
+                val publicCatalog = catalog.isPublicCatalog()
+                if (generation == homeRevision) {
+                    homeLoadedAt = System.nanoTime()
+                    recentPages[CatalogQuery()] = page.designs
+                    val current = mutable.value
+                    mutable.value = current.copy(homeCatalog = page.designs, homeLoading = false,
+                        publicCatalog = publicCatalog, homeFailure = null,
+                        gallery = current.gallery.copy(filter = current.gallery.filter.copy(
+                            ignoredCreators = ignored)))
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                if (generation == homeRevision) {
+                    val failure = communityFailure(e)
+                    val current = mutable.value
+                    val cached = current.homeCatalog.takeIf {
+                        current.publicCatalog && failure == CommunityFailure.CONNECTION
+                    }
+                    homeLoadedAt = null
+                    if (cached == null) recentPages.remove(CatalogQuery())
+                    mutable.value = current.copy(homeCatalog = cached, publicCatalog = cached != null,
+                        homeFailure = failure, homeLoading = false)
+                }
+            }
+        }
+    }
+
+    fun loadMore() {
+        if (closed) return
+        val next = cursor ?: return
+        val old = mutable.value
+        if (old.loadingMore || old.gallery.loadState != GalleryLoadState.Ready) return
+        val generation = revision
+        mutable.value = old.copy(loadingMore = true, actionFailed = false)
+        galleryJob = viewModelScope.launch {
+            try {
+                val page = catalog.loadPage(CatalogQuery(old.gallery.filter.category, old.order, old.collection), next)
+                if (generation == revision) {
+                    cursor = page.next
+                    val now = mutable.value
+                    mutable.value = now.copy(gallery = now.gallery.copy(designs = mergeCatalog(now.gallery.designs, page.designs)),
+                        loadingMore = false, canLoadMore = cursor != null)
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                if (generation == revision) mutable.value = mutable.value.copy(loadingMore = false, actionFailed = true)
+            }
+        }
+    }
+
+    fun collection(value: CatalogCollection) {
+        val old = mutable.value
+        if (closed || old.collection == value || (value == CatalogCollection.EXPERT && !canBrowseExpert)) return
+        mutable.value = old.copy(collection = value, order = CatalogOrder.NEWEST,
+            gallery = old.gallery.copy(filter = old.gallery.filter.copy(category = null, search = "")))
+        refresh()
+    }
+
+    fun search(value: String) {
+        if (closed) return
+        val old = mutable.value
+        mutable.value = old.copy(gallery = old.gallery.copy(filter = old.gallery.filter.copy(search = value.take(100))))
+    }
+
+    fun category(value: CommunityCategory?) {
+        if (closed) return
+        val old = mutable.value
+        if (old.gallery.filter.category == value) return
+        mutable.value = old.copy(gallery = old.gallery.copy(filter = old.gallery.filter.copy(category = value)))
+        refresh()
+    }
+
+    fun order(value: CatalogOrder) {
+        if (closed || mutable.value.order == value || mutable.value.collection == CatalogCollection.EXPERT) return
+        mutable.value = mutable.value.copy(order = value)
+        refresh()
+    }
+
+    /** Share authoritative star state between both feeds and the selected detail. */
+    private fun CommunityUiState.withCardStar(id: String, starred: Boolean, rating: Int): CommunityUiState = copy(
+        homeStars = homeStars + (id to starred),
+        homeCatalog = homeCatalog?.map { if (it.id == id) it.copy(rating = rating) else it },
+        gallery = gallery.copy(designs = gallery.designs.map { if (it.id == id) it.copy(rating = rating) else it }),
+        social = social?.let { if (it.designId == id) it.copy(starred = starred, rating = rating) else it },
+    )
+
+    private fun hasCard(id: String, inGallery: Boolean): Boolean {
+        val current = mutable.value
+        if (inGallery) {
+            return current.collection == CatalogCollection.DESIGNS &&
+                current.gallery.loadState == GalleryLoadState.Ready &&
+                current.gallery.designs.any { it.id == id }
+        }
+        return current.homeFailure == null &&
+            (current.homeCatalog.orEmpty() + current.gallery.designs).any { it.id == id }
+    }
+
+    /** Hydrate only visible cards; deduplicate requests within this authenticated session. */
+    fun ensureCardStar(id: String, inGallery: Boolean = false) {
+        val old = mutable.value
+        if (closed || !canInteract || old.gallery.refreshing || id in old.homeStars ||
+            id in old.homeStarBusy || homeStarJobs[id]?.isActive == true || !hasCard(id, inGallery)) return
+        val generation = homeRevision
+        val version = cardStarVersions[id] ?: 0L
+        homeStarJobs[id] = viewModelScope.launch {
+            try {
+                val result = socialRepository.loadStar(id)
+                if (!closed && generation == homeRevision && result.designId == id &&
+                    version == (cardStarVersions[id] ?: 0L) && id !in mutable.value.homeStars) {
+                    mutable.value = mutable.value.withCardStar(id, result.starred, result.rating)
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { /* A deliberate tap can retry. */ }
+        }
+    }
+
+    fun toggleHomeStar(id: String) = toggleCardStar(id, inGallery = false)
+
+    fun toggleGalleryStar(id: String) = toggleCardStar(id, inGallery = true)
+
+    private fun toggleCardStar(id: String, inGallery: Boolean) {
+        val old = mutable.value
+        if (closed || !canInteract || old.gallery.refreshing ||
+            !hasCard(id, inGallery) || id in old.homeStarBusy ||
+            (old.screen == CommunityScreen.DETAILS && old.gallery.selectedDesignId == id)) return
+        homeStarJobs[id]?.cancel()
+        val generation = homeRevision
+        cardStarVersions[id] = (cardStarVersions[id] ?: 0L) + 1
+        mutable.value = old.copy(homeStarBusy = old.homeStarBusy + id,
+            homeStarFailures = old.homeStarFailures - id, actionFailed = false)
+        homeStarJobs[id] = viewModelScope.launch {
+            var desired = homeStarRetryTargets[id]
+            try {
+                val initial = socialRepository.loadStar(id)
+                if (closed || generation != homeRevision || initial.designId != id || !initial.canStar) return@launch
+                val requested = desired ?: !initial.starred
+                desired = requested
+                val result = socialRepository.setStar(id, requested)
+                require(result.designId == id) { "Mismatched star response" }
+                if (!closed && generation == homeRevision) {
+                    homeStarRetryTargets.remove(id)
+                    val now = mutable.value
+                    mutable.value = now.withCardStar(id, result.starred, result.rating).copy(
+                        homeStarCommits = now.homeStarCommits + (id to ((now.homeStarCommits[id] ?: 0) + 1)),
+                    )
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                if (!closed && generation == homeRevision) {
+                    // A lost acknowledgement may leave the desired value already committed.
+                    desired?.let { homeStarRetryTargets[id] = it }
+                    val now = mutable.value
+                    mutable.value = now.copy(homeStarFailures = now.homeStarFailures + id)
+                }
+            } finally {
+                if (!closed && generation == homeRevision) {
+                    mutable.value = mutable.value.let { it.copy(homeStarBusy = it.homeStarBusy - id) }
+                }
+            }
+        }
+    }
+
+    fun selectFromHome(id: String) {
+        if (closed || mutable.value.gallery.refreshing) return
+        val old = mutable.value
+        val home = old.homeCatalog ?: return
+        if (home.none { it.id == id }) return
+        if (old.collection != CatalogCollection.DESIGNS || old.gallery.loadState != GalleryLoadState.Ready ||
+            old.gallery.designs.none { it.id == id }
+        ) {
+            galleryJob?.cancel()
+            revision++
+            cursor = null
+            mutable.value = old.copy(collection = CatalogCollection.DESIGNS, order = CatalogOrder.NEWEST, canLoadMore = false,
+                loadingMore = false, gallery = old.gallery.copy(designs = home,
+                    loadState = GalleryLoadState.Ready, failure = null,
+                    filter = old.gallery.filter.copy(category = null, search = "")))
+        }
+        select(id)
+    }
+
+    fun select(id: String) {
+        if (closed) return
+        val old = mutable.value
+        val gallery = old.gallery.copy(selectedDesignId = id)
+        if (selectedDesign(gallery) == null || gallery.loadState != GalleryLoadState.Ready || gallery.refreshing ||
+            id in old.homeStarBusy) return
+        socialJob?.cancel()
+        socialJob = null
+        socialRevision++
+        mutable.value = old.copy(screen = CommunityScreen.DETAILS, gallery = gallery, social = null, actionFailed = false)
+        if (old.collection == CatalogCollection.DESIGNS) socialAction { socialRepository.loadSocial(id) }
+    }
+
+    fun retrySocial() = socialAction { socialRepository.loadSocial(it) }
+    fun star(value: Boolean) {
+        if (canInteract) socialAction(refreshAfterCommit = true) { socialRepository.setStar(it, value) }
+    }
+    fun react(emoji: String?) {
+        if (canInteract && (emoji == null || validCommunityReaction(emoji))) {
+            socialAction { socialRepository.setReaction(it, emoji) }
+        }
+    }
+    @Suppress("UNUSED_PARAMETER")
+    fun comment(text: String) = Unit
+    fun deleteComment() = socialAction { socialRepository.deleteOwnComment(it) }
+
+    private fun socialAction(
+        refreshAfterCommit: Boolean = false,
+        action: suspend (String) -> DesignSocialState,
+    ) {
+        if (closed) return
+        val old = mutable.value
+        val id = selectedDesign(old.gallery)?.id ?: return
+        if (old.screen != CommunityScreen.DETAILS || old.collection != CatalogCollection.DESIGNS ||
+            socialJob?.isActive == true) return
+        val generation = ++socialRevision
+        cardStarVersions[id] = (cardStarVersions[id] ?: 0L) + 1
+        mutable.value = old.copy(social = old.social?.copy(submitting = true), actionFailed = false)
+        socialJob = viewModelScope.launch {
+            try {
+                val result = action(id)
+                require(result.designId == id) { "Mismatched social response" }
+                if (generation == socialRevision) {
+                    val now = mutable.value
+                    val committed = now.withCardStar(id, result.starred, result.rating)
+                    val detail = if (refreshAfterCommit) committed.social ?: result else result
+                    mutable.value = committed.copy(social = detail.copy(submitting = false))
+                    if (refreshAfterCommit) refreshStarDetails(id, generation)
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                if (generation == socialRevision) mutable.value = mutable.value.let {
+                    it.copy(social = it.social?.copy(submitting = false), actionFailed = true)
+                }
+            }
+        }
+    }
+
+    private fun refreshStarDetails(id: String, generation: Long) {
+        viewModelScope.launch {
+            try {
+                val detail = socialRepository.loadSocial(id)
+                if (generation == socialRevision && detail.designId == id) {
+                    val now = mutable.value
+                    val confirmed = now.social ?: return@launch
+                    if (confirmed.designId != id || confirmed.viewerId != detail.viewerId ||
+                        confirmed.creatorId != detail.creatorId) return@launch
+                    // The post-commit read is for reactions/comments only. A stale response must
+                    // not replace the atomic star state from setStar or mark another request idle.
+                    mutable.value = now.copy(social = confirmed.copy(
+                        comments = detail.comments,
+                        reaction = detail.reaction,
+                        reactionCounts = detail.reactionCounts,
+                        reactionsAvailable = detail.reactionsAvailable,
+                    ))
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { /* The successful star is independent of this presentation refresh. */ }
+        }
+    }
+
+    fun openPublish() {
+        if (closed || !canInteract) return
+        back()
+        mutable.value = mutable.value.copy(screen = CommunityScreen.PUBLISH, publication = PublicationDraft())
+    }
+
+    fun publication(value: PublicationDraft) {
+        if (closed) return
+        val old = mutable.value
+        if (old.screen == CommunityScreen.PUBLISH) {
+            val changed = value.copy(confirmedPublic = false) != old.publication.copy(confirmedPublic = false)
+            mutable.value = old.copy(publication = if (changed) value.copy(confirmedPublic = false) else value)
+        }
+    }
+
+    fun back() {
+        if (closed) return
+        socialJob?.cancel()
+        socialJob = null
+        socialRevision++
+        val old = mutable.value
+        mutable.value = old.copy(screen = CommunityScreen.GALLERY, social = null, actionFailed = false,
+            gallery = old.gallery.copy(selectedDesignId = null), publication = PublicationDraft())
+    }
+
+    /** Terminal disposal: a new identity requires a new controller. */
+    fun close() {
+        if (closed) return
+        closed = true
+        resetSession()
+    }
+
+    fun resetSession() {
+        galleryJob?.cancel()
+        homeJob?.cancel()
+        homeStarJobs.values.forEach { it.cancel() }
+        homeStarJobs.clear()
+        homeStarRetryTargets.clear()
+        cardStarVersions.clear()
+        socialJob?.cancel()
+        homeJob = null
+        homeLoadedAt = null
+        galleryInitialized = false
+        homeRevision++
+        galleryJob = null
+        socialJob = null
+        revision++
+        socialRevision++
+        cursor = null
+        recentPages.clear()
+        mutable.value = CommunityUiState()
+    }
+}

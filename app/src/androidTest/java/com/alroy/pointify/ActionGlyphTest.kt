@@ -28,7 +28,7 @@ class ActionGlyphTest {
             R.drawable.ic_action_save_new,
             R.drawable.ic_chevron_end
         )
-        assertEquals(27, resources.distinct().size)
+        assertEquals(28, resources.distinct().size)
         resources.forEach { id ->
             val pixels = render(id, View.LAYOUT_DIRECTION_LTR)
             assertTrue("Empty icon resource $id", pixels.any { Color.alpha(it) > 0 })
@@ -37,6 +37,11 @@ class ActionGlyphTest {
                 pixels.any { Color.alpha(it) == 0 }
             )
         }
+    }
+
+    @Test
+    fun communityGlyphUsesTheExistingNavigationDrawable() {
+        assertEquals(R.drawable.ic_action_nav_community, StudioGlyph.Community.drawable)
     }
 
     @Test

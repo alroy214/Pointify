@@ -20,27 +20,43 @@ import com.alroy.pointify.core.PointerRenderer
 import com.alroy.pointify.engine.PointerEngine
 import com.alroy.pointify.engine.SamsungEngine
 
-internal data class DisplaySpec(val id: Int, val name: String, val density: Float)
+internal data class DisplaySpec(
+    val id: Int,
+    val name: String,
+    val density: Float,
+    val flags: Int,
+    val state: Int
+)
+
+/** Public Android flags identify candidates, not proof of a physical display. */
+internal fun isDisplayReference(display: DisplaySpec, currentId: Int?): Boolean =
+    display.id == Display.DEFAULT_DISPLAY || display.id == currentId ||
+        (
+            display.flags and Display.FLAG_PRIVATE == 0 &&
+                display.flags and Display.FLAG_PRESENTATION != 0 &&
+                display.state == Display.STATE_ON
+            )
 
 internal data class StudioDisplay(
     val displays: List<DisplaySpec>,
-    val target: DisplaySpec?,
+    val observedDisplays: List<DisplaySpec>,
     val current: Display?,
     val external: Boolean,
-    val density: Float,
-    val tabletScale: Float,
-    val externalScale: Float
+    val density: Float
 ) {
-    val pointerDensity: Float
-        get() = PointerRenderer.profileDensity(density, external, tabletScale, externalScale)
+    fun pointerDensity(design: PointerDesign): Float =
+        PointerRenderer.profileDensity(density, external, design.defaultScale, design.externalScale)
+
+    private fun bitmapPixels(design: PointerDesign): Int =
+        PointerRenderer.pixelSize(design, pointerDensity(design))
 
     fun logApply(design: PointerDesign) {
-        val factor = if (external) externalScale else tabletScale
+        val factor = if (external) design.externalScale else design.defaultScale
         Log.i(
             "Pointify",
-            "Apply: display=${target?.id ?: current?.displayId} " +
-                "name=${target?.name ?: current?.name} external=$external density=$density " +
-                "factor=$factor bitmapPx=${PointerRenderer.pixelSize(design, pointerDensity)} " +
+            "Apply: display=${current?.displayId} " +
+                "name=${current?.name} external=$external density=$density " +
+                "factor=$factor bitmapPx=${bitmapPixels(design)} " +
                 "mode=${current?.mode?.physicalWidth}x${current?.mode?.physicalHeight}"
         )
     }
@@ -49,12 +65,20 @@ internal data class StudioDisplay(
     fun diagnostics(design: PointerDesign, engine: PointerEngine): String = buildString {
         appendLine("Pointify display diagnostics")
         appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}; API ${Build.VERSION.SDK_INT}")
-        displays.forEach { display ->
-            appendLine("Display ${display.id}: density=${display.density}; name=${display.name}")
+        appendLine("Firmware: ${Build.DISPLAY}; security patch=${Build.VERSION.SECURITY_PATCH}")
+        observedDisplays.forEach { display ->
+            appendLine(
+                "Display ${display.id}: density=${display.density}; name=${display.name}; " +
+                    "flags=0x${Integer.toHexString(display.flags)}; state=${display.state}; " +
+                    "selectable=${displays.any { it.id == display.id }}"
+            )
         }
-        appendLine("Tablet scale=$tabletScale; external scale=$externalScale")
-        appendLine("Current display=${current?.displayId}; selected reference=${target?.id}")
-        appendLine("Requested bitmap=${PointerRenderer.pixelSize(design, pointerDensity)} px")
+        appendLine(
+            "Default scale=${design.defaultScale}; " +
+                "external override=${design.externalScaleOverride}"
+        )
+        appendLine("Current display=${current?.displayId}; automatic Apply reference")
+        appendLine("Requested bitmap=${bitmapPixels(design)} px")
         if (engine is SamsungEngine) appendLine(engine.describePointerApis())
     }
 }
@@ -65,18 +89,16 @@ private fun readDisplays(context: Context, manager: DisplayManager): List<Displa
             DisplaySpec(
                 display.displayId,
                 display.name,
-                context.createDisplayContext(display).resources.displayMetrics.density
+                context.createDisplayContext(display).resources.displayMetrics.density,
+                display.flags,
+                display.state
             )
         }.getOrNull()
     }
 
 /** Own the display listener for exactly the lifetime of the visible composition. */
 @Composable
-internal fun rememberStudioDisplay(
-    referenceId: Int?,
-    tabletScale: Float,
-    externalScale: Float
-): StudioDisplay {
+internal fun rememberStudioDisplay(): StudioDisplay {
     val context = LocalContext.current
     val manager =
         remember(context) { requireNotNull(context.getSystemService(DisplayManager::class.java)) }
@@ -98,17 +120,15 @@ internal fun rememberStudioDisplay(
         manager.registerDisplayListener(listener, Handler(Looper.getMainLooper()))
         onDispose { manager.unregisterDisplayListener(listener) }
     }
-    val target = displays.firstOrNull { it.id == referenceId }
     val current = LocalView.current.display
-    val external =
-        (target?.id ?: current?.displayId ?: Display.DEFAULT_DISPLAY) != Display.DEFAULT_DISPLAY
+    val references = displays.filter { isDisplayReference(it, current?.displayId) }
+    val currentSpec = displays.firstOrNull { it.id == current?.displayId }
+    val external = (current?.displayId ?: Display.DEFAULT_DISPLAY) != Display.DEFAULT_DISPLAY
     return StudioDisplay(
+        references,
         displays,
-        target,
         current,
         external,
-        target?.density ?: context.resources.displayMetrics.density,
-        tabletScale,
-        externalScale
+        currentSpec?.density ?: context.resources.displayMetrics.density
     )
 }

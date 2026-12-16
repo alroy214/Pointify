@@ -1,0 +1,7 @@
+<resources>
+    <string name="imported_gif_title">Imported GIF</string>
+    <string name="imported_gif_local">You can try this GIF on your device. Only GIFs made in Expert can be shared in the community.</string>
+    <string name="imported_gif_invalid">Couldn’t open this GIF. Try a smaller GIF with a visible cursor.</string>
+    <string name="imported_gif_try">Try animated cursor</string>
+    <string name="imported_gif_failed">The animated cursor could not start.</string>
+</resources>

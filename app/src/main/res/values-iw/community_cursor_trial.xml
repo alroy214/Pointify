@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="community_cursor_trial_start">לנסות את הסמן</string>
+    <string name="community_cursor_trial_stop">להפסיק את הניסיון</string>
+    <string name="community_cursor_trial_move">הזז את העכבר על העיצוב.</string>
+</resources>

@@ -62,7 +62,11 @@ class SamsungEngine : PointerEngine {
     }
 
     override fun apply(icon: PointerIcon) = set(icon)
-    override fun restore() = set(null)
+
+    // Null clears Samsung's default-pointer override. A system TYPE_ARROW object
+    // is a non-null override, not the operation that restores the default.
+    override fun restore(): EngineResult = set(null)
+
     private fun set(icon: PointerIcon?): EngineResult {
         val method =
             setter ?: return EngineResult.Failed("Native pointer API not found on this firmware.")

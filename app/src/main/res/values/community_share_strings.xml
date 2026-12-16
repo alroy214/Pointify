@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="editor_share_to_community">Share to Community</string>
+    <string name="community_share_publishing">Publishing to Community…</string>
+    <string name="community_retry_action">Retry</string>
+    <string name="community_share_needs_verified_account">Sign in with a verified account to share to Community.</string>
+</resources>

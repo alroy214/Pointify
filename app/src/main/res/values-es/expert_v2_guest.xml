@@ -1,0 +1,16 @@
+<resources>
+    <string name="expert_v2_recent">Creaciones recientes</string>
+    <string name="expert_v2_empty">Todavía no se han compartido cursores Expert.</string>
+    <string name="expert_v2_unavailable">No se pudieron cargar las creaciones recientes.</string>
+    <string name="expert_v2_retry">Volver a intentar</string>
+    <string name="expert_v2_card_png">Imagen %1$d</string>
+    <string name="expert_v2_card_gif">Animación %1$d</string>
+    <string name="expert_v2_preview_png">Vista previa de la imagen</string>
+    <string name="expert_v2_preview_gif">Vista previa de la animación</string>
+    <string name="expert_v2_recent_only">Esta es una selección reciente, no el catálogo completo.</string>
+    <string name="expert_v2_ai_badge">IA</string>
+    <string name="expert_v2_source_disabled">Este catálogo multimedia no está disponible aquí.</string>
+    <string name="expert_v2_empty_images">No hay imágenes entre las publicaciones recientes.</string>
+    <string name="expert_v2_empty_animated">No hay animaciones entre las publicaciones recientes.</string>
+    <string name="expert_v2_media_unavailable">No se puede previsualizar esta creación.</string>
+</resources>

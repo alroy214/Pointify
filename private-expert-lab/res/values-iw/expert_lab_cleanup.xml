@@ -1,0 +1,5 @@
+<resources>
+    <string name="expert_lab_remove">הסרת מודלי Expert מהמכשיר</string>
+    <string name="expert_lab_remove_note">יתפנו כ־1.9 ג״ב. הסמנים ששמרת יישארו.</string>
+    <string name="expert_lab_remove_failed">לא ניתן להסיר את המודלים. אם Expert עדיין יוצר סמן, עצור ונסה שוב.</string>
+</resources>

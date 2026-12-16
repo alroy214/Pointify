@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.dp
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerDesign
 import com.alroy.pointify.core.SavedPointer
+import com.alroy.pointify.designer.AiDesignerEntry
 
 @Composable
 internal fun StudioCustomizeScreen(
@@ -33,8 +34,74 @@ internal fun StudioCustomizeScreen(
     cancelPreview: () -> Unit,
     importImage: () -> Unit,
     importDesign: () -> Unit,
+    historyActions: @Composable () -> Unit = {},
+    shareImage: () -> Unit,
+    exportImage: () -> Unit,
+    exportAnimation: (() -> Unit)? = null,
+    publishDraft: (() -> Unit)? = null,
+    communityBlocker: Int? = null,
+    communityStatus: Int? = null,
     displayScaling: @Composable () -> Unit
 ) {
+    StudioCustomizeHeader(reset)
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        DesignSaveActions(hasSavedDesign, actions.enabled, save, saveNew, canApply, apply) {
+            EditorOverflowMenu(profile, hasSavedDesign, actions, saveNew)
+        }
+        EditorFileActions(
+            actions.enabled,
+            importImage,
+            importDesign,
+            aiDesigner = { AiDesignerEntry(images, actions.enabled, edit) },
+            shareMenu = {
+                EditorShareMenu(
+                    profile,
+                    actions,
+                    shareImage,
+                    communityShareAction(communityStatus, publishDraft, profile, draft, actions),
+                    communityBlocker,
+                    communityStatus
+                )
+            },
+            exportMenu = { EditorExportMenu(profile, actions, exportImage, exportAnimation) }
+        )
+    }
+    val tryAction: @Composable () -> Unit = {
+        EditorPreviewActions(canApply, preview, previewSeconds, cancelPreview)
+    }
+    if (wide) {
+        Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Hero(
+                    draft,
+                    images,
+                    false,
+                    headerActions = historyActions,
+                    tryAction = tryAction
+                )
+                Precision(draft, images, edit, anchor(DetailAnchor.Precision))
+                displayScaling()
+            }
+            Column(Modifier.weight(1f)) {
+                EditorControls(draft, edit, anchor(DetailAnchor.Shape))
+            }
+        }
+    } else {
+        Hero(
+            draft,
+            images,
+            false,
+            headerActions = historyActions,
+            tryAction = tryAction
+        )
+        EditorControls(draft, edit, anchor(DetailAnchor.Shape))
+        Precision(draft, images, edit, anchor(DetailAnchor.Precision))
+        displayScaling()
+    }
+}
+
+@Composable
+private fun StudioCustomizeHeader(reset: () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) {
             SectionTitle(
@@ -45,33 +112,30 @@ internal fun StudioCustomizeScreen(
         }
         ResetButton(stringResource(R.string.ui_design), reset)
     }
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        DesignSaveActions(hasSavedDesign, actions.enabled, save, saveNew, canApply, apply)
-        EditorFileActions(
-            profile,
-            actions,
-            canApply,
-            preview,
-            previewSeconds,
-            cancelPreview,
-            importImage,
-            importDesign
-        )
+}
+
+private fun communityShareAction(
+    communityStatus: Int?,
+    publishDraft: (() -> Unit)?,
+    profile: SavedPointer?,
+    draft: PointerDesign,
+    actions: DesignActions
+): (() -> Unit)? {
+    if (communityStatus != null) return null
+    return publishDraft ?: profile?.takeIf { it.design == draft }?.let(actions::publishAction)
+}
+
+internal fun communityShareBlocker(
+    hasShareAction: Boolean,
+    hasSavedAction: Boolean,
+    hasImage: Boolean,
+    localAuthoring: Boolean
+): Int? {
+    if (!COMMUNITY_TABLET_ENABLED) return null
+    return when {
+        hasShareAction || hasSavedAction -> R.string.editor_community_status_unknown
+        hasImage -> R.string.editor_community_raster_unavailable
+        !localAuthoring -> R.string.editor_community_original_required
+        else -> R.string.editor_community_account_unavailable
     }
-    if (wide) {
-        Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Hero(draft, images, false)
-                Precision(draft, images, edit, anchor(DetailAnchor.Precision))
-            }
-            Column(Modifier.weight(1f)) {
-                EditorControls(draft, edit, anchor(DetailAnchor.Shape))
-            }
-        }
-    } else {
-        Hero(draft, images, false)
-        EditorControls(draft, edit, anchor(DetailAnchor.Shape))
-        Precision(draft, images, edit, anchor(DetailAnchor.Precision))
-    }
-    displayScaling()
 }

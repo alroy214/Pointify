@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Check Pointify's Android text resources and declared language status."""
+import argparse
 import json
 import re
 import sys
@@ -94,11 +95,13 @@ def compare(source, translated):
     return errors
 
 
-def check(root):
+def check(root, allow_ai_drafts=False):
     config = json.loads((root / "docs/localization-status.json").read_text(encoding="utf-8"))
     errors = []
     for module, settings in config.items():
-        directory = root / module / "src/main/res"
+        directory = (root / settings.get("res", f"{module}/src/main/res")).resolve()
+        if not directory.is_relative_to(root.resolve()):
+            raise ValueError(f"{module}: resource path must stay inside the repository")
         source = load(directory / "values")
         if not source:
             errors.append(f"{module}: source strings missing")
@@ -111,7 +114,10 @@ def check(root):
         errors.extend(f"{module}/{name}: declared locale missing" for name in sorted(declared.keys() - found))
         for name in sorted(found & declared.keys()):
             status = declared[name]
-            if status not in {"reviewed", "existing-review-pending"}:
+            allowed = {"reviewed", "existing-review-pending"}
+            if allow_ai_drafts:
+                allowed.add("ai-generated-review-pending")
+            if status not in allowed:
                 errors.append(f"{module}/{name}: unsupported status; draft translations belong in PRs")
             errors.extend(f"{module}/{name}: {error}" for error in compare(source, load(directory / name)))
         print(f"{module}: {len(source)} source resources; {len(found)} existing locale directories")
@@ -119,8 +125,12 @@ def check(root):
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--allow-ai-drafts", action="store_true",
+                        help="Check complete AI proposals without marking them reviewed")
+    options = parser.parse_args()
     try:
-        errors = check(ROOT)
+        errors = check(ROOT, allow_ai_drafts=options.allow_ai_drafts)
     except (OSError, ValueError, KeyError, ET.ParseError) as error:
         print(f"Localization validation failed: {error}", file=sys.stderr)
         return 1

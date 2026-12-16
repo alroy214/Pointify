@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="status_system_pointer_enabler_preview">אי אפשר לשנות כרגע את סמן המערכת. במכשיר פיקסל תואם עם Vector מוגדר, גרסה 3 ומעלה של Pointify Enabler תומכת ב־Preview.</string>
+    <string name="status_system_pointer_enabler_optional">אי אפשר לשנות כרגע את סמן המערכת. במכשירי פיקסל תואמים אפשר להיעזר ב־Pointify Enabler.</string>
+    <string name="open_system_pointer_enabler_guide">מדריך תאימות ל־Enabler</string>
+    <string name="open_system_pointer_enabler_guide_failed">לא ניתן לפתוח את מדריך התאימות.</string>
+</resources>

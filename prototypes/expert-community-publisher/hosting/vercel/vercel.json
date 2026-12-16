@@ -1,0 +1,15 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "api/expert.py": {
+      "maxDuration": 60,
+      "includeFiles": "verified_assets/**"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/api/expert/v2/:path*",
+      "destination": "/api/expert?pointify_route=:path*"
+    }
+  ]
+}

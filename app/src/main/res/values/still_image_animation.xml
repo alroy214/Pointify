@@ -1,0 +1,8 @@
+<resources>
+    <string name="still_image_animate_locally">Animate</string>
+    <string name="status_pointer_animation_requested">Animated pointer requested</string>
+    <string name="status_pointer_animation_static">Animation unavailable; still pointer applied</string>
+    <string name="active_pointer_animation_notification">Mouse pointer animation</string>
+    <string name="still_image_animate_system_hint">Moves the system pointer when you apply the design.</string>
+    <string name="still_image_animate_preview_hint">Motion preview only</string>
+</resources>

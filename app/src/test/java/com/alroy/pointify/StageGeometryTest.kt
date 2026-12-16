@@ -34,6 +34,18 @@ class StageGeometryTest {
         assertEquals(33, g.step(496))
     }
 
+    @Test fun optionalProfileIsReachableAfterSettingsWithoutSyntheticSpace() {
+        val g = StageGeometry.fromSizes(listOf(400, 800, 500, 430, 600, 700), 20, 18, 700)
+        assertEquals(listOf(0, 420, 1240, 1760, 2210, 2830), g.anchors)
+        assertEquals(3566, g.contentHeight)
+        assertEquals(2866, g.maxScroll)
+        assertEquals(1760, g.targets[3])
+        assertEquals(3, g.active(1760))
+        assertEquals(4, g.active(2210))
+        assertEquals(5, g.active(g.maxScroll))
+        assertEquals(5f, g.progress(g.maxScroll), 0f)
+    }
+
     @Test fun contentThatFitsHasZeroScrollExtent() {
         val g = StageGeometry.fromSizes(listOf(100, 100, 100, 100), 20, 18, 800)
         assertEquals(0, g.maxScroll)

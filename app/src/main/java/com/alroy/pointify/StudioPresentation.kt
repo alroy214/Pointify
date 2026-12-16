@@ -1,6 +1,9 @@
 package com.alroy.pointify
 
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,11 +19,19 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -35,37 +46,97 @@ internal fun StudioScaffold(
     appearance: Appearance,
     scrollProgress: Float,
     visibleSection: Screen,
+    requestedSection: Screen? = null,
+    transitioningSection: Screen?,
     previewSeconds: Int,
     snackbar: SnackbarHostState,
     onBack: () -> Unit,
     onSelect: (Screen) -> Unit,
     onExpand: (Screen) -> Unit,
+    accountAvatar: (@Composable () -> Unit)? = null,
+    accountContent: (@Composable () -> Unit)? = null,
     content: @Composable (PaddingValues, Boolean, Boolean) -> Unit
 ) {
-    val progress = if (page == Screen.Home) scrollProgress else page.ordinal.toFloat()
+    val progress = studioIndicatorTarget(
+        page,
+        scrollProgress,
+        requestedSection,
+        includeAccount = accountAvatar != null
+    )
     val selected = if (page == Screen.Home) visibleSection else page
+    val homeTab = selected.takeIf { page == Screen.Home && requestedSection == null }
+    val bottomProgress = bottomIndicatorTarget(homeTab, accountAvatar != null, progress)
+    val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= StudioDimensions.WideLayoutBreakpoint
         val rail = wide && !appearance.bottomNavigation
         Row(Modifier.fillMaxSize()) {
-            if (rail) StudioRail(progress, selected, select = onSelect, expand = onExpand)
+            val transition = transitioningSection.takeIf { page == Screen.Home }
+            if (rail) {
+                StudioRail(
+                    progress,
+                    selected,
+                    select = onSelect,
+                    expand = onExpand,
+                    transitioningSection = transition,
+                    accountAvatar = accountAvatar
+                )
+            }
             Scaffold(
                 modifier = Modifier.weight(1f),
                 snackbarHost = { StudioSnackbar(previewSeconds, snackbar) },
-                topBar = { StudioTopBar(page, onBack) },
+                topBar = {
+                    StudioTopBar(page) {
+                        // Community can handle an inner Back before Studio leaves the tab.
+                        if (page in listOf(Screen.Community, Screen.Account) &&
+                            backDispatcher != null
+                        ) {
+                            backDispatcher.onBackPressed()
+                        } else {
+                            onBack()
+                        }
+                    }
+                },
                 bottomBar = {
                     if (!rail) {
                         StudioBottomBar(
-                            progress,
+                            bottomProgress,
                             selected,
                             select = onSelect,
-                            expand = onExpand
+                            expand = onExpand,
+                            transitioningSection = transition,
+                            accountAvatar = accountAvatar
                         )
                     }
                 }
             ) { inset ->
-                content(inset, wide, appearance.compact)
+                StudioScaffoldBody(inset, accountContent) {
+                    content(inset, wide, appearance.compact)
+                }
             }
+        }
+    }
+}
+
+@Composable
+private fun StudioScaffoldBody(
+    inset: PaddingValues,
+    accountContent: (@Composable () -> Unit)?,
+    content: @Composable () -> Unit
+) {
+    val focus = LocalFocusManager.current
+    LaunchedEffect(accountContent != null) {
+        if (accountContent != null) focus.clearFocus()
+    }
+    Box(Modifier.fillMaxSize()) {
+        val hidden = if (accountContent == null) {
+            Modifier
+        } else {
+            Modifier.alpha(0f).clearAndSetSemantics { }
+        }
+        Box(hidden) { content() }
+        if (accountContent != null) {
+            Surface(Modifier.fillMaxSize().padding(inset)) { accountContent() }
         }
     }
 }
@@ -118,15 +189,29 @@ internal fun StudioScreenRouter(
     navigation: StudioNavigationState,
     wide: Boolean,
     compact: Boolean,
-    problem: String?,
+    problem: StudioPointerMessage?,
     home: @Composable () -> Unit,
     library: @Composable () -> Unit,
     editor: @Composable ((DetailAnchor) -> Modifier) -> Unit,
-    settings: @Composable ((DetailAnchor) -> Modifier) -> Unit
+    settings: @Composable ((DetailAnchor) -> Modifier) -> Unit,
+    community: @Composable () -> Unit
 ) {
     val page = navigation.page
-    if (page == Screen.Home) {
-        StudioHomeViewport(modifier, navigation, wide, compact, home)
+    if (page == Screen.Home || page == Screen.Community) {
+        // Keep Community visible while Home measures and jumps to the selected anchor.
+        Box(modifier) {
+            if (page == Screen.Home) {
+                val hiddenHome = if (navigation.scroll.isPositioningHomeSection) {
+                    Modifier.testTag("studio-home-positioning")
+                        .clearAndSetSemantics { }
+                        .drawWithContent { }
+                } else {
+                    Modifier
+                }
+                StudioHomeViewport(hiddenHome, navigation, wide, compact, home)
+            }
+            if (navigation.presentationPage == Screen.Community) community()
+        }
     } else {
         key(page) {
             StudioDetailLayout(
@@ -141,7 +226,7 @@ internal fun StudioScreenRouter(
                     StudioProblemBanner(problem)
                 }
                 when (page) {
-                    Screen.Home -> Unit
+                    Screen.Home, Screen.Community, Screen.Account -> Unit
                     Screen.Library -> library()
                     Screen.Editor -> editor(anchor)
                     Screen.Settings -> settings(anchor)
@@ -176,13 +261,54 @@ private fun StudioHomeViewport(
 }
 
 @Composable
-private fun StudioProblemBanner(problem: String?) {
+internal fun StudioProblemBanner(problem: StudioPointerMessage?) {
     if (problem == null) return
-    Surface(shape = panelShape, color = MaterialTheme.colorScheme.errorContainer) {
-        Text(
-            problem,
-            Modifier.fillMaxWidth().padding(16.dp),
-            color = MaterialTheme.colorScheme.onErrorContainer
-        )
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.testTag(
+            if (problem.failure) "studio-pointer-error" else "studio-pointer-availability"
+        ),
+        shape = panelShape,
+        color = if (problem.failure) colors.errorContainer else colors.surfaceContainerHigh,
+        contentColor = if (problem.failure) colors.onErrorContainer else colors.onSurfaceVariant
+    ) {
+        Column(Modifier.fillMaxWidth().padding(StudioDimensions.PanelPadding)) {
+            Text(problem.text)
+            if (problem.enablerGuide) {
+                EnablerGuideButton()
+            }
+        }
     }
 }
+
+private const val ENABLER_GUIDE_URL =
+    "https://github.com/alroy214/Pointify/blob/main/enabler/README.md"
+
+@Composable
+private fun EnablerGuideButton() {
+    val uri = LocalUriHandler.current
+    val context = LocalContext.current
+    val error = stringResource(R.string.open_system_pointer_enabler_guide_failed)
+    TextButton(
+        onClick = {
+            try {
+                uri.openUri(ENABLER_GUIDE_URL)
+            } catch (_: IllegalArgumentException) {
+                android.widget.Toast.makeText(
+                    context,
+                    error,
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+            }
+        },
+        modifier = Modifier.testTag("open-enabler-guide")
+    ) {
+        Text(stringResource(R.string.open_system_pointer_enabler_guide))
+    }
+}
+
+internal data class StudioPointerMessage(
+    val text: String,
+    val failure: Boolean,
+    val enablerGuide: Boolean = false
+)

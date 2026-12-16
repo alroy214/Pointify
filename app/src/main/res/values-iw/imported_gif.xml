@@ -1,0 +1,7 @@
+<resources>
+    <string name="imported_gif_title">GIF מיובא</string>
+    <string name="imported_gif_local">אפשר לנסות את ה־GIF במכשיר. בקהילה אפשר לשתף רק GIF שנוצר ב־Expert.</string>
+    <string name="imported_gif_invalid">לא הצלחנו לפתוח את ה־GIF. נסה GIF קטן יותר שבו הסמן נראה בבירור.</string>
+    <string name="imported_gif_try">נסה סמן מונפש</string>
+    <string name="imported_gif_failed">לא ניתן להפעיל את הסמן המונפש.</string>
+</resources>

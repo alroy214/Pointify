@@ -1,0 +1,378 @@
+package com.alroy.pointify.community
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+
+/** One controller bundle per account or signed-out session. */
+data class CommunityHostControllers(
+    val gallery: CommunityViewModel,
+    val transfer: CommunityTransferController,
+    val ownPublications: OwnPublicationsController,
+    val moderation: CommunityModerationController,
+    val profile: CommunityProfileController? = null
+)
+
+/** Explicitly entering the Community detail page is the opt-in to reading the catalog. */
+@Composable
+fun CommunityHostRoute(
+    account: CommunityAccountController,
+    googleAvailable: Boolean,
+    session: CommunityHostControllers?,
+    onOpenGallery: () -> Unit,
+    onExit: () -> Unit,
+    preview: @Composable (GalleryDesign, Modifier) -> Unit,
+    modifier: Modifier = Modifier,
+    openFailed: Boolean = false,
+    designActions: (@Composable (GalleryDesign) -> Unit)? = null,
+    expertPublisher: (@Composable () -> Unit)? = null,
+    useStudioBack: Boolean = false,
+    detailFavorite: (@Composable (GalleryDesign) -> Unit)? = null,
+    detailShare: (@Composable (GalleryDesign) -> Unit)? = null,
+    motionCatalog: (@Composable (CommunityMotion) -> Unit)? = null,
+    publicationMotion: CommunityMotion? = null,
+    showAccountEntry: Boolean = true,
+) {
+    val state by account.state.collectAsState()
+    // No background access: this effect is scoped to the explicitly opened tab.
+    // Never repeatedly retry a failed open; the user can retry deliberately.
+    LaunchedEffect(account, state.status, state.busy, session) {
+        if (!state.busy && session == null && !openFailed) onOpenGallery()
+    }
+    var profileOpen by remember(account) { mutableStateOf(false) }
+    val canOpenProfile = showAccountEntry && state.status == CommunityAccountStatus.VERIFIED
+    val showingProfile = profileOpen && canOpenProfile
+    val backFromProfile: () -> Unit = {
+        val profile = session?.profile
+        when {
+            profile?.state?.value?.sources != null -> profile.closePicker()
+            profile?.state?.value?.editing == true -> profile.cancelEdit()
+            else -> profileOpen = false
+        }
+    }
+    BackHandler(enabled = showingProfile, onBack = backFromProfile)
+
+    key(session) {
+        val galleryState = rememberSaveableStateHolder()
+        Column(modifier.fillMaxSize().padding(top = 4.dp)) {
+            if (showingProfile) {
+                CommunityProfilePage(
+                    session = session?.takeIf { it.gallery.canInteract },
+                    account = state,
+                    preview = preview,
+                    onPublish = {
+                        profileOpen = false
+                        session?.gallery?.openPublish()
+                    },
+                    onSignOut = {
+                        profileOpen = false
+                        account.signOut()
+                    },
+                )
+            } else {
+                if (canOpenProfile) {
+                    CommunityProfileEntry(
+                        profile = session?.profile,
+                        preview = preview,
+                        enabled = !state.busy,
+                        onOpen = { profileOpen = true },
+                        modifier = Modifier.align(Alignment.End).padding(horizontal = 16.dp),
+                    )
+                } else if (showAccountEntry) {
+                    CommunityAccountEntry(account, googleAvailable, Modifier.align(Alignment.End))
+                }
+                when {
+                    session != null -> galleryState.SaveableStateProvider("discover") {
+                        CommunityGalleryRoute(
+                            session,
+                            onExit,
+                            preview,
+                            Modifier.weight(1f),
+                            designActions,
+                            expertPublisher,
+                            useStudioBack,
+                            detailFavorite,
+                            detailShare,
+                            motionCatalog,
+                            publicationMotion,
+                        )
+                    }
+                    openFailed -> {
+                        Column(
+                            Modifier.weight(1f).fillMaxWidth()
+                                .verticalScroll(rememberScrollState()).padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            CommunityStatusCard(
+                                stringResource(R.string.community_load_failed),
+                                stringResource(R.string.community_action_failed),
+                                onOpenGallery
+                            )
+                        }
+                    }
+                    else -> {
+                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            androidx.compose.material3.CircularProgressIndicator()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CommunityGalleryRoute(
+    session: CommunityHostControllers,
+    onExit: () -> Unit,
+    preview: @Composable (GalleryDesign, Modifier) -> Unit,
+    modifier: Modifier,
+    designActions: (@Composable (GalleryDesign) -> Unit)?,
+    expertPublisher: (@Composable () -> Unit)?,
+    useStudioBack: Boolean,
+    detailFavorite: (@Composable (GalleryDesign) -> Unit)?,
+    detailShare: (@Composable (GalleryDesign) -> Unit)?,
+    motionCatalog: (@Composable (CommunityMotion) -> Unit)?,
+    publicationMotion: CommunityMotion?,
+) {
+    val canInteract = session.gallery.canInteract
+    val ui by session.gallery.state.collectAsState()
+    CommunityTransferRoute(
+        gallery = session.gallery,
+        transfer = session.transfer,
+        onExit = onExit,
+        onReportDesign = { session.moderation.chooseReport(ReportTarget(it)) },
+        preview = preview,
+        modifier = modifier,
+        onViewCreator = if (canInteract) session.moderation::openCreator else null,
+        allowPublish = canInteract,
+        designActions = designActions,
+        useStudioBack = useStudioBack,
+        detailFavorite = detailFavorite,
+        detailShare = detailShare,
+        motionCatalog = motionCatalog,
+        publicationMotion = publicationMotion,
+        galleryFooter = {
+            if (ui.collection == CatalogCollection.EXPERT) {
+                if (canInteract) expertPublisher?.invoke()
+            }
+        }
+    )
+    CommunityModerationDialogs(session.moderation, preview)
+}
+
+@Composable
+private fun CommunityProfileEntry(
+    profile: CommunityProfileController?,
+    preview: @Composable (GalleryDesign, Modifier) -> Unit,
+    enabled: Boolean,
+    onOpen: () -> Unit,
+    modifier: Modifier,
+) {
+    val savedAvatar = profile?.state?.collectAsState()?.value?.saved?.avatar
+    val label = stringResource(R.string.community_my_profile)
+    IconButton(
+        onClick = onOpen,
+        enabled = enabled,
+        modifier = modifier.size(48.dp).semantics { contentDescription = label },
+    ) {
+        CommunityAvatarIcon(
+            savedAvatar ?: CommunityAvatar(),
+            preview,
+            Modifier.size(36.dp).clearAndSetSemantics { },
+        )
+    }
+}
+
+@Composable
+private fun CommunityProfilePage(
+    session: CommunityHostControllers?,
+    account: CommunityAccountUi,
+    preview: @Composable (GalleryDesign, Modifier) -> Unit,
+    onPublish: (() -> Unit)?,
+    onSignOut: () -> Unit,
+    settingsLabel: String? = null,
+    onSettings: () -> Unit = {},
+    privacy: CommunityAccountPrivacyGateway? = null,
+    embedded: Boolean = false,
+    retryProfile: (() -> Unit)? = null,
+    expandableDesigns: Boolean = false,
+    accountBackup: (@Composable () -> Unit)? = null,
+) {
+    val container = if (embedded) Modifier.fillMaxWidth() else Modifier.fillMaxSize()
+    val body = if (embedded) Modifier.fillMaxWidth() else {
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+    }
+    Box(container, contentAlignment = Alignment.TopCenter) {
+        Column(
+            Modifier.widthIn(max = 640.dp).then(body).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            if (!embedded) {
+                Text(stringResource(R.string.community_my_profile), style = MaterialTheme.typography.headlineSmall)
+            }
+            val profile = session?.profile
+            if (embedded || profile != null) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.extraLarge,
+                    border = if (embedded) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    ),
+                ) {
+                    Column(
+                        Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        if (embedded) {
+                            Text(
+                                stringResource(R.string.community_my_profile),
+                                style = MaterialTheme.typography.headlineSmall,
+                            )
+                        }
+                        profile?.let { CommunityProfilePanel(it, preview) }
+                    }
+                }
+            }
+            if (session != null) {
+                if (expandableDesigns) {
+                    ExpandableAccountDesigns(session.ownPublications, preview)
+                } else {
+                    OwnPublicationsSection(session.ownPublications, onPublish, preview)
+                }
+            } else {
+                Text(stringResource(R.string.community_load_failed))
+                if (retryProfile != null) {
+                    OutlinedButton(onClick = retryProfile) {
+                        Text(stringResource(R.string.community_retry))
+                    }
+                }
+            }
+            if (!embedded) accountBackup?.invoke()
+            if (settingsLabel != null) {
+                OutlinedButton(
+                    onClick = onSettings,
+                    modifier = Modifier.testTag("community-account-settings"),
+                ) { Text(settingsLabel) }
+            }
+            if (privacy != null) androidx.compose.runtime.key(privacy) { CommunityAccountPrivacyPanel(privacy) }
+            if (account.failed) {
+                Text(stringResource(R.string.community_account_failed), color = MaterialTheme.colorScheme.error)
+            }
+            OutlinedButton(onClick = onSignOut, enabled = !account.busy) {
+                Text(stringResource(R.string.community_sign_out))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExpandableAccountDesigns(
+    controller: OwnPublicationsController,
+    preview: @Composable (GalleryDesign, Modifier) -> Unit,
+) {
+    var expanded by rememberSaveable(controller) { mutableStateOf(false) }
+    OutlinedButton(
+        onClick = { expanded = !expanded },
+        modifier = Modifier.fillMaxWidth().testTag("community-account-designs"),
+    ) {
+        Text(stringResource(if (expanded) R.string.community_close else R.string.community_my_designs))
+    }
+    if (expanded) OwnPublicationsSection(controller, onPublish = null, preview = preview)
+}
+
+/** Account management remains available even when the catalog cannot be loaded. */
+@Composable
+fun CommunityAccountDestination(
+    account: CommunityAccountController,
+    googleAvailable: Boolean,
+    session: CommunityHostControllers?,
+    preview: @Composable (GalleryDesign, Modifier) -> Unit,
+    close: () -> Unit,
+    settingsLabel: String?,
+    onSettings: () -> Unit,
+    privacy: CommunityAccountPrivacyGateway? = null,
+    embedded: Boolean = false,
+    retryProfile: (() -> Unit)? = null,
+    expandableDesigns: Boolean = false,
+    accountBackup: (@Composable () -> Unit)? = null,
+) {
+    val state by account.state.collectAsState()
+    val editable = session?.takeIf { it.gallery.canInteract }
+    BackHandler(enabled = !embedded) {
+        val profile = editable?.profile
+        when {
+            profile?.state?.value?.sources != null -> profile.closePicker()
+            profile?.state?.value?.editing == true -> profile.cancelEdit()
+            else -> close()
+        }
+    }
+    if (state.status == CommunityAccountStatus.VERIFIED) {
+        CommunityProfilePage(
+            editable,
+            state,
+            preview,
+            onPublish = null,
+            onSignOut = account::signOut,
+            settingsLabel = settingsLabel,
+            onSettings = onSettings,
+            privacy = privacy,
+            embedded = embedded,
+            retryProfile = retryProfile,
+            expandableDesigns = expandableDesigns,
+            accountBackup = accountBackup,
+        )
+    } else {
+        CommunityAccountRoute(
+            account,
+            googleAvailable,
+            if (embedded) Modifier.fillMaxWidth() else
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            privacy = privacy,
+        )
+    }
+}
+
+@Composable
+fun CommunityNavigationAvatar(
+    profile: CommunityProfileController?,
+    preview: @Composable (GalleryDesign, Modifier) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val avatar = profile?.state?.collectAsState()?.value?.saved?.avatar ?: CommunityAvatar()
+    CommunityAvatarIcon(avatar, preview, modifier.clearAndSetSemantics { })
+}

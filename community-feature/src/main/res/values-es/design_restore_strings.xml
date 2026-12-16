@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="community_restore_design">Restaurar diseño</string>
+    <string name="community_restore_design_confirmation">¿Restaurar este diseño a su estado anterior?</string>
+</resources>

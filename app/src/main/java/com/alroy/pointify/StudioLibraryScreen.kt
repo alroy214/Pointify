@@ -36,7 +36,9 @@ internal fun StudioLibraryScreen(
     choose: (SavedPointer) -> Unit,
     favorite: (SavedPointer) -> Unit,
     importImage: () -> Unit,
-    importDesign: () -> Unit
+    importDesign: () -> Unit,
+    canEditNew: Boolean,
+    editNew: () -> Unit
 ) {
     Text(
         stringResource(R.string.ui_pointers),
@@ -65,14 +67,20 @@ internal fun StudioLibraryScreen(
     if (filter == LibraryFilter.All ||
         filter == LibraryFilter.MyDesigns
     ) {
-        DesignImportActions(actions.enabled, importImage, importDesign)
+        LibraryImportAndEditActions(actions.enabled, importImage, importDesign, canEditNew, editNew)
     }
     val columns = if (wide) 4 else 2
     val entries = libraryEntries(state, filter, suggestedFilter)
-    LibraryEmptyState(entries, filter)
-    LibraryResults(
-        state, images, filter, suggestedFilter, actions, choose, favorite, columns, entries
-    )
+    if (entries.isEmpty()) {
+        LibraryEmptyState(filter) {
+            onSuggestedFilter(null)
+            onFilter(LibraryFilter.Suggested)
+        }
+    } else {
+        LibraryResults(
+            state, images, filter, suggestedFilter, actions, choose, favorite, columns, entries
+        )
+    }
 }
 
 private fun libraryEntries(
@@ -90,26 +98,31 @@ private fun libraryEntries(
 }
 
 @Composable
-private fun LibraryEmptyState(entries: List<SavedPointer>, filter: LibraryFilter) {
-    if (entries.isEmpty()) {
-        Column(Modifier.fillMaxWidth().testTag("studio-detail-end")) {
-            FeaturePanel(
-                stringResource(R.string.ui_nothing_here_yet),
-                if (filter ==
-                    LibraryFilter.Favorites
-                ) {
-                    stringResource(R.string.ui_find_favorite)
-                } else {
-                    stringResource(R.string.ui_make_personal)
-                },
-                if (filter ==
-                    LibraryFilter.Favorites
-                ) {
-                    stringResource(R.string.ui_favorite_hint)
-                } else {
-                    stringResource(R.string.ui_save_design_hint)
-                }
+private fun LibraryEmptyState(filter: LibraryFilter, browseSuggested: () -> Unit) {
+    val favorites = filter == LibraryFilter.Favorites
+    Column(Modifier.fillMaxWidth().testTag("studio-detail-end")) {
+        Panel(stringResource(R.string.ui_nothing_here_yet)) {
+            Text(
+                stringResource(
+                    if (favorites) R.string.ui_find_favorite else R.string.ui_make_personal
+                ),
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold
             )
+            Text(
+                stringResource(
+                    if (favorites) R.string.ui_favorite_hint else R.string.ui_save_design_hint
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (favorites) {
+                EditorSecondaryButton(
+                    onClick = browseSuggested,
+                    modifier = Modifier.testTag("library-browse-suggested")
+                ) {
+                    Text(stringResource(R.string.ui_browse_suggested))
+                }
+            }
         }
     }
 }
@@ -167,7 +180,13 @@ private fun LibraryResults(
             choose,
             favorite,
             markEnd = true,
-            actions = actions
+            actions = if (filter ==
+                LibraryFilter.MyDesigns
+            ) {
+                actions
+            } else {
+                actions.copy(publish = null)
+            }
         )
     }
 }

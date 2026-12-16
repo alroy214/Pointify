@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: pointify-expert-preview-backup
+    runtime: python
+    plan: free
+    branch: deploy/pointify-expert-render-preview
+    autoDeployTrigger: "off"
+    healthCheckPath: /healthz
+    buildCommand: bash prototypes/expert-community-publisher/hosting/render/build.sh
+    startCommand: bash prototypes/expert-community-publisher/hosting/render/start.sh
+previews:
+  generation: "off"

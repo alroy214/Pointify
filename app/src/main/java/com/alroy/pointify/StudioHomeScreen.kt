@@ -2,17 +2,18 @@ package com.alroy.pointify
 
 import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -20,6 +21,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerDesign
@@ -30,7 +34,7 @@ import com.alroy.pointify.core.StudioState
 import kotlin.math.roundToInt
 
 /**
- * Emit the four natural stage children directly into StudioStageLayout.
+ * Emit each natural stage directly into StudioStageLayout.
  * Do not wrap them in a Column: the stage geometry measures each separately.
  */
 @Composable
@@ -40,29 +44,34 @@ internal fun StudioHomeScreen(
     wide: Boolean,
     homeDraft: PointerDesign,
     draft: PointerDesign,
-    problem: String?,
+    problem: StudioPointerMessage?,
     busy: Boolean,
     canApply: Boolean,
     actions: DesignActions,
-    tabletScale: Float,
-    scale: Float,
     apply: () -> Unit,
     edit: (PointerDesign) -> Unit,
-    openDetail: (Screen, DetailAnchor) -> Unit,
+    openDetail: (Screen, DetailAnchor?) -> Unit,
     openLibrary: (LibraryFilter) -> Unit,
     choose: (SavedPointer) -> Unit,
     favorite: (SavedPointer) -> Unit,
     importImage: () -> Unit,
     importDesign: () -> Unit,
     setRemouse: (Boolean) -> Unit,
-    showReset: () -> Unit
+    showReset: () -> Unit,
+    accountProfile: (@Composable () -> Unit)? = null
 ) {
     HomePointerStage(images, wide, homeDraft, problem, busy, canApply, apply, openDetail)
     HomeLibraryStage(
         state, images, wide, actions, openLibrary, choose, favorite, importImage, importDesign
     )
-    HomeEditorStage(draft, tabletScale, scale, edit, openDetail)
+    HomeEditorStage(draft, edit, openDetail)
+    if (COMMUNITY_TABLET_ENABLED) {
+        CommunityHomeShowcase { openDetail(Screen.Community, null) }
+    }
     HomeSettingsStage(state, openDetail, setRemouse, showReset)
+    if (accountProfile != null) {
+        Box(Modifier.fillMaxWidth().testTag("studio-home-profile")) { accountProfile() }
+    }
 }
 
 @Composable
@@ -70,30 +79,17 @@ private fun HomePointerStage(
     images: LocalImages,
     wide: Boolean,
     homeDraft: PointerDesign,
-    problem: String?,
+    problem: StudioPointerMessage?,
     busy: Boolean,
     canApply: Boolean,
     apply: () -> Unit,
-    openDetail: (Screen, DetailAnchor) -> Unit
+    openDetail: (Screen, DetailAnchor?) -> Unit
 ) {
     Column(
         modifier = Modifier.fillMaxWidth().testTag("stage-Home"),
         verticalArrangement = Arrangement.spacedBy(StudioDimensions.ContentGap)
     ) {
-        if (problem != null) {
-            Surface(shape = panelShape, color = MaterialTheme.colorScheme.errorContainer) {
-                Text(
-                    problem,
-                    Modifier.fillMaxWidth().padding(StudioDimensions.PanelPadding),
-                    color = MaterialTheme.colorScheme.onErrorContainer
-                )
-            }
-        }
-        Text(
-            stringResource(R.string.ui_your_studio),
-            style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.SemiBold
-        )
+        HomePointerHeading(problem)
         Hero(homeDraft, images, wide, labelTag = "home-preview-label")
         Row(
             Modifier.fillMaxWidth(),
@@ -122,7 +118,7 @@ private fun HomePointerStage(
             }
             OutlinedButton(
                 onClick = {
-                    openDetail(Screen.Editor, DetailAnchor.Top)
+                    openDetail(Screen.Editor, null)
                 },
                 modifier = Modifier.weight(
                     1f
@@ -131,6 +127,29 @@ private fun HomePointerStage(
                 Text(stringResource(R.string.ui_customize))
             }
         }
+    }
+}
+
+@Composable
+internal fun HomePointerHeading(problem: StudioPointerMessage?) {
+    Column {
+        Column(
+            Modifier.fillMaxWidth().testTag(
+                "home-pointer-feedback"
+            ).semantics(mergeDescendants = true) {
+                liveRegion = LiveRegionMode.Polite
+            }
+        ) {
+            if (problem != null) {
+                StudioProblemBanner(problem)
+                Spacer(Modifier.height(StudioDimensions.ContentGap))
+            }
+        }
+        Text(
+            stringResource(R.string.ui_your_studio),
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.SemiBold
+        )
     }
 }
 
@@ -265,10 +284,8 @@ private fun HomeSavedDesigns(
 @Composable
 private fun HomeEditorStage(
     draft: PointerDesign,
-    tabletScale: Float,
-    scale: Float,
     edit: (PointerDesign) -> Unit,
-    openDetail: (Screen, DetailAnchor) -> Unit
+    openDetail: (Screen, DetailAnchor?) -> Unit
 ) {
     Column(
         modifier = Modifier.fillMaxWidth().testTag("stage-Editor"),
@@ -280,7 +297,7 @@ private fun HomeEditorStage(
             ),
             stringResource(R.string.ui_make_the_pointer_yours),
             {
-                openDetail(Screen.Editor, DetailAnchor.Top)
+                openDetail(Screen.Editor, null)
             }
         ) {
             QuickPointerAdjustments(draft, edit)
@@ -300,14 +317,7 @@ private fun HomeEditorStage(
             MiniDivider()
             SectionLink(
                 stringResource(R.string.ui_display_scaling),
-                stringResource(
-                    R.string.ui_display_scale_summary,
-                    (
-                        tabletScale *
-                            PointerLimits.PERCENT
-                        ).roundToInt(),
-                    (scale * PointerLimits.PERCENT).roundToInt()
-                ),
+                displayScaleSummary(draft),
                 {
                     openDetail(Screen.Editor, DetailAnchor.Scaling)
                 },
@@ -329,6 +339,12 @@ private fun HomeEditorStage(
 }
 
 @Composable
+private fun displayScaleSummary(draft: PointerDesign): String = stringResource(
+    R.string.display_external_size,
+    (draft.externalMultiplier * PointerLimits.PERCENT).roundToInt()
+)
+
+@Composable
 private fun QuickPointerAdjustments(draft: PointerDesign, edit: (PointerDesign) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(
@@ -338,16 +354,16 @@ private fun QuickPointerAdjustments(draft: PointerDesign, edit: (PointerDesign) 
         )
         ResetButton(stringResource(R.string.ui_quick_adjustments)) {
             val defaults = StudioState().draft
-            edit(draft.copy(sizeDp = defaults.sizeDp, opacity = defaults.opacity))
+            edit(draft.withBaseSizeDp(defaults.sizeDp).copy(opacity = defaults.opacity))
         }
     }
     ValueSlider(
         stringResource(R.string.ui_size),
-        draft.sizeDp,
-        PointerLimits.SIZE,
+        draft.baseSizeDp,
+        draft.baseSizeRange,
         SliderValueFormat.SizeDp
     ) {
-        edit(draft.copy(sizeDp = it))
+        edit(draft.withBaseSizeDp(it))
     }
     ValueSlider(
         stringResource(R.string.ui_transparency),
@@ -367,7 +383,7 @@ private fun QuickPointerAdjustments(draft: PointerDesign, edit: (PointerDesign) 
 @Composable
 private fun HomeSettingsStage(
     state: StudioState,
-    openDetail: (Screen, DetailAnchor) -> Unit,
+    openDetail: (Screen, DetailAnchor?) -> Unit,
     setRemouse: (Boolean) -> Unit,
     showReset: () -> Unit
 ) {
@@ -381,7 +397,7 @@ private fun HomeSettingsStage(
             ),
             stringResource(R.string.ui_pointer_behavior_and_app_preferences),
             {
-                openDetail(Screen.Settings, DetailAnchor.Top)
+                openDetail(Screen.Settings, null)
             }
         ) {
             ToggleRow(

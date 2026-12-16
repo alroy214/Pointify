@@ -1,0 +1,7 @@
+# Tablet smoke: local backup and notifications (#61 + #62)
+
+Run both checks on the same GitHub PR Preview build for #94. Keep existing data and do not uninstall or downgrade if Android rejects the installation. This does not test the Galaxy variant, cloud sync, or the separate #78 update screen changes.
+
+1. In Settings → Backup & restore, export a backup containing a disposable saved design. Change and save that same design before restoring the backup. Keep appearance restore unchecked. Confirm the edited entry remains, a separate copy of the backed-up design appears, and the active pointer does not change. A restore completed in the foreground should show its result inline, once.
+2. Start a manual update check on Preview, then switch to Stable before it completes. The response from the old source must not replace the result for Stable or cause a late notification. If it finishes before the source switch, repeat on a slower connection; an instant response does not exercise this case.
+3. Optional (Android 13+): turn on **Notify me after a background restore**, grant permission, and start restoring the test file. Leave the app while the restore is still running. If it completes out of view, expect one backup result notification linked to Backup & restore. Restart with permission denied to confirm restore still works. A foreground restore and an export should not generate a notification.

@@ -1,0 +1,16 @@
+<resources>
+    <string name="expert_v2_recent">Recent cursor creations</string>
+    <string name="expert_v2_empty">No Expert cursors have been shared yet.</string>
+    <string name="expert_v2_unavailable">Couldn’t load recent cursor creations.</string>
+    <string name="expert_v2_retry">Try again</string>
+    <string name="expert_v2_card_png">Image %1$d</string>
+    <string name="expert_v2_card_gif">Animation %1$d</string>
+    <string name="expert_v2_preview_png">Image preview</string>
+    <string name="expert_v2_preview_gif">Animation preview</string>
+    <string name="expert_v2_recent_only">This is a recent selection, not the full catalog.</string>
+    <string name="expert_v2_ai_badge">AI</string>
+    <string name="expert_v2_source_disabled">This media catalog is not available here.</string>
+    <string name="expert_v2_empty_images">No images in the latest items.</string>
+    <string name="expert_v2_empty_animated">No animations in the latest items.</string>
+    <string name="expert_v2_media_unavailable">This creation can’t be previewed.</string>
+</resources>

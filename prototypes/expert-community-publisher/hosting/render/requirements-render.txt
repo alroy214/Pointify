@@ -1,0 +1,3 @@
+# Verified on https://pypi.org/project/gunicorn/. Shared worker dependencies
+# and model preparation must be installed separately from their reviewed lockfiles.
+gunicorn==27.0.1

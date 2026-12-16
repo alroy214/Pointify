@@ -1,7 +1,8 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp"
     android:viewportWidth="24" android:viewportHeight="24">
-    <path android:pathData="M4.32,2.88 H9.12 Q10.56,2.88 10.56,4.32 V9.12 Q10.56,10.56 9.12,10.56 H4.32 Q2.88,10.56 2.88,9.12 V4.32 Q2.88,2.88 4.32,2.88 Z M15.36,2.88 H20.16 Q21.6,2.88 21.6,4.32 V9.12 Q21.6,10.56 20.16,10.56 H15.36 Q13.92,10.56 13.92,9.12 V4.32 Q13.92,2.88 15.36,2.88 Z M4.32,13.92 H9.12 Q10.56,13.92 10.56,15.36 V20.16 Q10.56,21.6 9.12,21.6 H4.32 Q2.88,21.6 2.88,20.16 V15.36 Q2.88,13.92 4.32,13.92 Z M15.36,13.92 H20.16 Q21.6,13.92 21.6,15.36 V20.16 Q21.6,21.6 20.16,21.6 H15.36 Q13.92,21.6 13.92,20.16 V15.36 Q13.92,13.92 15.36,13.92 Z" android:fillColor="@android:color/transparent"
-        android:strokeColor="@android:color/black" android:strokeWidth="2.04"
+    <path android:pathData="M5,3 H9 Q11,3 11,5 V9 Q11,11 9,11 H5 Q3,11 3,9 V5 Q3,3 5,3 Z M15,3 H19 Q21,3 21,5 V9 Q21,11 19,11 H15 Q13,11 13,9 V5 Q13,3 15,3 Z M5,13 H9 Q11,13 11,15 V19 Q11,21 9,21 H5 Q3,21 3,19 V15 Q3,13 5,13 Z M15,13 H19 Q21,13 21,15 V19 Q21,21 19,21 H15 Q13,21 13,19 V15 Q13,13 15,13 Z"
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="@android:color/black" android:strokeWidth="1.8"
         android:strokeLineCap="round" android:strokeLineJoin="round" />
 </vector>

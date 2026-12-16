@@ -2,7 +2,7 @@
 
 ## Status and ownership
 
-English in each module's default `res/values/strings.xml` is the source language. Pointify Studio currently has no separate translated resource directory on Main. Enabler has an existing Hebrew (`values-iw`) translation; preserve it, but a fresh linguistic and device review has not been recorded here. The machine-readable [status inventory](localization-status.json) distinguishes existing review-pending translations from reviewed translations. Do not advertise a review-pending locale as fully supported. Maintainer: [Eitan Alroy](https://github.com/alroy214); native-language reviewers volunteer through the PR and the maintainer approves final status. No new language is required for V1.
+English in each module's default `res/values/strings.xml` is the source language. Draft AI-generated contributions use normal Android locale resources in their own proposal branches. Enabler has an existing Hebrew (`values-iw`) translation; preserve it, but a fresh linguistic and device review has not been recorded here. The machine-readable [status inventory](localization-status.json) distinguishes existing review-pending translations from reviewed translations. Do not advertise a review-pending locale as fully supported. Maintainer: [Eitan Alroy](https://github.com/alroy214); native-language reviewers volunteer through the PR and the maintainer approves final status. No new language is required for V1.
 
 ## Where and how to contribute
 
@@ -19,7 +19,7 @@ Use GitHub issues and focused PRs. This keeps review, history, checks and owners
 5. Provide screenshots or device notes for Home, Library, Customize, Settings and applicable Enabler/Community screens, covering narrow and wide layouts, long strings, RTL where appropriate, locale switching (system language, cold launch and configuration change), keyboard focus/navigation and TalkBack labels. Check plural examples and formatted values. Native pointer artwork and hotspot coordinates must not mirror.
 6. A fluent reviewer checks terminology and natural language; the maintainer checks evidence, CI and approval. Only then update the locale status to `reviewed` and describe it as supported. Keep corrections in focused PRs. The current existing Hebrew translation can stay review-pending until its review is recorded; do not remove existing resources.
 
-The gate checks source/locale coverage, duplicate names, resource types, format indexes/types, plural structure and array length. It does not prove translation quality, Android resource compilation, screen fit or accessibility. It covers the Main Studio and Enabler source sets; extend the inventory/gate when separate Community modules are integrated. No new app permission, UI, service or translation dependency is needed.
+The gate checks source/locale coverage, duplicate names, resource types, format indexes/types, plural structure and array length. It does not prove translation quality, Android resource compilation, screen fit or accessibility. The inventory includes Studio, the GitHub updater overlay, Community and Enabler. In a draft proposal, declare a complete AI translation as `ai-generated-review-pending` and run `python3 scripts/check-localization.py --allow-ai-drafts`. The default release check does not accept this status. Partial translations remain draft-only and fail coverage validation. No new app permission, UI, service or translation dependency is needed.
 
 ## Hebrew and Spanish demos (not shipped)
 
@@ -37,7 +37,7 @@ python3 scripts/localization-demo.py es --directory /tmp/pointify-localization/v
 
 For a demo submission, add the checked file back under `docs/localization-examples` in a draft PR linked to [#66](https://github.com/alroy214/Pointify/issues/66). State the language, machine assistance (if any), updated resource names and review evidence. Do not add these partial files to `res/` or declare them in the release inventory. For a full locale contribution, follow the separate checklist above.
 
-For layout review only, use a disposable local build and copy one sample to `app/src/main/res/<locale-folder>/strings.xml`; never commit this test copy. Switch the system locale to Hebrew or Spanish, restart Pointify, then compare Save vs. Apply, TalkBack focus and number/count changes. In Hebrew, use both narrow and wide layouts and inspect the display line with mixed RTL and Latin text (e.g. a width of 24, a name like `DeX 2`, density 1.25 and another label with digits). Confirm controls and reading order follow RTL, while pointer artwork and hotspot do not mirror. Remove the test copy afterward. The demo checker validates format arguments, resources and the presence of actual Hebrew text without directional overrides; it cannot verify rendering, layout, plural phrasing or TalkBack behavior.
+For layout review, use the complete locale already present in Preview or a disposable build without an existing locale directory. Never overwrite the actual translation with a partial demo. The demo checker validates format arguments, resources and the presence of actual Hebrew text without directional overrides; it cannot verify rendering, layout, plural phrasing or TalkBack behavior.
 
 ## Release acceptance record
 

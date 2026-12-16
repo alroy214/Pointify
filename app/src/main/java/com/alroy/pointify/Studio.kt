@@ -135,20 +135,24 @@ private fun StudioSessionContent(
         accountContent = account.content
     ) { inset, wide, compact ->
         val problem = bindings.runtime.engineProblem(bindings.engineAvailability)
-        StudioScreenRouter(
-            modifier = Modifier.fillMaxSize().padding(inset).then(keyboard),
-            navigation = navigation,
-            wide = wide,
-            compact = compact,
-            problem = problem,
-            home = { content.Home(wide, problem, account.profile) },
-            library = { content.Library(wide) },
-            editor = { anchor -> content.EditorWithExpertLink(wide, anchor) },
-            settings = { anchor -> content.Settings(anchor) { if (!account.showing) backup() } },
-            community = {
-                CommunityTabletPage(navigation::back, publication.design, publication::clear)
-            }
-        )
+        CompositionLocalProvider(LocalCursorAnimationAvailable provides bindings.available) {
+            StudioScreenRouter(
+                modifier = Modifier.fillMaxSize().padding(inset).then(keyboard),
+                navigation = navigation,
+                wide = wide,
+                compact = compact,
+                problem = problem,
+                home = { content.Home(wide, problem, account.profile) },
+                library = { content.Library(wide) },
+                editor = { anchor -> content.EditorWithExpertLink(wide, anchor) },
+                settings = { anchor ->
+                    content.Settings(anchor) { if (!account.showing) backup() }
+                },
+                community = {
+                    CommunityTabletPage(navigation::back, publication.design, publication::clear)
+                }
+            )
+        }
     }
     content.Dialogs()
     account.LoginPopup()

@@ -4,8 +4,9 @@ import androidx.activity.ComponentActivity
 import androidx.lifecycle.Lifecycle
 import com.alroy.pointify.core.PointerRequest
 import com.alroy.pointify.engine.ActivePointerAnimationService
+import com.alroy.pointify.engine.PointerEngine
 import com.alroy.pointify.engine.PointerRequests
-import com.alroy.pointify.engine.SamsungEngine
+import com.alroy.pointify.engine.readAvailability
 import com.alroy.pointify.engine.stillImagePointerFrames
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -19,15 +20,15 @@ internal class ActiveStillPointerController(
     private val model: StudioViewModel
 ) {
     suspend fun start(request: PointerRequest, selected: () -> Boolean): Boolean {
-        val engine = SamsungEngine()
+        val engine = model.engine
         fun canStart() = selected() &&
             activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-        if (!canStart() || !engine.available) return false
+        if (!engine.canStartActiveAnimation(::canStart)) return false
         val session = buildSession(request, engine)
         return session != null && requestPlayback(session, ::canStart)
     }
 
-    private suspend fun buildSession(request: PointerRequest, engine: SamsungEngine) =
+    private suspend fun buildSession(request: PointerRequest, engine: PointerEngine) =
         withContext(Dispatchers.Default) {
             val id = request.design.imageId
             val image = model.images.get(id)
@@ -67,3 +68,7 @@ internal class ActiveStillPointerController(
         }
     }
 }
+
+/** Enabler availability performs IPC; check it on the same dispatcher used by Apply. */
+internal suspend fun PointerEngine.canStartActiveAnimation(eligible: () -> Boolean): Boolean =
+    eligible() && readAvailability() && eligible()

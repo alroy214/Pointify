@@ -31,6 +31,12 @@ internal object BackgroundWorkNotifications {
         }
     }
 
+    /** Close this offer without persisting a decision. */
+    @Synchronized
+    fun dismissOffer(kind: BackgroundWorkKind) {
+        nextOffer.compareAndSet(kind, null)
+    }
+
     /** Persist the global choice and return whether this explicit opt-in may prompt Android once. */
     @Synchronized
     fun choose(context: Context, enabled: Boolean): Boolean {

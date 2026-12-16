@@ -112,7 +112,7 @@ private fun BackgroundWorkNotificationOffer(kind: BackgroundWorkKind, choose: (B
         BackgroundWorkKind.DISPLAY_SIZE -> R.string.work_notices_offer_display_size
     }
     AlertDialog(
-        onDismissRequest = { choose(false) },
+        onDismissRequest = { BackgroundWorkNotifications.dismissOffer(kind) },
         title = { Text(stringResource(R.string.work_notices_question)) },
         text = { Text(stringResource(detail)) },
         confirmButton = {

@@ -101,21 +101,36 @@ private fun ExplicitDesignShareStatus(
     )
 }
 
+internal data class ConfirmedStudioExpertReceipt(
+    val jobId: String,
+    val publicId: String,
+    val digest: String
+)
+
 internal suspend fun publishExactExpertReceipt(
     client: ExpertRecipePublicationClient,
     submission: NativeExpertReceipt,
     local: ByteArray
-) {
+): ConfirmedStudioExpertReceipt? {
     val slot = submission.slot
     val initial = client.state(slot.slot, slot.ownerUid)
     val id = submission.pin(initial.id)
-    if (initial.status == "published") return
     val refreshed = client.refreshReceipt(slot.slot, slot.ownerUid, id, initial)
     val ready = client.awaitReview(slot.slot, slot.ownerUid, refreshed)
     require(submission.pin(ready.id) == id)
-    if (ready.status == "published") return
-    require(ready.status == "ready_for_review")
-    val reviewed = client.review(id, slot.ownerUid)
+    if (ready.status == "published") return null
+    return confirmStudioExpert(client, id, slot.ownerUid, ready.status, local)
+}
+
+private suspend fun confirmStudioExpert(
+    client: ExpertRecipePublicationClient,
+    id: String,
+    owner: String,
+    status: String,
+    local: ByteArray
+): ConfirmedStudioExpertReceipt {
+    require(status == "ready_for_review")
+    val reviewed = client.review(id, owner)
     require(
         reviewed.hotspotX == CANONICAL_EXPERT_HOTSPOT &&
             reviewed.hotspotY == CANONICAL_EXPERT_HOTSPOT
@@ -123,7 +138,7 @@ internal suspend fun publishExactExpertReceipt(
     require(canonicalExpertPixelsMatch(local, reviewed.bytes())) {
         "The hosted render differs from the selected design"
     }
-    client.confirm(reviewed)
+    return ConfirmedStudioExpertReceipt(id, client.confirm(reviewed), reviewed.digest)
 }
 
 private const val CANONICAL_EXPERT_EDGE = 18

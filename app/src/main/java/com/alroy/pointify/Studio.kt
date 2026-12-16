@@ -6,6 +6,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -26,6 +27,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -506,7 +508,7 @@ private class StudioContent(
                     localAuthoring = bindings.editor.localAuthoring
                 ),
                 communityStatus = communityStatus,
-                historyActions = { StudioEditorHistory() }
+                historyActions = { StudioEditorHistory(matchedProfile) }
             ) {
                 Scaling(anchor)
             }
@@ -514,15 +516,18 @@ private class StudioContent(
     }
 
     @Composable
-    private fun StudioEditorHistory() {
+    private fun StudioEditorHistory(profile: SavedPointer?) {
         val editor = bindings.editor
-        EditorHistoryActions(
-            enabled = runtime.idle,
-            canUndo = editor.history.canUndo,
-            canRedo = editor.history.canRedo,
-            undo = editor::undo,
-            redo = editor::redo
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            LocalStudioCommunityStatus.current?.invoke(profile)
+            EditorHistoryActions(
+                enabled = runtime.idle,
+                canUndo = editor.history.canUndo,
+                canRedo = editor.history.canRedo,
+                undo = editor::undo,
+                redo = editor::redo
+            )
+        }
     }
 
     @Composable

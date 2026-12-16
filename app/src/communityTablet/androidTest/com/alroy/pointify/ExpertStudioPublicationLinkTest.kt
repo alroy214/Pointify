@@ -1,0 +1,55 @@
+package com.alroy.pointify
+
+import androidx.test.platform.app.InstrumentationRegistry
+import com.alroy.pointify.community.firebase.ExpertRecipeJob
+import java.io.IOException
+import java.util.UUID
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ExpertStudioPublicationLinkTest {
+    private val receipt = ExpertStudioReceipt(1, "a".repeat(64), "b".repeat(64), "c".repeat(64))
+
+    @Test
+    fun restoredExactOwnerRevisionRequiresCurrentJobAndPublicProof() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val localId = UUID.randomUUID().toString()
+        try {
+            saveExpertStudioLink(context, "synthetic", localId, "revision-1", receipt)
+            assertNull(readExpertStudioLink(context, "other", localId, "revision-1"))
+            assertNull(readExpertStudioLink(context, "synthetic", localId, "revision-2"))
+            val restored =
+                checkNotNull(readExpertStudioLink(context, "synthetic", localId, "revision-1"))
+            assertEquals(receipt, restored)
+            val job = ExpertRecipeJob(receipt.jobId, "published", receipt.publicId)
+            assertFalse(
+                restored.isPublic({
+                    job.copy(id = "d".repeat(64))
+                }, { _, _ -> error("wrong job") })
+            )
+            assertFalse(
+                restored.isPublic({
+                    job.copy(publicId = "d".repeat(64))
+                }, { _, _ -> error("wrong public ID") })
+            )
+            assertFalse(restored.isPublic({ job }, { _, _ -> false }))
+            val offline =
+                runCatching { restored.isPublic({ job }, { _, _ -> throw IOException("offline") }) }
+            assertTrue(offline.isFailure)
+            assertTrue(
+                restored.isPublic({ job }, { id, digest ->
+                    assertEquals(receipt.publicId, id)
+                    assertEquals(receipt.digest, digest)
+                    true
+                })
+            )
+        } finally {
+            context.getSharedPreferences("owned_publication_links", 0)
+                .edit().remove("synthetic:$localId:expert-receipt-v1").apply()
+        }
+    }
+}

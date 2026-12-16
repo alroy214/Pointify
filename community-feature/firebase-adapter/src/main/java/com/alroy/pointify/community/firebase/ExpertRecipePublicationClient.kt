@@ -216,6 +216,13 @@ class ExpertRecipePublicationClient(
         }
     }
 
+    /** Fresh exact public proof for an already-owned, locally reviewed PNG receipt. */
+    suspend fun verifyPublishedPng(id: String, digest: String): Boolean {
+        val expected = receipt(digest)
+        val bytes = read("public/${receipt(id)}", null, null, "image/png")
+        return bytes.isNotEmpty() && hash(bytes) == expected
+    }
+
     private suspend fun authenticated(
         path: String,
         body: JSONObject? = null,

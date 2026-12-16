@@ -2,13 +2,26 @@ name: Pointify checks
 on:
   workflow_call:
   workflow_dispatch:
+    inputs:
+      full_preview:
+        description: Verify the full unsigned Preview package on the active integration branch
+        type: boolean
+        required: false
+        default: false
 permissions:
   contents: read
   actions: read
 jobs:
   checks:
     runs-on: ubuntu-latest
+    env:
+      POINTIFY_MANUAL_FULL_PREVIEW: ${{ github.event_name == 'workflow_dispatch' && inputs.full_preview && github.repository == 'alroy214/Pointify' && github.ref == 'refs/heads/integration/pointify-next-preview' }}
     steps:
+      - name: Reject full Preview on unrelated refs
+        if: github.event_name == 'workflow_dispatch' && inputs.full_preview && env.POINTIFY_MANUAL_FULL_PREVIEW != 'true'
+        run: |
+          echo 'Full Preview preflight is limited to the active Pointify integration branch.' >&2
+          exit 1
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
@@ -25,7 +38,7 @@ jobs:
           cmdline-tools-version: '15859902'
           packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
       - name: Set next preview version
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || env.POINTIFY_MANUAL_FULL_PREVIEW == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -38,15 +51,15 @@ jobs:
           echo "POINTIFY_VERSION=0.2.$patch" >> "$GITHUB_ENV"
           echo "POINTIFY_VERSION_CODE=$((100000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
       - name: Resolve the pinned Gradle plugin before build
-        if: ${{ github.event_name == 'pull_request' && github.repository == 'alroy214/Pointify' && github.event.pull_request.head.repo.full_name == github.repository && ((github.event.pull_request.number == 95 && github.event.pull_request.head.ref == 'integration/tablet-preview-all-ready') || (github.event.pull_request.number == 251 && github.event.pull_request.head.ref == 'integration/pointify-final-preview-main')) }}
+        if: ${{ env.POINTIFY_MANUAL_FULL_PREVIEW == 'true' || (github.event_name == 'pull_request' && github.repository == 'alroy214/Pointify' && github.event.pull_request.head.repo.full_name == github.repository && ((github.event.pull_request.number == 95 && github.event.pull_request.head.ref == 'integration/tablet-preview-all-ready') || (github.event.pull_request.number == 251 && github.event.pull_request.head.ref == 'integration/pointify-final-preview-main'))) }}
         run: bash scripts/ci-compose-marker-preflight.sh
       - name: Build and validate production and debug variants
         run: gradle :app:lintDebug :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease
       - name: Verify enabled Preview Community and Firebase adapter behavior for the authorized full Preview
-        if: github.event_name == 'pull_request' && (github.event.pull_request.number == 95 || (github.event.pull_request.number == 251 && github.event.pull_request.head.ref == 'integration/pointify-final-preview-main')) && github.event.pull_request.head.repo.full_name == github.repository
+        if: env.POINTIFY_MANUAL_FULL_PREVIEW == 'true' || (github.event_name == 'pull_request' && (github.event.pull_request.number == 95 || (github.event.pull_request.number == 251 && github.event.pull_request.head.ref == 'integration/pointify-final-preview-main')) && github.event.pull_request.head.repo.full_name == github.repository)
         run: gradle :community-feature:testDebugUnitTest :community-feature:firebase-adapter:testDebugUnitTest -PpointifyPreview=true
       - name: Stage the compact ARM64 Expert runtime without model weights for the authorized full Preview
-        if: github.event_name == 'pull_request' && (github.event.pull_request.number == 95 || (github.event.pull_request.number == 251 && github.event.pull_request.head.ref == 'integration/pointify-final-preview-main')) && github.event.pull_request.head.repo.full_name == github.repository
+        if: env.POINTIFY_MANUAL_FULL_PREVIEW == 'true' || (github.event_name == 'pull_request' && (github.event.pull_request.number == 95 || (github.event.pull_request.number == 251 && github.event.pull_request.head.ref == 'integration/pointify-final-preview-main')) && github.event.pull_request.head.repo.full_name == github.repository)
         run: |
           set -euo pipefail
           sdkmanager 'ndk;28.2.13676358'
@@ -56,7 +69,7 @@ jobs:
             "$ANDROID_HOME/ndk/28.2.13676358" "$inputs" "$staged"
           printf 'POINTIFY_PREVIEW_EXPERT_DIR=%s\n' "$staged" >> "$GITHUB_ENV"
       - name: Stage Preview-only Firebase Android client configuration for the authorized full Preview
-        if: github.event_name == 'pull_request' && (github.event.pull_request.number == 95 || (github.event.pull_request.number == 251 && github.event.pull_request.head.ref == 'integration/pointify-final-preview-main')) && github.event.pull_request.head.repo.full_name == github.repository
+        if: env.POINTIFY_MANUAL_FULL_PREVIEW == 'true' || (github.event_name == 'pull_request' && (github.event.pull_request.number == 95 || (github.event.pull_request.number == 251 && github.event.pull_request.head.ref == 'integration/pointify-final-preview-main')) && github.event.pull_request.head.repo.full_name == github.repository)
         env:
           POINTIFY_PREVIEW_FIREBASE_CLIENT_CONFIG: ${{ vars.POINTIFY_PREVIEW_FIREBASE_CLIENT_CONFIG }}
           POINTIFY_PREVIEW_NATIVE_VISIBILITY_ORIGIN: 'https://pointify-expert-preview-backup.onrender.com'
@@ -74,7 +87,7 @@ jobs:
           mkdir -p ci-apks
           cp app/build/outputs/apk/debug/app-debug.apk ci-apks/app-debug.apk
           cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk ci-apks/app-debug-androidTest.apk
-          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == pull_request || "$POINTIFY_MANUAL_FULL_PREVIEW" == true ]]; then
             expert=()
             if [[ -n "${POINTIFY_PREVIEW_EXPERT_DIR:-}" ]]; then
               expert+=("-PpointifyDownloadableSpritePath=$POINTIFY_PREVIEW_EXPERT_DIR")
@@ -109,7 +122,7 @@ jobs:
     needs: checks
     timeout-minutes: 25
     strategy:
-      # A required API failure already blocks the candidate. Stop its siblings.
+      # Each failed API blocks the candidate, but preserve independent results.
       fail-fast: false
       matrix:
         api: ['29', '31', '35', '37.0']

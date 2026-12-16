@@ -8,6 +8,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.alroy.pointify.community.firebase.ExpertRecipeSubmission
 import com.alroy.pointify.community.firebase.FirebaseCommunityHostSession
 import com.alroy.pointify.designer.CommunityExpertRecipe
+import com.alroy.pointify.designer.ExpertLocalName
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -85,7 +86,7 @@ private suspend fun prepareExpertShare(
     owner: FirebaseCommunityHostSession,
     request: CommunityExpertRecipe,
     uid: String?,
-    localName: String
+    localName: ExpertLocalName
 ) {
     val profile = try {
         state.bridge.saveOwnExpertRecipe(request, localName)

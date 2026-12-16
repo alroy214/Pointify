@@ -15,13 +15,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import com.alroy.pointify.core.PointerLimits
 import com.alroy.pointify.designer.CommunityExpertRecipe
+import com.alroy.pointify.designer.ExpertLocalName
 import com.alroy.pointify.designer.expertLocalName
 
 @Composable
 internal fun ExpertStudioNameDialog(
     request: CommunityExpertRecipe,
     onCancel: () -> Unit,
-    onConfirm: (name: String, onLocalComplete: () -> Unit) -> Unit
+    onConfirm: (name: ExpertLocalName, onLocalComplete: () -> Unit) -> Unit
 ) {
     val fallback = stringResource(R.string.expert_local_name_fallback)
     val suggestion = request.localSource?.localNameHint

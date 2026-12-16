@@ -19,6 +19,7 @@ import com.alroy.pointify.core.validateProfileName
 import com.alroy.pointify.designer.CommunityExpertRecipe
 import com.alroy.pointify.designer.ExpertCommunityCandidate
 import com.alroy.pointify.designer.ExpertCommunityShelf
+import com.alroy.pointify.designer.ExpertLocalName
 import com.alroy.pointify.designer.ExpertRasterDraft
 import com.alroy.pointify.engine.CursorGif
 import java.security.MessageDigest
@@ -124,7 +125,7 @@ internal class NativeCommunityStudioBridge(
 
     suspend fun saveOwnExpertRecipe(
         candidate: CommunityExpertRecipe,
-        localName: String
+        localName: ExpertLocalName
     ): SavedPointer {
         require(!candidate.animated)
         val local = checkNotNull(candidate.localSource) { "Review the locally generated image" }
@@ -138,7 +139,8 @@ internal class NativeCommunityStudioBridge(
 
     private suspend fun saveOwnExpertRaster(
         source: ByteArray,
-        design: PointerDesign
+        design: PointerDesign,
+        localName: ExpertLocalName? = null
     ): SavedPointer = withContext(Dispatchers.IO + NonCancellable) {
         val normalized = images.normalizedPng(source)
         val id = UUID.nameUUIDFromBytes(
@@ -153,13 +155,22 @@ internal class NativeCommunityStudioBridge(
                     val image = checkNotNull(existing.design.imageId)
                     check(existing.design == design.copy(imageId = image).validated())
                     check(images.exportBytes(image).contentEquals(normalized))
-                    return@changeAndRead current
+                    val name = localName?.forExisting(existing.name) ?: existing.name
+                    return@changeAndRead if (name == existing.name) {
+                        current
+                    } else {
+                        current.copy(
+                            saved = current.saved.map {
+                                if (it.id == id) it.copy(name = name) else it
+                            }
+                        )
+                    }
                 }
                 val image = images.importBytes(source)
                 createdImage = image
                 current.saveProfile(
                     id,
-                    localName ?: expertPublicTitle("image/png"),
+                    localName?.forNew ?: expertPublicTitle("image/png"),
                     design.copy(imageId = image)
                 )
             }

@@ -20,12 +20,22 @@ class ExpertLocalNamingTest {
     }
 
     @Test
+    fun onlyDeliberateNameChangesExistingRecord() {
+        assertEquals("חדש", expertLocalName("  חדש ", "הצעה", "סמן").forExisting("קיים"))
+        assertEquals("קיים", expertLocalName("   ", "הצעה", "סמן").forExisting("קיים"))
+    }
+
+    @Test
     fun userNameWinsOrSuggestionBeatsFallbackAndSafeCapApplies() {
-        assertEquals("הסמן שלי", expertLocalName(" הסמן  שלי ", "חתול קטן", "סמן מומחה"))
-        assertEquals("חתול קטן", expertLocalName("   ", "חתול קטן", "סמן מומחה"))
-        assertEquals("סמן מומחה", expertLocalName("", null, "סמן מומחה"))
+        assertEquals("הסמן שלי", expertLocalName(" הסמן  שלי ", "חתול קטן", "סמן מומחה").forNew)
+        assertEquals("חתול קטן", expertLocalName("   ", "חתול קטן", "סמן מומחה").forNew)
+        assertEquals("סמן מומחה", expertLocalName("", null, "סמן מומחה").forNew)
         val name =
-            expertLocalName("á".repeat(PointerLimits.MAX_NAME_LENGTH + 1), null, "Expert cursor")
+            expertLocalName(
+                "á".repeat(PointerLimits.MAX_NAME_LENGTH + 1),
+                null,
+                "Expert cursor"
+            ).forNew
         assertTrue(name.length <= PointerLimits.MAX_NAME_LENGTH)
     }
 }

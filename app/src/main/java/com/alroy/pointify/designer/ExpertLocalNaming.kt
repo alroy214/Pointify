@@ -13,8 +13,17 @@ internal fun expertPromptNameHint(original: String): String? = boundedExpertName
     }
 )
 
-internal fun expertLocalName(entered: String, hint: String?, fallback: String): String =
-    boundedExpertName(entered) ?: boundedExpertName(hint.orEmpty()) ?: validateProfileName(fallback)
+internal class ExpertLocalName(private val entered: String?, private val suggested: String) {
+    val forNew: String get() = entered ?: suggested
+
+    fun forExisting(current: String): String = entered ?: current
+}
+
+internal fun expertLocalName(entered: String, hint: String?, fallback: String): ExpertLocalName =
+    ExpertLocalName(
+        entered = boundedExpertName(entered),
+        suggested = boundedExpertName(hint.orEmpty()) ?: validateProfileName(fallback)
+    )
 
 private fun boundedExpertName(value: String): String? {
     val plain = value.replace(whitespace, " ").filterNot {

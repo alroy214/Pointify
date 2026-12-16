@@ -25,8 +25,7 @@ function esOwnerKey(media, id, strictAttribution) {
     : (strictAttribution ? null : esLegacyOwner(media, id));
 }
 function esLegacyOwner(media, id) {
-  let path = esProofPath(id);
-  let proof = exists(path) ? get(path).data : {};
+  let proof = get(esProofPath(id)).data;
   let uid = proof.get('ownerUid', null);
   let ownerHash = uid is string && uid.matches('^[A-Za-z0-9_-]{1,128}$')
     ? hashing.sha256(uid).toHexString().lower() : null;
@@ -44,8 +43,7 @@ function esOwnerVisible(key, after) {
 }
 function esPublicDigest(id, after) {
   let path = esMediaPath(id);
-  let media = after ? (existsAfter(path) ? getAfter(path).data : {})
-    : (exists(path) ? get(path).data : {});
+  let media = after ? getAfter(path).data : get(path).data;
   let expert = get(/databases/$(database)/documents/config/expertRecipeQueue).data;
   let community = get(/databases/$(database)/documents/config/community).data;
   let valid = esHex(id) && media.get('status', null) == 'published'
@@ -54,6 +52,10 @@ function esPublicDigest(id, after) {
     && community.get('publicReadEnabled', false) == true;
   let ownerKey = valid ? esOwnerKey(media, id, expert.get('requireAttributedPublicMedia', false) == true) : null;
   return ownerKey != null && esOwnerVisible(ownerKey, after) ? media.sha256 : null;
+}
+function esTargetGone(id) {
+  let path = esMediaPath(id);
+  return !existsAfter(path) || getAfter(path).data.get('status', null) == 'withdrawn';
 }
 function esActor() {
   return request.auth != null && request.auth.token.email_verified == true
@@ -118,6 +120,6 @@ match /expertV2Ratings/{id} {
     allow delete: if esActor() && owner(uid) && resource.data.actorUid == uid
       && ((writesAllowed() && esLeafPair(id, resource.data.mediaSha256, -1))
         || (nativeAppPreparing() && (esLeafPair(id, resource.data.mediaSha256, -1)
-            || (!existsAfter(esRatingPath(id)) && esPublicDigest(id, true) == null))));
+            || (!existsAfter(esRatingPath(id)) && esTargetGone(id)))));
   }
 }

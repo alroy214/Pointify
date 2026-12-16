@@ -1,5 +1,6 @@
 package com.alroy.pointify
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -42,19 +43,21 @@ class StudioBackgroundShareTest {
             compose.setContent {
                 MaterialTheme {
                     val scope = rememberCoroutineScope()
-                    EditorShareMenu(null, actions, shareImage = {}, shareToCommunity = {
-                        scope.launch {
-                            val local = store.changeAndRead {
-                                it.saveProfile(id, "Test design", draft, localAuthoring = true)
-                            }.saved.single { it.id == id }
-                            tasks.start(scope, "fixture", local) { beforeWrite ->
-                                beforeWrite()
-                                response.await()
+                    Column {
+                        EditorShareMenu(null, actions, shareImage = {}, shareToCommunity = {
+                            scope.launch {
+                                val local = store.changeAndRead {
+                                    it.saveProfile(id, "Test design", draft, localAuthoring = true)
+                                }.saved.single { it.id == id }
+                                tasks.start(scope, "fixture", local) { beforeWrite ->
+                                    beforeWrite()
+                                    response.await()
+                                }
+                                profile.complete(local)
                             }
-                            profile.complete(local)
-                        }
-                    })
-                    TextButton(onClick = {}) { Text("Editor still available") }
+                        })
+                        TextButton(onClick = {}) { Text("Editor still available") }
+                    }
                 }
             }
             compose.onNodeWithTag("editor-share-menu").performClick()

@@ -51,6 +51,9 @@ internal object AppUpdateChecker {
         packageName: String = MAIN_UPDATE_PACKAGE
     ): List<AppRelease> = withContext(Dispatchers.IO) {
         val channel = settings.channel
+        if (OfficialPreviewUpdateSource.selected(packageName, channel)) {
+            return@withContext OfficialPreviewUpdateSource.parse(request(OfficialPreviewUpdateSource.URL))
+        }
         if (channel == AppReleaseChannel.CUSTOM) {
             val source = CustomUpdateSource.validate(settings.customSource)
                 ?: throw IOException("Invalid custom update source")

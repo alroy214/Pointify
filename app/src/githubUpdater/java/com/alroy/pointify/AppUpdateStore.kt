@@ -174,7 +174,8 @@ internal object AppUpdates {
         val main = context.packageName == MAIN_UPDATE_PACKAGE
         val previewCustom =
             context.packageName == PREVIEW_UPDATE_PACKAGE && channel == AppReleaseChannel.CUSTOM
-        return enabled(context) && (main || previewCustom)
+        val officialPreview = OfficialPreviewUpdateSource.selected(context.packageName, channel)
+        return enabled(context) && (main || previewCustom || officialPreview)
     }
 
     fun installedName(context: Context): String =

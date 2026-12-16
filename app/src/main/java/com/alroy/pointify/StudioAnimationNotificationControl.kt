@@ -16,12 +16,12 @@ import androidx.compose.ui.res.stringResource
 import com.alroy.pointify.notifications.openAnimationNotificationSettings
 
 @Composable
-internal fun AnimationNotificationControl() {
+internal fun AnimationNotificationControl(controlTag: String = "animation-notification-settings") {
     val context = LocalContext.current
     var unableToOpen by remember { mutableStateOf(false) }
     OutlinedButton(
         onClick = { unableToOpen = !openAnimationNotificationSettings(context) },
-        modifier = Modifier.fillMaxWidth().testTag("animation-notification-settings")
+        modifier = Modifier.fillMaxWidth().testTag(controlTag)
     ) {
         Text(stringResource(R.string.animation_notification_settings))
     }

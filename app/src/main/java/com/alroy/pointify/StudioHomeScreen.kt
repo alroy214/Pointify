@@ -408,6 +408,8 @@ private fun HomeSettingsStage(
                 setRemouse(enabled)
             }
             MiniDivider()
+            AnimationNotificationControl(controlTag = "home-animation-notification-settings")
+            MiniDivider()
             SectionLink(
                 stringResource(R.string.ui_app_appearance),
                 if (Build.VERSION.SDK_INT >=

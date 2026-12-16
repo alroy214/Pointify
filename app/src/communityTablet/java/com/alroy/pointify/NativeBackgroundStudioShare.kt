@@ -10,6 +10,7 @@ import com.alroy.pointify.community.firebase.FirebaseCommunityHostSession
 import com.alroy.pointify.designer.CommunityExpertRecipe
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun MountBackgroundStudioShares(
@@ -26,9 +27,25 @@ internal fun MountBackgroundStudioShares(
             startVectorShare(scope, context, state, owner, vector)
         }
     }
-    LaunchedEffect(state, owner, expert) {
-        if (expert != null && expert.publishRequested) {
-            prepareExpertShare(scope, context, state, owner, expert, state.expertShareOwner)
+    if (expert != null && expert.publishRequested) {
+        val uid = state.expertShareOwner
+        ExpertStudioNameDialog(
+            request = expert,
+            onCancel = {
+                if (state.pendingExpertRecipe ===
+                    expert
+                ) {
+                    state.pendingExpertRecipe = null
+                }
+            }
+        ) { name, onLocalComplete ->
+            scope.launch {
+                try {
+                    prepareExpertShare(scope, context, state, owner, expert, uid, name)
+                } finally {
+                    onLocalComplete()
+                }
+            }
         }
     }
 }
@@ -67,10 +84,11 @@ private suspend fun prepareExpertShare(
     state: NativeHostState,
     owner: FirebaseCommunityHostSession,
     request: CommunityExpertRecipe,
-    uid: String?
+    uid: String?,
+    localName: String
 ) {
     val profile = try {
-        state.bridge.saveOwnExpertRecipe(request)
+        state.bridge.saveOwnExpertRecipe(request, localName)
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {

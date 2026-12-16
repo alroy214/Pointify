@@ -21,10 +21,10 @@ internal class StudioBackgroundShares {
     private val retries = mutableMapOf<Key, () -> Unit>()
     private val jobs = mutableMapOf<Key, Job>()
 
-    fun phase(uid: String?, profile: SavedPointer): StudioSharePhase? = phases[Key(uid, profile)]
+    fun phase(uid: String?, profile: SavedPointer): StudioSharePhase? = phases[key(uid, profile)]
 
     fun retry(uid: String?, profile: SavedPointer): (() -> Unit)? =
-        retries[Key(uid, profile)].takeIf { phase(uid, profile) == StudioSharePhase.Retry }
+        retries[key(uid, profile)].takeIf { phase(uid, profile) == StudioSharePhase.Retry }
 
     fun cancel() {
         jobs.values.toList().forEach { it.cancel() }
@@ -36,7 +36,7 @@ internal class StudioBackgroundShares {
         profile: SavedPointer,
         send: suspend (() -> Unit) -> Unit
     ) {
-        val key = Key(uid, profile)
+        val key = key(uid, profile)
         if (phases[key] != null && phases[key] != StudioSharePhase.Retry) return
         phases[key] = StudioSharePhase.Publishing
         retries.remove(key)
@@ -56,6 +56,9 @@ internal class StudioBackgroundShares {
         }
         if (job.isActive) jobs[key] = job
     }
+
+    private fun key(uid: String?, profile: SavedPointer): Key =
+        Key(uid, if (profile.design.imageId == null) profile else profile.copy(name = ""))
 
     private fun failed(key: Key, wrote: Boolean, retry: () -> Unit) {
         phases[key] = if (wrote) StudioSharePhase.Verify else StudioSharePhase.Retry

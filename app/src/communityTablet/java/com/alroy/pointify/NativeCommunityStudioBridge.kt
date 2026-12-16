@@ -122,13 +122,17 @@ internal class NativeCommunityStudioBridge(
         saveOwnExpertRaster(candidate.editableSource(), candidate.design)
     }
 
-    suspend fun saveOwnExpertRecipe(candidate: CommunityExpertRecipe): SavedPointer {
+    suspend fun saveOwnExpertRecipe(
+        candidate: CommunityExpertRecipe,
+        localName: String
+    ): SavedPointer {
         require(!candidate.animated)
         val local = checkNotNull(candidate.localSource) { "Review the locally generated image" }
         require(local.recipe == candidate.recipe)
         return saveOwnExpertRaster(
             local.previewBytes(),
-            PointerDesign(hotspotX = .5f, hotspotY = .5f)
+            PointerDesign(hotspotX = .5f, hotspotY = .5f),
+            localName
         )
     }
 
@@ -155,7 +159,7 @@ internal class NativeCommunityStudioBridge(
                 createdImage = image
                 current.saveProfile(
                     id,
-                    expertPublicTitle("image/png"),
+                    localName ?: expertPublicTitle("image/png"),
                     design.copy(imageId = image)
                 )
             }

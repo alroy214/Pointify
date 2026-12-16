@@ -36,7 +36,9 @@ internal data class ExpertStudioReceipt(
 }
 
 internal suspend fun expertLocalRevision(state: NativeHostState, profile: SavedPointer): String =
-    withContext(Dispatchers.IO) { state.bridge.sourceRevision(profile) }
+    withContext(Dispatchers.IO) {
+        state.bridge.sourceRevision(profile.copy(name = "Expert local source"))
+    }
 
 private fun expertLinkKey(uid: String, id: String) = "$uid:$id:expert-receipt-v1"
 

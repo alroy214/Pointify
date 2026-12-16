@@ -132,21 +132,21 @@ internal class AppUpdateStore(private val context: Context) {
         prefs.edit().putString("result-${settings.channel.name}", json.toString()).apply()
     }
 
-    private fun notificationIdentity(settings: UpdatePreferences, version: StableReleaseVersion) =
-        if (settings.channel == AppReleaseChannel.CUSTOM) {
-            "${settings.customSource}|$version"
-        } else {
-            version.toString()
-        }
+    private fun notificationIdentity(settings: UpdatePreferences, release: AppRelease) =
+        UpdateNotificationPolicy.identity(
+            settings,
+            release,
+            OfficialPreviewUpdateSource.selected(context.packageName, settings.channel)
+        )
 
-    fun wasNotified(settings: UpdatePreferences, version: StableReleaseVersion): Boolean =
+    fun wasNotified(settings: UpdatePreferences, release: AppRelease): Boolean =
         prefs.getString("notified-${settings.channel.name}", null) ==
-            notificationIdentity(settings, version)
+            notificationIdentity(settings, release)
 
-    fun markNotified(settings: UpdatePreferences, version: StableReleaseVersion) {
+    fun markNotified(settings: UpdatePreferences, release: AppRelease) {
         prefs.edit().putString(
             "notified-${settings.channel.name}",
-            notificationIdentity(settings, version)
+            notificationIdentity(settings, release)
         ).apply()
     }
 

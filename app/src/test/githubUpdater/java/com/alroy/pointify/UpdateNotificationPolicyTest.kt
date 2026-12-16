@@ -36,6 +36,49 @@ class UpdateNotificationPolicyTest {
     }
 
     @Test
+    fun officialPreviewNotifiesOncePerNewBuildWithinTheSameVersion() {
+        val preview = settings.copy(channel = AppReleaseChannel.PREVIEW)
+        val first = latest.copy(apkVersionCode = 100783L, sha256 = "a".repeat(64))
+        val second = first.copy(apkVersionCode = 100784L)
+        assertEquals(
+            first,
+            UpdateNotificationPolicy.release(preview, preview, first.version, first, 100782L)
+        )
+        assertEquals(
+            second,
+            UpdateNotificationPolicy.release(preview, preview, first.version, second, 100783L)
+        )
+        assertNull(
+            UpdateNotificationPolicy.release(preview, preview, first.version, first, 100783L)
+        )
+        assertNull(
+            UpdateNotificationPolicy.release(preview, preview, first.version, first, 100784L)
+        )
+        assertNull(
+            UpdateNotificationPolicy.release(
+                preview,
+                preview,
+                first.version,
+                first.copy(sha256 = null),
+                100782L
+            )
+        )
+        assertNull(UpdateNotificationPolicy.release(preview, preview, first.version, first))
+        assertEquals(
+            "official-preview|100783",
+            UpdateNotificationPolicy.identity(preview, first, true)
+        )
+        assertEquals(
+            "official-preview|100784",
+            UpdateNotificationPolicy.identity(preview, second, true)
+        )
+        assertEquals(
+            first.version.toString(),
+            UpdateNotificationPolicy.identity(preview, first, false)
+        )
+    }
+
+    @Test
     fun clearsNotificationWhenDisabledOrWhenSourceChanges() {
         assertFalse(UpdateNotificationPolicy.shouldClear(settings, settings))
         assertFalse(UpdateNotificationPolicy.shouldClear(settings, settings.copy(wifiOnly = false)))

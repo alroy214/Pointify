@@ -1,0 +1,5 @@
+<resources>
+    <string name="expert_local_name_optional">שם לסמן (לא חובה)</string>
+    <string name="expert_local_name_fallback">סמן מומחה</string>
+    <string name="expert_local_name_notice">השם נשמר במכשיר הזה בלבד.</string>
+</resources>

@@ -14,31 +14,72 @@ internal data class PrivateCursorAccount(val uid: String, val createdAtMillis: L
 
 /** The account-scoped ID stays on this installation and is not restored onto another device. */
 internal class PrivateCursorInstallationProfiles(private val directory: File) {
-    constructor(context: Context) : this(File(context.noBackupFilesDir, "private-cursor-profile-ids"))
+    constructor(
+        context: Context
+    ) : this(File(context.noBackupFilesDir, "private-cursor-profile-ids"))
 
     /** Blocking disk I/O. Only call with an identity verified by the signed-in host. */
     fun defaultProfile(account: PrivateCursorAccount): PrivateCursorScope = synchronized(lock) {
-        check(directory.isDirectory || directory.mkdirs())
-        val file = File(directory, account.storageKey())
-        val storage = AtomicFile(file)
-        val id = if (file.exists() || File(directory, "${file.name}.bak").exists()) {
-            val raw = storage.readFully().decodeToString()
-            require(raw.startsWith("1|") && raw.length == 38)
-            UUID.fromString(raw.substring(2)).also { require("1|$it" == raw) }
+        val file = profileFile(account)
+        val id = if (file.existsWithBackup()) {
+            file.readId()
         } else {
-            newPrivateCursorProfileId().also { generated ->
-                val output = storage.startWrite()
-                try {
-                    output.write("1|$generated".encodeToByteArray())
-                    storage.finishWrite(output)
-                } catch (error: java.io.IOException) {
-                    storage.failWrite(output)
-                    throw error
-                }
-                check(storage.readFully().decodeToString() == "1|$generated")
-            }
+            newPrivateCursorProfileId().also { file.writeId(it) }
         }
         PrivateCursorScope(account.uid, account.createdAtMillis, id)
+    }
+
+    /** The verified list must be for this exact account incarnation, not a cached previous sign-in. */
+    fun rememberSelection(
+        account: PrivateCursorAccount,
+        selected: PrivateCursorScope,
+        verifiedProfiles: Set<PrivateCursorScope>
+    ): Boolean = synchronized(lock) {
+        if (!account.owns(selected) || selected !in verifiedProfiles) return@synchronized false
+        profileFile(account, selection = true).writeId(selected.profileId)
+        true
+    }
+
+    /** A missing or unverified selection must not trigger a write or impersonate another profile. */
+    fun restoreSelection(
+        account: PrivateCursorAccount,
+        verifiedProfiles: Set<PrivateCursorScope>
+    ): PrivateCursorScope? = synchronized(lock) {
+        val file = profileFile(account, selection = true)
+        if (!file.existsWithBackup()) return@synchronized null
+        val selected = PrivateCursorScope(account.uid, account.createdAtMillis, file.readId())
+        selected.takeIf { it in verifiedProfiles }
+    }
+
+    private fun PrivateCursorAccount.owns(scope: PrivateCursorScope): Boolean =
+        uid == scope.accountUid && createdAtMillis == scope.accountCreatedAtMillis
+
+    private fun profileFile(account: PrivateCursorAccount, selection: Boolean = false): File {
+        check(directory.isDirectory || directory.mkdirs())
+        val accountKey = account.storageKey()
+        return File(directory, if (selection) "$accountKey.selection" else accountKey)
+    }
+
+    private fun File.existsWithBackup(): Boolean =
+        exists() || File(parentFile, "$name.bak").exists()
+
+    private fun File.readId(): UUID {
+        val raw = AtomicFile(this).readFully().decodeToString()
+        require(raw.startsWith("1|") && raw.length == 38)
+        return UUID.fromString(raw.substring(2)).also { require("1|$it" == raw) }
+    }
+
+    private fun File.writeId(id: UUID) {
+        val storage = AtomicFile(this)
+        val output = storage.startWrite()
+        try {
+            output.write("1|$id".encodeToByteArray())
+            storage.finishWrite(output)
+        } catch (error: java.io.IOException) {
+            storage.failWrite(output)
+            throw error
+        }
+        check(readId() == id)
     }
 
     private fun PrivateCursorAccount.storageKey(): String {

@@ -215,6 +215,10 @@ private fun NativeCommunityHostContent(state: NativeHostState, onExit: () -> Uni
             }
             Column(Modifier.fillMaxSize()) {
                 val feed = rememberExpertGuestFeed(state.recipePublicationOrigin)
+                val account by owner.account.state.collectAsState()
+                val uid = owner.expertSubmissionOwner()
+                val stars =
+                    remember(owner, uid, account.status) { uid?.let(owner::expertImageStars) }
                 CommunityHostRoute(
                     account = owner.account,
                     googleAvailable = owner.googleAvailable,
@@ -227,7 +231,7 @@ private fun NativeCommunityHostContent(state: NativeHostState, onExit: () -> Uni
                     openFailed = state.failed,
                     showAccountEntry = false,
                     motionCatalog = { motion ->
-                        ExpertGuestGallery(feed, state.guestExpertRevision, motion)
+                        ExpertGuestGallery(feed, state.guestExpertRevision, motion, stars)
                     },
                     designActions = { design -> NativeCommunityCardActions(owner, state, design) },
                     detailFavorite = { design -> NativeCommunityDetailFavorite(state, design) },

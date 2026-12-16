@@ -1,0 +1,6 @@
+<resources>
+    <string name="expert_image_star_checking">Checking rating…</string>
+    <string name="expert_image_star_unavailable">Rating unavailable</string>
+    <string name="expert_image_star_count">Star · %1$d</string>
+    <string name="expert_image_star_selected">Starred · %1$d</string>
+</resources>

@@ -82,7 +82,8 @@ internal fun ExpertGuestImageTile(
     thumbnail: Result<Bitmap>?,
     open: () -> Unit,
     share: (() -> Unit)?,
-    favorite: ExpertImageFavoriteAction? = null
+    favorite: ExpertImageFavoriteAction? = null,
+    star: (@Composable () -> Unit)? = null
 ) {
     Surface(
         modifier = Modifier.width(120.dp),
@@ -114,6 +115,7 @@ internal fun ExpertGuestImageTile(
                     )
                 }
             }
+            star?.invoke()
             if (favorite != null) {
                 TextButton(
                     onClick = favorite.run,

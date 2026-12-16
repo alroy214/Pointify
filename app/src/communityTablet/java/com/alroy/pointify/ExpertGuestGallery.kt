@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import com.alroy.pointify.community.CommunityMotion
 import com.alroy.pointify.community.firebase.ExpertGuestRecipe
 import com.alroy.pointify.community.firebase.ExpertRecipePublicationClient
+import com.alroy.pointify.community.firebase.FirebaseExpertImageStars
 import com.alroy.pointify.engine.CursorGif
 import java.io.IOException
 import java.net.URI
@@ -95,7 +96,12 @@ internal fun rememberExpertGuestFeed(origin: String?): ExpertGuestFeed {
 }
 
 @Composable
-internal fun ExpertGuestGallery(feed: ExpertGuestFeed, revision: Int, motion: CommunityMotion) {
+internal fun ExpertGuestGallery(
+    feed: ExpertGuestFeed,
+    revision: Int,
+    motion: CommunityMotion,
+    stars: FirebaseExpertImageStars? = null
+) {
     LaunchedEffect(feed, revision) { feed.load(revision) }
     val favorites = rememberExpertImageFavorites()
     val client = feed.client
@@ -146,7 +152,9 @@ internal fun ExpertGuestGallery(feed: ExpertGuestFeed, revision: Int, motion: Co
                 val records = recent.getOrThrow().filter {
                     motion.acceptsTrustedArt(it.mime) && it.id !in feed.invalidAnimations
                 }
-                GuestRecipeCards(client, records, motion, recent, favorites) { selected = it }
+                GuestRecipeCards(client, records, motion, recent, favorites, stars) {
+                    selected = it
+                }
             }
         }
     }
@@ -164,6 +172,7 @@ private fun GuestRecipeCards(
     motion: CommunityMotion,
     revision: Result<List<ExpertGuestRecipe>>,
     favorites: ExpertImageFavoritesUi,
+    stars: FirebaseExpertImageStars?,
     onSelect: (ExpertGuestRecipe) -> Unit
 ) {
     if (records.isEmpty()) {
@@ -177,16 +186,10 @@ private fun GuestRecipeCards(
     }
     val share = rememberExpertImageShare(client)
     val thumbnails = remember(client, revision) { ExpertGuestThumbnails(client) }
-    if (motion == CommunityMotion.IMAGES) {
-        Text(
-            stringResource(R.string.expert_image_reactions_unavailable),
-            style = MaterialTheme.typography.bodySmall
-        )
-    }
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         itemsIndexed(records, key = { _, item -> item.id }) { index, item ->
             if (item.mime == "image/png") {
-                GuestPngCard(thumbnails, index, item, favorites, { onSelect(item) }) {
+                GuestPngCard(thumbnails, index, item, favorites, stars, { onSelect(item) }) {
                     share(item)
                 }
             } else {
@@ -240,6 +243,7 @@ private fun GuestPngCard(
     index: Int,
     item: ExpertGuestRecipe,
     favorites: ExpertImageFavoritesUi,
+    stars: FirebaseExpertImageStars?,
     open: () -> Unit,
     share: () -> Unit
 ) {
@@ -251,7 +255,8 @@ private fun GuestPngCard(
         thumbnail = thumbnail,
         open = open,
         share = share,
-        favorite = favorites.action(item, thumbnails)
+        favorite = favorites.action(item, thumbnails),
+        star = { ExpertImageStarButton(item, stars) }
     )
 }
 

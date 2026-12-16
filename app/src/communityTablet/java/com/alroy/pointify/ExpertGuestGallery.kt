@@ -1,5 +1,7 @@
 package com.alroy.pointify
 
+import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.Drawable
 import androidx.compose.foundation.layout.Arrangement
@@ -26,6 +28,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -140,7 +143,7 @@ internal fun ExpertGuestGallery(feed: ExpertGuestFeed, revision: Int, motion: Co
                 val records = recent.getOrThrow().filter {
                     motion.acceptsTrustedArt(it.mime) && it.id !in feed.invalidAnimations
                 }
-                GuestRecipeCards(records, motion) { selected = it }
+                GuestRecipeCards(client, records, motion, recent) { selected = it }
             }
         }
     }
@@ -153,8 +156,10 @@ internal fun ExpertGuestGallery(feed: ExpertGuestFeed, revision: Int, motion: Co
 
 @Composable
 private fun GuestRecipeCards(
+    client: ExpertRecipePublicationClient,
     records: List<ExpertGuestRecipe>,
     motion: CommunityMotion,
+    revision: Result<List<ExpertGuestRecipe>>,
     onSelect: (ExpertGuestRecipe) -> Unit
 ) {
     if (records.isEmpty()) {
@@ -166,16 +171,51 @@ private fun GuestRecipeCards(
         Text(stringResource(empty))
         return
     }
+    val context = LocalContext.current
+    val thumbnails = remember(client, revision) { ExpertGuestThumbnails(client) }
+    if (motion == CommunityMotion.IMAGES) {
+        Text(
+            stringResource(R.string.expert_image_reactions_unavailable),
+            style = MaterialTheme.typography.bodySmall
+        )
+    }
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         itemsIndexed(records, key = { _, item -> item.id }) { index, item ->
-            OutlinedButton(
-                onClick = { onSelect(item) },
-                modifier = Modifier.testTag("community-expert-v2-entry")
-            ) {
-                Text(stringResource(guestLabel(item), index + 1))
+            if (item.mime == "image/png") {
+                GuestPngCard(thumbnails, index, item, { onSelect(item) }) {
+                    val link = Intent(Intent.ACTION_SEND).setType("text/plain")
+                        .putExtra(Intent.EXTRA_TEXT, client.publicMediaLink(item))
+                    context.startActivity(Intent.createChooser(link, null))
+                }
+            } else {
+                OutlinedButton(
+                    onClick = { onSelect(item) },
+                    modifier = Modifier.testTag("community-expert-v2-entry")
+                ) {
+                    Text(stringResource(guestLabel(item), index + 1))
+                }
             }
         }
     }
+}
+
+@Composable
+private fun GuestPngCard(
+    thumbnails: ExpertGuestThumbnails,
+    index: Int,
+    item: ExpertGuestRecipe,
+    open: () -> Unit,
+    share: () -> Unit
+) {
+    val thumbnail by produceState<Result<Bitmap>?>(null, thumbnails, item) {
+        value = guestRead { thumbnails.load(item) }
+    }
+    ExpertGuestImageTile(
+        label = stringResource(guestLabel(item), index + 1),
+        thumbnail = thumbnail,
+        open = open,
+        share = share
+    )
 }
 
 @Composable

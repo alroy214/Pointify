@@ -63,11 +63,20 @@ def checked_timestamp(value):
     return seconds, (fraction or "").ljust(9, "0")
 
 
+def unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise Unavailable()
+        result[key] = value
+    return result
+
+
 def count_public_rows(body):
     if len(body) > MAX_BYTES:
         raise Unavailable()
     try:
-        rows = json.loads(body)
+        rows = json.loads(body, object_pairs_hook=unique_object)
     except (UnicodeError, ValueError) as error:
         raise Unavailable() from error
     if not isinstance(rows, list) or not rows or len(rows) > LIMIT + 1:
@@ -80,7 +89,7 @@ def count_public_rows(body):
         if not isinstance(row, dict) or set(row) - {"document", "readTime", "done"}:
             raise Unavailable()
         checked_timestamp(row.get("readTime"))
-        if "done" in row and row["done"] is not True:
+        if "done" in row and (row["done"] is not True or index != len(rows) - 1):
             raise Unavailable()
         if "document" not in row:
             # An empty results marker or a final completion marker is valid, not a partial row.

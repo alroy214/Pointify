@@ -85,6 +85,20 @@ class PreviewGuestProofTest(unittest.TestCase):
             with self.assertRaises(guest.Unavailable):
                 guest.count_public_rows(payload)
 
+    def test_ambiguous_status_and_early_completion_fail_closed(self):
+        stamp = "2026-12-16T01:00:00Z"
+        duplicate = body(row("fixture", stamp)).replace(
+            b'"status": {"stringValue": "published"}',
+            b'"status": {"stringValue": "hidden"}, "status": {"stringValue": "published"}',
+        )
+        self.assertIn(b'"hidden"', duplicate)
+        with self.assertRaises(guest.Unavailable):
+            guest.count_public_rows(duplicate)
+        with self.assertRaises(guest.Unavailable):
+            guest.count_public_rows(body(
+                dict(row("fixture_b", stamp), done=True), row("fixture_a", stamp),
+            ))
+
     def test_bounded_response_no_retry_on_timeout_or_invalid_status(self):
         opener = Mock()
         opener.open.side_effect = TimeoutError()

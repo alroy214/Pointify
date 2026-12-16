@@ -70,6 +70,7 @@ jobs:
     if: >-
       github.event.pull_request.head.repo.full_name == github.repository &&
       (github.event.pull_request.number == 95 ||
+       (github.event.pull_request.number == 251 && github.event.pull_request.head.ref == 'integration/pointify-final-preview-main') ||
        github.event.pull_request.head.ref == 'fix/community-single-profile' ||
        github.event.pull_request.head.ref == 'fix/home-community-single-entry' ||
        github.event.pull_request.head.ref == 'fix/community-own-designs-gallery' ||
@@ -261,7 +262,7 @@ jobs:
       needs.validate.result == 'success' &&
       needs.expert-publication-rehearsal.result == 'success' &&
       (needs.preview-community-ui.result == 'success' ||
-       (github.event.pull_request.number != 95 && needs.preview-community-ui.result == 'skipped'))
+       (github.event.pull_request.number != 95 && !(github.event.pull_request.number == 251 && github.event.pull_request.head.ref == 'integration/pointify-final-preview-main') && needs.preview-community-ui.result == 'skipped'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v8

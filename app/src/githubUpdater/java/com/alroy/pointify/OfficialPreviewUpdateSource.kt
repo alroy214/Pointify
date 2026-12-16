@@ -18,18 +18,24 @@ internal object OfficialPreviewUpdateSource {
         }
 
     private fun isOfficialRelease(release: AppRelease): Boolean {
-        val versionCode = release.apkVersionCode ?: return false
-        val build = versionCode - BUILD_OFFSET
-        val version = release.version
-        if (build <= 0 || release.apkVersionName != "$version-preview-$build" ||
-            release.sha256 == null || !UpdateApkPolicy.validSize(release.bytes)
-        ) return false
+        val build = (release.apkVersionCode ?: BUILD_OFFSET) - BUILD_OFFSET
+        val tag = officialTag(release.customReleaseUrl)
+        return hasPinnedBuild(release, build) && tag != null && hasMatchingAsset(release, tag, build)
+    }
+
+    private fun hasPinnedBuild(release: AppRelease, build: Long): Boolean {
+        val versionMatches = build > 0 && release.apkVersionName == "${release.version}-preview-$build"
+        val validAsset = release.sha256 != null && UpdateApkPolicy.validSize(release.bytes)
+        return versionMatches && validAsset
+    }
+
+    private fun officialTag(page: String?): String? {
         val prefix = "${AppUpdateChecker.RELEASES}/tag/"
-        val page = release.customReleaseUrl ?: return false
-        if (!page.startsWith(prefix)) return false
-        val tag = page.removePrefix(prefix)
-        if (!releaseTag.matches(tag)) return false
-        val filename = "Pointify.$version.Preview.$build.apk"
+        return page?.takeIf { it.startsWith(prefix) }?.removePrefix(prefix)?.takeIf(releaseTag::matches)
+    }
+
+    private fun hasMatchingAsset(release: AppRelease, tag: String, build: Long): Boolean {
+        val filename = "Pointify.${release.version}.Preview.$build.apk"
         return release.customDownloadUrl == "${AppUpdateChecker.RELEASES}/download/$tag/$filename"
     }
 }

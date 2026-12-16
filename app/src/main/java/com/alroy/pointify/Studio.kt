@@ -108,12 +108,7 @@ private fun StudioSessionContent(
     )
     val content =
         StudioContent(bindings, actions, publication.publisher(communityPublishShortcutAvailable))
-    bindings.HandleBackupRequest(
-        backupRequested,
-        canNavigate,
-        account::close,
-        onBackupRequestHandled
-    )
+    bindings.HandleBackupRequest(backupRequested, canNavigate, account::close, onBackupRequestHandled)
     val snack = remember { SnackbarHostState() }
     StudioStatusEffect(bindings.runtime, snack)
     val keyboard = bindings.EditorKeyboard(!account.showing, actions.editorActions::saveCurrent)
@@ -267,7 +262,7 @@ private fun rememberStudioBindings(
     }
     val dialogs = rememberStudioDialogState()
     val library = rememberStudioLibraryState()
-    val display = rememberStudioDisplay()
+    val display = rememberStudioDisplay(state.displayScaleOverrides)
     return StudioBindings(
         state, images, engine, engineAvailability, context, operations, files, editor, runtime,
         pointerActions, navigation, lifecycle, transactions, dialogs, library, display

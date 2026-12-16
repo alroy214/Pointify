@@ -345,21 +345,11 @@ internal class AdaptiveScalingService : Service() {
         ): Map<Int, Float> = displays.filterValues {
             it.id == Display.DEFAULT_DISPLAY || it.active
         }.mapValues { (id, display) ->
-            val scale = display.fingerprint?.let(overrides::get)
-            val external = id != Display.DEFAULT_DISPLAY
-            PointerRenderer.profileDensity(
+            displayPointerDensity(
+                request.design,
                 display.density,
-                external,
-                if (external) {
-                    request.design.defaultScale
-                } else {
-                    scale ?: request.design.defaultScale
-                },
-                if (external) {
-                    scale ?: request.design.externalScale
-                } else {
-                    request.design.externalScale
-                }
+                id != Display.DEFAULT_DISPLAY,
+                exactDisplayScaleOverride(display.fingerprint, overrides)
             )
         }
 

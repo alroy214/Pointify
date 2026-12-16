@@ -30,6 +30,20 @@ class BackgroundWorkNotificationPreferenceTest {
             BackgroundWorkNotifications.offer(context, BackgroundWorkKind.ANIMATION)
             assertEquals(BackgroundWorkKind.DOWNLOAD, BackgroundWorkNotifications.offerState.value)
 
+            BackgroundWorkNotifications.dismissOffer(BackgroundWorkKind.ANIMATION)
+            assertEquals(BackgroundWorkKind.DOWNLOAD, BackgroundWorkNotifications.offerState.value)
+            BackgroundWorkNotifications.dismissOffer(BackgroundWorkKind.DOWNLOAD)
+            assertNull(BackgroundWorkNotifications.offerState.value)
+            assertEquals(
+                BackgroundWorkNoticeChoice.NOT_ASKED,
+                BackgroundWorkNotifications.choice(context)
+            )
+            BackgroundWorkNotifications.offer(context, BackgroundWorkKind.DISPLAY_SIZE)
+            assertEquals(
+                BackgroundWorkKind.DISPLAY_SIZE,
+                BackgroundWorkNotifications.offerState.value
+            )
+
             assertFalse(BackgroundWorkNotifications.choose(context, enabled = false))
             assertEquals(
                 BackgroundWorkNoticeChoice.OFF,

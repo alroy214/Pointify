@@ -26,6 +26,8 @@ import com.alroy.pointify.core.PointerRenderer
 import com.alroy.pointify.core.Shape
 
 /** Vector catalog thumbnails reuse the native renderer, without network reads or saving. */
+private const val CATALOG_PREVIEW_PADDING_FRACTION = .18f
+
 @Composable
 internal fun CommunityCatalogPreview(design: GalleryDesign, modifier: Modifier) {
     val bitmap = remember(design.pointer, design.hasImage, design.expertMime) {
@@ -55,7 +57,7 @@ internal fun CommunityCatalogPreview(design: GalleryDesign, modifier: Modifier) 
                 bitmap = bitmap.asImageBitmap(),
                 contentDescription = design.title,
                 modifier = Modifier.fillMaxSize().padding(
-                    minOf(24.dp, minOf(maxWidth, maxHeight) * .18f)
+                    minOf(24.dp, minOf(maxWidth, maxHeight) * CATALOG_PREVIEW_PADDING_FRACTION)
                 )
             )
         }

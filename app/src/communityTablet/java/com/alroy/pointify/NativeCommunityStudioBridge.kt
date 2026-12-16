@@ -171,16 +171,12 @@ internal class NativeCommunityStudioBridge(
                 }
                 committed = true
             } finally {
-                if (!committed) createdImage?.let { image -> removeUncommittedImage(image) }
+                if (!committed) {
+                    createdImage?.let { image ->
+                        removeUncommittedImage(store, images, image)
+                    }
+                }
             }
-        }
-    }
-
-    private suspend fun removeUncommittedImage(image: String) {
-        try {
-            if (store.states.first().saved.none { it.design.imageId == image }) images.remove(image)
-        } catch (_: java.io.IOException) {
-            // Preserve the failure from saving the design.
         }
     }
 
@@ -221,6 +217,14 @@ internal class NativeCommunityStudioBridge(
 }
 
 /** Validate actual media; preserve the exact bytes and timing, never fall back on malformed data. */
+private suspend fun removeUncommittedImage(store: StudioStore, images: LocalImages, image: String) {
+    try {
+        if (store.states.first().saved.none { it.design.imageId == image }) images.remove(image)
+    } catch (_: java.io.IOException) {
+        // Preserve the failure from saving the design.
+    }
+}
+
 internal fun CommunityExpertMedia.validateExpertAsset(bytes: ByteArray): CursorGif.Clip? {
     if (mime == "image/gif") {
         return CursorGif.decode(bytes.inputStream()).also { gif ->

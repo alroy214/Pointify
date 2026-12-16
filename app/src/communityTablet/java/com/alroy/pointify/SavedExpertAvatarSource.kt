@@ -24,7 +24,7 @@ internal fun localExpertAvatarSource(
         val expected = UUID.nameUUIDFromBytes(
             "pointify-expert-own:".toByteArray() + original
         ).toString()
-        if (profile.id != expected) return null
+        if (profile.id != expected) return@runCatching null
         val pointer = profile.design.toCommunityPointer()
         val source = requireNotNull(BitmapFactory.decodeByteArray(original, 0, original.size))
         try {

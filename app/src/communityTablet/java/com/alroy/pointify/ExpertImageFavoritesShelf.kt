@@ -25,11 +25,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.community.firebase.ExpertGuestRecipe
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONException
 
 internal data class ExpertImageFavoriteAction(
     val label: Int,
@@ -86,7 +88,15 @@ internal class ExpertImageFavoritesUi(
                 refresh()
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (_: IOException) {
+                failure = true
+            } catch (_: JSONException) {
+                failure = true
+            } catch (_: IllegalArgumentException) {
+                failure = true
+            } catch (_: IllegalStateException) {
+                failure = true
+            } catch (_: SecurityException) {
                 failure = true
             } finally {
                 pending = null
@@ -155,7 +165,13 @@ private fun SavedExpertImageTile(
             Result.success(withContext(Dispatchers.Default) { decodeGuestThumbnail(bytes) })
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
+        } catch (e: IOException) {
+            Result.failure(e)
+        } catch (e: IllegalArgumentException) {
+            Result.failure(e)
+        } catch (e: IllegalStateException) {
+            Result.failure(e)
+        } catch (e: SecurityException) {
             Result.failure(e)
         }
     }

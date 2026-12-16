@@ -105,33 +105,7 @@ internal fun ExpertGuestGallery(feed: ExpertGuestFeed, revision: Int, motion: Co
         Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("community-expert-v2-gallery"),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                stringResource(R.string.expert_v2_recent),
-                style = MaterialTheme.typography.titleMedium
-            )
-            if (recent?.isSuccess == true) {
-                Surface(
-                    shape = MaterialTheme.shapes.small,
-                    color = MaterialTheme.colorScheme.secondaryContainer
-                ) {
-                    Text(
-                        stringResource(R.string.expert_v2_ai_badge),
-                        Modifier.testTag(
-                            "community-trusted-ai"
-                        ).padding(horizontal = 8.dp, vertical = 4.dp),
-                        style = MaterialTheme.typography.labelSmall
-                    )
-                }
-            }
-        }
-        Text(
-            stringResource(R.string.expert_v2_recent_only),
-            style = MaterialTheme.typography.bodySmall
-        )
+        ExpertGalleryHeader(recent?.isSuccess == true)
         if (motion == CommunityMotion.IMAGES) ExpertImageFavoritesShelf(favorites)
         when {
             client == null -> Text(stringResource(R.string.expert_v2_source_disabled))
@@ -155,6 +129,37 @@ internal fun ExpertGuestGallery(feed: ExpertGuestFeed, revision: Int, motion: Co
             GuestRecipeDialog(client, current, feed::markInvalidAnimation) { selected = null }
         }
     }
+}
+
+@Composable
+private fun ExpertGalleryHeader(showBadge: Boolean) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            stringResource(R.string.expert_v2_recent),
+            style = MaterialTheme.typography.titleMedium
+        )
+        if (showBadge) {
+            Surface(
+                shape = MaterialTheme.shapes.small,
+                color = MaterialTheme.colorScheme.secondaryContainer
+            ) {
+                Text(
+                    stringResource(R.string.expert_v2_ai_badge),
+                    Modifier.testTag(
+                        "community-trusted-ai"
+                    ).padding(horizontal = 8.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.labelSmall
+                )
+            }
+        }
+    }
+    Text(
+        stringResource(R.string.expert_v2_recent_only),
+        style = MaterialTheme.typography.bodySmall
+    )
 }
 
 @Composable

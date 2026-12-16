@@ -370,9 +370,6 @@ private class StudioContent(
         }
     }
 
-    private fun changePreference(action: suspend () -> Unit) =
-        bindings.transactions.preference(action)
-
     @Composable
     fun Home(
         wide: Boolean,
@@ -394,10 +391,14 @@ private class StudioContent(
             openDetail = navigation::openDetail,
             openLibrary = { selected -> library.open(selected, navigation) },
             choose = editorActions::select,
-            favorite = { p -> changePreference { operations.toggleFavorite(p.id) } },
+            favorite = { p ->
+                bindings.transactions.preference { operations.toggleFavorite(p.id) }
+            },
             importImage = { fileActions.importImage() },
             importDesign = { fileActions.importDesign() },
-            setRemouse = { enabled -> changePreference { operations.setRemouse(enabled) } },
+            setRemouse = { enabled ->
+                bindings.transactions.preference { operations.setRemouse(enabled) }
+            },
             canEditNew = canEditNewDesign,
             editNew = ::editNewDesign,
             showReset = { if (runtime.idle) dialogs.resetOptions = true },
@@ -433,7 +434,9 @@ private class StudioContent(
             onSuggestedFilter = { library.suggestedFilter = it },
             actions = designActions.copy(publish = publishFromLibrary),
             choose = editorActions::select,
-            favorite = { p -> changePreference { operations.toggleFavorite(p.id) } },
+            favorite = { p ->
+                bindings.transactions.preference { operations.toggleFavorite(p.id) }
+            },
             importImage = { fileActions.importImage() },
             importDesign = { fileActions.importDesign() },
             canEditNew = canEditNewDesign,
@@ -569,12 +572,14 @@ private class StudioContent(
         StudioSettingsScreen(
             state = state,
             anchor = anchor,
-            setRemouse = { enabled -> changePreference { operations.setRemouse(enabled) } },
+            setRemouse = { enabled ->
+                bindings.transactions.preference { operations.setRemouse(enabled) }
+            },
             canRestore = available && runtime.idle,
             restoreSupported = available,
             restore = { dialogs.restore = true },
             changeAppearance = { transform ->
-                changePreference { operations.updatePreferences(transform) }
+                bindings.transactions.preference { operations.updatePreferences(transform) }
             },
             showAbout = { dialogs.about = true },
             resetSettings = { if (runtime.idle) dialogs.settingsReset = true },

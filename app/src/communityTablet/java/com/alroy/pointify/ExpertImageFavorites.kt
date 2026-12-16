@@ -2,6 +2,7 @@ package com.alroy.pointify
 
 import android.util.AtomicFile
 import java.io.File
+import java.io.IOException
 import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -84,7 +85,7 @@ private fun writeFavorite(target: File, png: ByteArray) {
     try {
         stream.write(png)
         atomic.finishWrite(stream)
-    } catch (failure: Exception) {
+    } catch (failure: IOException) {
         atomic.failWrite(stream)
         throw failure
     }

@@ -16,6 +16,8 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -120,6 +122,10 @@ class AiDesignerScrollStateTest {
         assertEquals(beforeTyping, banner.fetchSemanticsNode().boundsInRoot)
         compose.onNodeWithTag("designer-generate").performClick()
         val regenerate = compose.onNodeWithTag("designer-regenerate")
+        compose.waitUntil(timeoutMillis = 5_000) {
+            compose.onAllNodes(hasTestTag("designer-regenerate") and isEnabled())
+                .fetchSemanticsNodes().size == 1
+        }
         regenerate.assertIsEnabled()
         val beforeRegeneration = banner.fetchSemanticsNode().boundsInRoot
         regenerate.performClick()

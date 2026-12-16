@@ -19,8 +19,8 @@ const late = 'e'.repeat(64);
 const digest = hash('synthetic-image-fingerprint');
 let env;
 
-const db = (uid) => env.authenticatedContext(uid, {
-  email_verified: true,
+const db = (uid, emailVerified = true) => env.authenticatedContext(uid, {
+  email_verified: emailVerified,
   firebase: { sign_in_provider: 'password' },
 }).firestore();
 
@@ -109,6 +109,11 @@ test('preparing actor can remove only its own vote; hidden target and late new v
   const vd = db(actor);
   const pd = db(peer);
   assert.equal(await assertSucceeds(choose(pd, peer, older, true)), 2);
+  const deletionDb = db(actor, false);
+  const prematureCleanup = writeBatch(deletionDb);
+  prematureCleanup.set(doc(deletionDb, ratingPath(older)), { rating: 1, mediaSha256: digest });
+  prematureCleanup.delete(doc(deletionDb, votePath(older, actor)));
+  await assertFails(prematureCleanup.commit());
   await seeded(erasure(actor), {
     schema: 1, uid: actor, createdAtMs: 1,
     clientReceipt: hash('synthetic-receipt'), state: 'preparing', requestedAt: serverTimestamp(),
@@ -123,9 +128,9 @@ test('preparing actor can remove only its own vote; hidden target and late new v
   peerVote.delete(doc(vd, votePath(older, peer)));
   await assertFails(peerVote.commit());
   await assertFails(deleteDoc(doc(vd, votePath(older, actor))));
-  const cleanup = writeBatch(vd);
-  cleanup.set(doc(vd, ratingPath(older)), { rating: 1, mediaSha256: digest });
-  cleanup.delete(doc(vd, votePath(older, actor)));
+  const cleanup = writeBatch(deletionDb);
+  cleanup.set(doc(deletionDb, ratingPath(older)), { rating: 1, mediaSha256: digest });
+  cleanup.delete(doc(deletionDb, votePath(older, actor)));
   await assertSucceeds(cleanup.commit());
   await seeded(marker, { state: 'visible', revision: 4 });
   assert.equal((await assertSucceeds(getDocFromServer(doc(pd, ratingPath(older))))).data().rating, 1);

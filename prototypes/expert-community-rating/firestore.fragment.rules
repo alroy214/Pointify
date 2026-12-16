@@ -57,9 +57,12 @@ function esTargetGone(id) {
   let path = esMediaPath(id);
   return !existsAfter(path) || getAfter(path).data.get('status', null) == 'withdrawn';
 }
-function esActor() {
-  return request.auth != null && request.auth.token.email_verified == true
+function esNamedActor() {
+  return request.auth != null
     && request.auth.token.firebase.get('sign_in_provider', '') != 'anonymous';
+}
+function esActor() {
+  return esNamedActor() && request.auth.token.email_verified == true;
 }
 function esCounter(data) {
   return exact(data, ['rating', 'mediaSha256']) && esHex(data.mediaSha256)
@@ -106,9 +109,9 @@ function esLeafPair(id, digest, delta) {
 match /expertV2Ratings/{id} {
   allow get: if esActor() && verifiedAccess() && esCounterRead(id);
   allow create: if esActor() && esNormalCounter(id, 0);
-  allow update: if esActor() && esCounter(resource.data)
+  allow update: if esNamedActor() && esCounter(resource.data)
     && request.resource.data.mediaSha256 == resource.data.mediaSha256
-    && (esNormalCounter(id, resource.data.rating) || esCounterCleanup(id));
+    && ((esActor() && esNormalCounter(id, resource.data.rating)) || esCounterCleanup(id));
 
   match /stars/{uid} {
     allow get: if esActor() && owner(uid) && verifiedAccess() && esCounterRead(id);
@@ -117,8 +120,8 @@ match /expertV2Ratings/{id} {
     allow create: if esActor() && owner(uid) && writesAllowed()
       && esLeaf(request.resource.data, uid, request.resource.data.mediaSha256)
       && esLeafPair(id, request.resource.data.mediaSha256, 1);
-    allow delete: if esActor() && owner(uid) && resource.data.actorUid == uid
-      && ((writesAllowed() && esLeafPair(id, resource.data.mediaSha256, -1))
+    allow delete: if esNamedActor() && owner(uid) && resource.data.actorUid == uid
+      && ((esActor() && writesAllowed() && esLeafPair(id, resource.data.mediaSha256, -1))
         || (nativeAppPreparing() && (esLeafPair(id, resource.data.mediaSha256, -1)
             || (!existsAfter(esRatingPath(id)) && esTargetGone(id)))));
   }

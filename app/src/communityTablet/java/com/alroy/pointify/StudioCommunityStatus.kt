@@ -80,7 +80,11 @@ private suspend fun readStudioStatus(
     val link = withContext(Dispatchers.IO) {
         readLinks(context, uid, listOf(profile), state.bridge)[profile.id]
     }
-    return link?.let { readLinkedStudioStatus(state, uid, profile, it) }
+    return if (link != null) {
+        readLinkedStudioStatus(state, uid, profile, link)
+    } else {
+        readExpertStudioStatus(context, state, uid, profile)
+    }
 }
 
 private suspend fun readLinkedStudioStatus(

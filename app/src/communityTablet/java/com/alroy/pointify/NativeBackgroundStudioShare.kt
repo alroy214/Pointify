@@ -28,7 +28,7 @@ internal fun MountBackgroundStudioShares(
     }
     LaunchedEffect(state, owner, expert) {
         if (expert != null && expert.publishRequested) {
-            prepareExpertShare(scope, state, owner, expert, state.expertShareOwner)
+            prepareExpertShare(scope, context, state, owner, expert, state.expertShareOwner)
         }
     }
 }
@@ -63,6 +63,7 @@ private fun startVectorShare(
 
 private suspend fun prepareExpertShare(
     scope: CoroutineScope,
+    context: Context,
     state: NativeHostState,
     owner: FirebaseCommunityHostSession,
     request: CommunityExpertRecipe,
@@ -80,7 +81,17 @@ private suspend fun prepareExpertShare(
     }
     state.localShareSaveFailed = false
     state.studioShares.start(scope, uid, profile) { beforeWrite ->
-        publishStudioExpert(state, owner, request, checkNotNull(uid), beforeWrite)
+        val actor = checkNotNull(uid)
+        val revision = expertLocalRevision(state, profile)
+        if (readExpertStudioLink(context, actor, profile.id, revision) != null) {
+            beforeWrite()
+            error("Verify the existing Expert publication rather than creating a duplicate")
+        }
+        val confirmed = publishStudioExpert(state, owner, request, actor, beforeWrite)
+        if (confirmed != null) {
+            state.requireShareOwner(owner, actor)
+            saveExpertStudioLink(context, actor, profile.id, revision, confirmed)
+        }
     }
 }
 
@@ -90,7 +101,7 @@ private suspend fun publishStudioExpert(
     request: CommunityExpertRecipe,
     uid: String,
     beforeWrite: () -> Unit
-) {
+): ExpertStudioReceipt? {
     state.requireShareOwner(owner, uid)
     val origin = checkNotNull(state.recipePublicationOrigin)
     val client = checkNotNull(owner.recipePublicationClient(origin))
@@ -102,8 +113,9 @@ private suspend fun publishStudioExpert(
     )
     state.requireShareOwner(owner, uid)
     val receipt = NativeExpertReceipt(slot, request).also { state.lastExpertReceipt = it }
-    publishExactExpertReceipt(client, receipt, local)
+    val confirmed = publishExactExpertReceipt(client, receipt, local)
     state.guestExpertRevision += 1
+    return confirmed?.let { ExpertStudioReceipt(slot.slot, it.jobId, it.publicId, it.digest) }
 }
 
 private fun NativeHostState.requireShareOwner(owner: FirebaseCommunityHostSession, uid: String) {

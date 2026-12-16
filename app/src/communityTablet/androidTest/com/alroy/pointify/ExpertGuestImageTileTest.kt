@@ -25,7 +25,7 @@ class ExpertGuestImageTileTest {
         var shared = 0
         compose.setContent {
             MaterialTheme {
-                ExpertGuestImageTile("Image 1", thumbnail.value, { opened++ }, { shared++ })
+                ExpertGuestImageTile("Image 1", thumbnail.value, { opened++ }, share = { shared++ })
             }
         }
         compose.onNodeWithTag("expert-image-thumbnail-loading").assertIsDisplayed()

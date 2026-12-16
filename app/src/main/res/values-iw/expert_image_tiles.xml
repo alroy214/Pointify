@@ -1,3 +1,7 @@
 <resources>
-    <string name="expert_image_reactions_unavailable">דירוג ושמירה למועדפים עדיין לא זמינים לתמונות בקהילה.</string>
+    <string name="expert_image_reactions_unavailable">דירוג בכוכבים לא זמין לתמונות בקהילה.</string>
+    <string name="expert_image_favorite_add">למועדפים</string>
+    <string name="expert_image_favorite_remove">הסר</string>
+    <string name="expert_image_favorite_section">תמונות מועדפות</string>
+    <string name="expert_image_favorite_failed">לא הצלחנו לעדכן את המועדפים. אפשר לנסות שוב או להסיר תמונה כדי לפנות מקום.</string>
 </resources>

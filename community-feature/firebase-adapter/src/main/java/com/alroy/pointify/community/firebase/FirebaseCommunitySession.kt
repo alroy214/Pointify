@@ -12,6 +12,7 @@ import com.alroy.pointify.community.CommunityDesignPayload
 import com.alroy.pointify.community.CommunityExpertMedia
 import com.alroy.pointify.community.CommunityPointer
 import com.alroy.pointify.community.DownloadedDesign
+import com.alroy.pointify.community.LocalExpertAvatarStore
 import com.alroy.pointify.community.LocalPublicationSource
 import com.alroy.pointify.community.TrustedExpertMediaPublication
 import com.google.firebase.auth.FirebaseAuth
@@ -75,7 +76,13 @@ class FirebaseCommunitySession(
             CommunityTransferController(gallery, picker, remote, remote, own::publicationsChanged, publisher),
             own,
             CommunityModerationController(gallery, remote, remote, remote, identity?.uid.orEmpty()),
-            if (identity?.verified == true) CommunityProfileController(remote, studio) else null,
+            identity?.takeIf { it.verified }?.let { account ->
+                CommunityProfileController(
+                    remote,
+                    studio,
+                    LocalExpertAvatarStore(app.applicationContext, account.uid),
+                )
+            },
         ).also { host = it }
     }
 

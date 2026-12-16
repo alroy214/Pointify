@@ -37,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -47,6 +48,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 
@@ -61,11 +64,20 @@ internal fun CommunityAvatarIcon(
     avatar: CommunityAvatar,
     preview: @Composable (GalleryDesign, Modifier) -> Unit,
     modifier: Modifier = Modifier,
+    localAvatar: LocalExpertAvatar? = null,
 ) {
+    val bitmap = remember(localAvatar) { localAvatar?.bitmap() }
+    DisposableEffect(bitmap) { onDispose { bitmap?.recycle() } }
     val color = avatarColors[avatar.effectiveBackgroundIndex]
     Box(modifier.clip(CircleShape).background(color.copy(alpha = .24f)),
         contentAlignment = Alignment.Center) {
-        if (avatar.pointer != null) {
+        if (bitmap != null) {
+            Image(
+                bitmap.asImageBitmap(),
+                contentDescription = stringResource(R.string.community_avatar_expert_local),
+                modifier = Modifier.fillMaxSize(.84f).testTag("local-expert-avatar"),
+            )
+        } else if (avatar.pointer != null) {
             val pointer = avatar.pointer
             preview(GalleryDesign("avatar", "avatar", "", "Avatar", "",
                 CommunityCategory.CLASSIC, 0, pointer), Modifier.fillMaxSize(.84f))
@@ -89,19 +101,33 @@ internal fun CommunityProfilePanel(
     val draft = state.draft
     var picker by remember(controller) { mutableStateOf(false) }
     LaunchedEffect(controller) { controller.load() }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            CommunityAvatarIcon(draft.avatar, preview, Modifier.size(76.dp)
+    Column(
+        Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        CommunityAvatarIcon(
+            draft.avatar, preview,
+            Modifier.size(76.dp).testTag("community-own-avatar")
                 .clip(CircleShape).clickable(enabled = state.loaded && !state.busy) {
                     controller.beginEdit()
                     picker = true
-                })
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(publicHandle(draft.handle).ifBlank { stringResource(R.string.community_profile_create) },
-                    style = MaterialTheme.typography.titleMedium)
-                if (state.loaded && !state.editing) TextButton(onClick = controller::beginEdit,
-                    enabled = !state.busy) { Text(stringResource(R.string.community_profile_edit)) }
+                },
+            localAvatar = state.localAvatar,
+        )
+        Text(
+            publicHandle(draft.handle).ifBlank { stringResource(R.string.community_profile_create) },
+            style = MaterialTheme.typography.titleMedium,
+        )
+        if (state.localAvatar != null) {
+            Text(
+                stringResource(R.string.community_avatar_expert_local),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        if (state.loaded && !state.editing) {
+            TextButton(onClick = controller::beginEdit, enabled = !state.busy) {
+                Text(stringResource(R.string.community_profile_edit))
             }
         }
         if (state.editing) {
@@ -113,7 +139,7 @@ internal fun CommunityProfilePanel(
             color = MaterialTheme.colorScheme.error)
     }
     if (picker) AvatarPicker(draft.avatar, preview, { avatar ->
-        controller.edit(draft.copy(avatar = avatar)); picker = false
+        controller.chooseStandardAvatar(avatar); picker = false
     }, { avatar ->
         controller.edit(draft.copy(avatar = avatar)); picker = false; controller.choosePointer()
     }, { picker = false })
@@ -124,7 +150,13 @@ internal fun CommunityProfilePanel(
                 LazyColumn(Modifier.heightIn(max = 280.dp)) {
                     items(sources, key = { it.id }) { source ->
                         TextButton(onClick = { controller.pickPointer(source.id) }, enabled = !state.busy) {
-                            Text(source.title)
+                            Text(
+                                if (source.expertReview != null) {
+                                    stringResource(R.string.community_avatar_expert_source, source.title)
+                                } else {
+                                    source.title
+                                }
+                            )
                         }
                     }
                 }

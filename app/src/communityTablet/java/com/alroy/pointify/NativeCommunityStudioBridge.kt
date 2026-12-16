@@ -64,6 +64,21 @@ internal class NativeCommunityStudioBridge(
         }
     }
 
+    override suspend fun listAvatarSources(): List<LocalPublicationSource> =
+        listSources() + withContext(Dispatchers.IO) {
+            store.states.first().saved.mapNotNull { localExpertAvatarSource(it, images) }
+        }
+
+    override suspend fun resolveAvatarSource(sourceId: String): CommunityDesignPayload {
+        if (!sourceId.startsWith(SAVED_EXPERT_AVATAR_PREFIX)) return resolveReviewedSource(sourceId)
+        return withContext(Dispatchers.IO) {
+            val id = sourceId.removePrefix(SAVED_EXPERT_AVATAR_PREFIX)
+            val profile = requireNotNull(store.states.first().saved.singleOrNull { it.id == id })
+            val source = requireNotNull(localExpertAvatarSource(profile, images))
+            CommunityDesignPayload(profile.design.toCommunityPointer(), null, source.expertReview)
+        }
+    }
+
     suspend fun reviewStudioVector(expected: SavedPointer): LocalPublicationSource? =
         withContext(Dispatchers.IO) {
             store.states.first().saved.singleOrNull { it == expected && it.canPublishFromStudio }

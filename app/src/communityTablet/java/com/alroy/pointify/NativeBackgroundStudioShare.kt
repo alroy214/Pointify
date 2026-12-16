@@ -87,11 +87,12 @@ private suspend fun prepareExpertShare(
             beforeWrite()
             error("Verify the existing Expert publication rather than creating a duplicate")
         }
-        val confirmed = publishStudioExpert(state, owner, request, actor, beforeWrite)
-        if (confirmed != null) {
-            state.requireShareOwner(owner, actor)
-            saveExpertStudioLink(context, actor, profile.id, revision, confirmed)
-        }
+        val confirmed =
+            checkNotNull(publishStudioExpert(state, owner, request, actor, beforeWrite)) {
+                "Verify the prior Expert publication before publishing again"
+            }
+        state.requireShareOwner(owner, actor)
+        saveExpertStudioLink(context, actor, profile.id, revision, confirmed)
     }
 }
 

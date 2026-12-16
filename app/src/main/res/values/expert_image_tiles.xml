@@ -1,0 +1,7 @@
+<resources>
+    <string name="expert_image_reactions_unavailable">Star ratings are not available for Community images.</string>
+    <string name="expert_image_favorite_add">Favorite</string>
+    <string name="expert_image_favorite_remove">Remove</string>
+    <string name="expert_image_favorite_section">Image favorites</string>
+    <string name="expert_image_favorite_failed">Could not update favorites. Try again, or remove an image to make room.</string>
+</resources>

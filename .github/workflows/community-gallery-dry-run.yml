@@ -1,0 +1,32 @@
+name: Community gallery dry run
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pointify-community-gallery-dry-run
+  cancel-in-progress: false
+jobs:
+  check-preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check repository opt-in
+        id: gate
+        env:
+          COMMUNITY_GALLERY_ENABLED: ${{ vars.COMMUNITY_GALLERY_ENABLED }}
+        shell: bash
+        run: |
+          if [[ "$COMMUNITY_GALLERY_ENABLED" == 'true' ]]; then
+            echo 'enabled=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'enabled=false' >> "$GITHUB_OUTPUT"
+            echo 'Community gallery dry run is disabled.'
+          fi
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.enabled == 'true'
+        with:
+          persist-credentials: false
+      - name: Verify bounded guest catalog without publishing
+        if: steps.gate.outputs.enabled == 'true'
+        run: python3 scripts/check-readme-gallery-guest.py

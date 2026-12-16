@@ -93,7 +93,7 @@ public final class EnablerModule extends XposedModule {
     }
 
     @Override public void onPackageReady(PackageReadyParam param) {
-        if (!param.isFirstPackage() || !BridgeProvider.MAIN.equals(param.getPackageName())
+        if (!param.isFirstPackage() || !BridgeProvider.knownHost(param.getPackageName())
                 || !eligibleRuntime() || BackendSpec.forSdk(Build.VERSION.SDK_INT) == null) return;
         try {
             // Preserve the native Samsung route; never replace an available OEM implementation.

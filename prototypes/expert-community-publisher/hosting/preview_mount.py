@@ -63,9 +63,17 @@ def client_path(raw, *, allow_rewrite=False):
     if not parsed.query and parsed.path.startswith(API_PREFIX + "/v2/"):
         return BASE + parsed.path[len(API_PREFIX + "/v2/"):]
     if allow_rewrite and parsed.path == API_PREFIX and parsed.query:
-        pair = parse_qsl(parsed.query, strict_parsing=True, max_num_fields=1)
-        if len(pair) == 1 and pair[0][0] == "pointify_route":
-            return BASE + pair[0][1]
+        pairs = parse_qsl(parsed.query, strict_parsing=True, max_num_fields=2, keep_blank_values=True)
+        if len(pairs) == 1 and pairs[0][0] == "pointify_route" and pairs[0][1]:
+            return BASE + pairs[0][1]
+        if len(pairs) == 2:
+            values = dict(pairs)
+            route = values.get("pointify_route")
+            # Vercel appends its named capture as a second field on this rewrite.
+            if (route is not None and values.get("path") == route
+                    and any(pattern.fullmatch(route) for _, _, pattern in ROUTES)):
+                return BASE + route
+            raise ValueError("unexpected rewrite query shape")
     return None
 
 

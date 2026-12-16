@@ -1,6 +1,6 @@
 # Pointify Enabler
 
-Optional native pointer extension for Pointify, not a second editor. Main Pointify owns designs and continues to work independently without root on compatible Samsung devices. Enabler is a separate APK and needs an existing working Vector (API 102) privileged environment. Both APKs must have the same permanent release certificate. Enable is independently versioned; initial v1 is verified against signed Pointify 0.2.25. Main stays on its own development version sequence. The Preview package is not supported.
+Optional native pointer extension for Pointify, not a second editor. Main Pointify owns designs and continues to work independently without root on compatible Samsung devices. Enabler is a separate APK and needs an existing working Vector (API 102) privileged environment. Both APKs must have the same permanent release certificate. Enable is independently versioned; initial v1 is verified against signed Pointify 0.2.25. Main stays on its own development version sequence. The companion recognizes the official signed Preview package through a separate certificate pin. This does not certify physical compatibility.
 
 ## Initial physical target and limits
 
@@ -8,8 +8,8 @@ Google Pixel ARM64 user builds on Android API 29–37 are eligible only when the
 
 ## Setup
 
-1. Install signed Pointify 0.2.25 and Pointify-Enable-v1.apk from their respective releases. Do not use debug or preview APKs.
-2. In an already working Vector manager, enable **Pointify Enabler** only and select System Framework (system, user 0) and Pointify (com.alroy.pointify, user 0).
+1. Install signed Pointify 0.2.25 and Pointify-Enable-v1.apk from their respective releases. For Preview, install an official signed Preview APK and an Enabler build that includes Preview support. Debug, re-signed, and unrelated APKs are not supported.
+2. In an already working Vector manager, enable **Pointify Enabler** only and select System Framework (system, user 0) and the exact installed app you want to use: Pointify (`com.alroy.pointify`, user 0) or Pointify Preview (`com.alroy.pointify.preview`, user 0). If both are installed, select the intended app explicitly; both affect the same system cursor.
 3. Confirm your device's existing root recovery method before rebooting. Use that established method, not a generic reboot command if your device requires a different method.
 4. Open Enabler settings from the Vector module settings entry (or Android application preferences when exposed). The launcher icon is hidden by default; the settings checkbox enables it. ADB fallback: `adb shell am start -n com.alroy.pointify.enabler/.SetupActivity`. Open Pointify About and refresh diagnostics to see the last successful host check. If inactive, leave the original pointer alone. No automated root setup or scope changes.
 5. Apply or restore designs in Pointify, not Enabler. A submitted request is not a guarantee of rendered pixels.

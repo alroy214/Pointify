@@ -1,5 +1,7 @@
 name: Signed Pointify Enable
 on:
+  pull_request:
+    paths: ['enabler/**', '.github/workflows/signed-enabler.yml']
   # Official releases are intentional: dispatch or an explicit release-version marker change only.
   workflow_dispatch:
     inputs:
@@ -16,6 +18,30 @@ concurrency:
   group: signed-enabler
   cancel-in-progress: false
 jobs:
+  enabler-pr-check:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '9.3.1'
+      - uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+      - name: Release gate fixture checks
+        working-directory: enabler/tools/release
+        run: python3 -m unittest -v
+      - name: Compile and test unsigned companion
+        run: gradle -p enabler :app:testDebugUnitTest :app:lintDebug :app:assembleRelease --no-daemon
   signed-enabler:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -50,9 +76,16 @@ jobs:
           mkdir -p host-reference
           gh release download v0.2.25 --repo "$GITHUB_REPOSITORY" --pattern Pointify.0.2.25.apk --dir host-reference
           printf '%s  %s\n' '2bed215b468807bba79a1e725af7b7281b5376b202de280ce1beca450e350a69' 'host-reference/Pointify.0.2.25.apk' | sha256sum -c -
+      - name: Fetch exact signed Preview 767 host
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download pointify-pr-95-49624770328-1 --repo "$GITHUB_REPOSITORY" --pattern Pointify.0.2.29.Preview.767.apk --dir host-reference
+          printf '%s  %s\n' 'ad440e24afb970006048cbcc7eeb5496ade8837133dfe59ae51f303fbf1788c2' 'host-reference/Pointify.0.2.29.Preview.767.apk' | sha256sum -c -
       - name: Compile and test unsigned companion
         run: gradle -p enabler :app:testDebugUnitTest :app:lintDebug :app:assembleRelease -PpointifyVersion="$ENABLE_VERSION" -PpointifyVersionCode="$ENABLE_VERSION_CODE"
-      - name: Sign companion and verify exact compatible Main
+      - name: Sign companion and verify stable and Preview hosts
         env:
           KEYSTORE: ${{ secrets.POINTIFY_KEYSTORE_BASE64 }}
           POINTIFY_STORE_PASSWORD: ${{ secrets.POINTIFY_STORE_PASSWORD }}
@@ -76,7 +109,7 @@ jobs:
           companion="Pointify-Enable-v$ENABLE_VERSION.apk"
           "$tools/zipalign" -P 16 -f 4 enabler/app/build/outputs/apk/release/app-release-unsigned.apk "$aligned"
           "$tools/apksigner" sign --ks "$key" --ks-key-alias "$POINTIFY_KEY_ALIAS" --ks-pass env:POINTIFY_STORE_PASSWORD --key-pass env:POINTIFY_KEY_PASSWORD --v4-signing-enabled false --out "dist/$companion" "$aligned"
-          python3 enabler/tools/release/verify_candidates.py --host host-reference/Pointify.0.2.25.apk --companion "dist/$companion" --cert-sha256 "$CERT_PIN" --apksig-jar "$tools/lib/apksigner.jar" --aapt2 "$tools/aapt" --dexdump "$tools/dexdump"
+          python3 enabler/tools/release/verify_candidates.py --host host-reference/Pointify.0.2.25.apk --preview-host host-reference/Pointify.0.2.29.Preview.767.apk --companion "dist/$companion" --cert-sha256 "$CERT_PIN" --apksig-jar "$tools/lib/apksigner.jar" --aapt2 "$tools/aapt" --dexdump "$tools/dexdump"
           badging=$("$tools/aapt" dump badging "dist/$companion")
           grep -F "versionCode='$ENABLE_VERSION_CODE'" <<< "$badging"
           grep -F "versionName='$ENABLE_VERSION'" <<< "$badging"
@@ -114,4 +147,4 @@ jobs:
             echo "::notice::Enable version already exists; refusing to overwrite"
             exit 0
           fi
-          gh release create "$tag" "${apks[0]}" dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Pointify Enable v$version" --notes "Independent Enable release. Verified host: signed Pointify 0.2.25. Main remains in development on 0.2.x. Requires compatible Google Pixel ARM64 and Vector API 102; v1 confirmed on Pixel 9 Pro XL API 37; this version is not yet physically certified. See enabler/README.md for setup and recovery. Commit: $GITHUB_SHA." --latest=false
+          gh release create "$tag" "${apks[0]}" dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Pointify Enable v$version" --notes "Independent Enable release. Host ABI and signing checked for signed Pointify 0.2.25 and signed Pointify Preview 767. Physical Preview compatibility has not been certified. Main remains in development on 0.2.x. Requires compatible Google Pixel ARM64 and Vector API 102; v1 confirmed on Pixel 9 Pro XL API 37; this version is not yet physically certified. See enabler/README.md for setup and recovery. Commit: $GITHUB_SHA." --latest=false

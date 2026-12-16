@@ -7,12 +7,39 @@ permissions:
   actions: read
   contents: read
 jobs:
-  publish:
+  route:
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.pull_requests[0].number != null
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      publish: ${{ steps.candidate.outputs.publish }}
+    steps:
+      - name: Check whether this attempt produced a validated APK
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN" =~ ^[0-9]+$ && "$ATTEMPT" =~ ^[0-9]+$ ]]
+          jobs=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" | jq -ce '[.[].jobs[]]')
+          if jq -e '[.[] | select(.name == "validated-candidate")] | length == 1 and .[0].conclusion == "success"' <<< "$jobs" >/dev/null; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          elif jq -e 'def result($n; $r): [.[] | select(.name == $n)] | length == 1 and .[0].conclusion == $r; result("scope"; "success") and result("required-validation"; "success") and result("validated-candidate"; "skipped")' <<< "$jobs" >/dev/null; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "Documentation-only run: no APK publication." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error::Unexpected candidate validation state."
+            exit 1
+          fi
+  publish:
+    needs: route
+    if: needs.route.outputs.publish == 'true'
     runs-on: ubuntu-latest
     environment: pointify-preview-signing
     permissions:

@@ -4,6 +4,18 @@
   "releases": [
     {
       "version": "0.2.29",
+      "versionName": "0.2.29-preview-778",
+      "versionCode": 100778,
+      "title": "Pointify Preview 778",
+      "notes": "Signed PR #95 Preview with Studio Community sharing and accurate publication-status display, current Enabler v3 guidance, and updated favorite handling. No Firebase settings changes.",
+      "published": "2026-12-16T00:11:57Z",
+      "bytes": 6158810,
+      "sha256": "8c97cda45a63570a6f0a8af17337c53cd01f1ae38b4b03023721abfeac4007b5",
+      "downloadUrl": "https://github.com/alroy214/Pointify/releases/download/pointify-pr-95-49677469474-1/Pointify.0.2.29.Preview.778.apk",
+      "releaseUrl": "https://github.com/alroy214/Pointify/releases/tag/pointify-pr-95-49677469474-1"
+    },
+    {
+      "version": "0.2.29",
       "versionName": "0.2.29-preview-767",
       "versionCode": 100767,
       "title": "Pointify Preview 767",

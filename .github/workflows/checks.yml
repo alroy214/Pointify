@@ -176,3 +176,66 @@ jobs:
           name: Pointify-optimized-emulator-test-results-api-${{ matrix.api }}-attempt-${{ github.run_attempt }}
           path: test-results/
           if-no-files-found: ignore
+
+  preview-gallery:
+    # The two gallery tests exist only in the enabled Preview source set.
+    if: github.event_name == 'workflow_dispatch' && inputs.full_preview && github.repository == 'alroy214/Pointify' && github.ref == 'refs/heads/integration/pointify-next-preview'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '9.3.1'
+      - uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+      - run: bash scripts/ci-compose-marker-preflight.sh -PpointifyPreview=true
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: '35'
+          arch: x86_64
+          target: google_apis
+          script: |
+            adb shell wm size 1920x1200
+            adb shell wm density 240
+            gradle :app:connectedDebugAndroidTest -PpointifyPreview=true '-Pandroid.testInstrumentationRunnerArguments.class=com.alroy.pointify.ExpertGuestImageTileTest,com.alroy.pointify.ExpertImageFavoritesTest'
+      - name: Require both exact gallery tests to pass
+        run: |
+          python3 - <<'PY'
+          from collections import Counter
+          from pathlib import Path
+          from xml.etree import ElementTree as ET
+          expected = {
+              ("com.alroy.pointify.ExpertGuestImageTileTest", "imageOpensPreviewAndShareRemainsAnIndependentAction"),
+              ("com.alroy.pointify.ExpertImageFavoritesTest", "exactPrivateCopyPersistsAndRemovesWithoutACommunityConnection"),
+          }
+          results = Counter()
+          for path in Path("app/build/outputs/androidTest-results/connected").rglob("TEST-*.xml"):
+              for case in ET.parse(path).iter("testcase"):
+                  key = (case.get("classname"), case.get("name"))
+                  if key in expected:
+                      assert not any(case.find(tag) is not None for tag in ("failure", "error", "skipped")), key
+                      results[key] += 1
+          assert results == Counter({key: 1 for key in expected}), results
+          print("Both exact Preview gallery tests passed.")
+          PY
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: Pointify-preview-gallery-results-${{ github.run_attempt }}
+          path: app/build/outputs/androidTest-results/connected
+          if-no-files-found: ignore

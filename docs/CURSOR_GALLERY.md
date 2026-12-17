@@ -111,3 +111,27 @@ This is a viable image **origin**, not a verified GitHub thumbnail or download. 
 The Expert recent index is a rolling list of up to 20 publication IDs, not an exhaustive list of public designs. Publication drops IDs beyond 20; account erasure can unlink an ID without filling the vacancy. Consequently both a full list with one visible row and a shortened list with one visible row can omit an older eligible cursor. An empty or short response from this index cannot certify a globally empty or short gallery. Do not increase the index length or infer completeness from its current length. For hourly activation, require a dated, bounded ordered scan that can either find three eligible Expert records or positively attest exhaustion; on bounds or uncertain visibility, do not publish a falsely complete list. Keep the Android catalog and its access rules unchanged.
 
 The Android single-design import accepts exact `pointify-profile` JSON with an optional canonical base64 image, not a renamed PNG. The Expert guest image exposes the image and its hotspot, not every field of a full saved profile such as display sizing. A future download must use an explicit mapping with documented defaults and preserve the published image and hotspot; it must pass Android import and the same fresh visibility check on every download. No endpoint is deployed by this draft.
+
+### Vector first-publication clock (Preview review only)
+
+All three Android Vector publish entry points send a Firestore server timestamp in
+the same update as draft → published. Hide, restore, ratings and edits must preserve
+it. The review rules accept only the server commit time as a new value, never an app
+clock, and retain the existing ownership, visibility and deletion checks.
+
+`community/compose_vector_publication_rules.py` patches only the exact reviewed
+baseline (verified SHA-256, not proof of current deployment). Do not deploy the
+generated output against a different currently active ruleset. After reviewing the
+live difference, deploy the compatible rules and append the new composite index
+without replacing or deleting current indexes. Deploy them before a build that
+writes the new field. Older builds can still publish without the field; do not set
+`config/community.requireVectorPublicationTimestamp` until supported publishers
+are upgraded. Historical unstamped publications are not ranked, and neither
+`createdAt` nor `updatedAt` is used to invent their first publication time.
+
+For a repeatable test, start a new local Firestore emulator with project
+`demo-vector-clock` and the generated candidate via `--rules`. Run
+`python community/test_vector_publication_rules_emulator.py --port PORT`.
+This verifies a real server-generated timestamp, guarded create/publish/restore,
+optional legacy compatibility and the query order. Live rules/indexes and the
+anonymous revocation path are separate release checks.

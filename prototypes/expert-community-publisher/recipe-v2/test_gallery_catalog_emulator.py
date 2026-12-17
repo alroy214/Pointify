@@ -13,7 +13,7 @@ from publication_gateway import BASE, make_publication_wsgi
 
 @unittest.skipUnless(os.getenv("POINTIFY_V2_EMULATOR_PORT"), "isolated emulator required")
 class ExpertGalleryEmulatorTest(unittest.TestCase):
-    def test_gallery_pages_past_hidden_owners_and_direct_links_stop_after_hide(self):
+    def test_gallery_pages_past_hidden_owners_and_direct_links_respect_hide_and_delete(self):
         db = EmulatorFirestore(int(os.environ["POINTIFY_V2_EMULATOR_PORT"]), "demo-" + uuid4().hex)
         app = make_publication_wsgi(db, lambda _: self.fail("public gallery used authentication"))
         hidden = "a" * 64
@@ -51,3 +51,12 @@ class ExpertGalleryEmulatorTest(unittest.TestCase):
         commit({"communityAccountVisibility/" + visible: {"state": "hidden"}})
         self.assertEqual(get(direct)[0], 404)
         self.assertEqual(json.loads(get("gallery-catalog")[1]), {"items": []})
+
+        # Delete a hidden publication, then restore the owner. Only retained designs may return.
+        db.request("commit", {"writes": [{"delete": db.path(f"expertV2PublicMedia/{2:064x}")}]})
+        commit({"communityAccountVisibility/" + visible: {"state": "visible"}})
+        status, body = get("gallery-catalog")
+        self.assertEqual(status, 200)
+        self.assertEqual([item["id"] for item in json.loads(body)["items"]], [f"{i:064x}" for i in (1, 0)])
+        self.assertEqual(get(direct)[0], 404)
+        self.assertEqual(get(f"public/{1:064x}"), (200, image))

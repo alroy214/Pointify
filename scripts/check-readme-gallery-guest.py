@@ -134,6 +134,11 @@ def unique_object(pairs):
 
 
 def vector_candidates(body):
+    """Read the proposed trusted publication projection, not the live count probe."""
+    return _parse_vector_projection(body, "publishedAt")
+
+
+def _parse_vector_projection(body, timestamp_field):
     if len(body) > MAX_BYTES:
         raise Unavailable()
     try:
@@ -168,26 +173,27 @@ def vector_candidates(body):
         if not suffix or "/" in suffix or name in seen:
             raise Unavailable()
         fields = doc.get("fields")
-        if not isinstance(fields, dict) or set(fields) != {"status", "createdAt"}:
+        if not isinstance(fields, dict) or set(fields) != {"status", timestamp_field}:
             raise Unavailable()
         if fields["status"] != {"stringValue": "published"}:
             raise Unavailable()
-        created = fields["createdAt"]
-        if not isinstance(created, dict) or set(created) != {"timestampValue"}:
+        timestamp = fields[timestamp_field]
+        if not isinstance(timestamp, dict) or set(timestamp) != {"timestampValue"}:
             raise Unavailable()
-        order = (checked_timestamp(created["timestampValue"]), name)
+        order = (checked_timestamp(timestamp["timestampValue"]), name)
         if previous is not None and order >= previous:
             raise Unavailable()
         previous = order
         seen.add(name)
-        candidates.append((suffix, created["timestampValue"]))
+        candidates.append((suffix, timestamp["timestampValue"]))
         if len(seen) > LIMIT:
             raise Unavailable()
     return candidates
 
 
 def count_public_rows(body):
-    return len(vector_candidates(body))
+    # The live public read is diagnostic-only; return a count, not draft timestamps.
+    return len(_parse_vector_projection(body, "createdAt"))
 
 
 def expert_candidates(body):

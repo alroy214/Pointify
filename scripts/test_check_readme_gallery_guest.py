@@ -129,13 +129,26 @@ class GalleryOrderTest(unittest.TestCase):
         ident = "a" * 64
         e = {"id": ident, "mime": "image/png", "sha256": "b" * 64,
              "hotspotX": 0, "hotspotY": .25, "publishedAt": "2026-12-17T03:00:00Z"}
-        vectors = guest.vector_candidates(body(row("first", "2026-12-17T04:00:00Z")))
+        public = row("first", "2026-12-17T04:00:00Z")
+        fields = public["document"]["fields"]
+        fields["publishedAt"] = fields.pop("createdAt")
+        vectors = guest.vector_candidates(body(public))
         experts = guest.expert_candidates(json.dumps({"items": [e]}).encode())
         self.assertEqual(guest.latest_public_three(vectors, experts),
                          [("vector", "first"), ("expert", ident)])
         del e["publishedAt"]
         with self.assertRaises(guest.Unavailable):
             guest.expert_candidates(json.dumps({"items": [e]}).encode())
+
+    def test_draft_or_restore_time_is_never_a_publication_candidate(self):
+        legacy = row("legacy", "2026-12-17T05:00:00Z")
+        self.assertEqual(guest.count_public_rows(body(legacy)), 1)
+        with self.assertRaises(guest.Unavailable):
+            guest.vector_candidates(body(legacy))
+        fields = legacy["document"]["fields"]
+        fields["updatedAt"] = fields.pop("createdAt")
+        with self.assertRaises(guest.Unavailable):
+            guest.vector_candidates(body(legacy))
 
     def test_newest_three_cross_source_with_fractional_precision(self):
         a = [("older", "2026-12-17T02:00:00Z"), ("newest", "2026-12-17T04:00:00.000000001Z")]

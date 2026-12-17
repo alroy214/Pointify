@@ -91,3 +91,11 @@ match. Never attach the manifest as a workflow artifact.
 The test deliberately rejects an origin 404 if Camo still serves the image.
 Tests simulate network responses; they do not establish actual GitHub CDN
 revocation, Firestore visibility changes, or hourly synchronization.
+
+## Synthetic GitHub release transport result · 17 December 2026
+
+Published only disposable fixture media under a non-latest prerelease tag, then removed the test entry, release, tag and branch. The real rendered test README showed the same-origin GitHub image and download before removal and neither link after removal. GitHub rendered the same-origin image directly rather than generating a Camo URL. The stable latest tag was unchanged during the test.
+
+**Do not use release assets as revocable Community downloads.** Both fixture asset hashes matched before removal. Afterwards, the release record returned 404 and the image path returned 404, but an earlier GitHub CDN redirect continued to return HTTP 200 with the exact original download bytes. Rechecking the ordinary download URL also produced mixed observations (404 and 200). No signed CDN URLs or community content are retained in this repository.
+
+This was a transport test, not proof of the Firebase hide/delete lifecycle, Expert ordering, or an active hourly job. The next candidate must check current guest visibility on each request and must not return a cacheable bearer URL. Leave hourly publishing disabled until all gates are proven.

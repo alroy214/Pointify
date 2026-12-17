@@ -7,6 +7,7 @@ from importlib.util import module_from_spec, spec_from_file_location
 import os
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 from uuid import uuid4
 
 from firestore_claim import EmulatorFirestore
@@ -16,6 +17,40 @@ from publication_gateway import BASE, make_publication_wsgi
 
 @unittest.skipUnless(os.getenv("POINTIFY_V2_EMULATOR_PORT"), "isolated emulator required")
 class ExpertGalleryEmulatorTest(unittest.TestCase):
+    def test_vector_projection_orders_first_publication_not_draft_or_edit_time(self):
+        root = Path(__file__).resolve().parents[3]
+        spec = spec_from_file_location("gallery_guest", root / "scripts/check-readme-gallery-guest.py")
+        guest = module_from_spec(spec)
+        spec.loader.exec_module(guest)
+        db = EmulatorFirestore(int(os.environ["POINTIFY_V2_EMULATOR_PORT"]), "demo-" + uuid4().hex)
+
+        def put(name, published=None, status="published", draft_day=1, edit_day=8):
+            record = dict(status=status,
+                          createdAt=Timestamp(f"2026-12-{draft_day:02d}T10:00:00Z"),
+                          updatedAt=Timestamp(f"2026-12-{edit_day:02d}T10:00:00Z"))
+            if published:
+                record["publishedAt"] = Timestamp(published)
+            db.request("commit", {"writes": [{"update": {"name": db.path(f"designs/{name}"),
+                                                       "fields": fields(record)}}]})
+
+        def results():
+            rows = db.request("runQuery", {"structuredQuery": guest.vector_publication_query()})
+            with patch.object(guest, "DATABASE", db.database + "/documents"):
+                return [key for key, _ in guest.vector_candidates(json.dumps(rows).encode())]
+
+        earlier = "2026-12-12T11:00:00Z"
+        later = "2026-12-13T11:00:00Z"
+        put("older", earlier, draft_day=8, edit_day=17)
+        put("first", later, draft_day=2)
+        put("second", later, draft_day=1)
+        put("legacy", draft_day=16, edit_day=17)
+        put("hidden", "2026-12-15T11:00:00Z", status="hidden")
+        self.assertEqual(results(), ["second", "first", "older"])
+        put("second", later, status="hidden", edit_day=16)
+        self.assertEqual(results(), ["first", "older"])
+        put("second", later, edit_day=17)
+        self.assertEqual(results(), ["second", "first", "older"])
+
     def test_gallery_pages_past_hidden_owners_and_direct_links_respect_hide_and_delete(self):
         db = EmulatorFirestore(int(os.environ["POINTIFY_V2_EMULATOR_PORT"]), "demo-" + uuid4().hex)
         app = make_publication_wsgi(db, lambda _: self.fail("public gallery used authentication"))

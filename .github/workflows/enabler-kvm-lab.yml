@@ -14,16 +14,19 @@ jobs:
     timeout-minutes: 18
     steps:
       - name: Verify KVM and public release inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           test -c /dev/kvm
           sudo setfacl -m "u:$USER:rw" /dev/kvm
           test -w /dev/kvm
+          gh api repos/topjohnwu/Magisk/commits/master --jq .sha
           for project in JingMatrix/Vector topjohnwu/Magisk; do
-            curl -fsSL "https://api.github.com/repos/$project/releases/latest" | jq -r '.tag_name,.target_commitish,(.assets[] | [.browser_download_url,.digest] | @tsv)'
+            gh api "repos/$project/releases/latest" | jq -r '.tag_name,.target_commitish,(.assets[] | [.browser_download_url,.digest] | @tsv)'
           done
-          for tag in enabler-v3 pointify-pr-254-50127665013-1; do
-            curl -fsSL "https://api.github.com/repos/alroy214/Pointify/releases/tags/$tag" | jq -r '.assets[] | [.name,.digest] | @tsv' || echo "Unavailable: $tag"
+          for tag in pointify-pr-272-50076847292-1 enabler-v3 pointify-pr-254-50127665013-1; do
+            gh api "repos/alroy214/Pointify/releases/tags/$tag" | jq -r '.assets[] | [.name,.digest] | @tsv' || echo "Unavailable: $tag"
           done
       - name: Boot isolated userdebug emulator
         run: |

@@ -82,7 +82,7 @@ def exercise(port):
               clock=("createdAt", "updatedAt"), replace=True)
         return path
 
-    first, legacy, enforce = draft(1), draft(2), draft(3)
+    first, legacy, enforce, hidden_draft = draft(1), draft(2), draft(3), draft(4)
     call("/" + first, want=403)
     write(first, {"title": "Draft attempt"}, clock=("updatedAt", "publishedAt"), want=403)
     write(first, {"status": "published"}, bearer=peer, clock=("updatedAt", "publishedAt"), want=403)
@@ -102,6 +102,14 @@ def exercise(port):
     write(first, {"status": "published"}, remove=("ownerManualHide",), clock=("updatedAt",))
     assert call("/" + first)["fields"]["publishedAt"] == row["publishedAt"]
 
+    draft_fields = call("/" + hidden_draft, bearer=owner)["fields"]
+    draft_proof = value(dict(prior="draft", generationMs=1234))
+    draft_proof["mapValue"]["fields"].update(incarnation=draft_fields["createdAt"])
+    write(hidden_draft, {"status": "hidden"}, raw={"ownerManualHide": draft_proof},
+          clock=("updatedAt", "ownerManualHide.hiddenAt"))
+    write(hidden_draft, {"status": "draft"}, remove=("ownerManualHide",), clock=("updatedAt",))
+    assert "publishedAt" not in call("/" + hidden_draft, bearer=owner)["fields"]
+
     write(legacy, {"status": "published"}, clock=("updatedAt",))
     assert "publishedAt" not in call("/" + legacy)["fields"]
     write(config, {"requireVectorPublicationTimestamp": True}, bearer="owner")
@@ -117,6 +125,19 @@ def exercise(port):
     }})
     names = [r["document"]["name"].rsplit("/", 1)[1] for r in rows if "document" in r]
     assert names == ["fixture_3", "fixture_1"], names
+
+    # Simulate a trusted deletion after ranking; do not authorize a client delete here.
+    call(":commit", {"writes": [{"delete": f"{DATABASE}/{enforce}"}]}, bearer="owner")
+    call("/" + enforce, want=403)
+    remaining = call(":runQuery", {"structuredQuery": {
+        "from": [{"collectionId": "designs"}],
+        "where": {"fieldFilter": {"field": {"fieldPath": "status"}, "op": "EQUAL",
+                                    "value": {"stringValue": "published"}}},
+        "orderBy": [{"field": {"fieldPath": key}, "direction": "DESCENDING"}
+                    for key in ("publishedAt", "__name__")],
+        "limit": 3,
+    }})
+    assert [r["document"]["name"].rsplit("/", 1)[1] for r in remaining if "document" in r] == ["fixture_1"]
 
 
 if __name__ == "__main__":

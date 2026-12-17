@@ -52,6 +52,15 @@ class PreviewGuestProofTest(unittest.TestCase):
              for field in ("createdAt", "__name__")],
         )
 
+    def test_vector_publication_cannot_be_after_query_read_time(self):
+        candidate = row("fixture", "2026-12-16T02:00:00.123456001Z")
+        fields = candidate["document"]["fields"]
+        fields["publishedAt"] = fields.pop("createdAt")
+        with self.assertRaises(guest.Unavailable):
+            guest.vector_candidates(body(candidate))
+        fields["publishedAt"]["timestampValue"] = "2026-12-16T02:00:00.123456000Z"
+        self.assertEqual(len(guest.vector_candidates(body(candidate))), 1)
+
     def test_gallery_query_does_not_rank_by_legacy_draft_or_edit_time(self):
         query = guest.vector_publication_query()
         self.assertEqual(query["limit"], 3)
@@ -142,6 +151,7 @@ class GalleryOrderTest(unittest.TestCase):
         e = {"id": ident, "mime": "image/png", "sha256": "b" * 64,
              "hotspotX": 0, "hotspotY": .25, "publishedAt": "2026-12-17T03:00:00Z"}
         public = row("first", "2026-12-17T04:00:00Z")
+        public["readTime"] = "2026-12-17T04:00:00.123456Z"
         fields = public["document"]["fields"]
         fields["publishedAt"] = fields.pop("createdAt")
         vectors = guest.vector_candidates(body(public))

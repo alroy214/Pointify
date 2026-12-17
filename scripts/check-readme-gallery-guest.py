@@ -168,7 +168,7 @@ def _parse_vector_projection(body, timestamp_field):
     for index, row in enumerate(rows):
         if not isinstance(row, dict) or set(row) - {"document", "readTime", "done"}:
             raise Unavailable()
-        checked_timestamp(row.get("readTime"))
+        read_time = checked_timestamp(row.get("readTime"))
         if "done" in row and (row["done"] is not True or index != len(rows) - 1):
             raise Unavailable()
         if "document" not in row:
@@ -193,7 +193,12 @@ def _parse_vector_projection(body, timestamp_field):
         timestamp = fields[timestamp_field]
         if not isinstance(timestamp, dict) or set(timestamp) != {"timestampValue"}:
             raise Unavailable()
-        order = (checked_timestamp(timestamp["timestampValue"]), name)
+        timestamp_key = checked_timestamp(timestamp["timestampValue"])
+        # A committed first publication cannot occur after the query read itself.
+        # Do not reuse this invariant for the legacy createdAt diagnostic count.
+        if timestamp_field == "publishedAt" and timestamp_key > read_time:
+            raise Unavailable()
+        order = (timestamp_key, name)
         if previous is not None and order >= previous:
             raise Unavailable()
         previous = order

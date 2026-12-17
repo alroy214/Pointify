@@ -63,6 +63,30 @@ def checked_timestamp(value):
     return seconds, (fraction or "").ljust(9, "0")
 
 
+def latest_public_three(vector_rows, expert_rows):
+    """Rank only eligible candidates from successful, complete source reads.
+
+    Normalize each candidate upstream as (public_id, trusted_utc_timestamp).
+    An unavailable source is None; an authoritative empty source is [].
+    Never substitute the current time or a different source's rows.
+    """
+    ordered = []
+    for source, rows in zip(("vector", "expert"), (vector_rows, expert_rows), strict=True):
+        if not isinstance(rows, list) or len(rows) > 20:
+            raise ValueError(f"{source} source unavailable")
+        seen = set()
+        for row in rows:
+            if not isinstance(row, tuple) or len(row) != 2:
+                raise ValueError(f"{source} candidate invalid")
+            doc_id, published = row
+            if not isinstance(doc_id, str) or not doc_id or doc_id in seen:
+                raise ValueError(f"{source} candidate identity invalid")
+            seen.add(doc_id)
+            ordered.append((checked_timestamp(published), source, doc_id))
+    ordered.sort(reverse=True)
+    return [(s, i) for _, s, i in ordered[:LIMIT]]
+
+
 def unique_object(pairs):
     result = {}
     for key, value in pairs:

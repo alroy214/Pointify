@@ -123,5 +123,35 @@ class PreviewGuestProofTest(unittest.TestCase):
         response.read.assert_called_once_with(guest.MAX_BYTES + 1)
 
 
+class GalleryOrderTest(unittest.TestCase):
+    def test_newest_three_cross_source_with_fractional_precision(self):
+        a = [("older", "2026-12-17T02:00:00Z"), ("newest", "2026-12-17T04:00:00.000000001Z")]
+        b = [("third", "2026-12-17T03:01:00Z"), ("second", "2026-12-17T04:00:00Z")]
+        self.assertEqual(guest.latest_public_three(a, b),
+                         [("vector", "newest"), ("expert", "second"), ("expert", "third")])
+
+    def test_stable_ties_and_separate_namespaces(self):
+        t = "2026-12-17T02:00:00.100Z"
+        a, b = [("z", t), ("x", t)], [("z", t)]
+        self.assertEqual(guest.latest_public_three(a, b), guest.latest_public_three(list(reversed(a)), b))
+        self.assertCountEqual(guest.latest_public_three(a, b),
+                              [("vector", "z"), ("vector", "x"), ("expert", "z")])
+
+    def test_unknown_source_is_not_an_empty_catalog(self):
+        with self.assertRaises(ValueError):
+            guest.latest_public_three([], None)
+        self.assertEqual(guest.latest_public_three([], []), [])
+
+    def test_missing_or_invalid_publication_time_never_guessed(self):
+        for invalid in (None, "2026-20-17T02:00:00Z"):
+            with self.subTest(invalid=invalid), self.assertRaises(guest.Unavailable):
+                guest.latest_public_three([], [("old", invalid)])
+
+    def test_duplicate_aborts_instead_of_overcounting(self):
+        row = ("same", "2026-12-17T02:00:00Z")
+        with self.assertRaises(ValueError):
+            guest.latest_public_three([row, row], [])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -76,9 +76,13 @@ URL. Its encoded source must match the preview URL and both image hashes must
 match. Never attach the manifest as a workflow artifact.
 
 1. Run `python3 scripts/verify-gallery-revocation.py published fixture.json`
-   to establish all three originally served the expected bytes.
+   with `--readme-url` pointing to the exact rendered README commit URL, to
+   establish that all three addresses served the expected bytes and GitHub
+   displayed the Camo image and a clickable download in the rendered article.
 2. Hide the test cursor, run gallery reconciliation, check the rendered
-   README has no matching entry, and run the same command with `hidden`.
+   README has no matching entry, and run the same command with `hidden` and
+   the new README commit URL. Missing, inaccessible or incomplete Markdown
+   rendering does not count as successful removal.
    All three original URLs must return 404 or 410, not a quota/error response.
 3. Restore with fresh asset names. Verify the restored fixture and check the
    original URLs remain retired. Delete the restored fixture, reconcile and

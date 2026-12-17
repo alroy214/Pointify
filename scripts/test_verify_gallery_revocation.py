@@ -77,6 +77,33 @@ class RevocationTests(unittest.TestCase):
             policy.redirect_request(module.urllib.request.Request(URLS[0]), None,
                                     302, "", {}, "https://example.com/image.png")
 
+    def test_rendered_readme_requires_image_and_clickable_download(self):
+        page = (
+            '<article class="markdown-body"><h3 id="user-content-latest-community-cursors">'
+            f'</h3><img src="{URLS[1]}"><a href="{URLS[2]}">Download</a></article>'
+        ).encode()
+        module.verify_readme("published", self.fixture, page)
+        for phase in ("hidden", "deleted"):
+            with self.assertRaisesRegex(module.ProofFailed, "readme"):
+                module.verify_readme(phase, self.fixture, page)
+
+    def test_missing_or_incomplete_article_is_not_removal_evidence(self):
+        for page in (b"<main>unavailable</main>",
+                     b'<article class="markdown-body"></article>',
+                     b'<article class="markdown-body"><h3 id="latest-community-cursors">'):
+            with self.assertRaisesRegex(module.ProofFailed, "readme"):
+                module.verify_readme("deleted", self.fixture, page)
+
+    def test_retired_page_ignores_non_article_links(self):
+        page = (
+            f'<nav><a href="{URLS[2]}">Unrelated fixture navigation</a></nav>'
+            '<article class="markdown-body"><h3 id="latest-community-cursors"></h3>'
+            '<p>No community cursors</p></article>'
+        ).encode()
+        module.verify_readme("hidden", self.fixture, page)
+        with self.assertRaisesRegex(module.ProofFailed, "readme"):
+            module.verify_readme("published", self.fixture, page)
+
     def test_restore_uses_new_asset_urls_not_recycled_links(self):
         # When restored, the current files can match their expected bytes while literally
         # the original three addresses still have to pass the retired proof.

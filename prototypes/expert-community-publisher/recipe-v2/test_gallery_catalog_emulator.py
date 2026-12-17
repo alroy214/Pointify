@@ -4,6 +4,7 @@ from hashlib import sha256
 from io import BytesIO
 import json
 import os
+from pathlib import Path
 import unittest
 from uuid import uuid4
 
@@ -51,6 +52,8 @@ class ExpertGalleryEmulatorTest(unittest.TestCase):
         download = f"gallery-download/{2:064x}"
         status, body = get(download)
         self.assertEqual(status, 200)
+        fixture = Path(__file__).resolve().parents[3] / "app/src/androidTest/assets/qa/expert-gallery-cursor.pointify"
+        self.assertEqual(body, fixture.read_bytes())
         profile = json.loads(body)
         self.assertEqual((profile["format"], profile["version"], profile["shape"]),
                          ("pointify-profile", 1, "Arrow"))

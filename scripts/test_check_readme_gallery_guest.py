@@ -166,5 +166,33 @@ class GalleryOrderTest(unittest.TestCase):
             guest.latest_public_three([row, row], [])
 
 
+class ExpertOrderedScanTest(unittest.TestCase):
+    def test_reaches_older_visible_rows_and_stops_after_three(self):
+        ts = "2026-12-17T02:00:00Z"
+        hidden = [(f"{i:064x}", ts, False) for i in range(99, 79, -1)]
+        visible = [(f"{i:064x}", ts, True) for i in (79, 78, 77)]
+        read = Mock(side_effect=[(hidden, False), (visible, False)])
+        self.assertEqual(guest.scan_expert_latest(read), [row[:2] for row in visible])
+        self.assertEqual(read.call_args_list[1].args, ((guest.checked_timestamp(ts), hidden[-1][0]), 20))
+        self.assertEqual(read.call_count, 2)
+
+    def test_short_result_requires_exhaustion_and_bounds_fail_closed(self):
+        ts = "2026-12-17T02:00:00Z"
+        source = [(f"{1000-i:064x}", ts, i == 0) for i in range(10)]
+        read = Mock(side_effect=[([row], False) for row in source])
+        with self.assertRaises(guest.Unavailable):
+            guest.scan_expert_latest(read)
+        self.assertEqual(read.call_count, 10)
+        self.assertEqual(guest.scan_expert_latest(Mock(return_value=([source[0]], True))), [source[0][:2]])
+
+    def test_duplicate_or_out_of_order_is_not_a_complete_result(self):
+        ts = "2026-12-17T02:00:00Z"
+        previous = ("a"*64, ts, True)
+        for invalid in (previous, ("b"*64, ts, True)):
+            read = Mock(side_effect=[([previous], False), ([invalid], True)])
+            with self.subTest(invalid=invalid), self.assertRaises(guest.Unavailable):
+                guest.scan_expert_latest(read)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -63,6 +63,43 @@ def checked_timestamp(value):
     return seconds, (fraction or "").ljust(9, "0")
 
 
+def scan_expert_latest(fetch_page):
+    """Offline contract for a trusted, snapshot-bound ordered Expert scan.
+
+    The supplied adapter must verify visibility and attest actual exhaustion;
+    the existing recent-ID index cannot implement this contract. The cursor
+    is the previous page's final (normalized timestamp, ID), newest first.
+    """
+    size, max_pages = 20, 10
+    cursor, seen, selected = None, set(), []
+    for _ in range(max_pages):
+        response = fetch_page(cursor, size)
+        if type(response) is not tuple or len(response) != 2:
+            raise Unavailable()
+        rows, exhausted = response
+        if type(rows) is not list or len(rows) > size or type(exhausted) is not bool:
+            raise Unavailable()
+        if not rows and not exhausted:
+            raise Unavailable()
+        for row in rows:
+            if type(row) is not tuple or len(row) != 3:
+                raise Unavailable()
+            identifier, timestamp, visible = row
+            if (type(identifier) is not str or not re.fullmatch(r"[0-9a-f]{64}", identifier)
+                    or identifier in seen or type(visible) is not bool):
+                raise Unavailable()
+            key = checked_timestamp(timestamp), identifier
+            if cursor is not None and key >= cursor:
+                raise Unavailable()
+            cursor = key
+            seen.add(identifier)
+            if visible and len(selected) < LIMIT:
+                selected.append((identifier, timestamp))
+        if len(selected) == LIMIT or exhausted:
+            return selected
+    raise Unavailable()
+
+
 def latest_public_three(vector_rows, expert_rows):
     """Rank only eligible candidates from successful, complete source reads.
 

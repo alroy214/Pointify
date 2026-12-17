@@ -16,6 +16,7 @@ BASE = "/v2/community/expert/"
 OWNER = re.compile(BASE + r"jobs/([0-9a-f]{64})(?:/(review|publish|acceptance-receipt))?")
 SLOT = re.compile(BASE + r"slots/(10|[1-9])")
 GUEST = re.compile(BASE + f"public/({ID})")
+GALLERY_DOWNLOAD = re.compile(BASE + f"gallery-download/({ID})")
 MIMES = {"image/png", "image/gif"}
 REVIEW_LIFETIME = timedelta(minutes=15)
 
@@ -262,6 +263,37 @@ def _guest(db, identifier):
     return _wire_image(public, binary=True)
 
 
+def _gallery_download(db, identifier):
+    transaction = db.request("beginTransaction", {"options": {"readOnly": {}}})["transaction"]
+    try:
+        c, e, record = _read(db, ("config/community", "config/expertRecipeQueue",
+                                  f"expertV2PublicMedia/{identifier}"), transaction)
+        _policy(c, e, public=True)
+        if (e.get("galleryCatalogEnabled") is not True
+                or not record or record.get("status") != "published"
+                or not _mark_owner_visible(db, {"requireAttributedPublicMedia": True},
+                                           [record], transaction)[0]):
+            raise Unavailable()
+        _gallery_timestamp(record.get("publishedAt"))
+        metadata = _public_image_metadata(record)
+        x, y = metadata["hotspotX"], metadata["hotspotY"]
+        # Match the Android profile format without silently moving a hotspot.
+        if x > 0.99 or y > 0.99:
+            raise Unavailable()
+        mime, image = _wire_image(record, binary=True)
+        # The native saved-profile importer does not support animated embedded images.
+        if mime != "image/png" or not image.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise Unavailable()
+        return json.dumps({
+            "format": "pointify-profile", "version": 1, "name": "Community cursor",
+            "shape": "Arrow", "fill": -1, "outline": -16777216,
+            "size": 28, "stroke": 1.5, "opacity": 1, "x": x, "y": y,
+            "image": b64encode(image).decode("ascii"),
+        }, separators=(",", ":"), allow_nan=False).encode()
+    finally:
+        db.request("rollback", {"transaction": transaction})
+
+
 def _feed(db):
     c, e, index = _read(db, ("config/community", "config/expertRecipeQueue", "expertV2PublicFeed/recent"))
     _policy(c, e, public=True)
@@ -393,12 +425,17 @@ def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezo
     def app(env, start):
         path, method = env.get("PATH_INFO", ""), env.get("REQUEST_METHOD")
         status, mime = "200 OK", "application/json"
+        disposition = []
         try:
             owner = OWNER.fullmatch(path)
             guest = GUEST.fullmatch(path)
+            download = GALLERY_DOWNLOAD.fullmatch(path)
             slot = SLOT.fullmatch(path)
             if guest and method == "GET":
                 mime, body = _guest(db, guest[1])
+            elif download and method == "GET":
+                body = _gallery_download(db, download[1])
+                disposition = [("Content-Disposition", 'attachment; filename="community-cursor.pointify"')]
             elif path == BASE + "catalog" and method == "GET":
                 body = json.dumps(_feed(db)).encode()
             elif path == BASE + "gallery-catalog" and method == "GET":
@@ -428,6 +465,6 @@ def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezo
         except Exception:
             status, body = "503 Service Unavailable", b'{"status":"unavailable"}'
         start(status, [("Content-Type", mime), ("Content-Length", str(len(body))),
-                       ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff")])
+                       ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff")] + disposition)
         return [body]
     return app

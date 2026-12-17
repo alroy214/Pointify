@@ -1,4 +1,5 @@
 """Opt-in Expert gallery REST contract against an isolated demo Firestore."""
+from base64 import b64decode
 from hashlib import sha256
 from io import BytesIO
 import json
@@ -18,7 +19,7 @@ class ExpertGalleryEmulatorTest(unittest.TestCase):
         app = make_publication_wsgi(db, lambda _: self.fail("public gallery used authentication"))
         hidden = "a" * 64
         visible = "b" * 64
-        image = b"synthetic-emulator-image"
+        image = b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==")
         metadata = dict(status="published", mime="image/png", payload=image,
                         sha256=sha256(image).hexdigest(), hotspotX=.25, hotspotY=.25)
 
@@ -47,9 +48,29 @@ class ExpertGalleryEmulatorTest(unittest.TestCase):
         self.assertEqual([item["id"] for item in json.loads(body)["items"]], [f"{i:064x}" for i in (2, 1, 0)])
         direct = f"public/{2:064x}"
         self.assertEqual(get(direct), (200, image))
+        download = f"gallery-download/{2:064x}"
+        status, body = get(download)
+        self.assertEqual(status, 200)
+        profile = json.loads(body)
+        self.assertEqual((profile["format"], profile["version"], profile["shape"]),
+                         ("pointify-profile", 1, "Arrow"))
+        self.assertEqual((profile["x"], profile["y"]), (.25, .25))
+        self.assertEqual(b64decode(profile["image"], validate=True), image)
+        commit({"config/expertRecipeQueue": dict(enabled=True, galleryCatalogEnabled=False)})
+        self.assertEqual(get(download)[0], 404)
+        self.assertEqual(get(direct), (200, image))
+        commit({"config/expertRecipeQueue": dict(enabled=True, galleryCatalogEnabled=True)})
+        gif = b"GIF89a-demo"
+        commit({f"expertV2PublicMedia/{3:064x}": metadata | {
+            "payload": gif, "mime": "image/gif", "sha256": sha256(gif).hexdigest(),
+            "ownerKey": visible, "publishedAt": Timestamp("2026-12-12T13:00:03Z"),
+        }})
+        self.assertEqual(get(f"gallery-download/{3:064x}")[0], 404)
+        db.request("commit", {"writes": [{"delete": db.path(f"expertV2PublicMedia/{3:064x}")}]})
         self.assertEqual(json.loads(get("catalog")[1]), {"items": []})
         commit({"communityAccountVisibility/" + visible: {"state": "hidden"}})
         self.assertEqual(get(direct)[0], 404)
+        self.assertEqual(get(download)[0], 404)
         self.assertEqual(json.loads(get("gallery-catalog")[1]), {"items": []})
 
         # Delete a hidden publication, then restore the owner. Only retained designs may return.
@@ -59,4 +80,6 @@ class ExpertGalleryEmulatorTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual([item["id"] for item in json.loads(body)["items"]], [f"{i:064x}" for i in (1, 0)])
         self.assertEqual(get(direct)[0], 404)
+        self.assertEqual(get(download)[0], 404)
         self.assertEqual(get(f"public/{1:064x}"), (200, image))
+        self.assertEqual(get(f"gallery-download/{1:064x}")[0], 200)

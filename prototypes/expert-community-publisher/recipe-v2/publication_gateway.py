@@ -263,6 +263,14 @@ def _guest(db, identifier):
     return _wire_image(public, binary=True)
 
 
+def _gallery_png_metadata(record):
+    metadata = _public_image_metadata(record)
+    if (metadata["mime"] != "image/png"
+            or metadata["hotspotX"] > 0.99 or metadata["hotspotY"] > 0.99):
+        return None
+    return metadata
+
+
 def _gallery_download(db, identifier):
     transaction = db.request("beginTransaction", {"options": {"readOnly": {}}})["transaction"]
     try:
@@ -275,14 +283,13 @@ def _gallery_download(db, identifier):
                                            [record], transaction)[0]):
             raise Unavailable()
         _gallery_timestamp(record.get("publishedAt"))
-        metadata = _public_image_metadata(record)
-        x, y = metadata["hotspotX"], metadata["hotspotY"]
-        # Match the Android profile format without silently moving a hotspot.
-        if x > 0.99 or y > 0.99:
+        # Match the native profile importer without silently moving a hotspot.
+        metadata = _gallery_png_metadata(record)
+        if metadata is None:
             raise Unavailable()
-        mime, image = _wire_image(record, binary=True)
-        # The native saved-profile importer does not support animated embedded images.
-        if mime != "image/png" or not image.startswith(b"\x89PNG\r\n\x1a\n"):
+        x, y = metadata["hotspotX"], metadata["hotspotY"]
+        _, image = _wire_image(record, binary=True)
+        if not image.startswith(b"\x89PNG\r\n\x1a\n"):
             raise Unavailable()
         return json.dumps({
             "format": "pointify-profile", "version": 1, "name": "Community cursor",
@@ -380,7 +387,10 @@ def _gallery_feed(db):
                                           [row[2] for row in page], transaction)
             for (identifier, published, record), allowed in zip(page, visible, strict=True):
                 if allowed and record.get("status") == "published" and len(items) < limit:
-                    items.append({"id": identifier, "publishedAt": published} | _public_image_metadata(record))
+                    # Only list formats supported by the associated portable download.
+                    metadata = _gallery_png_metadata(record)
+                    if metadata is not None:
+                        items.append({"id": identifier, "publishedAt": published} | metadata)
             if len(items) == limit or len(page) < page_size:
                 return {"items": items}
         raise Unavailable()

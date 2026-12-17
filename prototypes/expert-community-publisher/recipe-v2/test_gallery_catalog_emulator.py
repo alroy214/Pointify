@@ -69,6 +69,10 @@ class ExpertGalleryEmulatorTest(unittest.TestCase):
             "ownerKey": visible, "publishedAt": Timestamp("2026-12-12T13:00:03Z"),
         }})
         self.assertEqual(get(f"gallery-download/{3:064x}")[0], 404)
+        self.assertEqual(get(f"public/{3:064x}"), (200, gif))
+        status, body = get("gallery-catalog")
+        self.assertEqual(status, 200)
+        self.assertEqual([item["id"] for item in json.loads(body)["items"]], [f"{i:064x}" for i in (2, 1, 0)])
         db.request("commit", {"writes": [{"delete": db.path(f"expertV2PublicMedia/{3:064x}")}]})
         self.assertEqual(json.loads(get("catalog")[1]), {"items": []})
         commit({"communityAccountVisibility/" + visible: {"state": "hidden"}})

@@ -151,33 +151,42 @@ jobs:
           adb shell input keyevent KEYCODE_WAKEUP
           adb shell wm dismiss-keyguard
           adb shell ls -l /dev/uinput
-          adb shell getevent -pl | grep -E 'name:|REL_X' || true
-          adb shell dumpsys SurfaceFlinger --list | grep -iE 'cursor|pointer' || true
           adb shell am start -W -n "$pkg/com.alroy.pointify.MainActivity"
-          sleep 6
-          dump() {
-            adb shell uiautomator dump /sdcard/page.xml >/dev/null
-            adb exec-out cat /sdcard/page.xml | python3 -c 'import sys,xml.etree.ElementTree as E;print([(n.get("text") or n.get("content-desc"),n.get("bounds")) for n in E.fromstring(sys.stdin.buffer.read()).iter("node") if n.get("text") or n.get("content-desc")])'
-          }
-          dump
-          adb shell "ls /data/data/$pkg/shared_prefs; ls /data/data/$pkg/files"
-          adb shell "grep -ho 'name=\"[^\"]*\"' /data/data/$pkg/shared_prefs/*.xml | head -90" || true
-          adb shell am start -W -a android.settings.SETTINGS
-          sleep 2
-          adb exec-out screencap -p >/tmp/before.png
-          adb shell input mouse motionevent HOVER_MOVE 353 615 || true
-          adb exec-out screencap -p >/tmp/after.png
-          adb shell dumpsys SurfaceFlinger --list | grep -iE 'cursor|pointer' || true
-          adb shell dumpsys input | grep -iE 'pointercontroller|pointer position|cursorPosition|mouse position' | head -20 || true
+          sleep 4
           python3 -m pip install -q Pillow
-          python3 - <<'PY'
-          from PIL import Image,ImageChops
-          a,b=[Image.open('/tmp/'+f+'.png').convert('RGB') for f in ('before','after')]
-          print('capture',a.size,ImageChops.difference(a,b).crop((0,90,a.width,a.height-100)).getbbox())
-          PY
-          adb shell am start -W -n "$pkg/com.alroy.pointify.MainActivity"
-          sleep 2
-          python3 -u - <<'PY'
+          cat >/tmp/labmouse.c <<'C'
+          #include <linux/uinput.h>
+          #include <fcntl.h>
+          #include <unistd.h>
+          #include <stdio.h>
+          #include <sys/ioctl.h>
+          #include <stdlib.h>
+          #define CHECK(x) if((x)<0){perror(#x);exit(1);}
+          int main(void){
+           int fd=open("/dev/uinput",O_WRONLY|O_NONBLOCK);CHECK(fd);
+           CHECK(ioctl(fd,UI_SET_EVBIT,EV_KEY));CHECK(ioctl(fd,UI_SET_KEYBIT,BTN_LEFT));
+           CHECK(ioctl(fd,UI_SET_KEYBIT,BTN_RIGHT));CHECK(ioctl(fd,UI_SET_EVBIT,EV_REL));
+           CHECK(ioctl(fd,UI_SET_RELBIT,REL_X));CHECK(ioctl(fd,UI_SET_RELBIT,REL_Y));
+           struct uinput_user_dev u={.name="Lab USB mouse",.id={BUS_USB,0x1234,0x4321,1}};
+           CHECK(write(fd,&u,sizeof(u)));CHECK(ioctl(fd,UI_DEV_CREATE));sleep(2);
+           puts("ready");fflush(stdout);
+           int x,y,count;
+           while(scanf("%d%d%d",&x,&y,&count)==3){
+            for(int i=0;i<count;i++){
+             struct input_event e[]={{.type=EV_REL,.code=REL_X,.value=x},{.type=EV_REL,.code=REL_Y,.value=y},{.type=EV_SYN,.code=SYN_REPORT}};
+             CHECK(write(fd,e,sizeof(e)));usleep(30000);
+            }
+            puts("done");fflush(stdout);
+           }
+           ioctl(fd,UI_DEV_DESTROY);close(fd);
+          }
+          C
+          ndk=$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)
+          "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android30-clang" /tmp/labmouse.c -o /tmp/labmouse
+          adb push /tmp/labmouse /data/local/tmp/labmouse
+          adb shell chmod 755 /data/local/tmp/labmouse
+          timeout 200 python3 -u - <<'PY'
+          
           import subprocess as sp, re, time, io, xml.etree.ElementTree as ET
           from PIL import Image,ImageChops
           def adb(*args):
@@ -204,13 +213,65 @@ jobs:
           def shot():
               return Image.open(io.BytesIO(adb('exec-out','screencap','-p'))).convert('RGB')
           
+          def measure(label):
+              sh('am start -W -a android.settings.SETTINGS')
+              time.sleep(2)
+              print('FOCUS',sh('dumpsys window | grep mCurrentFocus'))
+              print('SERVICE',sh('dumpsys activity services com.alroy.pointify.preview | grep Animation || true'))
+              bg=shot()
+              m=sp.Popen(['adb','shell','-T','/data/local/tmp/labmouse'],stdin=sp.PIPE,stdout=sp.PIPE,text=True)
+              assert 'ready' in m.stdout.readline()
+              def move(dx,dy,n):
+                  m.stdin.write(f'{dx} {dy} {n}\n');m.stdin.flush()
+              move(1,0,3)
+              assert 'done' in m.stdout.readline()
+              print('LAYERS',sh("dumpsys SurfaceFlinger --list | grep -iE 'pointer|cursor|sprite' || true"))
+              for phase in ('still','moving'):
+                  if phase=='moving':move(1,0,120)
+                  t=time.monotonic()
+                  data=[]
+                  while time.monotonic()-t<2.85:
+                      im=shot()
+                      diff=ImageChops.difference(bg,im).convert('L').point(lambda x:255 if x>32 else 0).crop((0,130,720,1130))
+                      box=diff.getbbox()
+                      if box:
+                          x,y,r,b=box
+                          data.append((round((time.monotonic()-t)*1000),x,y,r-x,b-y,diff.histogram()[255]))
+                      else:data.append(None)
+                      time.sleep(.025)
+                  print('TRACE',label,phase,data)
+              m.stdin.close()
+              m.wait(timeout=10)
+              sh('input keyevent BACK')
+              time.sleep(1)
+          
           n=ui()
-          tap(n,'^(Customize|Editor|Studio|Edit design)$')
+          tap(n,'^(Customize|Editor|Studio|Edit design|Customize pointer)$')
           n=ui()
-          tap(n,'^Animate')
+          def control(n,pattern):
+              for i in range(4):
+                  if any(re.search(pattern,t,re.I) for t,*_ in n):
+                      tap(n,pattern)
+                      return ui()
+                  sh('input swipe 380 885 380 425 500')
+                  n=ui()
+              raise RuntimeError(pattern)
+          def apply(n):
+              if not any(t=='Apply' for t,*_ in n):
+                  sh('input swipe 380 350 380 1120 150')
+                  n=ui()
+              tap(n,'^Apply( pointer)?$')
+              time.sleep(1)
+              n=ui()
+              if any(t.lower() in ('not now','no thanks','skip') for t,*_ in n):
+                  tap(n,'^(Not now|No thanks|Skip)$')
+                  n=ui()
+              return n
+          n=control(n,'^Animate')
+          n=apply(n)
+          measure('ON')
           n=ui()
-          tap(n,'^Apply')
-          time.sleep(2)
-          n=ui()
-          print(sh('dumpsys activity services com.alroy.pointify.preview | grep Animation || true'))
+          n=control(n,'^Animate')
+          n=apply(n)
+          measure('OFF')
           PY

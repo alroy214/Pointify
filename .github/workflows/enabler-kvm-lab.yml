@@ -58,6 +58,8 @@ jobs:
           echo '9ee8323575d615f7b3f1076ff60b2a63a49390ef11881b52632311a37f6f79cc  vector.zip' | sha256sum -c -
           echo '89cefac0a318afa39fb3880c45c87b036c05bc1ebf02a7a715b7f8d7c26ac6e7  magisk.apk' | sha256sum -c -
           curl -fsSL https://raw.githubusercontent.com/topjohnwu/Magisk/abfc69364d5b8b9ea39c4cd2f0b3e13c534bc3d6/scripts/avd_setup.sh -o avd_setup.sh
+          curl -fsSL https://raw.githubusercontent.com/topjohnwu/Magisk/abfc69364d5b8b9ea39c4cd2f0b3e13c534bc3d6/scripts/avd_patch.sh -o avd_patch.sh
+          cp "$ANDROID_HOME/system-images/android-35/google_apis/x86_64/ramdisk.img" .
           python3 - <<'PY'
           import pathlib, zipfile
           with zipfile.ZipFile('magisk.apk') as z:
@@ -68,6 +70,8 @@ jobs:
                       pathlib.Path(n.split('/')[-1]).write_bytes(z.read(n))
           PY
           adb push . /data/local/tmp/
+          adb shell sh /data/local/tmp/avd_patch.sh ramdisk.img
+          adb pull /data/local/tmp/ramdisk.img.magisk /tmp/lab.img
           adb shell sh /data/local/tmp/avd_setup.sh
           wait_android() {
             timeout 180 bash -c 'until adb shell pm path android 2>/dev/null | grep -q package:; do sleep 3; done'
@@ -76,14 +80,39 @@ jobs:
           adb shell /debug_ramdisk/magisk -v
           adb shell "/debug_ramdisk/magisk --sqlite \"REPLACE INTO settings (key,value) VALUES('zygisk',1);\""
           adb shell /debug_ramdisk/magisk --install-module /data/local/tmp/vector.zip
-          adb reboot
-          timeout 180 adb wait-for-device
-          wait_android
+          adb emu kill
+          wait "$pid" || true
+          emulator -avd lab253 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader -accel on -ramdisk /tmp/lab.img >/tmp/cold.log 2>&1 &
+          timeout 150 bash -c 'until adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do sleep 3; done' || { tail -30 /tmp/cold.log; exit 1; }
           adb root
           timeout 60 adb wait-for-device
-          adb shell sh /data/local/tmp/avd_setup.sh
-          wait_android
-          adb shell ls /data/adb/modules
+          adb shell id
           adb shell getenforce
-          adb shell sh /data/adb/modules/zygisk_vector/cli modules ls
-          echo 'Vector CLI reached. Visual animation not verified.' >> "$GITHUB_STEP_SUMMARY"
+          adb shell magisk -v
+          cli() { adb shell sh /data/adb/modules/zygisk_vector/cli "$@"; }
+          for i in {1..20}; do
+            adb shell test -S /data/adb/lspd/.cli_sock && break
+            sleep 2
+          done
+          adb shell ps -A | grep -iE 'vector|magisk|zygote|lspd' || true
+          adb logcat -d | grep -iE 'vector|magisk|zygisk|lspd' | tail -25 || true
+          cli modules ls
+          module=com.alroy.pointify.enabler
+          cli modules enable "$module"
+          cli scope set "$module" system/0 com.alroy.pointify.preview/0
+          cli scope ls "$module"
+          adb reboot
+          sleep 6
+          timeout 160 bash -c 'until adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do sleep 3; done'
+          adb root
+          timeout 60 adb wait-for-device
+          adb shell monkey -p com.alroy.pointify.preview 1
+          sleep 6
+          cli modules ls -e
+          cli scope ls "$module"
+          adb logcat -d | grep -iE 'pointify|VectorBridge' | tail -30 || true
+          adb shell am start -W -n com.alroy.pointify.enabler/.SetupActivity
+          sleep 3
+          adb shell uiautomator dump /sdcard/status.xml
+          adb exec-out cat /sdcard/status.xml | grep -o 'text="[^"]*"' | head -60 || true
+          echo 'Scope check only, no visual verdict.' >> "$GITHUB_STEP_SUMMARY"

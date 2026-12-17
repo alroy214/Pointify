@@ -94,23 +94,31 @@ jobs:
           adb shell id
           adb shell getenforce
           adb shell magisk -v
-          cli() { adb shell sh /data/adb/modules/zygisk_vector/cli "$@"; }
+          adb shell 'magisk --sqlite "SELECT * FROM settings;"'
+          adb shell 'ls -la /data/adb/modules/zygisk_vector/; ls -la /data/adb/lspd/; ls -la /data/adb/modules_update/ || true'
+          adb shell 'cat /data/adb/modules/zygisk_vector/cli'
+          adb shell 'cat /cache/magisk.log | grep -iE "zygisk|vector|error|failed" | tail -40' || true
+          adb shell 'su -c id'
+          cli() { adb shell "su -c 'sh /data/adb/modules/zygisk_vector/cli --json $*'"; }
           for i in {1..20}; do
             adb shell test -S /data/adb/lspd/.cli_sock && break
             sleep 2
           done
           adb shell ps -A | grep -iE 'vector|magisk|zygote|lspd' || true
           adb logcat -d | grep -iE 'vector|magisk|zygisk|lspd' | tail -25 || true
+          adb shell 'ls -la /data/adb/lspd/; getprop init.svc.zygote'
           cli modules ls
           module=com.alroy.pointify.enabler
           cli modules enable "$module"
           cli scope set "$module" system/0 com.alroy.pointify.preview/0
           cli scope ls "$module"
+          sleep 4
           adb reboot
           sleep 6
           timeout 160 bash -c 'until adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do sleep 3; done'
           adb root
           timeout 60 adb wait-for-device
+          adb shell 'ls -la /data/adb/lspd/; ls -la /data/adb/lspd/log/; grep -iE "pointify|error|failed" /data/adb/lspd/log/* | tail -30' || true
           adb shell monkey -p com.alroy.pointify.preview 1
           sleep 6
           cli modules ls -e
@@ -120,4 +128,5 @@ jobs:
           sleep 3
           adb shell uiautomator dump /sdcard/status.xml
           adb exec-out cat /sdcard/status.xml | grep -o 'text="[^"]*"' | head -60 || true
-          echo 'Scope check only, no visual verdict.' >> "$GITHUB_STEP_SUMMARY"
+          adb exec-out cat /sdcard/status.xml | grep -F 'System bridge connected.' >/dev/null
+          echo 'Enabler host verified on Preview 800. No visual verdict.' >> "$GITHUB_STEP_SUMMARY"

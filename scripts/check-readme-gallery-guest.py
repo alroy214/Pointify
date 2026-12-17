@@ -26,11 +26,19 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def request():
-    # The existing public vector gallery uses published status and createdAt, without a category
-    # filter for All. Explicit document-name ordering stabilizes exact timestamp ties.
-    query = {
-        "select": {"fields": [{"fieldPath": "status"}, {"fieldPath": "createdAt"}]},
+def vector_publication_query():
+    """Proposed gallery projection only. This function makes no live request.
+
+    Only use with a reviewed server-enforced first-publication timestamp.
+    Results exclude documents without this field; legacy completeness must
+    be established separately, not inferred from a short or empty response.
+    """
+    return _vector_query("publishedAt")
+
+
+def _vector_query(timestamp_field):
+    return {
+        "select": {"fields": [{"fieldPath": "status"}, {"fieldPath": timestamp_field}]},
         "from": [{"collectionId": "designs"}],
         "where": {"fieldFilter": {
             "field": {"fieldPath": "status"},
@@ -38,11 +46,16 @@ def request():
             "value": {"stringValue": "published"},
         }},
         "orderBy": [
-            {"field": {"fieldPath": "createdAt"}, "direction": "DESCENDING"},
+            {"field": {"fieldPath": timestamp_field}, "direction": "DESCENDING"},
             {"field": {"fieldPath": "__name__"}, "direction": "DESCENDING"},
         ],
         "limit": LIMIT,
     }
+
+
+def request():
+    # Live diagnostic only: the legacy count proves no publication order.
+    query = _vector_query("createdAt")
     return urllib.request.Request(
         URL,
         data=json.dumps({"structuredQuery": query}).encode("utf-8"),

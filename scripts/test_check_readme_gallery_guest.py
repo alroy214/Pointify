@@ -52,6 +52,18 @@ class PreviewGuestProofTest(unittest.TestCase):
              for field in ("createdAt", "__name__")],
         )
 
+    def test_gallery_query_does_not_rank_by_legacy_draft_or_edit_time(self):
+        query = guest.vector_publication_query()
+        self.assertEqual(query["limit"], 3)
+        self.assertEqual(query["select"]["fields"], [
+            {"fieldPath": "status"}, {"fieldPath": "publishedAt"},
+        ])
+        self.assertEqual(query["where"]["fieldFilter"]["value"], {"stringValue": "published"})
+        self.assertEqual(query["orderBy"], [
+            {"field": {"fieldPath": field}, "direction": "DESCENDING"}
+            for field in ("publishedAt", "__name__")
+        ])
+
     def test_two_visible_and_empty_are_distinct_successes(self):
         self.assertEqual(guest.count_public_rows(body(
             row("fixture_b", "2026-12-16T01:00:00.000000002Z"),

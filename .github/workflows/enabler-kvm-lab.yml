@@ -132,3 +132,36 @@ jobs:
           adb exec-out cat /sdcard/status.xml | grep -o 'text="[^"]*"' | head -60 || true
           adb exec-out cat /sdcard/status.xml | grep -F 'System bridge connected.' >/dev/null
           echo 'Enabler host verified on Preview 800. No visual verdict.' >> "$GITHUB_STEP_SUMMARY"
+          pkg=com.alroy.pointify.preview
+          adb shell wm size 720x1280
+          adb shell wm density 260
+          adb shell settings put system pointer_speed 0
+          adb shell settings put system screen_off_timeout 600000
+          adb shell svc power stayon true
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          adb shell ls -l /dev/uinput
+          adb shell getevent -pl | grep -E 'name:|REL_X' || true
+          adb shell dumpsys SurfaceFlinger --list | grep -iE 'cursor|pointer' || true
+          adb shell am start -W -n "$pkg/com.alroy.pointify.MainActivity"
+          sleep 3
+          dump() {
+            adb shell uiautomator dump /sdcard/page.xml >/dev/null
+            adb exec-out cat /sdcard/page.xml | python3 -c 'import sys,xml.etree.ElementTree as E;print([(n.get("text") or n.get("content-desc"),n.get("bounds")) for n in E.fromstring(sys.stdin.buffer.read()).iter("node") if n.get("text") or n.get("content-desc")])'
+          }
+          dump
+          adb shell "ls /data/data/$pkg/shared_prefs; ls /data/data/$pkg/files"
+          adb shell "grep -ho 'name=\"[^\"]*\"' /data/data/$pkg/shared_prefs/*.xml | head -90" || true
+          adb shell am start -W -a android.settings.SETTINGS
+          sleep 2
+          adb exec-out screencap -p >/tmp/before.png
+          adb shell input mouse motionevent HOVER_MOVE 353 615 || true
+          adb exec-out screencap -p >/tmp/after.png
+          adb shell dumpsys SurfaceFlinger --list | grep -iE 'cursor|pointer' || true
+          adb shell dumpsys input | grep -iE 'pointercontroller|pointer position|cursorPosition|mouse position' | head -20 || true
+          python3 -m pip install -q Pillow
+          python3 - <<'PY'
+          from PIL import Image,ImageChops
+          a,b=[Image.open('/tmp/'+f+'.png').convert('RGB') for f in ('before','after')]
+          print('capture',a.size,ImageChops.difference(a,b).crop((0,90,a.width,a.height-100)).getbbox())
+          PY

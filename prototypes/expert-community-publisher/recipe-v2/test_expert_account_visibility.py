@@ -112,7 +112,35 @@ class ExpertAccountVisibilityTest(unittest.TestCase):
         self.assertEqual(response[0][0], 200)
         media = self.db.rows["expertV2PublicMedia/" + json.loads(response[1])["id"]]
         self.assertEqual(media["ownerKey"], self.owner)
+        self.assertEqual(media["publishedAt"], Timestamp("2026-12-12T13:01:00.000000Z"))
+        self.assertEqual(self.call("jobs/" + job + "/publish", actor="local-owner", data=confirm)[0][0], 200)
+        self.assertEqual(media, self.db.rows["expertV2PublicMedia/" + json.loads(response[1])["id"]])
 
+
+    def test_gallery_catalog_is_opt_in_dated_and_preserves_existing_android_schema(self):
+        a, b = "a"*64, "b"*64
+        self.db.rows["expertV2PublicMedia/" + a] = self.record | {"ownerKey": self.owner}
+        self.db.rows["expertV2PublicMedia/" + b] = self.record | {"ownerKey": self.other,
+            "publishedAt": Timestamp("2026-12-12T13:03:00Z")}
+        self.db.rows["expertV2PublicFeed/recent"] = {"ids": [a, b]}
+        self.assertEqual(self.call("gallery-catalog")[0][0], 404)
+        self.db.rows["config/expertRecipeQueue"]["galleryCatalogEnabled"] = True
+        self.assertEqual(self.call("gallery-catalog")[0][0], 404)
+        self.db.rows["expertV2PublicMedia/" + a]["publishedAt"] = Timestamp("2026-12-12T13:02:00.000000Z")
+        (status, headers), payload = self.call("gallery-catalog")
+        self.assertEqual((status, headers["Cache-Control"]), (200, "no-store"))
+        items = json.loads(payload)["items"]
+        self.assertEqual([x["id"] for x in items], [b, a])
+        self.assertEqual(items[0]["publishedAt"], "2026-12-12T13:03:00.000000000Z")
+        expected = {"id", "mime", "sha256", "hotspotX", "hotspotY"}
+        self.assertEqual(set(items[0]), expected | {"publishedAt"})
+        self.assertEqual(set(json.loads(self.call("catalog")[1])["items"][0]), expected)
+        self.db.rows["communityAccountVisibility/" + self.other] = {"state": "hidden"}
+        self.assertEqual([x["id"] for x in json.loads(self.call("gallery-catalog")[1])["items"]], [a])
+        self.assertEqual(self.call("public/" + b)[0][0], 404)
+        del self.db.rows["expertV2PublicMedia/" + a]
+        self.assertEqual(json.loads(self.call("gallery-catalog")[1]), {"items": []})
+        self.assertEqual(self.call("public/" + a)[0][0], 404)
 
 if __name__ == "__main__":
     unittest.main()

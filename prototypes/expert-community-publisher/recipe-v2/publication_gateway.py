@@ -212,7 +212,8 @@ def _publish(db, uid, job, reviewed, clock):
             return doc_id
         if state.get("status") != "ready" or not item or item.get("ownerUid") != uid or public:
             raise Conflict()
-        _recent_review(item, clock())
+        now = clock()
+        _recent_review(item, now)
         if (not compare_digest(state.get("reviewSha256", ""), reviewed)
                 or not compare_digest(_wire_image(item)["sha256"], reviewed)):
             raise Conflict()
@@ -228,6 +229,8 @@ def _publish(db, uid, job, reviewed, clock):
         reply = {key: item[key] for key in ("payload", "sha256", "mime", "hotspotX", "hotspotY")}
         reply["status"] = "published"
         reply["ownerKey"] = owner
+        reply["publishedAt"] = Timestamp(now.astimezone(timezone.utc).isoformat(timespec="microseconds")
+                                         .replace("+00:00", "Z"))
         def write(path, record, create=False):
             result = {"update": {"name": db.path(path), "fields": fields(record)}}
             if create:
@@ -259,9 +262,11 @@ def _guest(db, identifier):
     return _wire_image(public, binary=True)
 
 
-def _feed(db):
+def _feed(db, *, for_gallery=False):
     c, e, index = _read(db, ("config/community", "config/expertRecipeQueue", "expertV2PublicFeed/recent"))
     _policy(c, e, public=True)
+    if for_gallery and e.get("galleryCatalogEnabled") is not True:
+        raise Unavailable()
     ids = (index or {}).get("ids", [])
     if (type(ids) is not list or len(ids) > 20 or any(
             type(value) is not str or not re.fullmatch(ID, value) for value in ids)
@@ -270,12 +275,35 @@ def _feed(db):
     if not ids:
         return {"items": []}
     # One bounded lookup. Do not pull or expose binary payloads, owner identity or prompts in the guest response.
-    metadata = _read(db, tuple(f"expertV2PublicMedia/{identifier}" for identifier in ids),
-                     mask=["status", "mime", "sha256", "hotspotX", "hotspotY", "ownerKey"])
+    mask = ["status", "mime", "sha256", "hotspotX", "hotspotY", "ownerKey"]
+    if for_gallery:
+        mask.append("publishedAt")
+    metadata = _read(db, tuple(f"expertV2PublicMedia/{identifier}" for identifier in ids), mask=mask)
     visible = _mark_owner_visible(db, e, metadata)
-    return {"items": [{"id": identifier} | _public_image_metadata(record)
-                      for identifier, record, allowed in zip(ids, metadata, visible, strict=True)
-                      if allowed and record and record.get("status") == "published"]}
+    items = []
+    for identifier, record, allowed in zip(ids, metadata, visible, strict=True):
+        if not allowed or not record or record.get("status") != "published":
+            continue
+        item = {"id": identifier} | _public_image_metadata(record)
+        if for_gallery:
+            published = record.get("publishedAt")
+            normalized = re.fullmatch(
+                r"([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(?:\.([0-9]{1,9}))?Z",
+                published.value,
+            ) if isinstance(published, Timestamp) else None
+            if normalized is None:
+                # Unknown publication time cannot establish a cross-source ordering.
+                raise Unavailable()
+            seconds, fraction = normalized.groups()
+            try:
+                datetime.fromisoformat(seconds + "+00:00")
+            except ValueError:
+                raise Unavailable() from None
+            item["publishedAt"] = f"{seconds}.{(fraction or '').ljust(9, '0')}Z"
+        items.append(item)
+    if for_gallery:
+        items.sort(key=lambda item: (item["publishedAt"], item["id"]), reverse=True)
+    return {"items": items}
 
 
 def _principal(env, verify):
@@ -322,6 +350,8 @@ def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezo
                 mime, body = _guest(db, guest[1])
             elif path == BASE + "catalog" and method == "GET":
                 body = json.dumps(_feed(db)).encode()
+            elif path == BASE + "gallery-catalog" and method == "GET":
+                body = json.dumps(_feed(db, for_gallery=True)).encode()
             elif slot and method == "GET":
                 actor = _principal(env, verify_firebase)
                 body = json.dumps(_slot_status(db, actor, int(slot[1]), clock)).encode()

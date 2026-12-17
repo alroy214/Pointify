@@ -82,7 +82,12 @@ jobs:
           adb shell /debug_ramdisk/magisk --install-module /data/local/tmp/vector.zip
           adb emu kill
           wait "$pid" || true
+          sudo setfacl -m "u:$USER:rw" /dev/kvm
+          emulator -accel-check
           emulator -avd lab253 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader -accel on -ramdisk /tmp/lab.img >/tmp/cold.log 2>&1 &
+          cold_pid=$!
+          sleep 5
+          kill -0 "$cold_pid" || { tail -30 /tmp/cold.log; exit 1; }
           timeout 150 bash -c 'until adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do sleep 3; done' || { tail -30 /tmp/cold.log; exit 1; }
           adb root
           timeout 60 adb wait-for-device

@@ -72,7 +72,7 @@ class ActiveAnimationForegroundNoticeTest {
             }
             await("The service submits an animation frame") { frames.get() > 0 }
             // Android 12 can defer posting a foreground service notice for 10 seconds.
-            // Wait for the real notice before sending Stop; do not change service policy for the test.
+            // Wait for the actual notice before sending Stop, without changing service policy.
             await("Android posts the animation foreground notice", timeoutMs = 25_000) {
                 manager.activeNotifications.any {
                     it.id == identity.notificationId &&
@@ -95,7 +95,11 @@ class ActiveAnimationForegroundNoticeTest {
         }
     }
 
-    private suspend fun await(description: String, timeoutMs: Long = 10_000, condition: () -> Boolean) {
+    private suspend fun await(
+        description: String,
+        timeoutMs: Long = 10_000,
+        condition: () -> Boolean
+    ) {
         val reached = withTimeoutOrNull(timeoutMs) {
             while (!condition()) delay(50)
             true

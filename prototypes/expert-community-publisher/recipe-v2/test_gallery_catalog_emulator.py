@@ -3,6 +3,7 @@ from base64 import b64decode
 from hashlib import sha256
 from io import BytesIO
 import json
+from importlib.util import module_from_spec, spec_from_file_location
 import os
 from pathlib import Path
 import unittest
@@ -34,6 +35,25 @@ class ExpertGalleryEmulatorTest(unittest.TestCase):
                                  "wsgi.input": BytesIO()}, lambda code, headers: status.append(int(code[:3]))))
             return status[0], body
 
+        root = Path(__file__).resolve().parents[3]
+        spec = spec_from_file_location("community_gallery_render", root / "scripts/community_gallery_render.py")
+        renderer = module_from_spec(spec)
+        spec.loader.exec_module(renderer)
+        readme = (root / "README.md").read_text()
+
+        def render_current(existing):
+            code, contents = get("gallery-catalog")
+            if code != 200:
+                return renderer.render(existing, None)
+            pairs = []
+            for entry in json.loads(contents)["items"]:
+                identifier = entry["id"]
+                preview, file = f"public/{identifier}", f"gallery-download/{identifier}"
+                self.assertEqual(get(preview), (200, image))
+                self.assertEqual(get(file)[0], 200)
+                pairs.append((renderer.EXPERT_ORIGIN + preview, renderer.EXPERT_ORIGIN + file))
+            return renderer.render(existing, pairs)
+
         rows = {"config/community": dict(enabled=True, publicReadEnabled=True),
                 "config/expertRecipeQueue": dict(enabled=True, galleryCatalogEnabled=True),
                 "communityAccountVisibility/" + hidden: {"state": "hidden"},
@@ -50,6 +70,10 @@ class ExpertGalleryEmulatorTest(unittest.TestCase):
         direct = f"public/{2:064x}"
         self.assertEqual(get(direct), (200, image))
         download = f"gallery-download/{2:064x}"
+        populated = render_current(readme)
+        self.assertIn(renderer.EXPERT_ORIGIN + direct, populated)
+        self.assertIn(renderer.EXPERT_ORIGIN + download, populated)
+        self.assertEqual(populated, render_current(populated))
         status, body = get(download)
         self.assertEqual(status, 200)
         fixture = Path(__file__).resolve().parents[3] / "app/src/androidTest/assets/qa/expert-gallery-cursor.pointify"
@@ -62,6 +86,8 @@ class ExpertGalleryEmulatorTest(unittest.TestCase):
         commit({"config/expertRecipeQueue": dict(enabled=True, galleryCatalogEnabled=False)})
         self.assertEqual(get(download)[0], 404)
         self.assertEqual(get(direct), (200, image))
+        with self.assertRaisesRegex(ValueError, "authoritative"):
+            render_current(populated)
         commit({"config/expertRecipeQueue": dict(enabled=True, galleryCatalogEnabled=True)})
         gif = b"GIF89a-demo"
         commit({f"expertV2PublicMedia/{3:064x}": metadata | {
@@ -79,6 +105,10 @@ class ExpertGalleryEmulatorTest(unittest.TestCase):
         self.assertEqual(get(direct)[0], 404)
         self.assertEqual(get(download)[0], 404)
         self.assertEqual(json.loads(get("gallery-catalog")[1]), {"items": []})
+        empty = render_current(populated)
+        self.assertNotIn(renderer.EXPERT_ORIGIN, empty)
+        self.assertEqual(empty.split(renderer.BEGIN)[0], readme.split(renderer.BEGIN)[0])
+        self.assertEqual(empty.split(renderer.END)[1], readme.split(renderer.END)[1])
 
         # Delete a hidden publication, then restore the owner. Only retained designs may return.
         db.request("commit", {"writes": [{"delete": db.path(f"expertV2PublicMedia/{2:064x}")}]})
@@ -90,3 +120,7 @@ class ExpertGalleryEmulatorTest(unittest.TestCase):
         self.assertEqual(get(download)[0], 404)
         self.assertEqual(get(f"public/{1:064x}"), (200, image))
         self.assertEqual(get(f"gallery-download/{1:064x}")[0], 200)
+        restored = render_current(empty)
+        self.assertNotIn(renderer.EXPERT_ORIGIN + direct, restored)
+        self.assertNotIn(renderer.EXPERT_ORIGIN + download, restored)
+        self.assertIn(renderer.EXPERT_ORIGIN + f"gallery-download/{1:064x}", restored)

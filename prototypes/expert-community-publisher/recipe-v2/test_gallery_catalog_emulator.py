@@ -1,0 +1,53 @@
+"""Opt-in Expert gallery REST contract against an isolated demo Firestore."""
+from hashlib import sha256
+from io import BytesIO
+import json
+import os
+import unittest
+from uuid import uuid4
+
+from firestore_claim import EmulatorFirestore
+from firestore_server import Timestamp, fields
+from publication_gateway import BASE, make_publication_wsgi
+
+
+@unittest.skipUnless(os.getenv("POINTIFY_V2_EMULATOR_PORT"), "isolated emulator required")
+class ExpertGalleryEmulatorTest(unittest.TestCase):
+    def test_gallery_pages_past_hidden_owners_and_direct_links_stop_after_hide(self):
+        db = EmulatorFirestore(int(os.environ["POINTIFY_V2_EMULATOR_PORT"]), "demo-" + uuid4().hex)
+        app = make_publication_wsgi(db, lambda _: self.fail("public gallery used authentication"))
+        hidden = "a" * 64
+        visible = "b" * 64
+        image = b"synthetic-emulator-image"
+        metadata = dict(status="published", mime="image/png", payload=image,
+                        sha256=sha256(image).hexdigest(), hotspotX=.25, hotspotY=.25)
+
+        def commit(records):
+            db.request("commit", {"writes": [{"update": {"name": db.path(name), "fields": fields(data)}}
+                                             for name, data in records.items()]})
+
+        def get(path):
+            status = []
+            body = b"".join(app({"PATH_INFO": BASE + path, "REQUEST_METHOD": "GET",
+                                 "wsgi.input": BytesIO()}, lambda code, headers: status.append(int(code[:3]))))
+            return status[0], body
+
+        rows = {"config/community": dict(enabled=True, publicReadEnabled=True),
+                "config/expertRecipeQueue": dict(enabled=True, galleryCatalogEnabled=True),
+                "communityAccountVisibility/" + hidden: {"state": "hidden"},
+                "expertV2PublicFeed/recent": {"ids": []}}
+        for i in range(23):
+            rows[f"expertV2PublicMedia/{i:064x}"] = metadata | {
+                "ownerKey": hidden if i >= 3 else visible,
+                "publishedAt": Timestamp(f"2026-12-12T13:00:{i:02d}Z"),
+            }
+        commit(rows)
+        status, body = get("gallery-catalog")
+        self.assertEqual(status, 200)
+        self.assertEqual([item["id"] for item in json.loads(body)["items"]], [f"{i:064x}" for i in (2, 1, 0)])
+        direct = f"public/{2:064x}"
+        self.assertEqual(get(direct), (200, image))
+        self.assertEqual(json.loads(get("catalog")[1]), {"items": []})
+        commit({"communityAccountVisibility/" + visible: {"state": "hidden"}})
+        self.assertEqual(get(direct)[0], 404)
+        self.assertEqual(json.loads(get("gallery-catalog")[1]), {"items": []})

@@ -121,6 +121,9 @@ jobs:
           adb root
           timeout 60 adb wait-for-device
           adb shell 'ls -la /data/adb/lspd/; ls -la /data/adb/lspd/log/; grep -iE "pointify|error|failed" /data/adb/lspd/log/* | tail -30' || true
+          sleep 15
+          adb shell settings put global hide_error_dialogs 1
+          adb shell wm dismiss-keyguard
           adb shell monkey -p com.alroy.pointify.preview 1
           sleep 6
           cli modules ls -e
@@ -128,7 +131,14 @@ jobs:
           adb logcat -d | grep -iE 'pointify|VectorBridge' | tail -30 || true
           adb shell am start -W -n com.alroy.pointify.enabler/.SetupActivity
           sleep 3
-          adb shell uiautomator dump /sdcard/status.xml
+          for attempt in 1 2 3; do
+            adb shell uiautomator dump /sdcard/status.xml || true
+            if adb exec-out cat /sdcard/status.xml | grep -F 'System bridge connected.' >/dev/null; then break; fi
+            adb shell input keyevent 4
+            sleep 6
+            adb shell am start -W -n com.alroy.pointify.enabler/.SetupActivity
+            sleep 4
+          done
           adb exec-out cat /sdcard/status.xml | grep -o 'text="[^"]*"' | head -60 || true
           adb exec-out cat /sdcard/status.xml | grep -F 'System bridge connected.' >/dev/null
           echo 'Enabler host verified on Preview 800. No visual verdict.' >> "$GITHUB_STEP_SUMMARY"
@@ -144,7 +154,7 @@ jobs:
           adb shell getevent -pl | grep -E 'name:|REL_X' || true
           adb shell dumpsys SurfaceFlinger --list | grep -iE 'cursor|pointer' || true
           adb shell am start -W -n "$pkg/com.alroy.pointify.MainActivity"
-          sleep 3
+          sleep 6
           dump() {
             adb shell uiautomator dump /sdcard/page.xml >/dev/null
             adb exec-out cat /sdcard/page.xml | python3 -c 'import sys,xml.etree.ElementTree as E;print([(n.get("text") or n.get("content-desc"),n.get("bounds")) for n in E.fromstring(sys.stdin.buffer.read()).iter("node") if n.get("text") or n.get("content-desc")])'
@@ -164,4 +174,43 @@ jobs:
           from PIL import Image,ImageChops
           a,b=[Image.open('/tmp/'+f+'.png').convert('RGB') for f in ('before','after')]
           print('capture',a.size,ImageChops.difference(a,b).crop((0,90,a.width,a.height-100)).getbbox())
+          PY
+          adb shell am start -W -n "$pkg/com.alroy.pointify.MainActivity"
+          sleep 2
+          python3 -u - <<'PY'
+          import subprocess as sp, re, time, io, xml.etree.ElementTree as ET
+          from PIL import Image,ImageChops
+          def adb(*args):
+              return sp.check_output(['adb',*map(str,args)],timeout=25)
+          def sh(*args):
+              return adb('shell',*args).decode().strip()
+          def ui():
+              time.sleep(1)
+              sh('uiautomator dump /sdcard/page.xml')
+              nodes=[]
+              for n in ET.fromstring(adb('exec-out','cat','/sdcard/page.xml')).iter('node'):
+                  name=n.get('text') or n.get('content-desc') or ''
+                  x,y,r,b=map(int,re.findall(r'\d+',n.get('bounds')))
+                  if name or n.get('checkable')=='true':
+                      nodes.append((name,(x+r)//2,(y+b)//2,n.get('checked')))
+              print('UI',[(t,x,y,z) for t,x,y,z in nodes if t or z=='true'],flush=True)
+              return nodes
+          def tap(nodes,pattern):
+              for t,x,y,z in nodes:
+                  if re.search(pattern,t,re.I):
+                      sh('input tap',x,y)
+                      return
+              raise RuntimeError(pattern)
+          def shot():
+              return Image.open(io.BytesIO(adb('exec-out','screencap','-p'))).convert('RGB')
+          
+          n=ui()
+          tap(n,'^(Customize|Editor|Studio|Edit design)$')
+          n=ui()
+          tap(n,'^Animate')
+          n=ui()
+          tap(n,'^Apply')
+          time.sleep(2)
+          n=ui()
+          print(sh('dumpsys activity services com.alroy.pointify.preview | grep Animation || true'))
           PY

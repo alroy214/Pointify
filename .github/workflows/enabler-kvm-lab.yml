@@ -14,31 +14,29 @@ jobs:
     timeout-minutes: 18
     steps:
       - name: Verify KVM and public release inputs
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
           test -c /dev/kvm
           sudo setfacl -m "u:$USER:rw" /dev/kvm
           test -w /dev/kvm
-          gh api repos/topjohnwu/Magisk/commits/master --jq .sha
-          for project in JingMatrix/Vector topjohnwu/Magisk; do
-            gh api "repos/$project/releases/latest" | jq -r '.tag_name,.target_commitish,(.assets[] | [.browser_download_url,.digest] | @tsv)'
-          done
-          for tag in pointify-pr-272-50076847292-1 enabler-v3 pointify-pr-254-50127665013-1; do
-            gh api "repos/alroy214/Pointify/releases/tags/$tag" | jq -r '.assets[] | [.name,.digest] | @tsv' || echo "Unavailable: $tag"
-          done
       - name: Boot isolated userdebug emulator
         run: |
           set -euo pipefail
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          export ANDROID_USER_HOME="$HOME/.android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           image='system-images;android-35;google_apis;x86_64'
           sdkmanager "emulator" "$image" >/dev/null
           echo no | avdmanager create avd -n lab253 -k "$image" -d pixel_6
+          emulator -list-avds | grep -Fx lab253
+          adb start-server
           emulator -accel-check
           emulator -avd lab253 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader -accel on > /tmp/boot.log 2>&1 &
+          pid=$!
+          sleep 4
+          kill -0 "$pid" || { tail -30 /tmp/boot.log; exit 1; }
           trap 'adb emu kill || true' EXIT
-          timeout 300 bash -c 'until adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do sleep 3; done' || { tail -40 /tmp/boot.log; exit 1; }
+          timeout 160 bash -c 'until adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do sleep 3; done' || { tail -40 /tmp/boot.log; exit 1; }
           adb root
           timeout 60 adb wait-for-device
           adb shell id
@@ -50,4 +48,42 @@ jobs:
           adb install /tmp/enabler.apk
           adb exec-out screencap -p > /tmp/display.png
           file /tmp/display.png
-          echo 'Base emulator only. No Vector or pointer rendering verdict.' >> "$GITHUB_STEP_SUMMARY"
+          curl -fsSL https://github.com/alroy214/Pointify/releases/download/pointify-pr-272-50076847292-1/Pointify.0.2.29.Preview.800.apk -o /tmp/preview.apk
+          echo 'a705d1f614df0ed3f41d132c2857b41a27ddd628a61f2e50052d9bd5f39922f1  /tmp/preview.apk' | sha256sum -c -
+          adb install /tmp/preview.apk
+          mkdir -p /tmp/avd253
+          cd /tmp/avd253
+          curl -fsSL https://github.com/JingMatrix/Vector/releases/download/v2.2/Vector-v2.2-3080-Release.zip -o vector.zip
+          curl -fsSL https://github.com/topjohnwu/Magisk/releases/download/v31.1/Magisk-v31.1.apk -o magisk.apk
+          echo '9ee8323575d615f7b3f1076ff60b2a63a49390ef11881b52632311a37f6f79cc  vector.zip' | sha256sum -c -
+          echo '89cefac0a318afa39fb3880c45c87b036c05bc1ebf02a7a715b7f8d7c26ac6e7  magisk.apk' | sha256sum -c -
+          curl -fsSL https://raw.githubusercontent.com/topjohnwu/Magisk/abfc69364d5b8b9ea39c4cd2f0b3e13c534bc3d6/scripts/avd_setup.sh -o avd_setup.sh
+          python3 - <<'PY'
+          import pathlib, zipfile
+          with zipfile.ZipFile('magisk.apk') as z:
+              for n in z.namelist():
+                  if n.startswith('lib/x86_64/lib') and n.endswith('.so'):
+                      pathlib.Path(n.split('/')[-1][3:-3]).write_bytes(z.read(n))
+                  elif n.startswith('assets/') and n.endswith('.sh') and n.count('/') == 1:
+                      pathlib.Path(n.split('/')[-1]).write_bytes(z.read(n))
+          PY
+          adb push . /data/local/tmp/
+          adb shell sh /data/local/tmp/avd_setup.sh
+          wait_android() {
+            timeout 180 bash -c 'until adb shell pm path android 2>/dev/null | grep -q package:; do sleep 3; done'
+          }
+          wait_android
+          adb shell /debug_ramdisk/magisk -v
+          adb shell "/debug_ramdisk/magisk --sqlite \"REPLACE INTO settings (key,value) VALUES('zygisk',1);\""
+          adb shell /debug_ramdisk/magisk --install-module /data/local/tmp/vector.zip
+          adb reboot
+          timeout 180 adb wait-for-device
+          wait_android
+          adb root
+          timeout 60 adb wait-for-device
+          adb shell sh /data/local/tmp/avd_setup.sh
+          wait_android
+          adb shell ls /data/adb/modules
+          adb shell getenforce
+          adb shell sh /data/adb/modules/zygisk_vector/cli modules ls
+          echo 'Vector CLI reached. Visual animation not verified.' >> "$GITHUB_STEP_SUMMARY"

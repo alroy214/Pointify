@@ -19,13 +19,16 @@ jobs:
           test -c /dev/kvm
           sudo setfacl -m "u:$USER:rw" /dev/kvm
           test -w /dev/kvm
+          for project in JingMatrix/Vector topjohnwu/Magisk; do
+            curl -fsSL "https://api.github.com/repos/$project/releases/latest" | jq -r '.tag_name,.target_commitish,(.assets[] | [.browser_download_url,.digest] | @tsv)'
+          done
           for tag in enabler-v3 pointify-pr-254-50127665013-1; do
             curl -fsSL "https://api.github.com/repos/alroy214/Pointify/releases/tags/$tag" | jq -r '.assets[] | [.name,.digest] | @tsv' || echo "Unavailable: $tag"
           done
       - name: Boot isolated userdebug emulator
         run: |
           set -euo pipefail
-          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
           image='system-images;android-35;google_apis;x86_64'
           sdkmanager "emulator" "$image" >/dev/null
           echo no | avdmanager create avd -n lab253 -k "$image" -d pixel_6
@@ -39,6 +42,9 @@ jobs:
           adb shell getprop ro.build.type
           adb shell getprop ro.product.cpu.abi
           test "$(adb shell id -u | tr -d '\r')" = 0
+          curl -fsSL https://github.com/alroy214/Pointify/releases/download/enabler-v3/Pointify-Enable-v3.apk -o /tmp/enabler.apk
+          echo '3be02448b5b7b1b6cf8934825aa00b89a784d66d694833c367503e51b70a571d  /tmp/enabler.apk' | sha256sum -c -
+          adb install /tmp/enabler.apk
           adb exec-out screencap -p > /tmp/display.png
           file /tmp/display.png
           echo 'Base emulator only. No Vector or pointer rendering verdict.' >> "$GITHUB_STEP_SUMMARY"

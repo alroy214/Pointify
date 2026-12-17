@@ -115,29 +115,36 @@ def exercise(port):
     write(config, {"requireVectorPublicationTimestamp": True}, bearer="owner")
     write(enforce, {"status": "published"}, clock=("updatedAt",), want=403)
     write(enforce, {"status": "published"}, clock=("updatedAt", "publishedAt"))
-    rows = call(":runQuery", {"structuredQuery": {
-        "from": [{"collectionId": "designs"}],
-        "where": {"fieldFilter": {"field": {"fieldPath": "status"}, "op": "EQUAL",
-                                    "value": {"stringValue": "published"}}},
-        "orderBy": [{"field": {"fieldPath": key}, "direction": "DESCENDING"}
-                    for key in ("publishedAt", "__name__")],
-        "limit": 3,
-    }})
-    names = [r["document"]["name"].rsplit("/", 1)[1] for r in rows if "document" in r]
-    assert names == ["fixture_3", "fixture_1"], names
+    fifth, sixth, seventh = draft(5), draft(6), draft(7)
+    for path in (fifth, sixth, seventh):
+        write(path, {"status": "published"}, clock=("updatedAt", "publishedAt"))
 
-    # Simulate a trusted deletion after ranking; do not authorize a client delete here.
-    call(":commit", {"writes": [{"delete": f"{DATABASE}/{enforce}"}]}, bearer="owner")
-    call("/" + enforce, want=403)
-    remaining = call(":runQuery", {"structuredQuery": {
-        "from": [{"collectionId": "designs"}],
-        "where": {"fieldFilter": {"field": {"fieldPath": "status"}, "op": "EQUAL",
-                                    "value": {"stringValue": "published"}}},
-        "orderBy": [{"field": {"fieldPath": key}, "direction": "DESCENDING"}
-                    for key in ("publishedAt", "__name__")],
-        "limit": 3,
-    }})
-    assert [r["document"]["name"].rsplit("/", 1)[1] for r in remaining if "document" in r] == ["fixture_1"]
+    def latest():
+        rows = call(":runQuery", {"structuredQuery": {
+            "from": [{"collectionId": "designs"}],
+            "where": {"fieldFilter": {"field": {"fieldPath": "status"}, "op": "EQUAL",
+                                        "value": {"stringValue": "published"}}},
+            "orderBy": [{"field": {"fieldPath": key}, "direction": "DESCENDING"}
+                        for key in ("publishedAt", "__name__")],
+            "limit": 3,
+        }})
+        return [r["document"]["name"].rsplit("/", 1)[1] for r in rows if "document" in r]
+
+    assert latest() == ["fixture_7", "fixture_6", "fixture_5"], latest()
+    latest_field = call("/" + seventh)["fields"]
+    hide_proof = value(dict(prior="published", generationMs=1234))
+    hide_proof["mapValue"]["fields"].update(incarnation=latest_field["createdAt"])
+    write(seventh, {"status": "hidden"}, raw={"ownerManualHide": hide_proof},
+          clock=("updatedAt", "ownerManualHide.hiddenAt"))
+    call("/" + seventh, want=403)
+    assert latest() == ["fixture_6", "fixture_5", "fixture_3"], latest()
+    write(seventh, {"status": "published"}, remove=("ownerManualHide",), clock=("updatedAt",))
+    assert call("/" + seventh)["fields"]["publishedAt"] == latest_field["publishedAt"]
+    assert latest() == ["fixture_7", "fixture_6", "fixture_5"], latest()
+    # Trusted deletion is a fixture action; the guest read must disappear even at the same URL.
+    call(":commit", {"writes": [{"delete": f"{DATABASE}/{seventh}"}]}, bearer="owner")
+    call("/" + seventh, want=403)
+    assert latest() == ["fixture_6", "fixture_5", "fixture_3"], latest()
 
 
 if __name__ == "__main__":

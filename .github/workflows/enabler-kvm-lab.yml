@@ -1,0 +1,44 @@
+name: Enabler KVM lab (253)
+on:
+  push:
+    branches: [lab/253-enabler-kvm]
+    paths: [.github/workflows/enabler-kvm-lab.yml, 'tools/enabler-lab/**']
+permissions:
+  contents: read
+concurrency:
+  group: enabler-lab-253
+  cancel-in-progress: true
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Verify KVM and public release inputs
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo setfacl -m "u:$USER:rw" /dev/kvm
+          test -w /dev/kvm
+          for tag in enabler-v3 pointify-pr-254-50127665013-1; do
+            curl -fsSL "https://api.github.com/repos/alroy214/Pointify/releases/tags/$tag" | jq -r '.assets[] | [.name,.digest] | @tsv' || echo "Unavailable: $tag"
+          done
+      - name: Boot isolated userdebug emulator
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          image='system-images;android-35;google_apis;x86_64'
+          sdkmanager "emulator" "$image" >/dev/null
+          echo no | avdmanager create avd -n lab253 -k "$image" -d pixel_6
+          emulator -accel-check
+          emulator -avd lab253 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader -accel on > /tmp/boot.log 2>&1 &
+          trap 'adb emu kill || true' EXIT
+          timeout 300 bash -c 'until adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do sleep 3; done' || { tail -40 /tmp/boot.log; exit 1; }
+          adb root
+          timeout 60 adb wait-for-device
+          adb shell id
+          adb shell getprop ro.build.type
+          adb shell getprop ro.product.cpu.abi
+          test "$(adb shell id -u | tr -d '\r')" = 0
+          adb exec-out screencap -p > /tmp/display.png
+          file /tmp/display.png
+          echo 'Base emulator only. No Vector or pointer rendering verdict.' >> "$GITHUB_STEP_SUMMARY"

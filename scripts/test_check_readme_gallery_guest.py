@@ -124,6 +124,19 @@ class PreviewGuestProofTest(unittest.TestCase):
 
 
 class GalleryOrderTest(unittest.TestCase):
+
+    def test_wire_candidates_feed_the_same_ordering(self):
+        ident = "a" * 64
+        e = {"id": ident, "mime": "image/png", "sha256": "b" * 64,
+             "hotspotX": 0, "hotspotY": .25, "publishedAt": "2026-12-17T03:00:00Z"}
+        vectors = guest.vector_candidates(body(row("first", "2026-12-17T04:00:00Z")))
+        experts = guest.expert_candidates(json.dumps({"items": [e]}).encode())
+        self.assertEqual(guest.latest_public_three(vectors, experts),
+                         [("vector", "first"), ("expert", ident)])
+        del e["publishedAt"]
+        with self.assertRaises(guest.Unavailable):
+            guest.expert_candidates(json.dumps({"items": [e]}).encode())
+
     def test_newest_three_cross_source_with_fractional_precision(self):
         a = [("older", "2026-12-17T02:00:00Z"), ("newest", "2026-12-17T04:00:00.000000001Z")]
         b = [("third", "2026-12-17T03:01:00Z"), ("second", "2026-12-17T04:00:00Z")]

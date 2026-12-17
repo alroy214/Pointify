@@ -96,7 +96,7 @@ def unique_object(pairs):
     return result
 
 
-def count_public_rows(body):
+def vector_candidates(body):
     if len(body) > MAX_BYTES:
         raise Unavailable()
     try:
@@ -107,6 +107,7 @@ def count_public_rows(body):
         raise Unavailable()
 
     seen = set()
+    candidates = []
     previous = None
     prefix = DATABASE + "/designs/"
     for index, row in enumerate(rows):
@@ -142,9 +143,47 @@ def count_public_rows(body):
             raise Unavailable()
         previous = order
         seen.add(name)
+        candidates.append((suffix, created["timestampValue"]))
         if len(seen) > LIMIT:
             raise Unavailable()
-    return len(seen)
+    return candidates
+
+
+def count_public_rows(body):
+    return len(vector_candidates(body))
+
+
+def expert_candidates(body):
+    """Accept only the dated guest contract, never an undocumented legacy field."""
+    if len(body) > MAX_BYTES:
+        raise Unavailable()
+    try:
+        response = json.loads(body, object_pairs_hook=unique_object)
+    except (UnicodeError, ValueError) as error:
+        raise Unavailable() from error
+    if not isinstance(response, dict) or set(response) != {"items"}:
+        raise Unavailable()
+    items = response["items"]
+    if not isinstance(items, list) or len(items) > 20:
+        raise Unavailable()
+    candidates = []
+    seen = set()
+    for item in items:
+        if not isinstance(item, dict) or set(item) != {
+            "id", "mime", "sha256", "hotspotX", "hotspotY", "publishedAt",
+        }:
+            raise Unavailable()
+        for key in ("id", "sha256"):
+            if not isinstance(item[key], str) or not re.fullmatch(r"[0-9a-f]{64}", item[key]):
+                raise Unavailable()
+        if item["mime"] not in ("image/png", "image/gif") or item["id"] in seen:
+            raise Unavailable()
+        if any(type(item[key]) not in (int, float) or not 0 <= item[key] < 1 for key in ("hotspotX", "hotspotY")):
+            raise Unavailable()
+        checked_timestamp(item["publishedAt"])
+        seen.add(item["id"])
+        candidates.append((item["id"], item["publishedAt"]))
+    return candidates
 
 
 def check_preview(opener=None):

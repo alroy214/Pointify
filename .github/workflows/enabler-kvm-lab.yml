@@ -83,7 +83,15 @@ jobs:
           adb shell 'test -s /data/adb/modules_update/zygisk_vector/daemon.apk && test -s /data/adb/modules_update/zygisk_vector/cli && sync'
           sleep 3
           adb emu kill
-          wait "$pid" || true
+          for second in {1..20}; do
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 1
+          done
+          if kill -0 "$pid" 2>/dev/null; then
+            echo 'AVD shutdown did not finish after sync, ending the lab emulator'
+            kill -TERM "$pid" || true
+            sleep 5
+          fi
           sudo setfacl -m "u:$USER:rw" /dev/kvm
           emulator -accel-check
           emulator -avd lab253 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader -accel on -ramdisk /tmp/lab.img >/tmp/cold.log 2>&1 &
@@ -141,7 +149,7 @@ jobs:
           done
           adb exec-out cat /sdcard/status.xml | grep -o 'text="[^"]*"' | head -60 || true
           adb exec-out cat /sdcard/status.xml | grep -F 'System bridge connected.' >/dev/null
-          echo 'Enabler host verified on Preview 800. No visual verdict.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Enabler host verified on Preview 800. Visual checks follow.' >> "$GITHUB_STEP_SUMMARY"
           pkg=com.alroy.pointify.preview
           adb shell wm size 720x1280
           adb shell wm density 260
@@ -216,8 +224,12 @@ jobs:
           def measure(label):
               sh('am start -W -a android.settings.SETTINGS')
               time.sleep(2)
-              print('FOCUS',sh('dumpsys window | grep mCurrentFocus'))
-              print('SERVICE',sh('dumpsys activity services com.alroy.pointify.preview | grep Animation || true'))
+              focus=sh('dumpsys window | grep mCurrentFocus')
+              print('FOCUS',focus)
+              assert 'com.android.settings/' in focus,focus
+              service=sh('dumpsys activity services com.alroy.pointify.preview | grep ActivePointerAnimationService || true')
+              print('SERVICE',service)
+              assert bool(service)==(label=='ON'),service
               bg=shot()
               m=sp.Popen(['adb','shell','-T','/data/local/tmp/labmouse'],stdin=sp.PIPE,stdout=sp.PIPE,text=True)
               assert 'ready' in m.stdout.readline()
@@ -226,6 +238,7 @@ jobs:
               move(1,0,3)
               assert 'done' in m.stdout.readline()
               print('LAYERS',sh("dumpsys SurfaceFlinger --list | grep -iE 'pointer|cursor|sprite' || true"))
+              traces={}
               for phase in ('still','moving'):
                   if phase=='moving':move(1,0,120)
                   t=time.monotonic()
@@ -240,8 +253,23 @@ jobs:
                       else:data.append(None)
                       time.sleep(.025)
                   print('TRACE',label,phase,data)
+                  traces[phase]=data
               m.stdin.close()
               m.wait(timeout=10)
+              for phase,data in traces.items():
+                  assert len(data)>=7 and all(data), (phase,'missing cursor')
+                  _,xs,ys,ws,hs,areas=zip(*data)
+                  span=max(xs)-min(xs)
+                  assert max(ys)-min(ys)<=1 and all(12<=w<=34 for w in ws)
+                  assert (span<=1 if phase=='still' else span>=40), (phase,span)
+                  assert all(30<=h<=43 for h in hs)
+                  if label=='ON':
+                      assert min(hs)<=35 and max(hs)>=39 and len(set(hs))>=3,hs
+                      assert sum((a<37)!=(b<37) for a,b in zip(hs,hs[1:]))>=2,hs
+                  else:
+                      assert max(hs)-min(hs)<=1 and min(hs)>=39,hs
+                  with open(__import__('os').environ['GITHUB_STEP_SUMMARY'],'a') as out:
+                      print(f'\n* PASS | Preview 800 | Animate {label} | {phase} | {len(hs)} samples | height {min(hs)}–{max(hs)} px | horizontal travel {span} px',file=out)
               sh('input keyevent BACK')
               time.sleep(1)
           

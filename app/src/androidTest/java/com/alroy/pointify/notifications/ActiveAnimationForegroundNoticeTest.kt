@@ -22,7 +22,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -62,14 +62,19 @@ class ActiveAnimationForegroundNoticeTest {
             continuous = true
         )
         try {
-            await { manager.activeNotifications.none { it.id == identity.notificationId } }
+            await("No animation notification before starting") {
+                manager.activeNotifications.none { it.id == identity.notificationId }
+            }
             store.change { it.copy(lastPointerRequest = request) }
             assertTrue(PointerRequests.gifRequests.begin(session, store))
             compose.runOnIdle {
                 assertTrue(ActivePointerAnimationService.request(compose.activity, session))
             }
-            await {
-                frames.get() > 0 && manager.activeNotifications.any {
+            await("The service submits an animation frame") { frames.get() > 0 }
+            // Android 12 can defer posting a foreground service notice for 10 seconds.
+            // Wait for the real notice before sending Stop; do not change service policy for the test.
+            await("Android posts the animation foreground notice", timeoutMs = 25_000) {
+                manager.activeNotifications.any {
                     it.id == identity.notificationId &&
                         it.notification.channelId == identity.channelId &&
                         (it.notification.flags and Notification.FLAG_FOREGROUND_SERVICE) != 0
@@ -78,7 +83,9 @@ class ActiveAnimationForegroundNoticeTest {
 
             // The same stop transition the editor sends, not cancellation of the notice itself.
             PointerRequests.gifRequests.end(session, store, images)
-            await { manager.activeNotifications.none { it.id == identity.notificationId } }
+            await("Android removes the animation notice after Stop") {
+                manager.activeNotifications.none { it.id == identity.notificationId }
+            }
             assertEquals(request, store.states.first().lastPointerRequest)
         } finally {
             PointerRequests.gifRequests.end(session, store, images)
@@ -88,9 +95,11 @@ class ActiveAnimationForegroundNoticeTest {
         }
     }
 
-    private suspend fun await(condition: () -> Boolean) {
-        withTimeout(10_000) {
+    private suspend fun await(description: String, timeoutMs: Long = 10_000, condition: () -> Boolean) {
+        val reached = withTimeoutOrNull(timeoutMs) {
             while (!condition()) delay(50)
+            true
         }
+        assertTrue(description, reached == true)
     }
 }

@@ -2,6 +2,7 @@ package com.alroy.pointify
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
@@ -11,9 +12,12 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
@@ -46,16 +50,25 @@ import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
+private const val POINTIFY_PROFILE_MIME = "application/vnd.pointify.profile+json"
+
 class MainActivity : ComponentActivity() {
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(legacyAppLanguageContext(newBase))
     }
 
     private var backupRequested by mutableStateOf(false)
+    private var incomingProfile by mutableStateOf<Uri?>(null)
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        incomingProfile?.let { outState.putString("incomingPointifyProfile", it.toString()) }
+    }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.action == BackupRestoreNotice.OPEN_BACKUP) backupRequested = true
+        profileFromIntent(intent)?.let { incomingProfile = it }
     }
 
     private val gifTrial = GifTrialController(this)
@@ -63,6 +76,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         backupRequested =
             savedInstanceState == null && intent.action == BackupRestoreNotice.OPEN_BACKUP
+        incomingProfile = restoredProfileImport(savedInstanceState, intent)
         enableEdgeToEdge()
         val model = ViewModelProvider(this)[StudioViewModel::class.java]
         observeDisplayScaling(model)
@@ -110,8 +124,49 @@ class MainActivity : ComponentActivity() {
                 ) {
                     Surface(Modifier.fillMaxSize()) {
                         PrivateExpertContent(state, model)
+                        incomingProfile?.let { ProfileImportConfirmation(it, model) }
                     }
                 }
+            }
+        }
+    }
+
+    @Composable
+    private fun ProfileImportConfirmation(uri: Uri, model: StudioViewModel) {
+        AlertDialog(
+            onDismissRequest = { incomingProfile = null },
+            title = { Text(getString(R.string.external_pointify_import_title)) },
+            text = { Text(getString(R.string.external_pointify_import_message)) },
+            dismissButton = {
+                TextButton(onClick = { incomingProfile = null }) {
+                    Text(getString(android.R.string.cancel))
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    incomingProfile = null
+                    importOpenedProfile(uri, model)
+                }) { Text(getString(R.string.external_pointify_import_action)) }
+            }
+        )
+    }
+
+    private fun importOpenedProfile(uri: Uri, model: StudioViewModel) {
+        lifecycleScope.launch {
+            val importer = StudioFileImporter(applicationContext, model.store, model.images)
+            recoverOperation<Unit>(onFailure = {
+                showProfileImportStatus(
+                    this@MainActivity,
+                    R.string.error_import_design,
+                    Toast.LENGTH_LONG
+                )
+            }) {
+                importer.importPointifyProfile(uri)
+                showProfileImportStatus(
+                    this@MainActivity,
+                    R.string.status_design_imported,
+                    Toast.LENGTH_SHORT
+                )
             }
         }
     }
@@ -199,4 +254,25 @@ class MainActivity : ComponentActivity() {
             ) { backupRequested = false }
         }
     }
+}
+
+private fun profileFromIntent(input: Intent): Uri? {
+    if (input.action != Intent.ACTION_VIEW || input.type != POINTIFY_PROFILE_MIME) return null
+    return input.data?.takeIf(::isProfileContentUri)
+}
+
+private fun isProfileContentUri(uri: Uri): Boolean =
+    uri.scheme == "content" && !uri.authority.isNullOrBlank()
+
+private fun restoredProfileImport(savedState: Bundle?, intent: Intent): Uri? =
+    if (savedState == null) {
+        profileFromIntent(intent)
+    } else {
+        savedState.getString("incomingPointifyProfile")
+            ?.let(Uri::parse)
+            ?.takeIf(::isProfileContentUri)
+    }
+
+private fun showProfileImportStatus(context: Context, message: Int, duration: Int) {
+    Toast.makeText(context, message, duration).show()
 }

@@ -377,4 +377,7 @@
     <string name="designer_word_check_legend">✓ מילה מזוהה · ✗ לא נתמך · ? לא אומת</string>
     <string name="designer_word_check_unavailable">מצב הקלט הזה לא יכול לבדוק כל מילה בנפרד.</string>
     <string name="status_system_pointer_enabler_required">כדי להחיל סמן מערכת בגרסת GitHub, צריך להפעיל את Pointify Enabler. עדיין אפשר לעצב ולשמור סמנים.</string>
+    <string name="external_pointify_import_title">לייבא עיצוב ל־Pointify?</string>
+    <string name="external_pointify_import_message">הקובץ יישמר בעיצובים שלי, בלי לשנות את הסמן הפעיל.</string>
+    <string name="external_pointify_import_action">ייבוא</string>
 </resources>

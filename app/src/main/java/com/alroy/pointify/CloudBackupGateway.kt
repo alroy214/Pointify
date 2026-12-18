@@ -23,6 +23,9 @@ internal interface CloudBackupGateway {
 
     fun isCurrent(session: CloudBackupSession): Boolean = this.session.value === session
 
+    /** Optional owner-incarnation capability; never inferred from the device or backup payload. */
+    fun privateCursorBinding(session: CloudBackupSession): PrivateCursorRemoteInventory? = null
+
     suspend fun review(session: CloudBackupSession): CloudBackupSnapshot?
 
     /** null means the reviewed server slot was empty, not an unconditional write. */

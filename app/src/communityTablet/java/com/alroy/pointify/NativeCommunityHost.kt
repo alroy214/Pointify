@@ -101,7 +101,9 @@ internal fun CommunityStudioScope(
         LocalPublishedLibraryResolver provides { profiles -> linkedLibraryLabels(state, profiles) },
         LocalStageCommunityExpertRecipe provides recipeShare,
         content = {
-            content()
+            PreviewCloudBackup {
+                PrivateCursorAutomaticRestore(content)
+            }
             state.owner?.let { owner ->
                 if (!owner.deletionInProcess.collectAsState().value) {
                     MountExpertCommunityPublication(state, owner)

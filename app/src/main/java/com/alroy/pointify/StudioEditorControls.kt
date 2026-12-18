@@ -245,7 +245,8 @@ internal fun ValueSlider(
             stringResource(R.string.ui_vertical),
             d.clickY * PointerLimits.PERCENT,
             PointerLimits.HOTSPOT_PERCENT,
-            SliderValueFormat.Percent
+            SliderValueFormat.Percent,
+            physicalCoordinates = d.microPointer
         ) {
             onEdit(
                 d.withClickY(it / PointerLimits.PERCENT)

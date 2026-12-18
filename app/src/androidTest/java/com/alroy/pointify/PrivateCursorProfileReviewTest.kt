@@ -1,11 +1,15 @@
 package com.alroy.pointify
 
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import java.nio.ByteBuffer
+import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -40,20 +44,50 @@ class PrivateCursorProfileReviewTest {
         ).assertDoesNotExist()
     }
 
-    private class ReviewGateway : CloudBackupGateway {
+    @Test
+    fun remembersAListedProfileLocallyWithoutWritingTheBackup() {
+        val account = PrivateCursorAccount("test-${UUID.randomUUID()}", 5000L)
+        val profile = UUID(0L, 1L)
+        val bytes = ByteBuffer.allocate(32)
+            .putInt(0x50464931)
+            .putLong(account.createdAtMillis)
+            .putInt(1)
+            .putLong(profile.mostSignificantBits)
+            .putLong(profile.leastSignificantBits)
+            .array()
+        val gateway = ReviewGateway(account, bytes)
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val label = context.getString(R.string.backup_profiles_choose, 1)
+        compose.setContent {
+            val executor = BackupActionRunner(rememberCoroutineScope(), { true }, {}) {}
+            PrivateCursorProfileReview(gateway, executor) { true }
+        }
+        compose.onNodeWithText(context.getString(R.string.backup_profiles_action)).performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(label).performClick()
+        val expected = PrivateCursorScope(account.uid, account.createdAtMillis, profile)
+        val store = PrivateCursorInstallationProfiles(context)
+        compose.waitUntil(5_000) { store.restoreSelection(account, setOf(expected)) == expected }
+        compose.onNodeWithText(label).assertIsSelected()
+    }
+
+    private class ReviewGateway(
+        private val account: PrivateCursorAccount = PrivateCursorAccount("test-owner", 5000L),
+        private val bytes: ByteArray? = null
+    ) : CloudBackupGateway {
         override val session = MutableStateFlow<CloudBackupSession?>(CloudBackupSession())
         var reads = 0
 
         override fun privateCursorBinding(
             session: CloudBackupSession
         ): PrivateCursorRemoteInventory? =
-            PrivateCursorRemoteInventory(PrivateCursorAccount("test-owner", 5000L), session)
+            PrivateCursorRemoteInventory(account, session)
                 .takeIf { isCurrent(session) }
 
         override suspend fun review(session: CloudBackupSession): CloudBackupSnapshot? {
             check(isCurrent(session))
             reads++
-            return null
+            return bytes?.let { CloudBackupSnapshot(object : CloudBackupRevision {}, it) }
         }
 
         override suspend fun save(

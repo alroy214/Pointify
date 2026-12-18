@@ -1,0 +1,64 @@
+name: Verify exact signed Preview upgrade
+on:
+  push:
+    branches: [qa/264-preview-848-to-889]
+permissions:
+  contents: read
+jobs:
+  upgrade:
+    if: github.repository == 'alroy214/Pointify'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Download and verify both original release APKs
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          root=https://github.com/alroy214/Pointify/releases/download
+          curl --fail --location --silent --show-error --max-time 90 "$root/pointify-pr-254-50236587534-1/Pointify.0.2.29.Preview.848.apk" -o preview-848.apk
+          curl --fail --location --silent --show-error --max-time 90 "$root/pointify-pr-254-50321378869-3/Pointify.0.2.31.Preview.889.apk" -o preview-889.apk
+          sha256sum -c <<'EOF'
+          b214d9eda3c925cedc9160f4766a25260e09bf2127478c0a15466d2197dac74e  preview-848.apk
+          a25a3cf3ee6ba80249b6cf716bf12fcda054548f24eb8ec12160d99f1bca4b86  preview-889.apk
+          EOF
+          tools=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          for build in 848 889; do
+            "$tools" verify --print-certs "preview-$build.apk" | grep -E 'certificate SHA-256 digest: 5ed9ec9592fec30042bae9b576120d7052b0acdf487f5d33d40b97830fe440fa$'
+          done
+      - name: Enable KVM on this hosted runner
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Open 848, install 889 over it, and open again offline
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            bash -euo pipefail <<'LAB'
+            pkg=com.alroy.pointify.preview
+            adb shell svc wifi disable
+            adb shell svc data disable
+            launch() {
+              adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p "$pkg" | tee "$RUNNER_TEMP/preview-launch.txt"
+              grep -q 'Status: ok' "$RUNNER_TEMP/preview-launch.txt"
+              adb shell pidof "$pkg" | grep -Eq '[0-9]+'
+            }
+            state() {
+              adb shell dumpsys package "$pkg" | tr -d '\r'
+            }
+            adb install "$RUNNER_TEMP/preview-848.apk"
+            state | grep 'versionCode=100848'
+            launch
+            before=$(state | grep -m1 'firstInstallTime=')
+            adb install -r "$RUNNER_TEMP/preview-889.apk"
+            state | grep 'versionCode=100889'
+            after=$(state | grep -m1 'firstInstallTime=')
+            test -n "$before" && test "$before" = "$after"
+            launch
+            echo 'PASS: verified signed APKs installed in place and launched; first-install timestamp unchanged.'
+            LAB

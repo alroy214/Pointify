@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import com.alroy.pointify.core.MicroPointer
+import com.alroy.pointify.core.PointerDesign
 import com.alroy.pointify.core.PointerRenderer
 import com.alroy.pointify.core.PointerRequest
 
@@ -29,22 +30,7 @@ internal fun stillImagePointerFrames(
     )
     val width = source.bitmap.width
     val height = source.bitmap.height
-    val anchorX = if (design.microPointer) {
-        MicroPointer.pixelTip(
-            width.toFloat(),
-            design.microPointerX
-        )
-    } else {
-        source.x
-    }
-    val anchorY = if (design.microPointer) {
-        MicroPointer.pixelTip(
-            height.toFloat(),
-            design.microPointerY
-        )
-    } else {
-        source.y
-    }
+    val (anchorX, anchorY) = animationAnchor(design, source)
     try {
         val target = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         try {
@@ -81,4 +67,14 @@ internal fun stillImagePointerFrames(
     } finally {
         source.bitmap.recycle()
     }
+}
+
+private fun animationAnchor(
+    design: PointerDesign,
+    source: PointerRenderer.Rendered
+): Pair<Float, Float> {
+    if (!design.microPointer) return source.x to source.y
+    val x = MicroPointer.pixelTip(source.bitmap.width.toFloat(), design.microPointerX)
+    val y = MicroPointer.pixelTip(source.bitmap.height.toFloat(), design.microPointerY)
+    return x to y
 }

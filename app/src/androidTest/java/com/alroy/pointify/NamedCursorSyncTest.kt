@@ -66,10 +66,18 @@ class NamedCursorSyncTest {
                 service.loseNextAcknowledgement = true
                 online.value = true
             }
-            compose.waitUntil(8_000) { service.writes == 2 }
-            compose.waitForIdle()
+            // The fake counts the server commit before the IO-backed replay handles the lost reply.
+            compose.waitUntil(8_000) {
+                compose.runOnIdle {
+                    val relogged = mounted
+                    service.writes == 2 && relogged != null && relogged !== first &&
+                        relogged.failed && relogged.pending == 1
+                }
+            }
             compose.runOnIdle { online.value = false }
-            compose.waitForIdle()
+            compose.waitUntil(8_000) {
+                compose.onAllNodesWithText("Network: offline").fetchSemanticsNodes().isNotEmpty()
+            }
             compose.runOnIdle { online.value = true }
             compose.waitUntil(8_000) {
                 compose.onAllNodesWithText("Pending: 0").fetchSemanticsNodes().isNotEmpty() &&
@@ -118,6 +126,7 @@ class NamedCursorSyncTest {
                     val selected = sync?.selected
                     Text(sync?.profiles?.singleOrNull { it.id == selected }?.name ?: "No profile")
                     Text("Pending: ${sync?.pending ?: 0}")
+                    if (!online.value) Text("Network: offline")
                     if (sync != null) {
                         val context = LocalContext.current
                         NamedCursorProfileControls(

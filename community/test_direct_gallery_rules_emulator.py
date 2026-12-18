@@ -78,11 +78,12 @@ def exercise(port):
     request("/" + names[EXPERT], want=403)
     request("/" + names[VECTOR])
     write("communityAccountVisibility/" + KEY)
-    operation = "communityAccountErasureOperations/" + OPERATION
-    write(operation, data={"state": "requested"})
-    for source in (names[VECTOR], names[EXPERT]):
-        request("/" + source, want=403)
-    write(operation)
+    for key in (OPERATION, OPERATION.upper()):
+        operation = "communityAccountErasureOperations/" + key
+        write(operation, data={"state": "requested"})
+        for source in (names[VECTOR], names[EXPERT]):
+            request("/" + source, want=403)
+        write(operation)
     write(vector)
     write(expert)
     for source in (names[VECTOR], names[EXPERT]):

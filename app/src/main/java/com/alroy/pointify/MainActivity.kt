@@ -120,7 +120,8 @@ class MainActivity : ComponentActivity() {
     private fun PrivateExpertContent(state: StudioState?, model: StudioViewModel) {
         val still = remember(model) {
             val controller = ActiveStillPointerController(this, model)
-            StillImageCursorControls(
+            lateinit var controls: StillImageCursorControls
+            controls = StillImageCursorControls(
                 startCursor = controller::start,
                 stop = { key ->
                     lifecycleScope.launch {
@@ -132,8 +133,22 @@ class MainActivity : ComponentActivity() {
                             ).show()
                         }) { controller.stop(key) }
                     }
+                },
+                onSelected = { key ->
+                    lifecycleScope.launch {
+                        recoverOperation<Unit>(onFailure = {
+                            Toast.makeText(
+                                this@MainActivity,
+                                R.string.status_pointer_animation_static,
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }) {
+                            controller.startIfApplied(key) { controls.selected(it.design) }
+                        }
+                    }
                 }
             )
+            controls
         }
         val action = remember(model) { gifTrial.expertActions(model) }
         val importedTrial: (suspend (CursorGif.Clip) -> Boolean)? =

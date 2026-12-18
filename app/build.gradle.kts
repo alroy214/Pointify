@@ -174,7 +174,9 @@ android {
     }
     sourceSets.getByName("main").kotlin.directories +=
         rootProject.file("shared/android-appearance/src/main/kotlin").path
-    sourceSets.getByName("main").java.srcDir(rootProject.file("shared/android-preferences/src/main/java"))
+    sourceSets.getByName("main").java.srcDir(
+        rootProject.file("shared/android-preferences/src/main/java")
+    )
     sourceSets.getByName("main").kotlin.directories +=
         if (prPreview) "src/communityTablet/java" else "src/communityDisabled/java"
     if (prPreview) {

@@ -6,7 +6,7 @@ from preview_mount import client_env, client_path, enabled, request_shape
 DISPATCH = "/v2/community/expert/worker"
 
 
-def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, native_visibility=None):
+def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, native_visibility=None, gallery=None):
     active = BoundedSemaphore(value=1)
 
     def reply(start, status, body):
@@ -24,6 +24,8 @@ def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, native_
             from preview_visibility_host import VISIBILITY_PATHS
             if type(path) is str and path in VISIBILITY_PATHS:
                 return native_visibility(environ, start_response)
+        if type(path) is str and path.startswith("/api/expert/v2/gallery") and gallery is not None:
+            return bounded(gallery, environ, start_response)
         if type(path) is str and path.startswith("/api/expert/v2/"):
             if client is None:
                 return reply(start_response, "404 Not Found", b'{"status":"not_found"}')
@@ -120,8 +122,24 @@ def create_app(*, visibility_dependencies=None):
         visibility = open_preview_visibility(visibility_dependencies)
         if visibility is not None:
             register(visibility.close)
+    @lru_cache(maxsize=1)
+    def gallery_api():
+        from firebase_gallery_render_guest import make_gallery_wsgi
+        from firestore_server import Firestore
+        return make_gallery_wsgi(Firestore("pointify-community-preview", oauth_token=supplier or adc_supplier()))
+
+    def gallery(env, start):
+        try:
+            return gallery_api()(env, start)
+        except Exception:
+            payload = b'{"status":"unavailable"}'
+            start("503 Service Unavailable", [("Content-Type", "application/json"),
+                  ("Cache-Control", "no-store"), ("Content-Length", str(len(payload)))])
+            return [payload]
+
     app = create_render_wsgi(worker, client if enabled() else None,
-            check_worker_bearer=trusted_worker_bearer if worker_enabled else None, native_visibility=visibility)
+            check_worker_bearer=trusted_worker_bearer if worker_enabled else None, native_visibility=visibility,
+            gallery=gallery if enabled() and os.getenv("POINTIFY_GALLERY_DOWNLOADS_ENABLED") == "1" else None)
     # An app inherited from the arbiter retains the arbiter's PID.
     app.pointify_app_created_pid = os.getpid()
     return app

@@ -8,11 +8,9 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.hardware.display.DisplayManager
-import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import android.os.Parcel
 import android.os.RemoteException
 import android.os.SystemClock
 import android.util.Log
@@ -27,6 +25,8 @@ import com.alroy.pointify.core.PointerRequest
 import com.alroy.pointify.core.StudioState
 import com.alroy.pointify.core.StudioStore
 import com.alroy.pointify.core.recoverOperation
+import com.alroy.pointify.engine.PointerDisplayCapability.openInputBinder
+import com.alroy.pointify.engine.PointerDisplayCapability.readPointerDisplay
 import com.alroy.pointify.notifications.BackgroundWorkKind
 import com.alroy.pointify.notifications.BackgroundWorkNotifications
 import com.alroy.pointify.notifications.PointifyNotification
@@ -50,7 +50,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 internal enum class ScalingStartResult { INACTIVE, AWAITING_DISPLAY, REQUESTED, BLOCKED }
 
-/** Experimental Samsung-only path. Never send a guessed transaction on another firmware. */
+/** Track a pointer display only when the device exposes a known read capability. */
 internal class AdaptiveScalingService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var started = false
@@ -297,37 +297,7 @@ internal class AdaptiveScalingService : Service() {
         private const val POLL_MS = 33L
         private const val GIF_TRIAL_MS = 15_000L
         private const val RESTORE_TIMEOUT_MS = 1_000L
-        private const val VERIFIED_API = 37
-        private const val VERIFIED_TRANSACTION = 68
-        private const val DESCRIPTOR = "android.hardware.input.IInputManager"
-
-        fun isSupported(): Boolean =
-            Build.MODEL == "SM-X840" && Build.VERSION.SDK_INT == VERIFIED_API &&
-                (Build.DISPLAY + Build.FINGERPRINT + Build.VERSION.INCREMENTAL)
-                    .contains("X840XXU2AZJA")
-
-        private fun openInputBinder(): IBinder {
-            check(isSupported())
-            val binder = Class.forName("android.os.ServiceManager")
-                .getMethod("getService", String::class.java).invoke(null, "input") as? IBinder
-            checkNotNull(binder) { "Input binder unavailable" }
-            check(binder.interfaceDescriptor == DESCRIPTOR)
-            return binder
-        }
-
-        private fun readPointerDisplay(binder: IBinder): Int {
-            val data = Parcel.obtain()
-            val reply = Parcel.obtain()
-            try {
-                data.writeInterfaceToken(DESCRIPTOR)
-                check(binder.transact(VERIFIED_TRANSACTION, data, reply, 0))
-                reply.readException()
-                return reply.readInt()
-            } finally {
-                reply.recycle()
-                data.recycle()
-            }
-        }
+        fun isSupported(): Boolean = PointerDisplayCapability.isSupported()
 
         fun displayChanges(context: Context) = callbackFlow {
             val manager = requireNotNull(context.getSystemService(DisplayManager::class.java))

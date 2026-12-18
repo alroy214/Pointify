@@ -59,7 +59,7 @@ before(async () => {
   const text = baseline.toString('utf8');
   const ending = /\n[ \t]*}\s*\n[ \t]*}\s*$/;
   assert.match(text, ending);
-  const rules = text.replace(ending, '\n' + fragment + '\n  }\n}\n');
+  const rules = text.replace(ending, () => '\n' + fragment + '\n  }\n}\n');
   env = await initializeTestEnvironment({ projectId, firestore: { rules } });
   await env.clearFirestore();
   await seeded('config/community', { enabled: true, publicReadEnabled: true, writesEnabled: true });

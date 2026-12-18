@@ -1,5 +1,5 @@
 """V2 owner review and public read API. No endpoint accepts user media."""
-from base64 import b64encode
+from base64 import b64decode, b64encode
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from hmac import compare_digest
@@ -9,6 +9,7 @@ import re
 from firestore_server import Timestamp, decode_fields, fields, native_erasure_operation_path, native_erasure_row_is_absent
 from read_recipe_slot import read_owned_recipe_slot
 from vector_gallery_guest import CatalogUnavailable, latest_vector
+from vector_gallery_media import vector_svg
 
 ID = r"[0-9a-f]{64}"
 UID = re.compile(r"[A-Za-z0-9_-]{1,128}")
@@ -18,6 +19,7 @@ OWNER = re.compile(BASE + r"jobs/([0-9a-f]{64})(?:/(review|publish|acceptance-re
 SLOT = re.compile(BASE + r"slots/(10|[1-9])")
 GUEST = re.compile(BASE + f"public/({ID})")
 GALLERY_DOWNLOAD = re.compile(BASE + f"gallery-download/({ID})")
+MIXED_MEDIA = re.compile(BASE + f"community-gallery/v1/(expert|vector)/({ID})/(preview|download)")
 MIMES = {"image/png", "image/gif"}
 REVIEW_LIFETIME = timedelta(minutes=15)
 
@@ -400,6 +402,26 @@ def _gallery_feed(db):
 
 
 
+def _mixed_media(db, kind, identifier, mode):
+    if kind == "expert":
+        profile = _gallery_download(db, identifier)
+        if mode == "preview":
+            return "image/png", b64decode(json.loads(profile)["image"], validate=True)
+        return "application/json", profile
+    c, e = _read(db, ("config/community", "config/expertRecipeQueue"))
+    _policy(c, e, public=True)
+    if e.get("galleryCatalogEnabled") is not True:
+        raise Unavailable()
+    # A link is bound to one publication (including its first timestamp).
+    # The public gallery only advertises the most recent candidates. Expired
+    # links are not kept in a durable store and never resolve to another item.
+    for item in latest_vector(_gallery_timestamp, include_profile=True):
+        if item["id"] == identifier:
+            profile = item["profile"]
+            return ("image/svg+xml", vector_svg(profile)) if mode == "preview" else ("application/json", profile)
+    raise Unavailable()
+
+
 def _combined_gallery(db):
     expert = _gallery_feed(db)["items"]
     vector = latest_vector(_gallery_timestamp)
@@ -453,6 +475,7 @@ def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezo
             owner = OWNER.fullmatch(path)
             guest = GUEST.fullmatch(path)
             download = GALLERY_DOWNLOAD.fullmatch(path)
+            mixed = MIXED_MEDIA.fullmatch(path)
             slot = SLOT.fullmatch(path)
             if guest and method == "GET":
                 mime, body = _guest(db, guest[1])
@@ -461,6 +484,12 @@ def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezo
                 disposition = [("Content-Disposition", 'attachment; filename="community-cursor.pointify"')]
             elif path == BASE + "catalog" and method == "GET":
                 body = json.dumps(_feed(db)).encode()
+            elif mixed and method == "GET":
+                mime, body = _mixed_media(db, mixed[1], mixed[2], mixed[3])
+                if mixed[3] == "download":
+                    disposition = [("Content-Disposition", 'attachment; filename="community-cursor.pointify"')]
+                elif mime == "image/svg+xml":
+                    disposition = [("Content-Security-Policy", "default-src 'none'; sandbox")]
             elif path == BASE + "community-gallery/v1" and method == "GET":
                 body = json.dumps(_combined_gallery(db)).encode()
             elif path == BASE + "gallery-catalog" and method == "GET":

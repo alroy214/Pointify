@@ -6,6 +6,7 @@ from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from firestore_server import decode_fields
+from vector_gallery_media import Unavailable as InvalidVector, vector_profile
 
 PROJECT = "pointify-community-preview"
 DOCUMENTS = f"projects/{PROJECT}/databases/(default)/documents"
@@ -43,7 +44,7 @@ def request(suffix, payload=None, *, exact=False):
     except (OSError, ValueError):
         raise CatalogUnavailable() from None
 
-def latest_vector(timestamp, get=request):
+def latest_vector(timestamp, get=request, *, include_profile=False):
     # Listing is not authority: each candidate must also pass an exact
     # credential-free GET, whose rules check owner visibility and erasure.
     previous, after, selected = None, None, []
@@ -94,7 +95,14 @@ def latest_vector(timestamp, get=request):
                 # Reused/restored slot raced the query. Never substitute a different revision.
                 raise CatalogUnavailable()
             public_id = sha256(("pointify-gallery-vector-v1\n" + name + "\n" + published).encode()).hexdigest()
-            selected.append({"id": public_id, "publishedAt": published})
+            try:
+                profile = vector_profile(data, owner_visible=True)
+            except InvalidVector:
+                continue
+            result = {"id": public_id, "publishedAt": published}
+            if include_profile:
+                result["profile"] = profile
+            selected.append(result)
             if len(selected) == 3:
                 return selected
         if count < PAGE_SIZE:

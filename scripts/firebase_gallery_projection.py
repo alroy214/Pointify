@@ -48,3 +48,56 @@ def plan(vector, expert, *, cutoff, vector_complete, expert_complete):
     return {"schema": 1, "ids": [row[2] for row in window]}, {
         row[2]: row[3] for row in window
     }, {row[2]: row[4] for row in window}
+
+
+def write_preview_projection(db, read_verified_sources, *, cutoff, apply=False):
+    """Use a Firestore transaction; dry-run by default and never enable gallery reads.
+
+    read_verified_sources(tx) must independently attest a bounded current source
+    read for both categories. It returns (vectors, experts, completed_vector,
+    completed_expert) without media or other private data. Do not wire a cached
+    list, an unverified attribution fallback, or a publicly callable writer.
+    """
+    if db.prefix != "projects/pointify-community-preview/databases/(default)/documents":
+        raise Unavailable()
+
+    def update(tx):
+        vector, expert, vector_complete, expert_complete = read_verified_sources(tx)
+        manifest, metadata, private = plan(
+            vector, expert, cutoff=cutoff, vector_complete=vector_complete,
+            expert_complete=expert_complete,
+        )
+        index_path = ("communityGalleryCandidates", "latest")
+        previous = db.read(tx, index_path)[0]
+        if previous is None:
+            old = set()
+        else:
+            data = previous.fields
+            if data.get("schema") != 1 or type(data.get("ids")) is not list:
+                raise Unavailable()
+            identifiers = data["ids"]
+            if len(identifiers) > LIMIT or any(type(i) is not str or not ID.fullmatch(i) for i in identifiers):
+                raise Unavailable()
+            old = set(identifiers)
+        retired = sorted(old - set(metadata))
+        summary = {"candidates": len(metadata), "retired": len(retired), "applied": apply is True}
+        if apply is not True:
+            return summary, []
+        writes = []
+        # Fixed collections only. Write the generation atomically with the index.
+        for ident in manifest["ids"]:
+            public_fields = dict(metadata[ident])
+            binding = dict(private[ident])
+            # Preserve Firestore timestamp types without serializing UID in public data.
+            from firestore_server import Timestamp
+            public_fields["publishedAt"] = Timestamp(public_fields["publishedAt"])
+            binding["publishedAt"] = Timestamp(binding["publishedAt"])
+            writes.append(db.write(("communityGalleryEntries", ident), public_fields))
+            writes.append(db.write(("communityGalleryBindings", ident), binding))
+        for ident in retired:
+            for collection in ("communityGalleryEntries", "communityGalleryBindings"):
+                writes.append({"delete": db.path((collection, ident))})
+        writes.append(db.write(index_path, manifest))
+        return summary, writes
+
+    return db.transact(update, read_only=apply is not True)

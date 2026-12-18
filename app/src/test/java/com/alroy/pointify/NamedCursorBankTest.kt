@@ -54,6 +54,17 @@ class NamedCursorBankTest {
         }
     }
 
+    @Test
+    fun initializesFirstNamedProfileFromLegacyWithoutCarryingDeviceAppearance() {
+        val pointer = pointer("Previously backed up")
+        val legacy = StudioBackups.capture(studio.copy(saved = listOf(pointer), dynamic = true))
+        val original = encodeNamedArchive(legacy) { error("No image") }
+        val named = profile("Tablet").copy(archive = encodeNamedLegacyMigration(original))
+        assertEquals(listOf(pointer), named.archive().metadata.saved)
+        assertEquals(studio.dynamic, named.archive().metadata.settings.dynamic)
+        assertEquals(legacy, named.copy(archive = original).archive().metadata)
+    }
+
     private fun pointer(name: String) =
         SavedPointer(UUID.randomUUID().toString(), name, studio.draft)
 

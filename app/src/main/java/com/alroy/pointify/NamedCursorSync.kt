@@ -81,7 +81,12 @@ internal class NamedCursorSync(
         val name = recoverOperation(onFailure = { "Device" }) {
             validateProfileName(Build.MODEL.trim().take(PointerLimits.MAX_NAME_LENGTH))
         }
-        createFrom(revision, emptyList(), id, name)
+        check(active())
+        val legacy = gateway.review(bound.session)?.bytes
+        val initial = withContext(Dispatchers.IO) {
+            legacy?.let(::encodeNamedLegacyMigration)
+        }
+        createFrom(revision, emptyList(), id, name, initial)
     }
 
     suspend fun select(id: UUID) = serial.withLock {
@@ -102,12 +107,13 @@ internal class NamedCursorSync(
         revision: CloudBackupRevision?,
         list: List<NamedCursorProfile>,
         id: UUID,
-        name: String
+        name: String,
+        initial: ByteArray? = null
     ) {
-        val empty = withContext(Dispatchers.IO) {
+        val archive = initial ?: withContext(Dispatchers.IO) {
             encodeNamedArchive(StudioBackups.capture(StudioState())) { error("No images") }
         }
-        val next = list + NamedCursorProfile(id, name, empty)
+        val next = list + NamedCursorProfile(id, name, archive)
         repository.write(revision, next, ::active)
         persistSelection(id, next)
     }
@@ -221,6 +227,13 @@ internal fun updateNamedCursor(
             if (id == newImage) checkNotNull(bytes) else before.images.getValue(id)
         }
     )
+}
+
+internal fun encodeNamedLegacyMigration(bytes: ByteArray): ByteArray {
+    require(bytes.size in 1..MAX_CLOUD_BACKUP_BYTES)
+    val old = bytes.inputStream().use(StudioBackupFiles::read)
+    val cursorsOnly = StudioBackups.capture(StudioState(saved = old.metadata.saved))
+    return encodeNamedArchive(cursorsOnly) { old.images.getValue(it) }
 }
 
 internal fun encodeNamedArchive(

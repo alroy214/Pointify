@@ -6,6 +6,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.test.platform.app.InstrumentationRegistry
 import com.alroy.pointify.core.LocalImages
+import com.alroy.pointify.core.SavedPointer
+import com.alroy.pointify.core.StudioBackups
 import com.alroy.pointify.core.StudioState
 import com.alroy.pointify.core.StudioStore
 import java.util.UUID
@@ -61,7 +63,10 @@ class NamedCursorSyncTest {
                 }
             }
             val bank = NamedCursorBank.read(checkNotNull(service.backup).bytes, service.account)
-            assertEquals(expected, bank.single().archive().metadata.saved.single().name)
+            assertEquals(
+                listOf("Earlier backup", expected),
+                bank.single().archive().metadata.saved.map { it.name }
+            )
             val now = runBlocking { store.states.first() }
             assertEquals(before, now.copy(saved = now.saved.filterNot { it.id == localId }))
             assertEquals(2, service.writes)
@@ -98,8 +103,17 @@ class NamedCursorSyncTest {
             writes++
         }
 
-        override suspend fun review(session: CloudBackupSession): CloudBackupSnapshot? =
-            error("Not v1")
+        override suspend fun review(session: CloudBackupSession): CloudBackupSnapshot {
+            check(isCurrent(session))
+            val initial = StudioState()
+            val pointer =
+                SavedPointer(UUID.randomUUID().toString(), "Earlier backup", initial.draft)
+            val meta = StudioBackups.capture(initial.copy(saved = listOf(pointer)))
+            return CloudBackupSnapshot(
+                object : CloudBackupRevision {},
+                encodeNamedArchive(meta) { error("No image") }
+            )
+        }
 
         override suspend fun save(
             session: CloudBackupSession,

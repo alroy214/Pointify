@@ -15,10 +15,14 @@
   local save. No durable offline queue is included.
 - New named data is available as an account-only library. Deliberate copy to
   the device uses additive restore. Existing local designs, appearance and
-  pointer state are never replaced on login. Local-only deletion is not a cloud
+  pointer state are never replaced on login. When the bank is empty, only the
+  currently verified account's existing v1 cursor bytes seed the first device
+  profile; v1 and device storage are left untouched. Local-only deletion is not a cloud
   delete; whole-account erasure removes both exact leaves.
 - The packaged `enableNamedCursorProfiles` flag is false if absent. It is only
-  honored for Preview when existing account backup is enabled. In Firebase
+  honored for Preview when existing account backup is enabled. The staging
+  script only sets it from explicit `POINTIFY_PREVIEW_NAMED_CURSOR_PROFILES=true`;
+  it remains omitted from ordinary builds. In Firebase
   `config/privateBackup.namedProfilesEnabled` is also independently false if
   absent. A verified owner must already have a trusted generation entry from
   the existing erasure preparation path; never synthesize it from client input.

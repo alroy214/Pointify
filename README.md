@@ -47,6 +47,8 @@ Start with a preset, customize the shape and click point, then save it to your l
 
 ### Latest from the Community
 
+Last updated: 2026-12-18 11:41 UTC
+
 No public Community cursors are available right now.
 
 <!-- community-gallery:end -->

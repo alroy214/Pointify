@@ -12,12 +12,14 @@ CAP = 48
 
 
 def native_erasure_operation_path(uid):
-    # Same canonical hash and collection as the newer Preview client/rules.
-    # This deployment baseline predates the shared transport helper.
     if not is_match(uid, UID):
         raise Unavailable()
     key = sha256(("pointify-preview-erasure:" + uid).encode("ascii")).hexdigest()
     return "communityAccountErasureOperations", key
+
+
+class SourceUnavailable(Unavailable):
+    """A fixed local category, without a document or upstream error name."""
 
 
 def _listed(db, tx, collection, mask, id_pattern):
@@ -92,9 +94,11 @@ def read_verified_sources(db, tx):
     if db.prefix != PREFIX or not tx:
         raise Unavailable()
     vector, expert = [], []
+    phase = "vector_query"
     try:
         vector_fields = ("status", "ownerUid", "publishedAt", "hasImage", "version", "pointer")
         for ident, moment, data in _listed(db, tx, "designs", vector_fields, VECTOR_ID):
+            phase = "vector_visibility"
             uid = data.get("ownerUid")
             if not is_match(uid, UID) or ident.rsplit("_", 1)[0] != uid or not _visible(db, tx, uid):
                 continue
@@ -103,20 +107,23 @@ def read_verified_sources(db, tx):
             except InvalidVector:
                 continue
             vector.append({"sourceId": ident, "publishedAt": moment})
+        phase = "expert_query"
         expert_fields = ("status", "ownerKey", "publishedAt", "mime", "hotspotX", "hotspotY")
         for ident, moment, data in _listed(db, tx, "expertV2PublicMedia", expert_fields, ID):
             if data.get("mime") != "image/png" or not all(
                     type(data.get(k)) in (int, float) and 0 <= data[k] <= 0.99
                     for k in ("hotspotX", "hotspotY")):
                 continue
+            phase = "expert_attribution"
             key = data.get("ownerKey")
             uid = resolve_expert_owner(db, tx, ident, key) if is_match(key, ID) else None
+            phase = "expert_visibility"
             if uid is not None and _visible(db, tx, uid, key):
                 expert.append({"sourceId": ident, "publishedAt": moment, "ownerUid": uid})
-    except (KeyError, TypeError, ValueError, AttributeError):
-        raise Unavailable() from None
+    except (Unavailable, KeyError, TypeError, ValueError, AttributeError):
+        raise SourceUnavailable(phase) from None
     if max(len(vector), len(expert)) > LIMIT:
-        raise Unavailable()
+        raise SourceUnavailable("candidate_limit")
     return vector, expert, True, True
 
 

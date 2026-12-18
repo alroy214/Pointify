@@ -266,10 +266,11 @@ internal fun ToggleRow(
     title: String,
     subtitle: String,
     checked: Boolean,
+    modifier: Modifier = Modifier,
     onChange: (Boolean) -> Unit
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .heightIn(min = StudioDimensions.MinTouchTarget)
             .clip(RoundedCornerShape(12.dp))

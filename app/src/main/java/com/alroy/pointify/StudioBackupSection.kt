@@ -146,6 +146,7 @@ private fun StudioAccountBackupCard(
                 StudioCloudBackupActions(gateway, executor, canStart, operations, {
                     current
                 }, feedback)
+                PrivateCursorProfileReview(gateway, executor, canStart)
             }
         }
     }

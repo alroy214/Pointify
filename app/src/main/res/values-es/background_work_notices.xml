@@ -1,6 +1,5 @@
 <resources>
     <string name="work_notices_title">Notificaciones de actividad en segundo plano</string>
-    <string name="work_notices_summary">Avisos opcionales sobre actualizaciones, descargas, animación del puntero y escala de pantalla. Esta opción no cambia cómo funcionan.</string>
     <string name="work_notices_system_blocked">Android está bloqueando las notificaciones de Pointify.</string>
     <string name="work_notices_question">¿Recibir notificaciones en segundo plano?</string>
     <string name="work_notices_offer_update">Iniciaste una búsqueda de actualizaciones. ¿Quieres recibir avisos opcionales, por ejemplo cuando haya una actualización? La búsqueda continuará en cualquier caso.</string>
@@ -9,4 +8,7 @@
     <string name="work_notices_offer_display_size">Ajustaste la escala de pantalla. ¿Quieres recibir avisos opcionales? El ajuste se aplicará en cualquier caso.</string>
     <string name="work_notices_enable">Activar</string>
     <string name="work_notices_skip">Dejar desactivadas</string>
+    <string name="download_notice_channel">Descargas</string>
+    <string name="download_notice_running">Descargando una actualización…</string>
+    <string name="download_notice_complete">Actualización descargada. Abre Pointify para verificarla.</string>
 </resources>

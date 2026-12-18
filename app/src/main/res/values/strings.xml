@@ -372,4 +372,7 @@
     <string name="designer_word_check_legend">✓ Recognized cue · ✗ Unsupported · ? Not verified</string>
     <string name="designer_word_check_unavailable">This input mode cannot verify words individually.</string>
     <string name="status_system_pointer_enabler_required">To apply a system cursor with this GitHub build, enable Pointify Enabler. You can still design and save cursors.</string>
+    <string name="external_pointify_import_title">Import Pointify design?</string>
+    <string name="external_pointify_import_message">Save this file in My designs. It will not change your active cursor.</string>
+    <string name="external_pointify_import_action">Import</string>
 </resources>

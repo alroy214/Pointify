@@ -3,6 +3,7 @@ package com.alroy.pointify
 import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.net.Uri
 import java.io.File
 import java.io.IOException
@@ -12,6 +13,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+
+private const val INSTALLED_VERSION = "installed-version"
+private const val NONE = -1L
+private const val CACHE_TTL = 6 * 60 * 60 * 1000L
 
 internal data class UpdateDownloadTarget(
     val revision: String,
@@ -47,9 +52,10 @@ internal class AppUpdateDownload(private val context: Context) {
     private val prefs = context.getSharedPreferences("update-download", Context.MODE_PRIVATE)
     private val files = UpdateApkFiles(context)
     private val ready get() = files.ready
+    private var runningNoticePosted = false
 
     suspend fun start(target: UpdateDownloadTarget, title: String) = serialized {
-        validate(target)
+        validate(context, target)
         clearStale(target)
         if (prefs.getLong(ID, NONE) == NONE && !ready.isFile) {
             val dir =
@@ -62,10 +68,11 @@ internal class AppUpdateDownload(private val context: Context) {
                 .setTitle(title)
                 .setMimeType("application/octet-stream")
                 .setDestinationInExternalFilesDir(context, null, stage.name)
-                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_HIDDEN)
             val id = downloads.enqueue(request)
             if (!prefs.edit().putString(KEY, target.key).putString(REVISION, target.revision)
-                    .putLong(INSTALLED_VERSION, installedVersion(context)).putLong(ID, id).commit()
+                    .putLong(INSTALLED_VERSION, installedVersion(context)).putLong(ID, id)
+                    .putBoolean(OWN_NOTICE, true).commit()
             ) {
                 downloads.remove(id)
                 throw IOException("Cannot save update transfer")
@@ -74,7 +81,7 @@ internal class AppUpdateDownload(private val context: Context) {
     }
 
     suspend fun progress(target: UpdateDownloadTarget): UpdateProgress = serialized {
-        validate(target)
+        validate(context, target)
         clearStale(target)
         val id = prefs.getLong(ID, NONE)
         if (ready.isFile) {
@@ -87,6 +94,7 @@ internal class AppUpdateDownload(private val context: Context) {
         }
         if (id == NONE) return@serialized UpdateProgress(UpdateTransfer.IDLE)
         val observed = downloads.observeUpdate(id)
+        updateRunningNotice(observed, target.release.bytes)
         when {
             observed.bytes > target.release.bytes || observed.stage == UpdateTransfer.FAILED -> {
                 clear()
@@ -96,7 +104,7 @@ internal class AppUpdateDownload(private val context: Context) {
                 try {
                     files.verifyTransfer({
                         downloads.openDownloadedFile(id)
-                    }, target) { validate(target) }
+                    }, target) { validate(context, target) }
                     UpdateProgress(UpdateTransfer.READY, target.release.bytes)
                 } finally {
                     removeTransfer(id)
@@ -114,52 +122,63 @@ internal class AppUpdateDownload(private val context: Context) {
         val previous = prefs.getString(REVISION, null)
         val changedSource = previous != null &&
             previous != AppUpdateStore(context).settings().sourceRevision
-        if (changedSource || expiredOrReplaced()) clear()
+        if (changedSource || expiredOrReplaced(context, prefs, ready)) clear()
     }
 
     suspend fun installIntent(target: UpdateDownloadTarget): Intent = serialized {
-        validate(target)
+        validate(context, target)
         if (prefs.getString(KEY, null) != target.key || ready.length() != target.release.bytes) {
             throw IOException("No verified update")
         }
         files.verifyPackage(ready, target)
-        validate(target)
+        validate(context, target)
         UpdateInstaller.intent(context, ready)
-    }
-
-    private fun expiredOrReplaced(): Boolean {
-        val installed = prefs.getLong(INSTALLED_VERSION, NONE)
-        val replaced = installed != NONE && installed != installedVersion(context)
-        val expired = ready.isFile && System.currentTimeMillis() - ready.lastModified() > CACHE_TTL
-        return replaced || expired
-    }
-
-    private fun validate(target: UpdateDownloadTarget) {
-        val current = AppUpdateStore(context).settings()
-        val currentSelection = target.channel == current.channel &&
-            target.revision == current.sourceRevision
-        val validAsset = CustomUpdateSource.validate(target.url) != null &&
-            UpdateApkPolicy.validSize(target.release.bytes)
-        val newerPinned = (target.release.apkVersionCode ?: 0L) > installedVersion(context) &&
-            target.release.sha256 != null
-        val validPreview = context.packageName != PREVIEW_UPDATE_PACKAGE || newerPinned
-        val supported = AppUpdates.canUpdate(context, target.channel) && validPreview
-        if (!supported || !currentSelection || !validAsset) {
-            throw IOException("Update source is no longer valid")
-        }
     }
 
     private fun clearStale(target: UpdateDownloadTarget) {
         val previous = prefs.getString(KEY, null)
-        if ((previous != null && previous != target.key) || expiredOrReplaced()) clear()
+        val changedTarget = previous != null && previous != target.key
+        if (changedTarget || expiredOrReplaced(context, prefs, ready)) clear()
+    }
+
+    /** The broadcast is only a hint; DownloadManager and the app's current selection are authoritative. */
+    suspend fun notifyCompletion(id: Long): Unit = serialized {
+        val current = AppUpdateStore(context).settings()
+        val owned = id != NONE && prefs.getLong(ID, NONE) == id &&
+            prefs.getBoolean(OWN_NOTICE, false)
+        val sameSource = prefs.getString(REVISION, null) == current.sourceRevision
+        if (!owned || !sameSource || expiredOrReplaced(context, prefs, ready)) {
+            return@serialized
+        }
+        when (downloads.observeUpdate(id).stage) {
+            UpdateTransfer.READY -> UpdateDownloadNotifications.complete(context)
+            UpdateTransfer.FAILED -> UpdateDownloadNotifications.clear(context)
+            else -> Unit
+        }
+    }
+
+    private fun updateRunningNotice(progress: UpdateProgress, expectedBytes: Long) {
+        if (!prefs.getBoolean(OWN_NOTICE, false)) return
+        if (progress.stage == UpdateTransfer.RUNNING && progress.bytes <= expectedBytes) {
+            if (!runningNoticePosted) {
+                runningNoticePosted = UpdateDownloadNotifications.running(context)
+            }
+        } else if (progress.stage != UpdateTransfer.READY) {
+            runningNoticePosted = false
+            UpdateDownloadNotifications.clear(context)
+        }
     }
 
     private fun removeTransfer(id: Long) {
+        runningNoticePosted = false
+        UpdateDownloadNotifications.clear(context)
         downloads.remove(id)
         prefs.edit().remove(ID).commit()
     }
 
     private fun clear() {
+        runningNoticePosted = false
+        UpdateDownloadNotifications.clear(context)
         val id = prefs.getLong(ID, NONE)
         if (id != NONE) downloads.remove(id)
         Files.deleteIfExists(ready.toPath())
@@ -174,10 +193,30 @@ internal class AppUpdateDownload(private val context: Context) {
         const val ID = "id"
         const val KEY = "key"
         const val REVISION = "revision"
-        const val INSTALLED_VERSION = "installed-version"
-        const val NONE = -1L
-        const val CACHE_TTL = 6 * 60 * 60 * 1000L
+        const val OWN_NOTICE = "app-download-channel"
         val lock = Mutex()
+    }
+}
+
+private fun expiredOrReplaced(context: Context, prefs: SharedPreferences, ready: File): Boolean {
+    val installed = prefs.getLong(INSTALLED_VERSION, NONE)
+    val replaced = installed != NONE && installed != installedVersion(context)
+    val expired = ready.isFile && System.currentTimeMillis() - ready.lastModified() > CACHE_TTL
+    return replaced || expired
+}
+
+private fun validate(context: Context, target: UpdateDownloadTarget) {
+    val current = AppUpdateStore(context).settings()
+    val currentSelection = target.channel == current.channel &&
+        target.revision == current.sourceRevision
+    val validAsset = CustomUpdateSource.validate(target.url) != null &&
+        UpdateApkPolicy.validSize(target.release.bytes)
+    val newerPinned = (target.release.apkVersionCode ?: 0L) > installedVersion(context) &&
+        target.release.sha256 != null
+    val validPreview = context.packageName != PREVIEW_UPDATE_PACKAGE || newerPinned
+    val supported = AppUpdates.canUpdate(context, target.channel) && validPreview
+    if (!supported || !currentSelection || !validAsset) {
+        throw IOException("Update source is no longer valid")
     }
 }
 

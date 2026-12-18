@@ -255,6 +255,7 @@ internal class FirebaseSparkNativePreparation(context: Context, app: FirebaseApp
                 "profiles" -> id == uid && parts[2] == "blocks"
                 "designs" -> (ownSlot() && parts[2] == "payload" && parts[3] == "icon") ||
                     (parts[2] in SOCIAL_LEAVES && parts[3] == uid)
+                "expertV2Ratings" -> HEX.matches(id) && parts[2] == "stars" && parts[3] == uid
                 "expertPublications" -> ownSlot() && parts[2] == "media" && parts[3] == "current"
                 "expertRecipeRequests" -> id == uid && parts[2] == "slots" && parts[3] in SLOTS
                 "pointifyPrivateBackups" -> id == uid && parts[2] == "snapshots" && parts[3] == "current"

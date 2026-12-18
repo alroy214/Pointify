@@ -17,6 +17,8 @@ class PointifyNotificationTest {
         assertEquals(1301, PointifyNotification.ADAPTIVE_SCALING.notificationId)
         assertEquals("backup_restore", PointifyNotification.BACKUP_RESTORE.channelId)
         assertEquals(6303, PointifyNotification.BACKUP_RESTORE.notificationId)
+        assertEquals("background_downloads", PointifyNotification.UPDATE_DOWNLOAD.channelId)
+        assertEquals(6304, PointifyNotification.UPDATE_DOWNLOAD.notificationId)
     }
 
     @Test

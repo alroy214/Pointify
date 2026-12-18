@@ -1,6 +1,5 @@
 <resources>
     <string name="work_notices_title">Background work notifications</string>
-    <string name="work_notices_summary">Optional updates about app updates, downloads, pointer animation, and display scaling. This does not change how they work.</string>
     <string name="work_notices_system_blocked">Android is blocking Pointify notifications.</string>
     <string name="work_notices_question">Get background notifications?</string>
     <string name="work_notices_offer_update">You started an update check. Allow optional background notices, including when an update is available? Your work continues either way.</string>

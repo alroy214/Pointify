@@ -264,12 +264,13 @@ internal fun ResetButton(section: String, reset: () -> Unit) {
 @Composable
 internal fun ToggleRow(
     title: String,
-    subtitle: String,
+    subtitle: String?,
     checked: Boolean,
+    modifier: Modifier = Modifier,
     onChange: (Boolean) -> Unit
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .heightIn(min = StudioDimensions.MinTouchTarget)
             .clip(RoundedCornerShape(12.dp))
@@ -278,11 +279,13 @@ internal fun ToggleRow(
     ) {
         Column(Modifier.weight(1f)) {
             Text(title, fontWeight = FontWeight.Medium)
-            Text(
-                subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
         Spacer(Modifier.width(StudioDimensions.ContentGap))
         // The parent owns the single toggle action and accessibility state.

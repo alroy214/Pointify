@@ -9,9 +9,8 @@ No new host, credentials in GitHub or public access to canonical media collectio
 - Every candidate from that index is then read as an anonymous Firestore guest.
   Its rules recheck the current canonical publication, its original timestamp,
   and account visibility. No private attributes or media bytes leave the reader.
-- The separately documented guest index and private stage are not live. The
-  production README publisher uses the Preview guest HTTPS catalog below when
-  that transport has been activated. It does not publish a cached or incomplete list.
+- The separately documented guest index and private stage are not live. The Firebase-only checker deliberately does not touch the README until there is
+  a supported direct public preview/download path. It does not publish a cached or incomplete list.
 - No changes to the existing app catalog, Expert publisher, release feed or
   signed build. Direct gallery rules are a fragment; never deploy them as the
   standalone ruleset.
@@ -33,39 +32,24 @@ credentials stop the stage. This draft does not provision or refresh an identity
 so unattended staging needs an approved renewable credential source before
 activation. Do not use a broad service-account key or production credentials.
 
-### Existing Render Preview download transport
+### Rules review and public delivery
 
-The existing Preview host can serve these anonymous GET routes using its
-existing Firebase Preview server identity:
+Use `community/compose_direct_gallery_rules.py` to insert the fragment in an
+exact reviewed Preview baseline after checking its SHA-256. The composer never
+deploys the candidate. Run `community/test_direct_gallery_rules_emulator.py`
+against a disposable loopback Firestore emulator started as
+`demo-pointify-gallery` with the composed rules. The synthetic fixture exercises
+anonymous exact GET for Vector and Expert, no list or client writes, private binding
+denial, immediate hide/erase denial, deletion, and the gallery config switch.
 
-- `/api/expert/v2/gallery-catalog`: latest verifiable entries only; each entry
-  contains an opaque `id`, `type`, and canonical `publishedAt`.
-- `/api/expert/v2/gallery/{id}/preview`: validated SVG or the stored Expert PNG.
-- `/api/expert/v2/gallery/{id}/download.pointify`: a portable attachment.
+The scheduled Firebase-only workflow checks public metadata but does not write
+the README. Rules alone do not populate the index: the protected Preview writer
+must apply a current transaction through `project_current_preview_gallery`. Its
+default is dry-run. The app's existing catalog and static samples are separate.
 
-Each request uses a fresh read-only snapshot. The opaque ID binds to the
-publication, and eligibility is checked again before the masked payload read.
-File routes only resolve entries currently eligible in the latest-three window.
-No render worker, signed URL, redirect, or hosting addition is needed. The
-routes require the existing Preview mount, `POINTIFY_GALLERY_DOWNLOADS_ENABLED=1`,
-and an enabled `config/communityGallery` document alongside the existing public
-Community and Expert flags. Until deployed and enabled, these routes are not live.
-Link to Community previews instead of embedding cached copies in the README.
-
-### Hourly README publisher
-
-The separately gated `COMMUNITY_GALLERY_PUBLISH_ENABLED=true` job runs on
-the existing hourly schedule from main. It uses the fixed HTTPS Preview
-catalog and the existing server identity indirectly as a guest, with **no
-Firebase credentials in GitHub**. It updates only the marker block in
-`README.md` and commits only when eligible entries change. Invalid, denied,
-or incomplete responses leave the file untouched; an authenticated valid
-empty result is not required, since the public endpoint returns an explicit
-empty list only on a successful fresh snapshot.
-
-Community previews are links, not inline images copied through GitHub's
-image cache. Git contains the opaque public links only, never cursor payloads.
-The existing three fixed samples, application update feeds, and release
-workflow are unchanged. Do not enable the job until the configured Preview
-origin can serve both public routes and reject the same direct URLs when
-a candidate is hidden or erased. GitHub branch protection still applies.
+Anonymous Firestore REST GET returns JSON metadata, not an image or attachable
+`.pointify` file. Do not put a Firestore metadata URL behind a download label,
+write revocable Community payloads into Git history, or reintroduce a Render
+fallback. Public preview/download still needs a verified rules-backed serving
+path on Firebase that uses fresh eligibility and does not issue persistent
+download tokens. No additional hosting service or billing is configured here.

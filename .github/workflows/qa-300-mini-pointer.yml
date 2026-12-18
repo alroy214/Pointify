@@ -1,0 +1,64 @@
+name: Pointify mini-pointer issue 300 QA
+on:
+  push:
+    branches: ['qa/300-mini-pointer-instrumentation']
+permissions:
+  contents: read
+jobs:
+  exact-mini-pointer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          ref: 525bd026bb92b19c2f2dd7c66df12fbaf91dff0a
+      - name: Verify tested revision
+        run: test "$(git rev-parse HEAD)" = '525bd026bb92b19c2f2dd7c66df12fbaf91dff0a'
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '9.3.1'
+      - uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+      - name: Enable runner KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          script: |
+            gradle :app:connectedDebugAndroidTest '-Pandroid.testInstrumentationRunnerArguments.class=com.alroy.pointify.MicroPointerRtlTest,com.alroy.pointify.engine.MicroPointerRasterTest'
+      - name: Verify all five expected tests ran
+        run: |
+          python3 - <<'PY'
+          from collections import Counter
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          package = "com.alroy.pointify"
+          expected = {
+              (f"{package}.MicroPointerRtlTest", "markerRendersInPhysicalTopLeftEvenInRtl"),
+              (f"{package}.engine.MicroPointerRasterTest", "microTipIsPhysicalTopLeftAcrossDensitiesAndDoesNotChangeStoredHotspot"),
+              (f"{package}.engine.MicroPointerRasterTest", "localSnapshotRoundTripsButDefaultKeepsLegacyShapeAndAnimationSelection"),
+              (f"{package}.engine.MicroPointerRasterTest", "explicitAxesMoveTheNativeTipAndResetPreservesTheOrdinaryHotspot"),
+              (f"{package}.engine.MicroPointerRasterTest", "animationMovesContentAroundTheFixedTagAndNativeSourceDoesNotBakeItIn"),
+          }
+          seen = Counter()
+          for path in Path("app/build/outputs/androidTest-results/connected").rglob("TEST-*.xml"):
+              for case in ET.parse(path).iter("testcase"):
+                  key = case.get("classname"), case.get("name")
+                  if key in expected:
+                      assert all(case.find(tag) is None for tag in ("failure", "error", "skipped")), key
+                      seen[key] += 1
+          assert seen == Counter(expected), f"Expected five mini-pointer cases once; saw {seen}"
+          print("Five exact mini-pointer instrumentation cases passed")
+          PY

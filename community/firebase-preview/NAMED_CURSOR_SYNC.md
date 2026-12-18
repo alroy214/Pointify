@@ -31,7 +31,9 @@
   `!exists(.../pointifyPrivateBackups/<uid>/snapshots/named)` to the live
   native Auth-attempt reservation validator (already included in the staged
   auth fragment), and verify the same condition in any independent server-side
-  terminal erasure path before enabling.
+  terminal erasure path before enabling. `compose_preview_named_cursor_rules.py`
+  prepares a standalone output from an exact digest-pinned export. It rejects
+  unexpected or duplicate rules; it never deploys or overwrites the active input.
 - Rollout order: compose exact live-source diff; emulator rules matrix on
   synthetic fixtures; verify worker's two-leaf native erasure; approve a signed
   Preview candidate that mounts both the client and named-aware worker; turn on

@@ -1,9 +1,11 @@
 package com.alroy.pointify
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
+import android.view.accessibility.AccessibilityWindowInfo
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.test.assertHasClickAction
@@ -73,7 +75,7 @@ class CreatorPortfolioPreviewTest {
             compose.onNodeWithTag("community-creator-creations").assertIsDisplayed()
             compose.onNodeWithTag("community-creator-back").assertHasClickAction().performClick()
             compose.onNodeWithText(same.title).assertIsDisplayed().assertHasClickAction()
-            pressAndroidBack()
+            pressAndroidBack(same.title)
             compose.waitUntil(timeoutMillis = 5_000) {
                 compose.onAllNodesWithTag(
                     "community-creator-creations"
@@ -92,9 +94,32 @@ class CreatorPortfolioPreviewTest {
         }
     }
 
-    private fun pressAndroidBack() {
+    private fun pressAndroidBack(expectedListItem: String) {
         // Inject device-level Back so Android routes it to the focused dialog window.
         // Instrumentation.sendKeyDownUpSync uses app-scoped injection and does not report failure.
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val serviceInfo = automation.serviceInfo
+        val originalFlags = serviceInfo.flags
+        try {
+            serviceInfo.flags = originalFlags or
+                AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+            automation.serviceInfo = serviceInfo
+            compose.waitUntil(timeoutMillis = 5_000) {
+                automation.windows.any { window ->
+                    window.type == AccessibilityWindowInfo.TYPE_APPLICATION &&
+                        window.isActive && window.isFocused &&
+                        window.root?.findAccessibilityNodeInfosByText(expectedListItem)
+                            .orEmpty().any { it.text?.toString() == expectedListItem }
+                }
+            }
+            injectBackKey()
+        } finally {
+            serviceInfo.flags = originalFlags
+            automation.serviceInfo = serviceInfo
+        }
+    }
+
+    private fun injectBackKey() {
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
         val downTime = SystemClock.uptimeMillis()
         for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {

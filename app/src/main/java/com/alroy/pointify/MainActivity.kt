@@ -52,10 +52,28 @@ class MainActivity : ComponentActivity() {
     }
 
     private var backupRequested by mutableStateOf(false)
+    private var incomingProfile by mutableStateOf<Uri?>(null)
+
+    private fun receiveProfile(input: Intent) {
+        val uri = input.data
+        if (input.action == Intent.ACTION_VIEW &&
+            input.type == "application/vnd.pointify.profile+json" &&
+            uri?.scheme == "content" && !uri.authority.isNullOrBlank()
+        ) {
+            incomingProfile = uri
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        incomingProfile?.let { outState.putString("incomingPointifyProfile", it.toString()) }
+    }
+
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.action == BackupRestoreNotice.OPEN_BACKUP) backupRequested = true
+        receiveProfile(intent)
     }
 
     private val gifTrial = GifTrialController(this)
@@ -63,6 +81,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         backupRequested =
             savedInstanceState == null && intent.action == BackupRestoreNotice.OPEN_BACKUP
+        if (savedInstanceState == null) {
+            receiveProfile(intent)
+        } else {
+            incomingProfile = savedInstanceState.getString("incomingPointifyProfile")
+                ?.let(Uri::parse)?.takeIf { it.scheme == "content" && !it.authority.isNullOrBlank() }
+        }
         enableEdgeToEdge()
         val model = ViewModelProvider(this)[StudioViewModel::class.java]
         observeDisplayScaling(model)
@@ -110,10 +134,39 @@ class MainActivity : ComponentActivity() {
                 ) {
                     Surface(Modifier.fillMaxSize()) {
                         PrivateExpertContent(state, model)
+                        incomingProfile?.let { ProfileImportConfirmation(it, model) }
                     }
                 }
             }
         }
+    }
+
+    @Composable
+    private fun ProfileImportConfirmation(uri: Uri, model: StudioViewModel) {
+        AlertDialog(
+            onDismissRequest = { incomingProfile = null },
+            title = { Text(getString(R.string.external_pointify_import_title)) },
+            text = { Text(getString(R.string.external_pointify_import_message)) },
+            dismissButton = {
+                TextButton(onClick = { incomingProfile = null }) {
+                    Text(getString(android.R.string.cancel))
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    incomingProfile = null
+                    lifecycleScope.launch {
+                        val importer = StudioFileImporter(applicationContext, model.store, model.images)
+                        recoverOperation<Unit>(onFailure = {
+                            Toast.makeText(this@MainActivity, R.string.error_import_design, Toast.LENGTH_LONG).show()
+                        }) {
+                            importer.importPointifyProfile(uri)
+                            Toast.makeText(this@MainActivity, R.string.status_design_imported, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }) { Text(getString(R.string.external_pointify_import_action)) }
+            }
+        )
     }
 
     @Composable

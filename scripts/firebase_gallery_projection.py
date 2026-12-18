@@ -58,6 +58,21 @@ def plan(vector, expert, *, cutoff, vector_complete, expert_complete, require_pr
     }, {row[2]: row[4] for row in window}
 
 
+def _same_fields(actual, expected):
+    # Python considers True == 1 and 1 == 1.0. Firestore Rules do not.
+    if type(actual) is not type(expected):
+        return False
+    if type(expected) is dict:
+        return (actual.keys() == expected.keys()
+                and all(_same_fields(actual[key], value) for key, value in expected.items()))
+    if type(expected) is list:
+        return len(actual) == len(expected) and all(_same_fields(a, b) for a, b in zip(actual, expected))
+    from firestore_server import Timestamp
+    if type(expected) is Timestamp:
+        return timestamp(actual.value) == timestamp(expected.value)
+    return actual == expected
+
+
 def write_preview_projection(db, read_verified_sources, *, cutoff, apply=False, include_stage=False):
     """Use a Firestore transaction; dry-run by default and never enable gallery reads.
 
@@ -79,17 +94,26 @@ def write_preview_projection(db, read_verified_sources, *, cutoff, apply=False, 
             expert_complete=expert_complete, require_presence=apply is True,
         )
         index_path = ("communityGalleryCandidates", "latest")
-        previous = db.read(tx, index_path)[0]
+        retained_paths = [path for ident in manifest["ids"] for path in (
+            ("communityGalleryEntries", ident), ("communityGalleryBindings", ident),
+        )] if apply is True else []
+        if apply is True:
+            previous, *rows = db.read(tx, index_path, *retained_paths, require_complete=True)
+        else:
+            previous, *rows = db.read(tx, index_path)
+        current = dict(zip(retained_paths, rows))
         if previous is None:
             old = set()
         else:
             data = previous.fields
-            if data.get("schema") != 1 or type(data.get("ids")) is not list:
+            if type(data.get("schema")) is not int or data["schema"] != 1 or type(data.get("ids")) is not list:
                 raise Unavailable()
             identifiers = data["ids"]
             if len(identifiers) > LIMIT or any(type(i) is not str or not ID.fullmatch(i) for i in identifiers):
                 raise Unavailable()
             old = set(identifiers)
+            if len(old) != len(identifiers):
+                raise Unavailable()
         retired = sorted(old - set(metadata))
         summary = {"candidates": len(metadata), "retired": len(retired), "applied": apply is True}
         if apply is not True:
@@ -111,12 +135,18 @@ def write_preview_projection(db, read_verified_sources, *, cutoff, apply=False, 
             from firestore_server import Timestamp
             public_fields["publishedAt"] = Timestamp(public_fields["publishedAt"])
             binding["publishedAt"] = Timestamp(binding["publishedAt"])
-            writes.append(db.write(("communityGalleryEntries", ident), public_fields))
-            writes.append(db.write(("communityGalleryBindings", ident), binding))
+            for collection, fields in (("communityGalleryEntries", public_fields),
+                                       ("communityGalleryBindings", binding)):
+                path = (collection, ident)
+                row = current[path]
+                if row is None or not _same_fields(row.fields, fields):
+                    writes.append(db.write(path, fields))
         for ident in retired:
             for collection in ("communityGalleryEntries", "communityGalleryBindings"):
                 writes.append({"delete": db.path((collection, ident))})
-        writes.append(db.write(index_path, manifest))
+        if previous is None or not _same_fields(previous.fields, manifest):
+            writes.append(db.write(index_path, manifest))
+        summary["writes"] = len(writes)
         return summary, writes
 
     return db.transact(update, read_only=apply is not True)

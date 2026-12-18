@@ -1,6 +1,5 @@
 <resources>
     <string name="work_notices_title">התראות על פעילות ברקע</string>
-    <string name="work_notices_summary">עדכונים, הורדות, הנפשה ושינוי גודל הסמן.</string>
     <string name="work_notices_system_blocked">אנדרואיד חוסמת את ההתראות של פוינטיפיי.</string>
     <string name="work_notices_question">לקבל התראות על פעילות ברקע?</string>
     <string name="work_notices_offer_update">התחלת לבדוק עדכונים. לקבל התראות ברקע, למשל כשיש עדכון זמין? הבדיקה תמשיך בכל מקרה.</string>

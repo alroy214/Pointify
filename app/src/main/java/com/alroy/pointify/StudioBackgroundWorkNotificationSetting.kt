@@ -69,7 +69,7 @@ internal fun BackgroundWorkNotificationSetting() {
     Column {
         ToggleRow(
             title = stringResource(R.string.work_notices_title),
-            subtitle = stringResource(R.string.work_notices_summary),
+            subtitle = null,
             checked = setting.enabled,
             modifier = Modifier.testTag("background-work-notifications"),
             onChange = setting.onChoose

@@ -1,6 +1,5 @@
 <resources>
     <string name="work_notices_title">Notificaciones de actividad en segundo plano</string>
-    <string name="work_notices_summary">Actualizaciones, descargas, animación y tamaño del puntero.</string>
     <string name="work_notices_system_blocked">Android está bloqueando las notificaciones de Pointify.</string>
     <string name="work_notices_question">¿Recibir notificaciones en segundo plano?</string>
     <string name="work_notices_offer_update">Iniciaste una búsqueda de actualizaciones. ¿Quieres recibir avisos opcionales, por ejemplo cuando haya una actualización? La búsqueda continuará en cualquier caso.</string>

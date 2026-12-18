@@ -23,6 +23,7 @@ import kotlinx.coroutines.tasks.await
 class FirebaseSparkApplicationErasure(
     context: Context,
     config: CommunityFirebaseConfig,
+    private val includeNamedProfiles: Boolean = false,
 ) {
     private val applicationContext = context.applicationContext
     private val app = CommunityFirebaseBootstrap.initialize(
@@ -38,7 +39,9 @@ class FirebaseSparkApplicationErasure(
         fenceCommunityAccess = {},
     )
     private val acknowledgement = NativeSparkLocalAuthAcknowledgement(applicationContext)
-    private val preparation = FirebaseSparkNativePreparation(applicationContext, app)
+    private val preparation = FirebaseSparkNativePreparation(
+        applicationContext, app, includeNamedProfiles = includeNamedProfiles,
+    )
     private val needsConfirmation = MutableStateFlow(false)
     internal val deletionNeedsReauthentication = needsConfirmation.asStateFlow()
     @Volatile private var confirmationReceipt: String? = null
@@ -55,7 +58,6 @@ class FirebaseSparkApplicationErasure(
     fun connectFirestoreDeletion(
         webClientId: String?,
         configuredExpertOrigin: String?,
-        includeNamedProfiles: Boolean = false,
     ) {
         val origin = configuredExpertOrigin?.let { value ->
             runCatching { URI(value) }.getOrNull()?.takeIf(::allowedExpertOrigin) ?: return

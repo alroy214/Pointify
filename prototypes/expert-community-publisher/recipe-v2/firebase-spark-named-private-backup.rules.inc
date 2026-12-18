@@ -21,6 +21,12 @@ function namedPrivateCleanup(uid) {
     && nativeErasureFenceMatches(key, uid, op.createdAtMs);
 }
 
+function namedPrivatePreparing(uid) {
+  let op = get(nativeErasureOperationPath(nativeErasureKey(uid))).data;
+  return namedPrivateOwner(uid) && nativeAppDeletionPending(uid)
+    && namedPrivateGeneration(uid, op.createdAtMs);
+}
+
 function validNamedPrivateBank(uid, data) {
   return exact(data, ['schema','revision','payload','updatedAt','accountCreatedAtMs'])
     && data.schema is int && data.schema == 2
@@ -51,7 +57,7 @@ match /pointifyPrivateBackups/{uid}/snapshots/named {
   allow update: if canWriteNamedPrivateBank(uid)
     && request.resource.data.accountCreatedAtMs == resource.data.accountCreatedAtMs
     && request.resource.data.revision == resource.data.revision + 1;
-  allow delete: if namedPrivateCleanup(uid) && resource.data.schema == 2
+  allow delete: if (namedPrivateCleanup(uid) || namedPrivatePreparing(uid)) && resource.data.schema == 2
     && namedPrivateGeneration(uid, resource.data.accountCreatedAtMs);
   allow list: if false;
 }

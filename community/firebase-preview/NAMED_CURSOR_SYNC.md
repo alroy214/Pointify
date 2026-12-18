@@ -31,7 +31,11 @@
   Replace the canonical current leaf's original combined `allow get, delete`:
   ordinary legacy `get` still needs existing authorization **and**
   `namedPrivateLegacyProofAllowed(uid)`; legacy `delete` retains the existing
-  condition. Do not leave a second permissive GET. Add
+  condition. The live rules also have a nested preparation GET/LIST for the
+  legacy namespace; update those predicates rather than relying on an OR rule.
+  The new preparing worker recognizes and deletes the exact named leaf first.
+  Older verified preparation sees it but has no delete permission and stops.
+  Do not leave a second permissive GET. Add
   `!exists(.../pointifyPrivateBackups/<uid>/snapshots/named)` to the live
   native Auth-attempt reservation validator (already included in the staged
   auth fragment), and verify the same condition in any independent server-side

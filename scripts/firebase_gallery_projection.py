@@ -50,7 +50,7 @@ def plan(vector, expert, *, cutoff, vector_complete, expert_complete):
     }, {row[2]: row[4] for row in window}
 
 
-def write_preview_projection(db, read_verified_sources, *, cutoff, apply=False):
+def write_preview_projection(db, read_verified_sources, *, cutoff, apply=False, include_stage=False):
     """Use a Firestore transaction; dry-run by default and never enable gallery reads.
 
     read_verified_sources(tx) must independently attest a bounded current source
@@ -59,6 +59,9 @@ def write_preview_projection(db, read_verified_sources, *, cutoff, apply=False):
     list, an unverified attribution fallback, or a publicly callable writer.
     """
     if db.prefix != "projects/pointify-community-preview/databases/(default)/documents":
+        raise Unavailable()
+
+    if include_stage and apply is not False:
         raise Unavailable()
 
     def update(tx):
@@ -82,6 +85,10 @@ def write_preview_projection(db, read_verified_sources, *, cutoff, apply=False):
         retired = sorted(old - set(metadata))
         summary = {"candidates": len(metadata), "retired": len(retired), "applied": apply is True}
         if apply is not True:
+            if include_stage:
+                summary["latest"] = [
+                    {"id": ident, **metadata[ident]} for ident in manifest["ids"][:3]
+                ]
             return summary, []
         writes = []
         # Fixed collections only. Write the generation atomically with the index.
@@ -103,10 +110,10 @@ def write_preview_projection(db, read_verified_sources, *, cutoff, apply=False):
     return db.transact(update, read_only=apply is not True)
 
 
-def project_current_preview_gallery(db, *, cutoff, apply=False):
+def project_current_preview_gallery(db, *, cutoff, apply=False, include_stage=False):
     """Project the two canonical catalogs in one transaction; defaults to read-only."""
     from firebase_gallery_sources import read_verified_sources
     return write_preview_projection(
         db, lambda transaction: read_verified_sources(db, transaction),
-        cutoff=cutoff, apply=apply,
+        cutoff=cutoff, apply=apply, include_stage=include_stage,
     )

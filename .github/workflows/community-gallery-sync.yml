@@ -21,3 +21,22 @@ jobs:
       - name: Check the direct guest catalog without uploading or publishing
         if: vars.COMMUNITY_GALLERY_ENABLED == 'true'
         run: python3 scripts/firebase_gallery_catalog.py
+
+  private-preview-stage:
+    if: github.repository == 'alroy214/Pointify' && github.ref == 'refs/heads/main' && vars.COMMUNITY_GALLERY_STAGE_ENABLED == 'true'
+    environment: pointify-preview-gallery-readonly
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Stage the combined gallery without publishing
+        env:
+          FIREBASE_GALLERY_PROJECT: ${{ vars.FIREBASE_GALLERY_PROJECT }}
+          FIREBASE_PREVIEW_READ_ACCESS_TOKEN: ${{ secrets.FIREBASE_PREVIEW_READ_ACCESS_TOKEN }}
+          PYTHONPATH: prototypes/expert-community-publisher
+        run: |
+          stage_dir="$(mktemp -d)"
+          trap 'rm -rf -- "$stage_dir"' EXIT
+          python3 scripts/stage_firebase_gallery.py "$stage_dir/gallery.json"

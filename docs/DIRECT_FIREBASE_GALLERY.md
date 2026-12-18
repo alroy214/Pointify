@@ -16,3 +16,20 @@ No new host, credentials in GitHub or public access to canonical media collectio
 - No changes to the existing app catalog, Expert publisher, release feed or
   signed build. Direct gallery rules are a fragment; never deploy them as the
   standalone ruleset.
+
+### Private hourly staging
+
+The scheduled workflow has a separate, default-off stage. It uses a read-only
+Firebase transaction to stage the three featured cursors and up to three newest
+eligible Community cursors. The staging file stays in the runner's temporary
+directory and is deleted at step exit; no IDs, README changes or assets are
+published. The existing anonymous check and static gallery are unchanged.
+
+The stage requires explicit repository opt-in
+(`COMMUNITY_GALLERY_STAGE_ENABLED=true`), the protected
+`pointify-preview-gallery-readonly` GitHub environment, the exact project via
+`FIREBASE_GALLERY_PROJECT`, and an already approved short-lived read access
+token passed as `FIREBASE_PREVIEW_READ_ACCESS_TOKEN`. Missing or expired
+credentials stop the stage. This draft does not provision or refresh an identity,
+so unattended staging needs an approved renewable credential source before
+activation. Do not use a broad service-account key or production credentials.

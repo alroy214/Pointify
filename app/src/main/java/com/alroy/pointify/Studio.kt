@@ -80,18 +80,7 @@ internal fun Studio(
     onBackupRequestHandled: () -> Unit = {}
 ) {
     CommunityStudioScope(store, images) {
-        PreviewCloudBackup {
-            PrivateCursorAutomaticRestore {
-                StudioSessionContent(
-                    state,
-                    store,
-                    images,
-                    engine,
-                    backupRequested,
-                    onBackupRequestHandled
-                )
-            }
-        }
+        StudioSessionContent(state, store, images, engine, backupRequested, onBackupRequestHandled)
     }
 }
 

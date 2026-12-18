@@ -379,4 +379,7 @@
     <string name="backup_profiles_empty">No se encontraron perfiles privados.</string>
     <string name="backup_profiles_unavailable">La lista de perfiles no está disponible en esta copia.</string>
     <string name="backup_profiles_count">Perfiles encontrados: %1$d</string>
+    <string name="backup_recent_account_designs">Diseños de tu cuenta</string>
+    <string name="backup_recent_account_designs_hint">Estos diseños se conservan en tu cuenta. Elige uno para copiarlo a este dispositivo.</string>
+    <string name="backup_copy_account_design">Copiar %1$s a este dispositivo</string>
 </resources>

@@ -147,6 +147,7 @@ private fun StudioAccountBackupCard(
                     current
                 }, feedback)
                 PrivateCursorProfileReview(gateway, executor, canStart)
+                RestoredAccountDesigns(operations, executor, canStart, feedback)
             }
         }
     }

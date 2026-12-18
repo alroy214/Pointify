@@ -30,6 +30,7 @@ internal fun PrivateCursorProfileReview(
     executor: BackupActionRunner,
     canStart: () -> Boolean
 ) {
+    val clearDefaultRestore = LocalClearDefaultCursorRestore.current
     val session by gateway.session.collectAsStateWithLifecycle()
     val candidate = session?.let(gateway::privateCursorBinding) ?: return
     val context = LocalContext.current.applicationContext
@@ -56,6 +57,7 @@ internal fun PrivateCursorProfileReview(
                 val available = result as? ProfileReviewResult.Available ?: return@run
                 val saved = persistProfileChoice(gateway, candidate, available, selected, store)
                 if (saved && gateway.isCurrent(candidate.session) && review === result) {
+                    clearDefaultRestore()
                     inventory.select(selected.profileId)
                     review = available.copy(selected = selected)
                 }

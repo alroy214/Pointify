@@ -51,6 +51,10 @@ internal class PrivateCursorInstallationProfiles(private val directory: File) {
         selected.takeIf { it in verifiedProfiles }
     }
 
+    internal fun hasSelection(account: PrivateCursorAccount): Boolean = synchronized(lock) {
+        profileFile(account, selection = true).existsWithBackup()
+    }
+
     private fun PrivateCursorAccount.owns(scope: PrivateCursorScope): Boolean =
         uid == scope.accountUid && createdAtMillis == scope.accountCreatedAtMillis
 

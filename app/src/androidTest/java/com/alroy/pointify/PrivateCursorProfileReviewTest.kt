@@ -63,7 +63,9 @@ class PrivateCursorProfileReviewTest {
             PrivateCursorProfileReview(gateway, executor) { true }
         }
         compose.onNodeWithText(context.getString(R.string.backup_profiles_action)).performClick()
-        compose.waitUntil(5_000) { compose.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithText(label).performClick()
         val expected = PrivateCursorScope(account.uid, account.createdAtMillis, profile)
         val store = PrivateCursorInstallationProfiles(context)
@@ -80,9 +82,8 @@ class PrivateCursorProfileReviewTest {
 
         override fun privateCursorBinding(
             session: CloudBackupSession
-        ): PrivateCursorRemoteInventory? =
-            PrivateCursorRemoteInventory(account, session)
-                .takeIf { isCurrent(session) }
+        ): PrivateCursorRemoteInventory? = PrivateCursorRemoteInventory(account, session)
+            .takeIf { isCurrent(session) }
 
         override suspend fun review(session: CloudBackupSession): CloudBackupSnapshot? {
             check(isCurrent(session))

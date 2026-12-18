@@ -37,7 +37,9 @@ internal fun PrivateCursorProfileReview(
     val inventory = remember(gateway, candidate.session) {
         PrivateCursorInventory().apply { replaceSession(candidate.account) }
     }
-    var review by remember(gateway, candidate.session) { mutableStateOf<ProfileReviewResult?>(null) }
+    var review by remember(gateway, candidate.session) {
+        mutableStateOf<ProfileReviewResult?>(null)
+    }
     OutlinedButton(enabled = canStart(), onClick = {
         review = null
         executor.run(R.string.backup_profiles_unavailable) {

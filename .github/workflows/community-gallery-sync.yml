@@ -31,6 +31,8 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: Install pinned Firebase transport dependencies
+        run: python3 -m pip install -r prototypes/expert-community-publisher/requirements.txt
       - name: Stage the combined gallery without publishing
         env:
           FIREBASE_GALLERY_PROJECT: ${{ vars.FIREBASE_GALLERY_PROJECT }}

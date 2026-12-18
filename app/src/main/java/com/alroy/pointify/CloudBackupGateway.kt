@@ -39,6 +39,9 @@ internal interface CloudBackupGateway {
 }
 
 internal interface NamedCursorCloudGateway {
+    /** Explicit, one-shot verified Preview enrollment. No server or token values reach the UI. */
+    suspend fun enrollNamedProfiles(session: CloudBackupSession): Boolean = false
+
     suspend fun reviewNamedProfiles(session: CloudBackupSession): CloudBackupSnapshot?
     suspend fun saveNamedProfiles(
         session: CloudBackupSession,

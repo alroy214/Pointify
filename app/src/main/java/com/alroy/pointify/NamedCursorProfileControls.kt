@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -43,11 +44,28 @@ internal fun NamedCursorProfileControls(
     val clearLegacy = LocalClearDefaultCursorRestore.current
     NamedCursorQueueStatus(sync)
     if (active != null) Text(stringResource(R.string.backup_named_active, active.name))
-    OutlinedButton(enabled = enabled, onClick = {
-        executor.run(R.string.backup_named_sync_failed) { sync.load() }
-        choosing = true
-    }) {
-        Text(stringResource(R.string.backup_profiles_action))
+    if (sync.requiresEnrollment) {
+        OutlinedButton(
+            modifier = Modifier.testTag("named-cursor-sync-start"),
+            enabled = enabled,
+            onClick = {
+                executor.run(R.string.backup_named_sync_failed) {
+                    sync.start()
+                    if (!sync.requiresEnrollment) clearLegacy()
+                }
+            }
+        ) {
+            Text(stringResource(R.string.backup_named_start))
+        }
+    } else {
+        OutlinedButton(enabled = enabled, onClick = {
+            executor.run(R.string.backup_named_sync_failed) {
+                sync.load()
+                choosing = sync.profiles != null && !sync.requiresEnrollment
+            }
+        }) {
+            Text(stringResource(R.string.backup_profiles_action))
+        }
     }
     if (choosing) {
         NamedCursorPicker(profiles, active, enabled, {

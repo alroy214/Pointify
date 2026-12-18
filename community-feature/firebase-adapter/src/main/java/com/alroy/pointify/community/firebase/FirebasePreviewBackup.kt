@@ -67,6 +67,15 @@ class FirebasePreviewBackup internal constructor(
         session: VerifiedCommunityBackupIdentity
     ): FirebasePreviewBackupSnapshot? = reviewLeaf(session, FirebaseBackupLeaf.Named)
 
+    /** Called only after the owner explicitly starts named sync and a server review found no bank. */
+    suspend fun enrollNamedProfiles(session: VerifiedCommunityBackupIdentity): Boolean {
+        val user = auth.currentUser ?: return false
+        val generation = accountIncarnation(session) ?: return false
+        fun current() = auth.currentUser === user && isCurrent(session) && accountIncarnation(session) == generation
+        val token = user.getIdToken(true).await().token
+        return token != null && current() && PreviewNamedGenerationEnrollment().enroll(token, ::current)
+    }
+
     private suspend fun reviewLeaf(
         session: VerifiedCommunityBackupIdentity,
         leaf: FirebaseBackupLeaf

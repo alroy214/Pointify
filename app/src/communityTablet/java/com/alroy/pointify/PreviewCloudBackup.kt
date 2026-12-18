@@ -106,6 +106,9 @@ private class PreviewBackupGateway(
             CloudBackupSnapshot(Revision(it.revision), it.bytes)
         }
 
+    override suspend fun enrollNamedProfiles(session: CloudBackupSession): Boolean =
+        verified(session)?.let { remote.enrollNamedProfiles(it) } == true
+
     override suspend fun reviewNamedProfiles(session: CloudBackupSession): CloudBackupSnapshot? =
         remote.reviewNamedProfiles(checkNotNull(verified(session)))?.let {
             CloudBackupSnapshot(Revision(it.revision), it.bytes)

@@ -389,4 +389,5 @@
     <string name="backup_named_pending">%1$d diseños pendientes de sincronizar</string>
     <string name="backup_named_pending_unstored">El diseño está en tu dispositivo, pero no se pudo poner en cola.</string>
     <string name="backup_named_pending_conflict">Un diseño también cambió en tu cuenta. No se reemplazó la copia de tu dispositivo.</string>
+    <string name="backup_named_start">Activar sincronización de perfiles</string>
 </resources>

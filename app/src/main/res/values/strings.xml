@@ -389,4 +389,5 @@
     <string name="backup_named_pending">%1$d designs waiting to sync</string>
     <string name="backup_named_pending_unstored">This save is on your device, but it could not be queued for sync.</string>
     <string name="backup_named_pending_conflict">A design was also changed in your account. Your device copy has not been replaced.</string>
+    <string name="backup_named_start">Turn on profile sync</string>
 </resources>

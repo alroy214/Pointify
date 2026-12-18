@@ -3,11 +3,18 @@ package com.alroy.pointify
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.test.platform.app.InstrumentationRegistry
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.SavedPointer
+import com.alroy.pointify.core.StudioBackupOperations
 import com.alroy.pointify.core.StudioBackups
 import com.alroy.pointify.core.StudioState
 import com.alroy.pointify.core.StudioStore
@@ -36,7 +43,7 @@ class NamedCursorSyncTest {
         var mounted: NamedCursorSync? = null
         val online = mutableStateOf(true)
         mount(service, images, online) { mounted = it }
-        compose.waitUntil(8_000) { service.writes == 1 }
+        startFromControls(service)
         val first = compose.runOnIdle { checkNotNull(mounted) }
         compose.waitUntil(8_000) { first.selected != null }
         val before = runBlocking { store.states.first() }
@@ -76,9 +83,22 @@ class NamedCursorSyncTest {
             val now = runBlocking { store.states.first() }
             assertEquals(before, now.copy(saved = now.saved.filterNot { it.id == localId }))
             assertEquals(2, service.writes)
+            assertEquals(1, service.enrollments)
         } finally {
             runBlocking { persistence.removeDesign(localId) }
         }
+    }
+
+    private fun startFromControls(service: FakeNamedGateway) {
+        val tag = "named-cursor-sync-start"
+        compose.waitUntil(8_000) {
+            compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(0, service.enrollments)
+        assertEquals(0, service.writes)
+        compose.onNodeWithTag(tag).performClick()
+        compose.waitUntil(8_000) { service.writes == 1 }
+        assertEquals(1, service.enrollments)
     }
 
     private fun mount(
@@ -98,6 +118,16 @@ class NamedCursorSyncTest {
                     val selected = sync?.selected
                     Text(sync?.profiles?.singleOrNull { it.id == selected }?.name ?: "No profile")
                     Text("Pending: ${sync?.pending ?: 0}")
+                    if (sync != null) {
+                        val context = LocalContext.current
+                        NamedCursorProfileControls(
+                            sync,
+                            remember(context) { StudioBackupOperations(context) },
+                            BackupActionRunner(rememberCoroutineScope(), { true }, {}) {},
+                            canStart = { true },
+                            feedback = remember { AccountBackupFeedback() }
+                        )
+                    }
                 }
             }
         }
@@ -136,12 +166,20 @@ class NamedCursorSyncTest {
 
         @Volatile var writes = 0
 
+        @Volatile var enrollments = 0
+
         @Volatile var loseNextAcknowledgement = false
 
         @Volatile var backup: CloudBackupSnapshot? = null
 
         override fun privateCursorBinding(session: CloudBackupSession) =
             PrivateCursorRemoteInventory(account, session).takeIf { isCurrent(session) }
+
+        override suspend fun enrollNamedProfiles(session: CloudBackupSession): Boolean {
+            check(isCurrent(session) && backup == null)
+            enrollments++
+            return true
+        }
 
         override suspend fun reviewNamedProfiles(session: CloudBackupSession) = backup.also {
             check(isCurrent(session))

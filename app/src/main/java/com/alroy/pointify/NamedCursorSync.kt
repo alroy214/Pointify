@@ -64,6 +64,8 @@ internal class NamedCursorSync(
         private set
     var queueFailed by mutableStateOf(false)
         private set
+    var requiresEnrollment by mutableStateOf(false)
+        private set
 
     fun active() = gateway.isCurrent(bound.session) &&
         gateway.privateCursorBinding(bound.session)?.account == bound.account
@@ -83,7 +85,7 @@ internal class NamedCursorSync(
             val (revision, list) = repository.read()
             if (!active()) return@recoverOperation
             profiles = list
-            if (list.isEmpty() && pending == 0) createDefault(revision)
+            requiresEnrollment = revision == null && list.isEmpty() && pending == 0
             val current = choice.get()
             if (current != null &&
                 list.any { it.id == current.scope.profileId }
@@ -94,17 +96,36 @@ internal class NamedCursorSync(
         }
     }
 
-    private suspend fun createDefault(revision: CloudBackupRevision?) {
-        val id = withContext(Dispatchers.IO) { installed.defaultProfile(bound.account).profileId }
-        val name = recoverOperation(onFailure = { "Device" }) {
-            validateProfileName(Build.MODEL.trim().take(PointerLimits.MAX_NAME_LENGTH))
+    suspend fun start() = serial.withLock {
+        recoverOperation(onFailure = { failed = true }) {
+            check(requiresEnrollment && networkAllowed() && active())
+            val (before, existing) = repository.read()
+            if (before != null) {
+                profiles = existing
+                requiresEnrollment = false
+                failed = false
+                return@recoverOperation
+            }
+            check(existing.isEmpty() && repository.enroll())
+            val (revision, enrolled) = repository.read()
+            if (revision == null) {
+                val id =
+                    withContext(Dispatchers.IO) {
+                        installed.defaultProfile(bound.account).profileId
+                    }
+                val name = recoverOperation(onFailure = { "Device" }) {
+                    validateProfileName(Build.MODEL.trim().take(PointerLimits.MAX_NAME_LENGTH))
+                }
+                val legacy = gateway.review(bound.session)?.bytes
+                val initial =
+                    withContext(Dispatchers.IO) { legacy?.let(::encodeNamedLegacyMigration) }
+                createFrom(revision, emptyList(), id, name, initial)
+            } else {
+                profiles = enrolled
+            }
+            requiresEnrollment = false
+            failed = false
         }
-        check(active())
-        val legacy = gateway.review(bound.session)?.bytes
-        val initial = withContext(Dispatchers.IO) {
-            legacy?.let(::encodeNamedLegacyMigration)
-        }
-        createFrom(revision, emptyList(), id, name, initial)
     }
 
     suspend fun select(id: UUID) = serial.withLock {
@@ -117,6 +138,7 @@ internal class NamedCursorSync(
     suspend fun create(name: String) = serial.withLock {
         recoverOperation(onFailure = { failed = true }) {
             val (revision, list) = repository.read()
+            check(revision != null && !requiresEnrollment)
             createFrom(revision, list, UUID.randomUUID(), validateProfileName(name))
         }
     }
@@ -262,6 +284,9 @@ private class NamedCursorRepository(
     private val transport: NamedCursorCloudGateway,
     private val active: () -> Boolean
 ) {
+    suspend fun enroll(): Boolean =
+        active() && transport.enrollNamedProfiles(bound.session) && active()
+
     suspend fun read(): Pair<CloudBackupRevision?, List<NamedCursorProfile>> {
         check(active())
         val remote = transport.reviewNamedProfiles(bound.session)

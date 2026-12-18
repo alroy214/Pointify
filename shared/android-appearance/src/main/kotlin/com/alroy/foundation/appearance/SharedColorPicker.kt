@@ -73,8 +73,7 @@ private val presetColors = listOf(
     it.toInt()
 }
 
-private fun colorHex(color: Int): String =
-    String.format(Locale.ROOT, "%06X", color and 0x00FFFFFF)
+private fun colorHex(color: Int): String = String.format(Locale.ROOT, "%06X", color and 0x00FFFFFF)
 
 class ColorEditorState(value: Int) {
     private val initial = FloatArray(3).also { android.graphics.Color.colorToHSV(value, it) }
@@ -117,8 +116,7 @@ class ColorEditorState(value: Int) {
         if (validHex) select(confirmedColor())
     }
 
-    fun confirmedColor(): Int =
-        (0xFF000000L or hex.toLong(16)).toInt()
+    fun confirmedColor(): Int = (0xFF000000L or hex.toLong(16)).toInt()
 
     fun editRgb(index: Int, input: String) {
         if (!input.matches(rgbPattern)) return
@@ -384,7 +382,7 @@ private fun PersonalColorSwatches(editor: ColorEditorState, personal: PersonalPa
     }
     if (personal.colors.isNotEmpty()) {
         Text(
-            label(AppearanceText.UI_HOLD_A_SAVED_COLOR_TO_REMOVE_IT),
+            label(AppearanceText.SAVED_COLOR_REMOVE_HINT),
             style = MaterialTheme.typography.bodySmall
         )
     }

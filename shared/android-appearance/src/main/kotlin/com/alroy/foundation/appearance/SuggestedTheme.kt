@@ -1,6 +1,5 @@
 package com.alroy.foundation.appearance
 
-import com.alroy.foundation.preferences.PreferencePolicy.ThemeMode
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import com.alroy.foundation.preferences.PreferencePolicy.ThemeMode
 
 data class SuggestedTheme(
     val name: String,
@@ -32,7 +32,10 @@ data class SuggestedTheme(
     fun matchesAppearance(appearance: AppearanceColors) = appearance.accent == accent &&
         appearance.surface == surface && appearance.foreground == null
 
-    fun colorsForMode(dark: Boolean, appearance: AppearanceColors = AppearanceColors()): AppearanceColors {
+    fun colorsForMode(
+        dark: Boolean,
+        appearance: AppearanceColors = AppearanceColors()
+    ): AppearanceColors {
         val alternate = dark != (mode == ThemeMode.DARK)
         return appearance.copy(
             accent = if (alternate) alternateAccent else accent,

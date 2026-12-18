@@ -95,7 +95,7 @@ enum class AppearanceText {
     A11Y_SAVED_COLOR_HEX,
     A11Y_REMOVE_SAVED_COLOR,
     A11Y_SAVE_COLOR,
-    UI_HOLD_A_SAVED_COLOR_TO_REMOVE_IT,
+    SAVED_COLOR_REMOVE_HINT,
     UI_RESTORE_DEFAULTS,
     UI_RESTORE_DEFAULTS_F21743C4,
     DIALOG_RESET_SECTION_BODY,
@@ -175,7 +175,9 @@ internal fun Panel(title: String, reset: () -> Unit, content: @Composable Column
     var confirmReset by remember { mutableStateOf(false) }
     Card(
         shape = RoundedCornerShape(LocalPanelRadius.current),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        ),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(

@@ -1,9 +1,6 @@
 package com.alroy.foundation.appearance
 
 import android.os.Build
-import com.alroy.foundation.preferences.PreferencePolicy
-import com.alroy.foundation.preferences.PreferencePolicy.ColorMode
-import com.alroy.foundation.preferences.PreferencePolicy.ThemeMode
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -52,6 +49,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.alroy.foundation.preferences.PreferencePolicy
+import com.alroy.foundation.preferences.PreferencePolicy.ColorMode
+import com.alroy.foundation.preferences.PreferencePolicy.ThemeMode
 
 private const val READABLE_LUMINANCE = .179f
 private const val SURFACE_VARIANT_BLEND = .08f

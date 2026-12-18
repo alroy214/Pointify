@@ -62,57 +62,60 @@ internal fun customizedColors(
     wallpaperColors: Boolean = false
 ): ColorScheme = sharedCustomizedColors(base, settings.toSharedColors(), wallpaperColors)
 
+private val appearanceResources = mapOf(
+    AppearanceText.THEME_APPLY_REPLACE_WALLPAPER to R.string.theme_apply_replace_wallpaper,
+    AppearanceText.THEME_APPLY_PALETTE to R.string.theme_apply_palette,
+    AppearanceText.UI_APPLY_THEME to R.string.ui_apply_theme,
+    AppearanceText.UI_CANCEL to R.string.ui_cancel,
+    AppearanceText.UI_THEME to R.string.ui_theme,
+    AppearanceText.UI_WALLPAPER_COLORS_REQUIRE_ANDROID_12_OR_LATER to
+        R.string.ui_wallpaper_colors_require_android_12_or_later,
+    AppearanceText.UI_CUSTOM_COLORS to R.string.ui_custom_colors,
+    AppearanceText.THEME_SAVED_CUSTOM_COLORS to R.string.theme_saved_custom_colors,
+    AppearanceText.UI_ACCENT to R.string.ui_accent,
+    AppearanceText.UI_BACKGROUND to R.string.ui_background,
+    AppearanceText.UI_TEXT to R.string.ui_text,
+    AppearanceText.APPEARANCE_DEFAULT to R.string.appearance_default,
+    AppearanceText.APPEARANCE_CUSTOM to R.string.appearance_custom,
+    AppearanceText.UI_WALLPAPER_COLORS to R.string.ui_wallpaper_colors,
+    AppearanceText.PALETTE_GLACIER to R.string.palette_glacier,
+    AppearanceText.PALETTE_LAVENDER to R.string.palette_lavender,
+    AppearanceText.PALETTE_MATCHA to R.string.palette_matcha,
+    AppearanceText.PALETTE_MIDNIGHT to R.string.palette_midnight,
+    AppearanceText.PALETTE_OBSIDIAN to R.string.palette_obsidian,
+    AppearanceText.PALETTE_DEEP_OCEAN to R.string.palette_deep_ocean,
+    AppearanceText.UI_SUGGESTED_THEMES to R.string.ui_suggested_themes,
+    AppearanceText.DIALOG_COLOR_TITLE to R.string.dialog_color_title,
+    AppearanceText.UI_USE_DEFAULT to R.string.ui_use_default,
+    AppearanceText.UI_APPLY_COLOR to R.string.ui_apply_color,
+    AppearanceText.A11Y_HUE_SATURATION to R.string.a11y_hue_saturation,
+    AppearanceText.A11Y_BRIGHTNESS to R.string.a11y_brightness,
+    AppearanceText.A11Y_SELECTED_COLOR to R.string.a11y_selected_color,
+    AppearanceText.A11Y_ORIGINAL_COLOR to R.string.a11y_original_color,
+    AppearanceText.UI_HEX to R.string.ui_hex,
+    AppearanceText.UI_PRESET_COLORS to R.string.ui_preset_colors,
+    AppearanceText.A11Y_COLOR_HEX to R.string.a11y_color_hex,
+    AppearanceText.UI_MY_COLORS to R.string.ui_my_colors,
+    AppearanceText.A11Y_SAVED_COLOR_HEX to R.string.a11y_saved_color_hex,
+    AppearanceText.A11Y_REMOVE_SAVED_COLOR to R.string.a11y_remove_saved_color,
+    AppearanceText.A11Y_SAVE_COLOR to R.string.a11y_save_color,
+    AppearanceText.SAVED_COLOR_REMOVE_HINT to R.string.ui_hold_a_saved_color_to_remove_it,
+    AppearanceText.UI_RESTORE_DEFAULTS to R.string.ui_restore_defaults,
+    AppearanceText.UI_RESTORE_DEFAULTS_F21743C4 to R.string.ui_restore_defaults_f21743c4,
+    AppearanceText.DIALOG_RESET_SECTION_BODY to R.string.dialog_reset_section_body,
+    AppearanceText.A11Y_RESET_SECTION to R.string.a11y_reset_section,
+    AppearanceText.THEME_SYSTEM to R.string.theme_system,
+    AppearanceText.THEME_LIGHT to R.string.theme_light,
+    AppearanceText.THEME_DARK to R.string.theme_dark
+).also { check(it.size == AppearanceText.entries.size) }
+
 @Composable
 internal fun pointifyAppearanceStrings(): AppearanceStrings {
     val resources = LocalContext.current.resources
     val configuration = LocalConfiguration.current
     return remember(resources, configuration) {
         AppearanceStrings { key, args ->
-            val id = when (key) {
-                AppearanceText.THEME_APPLY_REPLACE_WALLPAPER -> R.string.theme_apply_replace_wallpaper
-                AppearanceText.THEME_APPLY_PALETTE -> R.string.theme_apply_palette
-                AppearanceText.UI_APPLY_THEME -> R.string.ui_apply_theme
-                AppearanceText.UI_CANCEL -> R.string.ui_cancel
-                AppearanceText.UI_THEME -> R.string.ui_theme
-                AppearanceText.UI_WALLPAPER_COLORS_REQUIRE_ANDROID_12_OR_LATER -> R.string.ui_wallpaper_colors_require_android_12_or_later
-                AppearanceText.UI_CUSTOM_COLORS -> R.string.ui_custom_colors
-                AppearanceText.THEME_SAVED_CUSTOM_COLORS -> R.string.theme_saved_custom_colors
-                AppearanceText.UI_ACCENT -> R.string.ui_accent
-                AppearanceText.UI_BACKGROUND -> R.string.ui_background
-                AppearanceText.UI_TEXT -> R.string.ui_text
-                AppearanceText.APPEARANCE_DEFAULT -> R.string.appearance_default
-                AppearanceText.APPEARANCE_CUSTOM -> R.string.appearance_custom
-                AppearanceText.UI_WALLPAPER_COLORS -> R.string.ui_wallpaper_colors
-                AppearanceText.PALETTE_GLACIER -> R.string.palette_glacier
-                AppearanceText.PALETTE_LAVENDER -> R.string.palette_lavender
-                AppearanceText.PALETTE_MATCHA -> R.string.palette_matcha
-                AppearanceText.PALETTE_MIDNIGHT -> R.string.palette_midnight
-                AppearanceText.PALETTE_OBSIDIAN -> R.string.palette_obsidian
-                AppearanceText.PALETTE_DEEP_OCEAN -> R.string.palette_deep_ocean
-                AppearanceText.UI_SUGGESTED_THEMES -> R.string.ui_suggested_themes
-                AppearanceText.DIALOG_COLOR_TITLE -> R.string.dialog_color_title
-                AppearanceText.UI_USE_DEFAULT -> R.string.ui_use_default
-                AppearanceText.UI_APPLY_COLOR -> R.string.ui_apply_color
-                AppearanceText.A11Y_HUE_SATURATION -> R.string.a11y_hue_saturation
-                AppearanceText.A11Y_BRIGHTNESS -> R.string.a11y_brightness
-                AppearanceText.A11Y_SELECTED_COLOR -> R.string.a11y_selected_color
-                AppearanceText.A11Y_ORIGINAL_COLOR -> R.string.a11y_original_color
-                AppearanceText.UI_HEX -> R.string.ui_hex
-                AppearanceText.UI_PRESET_COLORS -> R.string.ui_preset_colors
-                AppearanceText.A11Y_COLOR_HEX -> R.string.a11y_color_hex
-                AppearanceText.UI_MY_COLORS -> R.string.ui_my_colors
-                AppearanceText.A11Y_SAVED_COLOR_HEX -> R.string.a11y_saved_color_hex
-                AppearanceText.A11Y_REMOVE_SAVED_COLOR -> R.string.a11y_remove_saved_color
-                AppearanceText.A11Y_SAVE_COLOR -> R.string.a11y_save_color
-                AppearanceText.UI_HOLD_A_SAVED_COLOR_TO_REMOVE_IT -> R.string.ui_hold_a_saved_color_to_remove_it
-                AppearanceText.UI_RESTORE_DEFAULTS -> R.string.ui_restore_defaults
-                AppearanceText.UI_RESTORE_DEFAULTS_F21743C4 -> R.string.ui_restore_defaults_f21743c4
-                AppearanceText.DIALOG_RESET_SECTION_BODY -> R.string.dialog_reset_section_body
-                AppearanceText.A11Y_RESET_SECTION -> R.string.a11y_reset_section
-                AppearanceText.THEME_SYSTEM -> R.string.theme_system
-                AppearanceText.THEME_LIGHT -> R.string.theme_light
-                AppearanceText.THEME_DARK -> R.string.theme_dark
-            }
+            val id = appearanceResources.getValue(key)
             if (args.isEmpty()) resources.getString(id) else resources.getString(id, *args)
         }
     }
@@ -244,4 +247,3 @@ private fun AppearanceScale(
         modifier = Modifier.semantics { contentDescription = label }
     )
 }
-

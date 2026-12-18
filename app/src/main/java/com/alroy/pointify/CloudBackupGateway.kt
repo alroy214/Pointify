@@ -38,6 +38,22 @@ internal interface CloudBackupGateway {
     suspend fun delete(session: CloudBackupSession, expectedRevision: CloudBackupRevision)
 }
 
+internal interface NamedCursorCloudGateway {
+    /** Explicit, one-shot verified Preview enrollment. No server or token values reach the UI. */
+    suspend fun enrollNamedProfiles(session: CloudBackupSession): Boolean = false
+
+    suspend fun reviewNamedProfiles(session: CloudBackupSession): CloudBackupSnapshot?
+    suspend fun saveNamedProfiles(
+        session: CloudBackupSession,
+        expectedRevision: CloudBackupRevision?,
+        bytes: ByteArray,
+        stillSelected: () -> Boolean
+    )
+}
+
+internal val LocalNamedCursorCloudGateway =
+    staticCompositionLocalOf<NamedCursorCloudGateway?> { null }
+
 internal const val MAX_CLOUD_BACKUP_BYTES = 768 * 1024
 
 internal class CloudBackupTooLargeException : IllegalArgumentException()

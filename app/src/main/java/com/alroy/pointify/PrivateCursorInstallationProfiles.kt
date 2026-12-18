@@ -51,6 +51,20 @@ internal class PrivateCursorInstallationProfiles(private val directory: File) {
         selected.takeIf { it in verifiedProfiles }
     }
 
+    internal fun rememberedScope(account: PrivateCursorAccount): PrivateCursorScope? =
+        synchronized(lock) {
+            val file = profileFile(account, selection = true)
+            if (file.existsWithBackup()) {
+                PrivateCursorScope(
+                    account.uid,
+                    account.createdAtMillis,
+                    file.readId()
+                )
+            } else {
+                null
+            }
+        }
+
     internal fun hasSelection(account: PrivateCursorAccount): Boolean = synchronized(lock) {
         profileFile(account, selection = true).existsWithBackup()
     }

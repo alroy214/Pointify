@@ -21,6 +21,7 @@ internal fun composeFirebaseSparkDeletion(
     session: FirebaseSparkOwnerErasureSession,
     inventory: FirebaseSparkDeletionInventory,
     authLast: (suspend (String) -> NativeSparkTerminalProof?) -> NativeSparkAuthLast,
+    includeNamedProfiles: Boolean = false,
 ): NativeSparkVerifiedCleanupRunner {
     val progress = FirebaseSparkOwnerProgress(app)
     val readFence: suspend () -> SparkPrivateBackupErasure.Fence = {
@@ -33,7 +34,7 @@ internal fun composeFirebaseSparkDeletion(
     val expertInventory = FirebaseSparkLegacyExpertInventory(app, readFence, expertTransport)
     val expertCount = FirebaseSparkOwnerPublicationCountStage(app, readFence, expertTransport, expertInventory)
 
-    val backup = FirebaseSparkPrivateBackupStage(app, readFence)
+    val backup = FirebaseSparkPrivateBackupStage(app, readFence, includeNamedProfiles)
     val profile = FirebaseSparkCanonicalProfileStage(app, readFence)
     val vector = FirebaseSparkVectorInventory(app, readFence, inventory::verifyVectorNamespaceClosed)
     val expert = FirebaseSparkExpertPublicationStage(expertTransport, expertInventory)

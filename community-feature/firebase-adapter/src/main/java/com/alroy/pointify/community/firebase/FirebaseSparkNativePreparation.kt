@@ -29,7 +29,11 @@ import org.json.JSONObject
  * Each scope is recorded independently. A denied or interrupted read is not an
  * empty scope. This inventory is a cleanup plan, not permission to delete.
  */
-internal class FirebaseSparkNativePreparation(context: Context, app: FirebaseApp) {
+internal class FirebaseSparkNativePreparation(
+    context: Context,
+    app: FirebaseApp,
+    private val includeNamedProfiles: Boolean = false,
+) {
     private val auth = FirebaseAuth.getInstance(app)
     private val db = FirebaseFirestore.getInstance(app)
     private val directory = File(context.noBackupFilesDir, "spark-erasure-preparation")
@@ -206,6 +210,11 @@ internal class FirebaseSparkNativePreparation(context: Context, app: FirebaseApp
             if (!remove(path)) return false
         }
 
+        // Named data must be gone before legacy preparation or terminal proof can finish.
+        if (includeNamedProfiles && !remove("pointifyPrivateBackups/${binding.owner.uid}/snapshots/named")) {
+            return false
+        }
+
         // Reviews first, then jobs, then the account-only counters/locks.
         // Shared community quota and curated registry assets never enter the plan.
         val prefixes = listOf(
@@ -257,7 +266,8 @@ internal class FirebaseSparkNativePreparation(context: Context, app: FirebaseApp
                     (parts[2] in SOCIAL_LEAVES && parts[3] == uid)
                 "expertPublications" -> ownSlot() && parts[2] == "media" && parts[3] == "current"
                 "expertRecipeRequests" -> id == uid && parts[2] == "slots" && parts[3] in SLOTS
-                "pointifyPrivateBackups" -> id == uid && parts[2] == "snapshots" && parts[3] == "current"
+                "pointifyPrivateBackups" -> id == uid && parts[2] == "snapshots" &&
+                    (parts[3] == "current" || (includeNamedProfiles && parts[3] == "named"))
                 else -> false
             }
         } else {

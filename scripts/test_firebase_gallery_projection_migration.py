@@ -4,7 +4,7 @@ import unittest
 
 from firebase_gallery_catalog import Unavailable
 from firebase_gallery_projection import token, write_preview_projection
-from firestore_server import Timestamp
+from firestore_server import Firestore, Timestamp
 
 STAMP = "2026-12-18T00:00:00Z"
 CUTOFF = "2026-12-19T00:00:00Z"
@@ -32,8 +32,8 @@ class MemoryTransaction:
     def path(self, parts):
         return self.prefix + "/" + "/".join(parts)
 
-    def read(self, tx, *paths):
-        if tx != "exact":
+    def read(self, tx, *paths, require_complete=False):
+        if tx != "exact" or not require_complete:
             raise AssertionError("out-of-snapshot read")
         return [SimpleNamespace(fields=self.docs[path]) if path in self.docs else None for path in paths]
 
@@ -79,9 +79,14 @@ class ProjectionMigrationTest(unittest.TestCase):
         self.assertEqual(db.docs["communityGalleryEntries", VEC_ID],
                          {"kind": "vector", "publishedAt": Timestamp(STAMP)})
         previous = dict(db.docs)
-        write_preview_projection(db, candidates, cutoff=CUTOFF, apply=True)
+        repeated = write_preview_projection(db, candidates, cutoff=CUTOFF, apply=True)
         self.assertEqual(db.docs, previous)
-        self.assertEqual(len(db.commits), 2)
+        self.assertEqual(repeated["writes"], 0)
+        self.assertEqual(len(db.commits), 1)
+        db.docs["communityGalleryBindings", VEC_ID]["visibility"]["owner"] = 1
+        repaired = write_preview_projection(db, candidates, cutoff=CUTOFF, apply=True)
+        self.assertEqual(repaired["writes"], 1)
+        self.assertIs(db.docs["communityGalleryBindings", VEC_ID]["visibility"]["owner"], True)
         write_preview_projection(db, lambda tx: candidates(tx, expert=False),
                                  cutoff=CUTOFF, apply=True)
         self.assertEqual(db.docs[INDEX]["ids"], [VEC_ID])
@@ -99,3 +104,18 @@ class ProjectionMigrationTest(unittest.TestCase):
             write_preview_projection(db, missing, cutoff=CUTOFF, apply=True)
         self.assertEqual(db.docs, previous)
         self.assertEqual(db.commits, [])
+
+class ProjectionBatchReadTest(unittest.TestCase):
+    def test_only_attested_missing_rows_are_treated_as_missing(self):
+        db = object.__new__(Firestore)
+        db.prefix = PREFIX
+        name = db.path(INDEX)
+        db.request = lambda *_: [{"missing": name, "readTime": STAMP}]
+        self.assertEqual(db.read("exact", INDEX, require_complete=True), [None])
+        for payload in ([], [{"missing": name}], [{"missing": name + "x", "readTime": STAMP}],
+                        [{"missing": name, "found": {}, "readTime": STAMP}]):
+            with self.subTest(payload=payload), self.assertRaises(ValueError):
+                db.request = lambda *_: payload
+                db.read("exact", INDEX, require_complete=True)
+        db.request = lambda *_: [{"found": {"name": name, "updateTime": STAMP}, "readTime": STAMP}]
+        self.assertEqual(db.read("exact", INDEX, require_complete=True)[0].fields, {})

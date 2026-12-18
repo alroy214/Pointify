@@ -120,7 +120,9 @@ class FirebasePreviewBackup internal constructor(
     private suspend fun change(
         session: VerifiedCommunityBackupIdentity,
         expectedRevision: FirebasePreviewBackupRevision?,
-        bytes: Blob?
+        bytes: Blob?,
+        leaf: FirebaseBackupLeaf,
+        stillSelected: () -> Boolean = { true }
     ) {
         val expected = expectedRevision?.let {
             check(it is Revision && it.owner === this && it.session === session && it.leaf == leaf)

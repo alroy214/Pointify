@@ -11,6 +11,8 @@ GALLERY = ORIGIN + "/api/expert/v2/gallery"
 BEGIN = "<!-- community-gallery:begin -->"
 END = "<!-- community-gallery:end -->"
 LIMIT = 8192
+# Allow the existing origin to wake up without weakening catalog validation.
+CATALOG_TIMEOUT_SECONDS = 25
 ID = re.compile(r"[0-9a-f]{64}")
 STAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z")
 
@@ -99,7 +101,7 @@ def main():
         req = urllib.request.Request(
             GALLERY + "-catalog", headers={"Accept": "application/json", "Cache-Control": "no-cache"}
         )
-        with urllib.request.build_opener(NoRedirect()).open(req, timeout=12) as response:
+        with urllib.request.build_opener(NoRedirect()).open(req, timeout=CATALOG_TIMEOUT_SECONDS) as response:
             if response.status != 200 or response.headers.get_content_type() != "application/json":
                 raise InvalidGallery("Expected a JSON catalog")
             cache = response.headers.get("Cache-Control", "").lower()
@@ -112,8 +114,9 @@ def main():
         if before != after:
             readme.write_text(after, encoding="utf-8")
         print(f"Community cursor listing refreshed: {len(rows)} public entries.")
-    except (OSError, ValueError, urllib.error.URLError):
-        raise SystemExit("Community catalog unavailable; README left unchanged.") from None
+    except (OSError, ValueError, urllib.error.URLError) as error:
+        cause = type(error.reason).__name__ if isinstance(error, urllib.error.URLError) else type(error).__name__
+        raise SystemExit(f"Community catalog unavailable ({cause}); README left unchanged.") from None
 
 
 if __name__ == "__main__":

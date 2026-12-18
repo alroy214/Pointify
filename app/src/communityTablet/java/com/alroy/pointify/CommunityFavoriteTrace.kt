@@ -26,5 +26,4 @@ internal fun ObserveFavoritePressTrace(
             }
         }
     }
-    val fill = temporaryHeartFill(favorite, pending, interaction)
 }

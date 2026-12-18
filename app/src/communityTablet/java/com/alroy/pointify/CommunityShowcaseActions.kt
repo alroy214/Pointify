@@ -164,6 +164,7 @@ internal fun FavoriteSaveButton(
     val interaction = remember { MutableInteractionSource() }
     val trace = LocalFavoriteTrace.current
     ObserveFavoritePressTrace(interaction, trace)
+    val fill = temporaryHeartFill(favorite, pending, interaction)
     val colors = MaterialTheme.colorScheme
     val tint = if (enabled || pending != null) colors.primary else colors.onSurfaceVariant
     Column(

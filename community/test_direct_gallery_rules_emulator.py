@@ -33,7 +33,7 @@ def exercise(port):
                 assert result.status == want, (path, result.status, want)
                 return json.load(result)
         except HTTPError as error:
-            assert error.code == want, (path, error.code, want)
+            assert error.code == want, (path, error.code, want, error.read().decode())
 
     def write(path, *, data=None, published_at=False, admin=True, want=200, raw=None):
         name = f"{DATABASE}/{path}"
@@ -60,14 +60,30 @@ def exercise(port):
                       "hotspotX": .1, "hotspotY": .1}
     write(vector, data=fixture_vector, published_at=True)
     write(expert, data=fixture_expert, published_at=True)
-    write(binding + VECTOR, data={"kind": "vector", "sourceId": UID + "_1"}, published_at=True)
-    write(binding + EXPERT, data={"kind": "expert", "sourceId": MEDIA, "ownerUid": UID}, published_at=True)
+    def bind(vector=False, owner=False, expert_marker=False):
+        write(binding + VECTOR, data={"kind": "vector", "sourceId": UID + "_1",
+              "visibility": {"vector": vector, "owner": owner}}, published_at=True)
+        write(binding + EXPERT, data={"kind": "expert", "sourceId": MEDIA, "ownerUid": UID,
+              "visibility": {"vector": vector, "owner": owner, "expert": expert_marker}}, published_at=True)
+    bind()
     for ident, kind in ((VECTOR, "vector"), (EXPERT, "expert")):
         write(names[ident], data={"kind": kind}, published_at=True)
         assert set(request("/" + names[ident])["fields"]) == {"kind", "publishedAt"}
         request("/" + binding + ident, want=403)
         write(names[ident], data={"kind": kind}, published_at=True, admin=False, want=403)
     assert set(request("/" + index)["fields"]) == {"schema", "ids"}
+    for c, subject in (("communityVectorAccountVisibility", UID), ("communityVectorOwnerVisibility", UID), ("communityAccountVisibility", KEY)):
+        write(c + "/" + subject, data={"state": "visible"})
+    for entry in names.values():
+        request("/" + entry, want=403)
+    bind(True, True, True)
+    for entry in names.values():
+        request("/" + entry)
+    owned = "communityVectorOwnerVisibility/" + UID
+    write(owned, data={"state": "hidden"})
+    for entry in names.values():
+        request("/" + entry, want=403)
+    write(owned, data={"state": "visible"})
     for collection in ("communityGalleryEntries", "communityGalleryCandidates", "communityGalleryBindings"):
         request("/" + collection, want=403)
     write(vector, data={**fixture_vector, "status": "hidden"}, published_at=True)
@@ -78,6 +94,9 @@ def exercise(port):
     request("/" + names[EXPERT], want=403)
     request("/" + names[VECTOR])
     write("communityAccountVisibility/" + KEY)
+    request("/" + names[EXPERT], want=403)
+    bind(True, True, False)
+    request("/" + names[EXPERT])
     for key in (OPERATION, OPERATION.upper()):
         operation = "communityAccountErasureOperations/" + key
         write(operation, data={"state": "requested"})
@@ -91,6 +110,8 @@ def exercise(port):
     write("config/communityGallery", data={"enabled": False})
     request("/" + index, want=403)
     print("Direct Firebase guest exact-GET, hiding, erasure and deletion passed.")
+
+
 
 
 if __name__ == "__main__":

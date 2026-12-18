@@ -41,8 +41,15 @@ internal fun MicroPointerOption(design: PointerDesign, onEdit: (PointerDesign) -
 
 /** Outside the animated layer; the native Canvas origin is physical top-left in either locale. */
 @Composable
-internal fun MicroPointerMarker(modifier: Modifier, opacity: Float) {
+internal fun MicroPointerMarker(modifier: Modifier, design: PointerDesign) {
     Canvas(modifier) {
-        drawIntoCanvas { MicroPointer.draw(it.nativeCanvas, size.minDimension, opacity) }
+        drawIntoCanvas {
+            val edge = size.minDimension
+            MicroPointer.draw(
+                it.nativeCanvas, edge, design.opacity,
+                MicroPointer.pixelTip(edge, design.microPointerX),
+                MicroPointer.pixelTip(edge, design.microPointerY)
+            )
+        }
     }
 }

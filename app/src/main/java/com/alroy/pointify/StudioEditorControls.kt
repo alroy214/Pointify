@@ -216,11 +216,13 @@ internal fun ValueSlider(
                 Alignment.CenterHorizontally
             ).clip(
                 RoundedCornerShape(18.dp)
-            ).background(MaterialTheme.colorScheme.surfaceContainerLowest),
+            ).background(MaterialTheme.colorScheme.surfaceContainer),
             contentAlignment = Alignment.Center
         ) {
-            PointerPreview(d, images, Modifier.fillMaxSize())
-            if (!d.microPointer) {
+            PointerPreview(d.copy(microPointer = false), images, Modifier.fillMaxSize())
+            if (d.microPointer) {
+                MicroPointerMarker(Modifier.matchParentSize(), d)
+            } else {
                 Canvas(Modifier.fillMaxSize()) {
                     val p = Offset(size.width * d.hotspotX, size.height * d.hotspotY)
                     drawCircle(Color.White, 7.dp.toPx(), p)
@@ -230,29 +232,23 @@ internal fun ValueSlider(
         }
         ValueSlider(
             stringResource(R.string.ui_horizontal),
-            d.hotspotX * PointerLimits.PERCENT,
+            d.clickX * PointerLimits.PERCENT,
             PointerLimits.HOTSPOT_PERCENT,
             SliderValueFormat.Percent,
             physicalCoordinates = true
         ) {
             onEdit(
-                d.copy(
-                    hotspotX =
-                    it / PointerLimits.PERCENT
-                )
+                d.withClickX(it / PointerLimits.PERCENT)
             )
         }
         ValueSlider(
             stringResource(R.string.ui_vertical),
-            d.hotspotY * PointerLimits.PERCENT,
+            d.clickY * PointerLimits.PERCENT,
             PointerLimits.HOTSPOT_PERCENT,
             SliderValueFormat.Percent
         ) {
             onEdit(
-                d.copy(
-                    hotspotY =
-                    it / PointerLimits.PERCENT
-                )
+                d.withClickY(it / PointerLimits.PERCENT)
             )
         }
     }

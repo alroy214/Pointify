@@ -57,7 +57,7 @@
     <string name="ui_light">LIGHT</string>
     <string name="ui_make_it_yours">Make it yours</string>
     <string name="ui_make_the_pointer_yours">Make the pointer yours</string>
-    <string name="ui_move_the_target_to_the_exact_click_location">Move the target to the exact click location.</string>
+    <string name="ui_move_the_target_to_the_exact_click_location">Use the sliders to place the click point.</string>
     <string name="ui_my_colors">My colors</string>
     <string name="ui_my_designs">My designs</string>
     <string name="ui_nothing_here_yet">Nothing here yet</string>

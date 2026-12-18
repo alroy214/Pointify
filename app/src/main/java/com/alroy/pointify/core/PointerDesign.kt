@@ -35,7 +35,9 @@ data class PointerDesign(
     val imageId: String? = null,
     val defaultScale: Float = PointerLimits.DEFAULT_DISPLAY_SCALE,
     val externalScaleOverride: Float? = null,
-    val microPointer: Boolean = false
+    val microPointer: Boolean = false,
+    val microPointerX: Float? = null,
+    val microPointerY: Float? = null
 ) {
     val externalScale: Float get() = externalScaleOverride ?: defaultScale
     internal val baseSizeDp: Float get() = sizeDp * defaultScale
@@ -84,7 +86,18 @@ data class PointerDesign(
     fun withShape(value: Shape): PointerDesign =
         copy(shape = value, imageId = null, hotspotX = value.tipX, hotspotY = value.tipY)
 
-    fun resetHotspot(): PointerDesign = copy(
+    internal val clickX: Float get() = if (microPointer) MicroPointer.tip(1f, microPointerX) else hotspotX
+    internal val clickY: Float get() = if (microPointer) MicroPointer.tip(1f, microPointerY) else hotspotY
+
+    internal fun withClickX(value: Float) =
+        if (microPointer) copy(microPointerX = value) else copy(hotspotX = value)
+
+    internal fun withClickY(value: Float) =
+        if (microPointer) copy(microPointerY = value) else copy(hotspotY = value)
+
+    fun resetHotspot(): PointerDesign = if (microPointer) {
+        copy(microPointerX = null, microPointerY = null)
+    } else copy(
         hotspotX = if (imageId == null) shape.tipX else .5f,
         hotspotY = if (imageId == null) shape.tipY else .5f
     )

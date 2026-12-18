@@ -57,7 +57,7 @@
     <string name="ui_light">CLARO</string>
     <string name="ui_make_it_yours">Hazlo tuyo</string>
     <string name="ui_make_the_pointer_yours">Personaliza tu puntero</string>
-    <string name="ui_move_the_target_to_the_exact_click_location">Mueve el punto de mira hasta la posición exacta del clic.</string>
+    <string name="ui_move_the_target_to_the_exact_click_location">Ajusta los controles para elegir el punto de clic.</string>
     <string name="ui_my_colors">Mis colores</string>
     <string name="ui_my_designs">Mis diseños</string>
     <string name="ui_nothing_here_yet">Todavía no hay nada aquí</string>

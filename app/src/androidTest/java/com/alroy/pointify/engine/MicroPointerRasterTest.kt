@@ -57,6 +57,28 @@ class MicroPointerRasterTest {
     }
 
     @Test
+    fun explicitAxesMoveTheNativeTipAndResetPreservesTheOrdinaryHotspot() {
+        val legacy = PointerDesign(hotspotX = .38f, hotspotY = .62f, microPointer = true)
+        val moved = legacy.withClickX(.71f).withClickY(.41f)
+        val image = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+        val rendered = PointerRenderer.render(moved.copy(imageId = "fixture"), 2f, image)
+        try {
+            val edge = rendered.bitmap.width.toFloat()
+            assertEquals(edge * .71f, rendered.x, .01f)
+            assertEquals(edge * .41f, rendered.y, .01f)
+            assertTrue(rendered.bitmap.getPixel(rendered.x.toInt() + 2, rendered.y.toInt() + 3) != 0)
+            assertEquals(legacy, moved.resetHotspot())
+            assertEquals(.38f, moved.copy(microPointer = false).clickX, 0f)
+            assertEquals(.62f, moved.copy(microPointer = false).clickY, 0f)
+            val store = StudioStore(InstrumentationRegistry.getInstrumentation().targetContext)
+            assertEquals(moved, store.decodeDraftSnapshot(store.encodeDraftSnapshot(moved)))
+        } finally {
+            rendered.bitmap.recycle()
+            image.recycle()
+        }
+    }
+
+    @Test
     fun animationMovesContentAroundTheFixedTagAndNativeSourceDoesNotBakeItIn() {
         val image = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
         try {

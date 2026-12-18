@@ -17,7 +17,8 @@ internal data class PointifyNotice(
     val message: String,
     val icon: Int,
     val priority: Int,
-    val destination: Intent
+    val destination: Intent,
+    val ongoing: Boolean = false
 )
 
 internal object PointifyNoticeDispatcher {
@@ -68,7 +69,8 @@ internal object PointifyNoticeDispatcher {
             .setContentTitle(spec.title)
             .setContentText(spec.message)
             .setContentIntent(pending)
-            .setAutoCancel(true)
+            .setOngoing(spec.ongoing)
+            .setAutoCancel(!spec.ongoing)
             .setOnlyAlertOnce(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .build()

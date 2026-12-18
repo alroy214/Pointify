@@ -19,6 +19,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -53,7 +55,7 @@ class BackgroundWorkNotificationDenialTest {
                 ) {
                     BackgroundWorkNotificationHost {
                         Column {
-                            BackgroundWorkNotificationSetting()
+                            BackgroundWorkNotificationSetting(settingsCard = true)
                             Button(
                                 onClick = {
                                     operations++
@@ -67,7 +69,10 @@ class BackgroundWorkNotificationDenialTest {
                     }
                 }
             }
-            val preference = compose.onNodeWithTag("background-work-notifications")
+            val preference = compose.onNode(
+                hasTestTag("background-work-notifications") and
+                    hasAnyAncestor(hasTestTag("settings-notifications-card"))
+            )
             preference.performClick().assertIsOn()
             val work = compose.onNodeWithTag("work-after-permission-denial")
             work.assertIsEnabled().performClick()

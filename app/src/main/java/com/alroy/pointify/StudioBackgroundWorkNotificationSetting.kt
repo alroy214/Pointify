@@ -64,23 +64,35 @@ internal fun BackgroundWorkNotificationHost(content: @Composable () -> Unit) {
 }
 
 @Composable
-internal fun BackgroundWorkNotificationSetting() {
+internal fun BackgroundWorkNotificationSetting(settingsCard: Boolean = false) {
     val setting = LocalBackgroundWorkSetting.current ?: return
-    Column {
-        ToggleRow(
-            title = stringResource(R.string.work_notices_title),
-            subtitle = null,
-            checked = setting.enabled,
-            modifier = Modifier.testTag("background-work-notifications"),
-            onChange = setting.onChoose
-        )
-        if (setting.enabled && !setting.systemAllowed) {
-            Text(
-                stringResource(R.string.work_notices_system_blocked),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+    if (settingsCard) {
+        Panel(
+            stringResource(R.string.work_notices_settings_title),
+            modifier = Modifier.testTag("settings-notifications-card")
+        ) {
+            BackgroundWorkNotificationRows(setting)
         }
+    } else {
+        Column { BackgroundWorkNotificationRows(setting) }
+    }
+}
+
+@Composable
+private fun BackgroundWorkNotificationRows(setting: BackgroundWorkSetting) {
+    ToggleRow(
+        title = stringResource(R.string.work_notices_title),
+        subtitle = null,
+        checked = setting.enabled,
+        modifier = Modifier.testTag("background-work-notifications"),
+        onChange = setting.onChoose
+    )
+    if (setting.enabled && !setting.systemAllowed) {
+        Text(
+            stringResource(R.string.work_notices_system_blocked),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 

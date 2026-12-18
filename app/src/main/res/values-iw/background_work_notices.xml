@@ -1,4 +1,5 @@
 <resources>
+    <string name="work_notices_settings_title">התראות</string>
     <string name="work_notices_title">התראות על פעילות ברקע</string>
     <string name="work_notices_system_blocked">אנדרואיד חוסמת את ההתראות של פוינטיפיי.</string>
     <string name="work_notices_question">לקבל התראות על פעילות ברקע?</string>

@@ -31,6 +31,8 @@ import com.alroy.pointify.notifications.BackgroundWorkKind
 import com.alroy.pointify.notifications.BackgroundWorkNotifications
 import com.alroy.pointify.notifications.PointifyNotification
 import java.lang.ref.WeakReference
+import java.lang.reflect.Method
+import java.lang.reflect.Modifier
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -50,7 +52,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 internal enum class ScalingStartResult { INACTIVE, AWAITING_DISPLAY, REQUESTED, BLOCKED }
 
-/** Experimental Samsung-only path. Never send a guessed transaction on another firmware. */
+/** Track a pointer display only when the device exposes a known read capability. */
 internal class AdaptiveScalingService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var started = false
@@ -301,10 +303,34 @@ internal class AdaptiveScalingService : Service() {
         private const val VERIFIED_TRANSACTION = 68
         private const val DESCRIPTOR = "android.hardware.input.IInputManager"
 
-        fun isSupported(): Boolean =
+        private val namedDisplayReader by lazy { findNamedDisplayReader() }
+
+        fun isSupported(): Boolean = namedDisplayReader != null || verifiedFallback()
+
+        private fun verifiedFallback(): Boolean =
             Build.MODEL == "SM-X840" && Build.VERSION.SDK_INT == VERIFIED_API &&
                 (Build.DISPLAY + Build.FINGERPRINT + Build.VERSION.INCREMENTAL)
                     .contains("X840XXU2AZJA")
+
+        private fun findNamedDisplayReader(): Pair<Method, Method>? = try {
+            val type = Class.forName(DESCRIPTOR)
+            val getter = type.getMethod("getDisplayIdForPointerIcon")
+            val stub = Class.forName(DESCRIPTOR + "\$Stub")
+            val asInterface = stub.getMethod("asInterface", IBinder::class.java)
+            if (getter.returnType == Int::class.javaPrimitiveType &&
+                !Modifier.isStatic(getter.modifiers) &&
+                Modifier.isStatic(asInterface.modifiers) &&
+                asInterface.returnType == type
+            ) {
+                asInterface to getter
+            } else {
+                null
+            }
+        } catch (_: ReflectiveOperationException) {
+            null
+        } catch (_: SecurityException) {
+            null
+        }
 
         private fun openInputBinder(): IBinder {
             check(isSupported())
@@ -316,6 +342,17 @@ internal class AdaptiveScalingService : Service() {
         }
 
         private fun readPointerDisplay(binder: IBinder): Int {
+            val named = namedDisplayReader
+            if (named != null) {
+                val (asInterface, getter) = named
+                val input = checkNotNull(asInterface.invoke(null, binder))
+                return getter.invoke(input) as Int
+            }
+            check(verifiedFallback())
+            return readVerifiedPointerDisplay(binder)
+        }
+
+        private fun readVerifiedPointerDisplay(binder: IBinder): Int {
             val data = Parcel.obtain()
             val reply = Parcel.obtain()
             try {

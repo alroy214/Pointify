@@ -101,8 +101,8 @@ class CreatorPortfolioPreviewTest {
         val serviceInfo = automation.serviceInfo
         val originalFlags = serviceInfo.flags
         try {
-            serviceInfo.flags = originalFlags or
-                AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+            val windowFlag = AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+            serviceInfo.flags = originalFlags or windowFlag
             automation.serviceInfo = serviceInfo
             compose.waitUntil(timeoutMillis = 5_000) {
                 automation.windows.any { window ->

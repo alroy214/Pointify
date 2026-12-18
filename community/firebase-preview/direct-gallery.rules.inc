@@ -16,7 +16,8 @@ function galleryEntryShape(d) {
 function galleryVectorVisible(id, publishedAt) {
   let source = get(/databases/$(database)/documents/designs/$(id)).data;
   return source.status == 'published' && source.version == 1 && source.hasImage == false
-    && source.publishedAt == publishedAt && vectorAccountVisible(source.ownerUid);
+    && source.publishedAt == publishedAt && vectorAccountVisible(source.ownerUid)
+    && nativeErasureOrdinaryReadAllowed(source.ownerUid);
 }
 
 function galleryExpertVisible(id, uid, publishedAt) {
@@ -27,7 +28,7 @@ function galleryExpertVisible(id, uid, publishedAt) {
     && source.publishedAt == publishedAt && source.mime == 'image/png'
     && source.hotspotX >= 0 && source.hotspotX <= 0.99
     && source.hotspotY >= 0 && source.hotspotY <= 0.99
-    && vectorAccountVisible(uid)
+    && vectorAccountVisible(uid) && nativeErasureOrdinaryReadAllowed(uid)
     && (!exists(marker) || get(marker).data.state == 'visible');
 }
 

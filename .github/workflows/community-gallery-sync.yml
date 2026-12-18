@@ -1,4 +1,4 @@
-name: Refresh Community cursor gallery
+name: Check direct Firebase Community gallery
 on:
   schedule:
     - cron: '17 * * * *'
@@ -9,31 +9,15 @@ concurrency:
   group: pointify-community-gallery
   cancel-in-progress: false
 jobs:
-  refresh:
+  catalog:
     if: github.repository == 'alroy214/Pointify' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 4
-    permissions:
-      contents: write
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        if: vars.COMMUNITY_GALLERY_ENABLED == 'true'
         with:
-          persist-credentials: true
-      - name: Reconcile only the managed README section
-        id: gallery
-        env:
-          COMMUNITY_GALLERY_ENABLED: ${{ vars.COMMUNITY_GALLERY_ENABLED }}
-        run: python3 scripts/sync_readme_cursor_gallery.py
-      - name: Commit changed README only
-        run: |
-          if git diff --quiet -- README.md; then exit 0; fi
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -- README.md
-          git commit -m "Refresh Community cursor gallery" --quiet
-          git push origin HEAD:refs/heads/main
-      - name: Surface unavailable upstream
-        if: steps.gallery.outputs.upstream_unavailable == 'true'
-        run: |
-          echo 'Community gallery source unavailable; no old links were republished.'
-          exit 1
+          persist-credentials: false
+      - name: Check the direct guest catalog without uploading or publishing
+        if: vars.COMMUNITY_GALLERY_ENABLED == 'true'
+        run: python3 scripts/firebase_gallery_catalog.py

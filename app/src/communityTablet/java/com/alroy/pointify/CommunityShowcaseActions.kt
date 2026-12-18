@@ -7,6 +7,7 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,6 +31,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,6 +62,7 @@ import com.alroy.pointify.community.DownloadedDesign
 import com.alroy.pointify.community.GalleryDesign
 import com.alroy.pointify.community.GalleryLoadState
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
 @Composable
@@ -86,6 +89,8 @@ internal fun ShowcaseActions(
     }
 }
 
+internal val LocalFavoriteTrace = staticCompositionLocalOf<((String) -> Unit)?> { null }
+
 /** A private local save, separate from the public account’s star. */
 @Composable
 internal fun CommunityFavoriteAction(
@@ -102,6 +107,7 @@ internal fun CommunityFavoriteAction(
     var failed by remember(design.id) { mutableStateOf(false) }
     var writing by remember(design.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val trace = LocalFavoriteTrace.current
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         FavoriteSaveButton(
             id = design.id,
@@ -109,6 +115,7 @@ internal fun CommunityFavoriteAction(
             pending = pending,
             enabled = local != null && pending == null && !writing && (available || isSaved)
         ) { selected ->
+            trace?.invoke("request=$selected favorite=$favorite pending=$pending writing=$writing")
             if (pending == null && !writing && selected != favorite) {
                 writing = true
                 pending = selected
@@ -121,12 +128,14 @@ internal fun CommunityFavoriteAction(
                                     host.controllers
                                 ).transfer.downloadForFavorite(design.id)
                         }
+                        trace?.invoke("store committed=$committed")
                         check(committed == selected) {
                             "Local favorite did not retain the requested state"
                         }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
+                        trace?.invoke("store write failed")
                         failed = true
                     } finally {
                         pending = null
@@ -158,6 +167,19 @@ internal fun FavoriteSaveButton(
         }
     )
     val interaction = remember { MutableInteractionSource() }
+    val trace = LocalFavoriteTrace.current
+    if (trace != null) {
+        LaunchedEffect(interaction, trace) {
+            interaction.interactions.collect {
+                when (it) {
+                    is PressInteraction.Press -> trace("recognized press")
+                    is PressInteraction.Release -> trace("recognized release")
+                    is PressInteraction.Cancel -> trace("recognized cancel")
+                    else -> Unit
+                }
+            }
+        }
+    }
     val fill = temporaryHeartFill(favorite, pending, interaction)
     val colors = MaterialTheme.colorScheme
     val tint = if (enabled || pending != null) colors.primary else colors.onSurfaceVariant
@@ -174,8 +196,14 @@ internal fun FavoriteSaveButton(
                 role = Role.Checkbox,
                 onClickLabel = action,
                 onLongClickLabel = action,
-                onLongClick = { onRequestFavorite(!favorite) },
-                onClick = { onRequestFavorite(!favorite) }
+                onLongClick = {
+                    trace?.invoke("hold callback")
+                    onRequestFavorite(!favorite)
+                },
+                onClick = {
+                    trace?.invoke("tap callback")
+                    onRequestFavorite(!favorite)
+                }
             )
             .testTag("community-card-heart-$id")
             .semantics {

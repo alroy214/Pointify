@@ -118,10 +118,18 @@ def main():
         if before != after:
             readme.write_text(after, encoding="utf-8")
         print(f"Community cursor listing refreshed: {len(rows)} public entries.")
-    except (OSError, ValueError, urllib.error.URLError) as error:
-        cause = type(error.reason).__name__ if isinstance(error, urllib.error.URLError) else type(error).__name__
-        raise SystemExit(f"Community catalog unavailable ({cause}); README left unchanged.") from None
+    except urllib.error.HTTPError as error:
+        routing = error.headers.get("x-render-routing", "") if error.headers is not None else ""
+        # Only emit an allowlisted routing marker, never arbitrary headers, URLs or bodies.
+        detail = " (Render: no-deploy)" if routing.casefold().strip() == "no-deploy" else ""
+        raise SystemExit(f"Community catalog unavailable (HTTP {error.code}){detail}; README left unchanged.") from None
+    except urllib.error.URLError as error:
+        reason = type(error.reason).__name__ if isinstance(error.reason, OSError) else "network"
+        raise SystemExit(f"Community catalog unavailable ({reason}); README left unchanged.") from None
+    except (OSError, ValueError) as error:
+        raise SystemExit(f"Community catalog unavailable ({type(error).__name__}); README left unchanged.") from None
 
 
 if __name__ == "__main__":
     main()
+

@@ -96,11 +96,23 @@ class CreatorPortfolioPreviewTest {
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
         val downTime = SystemClock.uptimeMillis()
         for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
-            val event = KeyEvent(
-                downTime, SystemClock.uptimeMillis(), action, KeyEvent.KEYCODE_BACK,
-                0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_KEYBOARD
+            val event =
+                KeyEvent(
+                    downTime,
+                    SystemClock.uptimeMillis(),
+                    action,
+                    KeyEvent.KEYCODE_BACK,
+                    0,
+                    0,
+                    KeyCharacterMap.VIRTUAL_KEYBOARD,
+                    0,
+                    0,
+                    InputDevice.SOURCE_KEYBOARD,
+                )
+            assertTrue(
+                "Android rejected the Back input event (action=$action)",
+                automation.injectInputEvent(event, true),
             )
-            assertTrue("Android rejected the Back input event (action=$action)", automation.injectInputEvent(event, true))
         }
     }
 

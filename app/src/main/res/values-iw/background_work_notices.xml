@@ -8,4 +8,7 @@
     <string name="work_notices_offer_display_size">שינית את גודל התצוגה. לקבל התראות ברקע? ההתאמה תפעל בכל מקרה.</string>
     <string name="work_notices_enable">להפעיל</string>
     <string name="work_notices_skip">להשאיר כבוי</string>
+    <string name="download_notice_channel">הורדות</string>
+    <string name="download_notice_running">העדכון יורד…</string>
+    <string name="download_notice_complete">הורדת העדכון הסתיימה. פתח את פוינטיפיי כדי לאמת אותו.</string>
 </resources>

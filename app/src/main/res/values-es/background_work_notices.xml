@@ -8,4 +8,7 @@
     <string name="work_notices_offer_display_size">Ajustaste la escala de pantalla. ¿Quieres recibir avisos opcionales? El ajuste se aplicará en cualquier caso.</string>
     <string name="work_notices_enable">Activar</string>
     <string name="work_notices_skip">Dejar desactivadas</string>
+    <string name="download_notice_channel">Descargas</string>
+    <string name="download_notice_running">Descargando una actualización…</string>
+    <string name="download_notice_complete">Actualización descargada. Abre Pointify para verificarla.</string>
 </resources>

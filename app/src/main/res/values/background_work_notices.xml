@@ -8,4 +8,7 @@
     <string name="work_notices_offer_display_size">You adjusted display scaling. Allow optional background notices? The adjustment runs either way.</string>
     <string name="work_notices_enable">Turn on</string>
     <string name="work_notices_skip">Keep off</string>
+    <string name="download_notice_channel">Downloads</string>
+    <string name="download_notice_running">Downloading an update…</string>
+    <string name="download_notice_complete">Update downloaded. Open Pointify to verify it.</string>
 </resources>

@@ -51,6 +51,7 @@ internal object BackgroundWorkNotifications {
         store.edit().putString(CHOICE, choice.name).apply {
             if (request) putBoolean(PERMISSION_ATTEMPTED, true)
         }.apply()
+        if (!enabled) PointifyNoticeDispatcher.clear(context, PointifyNotification.UPDATE_DOWNLOAD)
         nextOffer.value = null
         return request
     }

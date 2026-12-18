@@ -32,3 +32,23 @@ run the projector using a reviewed, restricted Preview writer. Do not substitute
 durable signed asset links for that visibility check. If the transaction
 cannot attest a complete bounded source read it leaves the last valid
 projection unchanged. Existing static README examples are independent.
+
+### One-off Preview materialization
+
+The CLI reuses the Datastore-scoped ADC supplier already used by the Preview
+transport. It does not configure credentials, change public rules, publish the
+README, or alter schedules. Use it only with an already approved restricted
+Preview identity, not the read-only GitHub staging credential. Put
+`scripts`, `prototypes/expert-community-publisher`, its `hosting` directory,
+and its `recipe-v2` directory on `PYTHONPATH`, and install the already-pinned
+Google Auth and requests dependencies from the Preview transport bundle.
+
+Specify `--project pointify-community-preview`, and set
+`GOOGLE_CLOUD_PROJECT=pointify-community-preview`. It is read-only unless both
+`--apply` and `POINTIFY_PREVIEW_GALLERY_WRITE_ENABLED=1` are supplied. It prints
+only aggregate counts. No workflow calls it by default.
+
+Apply reads back the full retained window in the same transaction. Legacy
+bindings are rewritten explicitly, retired IDs are removed together, and an
+identical projection commits **zero writes**. Incomplete observations never
+masquerade as missing documents.

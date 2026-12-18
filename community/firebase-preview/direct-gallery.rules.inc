@@ -13,11 +13,19 @@ function galleryEntryShape(d) {
     && d.publishedAt is timestamp && d.publishedAt <= request.time;
 }
 
+function galleryErasureAllowsRead(uid) {
+  // Older rules derive uppercase hex; the trusted projector uses lowercase.
+  // Treat either persisted account-erasure operation as authoritative.
+  let key = nativeErasureKey(uid);
+  return nativeErasureOrdinaryReadAllowed(uid)
+    && !exists(nativeErasureOperationPath(key.lower()));
+}
+
 function galleryVectorVisible(id, publishedAt) {
   let source = get(/databases/$(database)/documents/designs/$(id)).data;
   return source.status == 'published' && source.version == 1 && source.hasImage == false
     && source.publishedAt == publishedAt && vectorAccountVisible(source.ownerUid)
-    && nativeErasureOrdinaryReadAllowed(source.ownerUid);
+    && galleryErasureAllowsRead(source.ownerUid);
 }
 
 function galleryExpertVisible(id, uid, publishedAt) {
@@ -28,7 +36,7 @@ function galleryExpertVisible(id, uid, publishedAt) {
     && source.publishedAt == publishedAt && source.mime == 'image/png'
     && source.hotspotX >= 0 && source.hotspotX <= 0.99
     && source.hotspotY >= 0 && source.hotspotY <= 0.99
-    && vectorAccountVisible(uid) && nativeErasureOrdinaryReadAllowed(uid)
+    && vectorAccountVisible(uid) && galleryErasureAllowsRead(uid)
     && (!exists(marker) || get(marker).data.state == 'visible');
 }
 

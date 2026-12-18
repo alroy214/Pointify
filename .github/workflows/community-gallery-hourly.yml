@@ -1,0 +1,43 @@
+name: Refresh Community cursor gallery hourly
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/community-gallery-hourly.yml'
+      - 'scripts/publish_readme_gallery.py'
+      - 'README.md'
+permissions:
+  contents: read
+concurrency:
+  group: pointify-community-gallery-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.repository == 'alroy214/Pointify' && github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 scripts/publish_readme_gallery.py
+
+  publish:
+    if: github.repository == 'alroy214/Pointify' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Refresh only the public README listing
+        run: python3 scripts/publish_readme_gallery.py
+      - name: Commit the changed listing
+        run: |
+          set -eu
+          if git diff --quiet -- README.md; then exit 0; fi
+          git add -- README.md
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Refresh latest Community cursors'
+          git push origin HEAD:refs/heads/main

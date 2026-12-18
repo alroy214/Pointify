@@ -16,6 +16,8 @@ on:
       - '.github/workflows/signed-apk.yml'
       - '.github/workflows/pr-preview.yml'
       - '.github/workflows/publish-pr-preview.yml'
+      - '.github/workflows/community-gallery-hourly.yml'
+      - 'scripts/publish_readme_gallery.py'
 permissions:
   contents: read
 jobs:

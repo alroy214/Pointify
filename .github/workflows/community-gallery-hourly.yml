@@ -1,7 +1,7 @@
 name: Refresh Community cursor gallery hourly
 on:
   schedule:
-    - cron: '17 * * * *'
+    - cron: '37 * * * *'
   workflow_dispatch:
   pull_request:
     paths:

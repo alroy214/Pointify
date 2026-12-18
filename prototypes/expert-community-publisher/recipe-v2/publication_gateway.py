@@ -8,6 +8,7 @@ import re
 
 from firestore_server import Timestamp, decode_fields, fields, native_erasure_operation_path, native_erasure_row_is_absent
 from read_recipe_slot import read_owned_recipe_slot
+from vector_gallery_guest import CatalogUnavailable, latest_vector
 
 ID = r"[0-9a-f]{64}"
 UID = re.compile(r"[A-Za-z0-9_-]{1,128}")
@@ -399,6 +400,18 @@ def _gallery_feed(db):
 
 
 
+def _combined_gallery(db):
+    expert = _gallery_feed(db)["items"]
+    vector = latest_vector(_gallery_timestamp)
+    rows = []
+    for kind, entries in (("expert", expert), ("vector", vector)):
+        for entry in entries:
+            rows.append((entry["publishedAt"], kind, entry["id"]))
+    rows.sort(reverse=True)
+    return {"schema": 1, "complete": True,
+            "entries": [{"kind": kind, "id": identifier} for _, kind, identifier in rows[:3]]}
+
+
 def _principal(env, verify):
     auth = env.get("HTTP_AUTHORIZATION", "")
     if type(auth) is not str or not auth.startswith("Bearer ") or not 1 <= len(auth) - 7 <= 8192:
@@ -448,6 +461,8 @@ def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezo
                 disposition = [("Content-Disposition", 'attachment; filename="community-cursor.pointify"')]
             elif path == BASE + "catalog" and method == "GET":
                 body = json.dumps(_feed(db)).encode()
+            elif path == BASE + "community-gallery/v1" and method == "GET":
+                body = json.dumps(_combined_gallery(db)).encode()
             elif path == BASE + "gallery-catalog" and method == "GET":
                 body = json.dumps(_gallery_feed(db)).encode()
             elif slot and method == "GET":
@@ -468,6 +483,8 @@ def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezo
             status, body = "403 Forbidden", b'{"status":"forbidden"}'
         except Unavailable:
             status, body = "404 Not Found", b'{"status":"not_found"}'
+        except CatalogUnavailable:
+            status, body = "503 Service Unavailable", b'{"status":"unavailable"}'
         except Conflict:
             status, body = "409 Conflict", b'{"status":"invalid_state"}'
         except (ValueError, KeyError, TypeError):

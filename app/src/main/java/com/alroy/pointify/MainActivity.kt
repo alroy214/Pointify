@@ -56,24 +56,6 @@ class MainActivity : ComponentActivity() {
     private var backupRequested by mutableStateOf(false)
     private var incomingProfile by mutableStateOf<Uri?>(null)
 
-    private fun receiveProfile(input: Intent) {
-        if (input.action != Intent.ACTION_VIEW || input.type != POINTIFY_PROFILE_MIME) return
-        input.data?.takeIf(::isProfileContentUri)?.let { incomingProfile = it }
-    }
-
-    private fun isProfileContentUri(uri: Uri): Boolean =
-        uri.scheme == "content" && !uri.authority.isNullOrBlank()
-
-    private fun initializeProfileImport(savedState: Bundle?) {
-        if (savedState == null) {
-            receiveProfile(intent)
-        } else {
-            incomingProfile = savedState.getString("incomingPointifyProfile")
-                ?.let(Uri::parse)
-                ?.takeIf(::isProfileContentUri)
-        }
-    }
-
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         incomingProfile?.let { outState.putString("incomingPointifyProfile", it.toString()) }
@@ -82,7 +64,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.action == BackupRestoreNotice.OPEN_BACKUP) backupRequested = true
-        receiveProfile(intent)
+        profileFromIntent(intent)?.let { incomingProfile = it }
     }
 
     private val gifTrial = GifTrialController(this)
@@ -90,7 +72,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         backupRequested =
             savedInstanceState == null && intent.action == BackupRestoreNotice.OPEN_BACKUP
-        initializeProfileImport(savedInstanceState)
+        incomingProfile = restoredProfileImport(savedInstanceState, intent)
         enableEdgeToEdge()
         val model = ViewModelProvider(this)[StudioViewModel::class.java]
         observeDisplayScaling(model)
@@ -169,16 +151,20 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             val importer = StudioFileImporter(applicationContext, model.store, model.images)
             recoverOperation<Unit>(onFailure = {
-                showProfileImportStatus(R.string.error_import_design, Toast.LENGTH_LONG)
+                showProfileImportStatus(
+                    this@MainActivity,
+                    R.string.error_import_design,
+                    Toast.LENGTH_LONG
+                )
             }) {
                 importer.importPointifyProfile(uri)
-                showProfileImportStatus(R.string.status_design_imported, Toast.LENGTH_SHORT)
+                showProfileImportStatus(
+                    this@MainActivity,
+                    R.string.status_design_imported,
+                    Toast.LENGTH_SHORT
+                )
             }
         }
-    }
-
-    private fun showProfileImportStatus(message: Int, duration: Int) {
-        Toast.makeText(this, message, duration).show()
     }
 
     @Composable
@@ -264,4 +250,25 @@ class MainActivity : ComponentActivity() {
             ) { backupRequested = false }
         }
     }
+}
+
+private fun profileFromIntent(input: Intent): Uri? {
+    if (input.action != Intent.ACTION_VIEW || input.type != POINTIFY_PROFILE_MIME) return null
+    return input.data?.takeIf(::isProfileContentUri)
+}
+
+private fun isProfileContentUri(uri: Uri): Boolean =
+    uri.scheme == "content" && !uri.authority.isNullOrBlank()
+
+private fun restoredProfileImport(savedState: Bundle?, intent: Intent): Uri? =
+    if (savedState == null) {
+        profileFromIntent(intent)
+    } else {
+        savedState.getString("incomingPointifyProfile")
+            ?.let(Uri::parse)
+            ?.takeIf(::isProfileContentUri)
+    }
+
+private fun showProfileImportStatus(context: Context, message: Int, duration: Int) {
+    Toast.makeText(context, message, duration).show()
 }

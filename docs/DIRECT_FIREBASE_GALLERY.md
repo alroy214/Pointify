@@ -9,10 +9,9 @@ No new host, credentials in GitHub or public access to canonical media collectio
 - Every candidate from that index is then read as an anonymous Firestore guest.
   Its rules recheck the current canonical publication, its original timestamp,
   and account visibility. No private attributes or media bytes leave the reader.
-- The hourly job is read-only in this revision. The public writer/index is not
-  deployed, and no app link or browser file endpoint is supplied by this code.
-  Do not publish a stale or incomplete list. Rendering and publishing only follow
-  once working import URLs can honor the same exact check.
+- The separately documented guest index and private stage are not live. The
+  production README publisher uses the Preview guest HTTPS catalog below when
+  that transport has been activated. It does not publish a cached or incomplete list.
 - No changes to the existing app catalog, Expert publisher, release feed or
   signed build. Direct gallery rules are a fragment; never deploy them as the
   standalone ruleset.
@@ -52,3 +51,21 @@ routes require the existing Preview mount, `POINTIFY_GALLERY_DOWNLOADS_ENABLED=1
 and an enabled `config/communityGallery` document alongside the existing public
 Community and Expert flags. Until deployed and enabled, these routes are not live.
 Link to Community previews instead of embedding cached copies in the README.
+
+### Hourly README publisher
+
+The separately gated `COMMUNITY_GALLERY_PUBLISH_ENABLED=true` job runs on
+the existing hourly schedule from main. It uses the fixed HTTPS Preview
+catalog and the existing server identity indirectly as a guest, with **no
+Firebase credentials in GitHub**. It updates only the marker block in
+`README.md` and commits only when eligible entries change. Invalid, denied,
+or incomplete responses leave the file untouched; an authenticated valid
+empty result is not required, since the public endpoint returns an explicit
+empty list only on a successful fresh snapshot.
+
+Community previews are links, not inline images copied through GitHub's
+image cache. Git contains the opaque public links only, never cursor payloads.
+The existing three fixed samples, application update feeds, and release
+workflow are unchanged. Do not enable the job until the configured Preview
+origin can serve both public routes and reject the same direct URLs when
+a candidate is hidden or erased. GitHub branch protection still applies.

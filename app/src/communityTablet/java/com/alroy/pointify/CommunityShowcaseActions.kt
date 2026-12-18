@@ -149,6 +149,26 @@ internal fun CommunityFavoriteAction(
 }
 
 @Composable
+private fun ObserveFavoritePressTrace(
+    interaction: MutableInteractionSource,
+    trace: ((String) -> Unit)?
+) {
+    if (trace != null) {
+        LaunchedEffect(interaction, trace) {
+            interaction.interactions.collect {
+                when (it) {
+                    is PressInteraction.Press -> trace("recognized press")
+                    is PressInteraction.Release -> trace("recognized release")
+                    is PressInteraction.Cancel -> trace("recognized cancel")
+                    else -> Unit
+                }
+            }
+        }
+    }
+    val fill = temporaryHeartFill(favorite, pending, interaction)
+}
+
+@Composable
 internal fun FavoriteSaveButton(
     id: String,
     favorite: Boolean,
@@ -168,19 +188,7 @@ internal fun FavoriteSaveButton(
     )
     val interaction = remember { MutableInteractionSource() }
     val trace = LocalFavoriteTrace.current
-    if (trace != null) {
-        LaunchedEffect(interaction, trace) {
-            interaction.interactions.collect {
-                when (it) {
-                    is PressInteraction.Press -> trace("recognized press")
-                    is PressInteraction.Release -> trace("recognized release")
-                    is PressInteraction.Cancel -> trace("recognized cancel")
-                    else -> Unit
-                }
-            }
-        }
-    }
-    val fill = temporaryHeartFill(favorite, pending, interaction)
+    ObserveFavoritePressTrace(interaction, trace)
     val colors = MaterialTheme.colorScheme
     val tint = if (enabled || pending != null) colors.primary else colors.onSurfaceVariant
     Column(

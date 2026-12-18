@@ -363,7 +363,7 @@ class PreviewCommunityCardActionsTest {
             }
         }
 
-        fun assertFavorite(present: Boolean, trace: () -> String = { "not captured" }) = runBlocking {
+        fun assertFavorite(present: Boolean, trace: (() -> String)? = null) = runBlocking {
             val localId = communityLocalId(design.id)
             val state = withTimeoutOrNull(STORE_SETTLE_TIMEOUT_MS) {
                 store.states.first { state ->
@@ -371,7 +371,9 @@ class PreviewCommunityCardActionsTest {
                         ((localId in state.favorites) == present)
                 }
             }
-            checkNotNull(state) { "Saved design did not settle with favorite=$present. Trace: ${trace()}" }
+            checkNotNull(state) {
+                "Saved design did not settle with favorite=$present. Trace: ${trace?.invoke()}"
+            }
             assertEquals(1, state.saved.count { it.id == localId })
         }
 

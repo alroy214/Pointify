@@ -1,0 +1,34 @@
+# Direct Firebase gallery projector (Preview)
+ 
+The checkout exposes a trusted server-side function, not a public writer:
+ 
+```python
+project_current_preview_gallery(db, cutoff=trusted_utc_timestamp, apply=False)
+```
+ 
+The Firestore transaction reads the two canonical publication catalogs, resolves
+Expert ownership only through the trusted publication job and private review,
+and checks account visibility and erasure in the same snapshot. The candidate
+index and public metadata never contain owner identifiers. The function does
+not upload, deploy, enable a schedule, or publish download links.
+ 
+Local tests, from the repository root:
+ 
+```sh
+PYTHONPATH=scripts:prototypes/expert-community-publisher:prototypes/expert-community-publisher/recipe-v2 \
+  python3 -m unittest discover -s scripts -p 'test_firebase_gallery*.py' -v
+```
+ 
+The exact transaction was also tested on a fresh, loopback-only Firestore
+emulator with synthetic publications for both source catalogs. It selected
+both in publication order, did not write on a dry run, kept private ownership
+out of public metadata, and retired the Expert projection after an erasure
+marker appeared. This does not verify production indexes or media delivery.
+ 
+Before enabling the hourly README publisher: deploy the reviewed Preview
+indexes and direct GET rules, verify anonymous entry rechecks and the actual
+download/preview transport after hiding and erasing disposable fixtures, and
+run the projector using a reviewed, restricted Preview writer. Do not substitute
+durable signed asset links for that visibility check. If the transaction
+cannot attest a complete bounded source read it leaves the last valid
+projection unchanged. Existing static README examples are independent.

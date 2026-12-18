@@ -101,3 +101,12 @@ def write_preview_projection(db, read_verified_sources, *, cutoff, apply=False):
         return summary, writes
 
     return db.transact(update, read_only=apply is not True)
+
+
+def project_current_preview_gallery(db, *, cutoff, apply=False):
+    """Project the two canonical catalogs in one transaction; defaults to read-only."""
+    from firebase_gallery_sources import read_verified_sources
+    return write_preview_projection(
+        db, lambda transaction: read_verified_sources(db, transaction),
+        cutoff=cutoff, apply=apply,
+    )

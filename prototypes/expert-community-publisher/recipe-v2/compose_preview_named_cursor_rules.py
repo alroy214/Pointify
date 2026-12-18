@@ -52,8 +52,9 @@ def compose(source_bytes, pinned_sha):
     child = top_block(preparation, PREPARATION_CHILD, "      ")
     revised_child = exactly_once(
         child, PREPARATION_GET,
-        "        allow get: if nativeAppDeletionPending(uid)\n"
-        "          && (snapshot != 'named' || namedPrivatePreparing(uid));",
+        # Exclude the named leaf before calling any inherited worker rule.
+        # Evaluating its overlapping operation lookup can deny ordinary named GETs.
+        "        allow get: if snapshot != 'named' && nativeAppDeletionPending(uid);",
         "legacy preparation metadata GET",
     )
     revised_child = exactly_once(

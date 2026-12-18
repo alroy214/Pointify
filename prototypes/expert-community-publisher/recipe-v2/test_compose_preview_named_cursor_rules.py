@@ -49,7 +49,11 @@ class ComposeNamedCursorRulesTest(unittest.TestCase):
         self.assertIn("allow delete: if privateBackupOwner(uid);", candidate)
         self.assertIn(ABSENCE, candidate)
         self.assertEqual(3, candidate.count("match /pointifyPrivateBackups/"))
-        self.assertIn("snapshot != 'named' || namedPrivatePreparing(uid)", candidate)
+        self.assertIn("allow get: if snapshot != 'named' && nativeAppDeletionPending(uid);", candidate)
+        self.assertIn(
+            "allow get: if canReadNamedPrivateBank(uid) || namedPrivateCleanup(uid) || namedPrivatePreparing(uid);",
+            candidate,
+        )
         self.assertIn("!exists(namedPrivateBackupPath(uid)) || namedPrivatePreparing(uid)", candidate)
         self.assertIn("allow list: if false;", candidate)
 

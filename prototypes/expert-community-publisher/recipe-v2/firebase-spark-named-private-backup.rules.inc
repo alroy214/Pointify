@@ -52,7 +52,7 @@ function canWriteNamedPrivateBank(uid) {
 }
 
 match /pointifyPrivateBackups/{uid}/snapshots/named {
-  allow get: if canReadNamedPrivateBank(uid) || namedPrivateCleanup(uid);
+  allow get: if canReadNamedPrivateBank(uid) || namedPrivateCleanup(uid) || namedPrivatePreparing(uid);
   allow create: if canWriteNamedPrivateBank(uid) && request.resource.data.revision == 1;
   allow update: if canWriteNamedPrivateBank(uid)
     && request.resource.data.accountCreatedAtMs == resource.data.accountCreatedAtMs

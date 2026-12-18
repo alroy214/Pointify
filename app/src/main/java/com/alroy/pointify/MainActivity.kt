@@ -46,6 +46,8 @@ import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
+private const val POINTIFY_PROFILE_MIME = "application/vnd.pointify.profile+json"
+
 class MainActivity : ComponentActivity() {
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(legacyAppLanguageContext(newBase))
@@ -55,12 +57,20 @@ class MainActivity : ComponentActivity() {
     private var incomingProfile by mutableStateOf<Uri?>(null)
 
     private fun receiveProfile(input: Intent) {
-        val uri = input.data
-        if (input.action == Intent.ACTION_VIEW &&
-            input.type == "application/vnd.pointify.profile+json" &&
-            uri?.scheme == "content" && !uri.authority.isNullOrBlank()
-        ) {
-            incomingProfile = uri
+        if (input.action != Intent.ACTION_VIEW || input.type != POINTIFY_PROFILE_MIME) return
+        input.data?.takeIf(::isProfileContentUri)?.let { incomingProfile = it }
+    }
+
+    private fun isProfileContentUri(uri: Uri): Boolean =
+        uri.scheme == "content" && !uri.authority.isNullOrBlank()
+
+    private fun initializeProfileImport(savedState: Bundle?) {
+        if (savedState == null) {
+            receiveProfile(intent)
+        } else {
+            incomingProfile = savedState.getString("incomingPointifyProfile")
+                ?.let(Uri::parse)
+                ?.takeIf(::isProfileContentUri)
         }
     }
 
@@ -68,7 +78,6 @@ class MainActivity : ComponentActivity() {
         super.onSaveInstanceState(outState)
         incomingProfile?.let { outState.putString("incomingPointifyProfile", it.toString()) }
     }
-
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -81,12 +90,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         backupRequested =
             savedInstanceState == null && intent.action == BackupRestoreNotice.OPEN_BACKUP
-        if (savedInstanceState == null) {
-            receiveProfile(intent)
-        } else {
-            incomingProfile = savedInstanceState.getString("incomingPointifyProfile")
-                ?.let(Uri::parse)?.takeIf { it.scheme == "content" && !it.authority.isNullOrBlank() }
-        }
+        initializeProfileImport(savedInstanceState)
         enableEdgeToEdge()
         val model = ViewModelProvider(this)[StudioViewModel::class.java]
         observeDisplayScaling(model)
@@ -155,18 +159,26 @@ class MainActivity : ComponentActivity() {
             confirmButton = {
                 TextButton(onClick = {
                     incomingProfile = null
-                    lifecycleScope.launch {
-                        val importer = StudioFileImporter(applicationContext, model.store, model.images)
-                        recoverOperation<Unit>(onFailure = {
-                            Toast.makeText(this@MainActivity, R.string.error_import_design, Toast.LENGTH_LONG).show()
-                        }) {
-                            importer.importPointifyProfile(uri)
-                            Toast.makeText(this@MainActivity, R.string.status_design_imported, Toast.LENGTH_SHORT).show()
-                        }
-                    }
+                    importOpenedProfile(uri, model)
                 }) { Text(getString(R.string.external_pointify_import_action)) }
             }
         )
+    }
+
+    private fun importOpenedProfile(uri: Uri, model: StudioViewModel) {
+        lifecycleScope.launch {
+            val importer = StudioFileImporter(applicationContext, model.store, model.images)
+            recoverOperation<Unit>(onFailure = {
+                showProfileImportStatus(R.string.error_import_design, Toast.LENGTH_LONG)
+            }) {
+                importer.importPointifyProfile(uri)
+                showProfileImportStatus(R.string.status_design_imported, Toast.LENGTH_SHORT)
+            }
+        }
+    }
+
+    private fun showProfileImportStatus(message: Int, duration: Int) {
+        Toast.makeText(this, message, duration).show()
     }
 
     @Composable

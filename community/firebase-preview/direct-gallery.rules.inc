@@ -13,22 +13,27 @@ function galleryEntryShape(d) {
     && d.publishedAt is timestamp && d.publishedAt <= request.time;
 }
 
-function galleryErasureAllowsRead(uid) {
-  // Older rules derive uppercase hex; the trusted projector uses lowercase.
-  // Treat either persisted account-erasure operation as authoritative.
-  let key = nativeErasureKey(uid);
-  return nativeErasureOrdinaryReadAllowed(uid)
-    && !exists(nativeErasureOperationPath(key.lower()));
+function galleryMarkerAllows(path, projectedPresent) {
+  return projectedPresent is bool
+    && (projectedPresent ? get(path).data.get('state', '') == 'visible' : !exists(path));
 }
 
-function galleryVectorVisible(id, publishedAt) {
+function galleryAccountAllowsRead(uid, visibility) {
+  let key = nativeErasureKey(uid).lower();
+  let vectorPath = /databases/$(database)/documents/communityVectorAccountVisibility/$(uid);
+  return !exists(nativeErasureOperationPath(key))
+    && !exists(nativeErasureOperationPath(key.upper()))
+    && galleryMarkerAllows(vectorPath, visibility.vector)
+    && galleryMarkerAllows(ownerVectorVisibilityPath(uid), visibility.owner);
+}
+
+function galleryVectorVisible(id, publishedAt, visibility) {
   let source = get(/databases/$(database)/documents/designs/$(id)).data;
   return source.status == 'published' && source.version == 1 && source.hasImage == false
-    && source.publishedAt == publishedAt && vectorAccountVisible(source.ownerUid)
-    && galleryErasureAllowsRead(source.ownerUid);
+    && source.publishedAt == publishedAt && galleryAccountAllowsRead(source.ownerUid, visibility);
 }
 
-function galleryExpertVisible(id, uid, publishedAt) {
+function galleryExpertVisible(id, uid, publishedAt, visibility) {
   let source = get(/databases/$(database)/documents/expertV2PublicMedia/$(id)).data;
   let key = hashing.sha256(uid).toHexString().lower();
   let marker = /databases/$(database)/documents/communityAccountVisibility/$(key);
@@ -36,19 +41,18 @@ function galleryExpertVisible(id, uid, publishedAt) {
     && source.publishedAt == publishedAt && source.mime == 'image/png'
     && source.hotspotX >= 0 && source.hotspotX <= 0.99
     && source.hotspotY >= 0 && source.hotspotY <= 0.99
-    && vectorAccountVisible(uid) && galleryErasureAllowsRead(uid)
-    && (!exists(marker) || get(marker).data.state == 'visible');
+    && galleryAccountAllowsRead(uid, visibility) && galleryMarkerAllows(marker, visibility.expert);
 }
 
 function galleryCanonicalVisible(id, d) {
   let binding = get(/databases/$(database)/documents/communityGalleryBindings/$(id)).data;
   return binding.kind == d.kind && binding.publishedAt == d.publishedAt
-    && binding.sourceId is string
+    && binding.sourceId is string && binding.visibility is map
     && ((d.kind == 'vector' && binding.sourceId.matches('^[A-Za-z0-9_-]{1,128}_(10|[1-9])$')
-        && galleryVectorVisible(binding.sourceId, d.publishedAt))
+        && galleryVectorVisible(binding.sourceId, d.publishedAt, binding.visibility))
       || (d.kind == 'expert' && binding.sourceId.matches('^[a-f0-9]{64}$')
         && binding.ownerUid is string && binding.ownerUid.matches('^[A-Za-z0-9_-]{1,128}$')
-        && galleryExpertVisible(binding.sourceId, binding.ownerUid, d.publishedAt)));
+        && galleryExpertVisible(binding.sourceId, binding.ownerUid, d.publishedAt, binding.visibility)));
 }
 
 match /communityGalleryCandidates/latest {

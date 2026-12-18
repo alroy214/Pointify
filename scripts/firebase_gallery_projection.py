@@ -17,7 +17,7 @@ def token(kind, source_id, published_at):
     canonical = f"{seconds}.{(fraction or '').ljust(9, '0')}Z"
     return sha256(f"pointify-direct-gallery-v1\n{kind}\n{source_id}\n{canonical}".encode("ascii")).hexdigest()
 
-def plan(vector, expert, *, cutoff, vector_complete, expert_complete):
+def plan(vector, expert, *, cutoff, vector_complete, expert_complete, require_presence=False):
     """Return (only-opaque index, exact-GET metadata, private binding write sets)."""
     if vector_complete is not True or expert_complete is not True:
         raise Unavailable()
@@ -27,9 +27,17 @@ def plan(vector, expert, *, cutoff, vector_complete, expert_complete):
     seen, normalized = set(), []
     for kind, rows in (("vector", vector), ("expert", expert)):
         allowed = {"sourceId", "publishedAt"} | ({"ownerUid"} if kind == "expert" else set())
+        if require_presence:
+            allowed |= {"visibility"}
+        marker_keys = {"vector", "owner"} | ({"expert"} if kind == "expert" else set())
         for row in rows:
             if type(row) is not dict or row.keys() != allowed:
                 raise Unavailable()
+            if require_presence:
+                markers = row["visibility"]
+                if (type(markers) is not dict or markers.keys() != marker_keys
+                        or any(type(flag) is not bool for flag in markers.values())):
+                    raise Unavailable()
             source, moment = row["sourceId"], row["publishedAt"]
             pattern = VECTOR_ID if kind == "vector" else ID
             if type(source) is not str or not pattern.fullmatch(source) or (kind, source) in seen:
@@ -68,7 +76,7 @@ def write_preview_projection(db, read_verified_sources, *, cutoff, apply=False, 
         vector, expert, vector_complete, expert_complete = read_verified_sources(tx)
         manifest, metadata, private = plan(
             vector, expert, cutoff=cutoff, vector_complete=vector_complete,
-            expert_complete=expert_complete,
+            expert_complete=expert_complete, require_presence=apply is True,
         )
         index_path = ("communityGalleryCandidates", "latest")
         previous = db.read(tx, index_path)[0]
@@ -118,6 +126,6 @@ def project_current_preview_gallery(db, *, cutoff, apply=False, include_stage=Fa
     """Project the two canonical catalogs in one transaction; defaults to read-only."""
     from firebase_gallery_sources import read_verified_sources
     return write_preview_projection(
-        db, lambda transaction: read_verified_sources(db, transaction),
+        db, lambda transaction: read_verified_sources(db, transaction, include_presence=apply is True),
         cutoff=cutoff, apply=apply, include_stage=include_stage,
     )

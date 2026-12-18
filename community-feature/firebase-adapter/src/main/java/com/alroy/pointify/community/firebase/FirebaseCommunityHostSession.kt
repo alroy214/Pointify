@@ -250,6 +250,15 @@ class FirebaseCommunityHostSession(
         return SubmittedExpertSlot(slot, uid)
     }
 
+    fun expertImageStars(uid: String): FirebaseExpertImageStars? =
+        if (verifiedViewerOwns(uid) && !deletionInProcess.value) {
+            FirebaseExpertImageStars(FirebaseFirestore.getInstance(app), uid) {
+                verifiedViewerOwns(uid) && !deletionInProcess.value
+            }
+        } else {
+            null
+        }
+
     fun ownsExpertSlot(uid: String): Boolean = verifiedViewerOwns(uid)
 
     fun verifiedViewerOwns(uid: String): Boolean =

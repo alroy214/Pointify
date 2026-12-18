@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 /** Start animation through the same native engine as normal Apply. */
@@ -59,6 +60,11 @@ internal class ActiveStillPointerController(
                 }
             }
         }
+    }
+
+    suspend fun startIfApplied(key: Any, selected: (PointerRequest) -> Boolean) {
+        val request = model.store.states.first().lastPointerRequest ?: return
+        if (animationKey(request.design) == key) start(request) { selected(request) }
     }
 
     suspend fun stop(key: Any) {

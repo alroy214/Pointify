@@ -46,6 +46,15 @@ internal class ActivePointerAnimationService : Service() {
         latestStartId = startId
         if (session == null) {
             playback?.cancel()
+            // A toggle/restore may retire the session before Android delivers its start.
+            // Complete the foreground-service handshake even though there is nothing to play.
+            try {
+                promote()
+            } catch (error: IllegalStateException) {
+                Log.w(TAG, "Could not promote retired animation start", error)
+            } catch (error: SecurityException) {
+                Log.w(TAG, "Retired animation promotion denied", error)
+            }
             stopSelf(startId)
         } else if (playing !== session || playback?.isActive != true) {
             startPlayback(session)
@@ -80,26 +89,41 @@ internal class ActivePointerAnimationService : Service() {
     }
 
     private suspend fun play(session: PointerRequests.GifSession) {
-        var offerOwner = pendingOffer?.takeIf { it.session.get() === session }?.activity
+        val offerOwner = pendingOffer?.takeIf { it.session.get() === session }?.activity
         pendingOffer = null
         val density = session.request.density
         val size = PointerRenderer.pixelSize(session.request.design, density)
+        var announced = false
         while (PointerRequests.gifRequests.state.value === session) {
             val index = session.timeline.next(SystemClock.elapsedRealtime(), size)
             if (index != null) {
                 val icon = withContext(Dispatchers.Default) { session.renderFrame(index, density) }
                 if (PointerRequests.gifRequests.submit(session, icon, session.rollback)) {
                     session.timeline.submitted(SystemClock.elapsedRealtime(), index, size)
-                    val activity = offerOwner?.get()
-                    offerOwner = null
-                    if (activity != null &&
-                        activity.lifecycle.currentState == Lifecycle.State.RESUMED
-                    ) {
-                        BackgroundWorkNotifications.offer(activity, BackgroundWorkKind.ANIMATION)
+                    if (!announced) {
+                        announceActiveFrame(offerOwner?.get())
+                        announced = true
                     }
                 }
             }
             delay(POLL_MS)
+        }
+    }
+
+    private fun announceActiveFrame(activity: ComponentActivity?) {
+        if (activity != null && activity.lifecycle.currentState == Lifecycle.State.RESUMED) {
+            BackgroundWorkNotifications.offer(activity, BackgroundWorkKind.ANIMATION)
+        }
+        val kind = PointifyNotification.ACTIVE_POINTER_ANIMATION
+        val title = getString(R.string.pointer_animation_sending_frames)
+        try {
+            getSystemService(NotificationManager::class.java)?.notify(
+                kind.notificationId,
+                notification(title)
+            )
+        } catch (error: SecurityException) {
+            // Notification permission must not stop an already-applied cursor.
+            Log.w(TAG, "Active cursor notification unavailable", error)
         }
     }
 
@@ -115,21 +139,27 @@ internal class ActivePointerAnimationService : Service() {
         manager.createNotificationChannel(
             NotificationChannel(kind.channelId, label, NotificationManager.IMPORTANCE_LOW)
         )
+        startForeground(
+            kind.notificationId,
+            notification(getString(R.string.status_pointer_animation_requested))
+        )
+    }
+
+    private fun notification(title: String): Notification {
+        val kind = PointifyNotification.ACTIVE_POINTER_ANIMATION
         val open = PendingIntent.getActivity(
             this,
             kind.notificationId,
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        startForeground(
-            kind.notificationId,
-            Notification.Builder(this, kind.channelId)
-                .setContentTitle(label)
-                .setSmallIcon(R.drawable.ic_pointify_tile)
-                .setContentIntent(open)
-                .setOngoing(true)
-                .build()
-        )
+        return Notification.Builder(this, kind.channelId)
+            .setContentTitle(title)
+            .setSmallIcon(R.drawable.ic_pointify_tile)
+            .setContentIntent(open)
+            .setOnlyAlertOnce(true)
+            .setOngoing(true)
+            .build()
     }
 
     companion object {

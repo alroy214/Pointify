@@ -102,6 +102,7 @@ internal fun CommunityFavoriteAction(
     var failed by remember(design.id) { mutableStateOf(false) }
     var writing by remember(design.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val trace = LocalFavoriteTrace.current
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         FavoriteSaveButton(
             id = design.id,
@@ -109,6 +110,7 @@ internal fun CommunityFavoriteAction(
             pending = pending,
             enabled = local != null && pending == null && !writing && (available || isSaved)
         ) { selected ->
+            trace?.invoke("request=$selected favorite=$favorite pending=$pending writing=$writing")
             if (pending == null && !writing && selected != favorite) {
                 writing = true
                 pending = selected
@@ -121,12 +123,14 @@ internal fun CommunityFavoriteAction(
                                     host.controllers
                                 ).transfer.downloadForFavorite(design.id)
                         }
+                        trace?.invoke("store committed=$committed")
                         check(committed == selected) {
                             "Local favorite did not retain the requested state"
                         }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
+                        trace?.invoke("store write failed")
                         failed = true
                     } finally {
                         pending = null
@@ -158,6 +162,8 @@ internal fun FavoriteSaveButton(
         }
     )
     val interaction = remember { MutableInteractionSource() }
+    val trace = LocalFavoriteTrace.current
+    ObserveFavoritePressTrace(interaction, trace)
     val fill = temporaryHeartFill(favorite, pending, interaction)
     val colors = MaterialTheme.colorScheme
     val tint = if (enabled || pending != null) colors.primary else colors.onSurfaceVariant
@@ -174,8 +180,14 @@ internal fun FavoriteSaveButton(
                 role = Role.Checkbox,
                 onClickLabel = action,
                 onLongClickLabel = action,
-                onLongClick = { onRequestFavorite(!favorite) },
-                onClick = { onRequestFavorite(!favorite) }
+                onLongClick = {
+                    trace?.invoke("hold callback")
+                    onRequestFavorite(!favorite)
+                },
+                onClick = {
+                    trace?.invoke("tap callback")
+                    onRequestFavorite(!favorite)
+                }
             )
             .testTag("community-card-heart-$id")
             .semantics {

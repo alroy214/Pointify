@@ -86,9 +86,13 @@ def write_preview_projection(db, read_verified_sources, *, cutoff, apply=False, 
         summary = {"candidates": len(metadata), "retired": len(retired), "applied": apply is True}
         if apply is not True:
             if include_stage:
-                summary["latest"] = [
-                    {"id": ident, **metadata[ident]} for ident in manifest["ids"][:3]
-                ]
+                from firebase_gallery_sources import prove_selected_profile
+                latest = []
+                for ident in manifest["ids"][:3]:
+                    prove_selected_profile(db, tx, private[ident])
+                    latest.append({"id": ident, **metadata[ident], "packaged": True})
+                summary["latest"] = latest
+                summary["packagedCount"] = len(latest)
             return summary, []
         writes = []
         # Fixed collections only. Write the generation atomically with the index.

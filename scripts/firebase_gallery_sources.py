@@ -109,3 +109,35 @@ def read_verified_sources(db, tx):
     if max(len(vector), len(expert)) > LIMIT:
         raise Unavailable()
     return vector, expert, True, True
+
+
+def prove_selected_profile(db, tx, binding):
+    """Called only with a winning binding from read_verified_sources in this transaction.
+
+    Return no media: package only the selected row, verify it, then discard bytes.
+    """
+    from firebase_gallery_artifacts import profile_artifact
+    if db.prefix != PREFIX or not tx:
+        raise Unavailable()
+    kind, ident = binding["kind"], binding["sourceId"]
+    if kind == "vector" and is_match(ident, VECTOR_ID):
+        uid = ident.rsplit("_", 1)[0]
+        collection = "designs"
+        owner_field, owner_value = "ownerUid", uid
+        fields = ["hasImage", "version", "pointer"]
+        visibility_key = None
+    elif kind == "expert" and is_match(ident, ID) and is_match(binding.get("ownerUid"), UID):
+        uid = binding["ownerUid"]
+        collection = "expertV2PublicMedia"
+        visibility_key = sha256(uid.encode("ascii")).hexdigest()
+        owner_field, owner_value = "ownerKey", visibility_key
+        fields = ["mime", "sha256", "hotspotX", "hotspotY", "payload"]
+    else:
+        raise Unavailable()
+    if not _visible(db, tx, uid, visibility_key):
+        raise Unavailable()
+    row, = db.read(tx, (collection, ident), mask=["status", "publishedAt", owner_field, *fields])
+    if (row is None or row.fields.get(owner_field) != owner_value
+            or row.fields.get("publishedAt") != Timestamp(binding["publishedAt"])):
+        raise Unavailable()
+    profile_artifact(kind, row.fields, owner_visible=True)

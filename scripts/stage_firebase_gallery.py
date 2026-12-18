@@ -31,6 +31,7 @@ def stage(readme, latest):
     return {
         "featured": list(FEATURED),
         "community": latest,
+        "packagedCount": sum(item.get("packaged") is True for item in latest),
         "guestLinksReady": False,
         "readme": prefix + BEGIN + "\n" + END + suffix,
     }

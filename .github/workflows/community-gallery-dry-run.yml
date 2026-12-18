@@ -29,4 +29,4 @@ jobs:
           persist-credentials: false
       - name: Verify bounded guest catalog without publishing
         if: steps.gate.outputs.enabled == 'true'
-        run: python3 scripts/check-readme-gallery-guest.py
+        run: python3 scripts/firebase_gallery_catalog.py

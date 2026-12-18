@@ -5,7 +5,7 @@ from firebase_gallery_attribution import UID, is_match, resolve_expert_owner
 from firebase_gallery_catalog import ID, Unavailable, timestamp
 from firebase_gallery_projection import LIMIT, VECTOR_ID
 from firestore_server import Timestamp, decode_fields, native_erasure_operation_path
-from vector_gallery_media import Unavailable as InvalidVector, vector_profile
+from firebase_gallery_vector import Unavailable as InvalidVector, vector_profile
 
 PREFIX = "projects/pointify-community-preview/databases/(default)/documents"
 CAP = 48

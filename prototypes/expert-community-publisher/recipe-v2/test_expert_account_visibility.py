@@ -16,7 +16,6 @@ class MemoryFirestore:
             "config/expertRecipeQueue": dict(enabled=True, pilotUids=["local-owner", "other-user"]),
         }
         self.transaction_reads = []
-        self.queries = []
 
     def path(self, path):
         return path
@@ -30,26 +29,6 @@ class MemoryFirestore:
                     k: v for k, v in self.rows[name].items() if mask is None or k in mask
                 })}} if name in self.rows else {"missing": name}
                     for name in body["documents"]]
-        if operation == "runQuery":
-            assert body["transaction"] == "fixture-transaction"
-            query = body["structuredQuery"]
-            self.queries.append(query)
-            assert query["from"] == [{"collectionId": "expertV2PublicMedia"}]
-            mask = {field["fieldPath"] for field in query["select"]["fields"]}
-            assert not mask & {"payload", "ownerUid"}
-            matches = [(values["publishedAt"].value, name, values)
-                       for name, values in self.rows.items()
-                       if name.startswith("expertV2PublicMedia/") and "publishedAt" in values]
-            matches.sort(key=lambda row: row[:2], reverse=True)
-            if "startAt" in query:
-                cursor = query["startAt"]
-                assert cursor["before"] is False
-                values = cursor["values"]
-                key = values[0]["timestampValue"], values[1]["referenceValue"]
-                matches = [row for row in matches if row[:2] < key]
-            return [{"document": {"name": name, "fields": fields({
-                k: v for k, v in values.items() if k in mask
-            })}} for _, name, values in matches[:query["limit"]]] or [{"readTime": "2026-12-12T13:03:00Z"}]
         if operation == "beginTransaction":
             return {"transaction": "fixture-transaction"}
         if operation == "rollback":
@@ -137,58 +116,6 @@ class ExpertAccountVisibilityTest(unittest.TestCase):
         self.assertEqual(self.call("jobs/" + job + "/publish", actor="local-owner", data=confirm)[0][0], 200)
         self.assertEqual(media, self.db.rows["expertV2PublicMedia/" + json.loads(response[1])["id"]])
 
-
-    def test_gallery_catalog_is_opt_in_dated_and_preserves_existing_android_schema(self):
-        a, b = "a"*64, "b"*64
-        self.db.rows["expertV2PublicMedia/" + a] = self.record | {"ownerKey": self.owner}
-        self.db.rows["expertV2PublicMedia/" + b] = self.record | {"ownerKey": self.other,
-            "publishedAt": Timestamp("2026-12-12T13:03:00Z")}
-        self.db.rows["expertV2PublicFeed/recent"] = {"ids": [a, b]}
-        self.assertEqual(self.call("gallery-catalog")[0][0], 404)
-        self.db.rows["config/expertRecipeQueue"]["galleryCatalogEnabled"] = True
-        self.assertEqual([x["id"] for x in json.loads(self.call("gallery-catalog")[1])["items"]], [b])
-        self.db.rows["expertV2PublicMedia/" + a]["publishedAt"] = Timestamp("2026-12-12T13:02:00.000000Z")
-        (status, headers), payload = self.call("gallery-catalog")
-        self.assertEqual((status, headers["Cache-Control"]), (200, "no-store"))
-        items = json.loads(payload)["items"]
-        self.assertEqual([x["id"] for x in items], [b, a])
-        self.assertEqual(items[0]["publishedAt"], "2026-12-12T13:03:00.000000000Z")
-        expected = {"id", "mime", "sha256", "hotspotX", "hotspotY"}
-        self.assertEqual(set(items[0]), expected | {"publishedAt"})
-        self.assertEqual(set(json.loads(self.call("catalog")[1])["items"][0]), expected)
-        self.db.rows["communityAccountVisibility/" + self.other] = {"state": "hidden"}
-        self.assertEqual([x["id"] for x in json.loads(self.call("gallery-catalog")[1])["items"]], [a])
-        self.assertEqual(self.call("public/" + b)[0][0], 404)
-        del self.db.rows["expertV2PublicMedia/" + a]
-        self.assertEqual(json.loads(self.call("gallery-catalog")[1]), {"items": []})
-        self.assertEqual(self.call("public/" + a)[0][0], 404)
-
-    def test_gallery_reaches_older_visible_rows_missing_from_recent_index(self):
-        self.db.rows["config/expertRecipeQueue"]["galleryCatalogEnabled"] = True
-        self.db.rows["communityAccountVisibility/" + self.owner] = {"state": "hidden"}
-        for i in range(23):
-            self.db.rows[f"expertV2PublicMedia/{i:064x}"] = self.record | {
-                "ownerKey": self.owner if i >= 3 else self.other,
-                "publishedAt": Timestamp(f"2026-12-12T13:00:{i:02d}Z"),
-            }
-        self.db.rows["expertV2PublicFeed/recent"] = {"ids": []}
-        status, payload = self.call("gallery-catalog")
-        self.assertEqual(status[0], 200)
-        self.assertEqual([x["id"] for x in json.loads(payload)["items"]], [f"{i:064x}" for i in (2, 1, 0)])
-        self.assertEqual(len(self.db.queries), 2)
-        self.assertIn("communityAccountVisibility/" + self.owner, self.db.transaction_reads)
-        self.assertEqual(json.loads(self.call("catalog")[1]), {"items": []})
-
-    def test_gallery_never_reports_partial_results_when_scan_budget_is_exhausted(self):
-        self.db.rows["config/expertRecipeQueue"]["galleryCatalogEnabled"] = True
-        self.db.rows["communityAccountVisibility/" + self.owner] = {"state": "hidden"}
-        for i in range(81):
-            self.db.rows[f"expertV2PublicMedia/{i:064x}"] = self.record | {
-                "ownerKey": self.other if i in (0, 80) else self.owner,
-                "publishedAt": Timestamp(f"2026-12-12T13:{i//60:02d}:{i%60:02d}Z"),
-            }
-        self.assertEqual(self.call("gallery-catalog")[0][0], 404)
-        self.assertEqual(len(self.db.queries), 4)
 
 if __name__ == "__main__":
     unittest.main()

@@ -16,7 +16,6 @@ BASE = "/v2/community/expert/"
 OWNER = re.compile(BASE + r"jobs/([0-9a-f]{64})(?:/(review|publish|acceptance-receipt))?")
 SLOT = re.compile(BASE + r"slots/(10|[1-9])")
 GUEST = re.compile(BASE + f"public/({ID})")
-GALLERY_DOWNLOAD = re.compile(BASE + f"gallery-download/({ID})")
 MIMES = {"image/png", "image/gif"}
 REVIEW_LIFETIME = timedelta(minutes=15)
 
@@ -114,12 +113,12 @@ def _is_visible(marker):
     return marker is None or marker.get("state") == "visible"
 
 
-def _mark_owner_visible(db, expert, records, transaction=None):
+def _mark_owner_visible(db, expert, records):
     owners = {record.get("ownerKey") for record in records
               if record and type(record.get("ownerKey")) is str
               and re.fullmatch(ID, record["ownerKey"])}
     keys = sorted(owners)
-    markers = _read(db, tuple(_visibility_path(key) for key in keys), transaction) if keys else []
+    markers = _read(db, tuple(_visibility_path(key) for key in keys)) if keys else []
     visible = {key for key, marker in zip(keys, markers, strict=True) if _is_visible(marker)}
     return [bool(record) and (record.get("ownerKey") in visible
             if type(record.get("ownerKey")) is str and re.fullmatch(ID, record["ownerKey"])
@@ -263,44 +262,6 @@ def _guest(db, identifier):
     return _wire_image(public, binary=True)
 
 
-def _gallery_png_metadata(record):
-    metadata = _public_image_metadata(record)
-    if (metadata["mime"] != "image/png"
-            or metadata["hotspotX"] > 0.99 or metadata["hotspotY"] > 0.99):
-        return None
-    return metadata
-
-
-def _gallery_download(db, identifier):
-    transaction = db.request("beginTransaction", {"options": {"readOnly": {}}})["transaction"]
-    try:
-        c, e, record = _read(db, ("config/community", "config/expertRecipeQueue",
-                                  f"expertV2PublicMedia/{identifier}"), transaction)
-        _policy(c, e, public=True)
-        if (e.get("galleryCatalogEnabled") is not True
-                or not record or record.get("status") != "published"
-                or not _mark_owner_visible(db, {"requireAttributedPublicMedia": True},
-                                           [record], transaction)[0]):
-            raise Unavailable()
-        _gallery_timestamp(record.get("publishedAt"))
-        # Match the native profile importer without silently moving a hotspot.
-        metadata = _gallery_png_metadata(record)
-        if metadata is None:
-            raise Unavailable()
-        x, y = metadata["hotspotX"], metadata["hotspotY"]
-        _, image = _wire_image(record, binary=True)
-        if not image.startswith(b"\x89PNG\r\n\x1a\n"):
-            raise Unavailable()
-        return json.dumps({
-            "format": "pointify-profile", "version": 1, "name": "Community cursor",
-            "shape": "Arrow", "fill": -1, "outline": -16777216,
-            "size": 28, "stroke": 1.5, "opacity": 1, "x": x, "y": y,
-            "image": b64encode(image).decode("ascii"),
-        }, separators=(",", ":"), allow_nan=False).encode()
-    finally:
-        db.request("rollback", {"transaction": transaction})
-
-
 def _feed(db):
     c, e, index = _read(db, ("config/community", "config/expertRecipeQueue", "expertV2PublicFeed/recent"))
     _policy(c, e, public=True)
@@ -311,92 +272,13 @@ def _feed(db):
         raise Unavailable()
     if not ids:
         return {"items": []}
-    mask = ["status", "mime", "sha256", "hotspotX", "hotspotY", "ownerKey"]
-    metadata = _read(db, tuple(f"expertV2PublicMedia/{identifier}" for identifier in ids), mask=mask)
+    # One bounded lookup. Do not pull or expose binary payloads, owner identity or prompts in the guest response.
+    metadata = _read(db, tuple(f"expertV2PublicMedia/{identifier}" for identifier in ids),
+                     mask=["status", "mime", "sha256", "hotspotX", "hotspotY", "ownerKey"])
     visible = _mark_owner_visible(db, e, metadata)
     return {"items": [{"id": identifier} | _public_image_metadata(record)
                       for identifier, record, allowed in zip(ids, metadata, visible, strict=True)
                       if allowed and record and record.get("status") == "published"]}
-
-
-def _gallery_timestamp(value):
-    normalized = re.fullmatch(
-        r"([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(?:\.([0-9]{1,9}))?Z",
-        value.value,
-    ) if isinstance(value, Timestamp) else None
-    if normalized is None:
-        raise Unavailable()
-    seconds, fraction = normalized.groups()
-    try:
-        datetime.fromisoformat(seconds + "+00:00")
-    except ValueError:
-        raise Unavailable() from None
-    return f"{seconds}.{(fraction or '').ljust(9, '0')}Z"
-
-
-def _gallery_feed(db):
-    c, e = _read(db, ("config/community", "config/expertRecipeQueue"))
-    _policy(c, e, public=True)
-    if e.get("galleryCatalogEnabled") is not True:
-        raise Unavailable()
-    transaction = db.request("beginTransaction", {"options": {"readOnly": {}}})["transaction"]
-    try:
-        c, e = _read(db, ("config/community", "config/expertRecipeQueue"), transaction)
-        _policy(c, e, public=True)
-        if e.get("galleryCatalogEnabled") is not True:
-            raise Unavailable()
-        page_size, limit = 20, 3
-        previous, cursor, items, seen = None, None, [], set()
-        mask = ("status", "mime", "sha256", "hotspotX", "hotspotY", "ownerKey", "publishedAt")
-        for _ in range(4):
-            query = {"from": [{"collectionId": "expertV2PublicMedia"}],
-                     "select": {"fields": [{"fieldPath": key} for key in mask]},
-                     "orderBy": [{"field": {"fieldPath": key}, "direction": "DESCENDING"}
-                                 for key in ("publishedAt", "__name__")], "limit": page_size}
-            if cursor is not None:
-                query["startAt"] = {"values": cursor, "before": False}
-            rows = db.request("runQuery", {"transaction": transaction, "structuredQuery": query})
-            if type(rows) is not list or not rows or len(rows) > page_size + 1:
-                raise Unavailable()
-            page = []
-            for index, row in enumerate(rows):
-                doc = row.get("document")
-                if doc is None:
-                    if index != len(rows) - 1 or not (row.get("done") is True or row.get("readTime")):
-                        raise Unavailable()
-                    continue
-                if row.get("done") is True and index != len(rows) - 1:
-                    raise Unavailable()
-                name = doc["name"]
-                identifier = name.rsplit("/", 1)[-1]
-                if not re.fullmatch(ID, identifier) or db.path(f"expertV2PublicMedia/{identifier}") != name:
-                    raise Unavailable()
-                record = decode_fields(doc.get("fields", {}))
-                published = _gallery_timestamp(record.get("publishedAt"))
-                key = published, name
-                if identifier in seen or (previous is not None and key >= previous):
-                    raise Unavailable()
-                seen.add(identifier)
-                previous = key
-                cursor = [{"timestampValue": record["publishedAt"].value}, {"referenceValue": name}]
-                page.append((identifier, published, record))
-            if len(page) > page_size:
-                raise Unavailable()
-            # The same snapshot authorizes all page rows; never return owner keys or binary bytes.
-            visible = _mark_owner_visible(db, {"requireAttributedPublicMedia": True},
-                                          [row[2] for row in page], transaction)
-            for (identifier, published, record), allowed in zip(page, visible, strict=True):
-                if allowed and record.get("status") == "published" and len(items) < limit:
-                    # Only list formats supported by the associated portable download.
-                    metadata = _gallery_png_metadata(record)
-                    if metadata is not None:
-                        items.append({"id": identifier, "publishedAt": published} | metadata)
-            if len(items) == limit or len(page) < page_size:
-                return {"items": items}
-        raise Unavailable()
-    finally:
-        db.request("rollback", {"transaction": transaction})
-
 
 
 def _principal(env, verify):
@@ -435,21 +317,14 @@ def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezo
     def app(env, start):
         path, method = env.get("PATH_INFO", ""), env.get("REQUEST_METHOD")
         status, mime = "200 OK", "application/json"
-        disposition = []
         try:
             owner = OWNER.fullmatch(path)
             guest = GUEST.fullmatch(path)
-            download = GALLERY_DOWNLOAD.fullmatch(path)
             slot = SLOT.fullmatch(path)
             if guest and method == "GET":
                 mime, body = _guest(db, guest[1])
-            elif download and method == "GET":
-                body = _gallery_download(db, download[1])
-                disposition = [("Content-Disposition", 'attachment; filename="community-cursor.pointify"')]
             elif path == BASE + "catalog" and method == "GET":
                 body = json.dumps(_feed(db)).encode()
-            elif path == BASE + "gallery-catalog" and method == "GET":
-                body = json.dumps(_gallery_feed(db)).encode()
             elif slot and method == "GET":
                 actor = _principal(env, verify_firebase)
                 body = json.dumps(_slot_status(db, actor, int(slot[1]), clock)).encode()
@@ -475,6 +350,6 @@ def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezo
         except Exception:
             status, body = "503 Service Unavailable", b'{"status":"unavailable"}'
         start(status, [("Content-Type", mime), ("Content-Length", str(len(body))),
-                       ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff")] + disposition)
+                       ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff")])
         return [body]
     return app

@@ -17,7 +17,7 @@ No GitHub Pages, Firebase Hosting, new backend, Blaze, or GitHub credential insi
 - Before replacing the gallery, recheck the selected records against guest visibility. Remove inaccessible items and obsolete assets; empty is valid. A denied or invalid response must not be interpreted as success or used to republish cached content. Update only the delimited section and only when content changes; do not invent fillers.
 - Test with synthetic guest-visible records: publish, edit, hide design, hide account, restore, delete design, account deletion, zero/fewer than three, deterministic ties, failed/denied queries, overlapping runs, obsolete asset cleanup, actual anonymous preview/download, and existing update-feed isolation. A successful test must verify old URLs after removal; previously downloaded copies cannot be recalled.
 
-Current slice: static featured gallery and explicit unavailable state for the community section. No live synchronization, Firebase writes, hosting, release creation or activation.
+Current slice: featured gallery links stay identical to main. The dynamic section is hidden until it can be published safely. See [the direct Firebase candidate](DIRECT_FIREBASE_GALLERY.md); the earlier transport experiments below are historical and not wired into the current plan. No live synchronization, Firebase writes, hosting, release creation or activation.
 
 ## Read-only Preview guest query proof
 

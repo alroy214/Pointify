@@ -16,7 +16,8 @@ def compose(raw, expected_sha, fragment=None):
     positions = list(SCOPE.finditer(raw))
     if len(positions) != 1 or b"communityGalleryCandidates" in raw or b"galleryLive()" in raw:
         raise ValueError("Expected one unmodified documents scope")
-    for helper in (b"publicCatalog", b"vectorAccountVisible", b"nativeErasureOrdinaryReadAllowed"):
+    for helper in (b"publicCatalog", b"ownerVectorVisibilityPath",
+                   b"nativeErasureKey", b"nativeErasureOperationPath"):
         if len(re.findall(rb"\bfunction " + helper + rb"\(", raw)) != 1:
             raise ValueError("Missing canonical Preview helper")
     mark = positions[0]

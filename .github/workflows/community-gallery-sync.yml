@@ -18,6 +18,9 @@ jobs:
         if: vars.COMMUNITY_GALLERY_ENABLED == 'true'
         with:
           persist-credentials: false
+      - name: Verify direct catalog ordering and failure handling
+        if: vars.COMMUNITY_GALLERY_ENABLED == 'true'
+        run: python3 -m unittest discover -s scripts -p test_direct_firebase_catalog.py
       - name: Check the direct guest catalog without uploading or publishing
         if: vars.COMMUNITY_GALLERY_ENABLED == 'true'
         run: python3 scripts/firebase_gallery_catalog.py
@@ -42,21 +45,3 @@ jobs:
           stage_dir="$(mktemp -d)"
           trap 'rm -rf -- "$stage_dir"' EXIT
           python3 scripts/stage_firebase_gallery.py "$stage_dir/gallery.json"
-
-  publish-public-listing:
-    if: github.repository == 'alroy214/Pointify' && github.ref == 'refs/heads/main' && vars.COMMUNITY_GALLERY_PUBLISH_ENABLED == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - name: Refresh only the public README listing
-        run: python3 scripts/publish_readme_gallery.py
-      - name: Commit the changed listing
-        run: |
-          set -eu
-          if git diff --quiet -- README.md; then exit 0; fi
-          git add -- README.md
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Refresh latest Community cursors'
-          git push origin HEAD:refs/heads/main

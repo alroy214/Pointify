@@ -146,7 +146,7 @@ private fun decodeLink(raw: String): LocalPublicationLink? = try {
 }
 
 @Composable
-private fun rememberValidatedNetwork(context: Context): Boolean {
+internal fun rememberValidatedNetwork(context: Context): Boolean {
     val manager = remember(context) { context.getSystemService(ConnectivityManager::class.java) }
     var validated by remember(manager) { mutableStateOf(false) }
     DisposableEffect(manager) {

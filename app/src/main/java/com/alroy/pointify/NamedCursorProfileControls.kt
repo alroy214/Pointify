@@ -1,0 +1,200 @@
+package com.alroy.pointify
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.alroy.pointify.core.StudioBackupOperations
+import com.alroy.pointify.core.recoverOperation
+import com.alroy.pointify.core.validateProfileName
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+@Composable
+internal fun NamedCursorProfileControls(
+    sync: NamedCursorSync,
+    operations: StudioBackupOperations,
+    executor: BackupActionRunner,
+    canStart: () -> Boolean,
+    feedback: AccountBackupFeedback
+) {
+    val profiles = sync.profiles
+    val active = profiles?.singleOrNull { it.id == sync.selected }
+    var choosing by remember(sync) { mutableStateOf(false) }
+    var creating by remember(sync) { mutableStateOf(false) }
+    val enabled = canStart() && sync.active()
+    val clearLegacy = LocalClearDefaultCursorRestore.current
+    NamedCursorQueueStatus(sync)
+    if (active != null) Text(stringResource(R.string.backup_named_active, active.name))
+    if (sync.requiresEnrollment) {
+        OutlinedButton(
+            modifier = Modifier.testTag("named-cursor-sync-start"),
+            enabled = enabled,
+            onClick = {
+                executor.run(R.string.backup_named_sync_failed) {
+                    sync.start()
+                    if (!sync.requiresEnrollment) clearLegacy()
+                }
+            }
+        ) {
+            Text(stringResource(R.string.backup_named_start))
+        }
+    } else {
+        OutlinedButton(enabled = enabled, onClick = {
+            executor.run(R.string.backup_named_sync_failed) {
+                sync.load()
+                choosing = sync.profiles != null && !sync.requiresEnrollment
+            }
+        }) {
+            Text(stringResource(R.string.backup_profiles_action))
+        }
+    }
+    if (choosing) {
+        NamedCursorPicker(profiles, active, enabled, {
+            choosing = false
+        }, { creating = true }) { id ->
+            executor.run(R.string.backup_named_sync_failed) {
+                sync.select(id)
+                if (sync.selected == id) {
+                    clearLegacy()
+                    choosing = false
+                }
+            }
+        }
+    }
+    if (creating) {
+        NewNamedCursorProfile(enabled, dismiss = { creating = false }) { name ->
+            executor.run(R.string.backup_named_sync_failed) {
+                sync.create(name)
+                if (!sync.failed) {
+                    clearLegacy()
+                    choosing = false
+                    creating = false
+                }
+            }
+        }
+    }
+    NamedAccountLibrary(sync, active, operations, executor, canStart, feedback)
+}
+
+@Composable
+private fun NamedCursorQueueStatus(sync: NamedCursorSync) {
+    if (sync.pending > 0) {
+        Text(stringResource(R.string.backup_named_pending, sync.pending))
+    }
+    val error = when {
+        sync.queueFailed -> R.string.backup_named_pending_unstored
+        sync.pendingConflict -> R.string.backup_named_pending_conflict
+        sync.failed && sync.pending == 0 -> R.string.backup_named_sync_failed
+        else -> null
+    }
+    if (error != null) Text(stringResource(error))
+}
+
+@Composable
+private fun NamedCursorPicker(
+    profiles: List<NamedCursorProfile>?,
+    active: NamedCursorProfile?,
+    enabled: Boolean,
+    dismiss: () -> Unit,
+    create: () -> Unit,
+    select: (java.util.UUID) -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = { Text(stringResource(R.string.backup_profiles_title)) },
+        text = {
+            Column {
+                if (profiles == null) Text(stringResource(R.string.backup_profiles_unavailable))
+                LazyColumn(Modifier.heightIn(max = 220.dp)) {
+                    items(profiles.orEmpty(), key = { it.id }) { profile ->
+                        TextButton(
+                            enabled = enabled,
+                            onClick = { select(profile.id) },
+                            modifier = Modifier.semantics { selected = profile.id == active?.id }
+                        ) { Text(profile.name) }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = create, enabled = enabled && profiles != null) {
+                Text(stringResource(R.string.backup_named_new))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = dismiss) { Text(stringResource(android.R.string.cancel)) }
+        }
+    )
+}
+
+@Composable
+private fun NewNamedCursorProfile(enabled: Boolean, dismiss: () -> Unit, create: (String) -> Unit) {
+    var name by remember { mutableStateOf("") }
+    val valid = runCatching { validateProfileName(name) }.getOrNull()
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = { Text(stringResource(R.string.backup_named_new)) },
+        text = {
+            OutlinedTextField(
+                name,
+                onValueChange = { name = it },
+                label = { Text(stringResource(R.string.backup_named_name)) },
+                singleLine = true
+            )
+        },
+        confirmButton = {
+            TextButton(enabled = enabled && valid != null, onClick = { valid?.let(create) }) {
+                Text(stringResource(android.R.string.ok))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = dismiss) { Text(stringResource(android.R.string.cancel)) }
+        }
+    )
+}
+
+@Composable
+private fun NamedAccountLibrary(
+    sync: NamedCursorSync,
+    active: NamedCursorProfile?,
+    operations: StudioBackupOperations,
+    executor: BackupActionRunner,
+    canStart: () -> Boolean,
+    feedback: AccountBackupFeedback
+) {
+    if (active == null || !sync.active()) return
+    var restored by remember(sync, active) { mutableStateOf<PrivateCursorAutoRestore?>(null) }
+    LaunchedEffect(sync, active) {
+        restored = withContext(Dispatchers.IO) {
+            recoverOperation(onFailure = { null }) {
+                if (sync.allows(active.id)) {
+                    PrivateCursorAutoRestore(active.archive()) { sync.allows(active.id) }
+                } else {
+                    null
+                }
+            }
+        }
+    }
+    CompositionLocalProvider(LocalAutomaticallyRestoredDesigns provides restored) {
+        RestoredAccountDesigns(operations, executor, canStart, feedback)
+    }
+}

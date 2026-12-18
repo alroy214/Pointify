@@ -14,7 +14,10 @@ import kotlinx.coroutines.flow.first
  * Persist studio edits without holding a screen, Activity or coroutine scope.
  * The caller retains responsibility for operation lifetime and UI feedback.
  */
-internal class StudioPersistence(private val store: StudioStore) {
+internal class StudioPersistence(
+    private val store: StudioStore,
+    private val namedSave: CaptureNamedCursorSave = { null }
+) {
     suspend fun adjustHome(design: PointerDesign, profileId: String?) {
         store.change { current ->
             current.copy(
@@ -31,13 +34,14 @@ internal class StudioPersistence(private val store: StudioStore) {
         design: PointerDesign,
         localAuthoring: Boolean = false
     ): SavedPointer {
+        val sync = namedSave()
         var committed: SavedPointer? = null
         store.change { current ->
             current.saveProfile(id, name, design, localAuthoring).also { next ->
                 committed = next.saved.single { it.id == id }
             }
         }
-        return checkNotNull(committed)
+        return checkNotNull(committed).also { sync?.invoke(it) }
     }
 
     suspend fun resetSettings() {

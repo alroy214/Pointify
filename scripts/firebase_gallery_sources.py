@@ -49,7 +49,7 @@ def _listed(db, tx, collection, mask, id_pattern):
     return records
 
 
-def _visible(db, tx, uid, owner_key=None):
+def _visibility(db, tx, uid, owner_key=None):
     collection, key = native_erasure_operation_path(uid)
     paths = [(collection, key), (collection, key.upper()),
              ("communityVectorAccountVisibility", uid),
@@ -63,6 +63,8 @@ def _visible(db, tx, uid, owner_key=None):
         raise Unavailable()
     seen = set()
     allowed = True
+    presence = {}
+    labels = dict(zip(names[2:], ("vector", "owner", "expert")))
     for raw in result:
         found = raw.get("found")
         absent = raw.get("missing")
@@ -72,13 +74,19 @@ def _visible(db, tx, uid, owner_key=None):
         if name not in names or name in seen or not raw.get("readTime"):
             raise Unavailable()
         seen.add(name)
+        if name in labels:
+            presence[labels[name]] = found is not None
         if found is not None:
             allowed &= (name not in names[:2]
                         and decode_fields(found.get("fields", {})).get("state") == "visible")
-    return allowed
+    return allowed, presence
 
 
-def read_verified_sources(db, tx):
+def _visible(db, tx, uid, owner_key=None):
+    return _visibility(db, tx, uid, owner_key)[0]
+
+
+def read_verified_sources(db, tx, *, include_presence=False):
     """Return planner inputs or raise instead of replacing a valid prior projection."""
     if db.prefix != PREFIX or not tx:
         raise Unavailable()
@@ -87,13 +95,19 @@ def read_verified_sources(db, tx):
         vector_fields = ("status", "ownerUid", "publishedAt", "hasImage", "version", "pointer")
         for ident, moment, data in _listed(db, tx, "designs", vector_fields, VECTOR_ID):
             uid = data.get("ownerUid")
-            if not is_match(uid, UID) or ident.rsplit("_", 1)[0] != uid or not _visible(db, tx, uid):
+            if not is_match(uid, UID) or ident.rsplit("_", 1)[0] != uid:
+                continue
+            allowed, presence = _visibility(db, tx, uid)
+            if not allowed:
                 continue
             try:
                 vector_profile(data, owner_visible=True)
             except InvalidVector:
                 continue
-            vector.append({"sourceId": ident, "publishedAt": moment})
+            row = {"sourceId": ident, "publishedAt": moment}
+            if include_presence:
+                row["visibility"] = presence
+            vector.append(row)
         expert_fields = ("status", "ownerKey", "publishedAt", "mime", "hotspotX", "hotspotY")
         for ident, moment, data in _listed(db, tx, "expertV2PublicMedia", expert_fields, ID):
             if data.get("mime") != "image/png" or not all(
@@ -102,8 +116,13 @@ def read_verified_sources(db, tx):
                 continue
             key = data.get("ownerKey")
             uid = resolve_expert_owner(db, tx, ident, key) if is_match(key, ID) else None
-            if uid is not None and _visible(db, tx, uid, key):
-                expert.append({"sourceId": ident, "publishedAt": moment, "ownerUid": uid})
+            if uid is not None:
+                allowed, presence = _visibility(db, tx, uid, key)
+                if allowed:
+                    row = {"sourceId": ident, "publishedAt": moment, "ownerUid": uid}
+                    if include_presence:
+                        row["visibility"] = presence
+                    expert.append(row)
     except (KeyError, TypeError, ValueError, AttributeError):
         raise Unavailable() from None
     if max(len(vector), len(expert)) > LIMIT:

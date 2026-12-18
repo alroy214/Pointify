@@ -29,8 +29,22 @@ internal fun stillImagePointerFrames(
     )
     val width = source.bitmap.width
     val height = source.bitmap.height
-    val anchorX = if (design.microPointer) MicroPointer.pixelTip(width.toFloat(), design.microPointerX) else source.x
-    val anchorY = if (design.microPointer) MicroPointer.pixelTip(height.toFloat(), design.microPointerY) else source.y
+    val anchorX = if (design.microPointer) {
+        MicroPointer.pixelTip(
+            width.toFloat(),
+            design.microPointerX
+        )
+    } else {
+        source.x
+    }
+    val anchorY = if (design.microPointer) {
+        MicroPointer.pixelTip(
+            height.toFloat(),
+            design.microPointerY
+        )
+    } else {
+        source.y
+    }
     try {
         val target = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         try {

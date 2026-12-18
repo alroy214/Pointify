@@ -46,7 +46,9 @@ internal fun MicroPointerMarker(modifier: Modifier, design: PointerDesign) {
         drawIntoCanvas {
             val edge = size.minDimension
             MicroPointer.draw(
-                it.nativeCanvas, edge, design.opacity,
+                it.nativeCanvas,
+                edge,
+                design.opacity,
                 MicroPointer.pixelTip(edge, design.microPointerX),
                 MicroPointer.pixelTip(edge, design.microPointerY)
             )

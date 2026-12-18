@@ -66,7 +66,9 @@ class MicroPointerRasterTest {
             val edge = rendered.bitmap.width.toFloat()
             assertEquals(edge * .71f, rendered.x, .01f)
             assertEquals(edge * .41f, rendered.y, .01f)
-            assertTrue(rendered.bitmap.getPixel(rendered.x.toInt() + 2, rendered.y.toInt() + 3) != 0)
+            assertTrue(
+                rendered.bitmap.getPixel(rendered.x.toInt() + 2, rendered.y.toInt() + 3) != 0
+            )
             assertEquals(legacy, moved.resetHotspot())
             assertEquals(.38f, moved.copy(microPointer = false).clickX, 0f)
             assertEquals(.62f, moved.copy(microPointer = false).clickY, 0f)

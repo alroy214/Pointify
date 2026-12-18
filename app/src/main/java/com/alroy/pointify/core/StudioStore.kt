@@ -163,8 +163,12 @@ class StudioStore(context: Context) {
             .put("externalScaleOverride", d.externalScaleOverride?.toDouble() ?: JSONObject.NULL)
             .apply {
                 if (d.microPointer) put("microPointer", true)
-                d.microPointerX?.takeIf { it.isFinite() }?.let { put("microPointerX", it.toDouble()) }
-                d.microPointerY?.takeIf { it.isFinite() }?.let { put("microPointerY", it.toDouble()) }
+                d.microPointerX?.takeIf {
+                    it.isFinite()
+                }?.let { put("microPointerX", it.toDouble()) }
+                d.microPointerY?.takeIf {
+                    it.isFinite()
+                }?.let { put("microPointerY", it.toDouble()) }
             }
 
     private fun parse(

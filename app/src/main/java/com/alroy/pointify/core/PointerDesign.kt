@@ -86,8 +86,22 @@ data class PointerDesign(
     fun withShape(value: Shape): PointerDesign =
         copy(shape = value, imageId = null, hotspotX = value.tipX, hotspotY = value.tipY)
 
-    internal val clickX: Float get() = if (microPointer) MicroPointer.tip(1f, microPointerX) else hotspotX
-    internal val clickY: Float get() = if (microPointer) MicroPointer.tip(1f, microPointerY) else hotspotY
+    internal val clickX: Float get() = if (microPointer) {
+        MicroPointer.tip(
+            1f,
+            microPointerX
+        )
+    } else {
+        hotspotX
+    }
+    internal val clickY: Float get() = if (microPointer) {
+        MicroPointer.tip(
+            1f,
+            microPointerY
+        )
+    } else {
+        hotspotY
+    }
 
     internal fun withClickX(value: Float) =
         if (microPointer) copy(microPointerX = value) else copy(hotspotX = value)
@@ -97,10 +111,12 @@ data class PointerDesign(
 
     fun resetHotspot(): PointerDesign = if (microPointer) {
         copy(microPointerX = null, microPointerY = null)
-    } else copy(
-        hotspotX = if (imageId == null) shape.tipX else .5f,
-        hotspotY = if (imageId == null) shape.tipY else .5f
-    )
+    } else {
+        copy(
+            hotspotX = if (imageId == null) shape.tipX else .5f,
+            hotspotY = if (imageId == null) shape.tipY else .5f
+        )
+    }
 }
 private fun Float.finiteOr(default: Float) = if (isFinite()) this else default
 

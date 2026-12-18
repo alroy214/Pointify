@@ -23,7 +23,7 @@ internal class StudioFileOperations(
     context: Context,
     private val store: StudioStore,
     private val images: LocalImages,
-    namedSave: () -> ((SavedPointer) -> Unit)? = { null }
+    namedSave: CaptureNamedCursorSave = { null }
 ) {
     private val app = context.applicationContext
     private val shareFolder = File(app.cacheDir, "shared-profiles")

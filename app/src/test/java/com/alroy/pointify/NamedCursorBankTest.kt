@@ -65,6 +65,25 @@ class NamedCursorBankTest {
         assertEquals(legacy, named.copy(archive = original).archive().metadata)
     }
 
+    @Test
+    fun replayAcknowledgesSameBytesButDoesNotOverwriteAnIndependentAccountChange() {
+        val origin = pointer("Earlier")
+        val profile = profile("Tablet", origin)
+        val update = origin.copy(name = "Device edit")
+        val bytes = packNamedCursor(update) { error("No image") }
+        val event =
+            PendingNamedCursor(
+                UUID.randomUUID(),
+                origin.id,
+                namedCursorFingerprint(profile, origin.id),
+                bytes
+            )
+        val completed = prepareNamedReplay(profile, event) as NamedCursorReplay.Write
+        assertEquals(NamedCursorReplay.AlreadyPresent, prepareNamedReplay(completed.profile, event))
+        val other = profile("Tablet", origin.copy(name = "Other device edit"))
+        assertEquals(NamedCursorReplay.ChangedRemotely, prepareNamedReplay(other, event))
+    }
+
     private fun pointer(name: String) =
         SavedPointer(UUID.randomUUID().toString(), name, studio.draft)
 

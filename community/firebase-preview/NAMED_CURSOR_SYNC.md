@@ -12,7 +12,13 @@
   profile within the current verified account. A new login never reconciles into
   the device's global library. Saved/imported local cursors in the active profile
   upload as independent operations, and a remote failure does not roll back a
-  local save. No durable offline queue is included.
+  local save. An app-private, no-backup durable queue stages the exact cursor
+  and image at Save/Import, capped at 16 pending changes/2 MiB per profile.
+  Foreground/reconnect resumes only that verified generation and selected scope.
+  An identical server cursor acknowledges a lost response without a duplicate
+  write. Independent edits stay pending, visibly, without replacing either copy.
+  The worker fences and clears queues for the exact accepted deletion owner
+  before the backend erasure proceeds.
 - New named data is available as an account-only library. Deliberate copy to
   the device uses additive restore. Existing local designs, appearance and
   pointer state are never replaced on login. When the bank is empty, only the

@@ -16,7 +16,7 @@ import kotlinx.coroutines.flow.first
  */
 internal class StudioPersistence(
     private val store: StudioStore,
-    private val namedSave: () -> ((SavedPointer) -> Unit)? = { null }
+    private val namedSave: CaptureNamedCursorSave = { null }
 ) {
     suspend fun adjustHome(design: PointerDesign, profileId: String?) {
         store.change { current ->

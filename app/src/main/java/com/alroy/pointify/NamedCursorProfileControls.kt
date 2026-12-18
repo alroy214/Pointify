@@ -41,7 +41,7 @@ internal fun NamedCursorProfileControls(
     var creating by remember(sync) { mutableStateOf(false) }
     val enabled = canStart() && sync.active()
     val clearLegacy = LocalClearDefaultCursorRestore.current
-    if (sync.failed) Text(stringResource(R.string.backup_named_sync_failed))
+    NamedCursorQueueStatus(sync)
     if (active != null) Text(stringResource(R.string.backup_named_active, active.name))
     OutlinedButton(enabled = enabled, onClick = {
         executor.run(R.string.backup_named_sync_failed) { sync.load() }
@@ -75,6 +75,20 @@ internal fun NamedCursorProfileControls(
         }
     }
     NamedAccountLibrary(sync, active, operations, executor, canStart, feedback)
+}
+
+@Composable
+private fun NamedCursorQueueStatus(sync: NamedCursorSync) {
+    if (sync.pending > 0) {
+        Text(stringResource(R.string.backup_named_pending, sync.pending))
+    }
+    val error = when {
+        sync.queueFailed -> R.string.backup_named_pending_unstored
+        sync.pendingConflict -> R.string.backup_named_pending_conflict
+        sync.failed && sync.pending == 0 -> R.string.backup_named_sync_failed
+        else -> null
+    }
+    if (error != null) Text(stringResource(error))
 }
 
 @Composable

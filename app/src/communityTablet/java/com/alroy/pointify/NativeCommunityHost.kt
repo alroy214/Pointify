@@ -115,7 +115,9 @@ internal fun CommunityStudioScope(
 @Composable
 private fun PreviewStudioBackupTree(images: LocalImages, content: @Composable () -> Unit) {
     PreviewCloudBackup {
-        NamedCursorSyncHost(images) {
+        val connected = LocalNamedCursorCloudGateway.current != null &&
+            rememberValidatedNetwork(LocalContext.current)
+        NamedCursorSyncHost(images, online = connected) {
             PrivateCursorAutomaticRestore(content)
         }
     }

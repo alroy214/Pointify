@@ -24,6 +24,7 @@ class FirebaseSparkApplicationErasure(
     context: Context,
     config: CommunityFirebaseConfig,
     private val includeNamedProfiles: Boolean = false,
+    private val purgeNamedDeviceOutbox: suspend (String, Long) -> Boolean = { _, _ -> true },
 ) {
     private val applicationContext = context.applicationContext
     private val app = CommunityFirebaseBootstrap.initialize(
@@ -224,9 +225,14 @@ class FirebaseSparkApplicationErasure(
             return NativeSparkWorkOutcome.VerifiedTerminal
         }
         val bound = provider ?: return NativeSparkWorkOutcome.MoreWorkOrUnresolved
+        val owner = auth.currentUser?.let(::requestOwner) ?: return NativeSparkWorkOutcome.MoreWorkOrUnresolved
         val accepted = recovery.readCurrentPending()
-        // A missing SDK session or foreign receipt must not run any write.
-        if (accepted?.receipt != receipt) return NativeSparkWorkOutcome.MoreWorkOrUnresolved
+        // Fence the same generation before Auth deletion; never purge an unrelated local library.
+        if (accepted?.receipt != receipt || auth.currentUser?.let(::requestOwner) != owner ||
+            !purgeNamedDeviceOutbox(owner.uid, owner.createdAtMs) || auth.currentUser?.let(::requestOwner) != owner
+        ) {
+            return NativeSparkWorkOutcome.MoreWorkOrUnresolved
+        }
         // Newly accepted requests execute the native owner-scoped pipeline.
         // Previously admitted sealed requests retain their existing runner.
         val nativeOutcome = preparation.process(receipt, acknowledgement)

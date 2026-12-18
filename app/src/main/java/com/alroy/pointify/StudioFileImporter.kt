@@ -21,7 +21,7 @@ internal class StudioFileImporter(
     private val app: Context,
     private val store: StudioStore,
     private val images: LocalImages,
-    private val namedSave: () -> ((SavedPointer) -> Unit)? = { null }
+    private val namedSave: CaptureNamedCursorSave = { null }
 ) {
     suspend fun importImage(uri: Uri): String = importImageWith { images.import(uri) }
 
@@ -75,7 +75,7 @@ internal class StudioFileImporter(
         }
     }
 
-    private suspend fun importDesign(bytes: ByteArray, sync: ((SavedPointer) -> Unit)?) {
+    private suspend fun importDesign(bytes: ByteArray, sync: (suspend (SavedPointer) -> Unit)?) {
         var imported: SavedPointer? = null
         var committed = false
         try {

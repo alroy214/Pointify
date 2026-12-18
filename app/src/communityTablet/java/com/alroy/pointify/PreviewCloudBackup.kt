@@ -9,10 +9,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import com.alroy.pointify.community.CommunityAccountEntry
 import com.alroy.pointify.community.CommunityAccountStatus
+import com.alroy.pointify.community.firebase.FirebaseBackupRevisionConflict
 import com.alroy.pointify.community.firebase.FirebaseCommunityHostSession
 import com.alroy.pointify.community.firebase.FirebasePreviewBackup
 import com.alroy.pointify.community.firebase.FirebasePreviewBackupRevision
 import com.alroy.pointify.community.firebase.VerifiedCommunityBackupIdentity
+import com.alroy.pointify.core.recoverOperation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -115,12 +117,14 @@ private class PreviewBackupGateway(
         bytes: ByteArray,
         stillSelected: () -> Boolean
     ) {
-        remote.saveNamedProfiles(
-            checkNotNull(verified(session)),
-            expectedRevision?.let { (it as Revision).provider },
-            bytes,
-            stillSelected
-        )
+        recoverOperation(onFailure = { throw namedSyncError(it) }) {
+            remote.saveNamedProfiles(
+                checkNotNull(verified(session)),
+                expectedRevision?.let { (it as Revision).provider },
+                bytes,
+                stillSelected
+            )
+        }
     }
 
     override suspend fun save(
@@ -144,3 +148,14 @@ private class PreviewBackupGateway(
         remote.delete(checkNotNull(verified(session)), (expectedRevision as Revision).provider)
     }
 }
+
+private fun namedSyncError(error: Exception): Exception = if (generateSequence<Throwable>(error) {
+        it.cause
+    }.take(MAX_CONFLICT_CAUSE_DEPTH).any { it is FirebaseBackupRevisionConflict }
+) {
+    NamedCursorRevisionConflict(error)
+} else {
+    error
+}
+
+private const val MAX_CONFLICT_CAUSE_DEPTH = 8

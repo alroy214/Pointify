@@ -391,4 +391,7 @@
     <string name="backup_named_sync_failed">לא הצלחנו לסנכרן את הפרופיל. העיצובים במכשיר לא השתנו.</string>
     <string name="backup_named_new">פרופיל חשבון חדש</string>
     <string name="backup_named_name">שם הפרופיל</string>
+    <string name="backup_named_pending">%1$d עיצובים ממתינים לסנכרון</string>
+    <string name="backup_named_pending_unstored">העיצוב שמור במכשיר, אבל לא הצלחנו להוסיף אותו לסנכרון.</string>
+    <string name="backup_named_pending_conflict">אחד העיצובים השתנה גם בחשבון שלך. העותק במכשיר לא הוחלף.</string>
 </resources>

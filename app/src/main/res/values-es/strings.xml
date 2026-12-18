@@ -386,4 +386,7 @@
     <string name="backup_named_sync_failed">No se pudo sincronizar el perfil. Tus diseños del dispositivo no han cambiado.</string>
     <string name="backup_named_new">Nuevo perfil de cuenta</string>
     <string name="backup_named_name">Nombre del perfil</string>
+    <string name="backup_named_pending">%1$d diseños pendientes de sincronizar</string>
+    <string name="backup_named_pending_unstored">El diseño está en tu dispositivo, pero no se pudo poner en cola.</string>
+    <string name="backup_named_pending_conflict">Un diseño también cambió en tu cuenta. No se reemplazó la copia de tu dispositivo.</string>
 </resources>

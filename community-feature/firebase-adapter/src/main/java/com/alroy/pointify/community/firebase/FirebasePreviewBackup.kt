@@ -134,7 +134,7 @@ class FirebasePreviewBackup internal constructor(
             check(isCurrent(session) && stillSelected()) { "Account or profile changed" }
             val current = transaction.get(document).version(leaf, createdAt)
             check(isCurrent(session) && stillSelected()) { "Account or profile changed" }
-            check(current == expected) { "Backup changed; review again" }
+            if (current != expected) throw FirebaseBackupRevisionConflict()
             if (bytes == null) {
                 transaction.delete(document)
             } else {
@@ -202,3 +202,5 @@ data class FirebasePreviewBackupSnapshot(
 )
 
 data class FirebaseBackupAccountIncarnation(val uid: String, val createdAtMillis: Long)
+
+class FirebaseBackupRevisionConflict internal constructor() : IllegalStateException("Backup changed; review again")

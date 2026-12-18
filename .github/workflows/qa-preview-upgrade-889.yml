@@ -10,6 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Download and verify both original release APKs
         shell: bash
         run: |
@@ -38,27 +39,4 @@ jobs:
           arch: x86_64
           disable-linux-hw-accel: false
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: |
-            bash -euo pipefail <<'LAB'
-            pkg=com.alroy.pointify.preview
-            adb shell svc wifi disable
-            adb shell svc data disable
-            launch() {
-              adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p "$pkg" | tee "$RUNNER_TEMP/preview-launch.txt"
-              grep -q 'Status: ok' "$RUNNER_TEMP/preview-launch.txt"
-              adb shell pidof "$pkg" | grep -Eq '[0-9]+'
-            }
-            state() {
-              adb shell dumpsys package "$pkg" | tr -d '\r'
-            }
-            adb install "$RUNNER_TEMP/preview-848.apk"
-            state | grep 'versionCode=100848'
-            launch
-            before=$(state | grep -m1 'firstInstallTime=')
-            adb install -r "$RUNNER_TEMP/preview-889.apk"
-            state | grep 'versionCode=100889'
-            after=$(state | grep -m1 'firstInstallTime=')
-            test -n "$before" && test "$before" = "$after"
-            launch
-            echo 'PASS: verified signed APKs installed in place and launched; first-install timestamp unchanged.'
-            LAB
+          script: bash -euo pipefail scripts/qa-preview-upgrade-889.sh

@@ -34,7 +34,8 @@ internal class FirebaseSparkPrivateBackupPort(
         check(response.status == 200)
         val json = JSONObject(response.body)
         check(json.getString("name") == document)
-        check(json.getJSONObject("fields").getJSONObject("schema").getString("integerValue") == "1")
+        val schema = json.getJSONObject("fields").getJSONObject("schema").getString("integerValue")
+        check(isErasablePrivateBackupSchema(schema))
         return Instant.parse(json.getString("updateTime"))
     }
 
@@ -79,3 +80,6 @@ internal class FirebaseSparkPrivateBackupPort(
         }
     }
 }
+
+/** Metadata-only recognition; deletion still requires the same authenticated fence and CAS. */
+internal fun isErasablePrivateBackupSchema(schema: String): Boolean = schema == "1" || schema == "2"

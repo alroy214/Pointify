@@ -14,30 +14,36 @@ concurrency:
   group: pointify-community-gallery-${{ github.ref }}
   cancel-in-progress: false
 jobs:
-  verify:
-    if: github.repository == 'alroy214/Pointify' && github.event_name == 'pull_request'
+  prepare:
+    if: github.repository == 'alroy214/Pointify' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - run: python3 scripts/publish_readme_gallery.py
-
-  publish:
-    if: github.repository == 'alroy214/Pointify' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - name: Refresh only the public README listing
-        run: python3 scripts/publish_readme_gallery.py
-      - name: Commit the changed listing
+      - name: Generate a README candidate for a normal pull request
+        id: candidate
+        shell: bash
         run: |
-          set -eu
-          if git diff --quiet -- README.md; then exit 0; fi
-          git add -- README.md
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Refresh latest Community cursors'
-          git push origin HEAD:refs/heads/main
+          set -euo pipefail
+          python3 scripts/publish_readme_gallery.py
+          changed="$(git diff --name-only)"
+          case "$changed" in
+            "") exit 0 ;;
+            README.md) ;;
+            *) echo 'Unexpected changed files; not staging a candidate.' >&2; exit 1 ;;
+          esac
+          mkdir -p gallery-candidate
+          cp README.md gallery-candidate/README.md
+          git rev-parse HEAD > gallery-candidate/base-commit.txt
+          (cd gallery-candidate && sha256sum README.md > README.sha256)
+          echo 'ready=true' >> "$GITHUB_OUTPUT"
+      - name: Store the candidate without writing to main
+        if: steps.candidate.outputs.ready == 'true' && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: community-gallery-readme-candidate
+          path: gallery-candidate/
+          if-no-files-found: error
+          retention-days: 1

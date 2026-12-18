@@ -66,11 +66,15 @@ class NamedCursorSyncTest {
                 service.loseNextAcknowledgement = true
                 online.value = true
             }
-            compose.waitUntil(8_000) { service.writes == 2 }
-            compose.waitForIdle()
-            compose.runOnIdle { online.value = false }
-            compose.waitForIdle()
-            compose.runOnIdle { online.value = true }
+            // The fake counts the server commit before the IO-backed replay handles the lost reply.
+            compose.waitUntil(8_000) {
+                compose.runOnIdle {
+                    val relogged = mounted
+                    service.writes == 2 && relogged != null && relogged !== first &&
+                        relogged.failed && relogged.pending == 1
+                }
+            }
+            reconnectAfterOfflineComposition(online)
             compose.waitUntil(8_000) {
                 compose.onAllNodesWithText("Pending: 0").fetchSemanticsNodes().isNotEmpty() &&
                     compose.runOnIdle { mounted != null && mounted !== first }
@@ -87,6 +91,16 @@ class NamedCursorSyncTest {
         } finally {
             runBlocking { persistence.removeDesign(localId) }
         }
+    }
+
+    private fun reconnectAfterOfflineComposition(
+        online: androidx.compose.runtime.MutableState<Boolean>
+    ) {
+        compose.runOnIdle { online.value = false }
+        compose.waitUntil(8_000) {
+            compose.onAllNodesWithText("Network: offline").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.runOnIdle { online.value = true }
     }
 
     private fun startFromControls(service: FakeNamedGateway) {
@@ -118,6 +132,7 @@ class NamedCursorSyncTest {
                     val selected = sync?.selected
                     Text(sync?.profiles?.singleOrNull { it.id == selected }?.name ?: "No profile")
                     Text("Pending: ${sync?.pending ?: 0}")
+                    if (!online.value) Text("Network: offline")
                     if (sync != null) {
                         val context = LocalContext.current
                         NamedCursorProfileControls(

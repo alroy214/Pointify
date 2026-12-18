@@ -35,7 +35,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.alroy.pointify.core.LocalImages
-import com.alroy.pointify.core.MicroPointer
 import com.alroy.pointify.core.PointerDesign
 import com.alroy.pointify.core.PointerLimits
 import com.alroy.pointify.core.PointerRenderer
@@ -135,8 +134,8 @@ private fun PointerImagePreviews(d: PointerDesign, images: LocalImages, wide: Bo
             { checked -> cursor.setSelected(design, checked) }
         },
         appliesToCursor = controls != null && LocalCursorAnimationAvailable.current,
-        hotspotX = if (design.microPointer) MicroPointer.tip(1f) else design.hotspotX,
-        hotspotY = if (design.microPointer) MicroPointer.tip(1f) else design.hotspotY,
+        hotspotX = design.clickX,
+        hotspotY = design.clickY,
         content = showPreviews
     )
 }
@@ -161,7 +160,7 @@ private fun PointerPreviewPanel(
         val sizeModifier = Modifier.size(if (wide) 128.dp else 104.dp)
         if (d.microPointer) {
             PointerPreview(d.copy(microPointer = false), images, sizeModifier.then(motion))
-            MicroPointerMarker(sizeModifier, d.opacity)
+            MicroPointerMarker(sizeModifier, d)
         } else {
             PointerPreview(d, images, sizeModifier.then(motion))
         }

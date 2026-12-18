@@ -14,6 +14,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.alroy.pointify.core.PointerDesign
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -29,7 +30,7 @@ class MicroPointerRtlTest {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 val bounds = Modifier.size(64.dp)
                 Box(bounds.background(background).testTag("micro-rtl-canvas")) {
-                    MicroPointerMarker(bounds, opacity = 1f)
+                    MicroPointerMarker(bounds, PointerDesign(microPointer = true))
                 }
             }
         }

@@ -116,6 +116,11 @@ def prove_selected_profile(db, tx, binding):
 
     Return no media: package only the selected row, verify it, then discard bytes.
     """
+    package_selected_profile(db, tx, binding)
+
+
+def package_selected_profile(db, tx, binding):
+    """Return a validated package only to the approved guest transport."""
     from firebase_gallery_artifacts import profile_artifact
     if db.prefix != PREFIX or not tx:
         raise Unavailable()
@@ -140,4 +145,4 @@ def prove_selected_profile(db, tx, binding):
     if (row is None or row.fields.get(owner_field) != owner_value
             or row.fields.get("publishedAt") != Timestamp(binding["publishedAt"])):
         raise Unavailable()
-    profile_artifact(kind, row.fields, owner_visible=True)
+    return profile_artifact(kind, row.fields, owner_visible=True)

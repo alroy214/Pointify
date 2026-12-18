@@ -33,3 +33,22 @@ token passed as `FIREBASE_PREVIEW_READ_ACCESS_TOKEN`. Missing or expired
 credentials stop the stage. This draft does not provision or refresh an identity,
 so unattended staging needs an approved renewable credential source before
 activation. Do not use a broad service-account key or production credentials.
+
+### Existing Render Preview download transport
+
+The existing Preview host can serve these anonymous GET routes using its
+existing Firebase Preview server identity:
+
+- `/api/expert/v2/gallery-catalog`: latest verifiable entries only; each entry
+  contains an opaque `id`, `type`, and canonical `publishedAt`.
+- `/api/expert/v2/gallery/{id}/preview`: validated SVG or the stored Expert PNG.
+- `/api/expert/v2/gallery/{id}/download.pointify`: a portable attachment.
+
+Each request uses a fresh read-only snapshot. The opaque ID binds to the
+publication, and eligibility is checked again before the masked payload read.
+File routes only resolve entries currently eligible in the latest-three window.
+No render worker, signed URL, redirect, or hosting addition is needed. The
+routes require the existing Preview mount, `POINTIFY_GALLERY_DOWNLOADS_ENABLED=1`,
+and an enabled `config/communityGallery` document alongside the existing public
+Community and Expert flags. Until deployed and enabled, these routes are not live.
+Link to Community previews instead of embedding cached copies in the README.

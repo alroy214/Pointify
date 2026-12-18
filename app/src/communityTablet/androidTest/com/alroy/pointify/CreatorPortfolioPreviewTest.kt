@@ -75,7 +75,9 @@ class CreatorPortfolioPreviewTest {
             compose.onNodeWithText(same.title).assertIsDisplayed().assertHasClickAction()
             pressAndroidBack()
             compose.waitUntil(timeoutMillis = 5_000) {
-                compose.onAllNodesWithTag("community-creator-creations").fetchSemanticsNodes().isEmpty()
+                compose.onAllNodesWithTag(
+                    "community-creator-creations"
+                ).fetchSemanticsNodes().isEmpty()
             }
             compose.onNodeWithTag("community-creator-creations").assertDoesNotExist()
             compose.onNodeWithTag("community-detail-creator").assertIsDisplayed()
@@ -107,11 +109,11 @@ class CreatorPortfolioPreviewTest {
                     KeyCharacterMap.VIRTUAL_KEYBOARD,
                     0,
                     0,
-                    InputDevice.SOURCE_KEYBOARD,
+                    InputDevice.SOURCE_KEYBOARD
                 )
             assertTrue(
                 "Android rejected the Back input event (action=$action)",
-                automation.injectInputEvent(event, true),
+                automation.injectInputEvent(event, true)
             )
         }
     }

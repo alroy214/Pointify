@@ -11,6 +11,8 @@ GALLERY = ORIGIN + "/api/expert/v2/gallery"
 BEGIN = "<!-- community-gallery:begin -->"
 END = "<!-- community-gallery:end -->"
 LIMIT = 8192
+# Allow the existing origin to wake up without weakening catalog validation.
+CATALOG_TIMEOUT_SECONDS = 25
 ID = re.compile(r"[0-9a-f]{64}")
 STAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z")
 
@@ -70,7 +72,7 @@ def parse_catalog(raw, *, now):
     return result
 
 
-def update_readme(original, rows):
+def update_readme(original, rows, *, refreshed_at):
     if original.count(BEGIN) != 1 or original.count(END) != 1:
         raise InvalidGallery("Expected one pair of README markers")
     left, sep, remainder = original.partition(BEGIN + "\n")
@@ -81,7 +83,9 @@ def update_readme(original, rows):
         raise InvalidGallery("Expected an end marker on its own line")
     if not right.startswith("\n"):
         raise InvalidGallery("Expected a standalone end marker")
-    entries = ["", "### Latest from the Community", ""]
+    stamp = refreshed_at.astimezone(dt.timezone.utc).isoformat(sep=" ", timespec="minutes")
+    stamp = stamp.removesuffix("+00:00") + " UTC"
+    entries = ["", "### Latest from the Community", "", f"Last updated: {stamp}", ""]
     if rows:
         for ix, (ident, kind) in enumerate(rows, 1):
             label = "Expert" if kind == "expert" else "Vector"
@@ -99,21 +103,24 @@ def main():
         req = urllib.request.Request(
             GALLERY + "-catalog", headers={"Accept": "application/json", "Cache-Control": "no-cache"}
         )
-        with urllib.request.build_opener(NoRedirect()).open(req, timeout=12) as response:
+        with urllib.request.build_opener(NoRedirect()).open(req, timeout=CATALOG_TIMEOUT_SECONDS) as response:
             if response.status != 200 or response.headers.get_content_type() != "application/json":
                 raise InvalidGallery("Expected a JSON catalog")
             cache = response.headers.get("Cache-Control", "").lower()
             if "no-store" not in {option.strip() for option in cache.split(",")}:
                 raise InvalidGallery("Catalog cannot be cached")
-            rows = parse_catalog(response.read(LIMIT + 1), now=dt.datetime.now(dt.timezone.utc))
+            raw_catalog = response.read(LIMIT + 1)
+            refreshed_at = dt.datetime.now(dt.timezone.utc)
+            rows = parse_catalog(raw_catalog, now=refreshed_at)
         readme = Path("README.md")
         before = readme.read_text(encoding="utf-8")
-        after = update_readme(before, rows)
+        after = update_readme(before, rows, refreshed_at=refreshed_at)
         if before != after:
             readme.write_text(after, encoding="utf-8")
         print(f"Community cursor listing refreshed: {len(rows)} public entries.")
-    except (OSError, ValueError, urllib.error.URLError):
-        raise SystemExit("Community catalog unavailable; README left unchanged.") from None
+    except (OSError, ValueError, urllib.error.URLError) as error:
+        cause = type(error.reason).__name__ if isinstance(error, urllib.error.URLError) else type(error).__name__
+        raise SystemExit(f"Community catalog unavailable ({cause}); README left unchanged.") from None
 
 
 if __name__ == "__main__":

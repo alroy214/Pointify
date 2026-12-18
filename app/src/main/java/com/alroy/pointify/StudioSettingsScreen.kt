@@ -76,7 +76,7 @@ internal fun StudioSettingsScreen(
     )
     AppLanguageRow()
     AppearanceControls(state, changeAppearance)
-    BackgroundWorkNotificationSetting()
+    BackgroundWorkNotificationSetting(settingsCard = true)
     AppUpdateControls()
     SettingsAboutPanel(anchor(DetailAnchor.About), showAbout)
     backupPanel(anchor(DetailAnchor.Backup))

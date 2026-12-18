@@ -1,4 +1,5 @@
 <resources>
+    <string name="work_notices_settings_title">Notificaciones</string>
     <string name="work_notices_title">Notificaciones de actividad en segundo plano</string>
     <string name="work_notices_system_blocked">Android está bloqueando las notificaciones de Pointify.</string>
     <string name="work_notices_question">¿Recibir notificaciones en segundo plano?</string>

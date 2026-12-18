@@ -183,9 +183,10 @@ private fun BackupActions(
                 }
             }
             BackupResultStatus(message)
+            MiniDivider()
+            StudioBackupAlertSetting(canStart)
         }
         accountActions()
-        StudioBackupAlertSetting(canStart)
     }
 }
 

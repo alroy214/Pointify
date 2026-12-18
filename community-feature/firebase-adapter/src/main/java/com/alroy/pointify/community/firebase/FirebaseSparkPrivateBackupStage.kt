@@ -12,39 +12,48 @@ import kotlinx.coroutines.tasks.await
 internal class FirebaseSparkPrivateBackupStage(
     app: FirebaseApp,
     private val readFenceFromServer: suspend () -> SparkPrivateBackupErasure.Fence,
+    private val includeNamedProfiles: Boolean = false
 ) {
     private val auth = FirebaseAuth.getInstance(app).also {
         require(app.options.projectId == "pointify-community-preview")
     }
 
-    suspend fun run(expected: SparkPrivateBackupErasure.Fence): SparkPrivateBackupErasure.Phase =
-        SparkPrivateBackupErasure(port(expected)).run(expected)
-
-    suspend fun verifyAbsent(expected: SparkPrivateBackupErasure.Fence): Boolean {
-        val backed = port(expected)
-        if (backed.readFence() != expected || backed.readBackupVersion() != null) return false
-        return backed.readFence() == expected
+    suspend fun run(expected: SparkPrivateBackupErasure.Fence): SparkPrivateBackupErasure.Phase {
+        val named = if (includeNamedProfiles) port(expected, FirebaseBackupLeaf.Named) else null
+        val legacy = port(expected, FirebaseBackupLeaf.Current)
+        return erasePrivateBackupLeaves(expected, legacy, named)
     }
 
-    private fun port(expected: SparkPrivateBackupErasure.Fence): FirebaseSparkPrivateBackupPort =
-        FirebaseSparkPrivateBackupPort(
-            expected,
-            readActiveFence = {
-                checkBoundOwner(expected)
-                readFenceFromServer().also { checkBoundOwner(expected) }
-            },
-            freshBoundIdToken = { lease ->
-                check(lease == expected)
-                val user = checkBoundOwner(expected)
-                val token = checkNotNull(user.getIdToken(true).await().token)
-                check(checkBoundOwner(expected) === user)
-                token
-            },
-        )
+    suspend fun verifyAbsent(expected: SparkPrivateBackupErasure.Fence): Boolean {
+        val named = if (includeNamedProfiles) port(expected, FirebaseBackupLeaf.Named) else null
+        val legacy = port(expected, FirebaseBackupLeaf.Current)
+        return verifyPrivateBackupLeavesAbsent(expected, legacy, named)
+    }
+
+    private fun port(
+        expected: SparkPrivateBackupErasure.Fence,
+        leaf: FirebaseBackupLeaf
+    ): FirebaseSparkPrivateBackupPort = FirebaseSparkPrivateBackupPort(
+        expected,
+        leaf = leaf,
+        readActiveFence = {
+            checkBoundOwner(expected)
+            readFenceFromServer().also { checkBoundOwner(expected) }
+        },
+        freshBoundIdToken = { lease ->
+            check(lease == expected)
+            val user = checkBoundOwner(expected)
+            val token = checkNotNull(user.getIdToken(true).await().token)
+            check(checkBoundOwner(expected) === user)
+            token
+        }
+    )
 
     private fun checkBoundOwner(expected: SparkPrivateBackupErasure.Fence) =
         checkNotNull(auth.currentUser).also {
-            check(it.isEmailVerified && it.uid == expected.uid &&
-                it.metadata?.creationTimestamp == expected.accountCreatedAtMillis)
+            check(
+                it.isEmailVerified && it.uid == expected.uid &&
+                    it.metadata?.creationTimestamp == expected.accountCreatedAtMillis
+            )
         }
 }

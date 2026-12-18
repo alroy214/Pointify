@@ -1,0 +1,403 @@
+package com.alroy.pointify
+
+import android.os.Build
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import com.alroy.pointify.core.LocalImages
+import com.alroy.pointify.core.PointerLimits
+import com.alroy.pointify.core.SavedPointer
+import com.alroy.pointify.core.StudioBackup
+import com.alroy.pointify.core.StudioBackupArchive
+import com.alroy.pointify.core.StudioBackupFiles
+import com.alroy.pointify.core.StudioBackups
+import com.alroy.pointify.core.StudioState
+import com.alroy.pointify.core.recoverOperation
+import com.alroy.pointify.core.validateProfileName
+import java.io.ByteArrayOutputStream
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+internal val LocalNamedCursorSync = staticCompositionLocalOf<NamedCursorSync?> { null }
+
+internal class NamedCursorSync(
+    private val bound: PrivateCursorRemoteInventory,
+    private val gateway: CloudBackupGateway,
+    transport: NamedCursorCloudGateway,
+    private val installed: PrivateCursorInstallationProfiles,
+    private val images: LocalImages,
+    private val scope: CoroutineScope,
+    private val outbox: NamedCursorOutbox,
+    private val networkAllowed: () -> Boolean
+) {
+    private val repository = NamedCursorRepository(bound, transport, ::active)
+    private val serial = Mutex()
+    private val replay = NamedCursorDrain(repository, outbox)
+    private val choice = AtomicReference<PrivateCursorSelection?>()
+    var profiles by mutableStateOf<List<NamedCursorProfile>?>(null)
+        private set
+    var selected by mutableStateOf<UUID?>(null)
+        private set
+    var failed by mutableStateOf(false)
+        private set
+    var pending by mutableStateOf(0)
+        private set
+    var pendingConflict by mutableStateOf(false)
+        private set
+    var queueFailed by mutableStateOf(false)
+        private set
+    var requiresEnrollment by mutableStateOf(false)
+        private set
+
+    fun active() = gateway.isCurrent(bound.session) &&
+        gateway.privateCursorBinding(bound.session)?.account == bound.account
+
+    fun allows(profile: UUID): Boolean = active() && choice.get()?.scope?.profileId == profile &&
+        installed.matchesSelection(bound.account, profile) && active()
+
+    suspend fun load() = serial.withLock {
+        recoverOperation(onFailure = { failed = true }) {
+            val remembered =
+                withContext(Dispatchers.IO) { installed.rememberedScope(bound.account) }
+            if (!active()) return@recoverOperation
+            if (choice.get() == null && remembered != null) activate(remembered)
+            pending =
+                withContext(Dispatchers.IO) { remembered?.let { outbox.pending(it).size } ?: 0 }
+            if (!networkAllowed()) return@recoverOperation
+            val (revision, list) = repository.read()
+            if (!active()) return@recoverOperation
+            profiles = list
+            requiresEnrollment = revision == null && list.isEmpty() && pending == 0
+            val current = choice.get()
+            if (current != null &&
+                list.any { it.id == current.scope.profileId }
+            ) {
+                awaitOutbox(current)
+            }
+            failed = false
+        }
+    }
+
+    suspend fun start() = serial.withLock {
+        recoverOperation(onFailure = { failed = true }) {
+            check(requiresEnrollment && networkAllowed() && active())
+            val (before, existing) = repository.read()
+            if (before != null) {
+                profiles = existing
+                requiresEnrollment = false
+                failed = false
+                return@recoverOperation
+            }
+            check(existing.isEmpty() && repository.enroll())
+            val (revision, enrolled) = repository.read()
+            if (revision == null) {
+                val id =
+                    withContext(Dispatchers.IO) {
+                        installed.defaultProfile(bound.account).profileId
+                    }
+                val name = recoverOperation(onFailure = { "Device" }) {
+                    validateProfileName(Build.MODEL.trim().take(PointerLimits.MAX_NAME_LENGTH))
+                }
+                val legacy = gateway.review(bound.session)?.bytes
+                val initial =
+                    withContext(Dispatchers.IO) { legacy?.let(::encodeNamedLegacyMigration) }
+                createFrom(revision, emptyList(), id, name, initial)
+            } else {
+                profiles = enrolled
+            }
+            requiresEnrollment = false
+            failed = false
+        }
+    }
+
+    suspend fun select(id: UUID) = serial.withLock {
+        recoverOperation(onFailure = { failed = true }) {
+            val (_, list) = repository.read()
+            persistSelection(id, list)
+        }
+    }
+
+    suspend fun create(name: String) = serial.withLock {
+        recoverOperation(onFailure = { failed = true }) {
+            val (revision, list) = repository.read()
+            check(revision != null && !requiresEnrollment)
+            createFrom(revision, list, UUID.randomUUID(), validateProfileName(name))
+        }
+    }
+
+    private suspend fun createFrom(
+        revision: CloudBackupRevision?,
+        list: List<NamedCursorProfile>,
+        id: UUID,
+        name: String,
+        initial: ByteArray? = null
+    ) {
+        val archive = initial ?: withContext(Dispatchers.IO) {
+            encodeNamedArchive(StudioBackups.capture(StudioState())) { error("No images") }
+        }
+        val next = list + NamedCursorProfile(id, name, archive)
+        repository.write(revision, next, ::active)
+        persistSelection(id, next)
+    }
+
+    /** Stage exactly what the original Save persisted before starting an independent network task. */
+    fun captureSave(): (suspend (SavedPointer) -> Unit)? {
+        val captured = choice.get()?.takeIf { active() } ?: return null
+        val baselineProfile = profiles?.singleOrNull { it.id == captured.scope.profileId }
+        return { design ->
+            recoverOperation(onFailure = { if (active()) queueFailed = true }) {
+                pending = withContext(Dispatchers.IO) {
+                    val baseline = namedCursorFingerprint(baselineProfile, design.id)
+                    val bytes = packNamedCursor(design, images::exportBytes)
+                    outbox.add(captured.scope, design.id, baseline, bytes) {
+                        choice.get() === captured && allows(captured.scope.profileId)
+                    }
+                    outbox.pending(captured.scope).size
+                }
+                queueFailed = false
+                if (networkAllowed()) scope.launch { load() }
+            }
+        }
+    }
+
+    private suspend fun awaitOutbox(captured: PrivateCursorSelection) {
+        try {
+            val result = replay.flush(captured.scope) {
+                choice.get() === captured && allows(captured.scope.profileId)
+            }
+            if (active() && choice.get() === captured) {
+                if (result.latest != null) profiles = result.latest
+                pendingConflict = result.blocked
+            }
+        } finally {
+            if (active() && choice.get() === captured) {
+                pending = withContext(Dispatchers.IO) { outbox.pending(captured.scope).size }
+            }
+        }
+    }
+
+    private suspend fun persistSelection(id: UUID, list: List<NamedCursorProfile>) {
+        val target = bound.scope(id)
+        val available = list.map { bound.scope(it.id) }.toSet()
+        val saved = withContext(Dispatchers.IO) {
+            active() && installed.rememberSelection(bound.account, target, available)
+        }
+        if (saved && active()) {
+            profiles = list
+            activate(target)
+            pendingConflict = false
+            pending = withContext(Dispatchers.IO) { outbox.pending(target).size }
+            if (networkAllowed() && pending > 0) choice.get()?.let { awaitOutbox(it) }
+            failed = false
+        }
+    }
+
+    private fun activate(current: PrivateCursorScope?) {
+        choice.set(current?.let(::PrivateCursorSelection))
+        selected = current?.profileId
+    }
+}
+
+private data class NamedCursorFlush(
+    val blocked: Boolean,
+    val latest: List<NamedCursorProfile>? = null
+)
+
+private class NamedCursorDrain(
+    private val repository: NamedCursorRepository,
+    private val outbox: NamedCursorOutbox
+) {
+    suspend fun flush(scope: PrivateCursorScope, authorized: () -> Boolean): NamedCursorFlush {
+        val queued = withContext(Dispatchers.IO) { outbox.pending(scope) }
+        var latest: List<NamedCursorProfile>? = null
+        val blocked = mutableSetOf<String>()
+        for (item in queued) {
+            if (item.cursorId in blocked) continue
+            val applied = applyWithOneRetry(scope, item, authorized)
+            if (applied == null) {
+                blocked += item.cursorId
+            } else {
+                latest = applied
+                withContext(Dispatchers.IO) { if (authorized()) outbox.acknowledge(scope, item.id) }
+            }
+        }
+        return NamedCursorFlush(blocked.isNotEmpty(), latest)
+    }
+
+    private suspend fun applyWithOneRetry(
+        scope: PrivateCursorScope,
+        item: PendingNamedCursor,
+        authorized: () -> Boolean
+    ): List<NamedCursorProfile>? = try {
+        apply(scope, item, authorized)
+    } catch (_: NamedCursorRevisionConflict) {
+        apply(scope, item, authorized)
+    }
+
+    private suspend fun apply(
+        scope: PrivateCursorScope,
+        item: PendingNamedCursor,
+        authorized: () -> Boolean
+    ): List<NamedCursorProfile>? {
+        if (!withContext(Dispatchers.IO) { authorized() }) return null
+        val (revision, list) = repository.read()
+        return list.singleOrNull { it.id == scope.profileId }?.let { target ->
+            when (val plan = withContext(Dispatchers.IO) { prepareNamedReplay(target, item) }) {
+                NamedCursorReplay.AlreadyPresent -> list
+                NamedCursorReplay.ChangedRemotely -> null
+                is NamedCursorReplay.Write -> list.map {
+                    if (it.id ==
+                        target.id
+                    ) {
+                        plan.profile
+                    } else {
+                        it
+                    }
+                }.also {
+                    repository.write(revision, it, authorized)
+                }
+            }
+        }
+    }
+}
+
+private class NamedCursorRepository(
+    private val bound: PrivateCursorRemoteInventory,
+    private val transport: NamedCursorCloudGateway,
+    private val active: () -> Boolean
+) {
+    suspend fun enroll(): Boolean =
+        active() && transport.enrollNamedProfiles(bound.session) && active()
+
+    suspend fun read(): Pair<CloudBackupRevision?, List<NamedCursorProfile>> {
+        check(active())
+        val remote = transport.reviewNamedProfiles(bound.session)
+        val list =
+            withContext(Dispatchers.IO) {
+                remote?.let { NamedCursorBank.read(it.bytes, bound.account) }.orEmpty()
+            }
+        check(active())
+        return remote?.revision to list
+    }
+
+    suspend fun write(
+        revision: CloudBackupRevision?,
+        list: List<NamedCursorProfile>,
+        authorized: () -> Boolean
+    ) {
+        val bytes = withContext(Dispatchers.IO) {
+            check(authorized())
+            NamedCursorBank.write(list, bound.account)
+        }
+        transport.saveNamedProfiles(bound.session, revision, bytes, authorized)
+    }
+}
+
+private fun PrivateCursorRemoteInventory.scope(id: UUID) =
+    PrivateCursorScope(account.uid, account.createdAtMillis, id)
+
+private fun PrivateCursorInstallationProfiles.matchesSelection(
+    account: PrivateCursorAccount,
+    id: UUID
+): Boolean = recoverOperation(onFailure = { false }) {
+    val scope = PrivateCursorScope(account.uid, account.createdAtMillis, id)
+    restoreSelection(account, setOf(scope)) == scope
+}
+
+internal fun updateNamedCursor(
+    profile: NamedCursorProfile,
+    editorEntry: SavedPointer,
+    imageBytes: (String) -> ByteArray
+): NamedCursorProfile {
+    val before = profile.archive.inputStream().use(StudioBackupFiles::read)
+    val pointers = before.metadata.saved.filterNot { it.id == editorEntry.id } + editorEntry
+    val newImage = editorEntry.design.imageId
+    val bytes = newImage?.let(imageBytes)
+    val prior = newImage?.let(before.images::get)
+    if (bytes != null && prior != null) require(bytes.contentEquals(prior))
+    val metadata = before.metadata.copy(
+        saved = pointers,
+        linkedImageIds = pointers.mapNotNull { it.design.imageId }.toSet()
+    )
+    return profile.copy(
+        archive = encodeNamedArchive(metadata) { id ->
+            if (id == newImage) checkNotNull(bytes) else before.images.getValue(id)
+        }
+    )
+}
+
+internal fun encodeNamedLegacyMigration(bytes: ByteArray): ByteArray {
+    require(bytes.size in 1..MAX_CLOUD_BACKUP_BYTES)
+    val old = bytes.inputStream().use(StudioBackupFiles::read)
+    val cursorsOnly = StudioBackups.capture(StudioState(saved = old.metadata.saved))
+    return encodeNamedArchive(cursorsOnly) { old.images.getValue(it) }
+}
+
+internal fun encodeNamedArchive(
+    metadata: StudioBackup,
+    imageBytes: (String) -> ByteArray
+): ByteArray = ByteArrayOutputStream().also {
+    StudioBackupFiles.write(it, metadata, imageBytes, MAX_CLOUD_BACKUP_BYTES) {
+        CloudBackupTooLargeException()
+    }
+}.toByteArray()
+
+internal fun NamedCursorProfile.archive(): StudioBackupArchive =
+    archive.inputStream().use(StudioBackupFiles::read)
+
+@Composable
+internal fun NamedCursorSyncHost(
+    images: LocalImages,
+    online: Boolean = true,
+    content: @Composable () -> Unit
+) {
+    val gateway = LocalCloudBackupGateway.current
+    val transport = LocalNamedCursorCloudGateway.current
+    if (gateway == null || transport == null) {
+        content()
+        return
+    }
+    val identity by gateway.session.collectAsStateWithLifecycle()
+    val bound = identity?.let(gateway::privateCursorBinding)
+    val context = LocalContext.current.applicationContext
+    val installed = remember(context) { PrivateCursorInstallationProfiles(context) }
+    val outbox = remember(context) { NamedCursorOutbox(context) }
+    val usableNetwork = rememberUpdatedState(online)
+    val scope = rememberCoroutineScope()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val sync =
+        remember(gateway, transport, identity, bound?.account, installed, images, scope, outbox) {
+            bound?.let {
+                NamedCursorSync(it, gateway, transport, installed, images, scope, outbox) {
+                    usableNetwork.value
+                }
+            }
+        }
+    LaunchedEffect(sync, lifecycle, online) {
+        if (sync != null) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { sync.load() }
+    }
+    CompositionLocalProvider(
+        LocalNamedCursorSync provides sync?.takeIf {
+            it.active()
+        },
+        content = content
+    )
+}

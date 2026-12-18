@@ -1,0 +1,105 @@
+package com.alroy.pointify
+
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import java.nio.ByteBuffer
+import java.util.UUID
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class PrivateCursorProfileReviewTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    @Test
+    fun readsOnlyAfterTapAndClearsOnSignOut() {
+        val gateway = ReviewGateway()
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        compose.setContent {
+            val executor = BackupActionRunner(rememberCoroutineScope(), { true }, {}) {}
+            PrivateCursorProfileReview(gateway, executor) { true }
+        }
+        compose.runOnIdle { assertEquals(0, gateway.reads) }
+        compose.onNodeWithText(context.getString(R.string.backup_profiles_action)).performClick()
+        compose.onNodeWithText(context.getString(R.string.backup_profiles_empty)).assertExists()
+        compose.runOnIdle {
+            assertEquals(1, gateway.reads)
+            gateway.session.value = null
+        }
+        compose.onNodeWithText(
+            context.getString(R.string.backup_profiles_empty)
+        ).assertDoesNotExist()
+        compose.onNodeWithText(
+            context.getString(R.string.backup_profiles_action)
+        ).assertDoesNotExist()
+    }
+
+    @Test
+    fun remembersAListedProfileLocallyWithoutWritingTheBackup() {
+        val account = PrivateCursorAccount("test-${UUID.randomUUID()}", 5000L)
+        val profile = UUID(0L, 1L)
+        val bytes = ByteBuffer.allocate(32)
+            .putInt(0x50464931)
+            .putLong(account.createdAtMillis)
+            .putInt(1)
+            .putLong(profile.mostSignificantBits)
+            .putLong(profile.leastSignificantBits)
+            .array()
+        val gateway = ReviewGateway(account, bytes)
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val label = context.getString(R.string.backup_profiles_choose, 1)
+        compose.setContent {
+            val executor = BackupActionRunner(rememberCoroutineScope(), { true }, {}) {}
+            PrivateCursorProfileReview(gateway, executor) { true }
+        }
+        compose.onNodeWithText(context.getString(R.string.backup_profiles_action)).performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText(label).performClick()
+        val expected = PrivateCursorScope(account.uid, account.createdAtMillis, profile)
+        val store = PrivateCursorInstallationProfiles(context)
+        compose.waitUntil(5_000) { store.restoreSelection(account, setOf(expected)) == expected }
+        compose.onNodeWithText(label).assertIsSelected()
+    }
+
+    private class ReviewGateway(
+        private val account: PrivateCursorAccount = PrivateCursorAccount("test-owner", 5000L),
+        private val bytes: ByteArray? = null
+    ) : CloudBackupGateway {
+        override val session = MutableStateFlow<CloudBackupSession?>(CloudBackupSession())
+        var reads = 0
+
+        override fun privateCursorBinding(
+            session: CloudBackupSession
+        ): PrivateCursorRemoteInventory? = PrivateCursorRemoteInventory(account, session)
+            .takeIf { isCurrent(session) }
+
+        override suspend fun review(session: CloudBackupSession): CloudBackupSnapshot? {
+            check(isCurrent(session))
+            reads++
+            return bytes?.let { CloudBackupSnapshot(object : CloudBackupRevision {}, it) }
+        }
+
+        override suspend fun save(
+            session: CloudBackupSession,
+            expectedRevision: CloudBackupRevision?,
+            bytes: ByteArray
+        ): Unit = error("Read-only UI must not write")
+
+        override suspend fun delete(
+            session: CloudBackupSession,
+            expectedRevision: CloudBackupRevision
+        ): Unit = error("Read-only UI must not delete")
+    }
+}

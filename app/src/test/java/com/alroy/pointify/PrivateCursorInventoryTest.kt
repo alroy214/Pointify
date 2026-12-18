@@ -53,7 +53,15 @@ class PrivateCursorInventoryTest {
         val second = requireNotNull(inventory.select(profile.profileId))
         assertNotSame(first, second)
         assertNull(
-            nextPrivateCursorRecord(first, second, profile, UUID.randomUUID(), null, null, PrivateCursorChange.SAVE_OR_IMPORT)
+            nextPrivateCursorRecord(
+                first,
+                second,
+                profile,
+                UUID.randomUUID(),
+                null,
+                null,
+                PrivateCursorChange.SAVE_OR_IMPORT
+            )
         )
     }
 }

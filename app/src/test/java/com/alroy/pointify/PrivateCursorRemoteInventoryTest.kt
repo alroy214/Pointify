@@ -27,7 +27,7 @@ class PrivateCursorRemoteInventoryTest {
     fun loadsVerifiedRemoteIndexAndKeepsSelectionOnLegacy() = runBlocking {
         val inventory = PrivateCursorInventory().apply { replaceSession(account) }
         val gateway = ReadGateway()
-        val binding = PrivateCursorBackupBinding(account, gateway.origin)
+        val binding = PrivateCursorRemoteInventory(account, gateway.origin)
         gateway.result = { snapshot(index(account.createdAtMillis, id)) }
         assertTrue(refreshPrivateCursorInventory(gateway, inventory, binding))
         assertEquals(setOf(scope), inventory.profiles)
@@ -45,12 +45,13 @@ class PrivateCursorRemoteInventoryTest {
             gateway.session.value = CloudBackupSession()
             snapshot(index(account.createdAtMillis, id))
         }
-        val binding = PrivateCursorBackupBinding(account, gateway.origin)
+        val binding = PrivateCursorRemoteInventory(account, gateway.origin)
         assertFalse(refreshPrivateCursorInventory(gateway, inventory, binding))
         assertTrue(inventory.profiles.isEmpty())
     }
 
-    private fun snapshot(bytes: ByteArray) = CloudBackupSnapshot(object : CloudBackupRevision {}, bytes)
+    private fun snapshot(bytes: ByteArray) =
+        CloudBackupSnapshot(object : CloudBackupRevision {}, bytes)
 
     private fun index(creation: Long, vararg ids: UUID): ByteArray =
         ByteBuffer.allocate(16 + ids.size * 16).apply {

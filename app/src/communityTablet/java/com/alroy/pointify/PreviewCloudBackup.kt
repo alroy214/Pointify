@@ -85,6 +85,11 @@ private class PreviewBackupGateway(
 
     override fun isCurrent(session: CloudBackupSession): Boolean = verified(session) != null
 
+    override fun privateCursorBinding(session: CloudBackupSession): PrivateCursorRemoteInventory? =
+        verified(session)?.let(remote::accountIncarnation)?.takeIf { isCurrent(session) }?.let {
+            PrivateCursorRemoteInventory(PrivateCursorAccount(it.uid, it.createdAtMillis), session)
+        }
+
     override suspend fun review(session: CloudBackupSession): CloudBackupSnapshot? =
         remote.review(checkNotNull(verified(session)))?.let {
             CloudBackupSnapshot(Revision(it.revision), it.bytes)

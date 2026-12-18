@@ -65,7 +65,7 @@ internal class PrivateCursorInstallationProfiles(private val directory: File) {
 
     private fun File.readId(): UUID {
         val raw = AtomicFile(this).readFully().decodeToString()
-        require(raw.startsWith("1|") && raw.length == 38)
+        require(raw.startsWith("1|") && raw.length == STORED_ID_LENGTH)
         return UUID.fromString(raw.substring(2)).also { require("1|$it" == raw) }
     }
 
@@ -85,10 +85,12 @@ internal class PrivateCursorInstallationProfiles(private val directory: File) {
     private fun PrivateCursorAccount.storageKey(): String {
         val digest = MessageDigest.getInstance("SHA-256")
             .digest("${uid.length}:$uid:$createdAtMillis".encodeToByteArray())
-        return digest.joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        return digest.joinToString("") { "%02x".format(it.toInt() and UNSIGNED_BYTE_MASK) }
     }
 
     private companion object {
+        const val STORED_ID_LENGTH = 38
+        const val UNSIGNED_BYTE_MASK = 0xff
         val lock = Any()
     }
 }

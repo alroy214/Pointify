@@ -31,10 +31,16 @@ internal class PrivateCursorInventory {
      * Neither stale nor foreign results may revoke the current selection or expose foreign profiles.
      */
     fun finishRead(read: PrivateCursorInventoryRead, result: Set<PrivateCursorScope>?): Boolean {
-        if (pending !== read || owner != read.account) return false
-        pending = null
-        val verified = result?.takeIf { scopes ->
-            scopes.all { it.accountUid == read.account.uid && it.accountCreatedAtMillis == read.account.createdAtMillis }
+        val verified = if (pending === read && owner == read.account) {
+            pending = null
+            result?.takeIf { scopes ->
+                scopes.all {
+                    it.accountUid == read.account.uid &&
+                        it.accountCreatedAtMillis == read.account.createdAtMillis
+                }
+            }
+        } else {
+            null
         } ?: return false
 
         profiles = verified.toSet()

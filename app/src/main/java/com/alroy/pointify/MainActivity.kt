@@ -37,6 +37,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.alroy.pointify.core.Appearance
 import com.alroy.pointify.core.PointerRequest
+import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.core.StudioState
 import com.alroy.pointify.core.ThemeMode
 import com.alroy.pointify.core.recoverOperation
@@ -124,7 +125,6 @@ class MainActivity : ComponentActivity() {
                 ) {
                     Surface(Modifier.fillMaxSize()) {
                         PrivateExpertContent(state, model)
-                        incomingProfile?.let { ProfileImportConfirmation(it, model) }
                     }
                 }
             }
@@ -133,6 +133,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun ProfileImportConfirmation(uri: Uri, model: StudioViewModel) {
+        val namedSync = LocalNamedCursorSync.current
         AlertDialog(
             onDismissRequest = { incomingProfile = null },
             title = { Text(getString(R.string.external_pointify_import_title)) },
@@ -145,13 +146,17 @@ class MainActivity : ComponentActivity() {
             confirmButton = {
                 TextButton(onClick = {
                     incomingProfile = null
-                    importOpenedProfile(uri, model)
+                    importOpenedProfile(uri, model, namedSync?.captureSave())
                 }) { Text(getString(R.string.external_pointify_import_action)) }
             }
         )
     }
 
-    private fun importOpenedProfile(uri: Uri, model: StudioViewModel) {
+    private fun importOpenedProfile(
+        uri: Uri,
+        model: StudioViewModel,
+        sync: (suspend (SavedPointer) -> Unit)?
+    ) {
         lifecycleScope.launch {
             val importer = StudioFileImporter(applicationContext, model.store, model.images)
             recoverOperation<Unit>(onFailure = {
@@ -161,7 +166,7 @@ class MainActivity : ComponentActivity() {
                     Toast.LENGTH_LONG
                 )
             }) {
-                importer.importPointifyProfile(uri)
+                importer.importPointifyProfile(uri, sync)
                 showProfileImportStatus(
                     this@MainActivity,
                     R.string.status_design_imported,
@@ -265,7 +270,8 @@ class MainActivity : ComponentActivity() {
                 model.store,
                 model.images,
                 model.engine,
-                backupRequested = backupRequested
+                backupRequested = backupRequested,
+                overlay = { incomingProfile?.let { ProfileImportConfirmation(it, model) } }
             ) { backupRequested = false }
         }
     }

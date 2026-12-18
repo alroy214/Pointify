@@ -79,10 +79,12 @@ internal fun Studio(
     images: LocalImages,
     engine: PointerEngine,
     backupRequested: Boolean = false,
+    overlay: @Composable () -> Unit = {},
     onBackupRequestHandled: () -> Unit = {}
 ) {
     CommunityStudioScope(store, images) {
         StudioSessionContent(state, store, images, engine, backupRequested, onBackupRequestHandled)
+        overlay()
     }
 }
 

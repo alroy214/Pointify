@@ -41,14 +41,14 @@ internal class StudioFileImporter(
         }
     }
 
-    suspend fun importPointifyProfile(uri: Uri) {
+    suspend fun importPointifyProfile(uri: Uri, sync: (suspend (SavedPointer) -> Unit)?) {
         require(uri.scheme == "content")
         val input = withContext(Dispatchers.IO) {
             app.contentResolver.openInputStream(uri)?.use { it.readStudioImportInput() }
                 ?: throw IOException("File unavailable")
         }
         if (input.kind != StudioImportKind.Profile) throw IOException("Not a Pointify profile")
-        importDesign(input.bytes)
+        importDesign(input.bytes, sync)
     }
 
     private suspend fun importGif(bytes: ByteArray): StudioImportResult.Gif =

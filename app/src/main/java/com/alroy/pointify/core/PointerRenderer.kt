@@ -51,9 +51,11 @@ object PointerRenderer {
             drawVector(canvas, d, shapePath(d.shape))
         }
         if (d.microPointer) {
-            val tip = MicroPointer.tip(pixels.toFloat())
-            MicroPointer.draw(Canvas(bitmap), pixels.toFloat(), d.opacity)
-            return Rendered(bitmap, tip, tip)
+            val edge = pixels.toFloat()
+            val x = MicroPointer.pixelTip(edge, d.microPointerX)
+            val y = MicroPointer.pixelTip(edge, d.microPointerY)
+            MicroPointer.draw(Canvas(bitmap), edge, d.opacity, x, y)
+            return Rendered(bitmap, x, y)
         }
         return Rendered(
             bitmap,

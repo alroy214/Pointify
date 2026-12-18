@@ -146,6 +146,13 @@ private fun StudioAccountBackupCard(
                 StudioCloudBackupActions(gateway, executor, canStart, operations, {
                     current
                 }, feedback)
+                val named = LocalNamedCursorSync.current
+                if (named == null) {
+                    PrivateCursorProfileReview(gateway, executor, canStart)
+                    RestoredAccountDesigns(operations, executor, canStart, feedback)
+                } else {
+                    NamedCursorProfileControls(named, operations, executor, canStart, feedback)
+                }
             }
         }
     }
@@ -183,9 +190,10 @@ private fun BackupActions(
                 }
             }
             BackupResultStatus(message)
+            MiniDivider()
+            StudioBackupAlertSetting(canStart)
         }
         accountActions()
-        StudioBackupAlertSetting(canStart)
     }
 }
 

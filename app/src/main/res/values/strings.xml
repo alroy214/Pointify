@@ -57,7 +57,7 @@
     <string name="ui_light">LIGHT</string>
     <string name="ui_make_it_yours">Make it yours</string>
     <string name="ui_make_the_pointer_yours">Make the pointer yours</string>
-    <string name="ui_move_the_target_to_the_exact_click_location">Move the target to the exact click location.</string>
+    <string name="ui_move_the_target_to_the_exact_click_location">Use the sliders to place the click point.</string>
     <string name="ui_my_colors">My colors</string>
     <string name="ui_my_designs">My designs</string>
     <string name="ui_nothing_here_yet">Nothing here yet</string>
@@ -375,4 +375,22 @@
     <string name="external_pointify_import_title">Import Pointify design?</string>
     <string name="external_pointify_import_message">Save this file in My designs. It will not change your active cursor.</string>
     <string name="external_pointify_import_action">Import</string>
+    <string name="backup_profiles_action">Review private profiles</string>
+    <string name="backup_profiles_title">Private profiles</string>
+    <string name="backup_profiles_read_only">The choice is saved on this device only. Sync is not active.</string>
+    <string name="backup_profiles_choose">Profile %1$d</string>
+    <string name="backup_profiles_empty">No private profiles found.</string>
+    <string name="backup_profiles_unavailable">No profile index is available for this backup.</string>
+    <string name="backup_profiles_count">Profiles found: %1$d</string>
+    <string name="backup_recent_account_designs">Designs from your account</string>
+    <string name="backup_recent_account_designs_hint">These designs stay in your account. Choose one to copy it to this device.</string>
+    <string name="backup_copy_account_design">Copy %1$s to this device</string>
+    <string name="backup_named_active">Active profile: %1$s</string>
+    <string name="backup_named_sync_failed">Could not sync this profile. Your device designs are unchanged.</string>
+    <string name="backup_named_new">New account profile</string>
+    <string name="backup_named_name">Profile name</string>
+    <string name="backup_named_pending">%1$d designs waiting to sync</string>
+    <string name="backup_named_pending_unstored">This save is on your device, but it could not be queued for sync.</string>
+    <string name="backup_named_pending_conflict">A design was also changed in your account. Your device copy has not been replaced.</string>
+    <string name="backup_named_start">Turn on profile sync</string>
 </resources>

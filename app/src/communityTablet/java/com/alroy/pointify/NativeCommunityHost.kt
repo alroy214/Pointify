@@ -102,7 +102,7 @@ internal fun CommunityStudioScope(
         LocalPublishedLibraryResolver provides { profiles -> linkedLibraryLabels(state, profiles) },
         LocalStageCommunityExpertRecipe provides recipeShare,
         content = {
-            content()
+            PreviewStudioBackupTree(images, content)
             state.owner?.let { owner ->
                 if (!owner.deletionInProcess.collectAsState().value) {
                     MountBackgroundStudioShares(state, owner)
@@ -110,6 +110,17 @@ internal fun CommunityStudioScope(
             }
         }
     )
+}
+
+@Composable
+private fun PreviewStudioBackupTree(images: LocalImages, content: @Composable () -> Unit) {
+    PreviewCloudBackup {
+        val connected = LocalNamedCursorCloudGateway.current != null &&
+            rememberValidatedNetwork(LocalContext.current)
+        NamedCursorSyncHost(images, online = connected) {
+            PrivateCursorAutomaticRestore(content)
+        }
+    }
 }
 
 @Composable

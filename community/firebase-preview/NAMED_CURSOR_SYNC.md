@@ -1,0 +1,48 @@
+# Named cursor backup rollout (Issue #61)
+
+**Default off.** This is a Preview candidate, not a live Firebase change.
+
+- Old clients retain exact reads, CAS writes and manual deletion at
+  `pointifyPrivateBackups/{uid}/snapshots/current` (schema 1).
+- The named bank uses exact sibling `snapshots/named` (schema 2). No collection
+  listing. Scoped to the authenticated verified owner and the trusted native
+  account-generation document. New app payloads cap at eight profiles and 768 KiB
+  total before writing; these limits stay below Firestore's per-document cap.
+  The bank uses CAS revision+server timestamp and updates only the selected
+  profile within the current verified account. A new login never reconciles into
+  the device's global library. Saved/imported local cursors in the active profile
+  upload as independent operations, and a remote failure does not roll back a
+  local save. No durable offline queue is included.
+- New named data is available as an account-only library. Deliberate copy to
+  the device uses additive restore. Existing local designs, appearance and
+  pointer state are never replaced on login. Local-only deletion is not a cloud
+  delete; whole-account erasure removes both exact leaves.
+- The packaged `enableNamedCursorProfiles` flag is false if absent. It is only
+  honored for Preview when existing account backup is enabled. In Firebase
+  `config/privateBackup.namedProfilesEnabled` is also independently false if
+  absent. A verified owner must already have a trusted generation entry from
+  the existing erasure preparation path; never synthesize it from client input.
+- Assemble the staged `firebase-spark-named-private-backup.rules.inc` inside
+  the exact currently approved ruleset in the Firestore documents match.
+  Replace the canonical current leaf's original combined `allow get, delete`:
+  ordinary legacy `get` still needs existing authorization **and**
+  `namedPrivateLegacyProofAllowed(uid)`; legacy `delete` retains the existing
+  condition. Do not leave a second permissive GET. Add
+  `!exists(.../pointifyPrivateBackups/<uid>/snapshots/named)` to the live
+  native Auth-attempt reservation validator (already included in the staged
+  auth fragment), and verify the same condition in any independent server-side
+  terminal erasure path before enabling.
+- Rollout order: compose exact live-source diff; emulator rules matrix on
+  synthetic fixtures; verify worker's two-leaf native erasure; approve a signed
+  Preview candidate that mounts both the client and named-aware worker; turn on
+  both gates only after validation. If old versions enter erasure while the
+  named leaf exists, they stop safely and must resume on the named-aware app.
+  If rolling back creation/writes, keep the named-aware erase path and terminal
+  absence guard until all named leaves are confirmed absent.
+- Fixed rule acceptance matrix: anonymous/other/unverified owners denied;
+  disabled ordinary access denied with named absent or present; same-generation
+  own named get/create/update allowed only under both guards; stale generation,
+  oversize/cross-leaf schema and skipped revision denied; old v1 get/save/delete
+  ordinary still work alongside named; native fence stops writes, owner worker
+  reads/deletes exact named first, verifies both absences; old proof/auth
+  reservation denied until named absent; revoked or foreign worker denied.

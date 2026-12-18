@@ -382,4 +382,8 @@
     <string name="backup_recent_account_designs">Designs from your account</string>
     <string name="backup_recent_account_designs_hint">These designs stay in your account. Choose one to copy it to this device.</string>
     <string name="backup_copy_account_design">Copy %1$s to this device</string>
+    <string name="backup_named_active">Active profile: %1$s</string>
+    <string name="backup_named_sync_failed">Could not sync this profile. Your device designs are unchanged.</string>
+    <string name="backup_named_new">New account profile</string>
+    <string name="backup_named_name">Profile name</string>
 </resources>

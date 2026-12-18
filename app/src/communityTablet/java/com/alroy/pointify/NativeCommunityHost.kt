@@ -101,9 +101,7 @@ internal fun CommunityStudioScope(
         LocalPublishedLibraryResolver provides { profiles -> linkedLibraryLabels(state, profiles) },
         LocalStageCommunityExpertRecipe provides recipeShare,
         content = {
-            PreviewCloudBackup {
-                PrivateCursorAutomaticRestore(content)
-            }
+            PreviewStudioBackupTree(images, content)
             state.owner?.let { owner ->
                 if (!owner.deletionInProcess.collectAsState().value) {
                     MountExpertCommunityPublication(state, owner)
@@ -112,6 +110,15 @@ internal fun CommunityStudioScope(
             }
         }
     )
+}
+
+@Composable
+private fun PreviewStudioBackupTree(images: LocalImages, content: @Composable () -> Unit) {
+    PreviewCloudBackup {
+        NamedCursorSyncHost(images) {
+            PrivateCursorAutomaticRestore(content)
+        }
+    }
 }
 
 @Composable

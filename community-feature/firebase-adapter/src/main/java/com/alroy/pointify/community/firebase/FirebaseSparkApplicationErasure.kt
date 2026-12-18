@@ -52,7 +52,11 @@ class FirebaseSparkApplicationErasure(
      * Configure from the app's trusted Preview origin, never an owner-supplied URL.
      * Configuration mounts only the implementation; readiness still needs the same live seal.
      */
-    fun connectFirestoreDeletion(webClientId: String?, configuredExpertOrigin: String?) {
+    fun connectFirestoreDeletion(
+        webClientId: String?,
+        configuredExpertOrigin: String?,
+        includeNamedProfiles: Boolean = false,
+    ) {
         val origin = configuredExpertOrigin?.let { value ->
             runCatching { URI(value) }.getOrNull()?.takeIf(::allowedExpertOrigin) ?: return
         }
@@ -60,7 +64,7 @@ class FirebaseSparkApplicationErasure(
             app, origin?.let { setOf(URI("https", it.host, null, null)) }.orEmpty(),
         )
         val runner = composeFirebaseSparkDeletion(
-            app, recovery, inventory, authLast = ::nativeAuthLast,
+            app, recovery, inventory, authLast = ::nativeAuthLast, includeNamedProfiles = includeNamedProfiles,
         )
         attachVerifiedRunner(runner, webClientId)
     }

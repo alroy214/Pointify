@@ -22,12 +22,13 @@ import kotlinx.coroutines.withContext
 internal class StudioFileOperations(
     context: Context,
     private val store: StudioStore,
-    private val images: LocalImages
+    private val images: LocalImages,
+    namedSave: () -> ((SavedPointer) -> Unit)? = { null }
 ) {
     private val app = context.applicationContext
     private val shareFolder = File(app.cacheDir, "shared-profiles")
 
-    val importer = StudioFileImporter(app, store, images)
+    val importer = StudioFileImporter(app, store, images, namedSave)
 
     suspend fun export(profile: SavedPointer, uri: Uri) = withContext(Dispatchers.IO) {
         val bytes = ProfileFiles.encode(profile, images)

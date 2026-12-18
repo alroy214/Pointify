@@ -15,10 +15,11 @@ import kotlinx.coroutines.tasks.await
 /** Preview-only server backup. The host issues a fresh opaque lease on identity transition. */
 class FirebasePreviewBackup internal constructor(
     app: FirebaseApp,
-    private val host: VerifiedCommunityBackupLease,
+    private val host: VerifiedCommunityBackupLease
 ) {
     private val firestore: FirebaseFirestore
     private val auth: FirebaseAuth
+
     @Volatile private var closed = false
     val identity: StateFlow<VerifiedCommunityBackupIdentity?> get() = host.identity
 
@@ -33,11 +34,18 @@ class FirebasePreviewBackup internal constructor(
         closed = true
     }
 
-    fun isCurrent(identity: VerifiedCommunityBackupIdentity): Boolean =
-        !closed && host.isCurrent(identity, auth.currentUser?.let { AccountIdentity(it.uid, it.isEmailVerified) })
+    fun isCurrent(identity: VerifiedCommunityBackupIdentity): Boolean = !closed &&
+        host.isCurrent(
+            identity,
+            auth.currentUser?.let {
+                AccountIdentity(it.uid, it.isEmailVerified)
+            }
+        )
 
     /** Current verified Firebase identity; never derived from user-supplied backup bytes. */
-    fun accountIncarnation(session: VerifiedCommunityBackupIdentity): FirebaseBackupAccountIncarnation? {
+    fun accountIncarnation(
+        session: VerifiedCommunityBackupIdentity
+    ): FirebaseBackupAccountIncarnation? {
         val user = auth.currentUser
         val creation = user?.metadata?.creationTimestamp ?: 0L
         return if (user != null && creation > 0L && user.uid == session.uid && isCurrent(session)) {
@@ -52,13 +60,24 @@ class FirebasePreviewBackup internal constructor(
         return identity.uid
     }
 
-    suspend fun review(session: VerifiedCommunityBackupIdentity): FirebasePreviewBackupSnapshot? {
-        val snapshot = target(uid(session)).get(Source.SERVER).await()
+    suspend fun review(session: VerifiedCommunityBackupIdentity): FirebasePreviewBackupSnapshot? =
+        reviewLeaf(session, FirebaseBackupLeaf.Current)
+
+    suspend fun reviewNamedProfiles(
+        session: VerifiedCommunityBackupIdentity
+    ): FirebasePreviewBackupSnapshot? = reviewLeaf(session, FirebaseBackupLeaf.Named)
+
+    private suspend fun reviewLeaf(
+        session: VerifiedCommunityBackupIdentity,
+        leaf: FirebaseBackupLeaf
+    ): FirebasePreviewBackupSnapshot? {
+        val createdAt = createdAt(session, leaf)
+        val snapshot = target(uid(session), leaf).get(Source.SERVER).await()
         check(isCurrent(session)) { "Account changed" }
-        val version = snapshot.version() ?: return null
+        val version = snapshot.version(leaf, createdAt) ?: return null
         val bytes = checkNotNull(snapshot.getBlob("payload")).toBytes()
         require(bytes.size in 1..MAX_CLOUD_BACKUP_BYTES)
-        return FirebasePreviewBackupSnapshot(Revision(this, session, version), bytes)
+        return FirebasePreviewBackupSnapshot(Revision(this, session, leaf, version), bytes)
     }
 
     suspend fun save(
@@ -67,11 +86,35 @@ class FirebasePreviewBackup internal constructor(
         bytes: ByteArray
     ) {
         require(bytes.size in 1..MAX_CLOUD_BACKUP_BYTES)
-        change(session, expectedRevision, Blob.fromBytes(bytes.copyOf()))
+        change(
+            session,
+            expectedRevision,
+            Blob.fromBytes(bytes.copyOf()),
+            FirebaseBackupLeaf.Current
+        )
     }
 
-    suspend fun delete(session: VerifiedCommunityBackupIdentity, expectedRevision: FirebasePreviewBackupRevision) {
-        change(session, expectedRevision, null)
+    suspend fun saveNamedProfiles(
+        session: VerifiedCommunityBackupIdentity,
+        expectedRevision: FirebasePreviewBackupRevision?,
+        bytes: ByteArray,
+        stillSelected: () -> Boolean
+    ) {
+        require(bytes.size in 1..MAX_CLOUD_BACKUP_BYTES)
+        change(
+            session,
+            expectedRevision,
+            Blob.fromBytes(bytes.copyOf()),
+            FirebaseBackupLeaf.Named,
+            stillSelected
+        )
+    }
+
+    suspend fun delete(
+        session: VerifiedCommunityBackupIdentity,
+        expectedRevision: FirebasePreviewBackupRevision
+    ) {
+        change(session, expectedRevision, null, FirebaseBackupLeaf.Current)
     }
 
     private suspend fun change(
@@ -80,26 +123,28 @@ class FirebasePreviewBackup internal constructor(
         bytes: Blob?
     ) {
         val expected = expectedRevision?.let {
-            check(it is Revision && it.owner === this && it.session === session)
+            check(it is Revision && it.owner === this && it.session === session && it.leaf == leaf)
             it.version
         }
-        val document = target(uid(session))
+        val createdAt = createdAt(session, leaf)
+        val document = target(uid(session), leaf)
         firestore.runTransaction { transaction ->
-            check(isCurrent(session)) { "Account changed" }
-            val current = transaction.get(document).version()
-            check(isCurrent(session)) { "Account changed" }
+            check(isCurrent(session) && stillSelected()) { "Account or profile changed" }
+            val current = transaction.get(document).version(leaf, createdAt)
+            check(isCurrent(session) && stillSelected()) { "Account or profile changed" }
             check(current == expected) { "Backup changed; review again" }
             if (bytes == null) {
                 transaction.delete(document)
             } else {
                 transaction.set(
                     document,
-                    mapOf(
-                        "schema" to 1L,
-                        "revision" to Math.addExact(current?.number ?: 0L, 1L),
-                        "payload" to bytes,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
+                    buildMap {
+                        put("schema", leaf.schema)
+                        put("revision", Math.addExact(current?.number ?: 0L, 1L))
+                        put("payload", bytes)
+                        put("updatedAt", FieldValue.serverTimestamp())
+                        createdAt?.let { put("accountCreatedAtMs", it) }
+                    }
                 )
             }
             true
@@ -107,13 +152,24 @@ class FirebasePreviewBackup internal constructor(
         check(isCurrent(session)) { "Account changed" }
     }
 
-    private fun target(uid: String) = firestore
+    private fun target(uid: String, leaf: FirebaseBackupLeaf) = firestore
         .collection("pointifyPrivateBackups").document(uid)
-        .collection("snapshots").document("current")
+        .collection("snapshots").document(leaf.path)
 
-    private fun DocumentSnapshot.version(): Version? {
+    private fun createdAt(
+        session: VerifiedCommunityBackupIdentity,
+        leaf: FirebaseBackupLeaf
+    ): Long? = if (leaf ==
+        FirebaseBackupLeaf.Named
+    ) {
+        checkNotNull(accountIncarnation(session)).createdAtMillis
+    } else {
+        null
+    }
+
+    private fun DocumentSnapshot.version(leaf: FirebaseBackupLeaf, creation: Long?): Version? {
         if (!exists()) return null
-        require(getLong("schema") == 1L)
+        require(getLong("schema") == leaf.schema && getLong("accountCreatedAtMs") == creation)
         val revision = checkNotNull(getLong("revision"))
         require(revision >= 1)
         return Version(revision, checkNotNull(getTimestamp("updatedAt")))
@@ -124,14 +180,23 @@ class FirebasePreviewBackup internal constructor(
     private class Revision(
         val owner: FirebasePreviewBackup,
         val session: VerifiedCommunityBackupIdentity,
+        val leaf: FirebaseBackupLeaf,
         val version: Version
     ) : FirebasePreviewBackupRevision
+}
+
+internal enum class FirebaseBackupLeaf(val path: String, val schema: Long) {
+    Current("current", 1L),
+    Named("named", 2L)
 }
 
 const val MAX_CLOUD_BACKUP_BYTES = 768 * 1024
 
 interface FirebasePreviewBackupRevision
 
-data class FirebasePreviewBackupSnapshot(val revision: FirebasePreviewBackupRevision, val bytes: ByteArray)
+data class FirebasePreviewBackupSnapshot(
+    val revision: FirebasePreviewBackupRevision,
+    val bytes: ByteArray
+)
 
 data class FirebaseBackupAccountIncarnation(val uid: String, val createdAtMillis: Long)

@@ -221,10 +221,15 @@ private fun rememberStudioBindings(
 ): StudioBindings {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val operations = remember(store) { StudioPersistence(store) }
+    val namedSync = rememberUpdatedState(LocalNamedCursorSync.current)
+    val operations = remember(store) { StudioPersistence(store) { namedSync.value?.captureSave() } }
     val displayedState = rememberUpdatedState(state)
     val files =
-        remember(store, images) { StudioFileOperations(context.applicationContext, store, images) }
+        remember(store, images) {
+            StudioFileOperations(context.applicationContext, store, images) {
+                namedSync.value?.captureSave()
+            }
+        }
     // The Home design is independent of the temporary editor selection.
     val editor =
         rememberSaveable(saver = StudioEditorState.saver(state, images::contains)) {

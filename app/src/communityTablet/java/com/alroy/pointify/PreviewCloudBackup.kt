@@ -6,6 +6,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
 import com.alroy.pointify.community.CommunityAccountEntry
 import com.alroy.pointify.community.CommunityAccountStatus
 import com.alroy.pointify.community.firebase.FirebaseCommunityHostSession
@@ -26,6 +27,12 @@ internal fun PreviewCloudBackup(content: @Composable () -> Unit) {
         return
     }
     val owner = LocalNativeCommunityHost.current?.owner
+    val context = LocalContext.current.applicationContext
+    val namedEnabled =
+        remember(context) {
+            loadPreviewCommunityConfig(context)?.namedCursorProfilesEnabled ==
+                true
+        }
     val scope = rememberCoroutineScope()
     val gateway = remember(owner, scope) { owner?.backup?.let { PreviewBackupGateway(it, scope) } }
     DisposableEffect(gateway) { onDispose { gateway?.close() } }
@@ -37,6 +44,7 @@ internal fun PreviewCloudBackup(content: @Composable () -> Unit) {
     }
     CompositionLocalProvider(
         LocalCloudBackupGateway provides gateway,
+        LocalNamedCursorCloudGateway provides gateway?.takeIf { namedEnabled },
         LocalBackupAccountAccess provides access,
         content = content
     )
@@ -60,7 +68,8 @@ private fun backupAccess(
 private class PreviewBackupGateway(
     private val remote: FirebasePreviewBackup,
     scope: CoroutineScope
-) : CloudBackupGateway {
+) : CloudBackupGateway,
+    NamedCursorCloudGateway {
     private data class BoundSession(
         val ui: CloudBackupSession,
         val provider: VerifiedCommunityBackupIdentity
@@ -94,6 +103,25 @@ private class PreviewBackupGateway(
         remote.review(checkNotNull(verified(session)))?.let {
             CloudBackupSnapshot(Revision(it.revision), it.bytes)
         }
+
+    override suspend fun reviewNamedProfiles(session: CloudBackupSession): CloudBackupSnapshot? =
+        remote.reviewNamedProfiles(checkNotNull(verified(session)))?.let {
+            CloudBackupSnapshot(Revision(it.revision), it.bytes)
+        }
+
+    override suspend fun saveNamedProfiles(
+        session: CloudBackupSession,
+        expectedRevision: CloudBackupRevision?,
+        bytes: ByteArray,
+        stillSelected: () -> Boolean
+    ) {
+        remote.saveNamedProfiles(
+            checkNotNull(verified(session)),
+            expectedRevision?.let { (it as Revision).provider },
+            bytes,
+            stillSelected
+        )
+    }
 
     override suspend fun save(
         session: CloudBackupSession,

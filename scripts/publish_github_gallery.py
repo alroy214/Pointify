@@ -170,7 +170,7 @@ def main():
     parser.add_argument("bundle", type=Path)
     args = parser.parse_args()
     if (os.environ.get("GITHUB_REPOSITORY") != REPO or os.environ.get("GITHUB_REF") != "refs/heads/main"
-            or os.environ.get("GITHUB_EVENT_NAME") not in {"schedule", "workflow_dispatch"}
+            or os.environ.get("GITHUB_EVENT_NAME") not in {"schedule", "workflow_dispatch", "push"}
             or os.environ.get("POINTIFY_GALLERY_GITHUB_PUBLISH_ENABLED") != "1"):
         raise SystemExit("Gallery publication not enabled in this context.")
     token = os.environ.get("GH_TOKEN", "")

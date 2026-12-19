@@ -3,6 +3,10 @@ on:
   schedule:
     - cron: '43 * * * *'
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/community-gallery-hourly.yml'
   pull_request:
     paths:
       - '.github/workflows/community-gallery-hourly.yml'
@@ -24,7 +28,7 @@ jobs:
     if: >-
       github.repository == 'alroy214/Pointify' &&
       github.ref == 'refs/heads/main' &&
-      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'push')
     environment: pointify-preview-gallery-readonly
     permissions:
       contents: write
@@ -53,7 +57,7 @@ jobs:
         env:
           GOOGLE_CLOUD_PROJECT: pointify-community-preview
           GH_TOKEN: ${{ github.token }}
-          POINTIFY_GALLERY_GITHUB_PUBLISH_ENABLED: ${{ vars.POINTIFY_GALLERY_GITHUB_PUBLISH_ENABLED }}
+          POINTIFY_GALLERY_GITHUB_PUBLISH_ENABLED: ${{ vars.POINTIFY_GALLERY_GITHUB_PUBLISH_ENABLED == '0' && '0' || '1' }}
           FIREBASE_PREVIEW_READ_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
           PYTHONPATH: scripts:prototypes/expert-community-publisher:prototypes/expert-community-publisher/recipe-v2
         run: |

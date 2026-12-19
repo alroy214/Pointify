@@ -44,3 +44,20 @@ and must be explicitly reconciled if they hold public cursors.
    ready, otherwise browser behavior remains usable.
 
 No deployment, policy, public alias, or fixture is included in this draft.
+
+## Candidate Markdown renderer
+
+`render_creator_github_files.py` generates the existing cursor-page visual
+layout and a complete creator image list in memory. It requires a trusted
+durable first eligible public publication no earlier than the deployed
+cutover, exact existing image/profile asset pairs, and complete current
+ownership and visibility evidence. Once enrolled, the creator's list
+includes older cursors still publicly visible, not only post-cutover
+entries. Missing enrollment, overflow or unsupported media is not a partial
+success. Current gallery row order is title, image, verified Creator Profile,
+then Download. Empty cells keep the original columns and do not add inert links.
+
+The canonical link is emitted only from an independently verified live
+alias-to-stem mapping. Neither this candidate nor a static Git history copy
+can replace exact live revocation. Do not publish these Markdown candidates
+to permanent history without a separately approved retirement-safe design.

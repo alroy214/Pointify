@@ -6,7 +6,7 @@ from firebase_gallery_catalog import ID, Unavailable, timestamp
 from firebase_gallery_projection import token
 from firebase_gallery_sources import PREFIX, _expert_publication_time, _visible, package_selected_profile
 from firestore_server import Timestamp, decode_fields, native_erasure_operation_path
-from stage_github_gallery import preview_png
+from stage_github_gallery import cursor_caption, preview_png
 
 EXPERT_LIMIT = 24
 
@@ -118,7 +118,8 @@ def plan_current_creator_files(db, *, reviewed_uid, reviewed_generation):
             preview = preview_png(kind, profile)
             stem = "cursor-" + sha256(opaque.encode("ascii") + sha256(profile).digest()
                                      + sha256(preview).digest()).hexdigest()
-            rows.append((timestamp(at), stem, {"kind": kind, "stem": stem}))
+            rows.append((timestamp(at), stem, {"kind": kind, "stem": stem, "publishedAt": at,
+                                              "caption": cursor_caption(kind, profile)}))
         rows.sort(reverse=True, key=lambda row: row[:2])
         return [row[2] for row in rows], []
 

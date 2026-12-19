@@ -34,7 +34,7 @@ def run(project, *, apply, env, adc, firestore, expert_fixture=None):
     return {key: result[key] for key in ("candidates", "retired", "applied", "writes") if key in result}
 
 
-def run_expert_operator(project, raw, fixture, reviewed_hash, env):
+def run_expert_operator(project, raw, fixture, reviewed_hash, env, *, bootstrap=False):
     if (project != PROJECT or env.get("GOOGLE_CLOUD_PROJECT") != PROJECT
             or any(env.get(key) for key in ("FIRESTORE_EMULATOR_HOST", "FIREBASE_AUTH_EMULATOR_HOST",
                                             "GOOGLE_APPLICATION_CREDENTIALS"))):
@@ -61,7 +61,7 @@ def run_expert_operator(project, raw, fixture, reviewed_hash, env):
         return credentials.token
 
     database = Firestore(PROJECT, oauth_token=obtain, preview_operator_quota=True)
-    return activate_expert_fixture(database, fixture, apply=apply)
+    return activate_expert_fixture(database, fixture, apply=apply, bootstrap=bootstrap)
 
 
 def main():
@@ -71,9 +71,13 @@ def main():
     parser.add_argument("--expert-fixture", help="One reviewed synthetic fixture JSON; dry-run by default")
     parser.add_argument("--apply-expert-fixture", metavar="REVIEWED_RECEIPT_SHA256",
                         help="Activate only the exact reviewed Expert receipt")
+    parser.add_argument("--bootstrap-expert-fixture", action="store_true",
+                        help="Require absent index and write only the first exact fixture on apply")
     args = parser.parse_args()
-    if args.apply_expert_fixture is not None and (args.expert_fixture is None or args.apply):
-        parser.error("--apply-expert-fixture requires --expert-fixture and cannot be combined with --apply")
+    if (args.apply_expert_fixture is not None or args.bootstrap_expert_fixture) and (
+            args.expert_fixture is None or args.apply
+    ):
+        parser.error("Expert bootstrap/apply require --expert-fixture and cannot be combined with --apply")
     try:
         from preview_mount import adc_supplier
         from firestore_server import Firestore
@@ -87,7 +91,8 @@ def main():
             if fixture is None:
                 raise ValueError("A JSON null must not select the other materializer")
         if args.expert_fixture is not None and not args.apply:
-            result = run_expert_operator(args.project, raw, fixture, args.apply_expert_fixture, os.environ)
+            result = run_expert_operator(args.project, raw, fixture, args.apply_expert_fixture, os.environ,
+                                         bootstrap=args.bootstrap_expert_fixture)
         else:
             result = run(args.project, apply=args.apply, env=os.environ, adc=adc_supplier, firestore=Firestore,
                          expert_fixture=fixture)

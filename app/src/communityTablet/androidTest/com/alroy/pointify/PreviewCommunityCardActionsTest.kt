@@ -88,12 +88,13 @@ class PreviewCommunityCardActionsTest {
     fun longPressEmitsOneSaveIntentBeforeReleaseAndRegularTapEmitsRemove() {
         val requests = CopyOnWriteArrayList<Boolean>()
         val id = "favorite-touch-fixture"
+        var favorite by mutableStateOf(false)
+        var pending by mutableStateOf<Boolean?>(null)
         compose.setContent {
             MaterialTheme {
-                var favorite by remember { mutableStateOf(false) }
-                FavoriteSaveButton(id, favorite, pending = null, enabled = true) { requested ->
+                FavoriteSaveButton(id, favorite, pending, enabled = true) { requested ->
                     requests += requested
-                    favorite = requested
+                    pending = requested
                 }
             }
         }
@@ -105,12 +106,21 @@ class PreviewCommunityCardActionsTest {
             compose.mainClock.advanceTimeBy(1_000)
             compose.waitUntil(STORE_SETTLE_TIMEOUT_MS) { requests.isNotEmpty() }
             assertEquals(listOf(true), requests.toList())
+            heart.assertIsNotEnabled()
         } finally {
             heart.performTouchInput { up() }
         }
-        compose.runOnIdle { assertEquals(listOf(true), requests.toList()) }
-        heart.assertIsOn().performTouchInput { click() }
-        compose.runOnIdle { assertEquals(listOf(true, false), requests.toList()) }
+        compose.runOnIdle {
+            assertEquals(listOf(true), requests.toList())
+            favorite = checkNotNull(pending)
+            pending = null
+        }
+        heart.assertIsOn().assertIsEnabled().performTouchInput { click() }
+        compose.runOnIdle {
+            assertEquals(listOf(true, false), requests.toList())
+            favorite = checkNotNull(pending)
+            pending = null
+        }
         heart.assertIsOff()
     }
 

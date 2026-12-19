@@ -110,12 +110,14 @@ internal suspend fun readExpertStudioStatus(
     profile: SavedPointer
 ): ExpertStudioVisibility? {
     val owner = state.owner ?: return null
-    val client = owner.expertPublicationVisibility(uid) ?: return null
-    val revision = expertLocalRevision(state, profile)
-    val link = readExpertStudioLink(context, uid, profile.id, revision) ?: return null
-    val hidden = client.isHidden(link.jobId, link.publicId, link.digest)
-    val current = state.owner === owner && expertLocalRevision(state, profile) == revision
-    return ExpertStudioVisibility(uid, profile, revision, link, hidden).takeIf { current }
+    return owner.expertPublicationVisibility(uid)?.let { client ->
+        val revision = expertLocalRevision(state, profile)
+        readExpertStudioLink(context, uid, profile.id, revision)?.let { link ->
+            val hidden = client.isHidden(link.jobId, link.publicId, link.digest)
+            val current = state.owner === owner && expertLocalRevision(state, profile) == revision
+            ExpertStudioVisibility(uid, profile, revision, link, hidden).takeIf { current }
+        }
+    }
 }
 
 internal suspend fun updateExpertStudioVisibility(

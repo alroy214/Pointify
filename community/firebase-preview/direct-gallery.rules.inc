@@ -73,3 +73,9 @@ match /communityGalleryEntries/{id} {
 match /communityGalleryBindings/{id} {
   allow read, write: if false;
 }
+
+// Reserved for the exact Expert PNG projection review (#315).
+// No approved guest grant or Rules-bound writer exists yet.
+match /communityGalleryExpertAssets/{id} {
+  allow read, write: if false;
+}

@@ -52,3 +52,31 @@ Apply reads back the full retained window in the same transaction. Legacy
 bindings are rewritten explicitly, retired IDs are removed together, and an
 identical projection commits **zero writes**. Incomplete observations never
 masquerade as missing documents.
+
+### CI write identity is not configured
+
+The existing **Community gallery dry run** is manual, credential-free and
+contents-read only. It proves migration, zero-write repeatability, the local
+materializer's default-off gate, and guest catalog validation with synthetic
+records. Its optional live check is an anonymous GET; it does not issue an
+OIDC token, obtain ADC, or run the materializer against Firebase.
+
+Google's [deployment federation setup guide](https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines#before_you_begin)
+lists billing-enabled setup and IAM, Resource Manager, Service Account
+Credentials and Security Token Service API prerequisites. Preview is currently
+on Spark; an already-approved federation provider and restricted writer have
+not been verified. This does not establish billing or runtime cost for WIF in
+every setup.
+
+WIF can restrict which workflow receives a credential, not which gallery
+documents a server credential can modify. Firestore [server IAM](https://docs.cloud.google.com/firestore/native/docs/security/iam)
+can be restricted to the Preview database, but that is not a restriction to
+the gallery collections; the [Firebase Rules](https://firebase.google.com/docs/firestore/security/get-started)
+do not govern OAuth service-account access. Do not bind general Preview
+database write privileges to Actions on the strength of the CLI's process
+guard and do not use a long-lived key or refresh token as a shortcut.
+
+The existing local materializer needs an already approved operator identity
+for Preview. A future Rules-bound automation identity would need a separately
+reviewed issuance/revocation lifecycle and source-read and projection-write
+rules with exact scope; no such identity or permissions are registered here.

@@ -111,8 +111,11 @@ def decode_fields(data):
 
 
 class Firestore:
-    def __init__(self, project, *, oauth_token=None, emulator=False):
+    def __init__(self, project, *, oauth_token=None, emulator=False, preview_operator_quota=False):
         require(bool(re.fullmatch(r"[a-z][a-z0-9-]{4,29}", project)), "invalid Firestore project")
+        require(not preview_operator_quota or (project == "pointify-community-preview" and not emulator),
+                "Preview operator quota requires exact live Preview project")
+        self.preview_operator_quota = preview_operator_quota
         self.prefix = f"projects/{project}/databases/(default)/documents"
         if emulator:
             host = os.environ.get("FIRESTORE_EMULATOR_HOST", "")
@@ -129,8 +132,10 @@ class Firestore:
         token = self.token()
         require(isinstance(token, str) and token and (token != "owner" or self.url.startswith("http://127.0.0.1:")),
                 "invalid server bearer")
-        request = Request(self.url + suffix, method=method,
-                          headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"},
+        headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json"}
+        if self.preview_operator_quota:
+            headers["x-goog-user-project"] = "pointify-community-preview"
+        request = Request(self.url + suffix, method=method, headers=headers,
                           data=None if body is None else json.dumps(body, allow_nan=False).encode())
         try:
             with urlopen(request, timeout=20) as reply:

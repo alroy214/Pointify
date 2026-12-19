@@ -1,0 +1,42 @@
+# Preview-only Expert fixture operator (issue #315)
+
+Use only the already authorized local Google ADC operator and one synthetic
+receipt reviewed privately by that operator. Never pass token or account
+identifiers in the terminal output. No service identity, role change, release,
+Rules deployment or production request is performed by this program.
+
+Receipt JSON has exactly seven fields: `schema` integer 1, `approvedSynthetic`
+boolean true, `opaqueId` (lowercase 64-hex gallery index ID), `ownerUid` (only
+the approved test account's Firebase UID), `publicationId` (lowercase 64-hex
+canonical Expert ID), `sha256` (lowercase 64-hex canonical PNG digest) and
+`generation` (positive immutable Firebase Auth creation time in ms).
+Keep it local and private. The two hashes have different meanings: `sha256`
+inside the receipt pins the uploaded PNG; the independently reviewed hash of
+the full receipt file pins the operator's exact input on apply.
+
+PowerShell from an exact reviewed checkout; existing Python 3.10+ with
+`google-auth` and `requests` and normal local Application Default Credentials:
+
+    $env:GOOGLE_CLOUD_PROJECT = 'pointify-community-preview'
+    $env:PYTHONPATH = "$PWD/prototypes/expert-community-publisher;$PWD/prototypes/expert-community-publisher/hosting"
+    Remove-Item Env:FIRESTORE_EMULATOR_HOST,Env:FIREBASE_AUTH_EMULATOR_HOST,Env:GOOGLE_APPLICATION_CREDENTIALS,Env:POINTIFY_PREVIEW_EXPERT_ONE_FIXTURE_WRITE -ErrorAction SilentlyContinue
+    py -3 scripts/materialize_firebase_gallery.py --project pointify-community-preview --expert-fixture '<local-reviewed-receipt>'
+
+Only on successful dry-run, after reviewing the exact receipt and receiving
+separate apply approval for it, set `POINTIFY_PREVIEW_EXPERT_ONE_FIXTURE_WRITE`
+to `1` for this invocation and add
+`--apply-expert-fixture '<independently-reviewed-receipt-file-sha256>'`.
+Clear the environment setting afterwards. Existing Google IAM authorizes the
+operation; neither the receipt nor the environment flag grants authority.
+
+Both modes attest membership of the exact candidate in the existing bounded
+index plus its public metadata and private trusted projection. The same
+transaction validates the canonical immutable PNG, current owner generation,
+visibility and erasure state, and validates prior target identity. A hidden,
+erased, missing, stale or mismatched candidate aborts without any writes. The
+apply path can only create/update the exact asset and private binding with
+write preconditions; it cannot delete anything or edit the index, metadata,
+canonical media, config, Rules, generation, markers or siblings. If the
+candidate projection does not exist, stop; do not switch to the broad writer.
+A verified active composed Rules release and the separately gated signed
+Preview build are still needed for guest access.

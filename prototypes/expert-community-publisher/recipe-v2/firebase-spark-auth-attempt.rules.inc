@@ -13,6 +13,7 @@ function nativeAuthReservationValid(key, data) {
     && get(nativeErasureFencePath(key)).data.writerFenceContract == 'pointify-native-erasure-all-writers-v1'
     && prog.ordinal == 7 && prog.revision == 7 && prog.uid == data.uid
     && prog.createdAtMs == data.createdAtMs && prog.clientReceipt == data.clientReceipt
+    && !exists(/databases/$(database)/documents/pointifyPrivateBackups/$(data.uid)/snapshots/named)
     && data.updatedAt == request.time;
 }
 

@@ -134,8 +134,8 @@ private fun PointerImagePreviews(d: PointerDesign, images: LocalImages, wide: Bo
             { checked -> cursor.setSelected(design, checked) }
         },
         appliesToCursor = controls != null && LocalCursorAnimationAvailable.current,
-        hotspotX = design.hotspotX,
-        hotspotY = design.hotspotY,
+        hotspotX = design.clickX,
+        hotspotY = design.clickY,
         content = showPreviews
     )
 }
@@ -157,7 +157,13 @@ private fun PointerPreviewPanel(
         contentAlignment = Alignment.Center
     ) {
         PreviewGrid(i, Modifier.matchParentSize())
-        PointerPreview(d, images, Modifier.size(if (wide)128.dp else 104.dp).then(motion))
+        val sizeModifier = Modifier.size(if (wide) 128.dp else 104.dp)
+        if (d.microPointer) {
+            PointerPreview(d.copy(microPointer = false), images, sizeModifier.then(motion))
+            MicroPointerMarker(sizeModifier, d)
+        } else {
+            PointerPreview(d, images, sizeModifier.then(motion))
+        }
         Text(
             if (i ==
                 0

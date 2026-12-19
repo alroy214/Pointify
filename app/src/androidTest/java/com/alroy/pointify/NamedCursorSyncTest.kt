@@ -1,0 +1,241 @@
+package com.alroy.pointify
+
+import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.test.platform.app.InstrumentationRegistry
+import com.alroy.pointify.core.LocalImages
+import com.alroy.pointify.core.SavedPointer
+import com.alroy.pointify.core.StudioBackupOperations
+import com.alroy.pointify.core.StudioBackups
+import com.alroy.pointify.core.StudioState
+import com.alroy.pointify.core.StudioStore
+import java.io.File
+import java.io.IOException
+import java.util.UUID
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+class NamedCursorSyncTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun offlineSaveReappearsExactlyOnceAfterReloginEvenWhenAcknowledgementIsLost() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val store = StudioStore(context)
+        val localId = UUID.randomUUID().toString()
+        val service = FakeNamedGateway()
+        val images = LocalImages(context)
+        var mounted: NamedCursorSync? = null
+        val online = mutableStateOf(true)
+        mount(service, images, online) { mounted = it }
+        startFromControls(service)
+        val first = compose.runOnIdle { checkNotNull(mounted) }
+        compose.waitUntil(8_000) { first.selected != null }
+        val before = runBlocking { store.states.first() }
+        val persistence = StudioPersistence(store, first::captureSave)
+        val expected = "Restored fixture"
+        try {
+            compose.runOnIdle { online.value = false }
+            compose.waitForIdle()
+            runBlocking { persistence.saveDesign(localId, expected, StudioState().draft) }
+            compose.waitUntil(8_000) {
+                compose.onAllNodesWithText("Pending: 1").fetchSemanticsNodes().isNotEmpty()
+            }
+            assertEquals(1, service.writes)
+            compose.runOnIdle { service.session.value = null }
+            compose.waitUntil(8_000) {
+                compose.onAllNodesWithText("No profile").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.runOnIdle {
+                service.session.value = CloudBackupSession()
+                service.loseNextAcknowledgement = true
+                online.value = true
+            }
+            // The fake counts the server commit before the IO-backed replay handles the lost reply.
+            compose.waitUntil(8_000) {
+                compose.runOnIdle {
+                    val relogged = mounted
+                    service.writes == 2 && relogged != null && relogged !== first &&
+                        relogged.failed && relogged.pending == 1
+                }
+            }
+            reconnectAfterOfflineComposition(online)
+            compose.waitUntil(8_000) {
+                compose.onAllNodesWithText("Pending: 0").fetchSemanticsNodes().isNotEmpty() &&
+                    compose.runOnIdle { mounted != null && mounted !== first }
+            }
+            val bank = NamedCursorBank.read(checkNotNull(service.backup).bytes, service.account)
+            assertEquals(
+                listOf("Earlier backup", expected),
+                bank.single().archive().metadata.saved.map { it.name }
+            )
+            val now = runBlocking { store.states.first() }
+            assertEquals(before, now.copy(saved = now.saved.filterNot { it.id == localId }))
+            assertEquals(2, service.writes)
+            assertEquals(1, service.enrollments)
+        } finally {
+            runBlocking { persistence.removeDesign(localId) }
+        }
+    }
+
+    private fun reconnectAfterOfflineComposition(
+        online: androidx.compose.runtime.MutableState<Boolean>
+    ) {
+        compose.runOnIdle { online.value = false }
+        compose.waitUntil(8_000) {
+            compose.onAllNodesWithText("Network: offline").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.runOnIdle { online.value = true }
+    }
+
+    private fun startFromControls(service: FakeNamedGateway) {
+        val tag = "named-cursor-sync-start"
+        compose.waitUntil(8_000) {
+            compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(0, service.enrollments)
+        assertEquals(0, service.writes)
+        compose.onNodeWithTag(tag).performClick()
+        compose.waitUntil(8_000) { service.writes == 1 }
+        assertEquals(1, service.enrollments)
+    }
+
+    private fun mount(
+        service: FakeNamedGateway,
+        images: LocalImages,
+        online: androidx.compose.runtime.MutableState<Boolean>,
+        update: (NamedCursorSync?) -> Unit
+    ) {
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalCloudBackupGateway provides service,
+                LocalNamedCursorCloudGateway provides service
+            ) {
+                NamedCursorSyncHost(images, online = online.value) {
+                    val sync = LocalNamedCursorSync.current
+                    update(sync)
+                    val selected = sync?.selected
+                    Text(sync?.profiles?.singleOrNull { it.id == selected }?.name ?: "No profile")
+                    Text("Pending: ${sync?.pending ?: 0}")
+                    if (!online.value) Text("Network: offline")
+                    if (sync != null) {
+                        val context = LocalContext.current
+                        NamedCursorProfileControls(
+                            sync,
+                            remember(context) { StudioBackupOperations(context) },
+                            BackupActionRunner(rememberCoroutineScope(), { true }, {}) {},
+                            canStart = { true },
+                            feedback = remember { AccountBackupFeedback() }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun erasurePurgesOnlyOriginalAccountGenerationAndStopsItsFutureQueueWrites() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val directory = File(context.noBackupFilesDir, "named-fixture-${UUID.randomUUID()}")
+        val bank = NamedCursorOutbox(directory)
+        val one = PrivateCursorScope("fake-owner", 100L, UUID.randomUUID())
+        val later = one.copy(accountCreatedAtMillis = 101L)
+        val second = PrivateCursorScope("other-owner", 100L, one.profileId)
+        val id = UUID.randomUUID().toString()
+        val cursor = SavedPointer(id, "Fixture", StudioState().draft)
+        val bytes = packNamedCursor(cursor) { error("No image") }
+        try {
+            listOf(one, later, second).forEach { bank.add(it, id, null, bytes) { true } }
+            assertTrue(bank.erase(PrivateCursorAccount(one.accountUid, one.accountCreatedAtMillis)))
+            assertTrue(bank.pending(one).isEmpty())
+            assertEquals(1, bank.pending(later).size)
+            assertEquals(1, bank.pending(second).size)
+            assertThrows(IllegalStateException::class.java) {
+                bank.add(one, id, null, bytes) { true }
+            }
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    private class FakeNamedGateway :
+        CloudBackupGateway,
+        NamedCursorCloudGateway {
+        val account = PrivateCursorAccount("named-fixture-${UUID.randomUUID()}", 50L)
+        override val session = MutableStateFlow<CloudBackupSession?>(CloudBackupSession())
+
+        @Volatile var writes = 0
+
+        @Volatile var enrollments = 0
+
+        @Volatile var loseNextAcknowledgement = false
+
+        @Volatile var backup: CloudBackupSnapshot? = null
+
+        override fun privateCursorBinding(session: CloudBackupSession) =
+            PrivateCursorRemoteInventory(account, session).takeIf { isCurrent(session) }
+
+        override suspend fun enrollNamedProfiles(session: CloudBackupSession): Boolean {
+            check(isCurrent(session) && backup == null)
+            enrollments++
+            return true
+        }
+
+        override suspend fun reviewNamedProfiles(session: CloudBackupSession) = backup.also {
+            check(isCurrent(session))
+        }
+
+        override suspend fun saveNamedProfiles(
+            session: CloudBackupSession,
+            expectedRevision: CloudBackupRevision?,
+            bytes: ByteArray,
+            stillSelected: () -> Boolean
+        ) {
+            check(isCurrent(session) && stillSelected() && backup?.revision === expectedRevision)
+            backup = CloudBackupSnapshot(object : CloudBackupRevision {}, bytes.copyOf())
+            writes++
+            if (loseNextAcknowledgement) {
+                loseNextAcknowledgement = false
+                throw IOException("Fake connection lost after commit")
+            }
+        }
+
+        override suspend fun review(session: CloudBackupSession): CloudBackupSnapshot {
+            check(isCurrent(session))
+            val initial = StudioState()
+            val pointer =
+                SavedPointer(UUID.randomUUID().toString(), "Earlier backup", initial.draft)
+            val meta = StudioBackups.capture(initial.copy(saved = listOf(pointer)))
+            return CloudBackupSnapshot(
+                object : CloudBackupRevision {},
+                encodeNamedArchive(meta) { error("No image") }
+            )
+        }
+
+        override suspend fun save(
+            session: CloudBackupSession,
+            expectedRevision: CloudBackupRevision?,
+            bytes: ByteArray
+        ): Unit = error("Never replace legacy backup")
+
+        override suspend fun delete(
+            session: CloudBackupSession,
+            expectedRevision: CloudBackupRevision
+        ): Unit = error("Never delete legacy backup")
+    }
+}

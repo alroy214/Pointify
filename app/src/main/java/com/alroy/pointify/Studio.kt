@@ -6,6 +6,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -26,6 +27,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -77,10 +79,12 @@ internal fun Studio(
     images: LocalImages,
     engine: PointerEngine,
     backupRequested: Boolean = false,
+    overlay: @Composable () -> Unit = {},
     onBackupRequestHandled: () -> Unit = {}
 ) {
     CommunityStudioScope(store, images) {
         StudioSessionContent(state, store, images, engine, backupRequested, onBackupRequestHandled)
+        overlay()
     }
 }
 
@@ -100,12 +104,7 @@ private fun StudioSessionContent(
     val canNavigate = bindings.runtime.canLeave(bindings.pointerActions.isPreviewing)
     val backup = bindings.rememberAccountBackup()
     val account = studioAccountNavigation(navigation, canNavigate, accountBackup = backup)
-    val publication = rememberStudioPublication(
-        communityPublishShortcutAvailable,
-        navigation.page,
-        bindings::canStagePublication,
-        bindings::openCommunity
-    )
+    val publication = bindings.sessionPublication()
     val content =
         StudioContent(bindings, actions, publication.publisher(communityPublishShortcutAvailable))
     bindings.HandleBackupRequest(
@@ -135,20 +134,24 @@ private fun StudioSessionContent(
         accountContent = account.content
     ) { inset, wide, compact ->
         val problem = bindings.runtime.engineProblem(bindings.engineAvailability)
-        StudioScreenRouter(
-            modifier = Modifier.fillMaxSize().padding(inset).then(keyboard),
-            navigation = navigation,
-            wide = wide,
-            compact = compact,
-            problem = problem,
-            home = { content.Home(wide, problem, account.profile) },
-            library = { content.Library(wide) },
-            editor = { anchor -> content.EditorWithExpertLink(wide, anchor) },
-            settings = { anchor -> content.Settings(anchor) { if (!account.showing) backup() } },
-            community = {
-                CommunityTabletPage(navigation::back, publication.design, publication::clear)
-            }
-        )
+        CompositionLocalProvider(LocalCursorAnimationAvailable provides bindings.available) {
+            StudioScreenRouter(
+                modifier = Modifier.fillMaxSize().padding(inset).then(keyboard),
+                navigation = navigation,
+                wide = wide,
+                compact = compact,
+                problem = problem,
+                home = { content.Home(wide, problem, account.profile) },
+                library = { content.Library(wide) },
+                editor = { anchor -> content.EditorWithExpertLink(wide, anchor) },
+                settings = { anchor ->
+                    content.Settings(anchor) { if (!account.showing) backup() }
+                },
+                community = {
+                    CommunityTabletPage(navigation::back, publication.design, publication::clear)
+                }
+            )
+        }
     }
     content.Dialogs()
     account.LoginPopup()
@@ -173,6 +176,14 @@ private class StudioBindings(
     val display: StudioDisplay
 ) {
     val available: Boolean get() = engineAvailability == StudioEngineAvailability.Available
+
+    @Composable
+    fun sessionPublication() = rememberStudioPublication(
+        communityPublishShortcutAvailable,
+        navigation.page,
+        ::canStagePublication,
+        ::openCommunity
+    )
 
     @Composable
     fun rememberAccountBackup(): @Composable () -> Unit =
@@ -221,10 +232,15 @@ private fun rememberStudioBindings(
 ): StudioBindings {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val operations = remember(store) { StudioPersistence(store) }
+    val namedSync = rememberUpdatedState(LocalNamedCursorSync.current)
+    val operations = remember(store) { StudioPersistence(store) { namedSync.value?.captureSave() } }
     val displayedState = rememberUpdatedState(state)
     val files =
-        remember(store, images) { StudioFileOperations(context.applicationContext, store, images) }
+        remember(store, images) {
+            StudioFileOperations(context.applicationContext, store, images) {
+                namedSync.value?.captureSave()
+            }
+        }
     // The Home design is independent of the temporary editor selection.
     val editor =
         rememberSaveable(saver = StudioEditorState.saver(state, images::contains)) {
@@ -263,7 +279,7 @@ private fun rememberStudioBindings(
     }
     val dialogs = rememberStudioDialogState()
     val library = rememberStudioLibraryState()
-    val display = rememberStudioDisplay()
+    val display = rememberStudioDisplay(state.displayScaleOverrides)
     return StudioBindings(
         state, images, engine, engineAvailability, context, operations, files, editor, runtime,
         pointerActions, navigation, lifecycle, transactions, dialogs, library, display
@@ -363,9 +379,6 @@ private class StudioContent(
         }
     }
 
-    private fun changePreference(action: suspend () -> Unit) =
-        bindings.transactions.preference(action)
-
     @Composable
     fun Home(
         wide: Boolean,
@@ -387,10 +400,16 @@ private class StudioContent(
             openDetail = navigation::openDetail,
             openLibrary = { selected -> library.open(selected, navigation) },
             choose = editorActions::select,
-            favorite = { p -> changePreference { operations.toggleFavorite(p.id) } },
+            favorite = { p ->
+                bindings.transactions.preference { operations.toggleFavorite(p.id) }
+            },
             importImage = { fileActions.importImage() },
             importDesign = { fileActions.importDesign() },
-            setRemouse = { enabled -> changePreference { operations.setRemouse(enabled) } },
+            setRemouse = { enabled ->
+                bindings.transactions.preference { operations.setRemouse(enabled) }
+            },
+            canEditNew = canEditNewDesign,
+            editNew = ::editNewDesign,
             showReset = { if (runtime.idle) dialogs.resetOptions = true },
             accountProfile = accountProfile
         )
@@ -424,17 +443,22 @@ private class StudioContent(
             onSuggestedFilter = { library.suggestedFilter = it },
             actions = designActions.copy(publish = publishFromLibrary),
             choose = editorActions::select,
-            favorite = { p -> changePreference { operations.toggleFavorite(p.id) } },
+            favorite = { p ->
+                bindings.transactions.preference { operations.toggleFavorite(p.id) }
+            },
             importImage = { fileActions.importImage() },
             importDesign = { fileActions.importDesign() },
-            canEditNew = runtime.idle && !bindings.editor.isDirty,
-            editNew = {
-                if (runtime.idle && !bindings.editor.isDirty) {
-                    bindings.editor.select(StudioState().draft, profileId = null, local = true)
-                    navigation.openDetail(Screen.Editor, DetailAnchor.Top)
-                }
-            }
+            canEditNew = canEditNewDesign,
+            editNew = ::editNewDesign
         )
+    }
+
+    private val canEditNewDesign: Boolean get() = runtime.idle && !bindings.editor.isDirty
+
+    private fun editNewDesign() {
+        if (!canEditNewDesign) return
+        bindings.editor.select(StudioState().draft, profileId = null, local = true)
+        navigation.openDetail(Screen.Editor, DetailAnchor.Top)
     }
 
     @Composable
@@ -491,7 +515,7 @@ private class StudioContent(
                     localAuthoring = bindings.editor.localAuthoring
                 ),
                 communityStatus = communityStatus,
-                historyActions = { StudioEditorHistory() }
+                historyActions = { StudioEditorHistory(matchedProfile) }
             ) {
                 Scaling(anchor)
             }
@@ -499,15 +523,18 @@ private class StudioContent(
     }
 
     @Composable
-    private fun StudioEditorHistory() {
+    private fun StudioEditorHistory(profile: SavedPointer?) {
         val editor = bindings.editor
-        EditorHistoryActions(
-            enabled = runtime.idle,
-            canUndo = editor.history.canUndo,
-            canRedo = editor.history.canRedo,
-            undo = editor::undo,
-            redo = editor::redo
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            LocalStudioCommunityStatus.current?.invoke(profile)
+            EditorHistoryActions(
+                enabled = runtime.idle,
+                canUndo = editor.history.canUndo,
+                canRedo = editor.history.canRedo,
+                undo = editor::undo,
+                redo = editor::redo
+            )
+        }
     }
 
     @Composable
@@ -557,12 +584,14 @@ private class StudioContent(
         StudioSettingsScreen(
             state = state,
             anchor = anchor,
-            setRemouse = { enabled -> changePreference { operations.setRemouse(enabled) } },
+            setRemouse = { enabled ->
+                bindings.transactions.preference { operations.setRemouse(enabled) }
+            },
             canRestore = available && runtime.idle,
             restoreSupported = available,
             restore = { dialogs.restore = true },
             changeAppearance = { transform ->
-                changePreference { operations.updatePreferences(transform) }
+                bindings.transactions.preference { operations.updatePreferences(transform) }
             },
             showAbout = { dialogs.about = true },
             resetSettings = { if (runtime.idle) dialogs.settingsReset = true },

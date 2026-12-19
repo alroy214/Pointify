@@ -1,0 +1,15 @@
+<resources>
+    <string name="work_notices_settings_title">Notifications</string>
+    <string name="work_notices_title">Background work notifications</string>
+    <string name="work_notices_system_blocked">Android is blocking Pointify notifications.</string>
+    <string name="work_notices_question">Get background notifications?</string>
+    <string name="work_notices_offer_update">You started an update check. Allow optional background notices, including when an update is available? Your work continues either way.</string>
+    <string name="work_notices_offer_download">You started a download. Allow optional background notices? The download continues either way.</string>
+    <string name="work_notices_offer_animation">You started pointer animation. Allow optional background notices? Your animation continues either way.</string>
+    <string name="work_notices_offer_display_size">You adjusted display scaling. Allow optional background notices? The adjustment runs either way.</string>
+    <string name="work_notices_enable">Turn on</string>
+    <string name="work_notices_skip">Keep off</string>
+    <string name="download_notice_channel">Downloads</string>
+    <string name="download_notice_running">Downloading an update…</string>
+    <string name="download_notice_complete">Update downloaded. Open Pointify to verify it.</string>
+</resources>

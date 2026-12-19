@@ -1,0 +1,5 @@
+<resources>
+    <string name="expert_local_name_optional">Cursor name (optional)</string>
+    <string name="expert_local_name_fallback">Expert cursor</string>
+    <string name="expert_local_name_notice">The name is saved only on this device.</string>
+</resources>

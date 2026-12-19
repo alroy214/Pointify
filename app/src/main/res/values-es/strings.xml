@@ -57,7 +57,7 @@
     <string name="ui_light">CLARO</string>
     <string name="ui_make_it_yours">Hazlo tuyo</string>
     <string name="ui_make_the_pointer_yours">Personaliza tu puntero</string>
-    <string name="ui_move_the_target_to_the_exact_click_location">Mueve el punto de mira hasta la posición exacta del clic.</string>
+    <string name="ui_move_the_target_to_the_exact_click_location">Ajusta los controles para elegir el punto de clic.</string>
     <string name="ui_my_colors">Mis colores</string>
     <string name="ui_my_designs">Mis diseños</string>
     <string name="ui_nothing_here_yet">Todavía no hay nada aquí</string>
@@ -372,4 +372,25 @@
     <string name="designer_word_check_legend">✓ Término reconocido · ✗ No admitido · ? Sin verificar</string>
     <string name="designer_word_check_unavailable">Este modo no puede verificar cada palabra por separado.</string>
     <string name="status_system_pointer_enabler_required">Para aplicar un cursor del sistema en esta versión de GitHub, activa Pointify Enabler. Aún puedes diseñar y guardar cursores.</string>
+    <string name="external_pointify_import_title">¿Importar el diseño en Pointify?</string>
+    <string name="external_pointify_import_message">Guarda el archivo en Mis diseños sin cambiar el cursor activo.</string>
+    <string name="external_pointify_import_action">Importar</string>
+    <string name="backup_profiles_action">Revisar perfiles privados</string>
+    <string name="backup_profiles_title">Perfiles privados</string>
+    <string name="backup_profiles_read_only">La selección se guarda solo en este dispositivo. La sincronización no está activa.</string>
+    <string name="backup_profiles_choose">Perfil %1$d</string>
+    <string name="backup_profiles_empty">No se encontraron perfiles privados.</string>
+    <string name="backup_profiles_unavailable">La lista de perfiles no está disponible en esta copia.</string>
+    <string name="backup_profiles_count">Perfiles encontrados: %1$d</string>
+    <string name="backup_recent_account_designs">Diseños de tu cuenta</string>
+    <string name="backup_recent_account_designs_hint">Estos diseños se conservan en tu cuenta. Elige uno para copiarlo a este dispositivo.</string>
+    <string name="backup_copy_account_design">Copiar %1$s a este dispositivo</string>
+    <string name="backup_named_active">Perfil activo: %1$s</string>
+    <string name="backup_named_sync_failed">No se pudo sincronizar el perfil. Tus diseños del dispositivo no han cambiado.</string>
+    <string name="backup_named_new">Nuevo perfil de cuenta</string>
+    <string name="backup_named_name">Nombre del perfil</string>
+    <string name="backup_named_pending">%1$d diseños pendientes de sincronizar</string>
+    <string name="backup_named_pending_unstored">El diseño está en tu dispositivo, pero no se pudo poner en cola.</string>
+    <string name="backup_named_pending_conflict">Un diseño también cambió en tu cuenta. No se reemplazó la copia de tu dispositivo.</string>
+    <string name="backup_named_start">Activar sincronización de perfiles</string>
 </resources>

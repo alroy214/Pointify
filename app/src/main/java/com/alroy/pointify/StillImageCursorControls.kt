@@ -9,7 +9,8 @@ import com.alroy.pointify.core.PointerRequest
 
 internal class StillImageCursorControls(
     private val startCursor: suspend (PointerRequest, () -> Boolean) -> Boolean,
-    private val stop: (Any) -> Unit
+    private val stop: (Any) -> Unit,
+    private val onSelected: (Any) -> Unit = {}
 ) {
     private var selections by mutableStateOf(emptySet<Any>())
 
@@ -24,16 +25,18 @@ internal class StillImageCursorControls(
         updateSelection(animationKey(design), selected)
 
     private fun updateSelection(key: Any, selected: Boolean) {
-        if (selected) {
+        if (selected && key !in selections) {
             selections = selections + key
-        } else if (key in selections) {
+            onSelected(key)
+        } else if (!selected && key in selections) {
             selections = selections - key
             stop(key)
         }
     }
 }
 
-internal fun animationKey(design: PointerDesign): Any = design.imageId ?: design.validated()
+internal fun animationKey(design: PointerDesign): Any = design.imageId
+    ?: design.copy(microPointer = false, microPointerX = null, microPointerY = null).validated()
 
 internal val LocalStillImageCursorControls =
     staticCompositionLocalOf<StillImageCursorControls?> { null }

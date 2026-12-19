@@ -50,6 +50,13 @@ object PointerRenderer {
             canvas.scale(pixels / VECTOR_VIEWPORT, pixels / VECTOR_VIEWPORT)
             drawVector(canvas, d, shapePath(d.shape))
         }
+        if (d.microPointer) {
+            val edge = pixels.toFloat()
+            val x = MicroPointer.pixelTip(edge, d.microPointerX)
+            val y = MicroPointer.pixelTip(edge, d.microPointerY)
+            MicroPointer.draw(Canvas(bitmap), edge, d.opacity, x, y)
+            return Rendered(bitmap, x, y)
+        }
         return Rendered(
             bitmap,
             (d.hotspotX * pixels).coerceAtMost(pixels - 1f),

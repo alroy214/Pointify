@@ -1,11 +1,15 @@
 package com.alroy.pointify
 
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -23,6 +27,7 @@ import com.alroy.pointify.community.DesignSocialState
 import com.alroy.pointify.community.GalleryDesign
 import com.alroy.pointify.community.InMemoryGalleryRepository
 import com.alroy.pointify.community.ReportReason
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -69,6 +74,11 @@ class CreatorPortfolioPreviewTest {
             compose.onNodeWithTag("community-creator-back").assertHasClickAction().performClick()
             compose.onNodeWithText(same.title).assertIsDisplayed().assertHasClickAction()
             pressAndroidBack()
+            compose.waitUntil(timeoutMillis = 5_000) {
+                compose.onAllNodesWithTag(
+                    "community-creator-creations"
+                ).fetchSemanticsNodes().isEmpty()
+            }
             compose.onNodeWithTag("community-creator-creations").assertDoesNotExist()
             compose.onNodeWithTag("community-detail-creator").assertIsDisplayed()
             compose.onNodeWithText(first.title).assertIsDisplayed()
@@ -83,9 +93,29 @@ class CreatorPortfolioPreviewTest {
     }
 
     private fun pressAndroidBack() {
-        // Send a real key to the focused dialog, not Espresso's underlying Activity root.
-        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-        compose.waitForIdle()
+        // Inject device-level Back so Android routes it to the focused dialog window.
+        // Instrumentation.sendKeyDownUpSync uses app-scoped injection and does not report failure.
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val downTime = SystemClock.uptimeMillis()
+        for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+            val event =
+                KeyEvent(
+                    downTime,
+                    SystemClock.uptimeMillis(),
+                    action,
+                    KeyEvent.KEYCODE_BACK,
+                    0,
+                    0,
+                    KeyCharacterMap.VIRTUAL_KEYBOARD,
+                    0,
+                    0,
+                    InputDevice.SOURCE_KEYBOARD
+                )
+            assertTrue(
+                "Android rejected the Back input event (action=$action)",
+                automation.injectInputEvent(event, true)
+            )
+        }
     }
 
     private object FixtureBridge : CommunitySocialRepository, CommunityReportsRepository {

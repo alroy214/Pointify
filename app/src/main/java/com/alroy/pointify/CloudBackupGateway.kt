@@ -23,6 +23,9 @@ internal interface CloudBackupGateway {
 
     fun isCurrent(session: CloudBackupSession): Boolean = this.session.value === session
 
+    /** Optional owner-incarnation capability; never inferred from the device or backup payload. */
+    fun privateCursorBinding(session: CloudBackupSession): PrivateCursorRemoteInventory? = null
+
     suspend fun review(session: CloudBackupSession): CloudBackupSnapshot?
 
     /** null means the reviewed server slot was empty, not an unconditional write. */
@@ -34,6 +37,22 @@ internal interface CloudBackupGateway {
 
     suspend fun delete(session: CloudBackupSession, expectedRevision: CloudBackupRevision)
 }
+
+internal interface NamedCursorCloudGateway {
+    /** Explicit, one-shot verified Preview enrollment. No server or token values reach the UI. */
+    suspend fun enrollNamedProfiles(session: CloudBackupSession): Boolean = false
+
+    suspend fun reviewNamedProfiles(session: CloudBackupSession): CloudBackupSnapshot?
+    suspend fun saveNamedProfiles(
+        session: CloudBackupSession,
+        expectedRevision: CloudBackupRevision?,
+        bytes: ByteArray,
+        stillSelected: () -> Boolean
+    )
+}
+
+internal val LocalNamedCursorCloudGateway =
+    staticCompositionLocalOf<NamedCursorCloudGateway?> { null }
 
 internal const val MAX_CLOUD_BACKUP_BYTES = 768 * 1024
 

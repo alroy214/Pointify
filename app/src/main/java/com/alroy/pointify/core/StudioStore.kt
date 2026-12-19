@@ -161,6 +161,15 @@ class StudioStore(context: Context) {
                 d.imageId ?: JSONObject.NULL
             ).put("defaultScale", d.defaultScale.toDouble())
             .put("externalScaleOverride", d.externalScaleOverride?.toDouble() ?: JSONObject.NULL)
+            .apply {
+                if (d.microPointer) put("microPointer", true)
+                d.microPointerX?.takeIf {
+                    it.isFinite()
+                }?.let { put("microPointerX", it.toDouble()) }
+                d.microPointerY?.takeIf {
+                    it.isFinite()
+                }?.let { put("microPointerY", it.toDouble()) }
+            }
 
     private fun parse(
         o: JSONObject,
@@ -203,7 +212,10 @@ class StudioStore(context: Context) {
                 }
             } else {
                 legacyExternal
-            }
+            },
+            microPointer = o.optBoolean("microPointer", false),
+            microPointerX = o.optDouble("microPointerX").toFloat().takeIf { it.isFinite() },
+            microPointerY = o.optDouble("microPointerY").toFloat().takeIf { it.isFinite() }
         ).validated()
     }
     private fun encode(s: StudioState): String = JSONObject().put("draft", design(s.draft)).put(

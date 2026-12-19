@@ -34,8 +34,12 @@ internal class ExpertRecipeRender(
 internal class ExpertRasterDraft private constructor(
     private val png: ByteArray,
     val recipe: SpriteRecipeV2?,
-    val flameMotion: ExpertFlameMotion?
+    val flameMotion: ExpertFlameMotion?,
+    val localNameHint: String? = null
 ) {
+    fun withLocalNameHint(hint: String?): ExpertRasterDraft =
+        ExpertRasterDraft(png, recipe, flameMotion, hint)
+
     fun previewBytes(): ByteArray = png.copyOf()
 
     fun use(
@@ -160,7 +164,7 @@ internal class ExpertRasterSession(
                         null
                     }
                     currentCoroutineContext().ensureActive()
-                    draft
+                    draft?.withLocalNameHint(expertPromptNameHint(description))
                 }
             }
         } finally {

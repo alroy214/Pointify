@@ -133,7 +133,7 @@ internal fun communityShareBlocker(
 ): Int? {
     if (!COMMUNITY_TABLET_ENABLED) return null
     return when {
-        hasShareAction || hasSavedAction -> R.string.editor_community_status_unknown
+        hasShareAction || hasSavedAction -> null
         hasImage -> R.string.editor_community_raster_unavailable
         !localAuthoring -> R.string.editor_community_original_required
         else -> R.string.editor_community_account_unavailable

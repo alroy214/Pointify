@@ -19,6 +19,7 @@ import com.alroy.pointify.core.validateProfileName
 import com.alroy.pointify.designer.CommunityExpertRecipe
 import com.alroy.pointify.designer.ExpertCommunityCandidate
 import com.alroy.pointify.designer.ExpertCommunityShelf
+import com.alroy.pointify.designer.ExpertLocalName
 import com.alroy.pointify.designer.ExpertRasterDraft
 import com.alroy.pointify.engine.CursorGif
 import java.security.MessageDigest
@@ -61,6 +62,21 @@ internal class NativeCommunityStudioBridge(
                 expertPublicTitle(candidate.mime),
                 candidate.asCommunityMedia()
             )
+        }
+    }
+
+    override suspend fun listAvatarSources(): List<LocalPublicationSource> =
+        listSources() + withContext(Dispatchers.IO) {
+            store.states.first().saved.mapNotNull { localExpertAvatarSource(it, images) }
+        }
+
+    override suspend fun resolveAvatarSource(sourceId: String): CommunityDesignPayload {
+        if (!sourceId.startsWith(SAVED_EXPERT_AVATAR_PREFIX)) return resolveReviewedSource(sourceId)
+        return withContext(Dispatchers.IO) {
+            val id = sourceId.removePrefix(SAVED_EXPERT_AVATAR_PREFIX)
+            val profile = requireNotNull(store.states.first().saved.singleOrNull { it.id == id })
+            val source = requireNotNull(localExpertAvatarSource(profile, images))
+            CommunityDesignPayload(profile.design.toCommunityPointer(), null, source.expertReview)
         }
     }
 
@@ -122,50 +138,65 @@ internal class NativeCommunityStudioBridge(
         saveOwnExpertRaster(candidate.editableSource(), candidate.design)
     }
 
-    suspend fun saveOwnExpertRecipe(candidate: CommunityExpertRecipe) {
+    suspend fun saveOwnExpertRecipe(
+        candidate: CommunityExpertRecipe,
+        localName: ExpertLocalName
+    ): SavedPointer {
         require(!candidate.animated)
         val local = checkNotNull(candidate.localSource) { "Review the locally generated image" }
         require(local.recipe == candidate.recipe)
-        saveOwnExpertRaster(local.previewBytes(), PointerDesign(hotspotX = .5f, hotspotY = .5f))
+        return saveOwnExpertRaster(
+            local.previewBytes(),
+            PointerDesign(hotspotX = .5f, hotspotY = .5f),
+            localName
+        )
     }
 
-    private suspend fun saveOwnExpertRaster(source: ByteArray, design: PointerDesign) {
-        withContext(Dispatchers.IO + NonCancellable) {
-            val normalized = images.normalizedPng(source)
-            val id = UUID.nameUUIDFromBytes(
-                "pointify-expert-own:".toByteArray() + normalized
-            ).toString()
-            var createdImage: String? = null
-            var committed = false
-            try {
-                store.change { current ->
-                    val existing = current.saved.firstOrNull { it.id == id }
-                    if (existing != null) {
-                        val image = checkNotNull(existing.design.imageId)
-                        check(existing.design == design.copy(imageId = image).validated())
-                        check(images.exportBytes(image).contentEquals(normalized))
-                        return@change current
-                    }
-                    val image = images.importBytes(source)
-                    createdImage = image
-                    current.saveProfile(
-                        id,
-                        expertPublicTitle("image/png"),
-                        design.copy(imageId = image)
-                    )
-                }
-                committed = true
-            } finally {
-                if (!committed) createdImage?.let { image -> removeUncommittedImage(image) }
-            }
-        }
-    }
-
-    private suspend fun removeUncommittedImage(image: String) {
+    private suspend fun saveOwnExpertRaster(
+        source: ByteArray,
+        design: PointerDesign,
+        localName: ExpertLocalName? = null
+    ): SavedPointer = withContext(Dispatchers.IO + NonCancellable) {
+        val normalized = images.normalizedPng(source)
+        val id = UUID.nameUUIDFromBytes(
+            "pointify-expert-own:".toByteArray() + normalized
+        ).toString()
+        var createdImage: String? = null
+        var committed = false
         try {
-            if (store.states.first().saved.none { it.design.imageId == image }) images.remove(image)
-        } catch (_: java.io.IOException) {
-            // Preserve the failure from saving the design.
+            val snapshot = store.changeAndRead { current ->
+                val existing = current.saved.firstOrNull { it.id == id }
+                if (existing != null) {
+                    val image = checkNotNull(existing.design.imageId)
+                    check(existing.design == design.copy(imageId = image).validated())
+                    check(images.exportBytes(image).contentEquals(normalized))
+                    val name = localName?.forExisting(existing.name) ?: existing.name
+                    return@changeAndRead if (name == existing.name) {
+                        current
+                    } else {
+                        current.copy(
+                            saved = current.saved.map {
+                                if (it.id == id) it.copy(name = name) else it
+                            }
+                        )
+                    }
+                }
+                val image = images.importBytes(source)
+                createdImage = image
+                current.saveProfile(
+                    id,
+                    localName?.forNew ?: expertPublicTitle("image/png"),
+                    design.copy(imageId = image)
+                )
+            }
+            committed = true
+            snapshot.saved.single { it.id == id }
+        } finally {
+            if (!committed) {
+                createdImage?.let { image ->
+                    removeUncommittedImage(store, images, image)
+                }
+            }
         }
     }
 
@@ -206,6 +237,14 @@ internal class NativeCommunityStudioBridge(
 }
 
 /** Validate actual media; preserve the exact bytes and timing, never fall back on malformed data. */
+private suspend fun removeUncommittedImage(store: StudioStore, images: LocalImages, image: String) {
+    try {
+        if (store.states.first().saved.none { it.design.imageId == image }) images.remove(image)
+    } catch (_: java.io.IOException) {
+        // Preserve the failure from saving the design.
+    }
+}
+
 internal fun CommunityExpertMedia.validateExpertAsset(bytes: ByteArray): CursorGif.Clip? {
     if (mime == "image/gif") {
         return CursorGif.decode(bytes.inputStream()).also { gif ->

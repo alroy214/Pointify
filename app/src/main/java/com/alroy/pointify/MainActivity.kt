@@ -9,15 +9,15 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
@@ -37,6 +37,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.alroy.pointify.core.Appearance
 import com.alroy.pointify.core.PointerRequest
+import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.core.StudioState
 import com.alroy.pointify.core.ThemeMode
 import com.alroy.pointify.core.recoverOperation
@@ -44,16 +45,13 @@ import com.alroy.pointify.designer.LocalExpertGifActions
 import com.alroy.pointify.designer.PointifyExpertMount
 import com.alroy.pointify.engine.AdaptiveScalingService
 import com.alroy.pointify.engine.CursorGif
-import com.alroy.pointify.engine.PointerRequests
-import com.alroy.pointify.engine.SamsungEngine
 import com.alroy.pointify.notifications.BackupRestoreNotice
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+
+private const val POINTIFY_PROFILE_MIME = "application/vnd.pointify.profile+json"
 
 class MainActivity : ComponentActivity() {
     override fun attachBaseContext(newBase: Context) {
@@ -61,23 +59,25 @@ class MainActivity : ComponentActivity() {
     }
 
     private var backupRequested by mutableStateOf(false)
+    private var incomingProfile by mutableStateOf<Uri?>(null)
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        incomingProfile?.let { outState.putString("incomingPointifyProfile", it.toString()) }
+    }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.action == BackupRestoreNotice.OPEN_BACKUP) backupRequested = true
+        profileFromIntent(intent)?.let { incomingProfile = it }
     }
 
     private val gifTrial = GifTrialController(this)
-    private var gifImport: Job? = null
-    private val gifPicker =
-        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null) startGifTrial(uri)
-        }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         backupRequested =
             savedInstanceState == null && intent.action == BackupRestoreNotice.OPEN_BACKUP
+        incomingProfile = restoredProfileImport(savedInstanceState, intent)
         enableEdgeToEdge()
         val model = ViewModelProvider(this)[StudioViewModel::class.java]
         observeDisplayScaling(model)
@@ -132,10 +132,56 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
+    private fun ProfileImportConfirmation(uri: Uri, model: StudioViewModel) {
+        val namedSync = LocalNamedCursorSync.current
+        AlertDialog(
+            onDismissRequest = { incomingProfile = null },
+            title = { Text(getString(R.string.external_pointify_import_title)) },
+            text = { Text(getString(R.string.external_pointify_import_message)) },
+            dismissButton = {
+                TextButton(onClick = { incomingProfile = null }) {
+                    Text(getString(android.R.string.cancel))
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    incomingProfile = null
+                    importOpenedProfile(uri, model, namedSync?.captureSave())
+                }) { Text(getString(R.string.external_pointify_import_action)) }
+            }
+        )
+    }
+
+    private fun importOpenedProfile(
+        uri: Uri,
+        model: StudioViewModel,
+        sync: (suspend (SavedPointer) -> Unit)?
+    ) {
+        lifecycleScope.launch {
+            val importer = StudioFileImporter(applicationContext, model.store, model.images)
+            recoverOperation<Unit>(onFailure = {
+                showProfileImportStatus(
+                    this@MainActivity,
+                    R.string.error_import_design,
+                    Toast.LENGTH_LONG
+                )
+            }) {
+                importer.importPointifyProfile(uri, sync)
+                showProfileImportStatus(
+                    this@MainActivity,
+                    R.string.status_design_imported,
+                    Toast.LENGTH_SHORT
+                )
+            }
+        }
+    }
+
+    @Composable
     private fun PrivateExpertContent(state: StudioState?, model: StudioViewModel) {
         val still = remember(model) {
             val controller = ActiveStillPointerController(this, model)
-            StillImageCursorControls(
+            lateinit var controls: StillImageCursorControls
+            controls = StillImageCursorControls(
                 startCursor = controller::start,
                 stop = { key ->
                     lifecycleScope.launch {
@@ -147,8 +193,22 @@ class MainActivity : ComponentActivity() {
                             ).show()
                         }) { controller.stop(key) }
                     }
+                },
+                onSelected = { key ->
+                    lifecycleScope.launch {
+                        recoverOperation<Unit>(onFailure = {
+                            Toast.makeText(
+                                this@MainActivity,
+                                R.string.status_pointer_animation_static,
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }) {
+                            controller.startIfApplied(key) { controls.selected(it.design) }
+                        }
+                    }
                 }
             )
+            controls
         }
         val action = remember(model) { gifTrial.expertActions(model) }
         val importedTrial: (suspend (CursorGif.Clip) -> Boolean)? =
@@ -164,72 +224,20 @@ class MainActivity : ComponentActivity() {
         CompositionLocalProvider(
             LocalExpertGifActions provides action,
             LocalStillImageCursorControls provides still,
-            LocalCursorAnimationAvailable provides remember(model) { SamsungEngine().available },
             LocalImportedGifTrial provides importedTrial
         ) {
-            PointifyExpertMount { StudioWithGifTrial(state, model) }
+            PointifyExpertMount { StudioContent(state, model) }
         }
     }
 
     @Composable
-    private fun StudioWithGifTrial(state: StudioState?, model: StudioViewModel) {
+    private fun StudioContent(state: StudioState?, model: StudioViewModel) {
         Box(Modifier.fillMaxSize()) {
             if (state == null) {
                 CircularProgressIndicator(Modifier.align(Alignment.Center))
             } else {
                 Content(state, model)
-                if (gifTrial.available()) GifTrialButton(Modifier.align(Alignment.TopEnd), model)
             }
-        }
-    }
-
-    @Composable
-    private fun GifTrialButton(modifier: Modifier, model: StudioViewModel) {
-        val active by PointerRequests.gifRequests.state.collectAsStateWithLifecycle()
-        if (active?.continuous == true) return
-        val label = if (active == null) "Experimental: Apply GIF" else "Stop GIF trial"
-        Button(onClick = { onGifTrialClick(active, model) }, modifier = modifier) {
-            Text(label)
-        }
-    }
-
-    private fun onGifTrialClick(session: PointerRequests.GifSession?, model: StudioViewModel) {
-        if (session != null) {
-            lifecycleScope.launch {
-                runGifOperation {
-                    PointerRequests.gifRequests.end(session, model.store, model.images)
-                }
-            }
-        } else if (gifImport?.isActive == true) {
-            gifImport?.cancel()
-        } else {
-            gifPicker.launch(arrayOf("image/gif"))
-        }
-    }
-
-    private fun startGifTrial(uri: Uri) {
-        if (!gifTrial.available()) return
-        gifImport?.cancel()
-        gifImport = lifecycleScope.launch {
-            runGifOperation {
-                val model = ViewModelProvider(this@MainActivity)[StudioViewModel::class.java]
-                val state = model.store.states.first()
-                val clip = withContext(Dispatchers.IO) {
-                    requireNotNull(contentResolver.openInputStream(uri)).use(CursorGif::decode)
-                }
-                val request = PointerRequest(state.draft, resources.displayMetrics.density)
-                check(gifTrial.begin(clip, request, model, gifTrial::available)) {
-                    "GIF trial could not start"
-                }
-            }
-        }
-    }
-
-    private suspend fun runGifOperation(operation: suspend () -> Unit) {
-        recoverOperation(onFailure = { failure ->
-            Toast.makeText(this, failure.message ?: "GIF trial failed", Toast.LENGTH_LONG).show()
-        }) {
-            operation()
         }
     }
 
@@ -256,12 +264,36 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun Content(state: StudioState, model: StudioViewModel) {
-        Studio(
-            state,
-            model.store,
-            model.images,
-            model.engine,
-            backupRequested = backupRequested
-        ) { backupRequested = false }
+        BackgroundWorkNotificationHost {
+            Studio(
+                state,
+                model.store,
+                model.images,
+                model.engine,
+                backupRequested = backupRequested,
+                overlay = { incomingProfile?.let { ProfileImportConfirmation(it, model) } }
+            ) { backupRequested = false }
+        }
     }
+}
+
+private fun profileFromIntent(input: Intent): Uri? {
+    if (input.action != Intent.ACTION_VIEW || input.type != POINTIFY_PROFILE_MIME) return null
+    return input.data?.takeIf(::isProfileContentUri)
+}
+
+private fun isProfileContentUri(uri: Uri): Boolean =
+    uri.scheme == "content" && !uri.authority.isNullOrBlank()
+
+private fun restoredProfileImport(savedState: Bundle?, intent: Intent): Uri? =
+    if (savedState == null) {
+        profileFromIntent(intent)
+    } else {
+        savedState.getString("incomingPointifyProfile")
+            ?.let(Uri::parse)
+            ?.takeIf(::isProfileContentUri)
+    }
+
+private fun showProfileImportStatus(context: Context, message: Int, duration: Int) {
+    Toast.makeText(context, message, duration).show()
 }

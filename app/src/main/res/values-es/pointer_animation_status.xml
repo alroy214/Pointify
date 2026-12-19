@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pointer_animation_sending_frames">Enviando fotogramas para animar el cursor</string>
+</resources>

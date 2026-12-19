@@ -12,6 +12,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,6 +24,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.alroy.pointify.notifications.BackgroundWorkKind
+import com.alroy.pointify.notifications.BackgroundWorkNotifications
 import java.io.IOException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -31,9 +37,11 @@ private const val POLL_MILLIS = 600L
 
 @Composable
 internal fun UpdateDownloadControls(target: UpdateDownloadTarget) {
-    val context = LocalContext.current.applicationContext
+    val activityContext = LocalContext.current
+    val context = activityContext.applicationContext
     val transfer = remember(context) { AppUpdateDownload(context) }
     val scope = rememberCoroutineScope()
+    val notice = rememberUpdateDownloadNotice(target)
     val title = stringResource(R.string.updates_download)
     var status by remember(target) { mutableStateOf(UpdateProgress(UpdateTransfer.IDLE)) }
     LaunchedEffect(transfer, target) {
@@ -41,6 +49,7 @@ internal fun UpdateDownloadControls(target: UpdateDownloadTarget) {
             val poll = safely { transfer.progress(target) } ?: UpdateProgress(UpdateTransfer.FAILED)
             if (poll.stage != UpdateTransfer.IDLE || status.stage != UpdateTransfer.FAILED) {
                 status = poll
+                notice.observe(poll.stage)
             }
             delay(POLL_MILLIS)
         }
@@ -48,10 +57,13 @@ internal fun UpdateDownloadControls(target: UpdateDownloadTarget) {
     when (status.stage) {
         UpdateTransfer.IDLE, UpdateTransfer.FAILED -> DownloadButton(title, status.stage) {
             scope.launch {
+                val attempt = notice.begin()
                 status = safely {
                     transfer.start(target, title)
+                    notice.accepted(attempt)
                     transfer.progress(target)
                 } ?: UpdateProgress(UpdateTransfer.FAILED)
+                notice.observe(status.stage)
             }
         }
         UpdateTransfer.READY -> InstallUpdateButton(
@@ -60,6 +72,7 @@ internal fun UpdateDownloadControls(target: UpdateDownloadTarget) {
             discard = { transfer.cancel(target) }
         )
         else -> TransferProgress(target.release.bytes, status) {
+            notice.cancel()
             scope.launch {
                 status = safely {
                     transfer.cancel(target)
@@ -68,6 +81,30 @@ internal fun UpdateDownloadControls(target: UpdateDownloadTarget) {
             }
         }
     }
+}
+
+@Composable
+private fun rememberUpdateDownloadNotice(target: UpdateDownloadTarget): UpdateDownloadNotice {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val notice = remember(context, lifecycle, target) {
+        UpdateDownloadNotice {
+            if (lifecycle.currentState == Lifecycle.State.RESUMED) {
+                BackgroundWorkNotifications.offer(context, BackgroundWorkKind.DOWNLOAD)
+            }
+        }
+    }
+    DisposableEffect(lifecycle, notice) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) notice.cancel()
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            notice.cancel()
+        }
+    }
+    return notice
 }
 
 @Composable

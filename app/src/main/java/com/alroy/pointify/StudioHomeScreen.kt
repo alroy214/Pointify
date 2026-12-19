@@ -57,12 +57,15 @@ internal fun StudioHomeScreen(
     importImage: () -> Unit,
     importDesign: () -> Unit,
     setRemouse: (Boolean) -> Unit,
+    canEditNew: Boolean,
+    editNew: () -> Unit,
     showReset: () -> Unit,
     accountProfile: (@Composable () -> Unit)? = null
 ) {
     HomePointerStage(images, wide, homeDraft, problem, busy, canApply, apply, openDetail)
     HomeLibraryStage(
-        state, images, wide, actions, openLibrary, choose, favorite, importImage, importDesign
+        state, images, wide, actions, openLibrary, choose, favorite, importImage, importDesign,
+        canEditNew, editNew
     )
     HomeEditorStage(draft, edit, openDetail)
     if (COMMUNITY_TABLET_ENABLED) {
@@ -163,7 +166,9 @@ private fun HomeLibraryStage(
     choose: (SavedPointer) -> Unit,
     favorite: (SavedPointer) -> Unit,
     importImage: () -> Unit,
-    importDesign: () -> Unit
+    importDesign: () -> Unit,
+    canEditNew: Boolean,
+    editNew: () -> Unit
 ) {
     Column(
         modifier = Modifier.fillMaxWidth().testTag("stage-Library"),
@@ -204,7 +209,7 @@ private fun HomeLibraryStage(
             MiniDivider()
             HomeSavedDesigns(
                 state, columns, images, actions, openLibrary, choose, favorite,
-                importImage, importDesign
+                importImage, importDesign, canEditNew, editNew
             )
             MiniDivider()
             HomeSuggestedDesigns(state, columns, images, openLibrary, choose, favorite)
@@ -251,7 +256,9 @@ private fun HomeSavedDesigns(
     choose: (SavedPointer) -> Unit,
     favorite: (SavedPointer) -> Unit,
     importImage: () -> Unit,
-    importDesign: () -> Unit
+    importDesign: () -> Unit,
+    canEditNew: Boolean,
+    editNew: () -> Unit
 ) {
     SectionLink(
         stringResource(
@@ -278,7 +285,14 @@ private fun HomeSavedDesigns(
             actions = actions
         )
     }
-    DesignImportActions(actions.enabled, importImage, importDesign)
+    LibraryImportAndEditActions(
+        actions.enabled,
+        importImage,
+        importDesign,
+        canEditNew,
+        editNew,
+        editNewTag = "home-library-edit-new"
+    )
 }
 
 @Composable
@@ -407,6 +421,8 @@ private fun HomeSettingsStage(
             ) { enabled ->
                 setRemouse(enabled)
             }
+            MiniDivider()
+            BackgroundWorkNotificationSetting()
             MiniDivider()
             SectionLink(
                 stringResource(R.string.ui_app_appearance),

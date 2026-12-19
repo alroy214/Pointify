@@ -60,7 +60,7 @@
     <string name="ui_light">בהיר</string>
     <string name="ui_make_it_yours">לעצב בדרך שלך</string>
     <string name="ui_make_the_pointer_yours">הסמן שלך, בסגנון שלך</string>
-    <string name="ui_move_the_target_to_the_exact_click_location">יש לגרור את המטרה לנקודת הלחיצה המדויקת.</string>
+    <string name="ui_move_the_target_to_the_exact_click_location">הזיזו את המחוונים כדי לבחור נקודת לחיצה.</string>
     <string name="ui_my_colors">הצבעים שלי</string>
     <string name="ui_my_designs">העיצובים שלי</string>
     <string name="ui_nothing_here_yet">עדיין אין כאן כלום</string>
@@ -377,4 +377,25 @@
     <string name="designer_word_check_legend">✓ מילה מזוהה · ✗ לא נתמך · ? לא אומת</string>
     <string name="designer_word_check_unavailable">מצב הקלט הזה לא יכול לבדוק כל מילה בנפרד.</string>
     <string name="status_system_pointer_enabler_required">כדי להחיל סמן מערכת בגרסת GitHub, צריך להפעיל את Pointify Enabler. עדיין אפשר לעצב ולשמור סמנים.</string>
+    <string name="external_pointify_import_title">לייבא עיצוב ל־Pointify?</string>
+    <string name="external_pointify_import_message">הקובץ יישמר בעיצובים שלי, בלי לשנות את הסמן הפעיל.</string>
+    <string name="external_pointify_import_action">ייבוא</string>
+    <string name="backup_profiles_action">בדיקת פרופילים פרטיים</string>
+    <string name="backup_profiles_title">פרופילים פרטיים</string>
+    <string name="backup_profiles_read_only">הבחירה נשמרת רק במכשיר הזה. הסנכרון עדיין לא פעיל.</string>
+    <string name="backup_profiles_choose">פרופיל %1$d</string>
+    <string name="backup_profiles_empty">לא נמצאו פרופילים פרטיים.</string>
+    <string name="backup_profiles_unavailable">רשימת הפרופילים לא זמינה בגיבוי הזה.</string>
+    <string name="backup_profiles_count">פרופילים שנמצאו: %1$d</string>
+    <string name="backup_recent_account_designs">עיצובים מהחשבון שלך</string>
+    <string name="backup_recent_account_designs_hint">העיצובים נשארים בחשבון שלך. בחר עיצוב כדי להעתיק אותו למכשיר הזה.</string>
+    <string name="backup_copy_account_design">העתק את %1$s למכשיר הזה</string>
+    <string name="backup_named_active">פרופיל פעיל: %1$s</string>
+    <string name="backup_named_sync_failed">לא הצלחנו לסנכרן את הפרופיל. העיצובים במכשיר לא השתנו.</string>
+    <string name="backup_named_new">פרופיל חשבון חדש</string>
+    <string name="backup_named_name">שם הפרופיל</string>
+    <string name="backup_named_pending">%1$d עיצובים ממתינים לסנכרון</string>
+    <string name="backup_named_pending_unstored">העיצוב שמור במכשיר, אבל לא הצלחנו להוסיף אותו לסנכרון.</string>
+    <string name="backup_named_pending_conflict">אחד העיצובים השתנה גם בחשבון שלך. העותק במכשיר לא הוחלף.</string>
+    <string name="backup_named_start">הפעל סנכרון פרופילים</string>
 </resources>

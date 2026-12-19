@@ -44,13 +44,9 @@ Start with a preset, customize the shape and click point, then save it to your l
 | [Download](https://raw.githubusercontent.com/alroy214/Pointify/28213d04e15bb4f7dad52f7085e2c093495a2076/docs/cursors/neon-edge.pointify) | [Download](https://raw.githubusercontent.com/alroy214/Pointify/28213d04e15bb4f7dad52f7085e2c093495a2076/docs/cursors/amethyst.pointify) | [Download](https://raw.githubusercontent.com/alroy214/Pointify/6bc85b3b5ac3a2c940457a23127b8f456fcd0ec8/docs/cursors/phantom.pointify) |
 
 <!-- community-gallery:begin -->
-
 ### Latest from the Community
 
-Last updated: 2026-12-18 11:41 UTC
-
 No public Community cursors are available right now.
-
 <!-- community-gallery:end -->
 
 Download a `.pointify` file and choose **Import design** in the app to add it to your library.

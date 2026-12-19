@@ -16,6 +16,8 @@ from stage_firebase_gallery import BEGIN, END
 REPO = "alroy214/Pointify"
 TAG = "community-gallery"
 TITLE = "Community gallery assets"
+CANDIDATE_BRANCH = "automation/community-gallery-candidate"
+CANDIDATE_PATH = "gallery-update.json"
 BODY = "Managed assets for the README community gallery. This is not an app release."
 ASSET = re.compile(r"cursor-[a-f0-9]{64}\.(?:pointify|png|svg)")
 MAX_ASSET_BYTES = 2_000_000
@@ -84,7 +86,9 @@ class GitHub:
             with self.http.open(req, timeout=20) as response:
                 payload = response.read(2_000_001)
         except HTTPError as error:
-            if method == "GET" and path == "/releases/tags/" + TAG and error.code == 404:
+            if method == "GET" and error.code == 404 and path in (
+                    "/releases/tags/" + TAG,
+                    f"/contents/{CANDIDATE_PATH}?ref={CANDIDATE_BRANCH}"):
                 return None
             raise Halt(f"GitHub {method} failed with HTTP {error.code}") from None
         if len(payload) > 2_000_000:
@@ -130,11 +134,21 @@ class GitHub:
             raise Halt("unknown README representation")
         return b64decode(result["content"]).decode("utf-8"), result["sha"]
 
-    def put_readme(self, content, sha):
-        self.call("PUT", "/contents/README.md", data={
-            "branch": "main", "sha": sha, "message": "Refresh Pointify community gallery",
-            "content": b64encode(content.encode()).decode("ascii"),
-        })
+    def stage_candidate(self, block):
+        path = f"/contents/{CANDIDATE_PATH}"
+        current = self.call("GET", f"{path}?ref={CANDIDATE_BRANCH}")
+        payload = json.dumps({"schema": 1, "block": block}, sort_keys=True) + "\n"
+        body = {
+            "branch": CANDIDATE_BRANCH, "message": "Stage the Pointify community gallery update",
+            "content": b64encode(payload.encode()).decode("ascii"),
+        }
+        if current is not None:
+            if current.get("encoding") != "base64" or not re.fullmatch(r"[a-f0-9]{40}", current.get("sha", "")):
+                raise Halt("unknown gallery candidate representation")
+            if b64decode(current["content"]) == payload.encode():
+                return
+            body["sha"] = current["sha"]
+        self.call("PUT", path, data=body)
 
     def delete_asset(self, number):
         self.call("DELETE", f"/releases/assets/{number}")
@@ -148,8 +162,8 @@ def match(row, name, payload):
 
 def publish(client, block, desired):
     # Validate the current README before altering any GitHub assets.
-    existing, sha = client.readme()
-    prefix, old_block, suffix = split(existing)
+    existing, _ = client.readme()
+    _, old_block, _ = split(existing)
     release_id = client.release(create=bool(desired))
     old = client.assets(release_id) if release_id is not None else {}
     for name, payload in desired.items():
@@ -159,10 +173,12 @@ def publish(client, block, desired):
         if not match(row, name, payload):
             raise Halt("asset integrity check failed; README not changed")
     if old_block != block:
-        client.put_readme(prefix + BEGIN + block + END + suffix, sha)
+        client.stage_candidate(block)
+        # Keep all linked assets until a normal PR has updated main.
+        return len(desired) // 2, 0, True
     for name in sorted(old.keys() - desired.keys()):
         client.delete_asset(old[name]["id"])
-    return len(desired) // 2, len(old.keys() - desired.keys())
+    return len(desired) // 2, len(old.keys() - desired.keys()), False
 
 
 def main():
@@ -178,12 +194,15 @@ def main():
         raise SystemExit("GitHub gallery credential unavailable.")
     try:
         block, assets = validate_bundle(args.bundle)
-        count, removed = publish(GitHub(token, os.environ["GITHUB_SHA"]), block, assets)
+        count, removed, pending = publish(GitHub(token, os.environ["GITHUB_SHA"]), block, assets)
     except Halt as error:
         raise SystemExit(str(error)) from None
     except (KeyError, ValueError, OSError, TypeError):
         raise SystemExit("Gallery publication did not complete.") from None
-    print(f"{count} community cursors in README; {removed} retired assets removed.")
+    if pending:
+        print(f"Staged a README candidate for {count} public community cursors. Main was not changed.")
+    else:
+        print(f"{count} community cursors in README; {removed} retired assets removed.")
 
 
 if __name__ == "__main__":

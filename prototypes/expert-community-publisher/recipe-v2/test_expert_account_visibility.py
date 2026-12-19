@@ -135,9 +135,12 @@ class ExpertAccountVisibilityTest(unittest.TestCase):
         count = "expertV2PublicationCounts/" + self.owner
         self.db.rows[count] = {"active": 2}
         base = "jobs/" + job
+        expected = {"status": "published", "id": first, "individualVisibilityEnabled": True}
+        self.assertEqual(json.loads(self.call(base, actor="local-owner")[1]), expected)
         self.assertEqual(self.call(base + "/hide", actor="other-user", method="POST")[0][0], 404)
         self.assertEqual(self.call(base + "/hide", actor="local-owner", method="POST")[0][0], 200)
-        self.assertEqual(json.loads(self.call(base, actor="local-owner")[1]), {"status": "hidden", "id": first})
+        expected["status"] = "hidden"
+        self.assertEqual(json.loads(self.call(base, actor="local-owner")[1]), expected)
         self.assertEqual(self.call("public/" + first)[0][0], 404)
         self.assertEqual(self.call("public/" + second)[1], self.image)
         self.assertEqual([item["id"] for item in json.loads(self.call("catalog")[1])["items"]], [second])
@@ -155,10 +158,18 @@ class ExpertAccountVisibilityTest(unittest.TestCase):
         publication = self.put_publication(job)
         path = "jobs/" + job + "/hide"
         self.assertEqual(self.call(path, actor="local-owner", method="POST")[0][0], 404)
+        self.assertEqual(
+            json.loads(self.call("jobs/" + job, actor="local-owner")[1]),
+            {"status": "published", "id": publication},
+        )
         self.db.rows["config/expertRecipeQueue"]["individualVisibilityEnabled"] = True
         self.assertEqual(self.call(path, method="POST")[0][0], 403)
         self.assertEqual(self.call(path, actor="local-owner", method="POST")[0][0], 200)
         self.db.rows["communityAccountVisibility/" + self.owner] = {"state": "hidden"}
+        self.assertEqual(
+            json.loads(self.call("jobs/" + job, actor="local-owner")[1]),
+            {"status": "hidden", "id": publication},
+        )
         self.assertEqual(self.call("jobs/" + job + "/republish", actor="local-owner", method="POST")[0][0], 403)
         self.assertEqual(self.call("public/" + publication)[0][0], 404)
 

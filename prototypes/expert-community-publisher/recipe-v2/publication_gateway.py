@@ -163,10 +163,15 @@ def _status(db, uid, job, review, clock):
         if (e or {}).get("individualVisibilityEnabled") is True:
             media, = _read(db, (f"expertV2PublicMedia/{publication_id}",),
                            mask=["status", "ownerKey", "publicationVisibility"])
-            if not media or media.get("ownerKey") != owner:
+            if not media or media.get("ownerKey") != owner or media.get("status") != "published":
                 raise Unavailable()
-            if not _is_public(media):
-                return {"status": "hidden", "id": publication_id}
+            visibility = media.get("publicationVisibility", "visible")
+            if visibility not in ("visible", "hidden"):
+                raise Unavailable()
+            result = {"status": "hidden" if visibility == "hidden" else "published", "id": publication_id}
+            if c.get("writesEnabled") is True and _mark_owner_visible(db, e, [media])[0]:
+                result["individualVisibilityEnabled"] = True
+            return result
         return {"status": "published", "id": publication_id}
     if state == "claimed":
         lease = trusted.get("expiresAt")

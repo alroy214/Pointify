@@ -131,11 +131,12 @@ class ExpertRecipePublicationClient(
                     "rendering",
                     "ready_for_review",
                     "published",
+                    "hidden",
                     "waiting_for_retry",
                     "expired"
                 )
         )
-        val published = if (status == "published") receipt(data.getString("id")) else null
+        val published = if (status in setOf("published", "hidden")) receipt(data.getString("id")) else null
         return ExpertRecipeJob(job, status, published)
     }
 
@@ -178,6 +179,23 @@ class ExpertRecipePublicationClient(
         )
         require(owner == item.owner && data.getString("status") == "published")
         return receipt(data.getString("id"))
+    }
+
+    /** Only an authenticated owner can change visibility of an existing reviewed publication. */
+    suspend fun setOwnPublicationHidden(
+        job: ExpertRecipeJob,
+        ownerRequired: String,
+        hidden: Boolean
+    ): ExpertRecipeJob {
+        val command = ExpertVisibilityCommand.from(job, hidden)
+        require(base.toString().trimEnd('/') == "https://pointify-expert-preview-backup.onrender.com")
+        val (owner, token) = session()
+        require(owner.isNotBlank() && owner == ownerRequired)
+        val response = exchange(command.path, token, null, "application/json", emptyPost = true)
+        require(response.code == 200)
+        val result = JSONObject(response.bytes.decodeToString())
+        require(session().first == owner)
+        return command.confirm(result.getString("status"), result.getString("id"))
     }
 
     suspend fun recent(): List<ExpertGuestRecipe> {

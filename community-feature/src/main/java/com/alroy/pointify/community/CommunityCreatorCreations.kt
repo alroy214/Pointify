@@ -45,6 +45,21 @@ internal fun CommunityCreatorCreations(
     var selection by rememberSaveable(author.id) { mutableStateOf<String?>(null) }
     val item = state.creations.firstOrNull { it.id == selection }
     val back: () -> Unit = { if (selection != null) selection = null else controller.dismiss() }
+    CommunityCreatorProfilePage(back = back) {
+        if (item != null) {
+            Text(communityDesignTitle(item), style = MaterialTheme.typography.headlineSmall)
+            preview?.invoke(item, Modifier.fillMaxWidth().height(240.dp))
+        } else {
+            CommunityCreatorProfile(author, state.ignored, state.canIgnore,
+                controller::setIgnored, preview = preview)
+            CreatorDesignList(state, preview, { selection = it }, controller::loadCreations)
+        }
+    }
+}
+
+/** One profile surface for creator entry points; callers supply only verified public sections. */
+@Composable
+internal fun CommunityCreatorProfilePage(back: () -> Unit, content: @Composable () -> Unit) {
     Dialog(
         onDismissRequest = back,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -64,14 +79,7 @@ internal fun CommunityCreatorCreations(
                             style = MaterialTheme.typography.titleLarge,
                         )
                     }
-                    if (item != null) {
-                        Text(communityDesignTitle(item), style = MaterialTheme.typography.headlineSmall)
-                        preview?.invoke(item, Modifier.fillMaxWidth().height(240.dp))
-                    } else {
-                        CommunityCreatorProfile(author, state.ignored, state.canIgnore,
-                            controller::setIgnored, preview = preview)
-                        CreatorDesignList(state, preview, { selection = it }, controller::loadCreations)
-                    }
+                    content()
                 }
             }
         }

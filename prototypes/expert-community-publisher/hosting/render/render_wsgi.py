@@ -52,7 +52,7 @@ def create_render_wsgi(worker, client=None, *, check_worker_bearer=None):
         if len(payload) != count:
             return reply(start_response, "400 Bad Request", b'{"status":"invalid_request"}')
         scoped = client_env(method, route, payload, environ.get("HTTP_AUTHORIZATION", ""))
-        if kind == "dispatch":
+        if kind in ("dispatch", "generation"):
             return bounded(client, scoped, start_response)
         return client(scoped, start_response)
 

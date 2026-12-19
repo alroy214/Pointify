@@ -2,6 +2,7 @@ name: Check Community cursor gallery hourly
 on:
   schedule:
     - cron: '43 * * * *'
+      timezone: 'Etc/UTC'
   workflow_dispatch:
   push:
     branches: [main]
@@ -9,6 +10,7 @@ on:
       - '.github/workflows/community-gallery-hourly.yml'
       - 'README.md'
       - 'scripts/publish_github_gallery.py'
+      - 'scripts/stage_github_gallery.py'
       - 'scripts/firebase_gallery_sources.py'
   pull_request:
     paths:
@@ -43,7 +45,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install the existing gallery dependencies before authentication
-        run: python3 -m pip install -r prototypes/expert-community-publisher/requirements.txt
+        run: python3 -m pip install -r prototypes/expert-community-publisher/requirements.txt CairoSVG==2.8.2
       - name: Open a short-lived Preview read-only session
         id: auth
         uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77
@@ -146,5 +148,5 @@ jobs:
         env:
           PYTHONPATH: scripts:prototypes/expert-community-publisher:prototypes/expert-community-publisher/recipe-v2
         run: |
-          python3 -m pip install -r prototypes/expert-community-publisher/requirements.txt
+          python3 -m pip install -r prototypes/expert-community-publisher/requirements.txt CairoSVG==2.8.2
           python3 -m unittest scripts/test_stage_github_gallery.py scripts/test_publish_github_gallery.py

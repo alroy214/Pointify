@@ -121,7 +121,9 @@ def read_verified_sources(db, tx, *, include_presence=False):
             if include_presence:
                 row["visibility"] = presence
             vector.append(row)
-        expert_fields = ("status", "ownerKey", "publishedAt", "mime", "hotspotX", "hotspotY", "publicationVisibility")
+        expert_fields = (
+            "status", "ownerKey", "publishedAt", "mime", "hotspotX", "hotspotY", "publicationVisibility",
+        )
         for ident, moment, data in _listed(db, tx, "expertV2PublicMedia", expert_fields, ID, expert=True):
             if data.get("publicationVisibility", "visible") != "visible":
                 continue

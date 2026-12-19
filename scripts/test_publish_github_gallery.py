@@ -3,7 +3,7 @@ from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from publish_github_gallery import ASSETS, Halt, publish, validate_bundle
+from publish_github_gallery import ASSETS, FEATURED_BLOBS, Halt, publish, validate_bundle
 
 STEM = "cursor-" + "a" * 64
 OLD = "cursor-" + "b" * 64
@@ -85,6 +85,18 @@ class GitHubPublish(unittest.TestCase):
             publish(gh, FRESH, FILES)
         self.assertIn(OLD + ".svg", gh.current)
         self.assertFalse(any(action == "delete" for action, _ in gh.calls))
+
+    def test_only_community_assets_retire_and_featured_are_idempotent(self):
+        gh = GitHub()
+        gh.readme_content = SOURCE.replace("\nold\n", FRESH)
+        name = "featured-neon-edge.svg"
+        self.assertIn(name, FEATURED_BLOBS)
+        self.assertEqual((1, 1, False), publish(gh, FRESH, FILES, {name: b"featured"}))
+        self.assertIn(name, gh.current)
+        gh.calls.clear()
+        self.assertEqual((1, 0, False), publish(gh, FRESH, FILES))
+        self.assertEqual([], gh.calls)
+        self.assertIn(name, gh.current)
 
     def test_refuse_the_wrong_filenames_or_orphan_assets(self):
         with TemporaryDirectory() as path:

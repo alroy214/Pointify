@@ -67,7 +67,7 @@ internal fun NamedCursorProfileControls(
             Text(stringResource(R.string.backup_profiles_action))
         }
     }
-    if (choosing && !creating) {
+    if (pickerVisible(choosing, creating)) {
         NamedCursorPicker(profiles, active, enabled, {
             choosing = false
         }, { creating = true }) { id ->
@@ -94,6 +94,8 @@ internal fun NamedCursorProfileControls(
     }
     NamedAccountLibrary(sync, active, operations, executor, canStart, feedback)
 }
+
+private fun pickerVisible(choosing: Boolean, creating: Boolean): Boolean = choosing && !creating
 
 @Composable
 private fun NamedCursorQueueStatus(sync: NamedCursorSync) {

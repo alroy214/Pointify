@@ -1,5 +1,6 @@
 package com.alroy.pointify
 
+import android.graphics.drawable.Animatable
 import android.util.Base64
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -31,6 +32,34 @@ import org.junit.Test
 class PreviewCommunityMotionTest {
     @get:Rule
     val compose = createComposeRule()
+
+    @Test
+    fun selectedPreviewStopsBeforeTheReplacementStarts() {
+        val first = TestPlayback()
+        val second = TestPlayback()
+        setRecipeMotion(first, enabled = true)
+        assertTrue(first.isRunning)
+        setRecipeMotion(first, enabled = false)
+        assertFalse(first.isRunning)
+        setRecipeMotion(second, enabled = true)
+        assertTrue(second.isRunning && !first.isRunning)
+        setRecipeMotion(second, enabled = false)
+        assertFalse(second.isRunning)
+    }
+
+    private class TestPlayback : Animatable {
+        private var running = false
+
+        override fun start() {
+            running = true
+        }
+
+        override fun stop() {
+            running = false
+        }
+
+        override fun isRunning(): Boolean = running
+    }
 
     @Test
     fun rtlKeepsTwoExclusiveSectionsAndLegacyAnimatedPublicationFallsBackToShapes() {

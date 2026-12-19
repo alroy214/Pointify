@@ -69,7 +69,8 @@ internal fun CommunityStudioScope(
                 null
             },
             config?.expertPublicationOrigin?.takeIf { config.expertRecipeQueueEnabled },
-            firestoreExpertVisibilityEnabled = config?.firestoreExpertVisibilityEnabled == true
+            firestoreExpertVisibilityEnabled = config?.firestoreExpertVisibilityEnabled == true,
+            firestoreExpertImagePagingEnabled = config?.firestoreExpertImagePagingEnabled == true
         )
     }
     MountNativeCommunitySession(activity, config, state)
@@ -235,7 +236,8 @@ private fun NativeCommunityHostContent(state: NativeHostState, onExit: () -> Uni
             Column(Modifier.fillMaxSize()) {
                 val feed = rememberExpertGuestFeed(
                     state.recipePublicationOrigin,
-                    state.firestoreExpertVisibilityEnabled
+                    state.firestoreExpertVisibilityEnabled,
+                    state.firestoreExpertImagePagingEnabled
                 )
                 val account by owner.account.state.collectAsState()
                 val uid = owner.expertSubmissionOwner()

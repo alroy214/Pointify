@@ -178,7 +178,12 @@ class PreviewCommunityCardActionsTest {
                 heart.performTouchInput { up() }
             }
             heart.assertIsOn().assertIsEnabled().performTouchInput { click() }
-            fixture.assertFavorite(present = false)
+            // Keep Compose work advancing while the same DataStore observer checks the real write.
+            val removed = 1 to false
+            compose.waitUntil(STORE_SETTLE_TIMEOUT_MS) {
+                fixture.observedFavorite.get() == removed
+            }
+            assertEquals(removed, fixture.observedFavorite.get())
             heart.assertIsOff()
             assertEquals(0, fixture.opens.get())
             assertTrue(fixture.social.writes.isEmpty())

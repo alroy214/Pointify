@@ -372,7 +372,8 @@
     <string name="designer_word_check_legend">✓ Recognized cue · ✗ Unsupported · ? Not verified</string>
     <string name="designer_word_check_unavailable">This input mode cannot verify words individually.</string>
     <string name="status_system_pointer_enabler_required">To apply a system cursor with this GitHub build, enable Pointify Enabler. You can still design and save cursors.</string>
-    <string name="backup_profiles_action">Review private profiles</string>
+    <string name="backup_profiles_action">Choose a private profile</string>
+    <string name="backup_profiles_confirm">Use this profile</string>
     <string name="backup_profiles_title">Private profiles</string>
     <string name="backup_profiles_read_only">The choice is saved on this device only. Sync is not active.</string>
     <string name="backup_profiles_choose">Profile %1$d</string>

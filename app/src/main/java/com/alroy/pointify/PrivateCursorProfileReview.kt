@@ -59,7 +59,7 @@ internal fun PrivateCursorProfileReview(
                 if (saved && gateway.isCurrent(candidate.session) && review === result) {
                     clearDefaultRestore()
                     inventory.select(selected.profileId)
-                    review = available.copy(selected = selected)
+                    review = null
                 }
             }
         }
@@ -115,6 +115,8 @@ private fun ProfileReviewDialog(
     select: (PrivateCursorScope) -> Unit
 ) {
     val available = result as? ProfileReviewResult.Available
+    var pending by remember(available) { mutableStateOf(available?.selected) }
+    val confirmable = enabled && pending != null && pending != available?.selected
     val count = available?.profiles?.size
     val countLabel = when (count) {
         null -> stringResource(R.string.backup_profiles_unavailable)
@@ -129,31 +131,39 @@ private fun ProfileReviewDialog(
                 Text(countLabel)
                 Text(stringResource(R.string.backup_profiles_read_only))
                 if (available != null && available.profiles.isNotEmpty()) {
-                    ProfilePickerRows(available, enabled, select)
+                    ProfilePickerRows(available.profiles, pending, enabled) { pending = it }
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = dismiss) { Text(stringResource(android.R.string.ok)) }
+            if (available != null && available.profiles.isNotEmpty()) {
+                TextButton(enabled = confirmable, onClick = { pending?.let(select) }) {
+                    Text(stringResource(R.string.backup_profiles_confirm))
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = dismiss) { Text(stringResource(android.R.string.cancel)) }
         }
     )
 }
 
 @Composable
 private fun ProfilePickerRows(
-    available: ProfileReviewResult.Available,
+    profiles: List<PrivateCursorScope>,
+    pending: PrivateCursorScope?,
     enabled: Boolean,
     select: (PrivateCursorScope) -> Unit
 ) {
     LazyColumn(Modifier.heightIn(max = 220.dp)) {
         itemsIndexed(
-            items = available.profiles,
+            items = profiles,
             key = { _, profile -> profile.profileId.toString() }
         ) { index, profile ->
             TextButton(
                 onClick = { select(profile) },
                 enabled = enabled,
-                modifier = Modifier.semantics { selected = profile == available.selected }
+                modifier = Modifier.semantics { selected = profile == pending }
             ) {
                 Text(stringResource(R.string.backup_profiles_choose, index + 1))
             }

@@ -4,6 +4,11 @@ on:
     - cron: '43 * * * *'
       timezone: 'Etc/UTC'
   workflow_dispatch:
+    inputs:
+      gallery_operation:
+        description: Exact opaque Preview operation (wait-only)
+        required: false
+        type: string
   push:
     branches: [main]
     paths:
@@ -26,14 +31,49 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: pointify-community-gallery-${{ github.ref }}
+  group: pointify-community-gallery-${{ github.ref }}-${{ inputs.gallery_operation || 'regular' }}
   cancel-in-progress: false
 jobs:
+  wait-exact-operation:
+    if: >-
+      github.repository == 'alroy214/Pointify' && github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' && inputs.gallery_operation != '' &&
+      vars.POINTIFY_GALLERY_OPERATION_WAIT_ENABLED == '1'
+    environment: pointify-preview-gallery-readonly
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Open existing Preview read-only session
+        id: auth
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77
+        with:
+          project_id: pointify-community-preview
+          workload_identity_provider: ${{ vars.POINTIFY_PREVIEW_GALLERY_READ_WIF_PROVIDER }}
+          service_account: ${{ vars.POINTIFY_PREVIEW_GALLERY_READ_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_lifetime: 600s
+          access_token_scopes: https://www.googleapis.com/auth/datastore
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Wait only for the exact operation
+        env:
+          GOOGLE_CLOUD_PROJECT: pointify-community-preview
+          FIREBASE_PREVIEW_READ_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          OPERATION_ID: ${{ inputs.gallery_operation }}
+        run: python3 scripts/wait_gallery_operation.py "$OPERATION_ID"
+
   stage-assets:
     if: >-
       github.repository == 'alroy214/Pointify' &&
       github.ref == 'refs/heads/main' &&
-      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'push')
+      (github.event_name == 'schedule' || github.event_name == 'push' ||
+       (github.event_name == 'workflow_dispatch' && inputs.gallery_operation == ''))
     environment: pointify-preview-gallery-readonly
     permissions:
       contents: write

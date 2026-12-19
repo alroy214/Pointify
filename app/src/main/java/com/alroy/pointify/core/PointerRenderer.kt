@@ -54,7 +54,7 @@ object PointerRenderer {
             val edge = pixels.toFloat()
             val x = MicroPointer.pixelTip(edge, d.microPointerX)
             val y = MicroPointer.pixelTip(edge, d.microPointerY)
-            MicroPointer.draw(Canvas(bitmap), edge, d.opacity, x, y)
+            MicroPointer.draw(Canvas(bitmap), edge, d, x, y)
             return Rendered(bitmap, x, y)
         }
         return Rendered(
@@ -78,6 +78,16 @@ object PointerRenderer {
             RectF((pixels - w) / 2, (pixels - h) / 2, (pixels + w) / 2, (pixels + h) / 2),
             paint
         )
+    }
+
+    internal fun microSilhouette(shape: Shape, size: Float): Path {
+        val path = shapePath(shape)
+        val bounds = RectF()
+        path.computeBounds(bounds, true)
+        val scale = size / maxOf(bounds.width(), bounds.height())
+        path.offset(-bounds.left, -bounds.top)
+        path.transform(Matrix().apply { setScale(scale, scale) })
+        return path
     }
 
     // These literals are vector artwork coordinates, not configuration or model limits.

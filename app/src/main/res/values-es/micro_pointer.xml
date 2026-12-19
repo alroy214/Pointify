@@ -1,5 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="micro_pointer_option">Micropuntero</string>
-    <string name="micro_pointer_hint">La punta de la flecha marca el clic.</string>
+    <string name="micro_pointer_hint">La punta de la marca indica el punto de clic.</string>
+    <string name="micro_pointer_rounded">Marca redondeada</string>
+    <string name="micro_pointer_size">Tamaño del micropuntero</string>
+    <string name="micro_pointer_shape">Forma del micropuntero</string>
+    <string name="micro_pointer_arrow">Flecha</string>
+    <string name="micro_pointer_dot">Punto</string>
+    <string name="micro_pointer_diamond">Rombo</string>
+    <string name="micro_pointer_from_library">Añadir desde mis punteros</string>
+    <string name="micro_pointer_library_hint">Elige una forma vectorial guardada.</string>
+    <string name="micro_pointer_click_guide">El anillo marca el punto de clic.</string>
+    <string name="micro_pointer_inception">Modo Inception</string>
 </resources>

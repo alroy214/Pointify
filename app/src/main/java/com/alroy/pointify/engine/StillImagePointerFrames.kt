@@ -44,7 +44,7 @@ internal fun stillImagePointerFrames(
                 canvas.restore()
                 // Native Apply draws the marker after final-density rasterization.
                 if (bakeOpacity && design.microPointer) {
-                    MicroPointer.draw(canvas, width.toFloat(), design.opacity, anchorX, anchorY)
+                    MicroPointer.draw(canvas, width.toFloat(), design, anchorX, anchorY)
                 }
                 CursorGif.Frame(
                     IntArray(width * height).also {

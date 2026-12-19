@@ -11,6 +11,7 @@ internal object MicroPointer {
     private const val TIP_INSET = .06f
     private const val ARROW_FRACTION = .22f
     private const val OUTLINE_FRACTION = .055f
+    private const val CORNER_ROUNDING = .10f
     private const val MAX_ALPHA = 255
 
     fun tip(edge: Float, position: Float? = null): Float =
@@ -18,8 +19,16 @@ internal object MicroPointer {
 
     fun pixelTip(edge: Float, position: Float?): Float = tip(edge, position).coerceAtMost(edge - 1f)
 
+    fun draw(canvas: Canvas, edge: Float, design: PointerDesign, x: Float, y: Float) {
+        if (design.microPointerStyle == MicroPointerStyle.Arrow) {
+            drawArrow(canvas, edge, design.opacity, x, y)
+        } else {
+            drawTag(canvas, edge, design, x, y)
+        }
+    }
+
     @Suppress("MagicNumber") // Vertices are normalized artwork coordinates.
-    fun draw(canvas: Canvas, edge: Float, opacity: Float, x: Float, y: Float) {
+    private fun drawArrow(canvas: Canvas, edge: Float, opacity: Float, x: Float, y: Float) {
         val length = edge * ARROW_FRACTION
         canvas.save()
         canvas.translate(x, y)
@@ -53,5 +62,67 @@ internal object MicroPointer {
         }
         canvas.drawPath(arrow, paint)
         canvas.restore()
+    }
+
+    @Suppress("MagicNumber") // Two-cell wide top, one-cell wide stem and lightly rounded corners.
+    private fun drawTag(canvas: Canvas, edge: Float, design: PointerDesign, x: Float, y: Float) {
+        val length = edge * design.microPointerSize.coerceIn(MICRO_POINTER_SIZE_RANGE)
+        val stroke = (length * .09f).coerceAtLeast(.75f)
+        val inset = stroke / 2f
+        canvas.save()
+        canvas.translate(x, y)
+        canvas.scale(
+            if (x + length + inset >= edge) -1f else 1f,
+            if (y + length + inset >= edge) -1f else 1f
+        )
+        val tag = markerPath(design, length)
+        val opacityAlpha = (MAX_ALPHA * design.opacity).roundToInt()
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(250, 252, 221)
+            alpha = opacityAlpha
+        }
+        canvas.drawPath(tag, paint)
+        paint.color = Color.rgb(37, 39, 40)
+        paint.alpha = opacityAlpha
+        paint.style = Paint.Style.STROKE
+        paint.strokeJoin = Paint.Join.ROUND
+        paint.strokeWidth = stroke
+        canvas.drawPath(tag, paint)
+        canvas.restore()
+    }
+
+    private fun markerPath(design: PointerDesign, length: Float): Path {
+        val half = length / 2f
+        val rounding = length * CORNER_ROUNDING
+        return when (design.microPointerStyle) {
+            MicroPointerStyle.Dot -> Path().apply { addCircle(half, half, half, Path.Direction.CW) }
+            MicroPointerStyle.Diamond -> Path().apply {
+                moveTo(half, 0f)
+                lineTo(length, half)
+                lineTo(half, length)
+                lineTo(0f, half)
+                close()
+            }
+            MicroPointerStyle.Saved -> PointerRenderer.microSilhouette(
+                requireNotNull(design.microPointerSavedShape),
+                length
+            )
+            else -> roundedPath(length, half, rounding)
+        }
+    }
+
+    private fun roundedPath(length: Float, half: Float, rounding: Float): Path = Path().apply {
+        moveTo(0f, 0f)
+        lineTo(length - rounding, 0f)
+        quadTo(length, 0f, length, rounding)
+        lineTo(length, half - rounding)
+        quadTo(length, half, length - rounding, half)
+        lineTo(half + rounding, half)
+        quadTo(half, half, half, half + rounding)
+        lineTo(half, length - rounding)
+        quadTo(half, length, half - rounding, length)
+        lineTo(rounding, length)
+        quadTo(0f, length, 0f, length - rounding)
+        close()
     }
 }

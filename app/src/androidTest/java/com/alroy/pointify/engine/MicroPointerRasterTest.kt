@@ -5,6 +5,7 @@ import android.graphics.Color
 import androidx.test.platform.app.InstrumentationRegistry
 import com.alroy.pointify.animationKey
 import com.alroy.pointify.core.MicroPointer
+import com.alroy.pointify.core.MicroPointerStyle
 import com.alroy.pointify.core.PointerDesign
 import com.alroy.pointify.core.PointerRenderer
 import com.alroy.pointify.core.PointerRequest
@@ -67,7 +68,7 @@ class MicroPointerRasterTest {
             assertEquals(edge * .71f, rendered.x, .01f)
             assertEquals(edge * .41f, rendered.y, .01f)
             assertTrue(
-                rendered.bitmap.getPixel(rendered.x.toInt() + 2, rendered.y.toInt() + 3) != 0
+                rendered.bitmap.getPixel(rendered.x.toInt() + 1, rendered.y.toInt() + 1) != 0
             )
             assertEquals(legacy, moved.resetHotspot())
             assertEquals(.38f, moved.copy(microPointer = false).clickX, 0f)
@@ -81,7 +82,7 @@ class MicroPointerRasterTest {
     }
 
     @Test
-    fun miniArrowStaysVisibleWithNativeHotspotAtEveryCorner() {
+    fun miniTagStaysVisibleWithNativeHotspotAtEveryCorner() {
         val image = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
         try {
             val design = PointerDesign(imageId = "transparent", microPointer = true)
@@ -92,6 +93,45 @@ class MicroPointerRasterTest {
             }
         } finally {
             image.recycle()
+        }
+    }
+
+    @Test
+    fun roundedTagKeepsHotspotAndChangesOnlyItsOwnSize() {
+        val design = PointerDesign(
+            imageId = "transparent",
+            microPointer = true,
+            microPointerStyle = MicroPointerStyle.Rounded
+        ).withClickX(.68f).withClickY(.12f)
+        val source = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+        val rendered = PointerRenderer.render(design, 3f, source)
+        val biggerDesign = design.copy(microPointerSize = .25f)
+        val larger = PointerRenderer.render(biggerDesign, 3f, source)
+        try {
+            val edge = rendered.bitmap.width
+            val pixels = pixels(rendered.bitmap)
+            val marked = pixels.indices.filter { Color.alpha(pixels[it]) != 0 }
+            assertTrue(marked.any { Color.red(pixels[it]) < 70 })
+            assertTrue(marked.any { Color.red(pixels[it]) > 230 })
+            val width = marked.maxOf { it % edge } - marked.minOf { it % edge } + 1
+            val height = marked.maxOf { it / edge } - marked.minOf { it / edge } + 1
+            assertTrue(width <= edge * .16f + 4)
+            assertTrue(height <= edge * .16f + 4)
+            assertEquals(edge, larger.bitmap.width)
+            assertEquals(rendered.x, larger.x, 0f)
+            assertEquals(rendered.y, larger.y, 0f)
+            assertTrue(pixels(larger.bitmap).count { Color.alpha(it) > 0 } > marked.size)
+            val store = StudioStore(InstrumentationRegistry.getInstrumentation().targetContext)
+            assertEquals(
+                biggerDesign,
+                store.decodeDraftSnapshot(store.encodeDraftSnapshot(biggerDesign))
+            )
+            assertEquals(edge * .68f, rendered.x, .01f)
+            assertEquals(edge * .12f, rendered.y, .01f)
+        } finally {
+            rendered.bitmap.recycle()
+            larger.bitmap.recycle()
+            source.recycle()
         }
     }
 

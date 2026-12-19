@@ -484,7 +484,8 @@ private class StudioContent(
         }
         val share = shareExpert ?: publishDraft
         CompositionLocalProvider(
-            LocalRememberExpertEditorPublication provides { expertPublication = it }
+            LocalRememberExpertEditorPublication provides { expertPublication = it },
+            LocalMicroPointerProfiles provides state.saved
         ) {
             StudioCustomizeScreen(
                 draft = draft,

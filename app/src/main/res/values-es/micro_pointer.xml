@@ -11,5 +11,5 @@
     <string name="micro_pointer_from_library">Añadir desde mis punteros</string>
     <string name="micro_pointer_library_hint">Elige una forma vectorial guardada.</string>
     <string name="micro_pointer_click_guide">El anillo marca el punto de clic.</string>
-    <string name="micro_pointer_inception">Modo Inception: un puntero dentro de otro. Una sola capa.</string>
+    <string name="micro_pointer_inception">Modo Inception</string>
 </resources>

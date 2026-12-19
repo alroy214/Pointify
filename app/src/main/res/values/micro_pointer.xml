@@ -11,5 +11,5 @@
     <string name="micro_pointer_from_library">Add from my cursors</string>
     <string name="micro_pointer_library_hint">Choose a saved vector shape.</string>
     <string name="micro_pointer_click_guide">Ring shows the click point.</string>
-    <string name="micro_pointer_inception">Inception mode: a cursor inside a cursor. One layer only.</string>
+    <string name="micro_pointer_inception">Inception mode</string>
 </resources>

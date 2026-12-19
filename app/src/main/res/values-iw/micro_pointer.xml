@@ -11,5 +11,5 @@
     <string name="micro_pointer_from_library">הוספה מהסמנים שלי</string>
     <string name="micro_pointer_library_hint">בחר צורה מסמן וקטורי ששמרת.</string>
     <string name="micro_pointer_click_guide">הטבעת מסמנת את נקודת הלחיצה.</string>
-    <string name="micro_pointer_inception">מצב אינספשן: סמן בתוך סמן. עוצרים בשכבה אחת.</string>
+    <string name="micro_pointer_inception">מצב אינספשן</string>
 </resources>

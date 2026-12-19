@@ -5,6 +5,7 @@ from hashlib import sha256
 from hmac import compare_digest
 import json
 import re
+from secrets import token_hex
 
 from firestore_server import Timestamp, decode_fields, fields, native_erasure_operation_path, native_erasure_row_is_absent
 from read_recipe_slot import read_owned_recipe_slot
@@ -151,7 +152,8 @@ def _status(db, uid, job, review, clock):
     if review:
         if state != "ready" or not item or item.get("ownerUid") != uid:
             raise Unavailable()
-        _recent_review(item, clock())
+        now = clock()
+        _recent_review(item, now)
         return {"status": "ready_for_review", **_wire_image(item)}
     if state == "published":
         return {"status": "published", "id": trusted["publicationId"]}
@@ -191,7 +193,74 @@ def _acceptance_receipt(db, uid, job):
             "priorPrimaryOutcome": "lease_expired" if generation == 2 else None}
 
 
-def _publish(db, uid, job, reviewed, clock):
+def _operation_reads(db, txn, *paths):
+    names = [db.path(path) for path in paths]
+    rows = db.request("batchGet", {"documents": names, "transaction": txn})
+    found = {}
+    if type(rows) is not list or len(rows) != len(names):
+        raise Unavailable()
+    for row in rows:
+        if not row.get("readTime") or ("found" in row) == ("missing" in row):
+            raise Unavailable()
+        doc = row.get("found")
+        name = doc["name"] if doc is not None else row["missing"]
+        if name not in names or name in found:
+            raise Unavailable()
+        found[name] = None if doc is None else (decode_fields(doc.get("fields", {})), doc["updateTime"])
+    return [found[name] for name in names]
+
+
+def _operation_generation(db, txn, uid, owner):
+    collection, key = native_erasure_operation_path(uid)
+    paths = (f"communityAccountErasureAccountGenerations/{uid}",
+             f"{collection}/{key}", f"{collection}/{key.upper()}",
+             f"communityAccountErasureOwnerFences/{key}", f"communityAccountErasureOwnerFences/{key.upper()}",
+             f"communityVectorAccountVisibility/{uid}", f"communityVectorOwnerVisibility/{uid}",
+             _visibility_path(owner))
+    generation, *markers = _operation_reads(db, txn, *paths)
+    if not generation or any(row is not None for row in markers[:4]):
+        raise Denied()
+    if any(row is not None and row[0].get("state") != "visible" for row in markers[4:]):
+        raise Denied()
+    created = generation[0].get("createdAtMs")
+    if type(created) is not int or created <= 0:
+        raise Denied()
+    return created
+
+
+def _publish_intent(db, txn, uid, owner, public_id, reviewed, expected=None):
+    generation = _operation_generation(db, txn, uid, owner)
+    key = sha256(f"pointify-gallery-publish-intent-v1:{public_id}:{generation}".encode("ascii")).hexdigest()
+    binding_path = f"communityGalleryOperationBindings/{key}"
+    row, = _operation_reads(db, txn, binding_path)
+    if row is None:
+        if expected is not None:
+            raise Denied()
+        operation = token_hex(32)
+    else:
+        operation = row[0].get("operationId")
+        if type(operation) is not str or not re.fullmatch(ID, operation) or (expected is not None and operation != expected):
+            raise Denied()
+    binding = {"schema": 1, "operationId": operation, "publicationId": public_id,
+               "authGeneration": generation, "reviewDigest": reviewed}
+    if row is not None and row[0] != binding:
+        raise Denied()
+    scope = sha256(f"pointify-gallery-operation-generation-v1:{operation}:{generation}".encode("ascii")).hexdigest()
+    receipt = {"schema": 1, "operationId": operation, "action": "publish", "generation": scope,
+               "state": "requested", "readyRevision": None}
+    receipt_path = f"communityGalleryOperations/{operation}"
+    saved, = _operation_reads(db, txn, receipt_path)
+    if (row is None) != (saved is None) or (saved is not None and saved[0] != receipt):
+        raise Denied()
+    return operation, (binding_path, binding) if row is None else None, receipt_path, receipt, saved
+
+
+def _operation_create(db, path, value):
+    return {"update": {"name": db.path(path), "fields": fields(value)},
+            "currentDocument": {"exists": False}}
+
+
+def _publish(db, uid, job, reviewed, clock, *, parallel_operations=False, expected_operation=None):
     owner, identifier = _owner_id(uid, job)
     doc_id = sha256(identifier.encode()).hexdigest()
     paths = ("config/community", "config/expertRecipeQueue", f"expertV2TrustedJobs/{identifier}",
@@ -225,9 +294,43 @@ def _publish(db, uid, job, reviewed, clock):
         if type(recent) is not list or len(recent) > 20 or any(
                 type(x) is not str or re.fullmatch(ID, x) is None for x in recent):
             raise Conflict()
+        ready_write = None
+        if parallel_operations and item["mime"] == "image/png":
+            if c.get("publicReadEnabled") is not True:
+                raise Denied()
+            from expert_media_ingest import Reject, _verify_actual
+
+            try:
+                _verify_actual(item["payload"], "image/png")
+            except Reject:
+                raise Unavailable() from None
+            operation, new_binding, receipt_path, receipt, saved = _publish_intent(
+                db, txn, uid, owner, doc_id, reviewed, expected=expected_operation
+            )
+            if expected_operation is None:
+                if new_binding is not None:
+                    db.request("commit", {"transaction": txn, "writes": [
+                        _operation_create(db, *new_binding), _operation_create(db, receipt_path, receipt),
+                    ]})
+                else:
+                    db.request("rollback", {"transaction": txn})
+                committed = True
+                # First commit wakes GitHub while the trusted final transaction continues.
+                return _publish(db, uid, job, reviewed, clock, parallel_operations=True, expected_operation=operation)
+            utc = now.astimezone(timezone.utc)
+            since_epoch = utc - datetime(1970, 1, 1, tzinfo=timezone.utc)
+            micros = (since_epoch.days * 86400 + since_epoch.seconds) * 1_000_000 + since_epoch.microseconds
+            revision = str(micros)
+            if saved is None or not re.fullmatch(r"[1-9][0-9]{0,15}", revision):
+                raise Unavailable()
+            ready_write = {"update": {"name": db.path(receipt_path),
+                                      "fields": fields(receipt | {"state": "ready", "readyRevision": revision})},
+                           "currentDocument": {"updateTime": saved[1]}}
         reply = {key: item[key] for key in ("payload", "sha256", "mime", "hotspotX", "hotspotY")}
         reply["status"] = "published"
         reply["ownerKey"] = owner
+        if ready_write is not None:
+            reply["publishedAt"] = Timestamp(now.astimezone(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z"))
         def write(path, record, create=False):
             result = {"update": {"name": db.path(path), "fields": fields(record)}}
             if create:
@@ -238,6 +341,7 @@ def _publish(db, uid, job, reviewed, clock):
             write(paths[4], reply, True),
             write(paths[5], {"active": total + 1}),
             write(paths[6], {"ids": ([doc_id] + [x for x in recent if x != doc_id])[:20]}),
+            *([ready_write] if ready_write is not None else []),
         ]})
         committed = True
         return doc_id
@@ -309,7 +413,7 @@ def _confirmation(env):
     return data["reviewedSha256"]
 
 
-def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezone.utc)):
+def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezone.utc), *, parallel_operations=False):
     """verify_firebase must validate project, issuer, timestamp and signature, never decode-only."""
     def app(env, start):
         path, method = env.get("PATH_INFO", ""), env.get("REQUEST_METHOD")
@@ -330,7 +434,9 @@ def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezo
                 if owner[2] == "acceptance-receipt":
                     result = _acceptance_receipt(db, actor, owner[1])
                 elif method == "POST":
-                    result = {"status": "published", "id": _publish(db, actor, owner[1], _confirmation(env), clock)}
+                    result = {"status": "published", "id": _publish(
+                        db, actor, owner[1], _confirmation(env), clock, parallel_operations=parallel_operations
+                    )}
                 else:
                     result = _status(db, actor, owner[1], owner[2] == "review", clock)
                 body = json.dumps(result).encode()

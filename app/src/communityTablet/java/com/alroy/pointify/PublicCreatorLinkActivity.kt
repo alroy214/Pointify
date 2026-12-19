@@ -79,13 +79,42 @@ class PublicCreatorLinkActivity : ComponentActivity() {
 
 private data class PublicCreatorCard(val name: String, val designs: List<String>)
 private const val MAX_CREATOR_BYTES = 16_384
-private const val MAX_PUBLIC_DESIGNS = 24
+private const val MAX_PUBLIC_DESIGNS = 2
 private const val PUBLIC_CREATOR_TIMEOUT_MS = 5_000
 private const val CREATOR_READ_CHUNK = 1_024
 private const val MAX_PUBLIC_LABEL = 100
 
 private fun fetchPublicCreator(alias: String): PublicCreatorCard? {
-    val url = URL(PublicCreatorLink.firestoreUrl(alias))
+    val index = fetchCreatorDocument(PublicCreatorLink.publicDocument(alias))
+    require(index.keys().asSequence().toSet() == setOf("alias", "name", "items"))
+    require(index.getJSONObject("alias").firestoreString() == alias)
+    val name = requireNotNull(publicLabel(index.getJSONObject("name").firestoreString()))
+    val items = creatorItemIds(index.getJSONObject("items"))
+    val titles = items.mapNotNull { item ->
+        val path = PublicCreatorLink.publicItem(alias, item)
+        runCatching { fetchCreatorTitle(path, item) }.getOrNull()
+    }
+    return titles.takeIf { it.isNotEmpty() }?.let { PublicCreatorCard(name, it) }
+}
+
+private fun creatorItemIds(array: JSONObject): List<String> {
+    require(array.keys().asSequence().toSet() == setOf("arrayValue"))
+    val values = array.getJSONObject("arrayValue").getJSONArray("values")
+    require(values.length() in 1..MAX_PUBLIC_DESIGNS)
+    val ids = (0 until values.length()).map { values.getJSONObject(it).firestoreString() }
+    require(ids.distinct().size == ids.size && ids.all(PublicCreatorLink::validOpaqueId))
+    return ids
+}
+
+private fun fetchCreatorTitle(path: String, item: String): String {
+    val fields = fetchCreatorDocument(path)
+    require(fields.keys().asSequence().toSet() == setOf("id", "title"))
+    require(fields.getJSONObject("id").firestoreString() == item)
+    return requireNotNull(publicLabel(fields.getJSONObject("title").firestoreString()))
+}
+
+private fun fetchCreatorDocument(path: String): JSONObject {
+    val url = URL(PublicCreatorLink.firestoreUrl(path))
     val connection = url.openConnection() as HttpURLConnection
     try {
         connection.instanceFollowRedirects = false
@@ -105,27 +134,12 @@ private fun fetchPublicCreator(alias: String): PublicCreatorCard? {
                 body.write(buffer, 0, size)
             }
         }
-        return parsePublicCreator(body.toByteArray().toString(Charsets.UTF_8), alias)
+        val document = JSONObject(body.toByteArray().toString(Charsets.UTF_8))
+        require(document.opt("name") == path)
+        return document.getJSONObject("fields")
     } finally {
         connection.disconnect()
     }
-}
-
-private fun parsePublicCreator(raw: String, alias: String): PublicCreatorCard {
-    val document = JSONObject(raw)
-    require(document.opt("name") == PublicCreatorLink.publicDocument(alias))
-    val fields = requireNotNull(document.optJSONObject("fields"))
-    require(fields.keys().asSequence().toSet() == setOf("alias", "name", "designs"))
-    require(fields.getJSONObject("alias").firestoreString() == alias)
-    val name = requireNotNull(publicLabel(fields.getJSONObject("name").firestoreString()))
-    val array = fields.getJSONObject("designs")
-    require(array.keys().asSequence().toSet() == setOf("arrayValue"))
-    val designs = array.getJSONObject("arrayValue").getJSONArray("values")
-    require(designs.length() in 1..MAX_PUBLIC_DESIGNS)
-    val labels = (0 until designs.length()).map {
-        requireNotNull(publicLabel(designs.getJSONObject(it).firestoreString()))
-    }
-    return PublicCreatorCard(name, labels)
 }
 
 private fun JSONObject.firestoreString(): String {

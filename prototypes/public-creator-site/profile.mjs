@@ -1,6 +1,6 @@
 const ORIGIN = "https://pointify-expert-preview.vercel.app";
 const PATH = "/community/creator/";
-const DOCUMENT = "projects/pointify-community-preview/databases/(default)/documents/publicCreatorCards/";
+const DOCUMENT = "projects/pointify-community-preview/databases/(default)/documents/publicCreatorProfiles/";
 const ALIAS = /^[0-9a-f]{32}$/;
 const MAX_SIZE = 16384;
 
@@ -22,24 +22,30 @@ function checkedLabel(field) {
         !/[\u0000-\u001f\u007f-\u009f]/.test(value) ? value : null;
 }
 
-export function publicCard(document, alias) {
-    if (typeof alias !== "string" || alias.length !== 32 || !ALIAS.test(alias) ||
-        document?.name !== DOCUMENT + alias ||
-        !exactKeys(document.fields, ["alias", "name", "designs"]) ||
-        checkedLabel(document.fields.alias) !== alias) return null;
-    const name = checkedLabel(document.fields.name);
-    const collection = document.fields.designs;
-    if (!name || !exactKeys(collection, ["arrayValue"]) || !exactKeys(collection.arrayValue, ["values"])) return null;
-    const values = collection.arrayValue.values;
-    if (!Array.isArray(values) || values.length < 1 || values.length > 24) return null;
-    const designs = values.map(checkedLabel);
-    return designs.every(Boolean) ? { name, designs } : null;
+function opaque(id) {
+    return typeof id === "string" && id.length === 32 && ALIAS.test(id);
 }
 
-export async function fetchPublicCard(alias, request = fetch) {
-    if (typeof alias !== "string" || alias.length !== 32 || !ALIAS.test(alias)) return null;
+export function publicIndex(fields, alias) {
+    if (!opaque(alias) || !exactKeys(fields, ["alias", "name", "items"]) ||
+        checkedLabel(fields.alias) !== alias) return null;
+    const name = checkedLabel(fields.name);
+    const collection = fields.items;
+    if (!name || !exactKeys(collection, ["arrayValue"]) || !exactKeys(collection.arrayValue, ["values"])) return null;
+    const values = collection.arrayValue.values;
+    if (!Array.isArray(values) || values.length < 1 || values.length > 2) return null;
+    const ids = values.map(checkedLabel);
+    return ids.every(opaque) && new Set(ids).size === ids.length ? { name, ids } : null;
+}
+
+export function publicItem(fields, id) {
+    return opaque(id) && exactKeys(fields, ["id", "title"]) && checkedLabel(fields.id) === id ?
+        checkedLabel(fields.title) : null;
+}
+
+async function readDocument(path, request) {
     try {
-        const response = await request("https://firestore.googleapis.com/v1/" + DOCUMENT + alias, {
+        const response = await request("https://firestore.googleapis.com/v1/" + path, {
             credentials: "omit", redirect: "error", cache: "no-store",
             headers: { Accept: "application/json" }, signal: AbortSignal.timeout(5000)
         });
@@ -57,11 +63,23 @@ export async function fetchPublicCard(alias, request = fetch) {
                 if (size > MAX_SIZE) return null;
                 content += decoder.decode(value, { stream: true });
             }
-            return publicCard(JSON.parse(content + decoder.decode()), alias);
+            const document = JSON.parse(content + decoder.decode());
+            return document?.name === path ? document.fields : null;
         } finally {
             await reader.cancel().catch(() => {});
         }
     } catch {
         return null;
     }
+}
+
+export async function fetchPublicCard(alias, request = fetch) {
+    if (!opaque(alias)) return null;
+    const path = DOCUMENT + alias;
+    const index = publicIndex(await readDocument(path, request), alias);
+    if (!index) return null;
+    const labels = await Promise.all(index.ids.map(async id =>
+        publicItem(await readDocument(path + "/items/" + id, request), id)));
+    const designs = labels.filter(label => label !== null);
+    return designs.length > 0 ? { name: index.name, designs } : null;
 }

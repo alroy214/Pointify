@@ -1,44 +1,47 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { exactAlias, fetchPublicCard, publicCard } from "./profile.mjs";
+import { exactAlias, fetchPublicCard, publicIndex, publicItem } from "./profile.mjs";
 
 const alias = "0123456789abcdef0123456789abcdef";
+const id = "1234567890abcdef0123456789abcdef";
+const hidden = "3456789012abcdef0123456789abcdef";
 const link = "https://pointify-expert-preview.vercel.app/community/creator/" + alias;
-const doc = {
-    name: "projects/pointify-community-preview/databases/(default)/documents/publicCreatorCards/" + alias,
-    fields: {
-        alias: { stringValue: alias },
-        name: { stringValue: "Creator" },
-        designs: { arrayValue: { values: [{ stringValue: "Unicorn" }] } }
-    }
-};
-test("exact canonical link, not host/encoding/query variants", () => {
+const host = "https://firestore.googleapis.com/v1/";
+const path = "projects/pointify-community-preview/databases/(default)/documents/publicCreatorProfiles/" + alias;
+const index = { name: path, fields: { alias: { stringValue: alias }, name: { stringValue: "Creator" },
+    items: { arrayValue: { values: [{ stringValue: hidden }, { stringValue: id }] } } } };
+const child = { name: path + "/items/" + id,
+    fields: { id: { stringValue: id }, title: { stringValue: "Pointer 1" } } };
+const json = value => new Response(JSON.stringify(value), { headers: { "content-type": "application/json" } });
+
+test("exact canonical link and unrelated origins denied", () => {
     assert.equal(exactAlias(link), alias);
     for (const bad of [link + "?x=1", link + "\n", link + "/", link.replace("https:", "http:"),
         link.replace(".vercel.app/", ".vercel.app.evil.invalid/"), link.replace(alias, alias.toUpperCase())]) {
         assert.equal(exactAlias(bad), null);
     }
 });
-test("accept only the exact bounded guest document without private fields", () => {
-    assert.deepEqual(publicCard(doc, alias), { name: "Creator", designs: ["Unicorn"] });
-    assert.equal(publicCard({ ...doc, name: doc.name + "a" }, alias), null);
-    assert.equal(publicCard({ ...doc, fields: { ...doc.fields, ownerUid: { stringValue: "private" } } }, alias), null);
-    assert.equal(publicCard({ ...doc, fields: { ...doc.fields, name: { stringValue: "bad\u0000" } } }, alias), null);
+test("bounded opaque children and no private fields", () => {
+    assert.deepEqual(publicIndex(index.fields, alias), { name: "Creator", ids: [hidden, id] });
+    assert.equal(publicIndex({ ...index.fields, ownerUid: { stringValue: "private" } }, alias), null);
+    assert.equal(publicIndex({ ...index.fields, items: { arrayValue: {
+        values: [{ stringValue: id }, { stringValue: id }]
+    } } }, alias), null);
+    assert.equal(publicItem(child.fields, hidden), null);
 });
-test("anonymous one-document request; hidden/missing/invalid response fails closed", async () => {
-    let url;
-    let options;
+test("revoked child skipped; no profile if all children are unavailable", async () => {
+    const calls = [];
     const gateway = async (u, o) => {
-        url = u;
-        options = o;
-        return new Response(JSON.stringify(doc), { headers: { "content-type": "application/json" } });
+        calls.push(u);
+        assert.equal(o.credentials, "omit");
+        assert.equal(o.redirect, "error");
+        if (u === host + path) return json(index);
+        return u === host + child.name ? json(child) : new Response("", { status: 403 });
     };
-    assert.deepEqual(await fetchPublicCard(alias, gateway), { name: "Creator", designs: ["Unicorn"] });
-    assert.equal(url, "https://firestore.googleapis.com/v1/" + doc.name);
-    assert.equal(options.credentials, "omit");
-    assert.equal(options.redirect, "error");
-    for (const status of [403, 404, 503]) {
-        assert.equal(await fetchPublicCard(alias, async () => new Response("", { status })), null);
-    }
-    assert.equal(await fetchPublicCard(alias + "/", () => { throw new Error("Must not send"); }), null);
+    assert.deepEqual(await fetchPublicCard(alias, gateway), { name: "Creator", designs: ["Pointer 1"] });
+    assert.deepEqual(calls, [host + path, host + path + "/items/" + hidden, host + child.name]);
+    const stale = async u => u === host + path ? json(index) : new Response("", { status: 404 });
+    assert.equal(await fetchPublicCard(alias, stale), null);
+    const foreign = async u => u === host + path ? json(index) : json({ ...child, name: child.name + "x" });
+    assert.equal(await fetchPublicCard(alias, foreign), null);
 });

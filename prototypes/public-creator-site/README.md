@@ -6,25 +6,16 @@ of the authenticated worker bundle. No Firebase data, new hosting, deployment
 or published link is included. Do not repoint the Vercel domain or release an
 APK on the basis of fixture results.
 
-The app and the fallback browser page read a single, exact, anonymous Firestore
-Preview document at `publicCreatorCards/{alias}`. A link uses one explicit,
-opaque lowercase 32-hex alias. No raw account ID, credentials, query, redirect,
-resolver server, or renderer is needed. The only fields allowed in a response
-are `alias` (matching ID), `name`, and `designs` (1–24 public labels).
-Both readers reject malformed/foreign records and never render HTML from data.
+App and browser use a narrow split Preview contract: exact read of
+`publicCreatorProfiles/{alias}`, followed by one or two exact opaque child
+reads. The current public name and IDs come from the index; the index contains
+no cursor titles. A title is rendered only while its own exact read succeeds.
+If no child can be read, no profile is rendered. No UID, credential, list,
+redirect, worker or arbitrary URL is used. Expert items are not in this pilot.
 
-**Not a live collection contract yet.** The existing vector creator catalog
-uses account IDs and verified display-name reads; the Expert feed does not
-provide the alias mapping. A separately reviewed, trusted projection must
-bind an explicit alias to a single public creator and use current enabled,
-visible and non-erased state for both creator and featured rows at read time.
-A browser-exposed document must contain only the three safe fields. Any private
-binding, generation or evidence belongs outside it. Require exact guest get
-only; deny list and all client writes. Evaluate existing account hiding, per
-cursor visibility, erasure, stale projection, and revocation in Emulator before
-deploying the Preview rules. An hourly cached file alone cannot authorize a
-live profile. Do not create a public alias by guessing a UID or hashing one
-client-side. The app does not expose the legacy creator path as a fallback.
+See [the rollout checklist](../../community/firebase-preview/PUBLIC_CREATOR_CARD_ROLLOUT.md)
+for the default-off Rules, trusted writer, and limitations. The real Preview
+configuration, approval and signed link remain separate from this source draft.
 
 No certificate is seeded. After an authorized compatible Preview has passed
 signing verification, use SDK `apksigner` and `apkanalyzer` on that exact

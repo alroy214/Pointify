@@ -15,14 +15,21 @@ class PublicCreatorLinkTest {
     }
 
     @Test
-    fun firestoreRequestTargetsOnlyTheExactPublicPreviewDocument() {
+    fun firestoreRequestTargetsOnlyTheExactPublicPreviewPaths() {
+        val item = "1234567890abcdef0123456789abcdef"
+        val index = "projects/pointify-community-preview/databases/(default)/" +
+            "documents/publicCreatorProfiles/" + alias
+        assertEquals(index, PublicCreatorLink.publicDocument(alias))
+        assertEquals("$index/items/$item", PublicCreatorLink.publicItem(alias, item))
         assertEquals(
-            "https://firestore.googleapis.com/v1/projects/pointify-community-preview/" +
-                "databases/(default)/documents/publicCreatorCards/" + alias,
-            PublicCreatorLink.firestoreUrl(alias)
+            "https://firestore.googleapis.com/v1/$index",
+            PublicCreatorLink.firestoreUrl(index)
         )
         assertThrows(IllegalArgumentException::class.java) {
-            PublicCreatorLink.firestoreUrl("$alias/other")
+            PublicCreatorLink.publicItem(alias, "$item/other")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            PublicCreatorLink.publicDocument("$alias/other")
         }
     }
 

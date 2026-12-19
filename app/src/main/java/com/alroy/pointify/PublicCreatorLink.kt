@@ -3,7 +3,7 @@ package com.alroy.pointify
 internal object PublicCreatorLink {
     private const val URL_PREFIX = "https://pointify-expert-preview.vercel.app/community/creator/"
     private const val FIRESTORE_DOCUMENT =
-        "projects/pointify-community-preview/databases/(default)/documents/publicCreatorCards/"
+        "projects/pointify-community-preview/databases/(default)/documents/publicCreatorProfiles/"
     private val aliasFormat = Regex("[a-f0-9]{32}")
 
     fun alias(value: String?): String? =
@@ -15,8 +15,14 @@ internal object PublicCreatorLink {
         return FIRESTORE_DOCUMENT + alias
     }
 
-    fun firestoreUrl(alias: String): String =
-        "https://firestore.googleapis.com/v1/" + publicDocument(alias)
+    fun publicItem(alias: String, item: String): String {
+        require(validOpaqueId(item))
+        return publicDocument(alias) + "/items/" + item
+    }
+
+    fun validOpaqueId(value: String): Boolean = aliasFormat.matches(value)
+
+    fun firestoreUrl(document: String): String = "https://firestore.googleapis.com/v1/$document"
 
     fun url(alias: String): String {
         require(aliasFormat.matches(alias))

@@ -152,8 +152,7 @@ def _status(db, uid, job, review, clock):
     if review:
         if state != "ready" or not item or item.get("ownerUid") != uid:
             raise Unavailable()
-        now = clock()
-        _recent_review(item, now)
+        _recent_review(item, clock())
         return {"status": "ready_for_review", **_wire_image(item)}
     if state == "published":
         return {"status": "published", "id": trusted["publicationId"]}
@@ -281,7 +280,8 @@ def _publish(db, uid, job, reviewed, clock, *, parallel_operations=False, expect
             return doc_id
         if state.get("status") != "ready" or not item or item.get("ownerUid") != uid or public:
             raise Conflict()
-        _recent_review(item, clock())
+        now = clock()
+        _recent_review(item, now)
         if (not compare_digest(state.get("reviewSha256", ""), reviewed)
                 or not compare_digest(_wire_image(item)["sha256"], reviewed)):
             raise Conflict()

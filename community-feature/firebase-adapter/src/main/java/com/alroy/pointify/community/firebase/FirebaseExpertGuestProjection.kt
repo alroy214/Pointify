@@ -59,14 +59,14 @@ internal fun decodeExpertGuestImagePage(cursor: String?, response: ByteArray): E
     val fields = guestFields("communityGalleryImagePages/${cursor ?: "latest"}", response)
     require(fields.keys().asSequence().toSet() == setOf("schema", "ids", "next"))
     require(fields.typed("schema", "integerValue") == "1")
-    val values = fields.typed("ids", "arrayValue") as JSONObject
+    val values = requireNotNull(fields.typed("ids", "arrayValue") as? JSONObject)
     val array = values.optJSONArray("values") ?: JSONArray()
     require(values.length() == 0 || (values.length() == 1 && values.optJSONArray("values") != null))
     require(array.length() <= guestImagePageSize)
     val ids = List(array.length()) { index ->
         val id = array.getJSONObject(index)
         require(id.length() == 1)
-        (id.get("stringValue") as String).also { require(guestAssetId.matches(it)) }
+        requireNotNull(id.get("stringValue") as? String).also { require(guestAssetId.matches(it)) }
     }
     require(ids.toSet().size == ids.size)
     val nextField = fields.getJSONObject("next")
@@ -74,7 +74,7 @@ internal fun decodeExpertGuestImagePage(cursor: String?, response: ByteArray): E
         require(fields.typed("next", "nullValue") == JSONObject.NULL)
         null
     } else {
-        (fields.typed("next", "stringValue") as String).also {
+        requireNotNull(fields.typed("next", "stringValue") as? String).also {
             require(guestImagePageKey.matches(it) && it != cursor && ids.size == guestImagePageSize)
         }
     }

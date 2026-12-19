@@ -453,12 +453,10 @@ private class StudioContent(
         )
     }
 
-    private val canEditNewDesign: Boolean get() = runtime.idle && !bindings.editor.isDirty
+    private val canEditNewDesign: Boolean get() = runtime.idle
 
     private fun editNewDesign() {
-        if (!canEditNewDesign) return
-        bindings.editor.select(StudioState().draft, profileId = null, local = true)
-        navigation.openDetail(Screen.Editor, DetailAnchor.Top)
+        if (canEditNewDesign) navigation.openNewEditor()
     }
 
     @Composable
@@ -831,6 +829,7 @@ private class StudioPointerControls(
 
 /** A destination is data, not a captured UI callback. */
 private sealed interface StudioDestination {
+    data object NewEditor : StudioDestination
     data class Home(val section: Screen?) : StudioDestination
     data class Detail(val screen: Screen, val anchor: DetailAnchor? = null) :
         StudioDestination
@@ -877,6 +876,8 @@ internal class StudioNavigationState(
         screenName.value = section.name
     }
 
+    fun openNewEditor() = requestExit(StudioDestination.NewEditor)
+
     fun back() = requestExit(StudioDestination.Home(null))
 
     fun select(section: Screen) {
@@ -903,7 +904,7 @@ internal class StudioNavigationState(
     fun confirmExit() {
         val destination = pendingExit ?: return
         pendingExit = null
-        leaveEditor(destination)
+        go(destination, restoreEditor = true)
     }
 
     fun resetToHome() {
@@ -915,11 +916,15 @@ internal class StudioNavigationState(
     private fun requestExit(destination: StudioDestination) {
         if (!canLeave()) return
         if (page != Screen.Editor) {
-            go(destination)
+            if (destination == StudioDestination.NewEditor && editor.isDirty) {
+                pendingExit = destination
+            } else {
+                go(destination)
+            }
             return
         }
         cancelPreview()
-        if (editor.isDirty) pendingExit = destination else leaveEditor(destination)
+        if (editor.isDirty) pendingExit = destination else go(destination, restoreEditor = true)
     }
 
     private fun finishEditor() {
@@ -927,13 +932,13 @@ internal class StudioNavigationState(
         editor.restoreFromHome()
     }
 
-    private fun leaveEditor(destination: StudioDestination) {
-        finishEditor()
-        go(destination)
-    }
-
-    private fun go(destination: StudioDestination) {
+    private fun go(destination: StudioDestination, restoreEditor: Boolean = false) {
+        if (restoreEditor) finishEditor()
         when (destination) {
+            StudioDestination.NewEditor -> {
+                openDetail(Screen.Editor, DetailAnchor.Top)
+                editor.select(StudioState().draft, profileId = null, local = true)
+            }
             is StudioDestination.Home -> {
                 if (page == Screen.Community && destination.section != null) {
                     scroll.prepareHomePositioning()

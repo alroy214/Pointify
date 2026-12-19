@@ -12,6 +12,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.filterToOne
 import androidx.compose.ui.test.hasAnyAncestor
@@ -39,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.alroy.pointify.core.StudioState
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
@@ -320,6 +322,41 @@ class StudioNavigationTest {
             ).fetchSemanticsNode().config[SemanticsProperties.Text]
         )
         assertSavedDesignActions()
+    }
+
+    @Test fun editNewCursorUsesFreshDefaultsWithoutChangingHome() {
+        select("Editor")
+        val size = compose.onNodeWithContentDescription("Size").performScrollTo()
+        size.performSemanticsAction(SemanticsActions.SetProgress) { it(48f) }
+        val previous = size.fetchSemanticsNode()
+            .config[SemanticsProperties.ProgressBarRangeInfo].current
+        assertTrue(previous != StudioState().draft.sizeDp)
+
+        select("Library")
+        val editNew = compose.onNodeWithTag("home-library-edit-new")
+        centerInViewport("studio-main-scroll", editNew)
+        editNew.assertIsDisplayed().assertIsEnabled().performTouchInput { click() }
+        compose.onNodeWithTag("save-new-design").assertExists()
+        compose.onNodeWithTag("save-design").assertDoesNotExist()
+        assertEquals(
+            StudioState().draft.sizeDp,
+            size.performScrollTo().fetchSemanticsNode()
+                .config[SemanticsProperties.ProgressBarRangeInfo].current,
+            0.1f
+        )
+
+        compose.onNodeWithTag("studio-back").performClick()
+        compose.onNodeWithText("Leave Customize?").assertDoesNotExist()
+        mainList().assertIsDisplayed()
+        val homeSize = compose.onNode(
+            hasContentDescription("Size") and hasAnyAncestor(hasTestTag("stage-Editor"))
+        )
+        assertEquals(
+            previous,
+            homeSize.performScrollTo().fetchSemanticsNode()
+                .config[SemanticsProperties.ProgressBarRangeInfo].current,
+            0.1f
+        )
     }
 
     @Test fun explicitSuggestedLinkReopensAtTopAfterScrolling() {

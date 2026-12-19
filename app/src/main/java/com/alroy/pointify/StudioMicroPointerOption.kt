@@ -174,7 +174,11 @@ private fun StarterMicroShapes(design: PointerDesign, choose: (MicroPointerStyle
 @Composable
 private fun SavedMicroShapes(profiles: List<SavedPointer>, choose: (SavedPointer) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(stringResource(R.string.micro_pointer_library_hint))
+        Text(stringResource(R.string.micro_pointer_inception))
+        Text(
+            stringResource(R.string.micro_pointer_library_hint),
+            style = MaterialTheme.typography.bodySmall
+        )
         LazyColumn(Modifier.heightIn(max = 240.dp)) {
             items(profiles, key = { it.id }) { profile ->
                 OutlinedButton(

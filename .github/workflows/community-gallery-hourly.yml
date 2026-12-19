@@ -51,6 +51,9 @@ jobs:
           persist-credentials: false
       - name: Install existing pinned Firestore reader dependencies before authentication
         run: python3 -m pip install -r prototypes/expert-community-publisher/requirements.txt
+      - name: Install the existing preview renderer dependency only for opt-in in-memory preparation
+        if: vars.POINTIFY_GALLERY_OPERATION_PREPARE_ENABLED == '1'
+        run: python3 -m pip install CairoSVG==2.8.2
       - name: Open existing Preview read-only session
         id: auth
         uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77
@@ -69,7 +72,8 @@ jobs:
           FIREBASE_PREVIEW_READ_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
           OPERATION_ID: ${{ inputs.gallery_operation }}
           POINTIFY_GALLERY_OPERATION_WAIT_ENABLED: ${{ vars.POINTIFY_GALLERY_OPERATION_WAIT_ENABLED }}
-          PYTHONPATH: scripts:prototypes/expert-community-publisher
+          POINTIFY_GALLERY_OPERATION_PREPARE_ENABLED: ${{ vars.POINTIFY_GALLERY_OPERATION_PREPARE_ENABLED }}
+          PYTHONPATH: scripts:prototypes/expert-community-publisher:prototypes/expert-community-publisher/recipe-v2
         run: python3 scripts/wait_gallery_operation.py "$OPERATION_ID"
 
   stage-assets:

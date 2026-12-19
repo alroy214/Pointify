@@ -58,15 +58,21 @@ def preview_png(kind, profile):
         return output.getvalue()
 
 
-def build(db, readme, *, cutoff):
+def build(db, readme, *, cutoff, operation_gate=None, selection_gate=None):
     """Package only the newest eligible three, in one read-only snapshot."""
     if db.prefix != PREFIX:
         raise Unavailable()
     stage(readme, [])  # Validate one managed block and the fixed featured inventory.
 
     def read(tx):
-        community, gallery = db.read(tx, ("config", "community"), ("config", "communityGallery"),
-                                     mask=["enabled", "publicReadEnabled"])
+        if operation_gate is not None:
+            operation = operation_gate(db, tx)
+        else:
+            operation = None
+        options = {"mask": ["enabled", "publicReadEnabled"]}
+        if operation_gate is not None:
+            options["require_complete"] = True
+        community, gallery = db.read(tx, ("config", "community"), ("config", "communityGallery"), **options)
         if (community is None or gallery is None
                 or community.fields.get("enabled") is not True
                 or community.fields.get("publicReadEnabled") is not True
@@ -80,6 +86,8 @@ def build(db, readme, *, cutoff):
         headings, images, links = [], [], []
         for identifier in selected:
             kind = meta[identifier]["kind"]
+            if selection_gate is not None:
+                selection_gate(db, tx, bindings[identifier], operation)
             profile = package_selected_profile(db, tx, bindings[identifier])
             preview = preview_png(kind, profile)
             stem = "cursor-" + sha256(identifier.encode("ascii") + sha256(profile).digest() + sha256(preview).digest()).hexdigest()

@@ -100,23 +100,70 @@ def wait_then_authorize(operation, read, authorize, **wait_options):
         return False
 
 
-def _read_only_firestore(token):
+def _review_gallery_query(body):
+    if set(body) != {"transaction", "structuredQuery"}:
+        return False
+    q = body["structuredQuery"]
+    if type(q) is not dict:
+        return False
+    source = q.get("from")
+    where = q.get("where")
+    selected = q.get("select")
+    if (type(source) is not list or len(source) != 1 or type(source[0]) is not dict
+            or source[0].keys() != {"collectionId"} or type(where) is not dict
+            or where.keys() != {"fieldFilter"} or type(selected) is not dict
+            or selected.keys() != {"fields"}):
+        return False
+    fields = selected["fields"]
+    if type(fields) is not list or not all(type(row) is dict and row.keys() == {"fieldPath"} for row in fields):
+        return False
+    collection = source[0]["collectionId"]
+    keys = {row["fieldPath"] for row in fields}
+    expected = {
+        "designs": {"status", "ownerUid", "publishedAt", "hasImage", "version", "pointer"},
+        "expertV2PublicMedia": {"status", "ownerKey", "publishedAt", "mime", "hotspotX", "hotspotY",
+                                "publicationVisibility"},
+        "expertV2TrustedJobs": {"status", "owner", "publicationId"},
+    }
+    if collection not in expected or keys != expected[collection] or len(fields) != len(keys):
+        return False
+    eq = where["fieldFilter"]
+    if collection == "expertV2TrustedJobs":
+        return (set(q) == {"from", "select", "where", "limit"} and type(q["limit"]) is int and q["limit"] == 2
+                and type(eq) is dict and set(eq) == {"field", "op", "value"}
+                and eq["field"] == {"fieldPath": "publicationId"} and eq["op"] == "EQUAL"
+                and type(eq["value"]) is dict and set(eq["value"]) == {"stringValue"}
+                and type(eq["value"]["stringValue"]) is str and OPAQUE.fullmatch(eq["value"]["stringValue"]) is not None)
+    order = [dict(field={"fieldPath": key}, direction="DESCENDING")
+             for key in (("__name__",) if collection == "expertV2PublicMedia" else ("publishedAt", "__name__"))]
+    return (set(q) == {"from", "select", "where", "limit", "orderBy"} and type(q["limit"]) is int and q["limit"] == 49
+            and q["orderBy"] == order
+            and eq == {"field": {"fieldPath": "status"}, "op": "EQUAL", "value": {"stringValue": "published"}})
+
+
+def _read_only_firestore(token, *, prepare=False):
     from firestore_server import Firestore, FirestoreError
 
     class PreviewOperationReader(Firestore):
         def request(self, method, suffix, body=None):
-            if (method != "POST" or suffix not in (":beginTransaction", ":batchGet", ":rollback")
+            allowed = (":beginTransaction", ":batchGet", ":rollback", ":runQuery") if prepare else (
+                ":beginTransaction", ":batchGet", ":rollback"
+            )
+            if (method != "POST" or suffix not in allowed
                     or type(body) is not dict
                     or (suffix == ":beginTransaction" and body != {"options": {"readOnly": {}}})
                     or (suffix != ":beginTransaction" and not body.get("transaction"))):
                 raise ValueError("Preview operation transport is read only.")
+            if suffix == ":runQuery" and not _review_gallery_query(body):
+                raise ValueError("Query is outside the existing public gallery preparation.")
             request = Request(self.url + suffix, data=json.dumps(body).encode(), method="POST",
                               headers={"Authorization": "Bearer " + token, "Content-Type": "application/json",
                                        "Accept": "application/json", "Cache-Control": "no-cache"})
             try:
                 with build_opener(NoRedirect()).open(request, timeout=8) as response:
-                    raw = response.read(131_073)
-                    if len(raw) > 131_072 or response.headers.get_content_type() != "application/json":
+                    maximum = 1_048_576 if prepare else 131_072
+                    raw = response.read(maximum + 1)
+                    if len(raw) > maximum or response.headers.get_content_type() != "application/json":
                         raise ValueError("Invalid Preview authorization response.")
                     return json.loads(raw)
             except HTTPError:
@@ -134,13 +181,27 @@ def main(argv, env):
         raise SystemExit("Exact Preview operation wait unavailable.")
     token = env.get("FIREBASE_PREVIEW_READ_ACCESS_TOKEN", "")
     from authorize_gallery_operation import authorize_current_ready_operation
+    from firebase_gallery_catalog import Unavailable
     from firestore_server import FirestoreError
     try:
-        db = _read_only_firestore(token)
+        prepare = env.get("POINTIFY_GALLERY_OPERATION_PREPARE_ENABLED") == "1"
+        db = _read_only_firestore(token, prepare=prepare)
         ready = wait_then_authorize(
             argv[1], lambda operation, timeout: read_operation(operation, token, timeout),
             lambda operation: authorize_current_ready_operation(db, opaque_operation=operation),
         )
+        if ready and prepare:
+            from datetime import datetime, timezone
+            from pathlib import Path
+            from prepare_current_operation_gallery import prepare_current_operation_gallery
+            # Only the repository's checked-out README. Never write or export the returned bundle.
+            readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+            cutoff = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+            try:
+                prepare_current_operation_gallery(db, readme, opaque_operation=argv[1], cutoff=cutoff,
+                                                  review_enabled=True)
+            except Unavailable:
+                ready = False
     except (ValueError, OSError, TypeError, KeyError, FirestoreError):
         raise SystemExit("Exact Preview operation wait unavailable.") from None
     # Review-only result; never exports an authorization to write/publish.

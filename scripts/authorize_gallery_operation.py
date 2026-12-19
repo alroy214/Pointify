@@ -70,7 +70,7 @@ def _valid_ready(db, tx, operation):
             or canonical.version != authority.version or canonical.version != pointer.version
             or canonical.version != receipt.version):
         raise Unavailable()
-    return True
+    return action, public
 
 
 def authorize_current_ready_operation(db, *, opaque_operation):
@@ -81,6 +81,7 @@ def authorize_current_ready_operation(db, *, opaque_operation):
     def read(tx):
         if not tx:
             raise Unavailable()
-        return _valid_ready(db, tx, opaque_operation), []
+        _valid_ready(db, tx, opaque_operation)
+        return True, []
 
     return db.transact(read, read_only=True)

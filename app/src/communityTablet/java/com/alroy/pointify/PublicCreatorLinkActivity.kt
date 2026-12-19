@@ -58,7 +58,9 @@ class PublicCreatorLinkActivity : ComponentActivity() {
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            TextButton(onClick = { finish() }) { Text(stringResource(R.string.public_creator_close)) }
+            TextButton(onClick = { finish() }) {
+                Text(stringResource(R.string.public_creator_close))
+            }
             if (loading) {
                 CircularProgressIndicator()
             } else {
@@ -90,16 +92,15 @@ private fun fetchPublicCreator(alias: String): PublicCreatorCard? {
         connection.readTimeout = PUBLIC_CREATOR_TIMEOUT_MS
         connection.useCaches = false
         connection.setRequestProperty("Accept", "application/json")
-        if (connection.responseCode != HttpURLConnection.HTTP_OK ||
-            connection.contentType?.substringBefore(';')?.trim() != "application/json"
-        ) return null
+        require(connection.responseCode == HttpURLConnection.HTTP_OK)
+        require(connection.contentType?.substringBefore(';')?.trim() == "application/json")
         val body = ByteArrayOutputStream()
         connection.inputStream.use { input ->
             val buffer = ByteArray(CREATOR_READ_CHUNK)
             while (true) {
                 val size = input.read(buffer)
                 if (size < 0) break
-                if (body.size() + size > MAX_CREATOR_BYTES) return null
+                require(body.size() + size <= MAX_CREATOR_BYTES)
                 body.write(buffer, 0, size)
             }
         }
@@ -109,15 +110,14 @@ private fun fetchPublicCreator(alias: String): PublicCreatorCard? {
     }
 }
 
-private fun parsePublicCreator(raw: String, alias: String): PublicCreatorCard? {
+private fun parsePublicCreator(raw: String, alias: String): PublicCreatorCard {
     val json = JSONObject(raw)
-    if (json.keys().asSequence().toSet() != setOf("alias", "name", "designs") ||
-        json.opt("alias") != alias
-    ) return null
-    val name = publicLabel(json.opt("name")) ?: return null
-    val designs = json.optJSONArray("designs") ?: return null
-    if (designs.length() !in 1..MAX_PUBLIC_DESIGNS) return null
-    val labels = (0 until designs.length()).map { publicLabel(designs.opt(it)) ?: return null }
+    require(json.keys().asSequence().toSet() == setOf("alias", "name", "designs"))
+    require(json.opt("alias") == alias)
+    val name = requireNotNull(publicLabel(json.opt("name")))
+    val designs = requireNotNull(json.optJSONArray("designs"))
+    require(designs.length() in 1..MAX_PUBLIC_DESIGNS)
+    val labels = (0 until designs.length()).map { requireNotNull(publicLabel(designs.opt(it))) }
     return PublicCreatorCard(name, labels)
 }
 

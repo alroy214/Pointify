@@ -6,6 +6,7 @@ import org.junit.Test
 
 class PublicCreatorLinkTest {
     private val alias = "0123456789abcdef0123456789abcdef"
+    private val host = "pointify-expert-preview.vercel.app"
 
     @Test
     fun acceptsTheExactCanonicalPreviewLink() {
@@ -17,8 +18,8 @@ class PublicCreatorLinkTest {
         val valid = PublicCreatorLink.url(alias)
         listOf(
             valid.replace("https://", "http://"),
-            valid.replace(PublicCreatorLink.HOST, "example.com"),
-            valid.replace(PublicCreatorLink.HOST, PublicCreatorLink.HOST + ":443"),
+            valid.replace(host, "example.com"),
+            valid.replace(host, host + ":443"),
             valid.replace("/creator/", "/creator/%30"),
             valid.replace(alias, alias.uppercase()),
             valid + "/",

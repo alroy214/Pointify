@@ -21,6 +21,7 @@ class GitHub:
     def __init__(self, fail_update=False):
         self.fail_update = fail_update
         self.calls = []
+        self.candidate = None
         self.readme_content = SOURCE
         self.current = {OLD + ".svg": asset(OLD + ".svg", b"fixture", 23)}
 
@@ -38,11 +39,11 @@ class GitHub:
         self.current[name] = asset(name, payload, len(self.current) + 25)
         return self.current[name]
 
-    def put_readme(self, text, sha):
-        self.calls.append(("readme", sha))
+    def stage_candidate(self, block):
+        self.calls.append(("stage", block))
         if self.fail_update:
-            raise Halt("protected README")
-        self.readme_content = text
+            raise Halt("rejected branch update")
+        self.candidate = block
 
     def delete_asset(self, number):
         self.calls.append(("delete", number))
@@ -50,15 +51,21 @@ class GitHub:
 
 
 class GitHubPublish(unittest.TestCase):
-    def test_upload_then_readme_then_delete_idempotently(self):
+    def test_upload_then_wait_for_normal_pr_then_delete_idempotently(self):
         gh = GitHub()
-        self.assertEqual((1, 1), publish(gh, FRESH, FILES))
+        self.assertEqual((1, 0, True), publish(gh, FRESH, FILES))
         self.assertEqual(gh.calls, [("upload", STEM + ".pointify"), ("upload", STEM + ".svg"),
-                                    ("readme", "blob"), ("delete", 23)])
+                                    ("stage", FRESH)])
+        self.assertIn(OLD + ".svg", gh.current)
+        self.assertEqual(SOURCE, gh.readme_content)
+        gh.readme_content = SOURCE.replace("\nold\n", gh.candidate)
+        gh.calls.clear()
+        self.assertEqual((1, 1, False), publish(gh, FRESH, FILES))
+        self.assertEqual(gh.calls, [("delete", 23)])
         self.assertTrue(gh.readme_content.startswith("before\n"))
         self.assertTrue(gh.readme_content.endswith("\nafter"))
         gh.calls.clear()
-        self.assertEqual((1, 0), publish(gh, FRESH, FILES))
+        self.assertEqual((1, 0, False), publish(gh, FRESH, FILES))
         self.assertEqual(gh.calls, [])
 
     def test_denied_readme_update_never_deletes_existing_release_assets(self):

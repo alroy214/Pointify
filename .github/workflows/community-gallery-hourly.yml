@@ -7,6 +7,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/community-gallery-hourly.yml'
+      - 'README.md'
   pull_request:
     paths:
       - '.github/workflows/community-gallery-hourly.yml'
@@ -57,7 +58,7 @@ jobs:
         env:
           GOOGLE_CLOUD_PROJECT: pointify-community-preview
           GH_TOKEN: ${{ github.token }}
-          POINTIFY_GALLERY_GITHUB_PUBLISH_ENABLED: ${{ vars.POINTIFY_GALLERY_GITHUB_PUBLISH_ENABLED == '0' && '0' || '1' }}
+          POINTIFY_GALLERY_GITHUB_PUBLISH_ENABLED: ${{ vars.POINTIFY_GALLERY_GITHUB_PUBLISH_ENABLED }}
           FIREBASE_PREVIEW_READ_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
           PYTHONPATH: scripts:prototypes/expert-community-publisher:prototypes/expert-community-publisher/recipe-v2
         run: |

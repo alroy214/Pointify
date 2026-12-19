@@ -18,6 +18,8 @@ on:
       - '.github/workflows/publish-pr-preview.yml'
       - '.github/workflows/community-gallery-hourly.yml'
       - 'scripts/publish_readme_gallery.py'
+      - 'scripts/publish_github_gallery.py'
+      - 'scripts/test_publish_github_gallery.py'
 permissions:
   contents: read
 jobs:

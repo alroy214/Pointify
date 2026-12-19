@@ -1,0 +1,84 @@
+from base64 import b64encode
+import json
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from firebase_gallery_catalog import Unavailable
+from firebase_gallery_sources import PREFIX
+from firebase_gallery_projection import token
+from stage_github_gallery import build
+
+README = """# Pointify
+### Featured cursors
+| **Neon Edge** | **Amethyst** | **Phantom** |
+<!-- community-gallery:begin -->
+old
+<!-- community-gallery:end -->
+footer
+"""
+STAMP = "2026-12-18T00:00:00Z"
+CUTOFF = "2026-12-19T00:00:00Z"
+
+
+class Firebase:
+    prefix = PREFIX
+    enabled = True
+    def transact(self, callback, *, read_only):
+        assert read_only is True
+        value, writes = callback("same-snapshot")
+        assert not writes
+        return value
+
+    def read(self, tx, *paths, mask):
+        assert tx == "same-snapshot"
+        assert paths == (("config", "community"), ("config", "communityGallery"))
+        return [SimpleNamespace(fields={"enabled": self.enabled, "publicReadEnabled": True})] * 2
+
+
+def mock_package(db, tx, binding):
+    assert tx == "same-snapshot"
+    shape = {"shape": "Arrow", "fill": -1, "outline": -2, "opacity": 1, "size": 28, "stroke": 1}
+    if binding["kind"] == "expert":
+        shape["image"] = b64encode(b"synthetic image bytes").decode("ascii")
+    return json.dumps(shape).encode()
+
+
+class GitHubGallery(unittest.TestCase):
+    @patch("stage_github_gallery.package_selected_profile", side_effect=mock_package)
+    @patch("stage_github_gallery.read_verified_sources")
+    def test_mixed_newest_three_and_preserve_featured(self, source, package):
+        newest = "2026-12-18T21:00:00Z"
+        newer = "2026-12-18T01:00:00Z"
+        vectors = [{"sourceId": "fixture_1", "publishedAt": newest},
+                   {"sourceId": "fixture_2", "publishedAt": STAMP},
+                   {"sourceId": "fixture_3", "publishedAt": "2026-12-17T00:00:00Z"}]
+        expert = [{"sourceId": "a" * 64, "ownerUid": "fixture", "publishedAt": newer}]
+        source.return_value = vectors, expert, True, True
+        files = build(Firebase(), README, cutoff=CUTOFF)
+        expert_id = token("expert", "a" * 64, newer)
+        newest_id = token("vector", "fixture_1", newest)
+        self.assertEqual(len(files), 7)
+        self.assertEqual(files[expert_id + ".png"], b"synthetic image bytes")
+        self.assertTrue(files[newest_id + ".svg"].startswith(b"<svg"))
+        text = files["README.md"].decode()
+        self.assertLess(text.index(newest_id), text.index(expert_id))
+        self.assertIn("| **Neon Edge** | **Amethyst** | **Phantom** |", text)
+        self.assertTrue(text.endswith("footer\n"))
+        self.assertNotIn("old\n", text)
+        self.assertEqual(package.call_count, 3)
+
+    @patch("stage_github_gallery.read_verified_sources")
+    def test_explicit_empty_and_partial_reads_differ(self, source):
+        source.return_value = [], [], True, True
+        self.assertIn(b"No public Community cursors", build(Firebase(), README, cutoff=CUTOFF)["README.md"])
+        source.return_value = [], [], False, True
+        with self.assertRaises(Unavailable):
+            build(Firebase(), README, cutoff=CUTOFF)
+
+    @patch("stage_github_gallery.package_selected_profile", side_effect=Unavailable())
+    @patch("stage_github_gallery.read_verified_sources")
+    def test_failed_package_does_not_return_a_partial_bundle(self, source, package):
+        source.return_value = [{"sourceId": "fixture_1", "publishedAt": STAMP}], [], True, True
+        with self.assertRaises(Unavailable):
+            build(Firebase(), README, cutoff=CUTOFF)

@@ -7,7 +7,9 @@ import android.view.KeyEvent
 import android.view.Window
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -67,10 +69,7 @@ class CreatorPortfolioPreviewTest {
                         onViewCreator = moderation::openCreator
                     )
                     CommunityModerationDialogs(moderation) { _, modifier ->
-                        val owner = generateSequence(LocalView.current.parent) { it.parent }
-                            .filterIsInstance<DialogWindowProvider>().firstOrNull()
-                        SideEffect { creatorWindow.set(owner?.window) }
-                        Text("Cursor preview", modifier)
+                        CaptureCreatorWindow(creatorWindow, modifier)
                     }
                 }
             }
@@ -101,6 +100,14 @@ class CreatorPortfolioPreviewTest {
                 gallery.close()
             }
         }
+    }
+
+    @Composable
+    private fun CaptureCreatorWindow(window: AtomicReference<Window?>, modifier: Modifier) {
+        val owner = generateSequence(LocalView.current.parent) { it.parent }
+            .filterIsInstance<DialogWindowProvider>().firstOrNull()
+        SideEffect { window.set(owner?.window) }
+        Text("Cursor preview", modifier)
     }
 
     private fun pressAndroidBack(creatorWindow: AtomicReference<Window?>) {

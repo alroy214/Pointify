@@ -3,6 +3,7 @@ from base64 import b64decode
 from datetime import datetime, timezone
 from hashlib import sha256
 from io import BytesIO
+from xml.etree import ElementTree
 import argparse
 import json
 import os
@@ -39,7 +40,18 @@ def preview_png(kind, profile):
     from PIL import Image
     if kind == "vector":
         from cairosvg import svg2png
-        return svg2png(bytestring=vector_svg(profile), output_width=100, output_height=100)
+        svg = vector_svg(profile)
+        # CairoSVG does not honor the browser's non-scaling stroke on ModernDex.
+        # Its path uses a 24px grid scaled to 100px, so compensate before rasterizing.
+        if json.loads(profile)["shape"] == "ModernDex":
+            root = ElementTree.fromstring(svg)
+            path = root.find("{http://www.w3.org/2000/svg}path")
+            if path is None or path.attrib.get("vector-effect") != "non-scaling-stroke":
+                raise Unavailable()
+            del path.attrib["vector-effect"]
+            path.set("stroke-width", f'{float(path.attrib["stroke-width"]) * 24 / 100:.8g}')
+            svg = ElementTree.tostring(root)
+        return svg2png(bytestring=svg, output_width=100, output_height=100)
     source = b64decode(json.loads(profile)["image"], validate=True)
     with Image.open(BytesIO(source), formats=("PNG",)) as opened:
         if not 1 <= opened.width <= 256 or not 1 <= opened.height <= 256:

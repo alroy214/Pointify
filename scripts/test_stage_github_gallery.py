@@ -10,7 +10,7 @@ from PIL import Image
 from firebase_gallery_catalog import Unavailable
 from firebase_gallery_sources import PREFIX, _expert_publication_time, _listed
 from firestore_server import Timestamp
-from stage_github_gallery import build, cursor_caption
+from stage_github_gallery import build, cursor_caption, preview_png
 
 README = """# Pointify
 ### Featured cursors
@@ -50,6 +50,15 @@ def mock_package(db, tx, binding):
 
 
 class GitHubGallery(unittest.TestCase):
+    def test_modern_dex_preserves_its_fill_instead_of_scaling_the_stroke_twice(self):
+        profile = {"shape": "ModernDex", "fill": -8622593, "outline": -9243169,
+                   "opacity": 1, "size": 36, "stroke": 2}
+        with Image.open(BytesIO(preview_png("vector", json.dumps(profile).encode()))) as decoded:
+            colors = {color: count for count, color in decoded.getcolors(10_000)}
+        fill = ((profile["fill"] >> 16) & 255, (profile["fill"] >> 8) & 255, profile["fill"] & 255, 255)
+        stroke = ((profile["outline"] >> 16) & 255, (profile["outline"] >> 8) & 255, profile["outline"] & 255, 255)
+        self.assertGreater(colors.get(fill, 0), colors.get(stroke, 0))
+
     def test_captions_use_exact_curated_artwork_not_profile_text(self):
         image = b"exact selected artwork"
         known = ("expert", sha256(image).hexdigest())

@@ -4,13 +4,8 @@ import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
-import android.view.Window
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -19,7 +14,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.window.DialogWindowProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import com.alroy.pointify.community.CommunityCategory
 import com.alroy.pointify.community.CommunityModerationController
@@ -33,7 +27,6 @@ import com.alroy.pointify.community.DesignSocialState
 import com.alroy.pointify.community.GalleryDesign
 import com.alroy.pointify.community.InMemoryGalleryRepository
 import com.alroy.pointify.community.ReportReason
-import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -56,7 +49,6 @@ class CreatorPortfolioPreviewTest {
         val gallery = CommunityViewModel(catalog, FixtureBridge)
         val moderation =
             CommunityModerationController(gallery, FixtureBridge, catalog, FixtureBridge, "viewer")
-        val creatorWindow = AtomicReference<Window?>()
         try {
             compose.setContent {
                 MaterialTheme {
@@ -69,7 +61,7 @@ class CreatorPortfolioPreviewTest {
                         onViewCreator = moderation::openCreator
                     )
                     CommunityModerationDialogs(moderation) { _, modifier ->
-                        CaptureCreatorWindow(creatorWindow, modifier)
+                        Text("Cursor preview", modifier)
                     }
                 }
             }
@@ -83,7 +75,9 @@ class CreatorPortfolioPreviewTest {
             compose.onNodeWithTag("community-creator-creations").assertIsDisplayed()
             compose.onNodeWithTag("community-creator-back").assertHasClickAction().performClick()
             compose.onNodeWithText(same.title).assertIsDisplayed().assertHasClickAction()
-            pressAndroidBack(creatorWindow)
+            // Wait for the restored list to settle, then send one real Android Back to the foreground.
+            compose.waitForIdle()
+            injectBackKey()
             compose.waitUntil(timeoutMillis = 5_000) {
                 compose.onAllNodesWithTag(
                     "community-creator-creations"
@@ -100,27 +94,6 @@ class CreatorPortfolioPreviewTest {
                 gallery.close()
             }
         }
-    }
-
-    @Composable
-    private fun CaptureCreatorWindow(window: AtomicReference<Window?>, modifier: Modifier) {
-        val owner = generateSequence(LocalView.current.parent) { it.parent }
-            .filterIsInstance<DialogWindowProvider>().firstOrNull()
-        SideEffect { window.set(owner?.window) }
-        Text("Cursor preview", modifier)
-    }
-
-    private fun pressAndroidBack(creatorWindow: AtomicReference<Window?>) {
-        // Read focus from the actual Compose Dialog window, not merged accessibility text.
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        compose.waitUntil(timeoutMillis = 5_000) {
-            var hasFocus = false
-            instrumentation.runOnMainSync {
-                hasFocus = creatorWindow.get()?.decorView?.hasWindowFocus() == true
-            }
-            hasFocus
-        }
-        injectBackKey()
     }
 
     private fun injectBackKey() {

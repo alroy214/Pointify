@@ -347,10 +347,13 @@ class StudioNavigationTest {
 
         compose.onNodeWithTag("studio-back").performClick()
         compose.onNodeWithText("Leave Customize?").assertDoesNotExist()
-        select("Editor")
+        mainList().assertIsDisplayed()
+        val homeSize = compose.onNode(
+            hasContentDescription("Size") and hasAnyAncestor(hasTestTag("stage-Editor"))
+        )
         assertEquals(
             previous,
-            size.performScrollTo().fetchSemanticsNode()
+            homeSize.performScrollTo().fetchSemanticsNode()
                 .config[SemanticsProperties.ProgressBarRangeInfo].current,
             0.1f
         )

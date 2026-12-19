@@ -1,4 +1,5 @@
 from base64 import b64encode
+from hashlib import sha256
 from io import BytesIO
 import json
 from types import SimpleNamespace
@@ -9,7 +10,7 @@ from PIL import Image
 from firebase_gallery_catalog import Unavailable
 from firebase_gallery_sources import PREFIX, _expert_publication_time, _listed
 from firestore_server import Timestamp
-from stage_github_gallery import build
+from stage_github_gallery import build, cursor_caption
 
 README = """# Pointify
 ### Featured cursors
@@ -49,6 +50,15 @@ def mock_package(db, tx, binding):
 
 
 class GitHubGallery(unittest.TestCase):
+    def test_captions_use_exact_curated_artwork_not_profile_text(self):
+        image = b"exact selected artwork"
+        known = ("expert", sha256(image).hexdigest())
+        profile = json.dumps({"image": b64encode(image).decode(), "name": "untrusted | header"}).encode()
+        with patch.dict("stage_github_gallery.CAPTIONS", {known: "Fire"}):
+            self.assertEqual(cursor_caption("expert", profile), "Fire")
+            self.assertEqual(cursor_caption("vector", profile), "Vector")
+        self.assertEqual(cursor_caption("expert", profile), "Expert")
+
     @patch("stage_github_gallery.package_selected_profile", side_effect=mock_package)
     @patch("stage_github_gallery.read_verified_sources")
     def test_mixed_newest_three_and_preserve_featured(self, source, package):

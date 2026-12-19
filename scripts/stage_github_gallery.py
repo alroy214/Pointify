@@ -18,6 +18,21 @@ from stage_firebase_gallery import BEGIN, END, FEATURED, stage
 
 PROJECT = "pointify-community-preview"
 ASSETS = "https://github.com/alroy214/Pointify/releases/download/community-gallery/"
+# Curated captions for exact reviewed demo artwork, never user-supplied Markdown.
+CAPTIONS = {
+    ("expert", "cb994b5d502c8f22fda6811898a2e2509ffefd9ed217ccbae39d21d749bed221"): "Fire",
+    ("expert", "f0250309c571b19bd663a568132988a7e74496fdab42f9b1bc797d12bc13f75e"): "Unicorn",
+    ("expert", "3925bc4c869c7ee88caa727c2c9e23798b51b2440e68e43d2094da94867bb41a"): "Neon Alien",
+    ("vector", "b3db326451d8adc7cf00724742b5157188b4b199e62d877089d12b94007a3758"): "Neon",
+}
+
+
+def cursor_caption(kind, profile):
+    if kind == "expert":
+        content = b64decode(json.loads(profile)["image"], validate=True)
+    else:
+        content = profile
+    return CAPTIONS.get((kind, sha256(content).hexdigest()), "Expert" if kind == "expert" else "Vector")
 
 
 def preview_png(kind, profile):
@@ -70,7 +85,7 @@ def build(db, readme, *, cutoff):
             stem = "cursor-" + sha256(identifier.encode("ascii") + sha256(profile).digest() + sha256(preview).digest()).hexdigest()
             file_name, preview_name = stem + ".pointify", stem + ".png"
             files[file_name], files[preview_name] = profile, preview
-            label = "Expert" if kind == "expert" else "Vector"
+            label = cursor_caption(kind, profile)
             headings.append(f"**{label}**")
             images.append(f'<img src="{ASSETS}{preview_name}" alt="{label} cursor" width="78">')
             links.append(f"[Download]({ASSETS}{file_name})")

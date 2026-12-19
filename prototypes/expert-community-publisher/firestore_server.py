@@ -1,6 +1,6 @@
 """Small Firestore v1 server transport; local magic bearer exists only on demo loopback."""
 from base64 import b64decode, b64encode
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from hashlib import sha256
 import json
 import os
@@ -56,6 +56,7 @@ class Timestamp:
 class Document:
     version: str
     fields: dict
+    created: str | None = field(default=None, compare=False)
 
 
 class FirestoreError(RuntimeError):
@@ -175,7 +176,8 @@ class Firestore:
                 observed.add(name)
             if "found" in item:
                 doc = item["found"]
-                found[doc["name"]] = Document(doc["updateTime"], decode_fields(doc.get("fields", {})))
+                found[doc["name"]] = Document(doc["updateTime"], decode_fields(doc.get("fields", {})),
+                                              doc.get("createTime"))
         return [found.get(name) for name in names]
 
     def native_writer_open(self, transaction, uid):

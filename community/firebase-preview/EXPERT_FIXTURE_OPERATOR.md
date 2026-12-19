@@ -57,4 +57,12 @@ any client flags, policy, cloud roles or Rules.
 
 The real canonical `expertV2PublicMedia.publishedAt` must be a Firestore
 timestamp equal to the projected timestamp; this is also compared by the guest
-Rules. A document creation time or receipt-only date is not substituted.
+Rules. With a separate explicit `--backfill-legacy-expert-published-at` switch
+on bootstrap only, a strictly absent field can be repaired from the same
+transaction's canonical Firestore server createTime, but only after confirming
+the exact unique trusted published job and the private review's owner. An
+existing field, updateTime or an operator-supplied timestamp is never changed
+or substituted. The one additional update uses a publishedAt-only field mask
+and the canonical update-version precondition; it commits with the five
+creates or nothing. The independently reviewed opaque ID must correspond to
+the attested creation timestamp. Dry-run reports six writes on this path.

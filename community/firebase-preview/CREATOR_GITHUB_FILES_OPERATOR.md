@@ -55,10 +55,29 @@ cutover. A known hide/erasure/generation rotation or item retirement can
 remove the current creator subtree and exact owned asset names. Missing
 verification, unsupported public data (such as GIF not supported by
 the current packager), or a bound reached refuses incomplete output.
-Experts-only first-time enrollment and automated production of the
-forward enrollment input do not yet exist; this operator only supports
-an exactly reviewed already-enrolled test fixture using the #353 private
-alias authority. Do not retroactively synthesize creator pages.
+Expert-first **review** is explicitly default-off (`allow_expert_enrollment=False`).
+An authorized operator running a reviewed synthetic fixture may opt in with
+`allow_expert_enrollment=True` only for the same existing alias authority
+`publicCreatorIndexBindings/<alias>`, with its existing owner, generation and
+visibility schema, no legacy public index, and `items=[]`. This is the
+private pre-pilot state, not a publicly readable old creator card. The
+first candidate requires an exact current eligible Expert creation whose
+explicit canonical Firestore `publishedAt` matches the reviewed permit;
+missing timestamps, inference from document creation time, incorrect owners,
+hidden sources, and events before the deployed cutover cannot enroll.
+Once a prior inventory is verified, this same alias can render both Regular
+and Expert and no longer depends on the original cursor remaining visible.
+Current ownership, generation, visibility, and source validity still gate
+every rebuild. A malformed/over-bound source remains unavailable.
+
+No writer, jobs, public rules or auth setting are enabled here. The future
+existing normal authenticated publication completion hook must create or
+reuse the one existing creator alias binding after an eligible real explicit
+publication (either Regular or Expert), from the private reviewed canonical
+UID/generation and verified receipt, only at/after rollout cutover. Later
+publication events of either type must reuse it; never synthesize a second
+alias or infer enrollment from a past scan. The operator then uses the one
+current owned inventory. Do not change legacy pilot exact-GET behavior.
 
 ## Later publish sequencing, separate from this draft
 

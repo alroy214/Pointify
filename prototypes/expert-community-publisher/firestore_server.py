@@ -111,8 +111,11 @@ def decode_fields(data):
 
 
 class Firestore:
-    def __init__(self, project, *, oauth_token=None, emulator=False):
+    def __init__(self, project, *, oauth_token=None, emulator=False, quota_project=None):
         require(bool(re.fullmatch(r"[a-z][a-z0-9-]{4,29}", project)), "invalid Firestore project")
+        require(quota_project is None or (quota_project == project and not emulator),
+                "quota project must match the live Firestore project")
+        self.quota_project = quota_project
         self.prefix = f"projects/{project}/databases/(default)/documents"
         if emulator:
             host = os.environ.get("FIRESTORE_EMULATOR_HOST", "")
@@ -129,8 +132,11 @@ class Firestore:
         token = self.token()
         require(isinstance(token, str) and token and (token != "owner" or self.url.startswith("http://127.0.0.1:")),
                 "invalid server bearer")
+        headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json"}
+        if self.quota_project is not None:
+            headers["x-goog-user-project"] = self.quota_project
         request = Request(self.url + suffix, method=method,
-                          headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"},
+                          headers=headers,
                           data=None if body is None else json.dumps(body, allow_nan=False).encode())
         try:
             with urlopen(request, timeout=20) as reply:

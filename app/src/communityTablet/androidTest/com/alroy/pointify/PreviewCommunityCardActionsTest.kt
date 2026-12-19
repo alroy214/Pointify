@@ -163,8 +163,10 @@ class PreviewCommunityCardActionsTest {
 
     @Test
     fun longPressSavesOnceAndARegularTapStillRemovesTheFavorite() {
-        withGrid(verified = false) { fixture ->
+        val trace = CopyOnWriteArrayList<String>()
+        withGrid(verified = false, trace = { trace.add(it) }) { fixture ->
             val heart = compose.onNodeWithTag("community-card-heart-${fixture.design.id}")
+            trace.add("inject hold down")
             heart.assertIsDisplayed().assertIsEnabled().assertIsOff().performTouchInput {
                 down(center)
             }
@@ -175,10 +177,13 @@ class PreviewCommunityCardActionsTest {
                 }
                 assertEquals(1, fixture.observedFavorite.get()?.first)
             } finally {
+                trace.add("inject hold up")
                 heart.performTouchInput { up() }
             }
+            trace.add("inject ordinary tap")
             heart.assertIsOn().assertIsEnabled().performTouchInput { click() }
-            fixture.assertFavorite(present = false)
+            trace.add("ordinary tap dispatched")
+            fixture.assertFavorite(present = false) { trace.joinToString(" -> ") }
             heart.assertIsOff()
             assertEquals(0, fixture.opens.get())
             assertTrue(fixture.social.writes.isEmpty())
@@ -286,7 +291,12 @@ class PreviewCommunityCardActionsTest {
         }
     }
 
-    private fun withGrid(verified: Boolean, rtl: Boolean = false, verify: (CardFixture) -> Unit) {
+    private fun withGrid(
+        verified: Boolean,
+        rtl: Boolean = false,
+        trace: ((String) -> Unit)? = null,
+        verify: (CardFixture) -> Unit
+    ) {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val fixture = CardFixture(StudioStore(context), LocalImages(context), verified)
         try {
@@ -296,7 +306,10 @@ class PreviewCommunityCardActionsTest {
                     LaunchedEffect(fixture) { fixture.gallery.ensureLoaded() }
                     LaunchedEffect(fixture) { fixture.observeFavorite() }
                     val direction = if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr
-                    CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                    CompositionLocalProvider(
+                        LocalLayoutDirection provides direction,
+                        LocalFavoriteTrace provides trace
+                    ) {
                         CommunityGallery(
                             state = ui.gallery,
                             onSearchChange = fixture.gallery::search,
@@ -360,7 +373,7 @@ class PreviewCommunityCardActionsTest {
             }
         }
 
-        fun assertFavorite(present: Boolean) = runBlocking {
+        fun assertFavorite(present: Boolean, trace: (() -> String)? = null) = runBlocking {
             val localId = communityLocalId(design.id)
             val state = withTimeoutOrNull(STORE_SETTLE_TIMEOUT_MS) {
                 store.states.first { state ->
@@ -368,7 +381,9 @@ class PreviewCommunityCardActionsTest {
                         ((localId in state.favorites) == present)
                 }
             }
-            checkNotNull(state) { "Saved design did not settle with favorite=$present" }
+            checkNotNull(state) {
+                "Saved design did not settle with favorite=$present. Trace: ${trace?.invoke()}"
+            }
             assertEquals(1, state.saved.count { it.id == localId })
         }
 

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="expert_individual_hidden">Cursor hidden from the Community</string>
+    <string name="expert_individual_hide">Hide cursor</string>
+    <string name="expert_individual_republish">Republish cursor</string>
+</resources>

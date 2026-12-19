@@ -56,8 +56,9 @@ class PrivateCursorProfileReviewTest {
         val label = context.getString(R.string.backup_profiles_choose, 2)
         val confirm = context.getString(R.string.backup_profiles_confirm)
         val dismiss = context.getString(android.R.string.cancel)
-        val profiles = inventory.map { PrivateCursorScope(account.uid, account.createdAtMillis, it) }
-            .toSet()
+        val profiles = inventory.map {
+            PrivateCursorScope(account.uid, account.createdAtMillis, it)
+        }.toSet()
         val expected = PrivateCursorScope(account.uid, account.createdAtMillis, chosen)
         val store = PrivateCursorInstallationProfiles(context)
         compose.setContent {
@@ -69,7 +70,10 @@ class PrivateCursorProfileReviewTest {
         assertNull(store.restoreSelection(account, profiles))
         openAndSelect(open, label)
         compose.onNodeWithText(confirm).performClick()
-        compose.waitUntil(5_000) { store.restoreSelection(account, profiles) == expected }
+        compose.waitUntil(5_000) {
+            store.restoreSelection(account, profiles) == expected &&
+                compose.onAllNodesWithText(confirm).fetchSemanticsNodes().isEmpty()
+        }
         compose.onNodeWithText(open).performClick()
         waitForRow(label)
         compose.onNodeWithText(label).assertIsSelected()

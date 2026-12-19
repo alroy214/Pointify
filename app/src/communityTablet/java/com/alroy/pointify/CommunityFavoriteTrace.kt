@@ -39,11 +39,18 @@ internal fun Modifier.traceFavoritePointer(trace: ((String) -> Unit)?): Modifier
     } else {
         pointerInput(trace) {
             awaitPointerEventScope {
+                var firstUptime: Long? = null
                 while (true) {
-                    when (awaitPointerEvent(PointerEventPass.Initial).type) {
-                        PointerEventType.Press -> trace("heart received down")
-                        PointerEventType.Release -> trace("heart received up")
-                        else -> Unit
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val action = when (event.type) {
+                        PointerEventType.Press -> "down"
+                        PointerEventType.Release -> "up"
+                        else -> null
+                    }
+                    if (action != null) {
+                        val uptime = event.changes.first().uptimeMillis
+                        val start = firstUptime ?: uptime.also { firstUptime = it }
+                        trace("heart received $action at ${uptime - start}ms")
                     }
                 }
             }

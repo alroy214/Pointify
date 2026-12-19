@@ -106,23 +106,19 @@ internal class NamedCursorSync(
                 failed = false
                 return@recoverOperation
             }
-            check(existing.isEmpty() && repository.enroll())
-            val (revision, enrolled) = repository.read()
-            if (revision == null) {
-                val id =
-                    withContext(Dispatchers.IO) {
-                        installed.defaultProfile(bound.account).profileId
-                    }
-                val name = recoverOperation(onFailure = { "Device" }) {
-                    validateProfileName(Build.MODEL.trim().take(PointerLimits.MAX_NAME_LENGTH))
+            check(existing.isEmpty())
+            val id =
+                withContext(Dispatchers.IO) {
+                    installed.defaultProfile(bound.account).profileId
                 }
-                val legacy = gateway.review(bound.session)?.bytes
-                val initial =
-                    withContext(Dispatchers.IO) { legacy?.let(::encodeNamedLegacyMigration) }
-                createFrom(revision, emptyList(), id, name, initial)
-            } else {
-                profiles = enrolled
+            val name = recoverOperation(onFailure = { "Device" }) {
+                validateProfileName(Build.MODEL.trim().take(PointerLimits.MAX_NAME_LENGTH))
             }
+            val legacy = gateway.review(bound.session)?.bytes
+            val initial =
+                withContext(Dispatchers.IO) { legacy?.let(::encodeNamedLegacyMigration) }
+            // The Firestore transaction and rules enforce generation, fences and create-only revision.
+            createFrom(null, emptyList(), id, name, initial)
             requiresEnrollment = false
             failed = false
         }
@@ -284,9 +280,6 @@ private class NamedCursorRepository(
     private val transport: NamedCursorCloudGateway,
     private val active: () -> Boolean
 ) {
-    suspend fun enroll(): Boolean =
-        active() && transport.enrollNamedProfiles(bound.session) && active()
-
     suspend fun read(): Pair<CloudBackupRevision?, List<NamedCursorProfile>> {
         check(active())
         val remote = transport.reviewNamedProfiles(bound.session)

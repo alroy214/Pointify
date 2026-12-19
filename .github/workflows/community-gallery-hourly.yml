@@ -114,8 +114,9 @@ jobs:
               def test_denied_index_never_calls_another_host(self):
                   error = HTTPError(catalog.ROOT, 403, "Denied", None, None)
                   with patch("urllib.request.OpenerDirector.open", side_effect=error) as request:
-                      with self.assertRaises(catalog.Unavailable):
+                      with self.assertRaises(catalog.Unavailable) as failed:
                           catalog.latest()
+                      self.assertEqual("permission-denied", failed.exception.reason)
                   (call,) = request.call_args_list
                   self.assertEqual(catalog.ROOT + "communityGalleryCandidates/latest", call.args[0].full_url)
                   self.assertFalse(call.args[0].has_header("Authorization"))

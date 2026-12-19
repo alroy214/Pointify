@@ -453,12 +453,10 @@ private class StudioContent(
         )
     }
 
-    private val canEditNewDesign: Boolean get() = runtime.idle && !bindings.editor.isDirty
+    private val canEditNewDesign: Boolean get() = runtime.idle
 
     private fun editNewDesign() {
-        if (!canEditNewDesign) return
-        bindings.editor.select(StudioState().draft, profileId = null, local = true)
-        navigation.openDetail(Screen.Editor, DetailAnchor.Top)
+        if (canEditNewDesign) navigation.openNewEditor()
     }
 
     @Composable
@@ -828,6 +826,7 @@ private class StudioPointerControls(
 
 /** A destination is data, not a captured UI callback. */
 private sealed interface StudioDestination {
+    data object NewEditor : StudioDestination
     data class Home(val section: Screen?) : StudioDestination
     data class Detail(val screen: Screen, val anchor: DetailAnchor? = null) :
         StudioDestination
@@ -874,6 +873,8 @@ internal class StudioNavigationState(
         screenName.value = section.name
     }
 
+    fun openNewEditor() = requestExit(StudioDestination.NewEditor)
+
     fun back() = requestExit(StudioDestination.Home(null))
 
     fun select(section: Screen) {
@@ -912,7 +913,11 @@ internal class StudioNavigationState(
     private fun requestExit(destination: StudioDestination) {
         if (!canLeave()) return
         if (page != Screen.Editor) {
-            go(destination)
+            if (destination == StudioDestination.NewEditor && editor.isDirty) {
+                pendingExit = destination
+            } else {
+                go(destination)
+            }
             return
         }
         cancelPreview()
@@ -931,6 +936,10 @@ internal class StudioNavigationState(
 
     private fun go(destination: StudioDestination) {
         when (destination) {
+            StudioDestination.NewEditor -> {
+                openDetail(Screen.Editor, DetailAnchor.Top)
+                editor.select(StudioState().draft, profileId = null, local = true)
+            }
             is StudioDestination.Home -> {
                 if (page == Screen.Community && destination.section != null) {
                     scroll.prepareHomePositioning()

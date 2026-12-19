@@ -2,6 +2,7 @@ package com.alroy.pointify
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class PublicCreatorLinkTest {
@@ -11,6 +12,16 @@ class PublicCreatorLinkTest {
     @Test
     fun acceptsTheExactCanonicalPreviewLink() {
         assertEquals(alias, PublicCreatorLink.alias(PublicCreatorLink.url(alias)))
+    }
+
+    @Test
+    fun firestoreRequestTargetsOnlyTheExactPublicPreviewDocument() {
+        assertEquals(
+            "https://firestore.googleapis.com/v1/projects/pointify-community-preview/" +
+                "databases/(default)/documents/publicCreatorCards/" + alias,
+            PublicCreatorLink.firestoreUrl(alias)
+        )
+        assertThrows(IllegalArgumentException::class.java) { PublicCreatorLink.firestoreUrl("$alias/other") }
     }
 
     @Test

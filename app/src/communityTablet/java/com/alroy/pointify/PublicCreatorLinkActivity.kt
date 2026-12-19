@@ -85,7 +85,7 @@ private const val CREATOR_READ_CHUNK = 1_024
 private const val MAX_PUBLIC_LABEL = 100
 
 private fun fetchPublicCreator(alias: String): PublicCreatorCard? {
-    val connection = URL(PublicCreatorLink.url(alias)).openConnection() as HttpURLConnection
+    val connection = URL(PublicCreatorLink.firestoreUrl(alias)).openConnection() as HttpURLConnection
     try {
         connection.instanceFollowRedirects = false
         connection.connectTimeout = PUBLIC_CREATOR_TIMEOUT_MS
@@ -111,14 +111,25 @@ private fun fetchPublicCreator(alias: String): PublicCreatorCard? {
 }
 
 private fun parsePublicCreator(raw: String, alias: String): PublicCreatorCard {
-    val json = JSONObject(raw)
-    require(json.keys().asSequence().toSet() == setOf("alias", "name", "designs"))
-    require(json.opt("alias") == alias)
-    val name = requireNotNull(publicLabel(json.opt("name")))
-    val designs = requireNotNull(json.optJSONArray("designs"))
+    val document = JSONObject(raw)
+    require(document.opt("name") == PublicCreatorLink.publicDocument(alias))
+    val fields = requireNotNull(document.optJSONObject("fields"))
+    require(fields.keys().asSequence().toSet() == setOf("alias", "name", "designs"))
+    require(fields.getJSONObject("alias").firestoreString() == alias)
+    val name = requireNotNull(publicLabel(fields.getJSONObject("name").firestoreString()))
+    val array = fields.getJSONObject("designs")
+    require(array.keys().asSequence().toSet() == setOf("arrayValue"))
+    val designs = array.getJSONObject("arrayValue").getJSONArray("values")
     require(designs.length() in 1..MAX_PUBLIC_DESIGNS)
-    val labels = (0 until designs.length()).map { requireNotNull(publicLabel(designs.opt(it))) }
+    val labels = (0 until designs.length()).map {
+        requireNotNull(publicLabel(designs.getJSONObject(it).firestoreString()))
+    }
     return PublicCreatorCard(name, labels)
+}
+
+private fun JSONObject.firestoreString(): String {
+    require(keys().asSequence().toSet() == setOf("stringValue"))
+    return opt("stringValue") as? String ?: error("Expected string")
 }
 
 private fun publicLabel(value: Any?): String? = (value as? String)?.takeIf { name ->

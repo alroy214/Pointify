@@ -39,6 +39,7 @@ import com.alroy.pointify.community.firebase.ExpertRecipePublicationClient
 import com.alroy.pointify.community.firebase.FirebaseExpertImageStars
 import com.alroy.pointify.community.firebase.readExpertGuestCandidateKind
 import com.alroy.pointify.community.firebase.readExpertGuestCandidates
+import com.alroy.pointify.community.firebase.readExpertGuestImagePage
 import com.alroy.pointify.community.firebase.readExpertGuestPng
 import com.alroy.pointify.community.firebase.readExpertGuestRecipe
 import com.alroy.pointify.engine.CursorGif
@@ -76,7 +77,7 @@ private class HostedExpertGuestSource(private val client: ExpertRecipePublicatio
     override fun publicMediaLink(record: ExpertGuestRecipe) = client.publicMediaLink(record)
 }
 
-private class FirestoreExpertGuestSource : ExpertGuestSource {
+internal class FirestoreExpertGuestSource : ExpertGuestSource {
     override val canShare = false
     private var active: Map<ExpertGuestRecipe, String> = emptyMap()
 
@@ -101,6 +102,24 @@ private class FirestoreExpertGuestSource : ExpertGuestSource {
         records.map { it.first }
     }
 
+    suspend fun page(
+        cursor: String?,
+        acceptNext: (String) -> Boolean = { true }
+    ): ExpertImagePage = coroutineScope {
+        val page = readExpertGuestImagePage(cursor)
+        require(page.next?.let(acceptNext) != false)
+        val records = page.ids.chunked(4).flatMap { group ->
+            group.map { opaqueId ->
+                async { readExpertGuestRecipe(opaqueId)?.let { it to opaqueId } }
+            }.awaitAll().filterNotNull()
+        }
+        require(records.distinctBy { it.first.id }.size == records.size)
+        if (cursor == null) active = emptyMap()
+        require(records.none { (recipe, _) -> active.keys.any { it.id == recipe.id } })
+        active = active + records
+        ExpertImagePage(records.map { it.first }, page.next)
+    }
+
     override suspend fun guest(record: ExpertGuestRecipe): ByteArray =
         readExpertGuestPng(requireNotNull(active[record]), record)
 
@@ -109,7 +128,11 @@ private class FirestoreExpertGuestSource : ExpertGuestSource {
 }
 
 /** Only the selected guest source can supply entries with an AI badge. */
-internal class ExpertGuestFeed(val client: ExpertGuestSource?, private val scope: CoroutineScope) {
+internal class ExpertGuestFeed(
+    val client: ExpertGuestSource?,
+    private val scope: CoroutineScope,
+    val images: ExpertImagePager? = null
+) {
     var recent by mutableStateOf<Result<List<ExpertGuestRecipe>>?>(null)
         private set
     var invalidAnimations by mutableStateOf(setOf<String>())
@@ -133,9 +156,13 @@ internal class ExpertGuestFeed(val client: ExpertGuestSource?, private val scope
 }
 
 @Composable
-internal fun rememberExpertGuestFeed(origin: String?, firestoreEnabled: Boolean): ExpertGuestFeed {
+internal fun rememberExpertGuestFeed(
+    origin: String?,
+    firestoreEnabled: Boolean,
+    imagePagingEnabled: Boolean = false
+): ExpertGuestFeed {
     val scope = rememberCoroutineScope()
-    return remember(origin, firestoreEnabled, scope) {
+    return remember(origin, firestoreEnabled, imagePagingEnabled, scope) {
         val source = if (firestoreEnabled) {
             FirestoreExpertGuestSource()
         } else {
@@ -148,7 +175,8 @@ internal fun rememberExpertGuestFeed(origin: String?, firestoreEnabled: Boolean)
                 }.getOrNull()
             }
         }
-        ExpertGuestFeed(source, scope)
+        val images = if (firestoreEnabled && imagePagingEnabled) ExpertImagePager(scope) else null
+        ExpertGuestFeed(source, scope, images)
     }
 }
 
@@ -159,25 +187,36 @@ internal fun ExpertGuestGallery(
     motion: CommunityMotion,
     stars: FirebaseExpertImageStars? = null
 ) {
-    LaunchedEffect(feed, revision) { feed.load(revision) }
+    val images = feed.images.takeIf { motion == CommunityMotion.IMAGES }
+    LaunchedEffect(feed, images, revision) {
+        if (images != null) images.refresh(revision) else feed.load(revision)
+    }
     val favorites = rememberExpertImageFavorites()
-    val client = feed.client
-    val recent = feed.recent
-    var selected by remember(feed, motion, revision, recent) {
+    val client = images?.source ?: feed.client
+    val recent = if (images != null) images.recent else feed.recent
+    var selected by remember(feed, motion, revision) {
         mutableStateOf<ExpertGuestRecipe?>(null)
     }
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("community-expert-v2-gallery"),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        ExpertGalleryHeader(recent?.isSuccess == true)
+        ExpertGalleryHeader(recent?.isSuccess == true, images != null)
         if (motion == CommunityMotion.IMAGES) ExpertImageFavoritesShelf(favorites)
         when {
             client == null -> Text(stringResource(R.string.expert_v2_source_disabled))
             recent == null -> CircularProgressIndicator()
             recent.isFailure -> {
                 Text(stringResource(R.string.expert_v2_unavailable))
-                TextButton(onClick = { feed.load(revision, force = true) }) {
+                TextButton(
+                    onClick = {
+                        if (images != null) {
+                            images.refresh(revision, force = true)
+                        } else {
+                            feed.load(revision, force = true)
+                        }
+                    }
+                ) {
                     Text(stringResource(R.string.expert_v2_retry))
                 }
             }
@@ -185,9 +224,10 @@ internal fun ExpertGuestGallery(
                 val records = recent.getOrThrow().filter {
                     motion.acceptsTrustedArt(it.mime) && it.id !in feed.invalidAnimations
                 }
-                GuestRecipeCards(client, records, motion, recent, favorites, stars) {
+                GuestRecipeCards(client, records, motion, images?.revision ?: recent, favorites, stars) {
                     selected = it
                 }
+                if (images != null) ExpertOlderImages(images)
             }
         }
     }
@@ -199,7 +239,7 @@ internal fun ExpertGuestGallery(
 }
 
 @Composable
-private fun ExpertGalleryHeader(showBadge: Boolean) {
+private fun ExpertGalleryHeader(showBadge: Boolean, paged: Boolean) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -223,10 +263,12 @@ private fun ExpertGalleryHeader(showBadge: Boolean) {
             }
         }
     }
-    Text(
-        stringResource(R.string.expert_v2_recent_only),
-        style = MaterialTheme.typography.bodySmall
-    )
+    if (!paged) {
+        Text(
+            stringResource(R.string.expert_v2_recent_only),
+            style = MaterialTheme.typography.bodySmall
+        )
+    }
 }
 
 @Composable
@@ -234,7 +276,7 @@ private fun GuestRecipeCards(
     client: ExpertGuestSource,
     records: List<ExpertGuestRecipe>,
     motion: CommunityMotion,
-    revision: Result<List<ExpertGuestRecipe>>,
+    revision: Any,
     favorites: ExpertImageFavoritesUi,
     stars: FirebaseExpertImageStars?,
     onSelect: (ExpertGuestRecipe) -> Unit
@@ -404,7 +446,7 @@ internal fun hasActualExpertMotion(bytes: ByteArray): Boolean = try {
 private fun guestLabel(record: ExpertGuestRecipe): Int =
     if (record.mime == "image/gif") R.string.expert_v2_card_gif else R.string.expert_v2_card_png
 
-private suspend fun <T> guestRead(block: suspend () -> T): Result<T> = try {
+internal suspend fun <T> guestRead(block: suspend () -> T): Result<T> = try {
     Result.success(block())
 } catch (error: CancellationException) {
     throw error
@@ -413,5 +455,7 @@ private suspend fun <T> guestRead(block: suspend () -> T): Result<T> = try {
 } catch (error: JSONException) {
     Result.failure(error)
 } catch (error: IllegalArgumentException) {
+    Result.failure(error)
+} catch (error: IllegalStateException) {
     Result.failure(error)
 }

@@ -13,4 +13,7 @@
     <string name="expert_v2_empty_images">No images in the latest items.</string>
     <string name="expert_v2_empty_animated">No animations in the latest items.</string>
     <string name="expert_v2_media_unavailable">This creation can’t be previewed.</string>
+    <string name="expert_v2_older_images">Older creations</string>
+    <string name="expert_v2_older_unavailable">Older creations couldn’t be loaded. Try again.</string>
+    <string name="expert_v2_images_end">No older creations.</string>
 </resources>

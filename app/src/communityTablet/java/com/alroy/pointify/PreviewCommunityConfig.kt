@@ -17,7 +17,8 @@ internal class PreviewCommunityConfig(
     val expertRecipeQueueEnabled: Boolean,
     val nativeVisibilityOrigin: String?,
     val namedCursorProfilesEnabled: Boolean = false,
-    val firestoreExpertVisibilityEnabled: Boolean = false
+    val firestoreExpertVisibilityEnabled: Boolean = false,
+    val firestoreExpertImagePagingEnabled: Boolean = false
 )
 
 /** Only the opt-in Preview ships client configuration. Missing or mismatched configuration fails closed. */
@@ -58,7 +59,8 @@ internal fun loadPreviewCommunityConfig(context: Context): PreviewCommunityConfi
         },
         namedCursorProfilesEnabled =
         json.opt("enableAccountBackup") == true && json.opt("enableNamedCursorProfiles") == true,
-        firestoreExpertVisibilityEnabled = firestoreExpertVisibilityRequested(json)
+        firestoreExpertVisibilityEnabled = firestoreExpertVisibilityRequested(json),
+        firestoreExpertImagePagingEnabled = json.opt("enableFirestoreExpertImagePaging") == true
     )
 }.getOrNull()
 

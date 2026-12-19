@@ -42,6 +42,45 @@ suspend fun readExpertGuestCandidates(): List<String> = withContext(Dispatchers.
     ids
 }
 
+data class ExpertGuestImagePage(val ids: List<String>, val next: String?)
+
+private val guestImagePageKey = Regex("[a-f0-9]{32,64}")
+private const val guestImagePageSize = 25
+
+suspend fun readExpertGuestImagePage(cursor: String?): ExpertGuestImagePage =
+    withContext(Dispatchers.IO) {
+        require(cursor == null || guestImagePageKey.matches(cursor))
+        val path = "communityGalleryImagePages/${cursor ?: "latest"}"
+        decodeExpertGuestImagePage(cursor, requireNotNull(readGuestDocument(path, 8_192)))
+    }
+
+internal fun decodeExpertGuestImagePage(cursor: String?, response: ByteArray): ExpertGuestImagePage {
+    require(cursor == null || guestImagePageKey.matches(cursor))
+    val fields = guestFields("communityGalleryImagePages/${cursor ?: "latest"}", response)
+    require(fields.keys().asSequence().toSet() == setOf("schema", "ids", "next"))
+    require(fields.typed("schema", "integerValue") == "1")
+    val values = fields.typed("ids", "arrayValue") as JSONObject
+    val array = values.optJSONArray("values") ?: JSONArray()
+    require(values.length() == 0 || (values.length() == 1 && values.optJSONArray("values") != null))
+    require(array.length() <= guestImagePageSize)
+    val ids = List(array.length()) { index ->
+        val id = array.getJSONObject(index)
+        require(id.length() == 1)
+        (id.get("stringValue") as String).also { require(guestAssetId.matches(it)) }
+    }
+    require(ids.toSet().size == ids.size)
+    val nextField = fields.getJSONObject("next")
+    val next = if (nextField.has("nullValue")) {
+        require(fields.typed("next", "nullValue") == JSONObject.NULL)
+        null
+    } else {
+        (fields.typed("next", "stringValue") as String).also {
+            require(guestImagePageKey.matches(it) && it != cursor && ids.size == guestImagePageSize)
+        }
+    }
+    return ExpertGuestImagePage(ids, next)
+}
+
 suspend fun readExpertGuestCandidateKind(opaqueId: String): String? = withContext(Dispatchers.IO) {
     require(guestAssetId.matches(opaqueId))
     val path = "communityGalleryEntries/$opaqueId"

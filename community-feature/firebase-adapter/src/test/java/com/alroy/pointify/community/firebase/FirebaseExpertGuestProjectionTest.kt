@@ -2,6 +2,7 @@ package com.alroy.pointify.community.firebase
 
 import java.security.MessageDigest
 import java.util.Base64
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -41,6 +42,41 @@ class FirebaseExpertGuestProjectionTest {
             assertTrue(runCatching { decodeExpertGuestProjection(opaque, encoded) }.isFailure)
         }
     }
+
+    @Test
+    fun imagePageRequiresExactShapeAndOnlyLinksAFullPageToOlderCreations() {
+        val cursor = "c".repeat(32)
+        val ids = (0 until 25).map { it.toString(16).padStart(64, '0') }
+        val first = imagePage("latest", ids, field("stringValue", cursor))
+        val decoded = decodeExpertGuestImagePage(null, first.toString().encodeToByteArray())
+        assertEquals(ExpertGuestImagePage(ids, cursor), decoded)
+
+        val last = imagePage(cursor, ids.take(1), field("nullValue", JSONObject.NULL))
+        assertEquals(
+            ExpertGuestImagePage(ids.take(1), null),
+            decodeExpertGuestImagePage(cursor, last.toString().encodeToByteArray())
+        )
+        for (invalid in listOf(
+            imagePage("latest", ids.take(24), field("stringValue", cursor)),
+            imagePage("latest", ids + opaque, field("nullValue", JSONObject.NULL)),
+            imagePage("latest", ids.drop(1) + ids.last(), field("nullValue", JSONObject.NULL)),
+            imagePage("latest", ids, field("stringValue", "../unrelated")),
+            first.put("name", "$documentPath/communityGalleryCandidates/latest")
+        )) {
+            val bytes = invalid.toString().encodeToByteArray()
+            assertTrue(runCatching { decodeExpertGuestImagePage(null, bytes) }.isFailure)
+        }
+    }
+
+    private fun imagePage(id: String, ids: List<String>, next: JSONObject): JSONObject =
+        JSONObject()
+            .put("name", "$documentPath/communityGalleryImagePages/$id")
+            .put("fields", JSONObject()
+                .put("schema", field("integerValue", "1"))
+                .put("ids", field("arrayValue", field(
+                    "values", JSONArray(ids.map { field("stringValue", it) })
+                )))
+                .put("next", next))
 
     private fun document(): JSONObject = JSONObject()
         .put("name", "$documentPath/communityGalleryExpertAssets/$opaque")

@@ -1,5 +1,6 @@
 const ORIGIN = "https://pointify-expert-preview.vercel.app";
 const PATH = "/community/creator/";
+const GITHUB_PAGE = "https://alroy214.github.io/Pointify/creator/?creator=";
 const DOCUMENT = "projects/pointify-community-preview/databases/(default)/documents/publicCreatorProfiles/";
 const ALIAS = /^[0-9a-f]{32}$/;
 const MAX_SIZE = 16384;
@@ -8,6 +9,12 @@ export function exactAlias(href) {
     if (typeof href !== "string" || !href.startsWith(ORIGIN + PATH)) return null;
     const alias = href.slice((ORIGIN + PATH).length);
     return alias.length === 32 && ALIAS.test(alias) ? alias : null;
+}
+
+export function exactBrowserAlias(href) {
+    if (typeof href !== "string" || !href.startsWith(GITHUB_PAGE)) return null;
+    const alias = href.slice(GITHUB_PAGE.length);
+    return opaque(alias) ? alias : null;
 }
 
 function exactKeys(value, keys) {

@@ -1,6 +1,6 @@
-import { exactAlias, fetchPublicCard } from "/profile.mjs";
+import { exactAlias, exactBrowserAlias, fetchPublicCard } from "./profile.mjs";
 
-const alias = exactAlias(location.href);
+const alias = exactAlias(location.href) ?? exactBrowserAlias(location.href);
 const profile = alias ? await fetchPublicCard(alias) : null;
 const status = document.getElementById("status");
 if (!profile) {

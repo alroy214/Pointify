@@ -2,6 +2,8 @@
 from dataclasses import dataclass
 from hashlib import sha256
 import json
+from posixpath import dirname, relpath
+import re
 from firebase_gallery_attribution import is_match
 from firebase_gallery_catalog import Unavailable, timestamp
 from firebase_gallery_projection import token
@@ -13,6 +15,7 @@ from render_creator_github_files import CAPTION, STEM, _name
 from stage_github_gallery import cursor_caption, preview_png
 
 RELEASE = "https://github.com/alroy214/Pointify/releases/download/community-creator-gallery/"
+VECTOR_CAPTION = re.compile(r"Pointer (?:10|[1-9])")
 
 
 @dataclass(frozen=True)
@@ -65,7 +68,9 @@ def _render(alias, name, rows, previous):
     by_section = {"regular": [], "expert": []}
     stems = set()
     for section, caption, stem, png, file in rows:
-        if section not in by_section or caption not in CAPTION or not is_match(stem, STEM) or stem in stems:
+        if (section not in by_section
+                or not (caption in CAPTION or (section == "regular" and is_match(caption, VECTOR_CAPTION)))
+                or not is_match(stem, STEM) or stem in stems):
             raise Unavailable()
         stems.add(stem)
         by_section[section].append((caption, stem))
@@ -120,7 +125,6 @@ def prepare_creator_github_bundle(db, *, reviewed_permit, deployed_cutover, prev
     forward enrollment, never from a web/Android rider or repo-supplied config.
     Returns bytes for review, not a deployed status or a write authorization.
     """
-    from datetime import datetime, timedelta, timezone
     from firebase_gallery_attribution import UID
 
     permit = reviewed_permit
@@ -133,9 +137,6 @@ def prepare_creator_github_bundle(db, *, reviewed_permit, deployed_cutover, prev
         raise Unavailable()
     alias, expected_uid, expected_generation = permit["alias"], permit["uid"], permit["generation"]
     _validated_previous(previous, alias)
-    min_time = (datetime(1970, 1, 1, tzinfo=timezone.utc)
-                + timedelta(milliseconds=expected_generation)).isoformat().replace("+00:00", "Z")
-
     def read(tx):
         if not tx:
             raise Unavailable()
@@ -144,26 +145,79 @@ def prepare_creator_github_bundle(db, *, reviewed_permit, deployed_cutover, prev
         uid, generation, name = _enrollment(db, tx, alias)
         if uid != expected_uid or generation != expected_generation:
             raise Unavailable()
-        owner_key = sha256(uid.encode("ascii")).hexdigest()
-        by_section = {
-            "regular": list(_vector_bindings(db, tx, uid)),
-            "expert": list(_expert_bindings(db, tx, uid, owner_key)) if _visible(db, tx, uid, owner_key) else [],
-        }
-        rows = []
-        for section, bindings in by_section.items():
-            ordered = sorted(bindings, reverse=True,
-                             key=lambda row: (timestamp(row["publishedAt"]), row["sourceId"]))
-            for binding in ordered:
-                if timestamp(binding["publishedAt"]) < timestamp(min_time):
-                    continue
-                kind = binding["kind"]
-                profile = package_selected_profile(db, tx, binding)
-                png = preview_png(kind, profile)
-                ident = token(kind, binding["sourceId"], binding["publishedAt"])
-                stem = "cursor-" + sha256(ident.encode("ascii") + sha256(profile).digest()
-                                         + sha256(png).digest()).hexdigest()
-                rows.append((section, cursor_caption(kind, profile), stem, png, profile))
+        rows = _current_rows(db, tx, uid, generation)
         return _render(alias, name, rows, previous), []
+
+    return db.transact(read, read_only=True)
+
+
+def _vector_caption(db, tx, binding, uid, fallback):
+    slot = binding["sourceId"].rsplit("_", 1)[-1]
+    row, = db.read(tx, ("designs", binding["sourceId"]), require_complete=True,
+                   mask=["ownerUid", "slot", "title", "status", "publishedAt"])
+    if (row is None or row.fields.get("ownerUid") != uid or row.fields.get("slot") != slot
+            or row.fields.get("status") != "published"):
+        raise Unavailable()
+    at = row.fields.get("publishedAt")
+    if at is None or timestamp(at.value) != timestamp(binding["publishedAt"]):
+        raise Unavailable()
+    title = "Pointer " + slot
+    return title if is_match(title, VECTOR_CAPTION) and row.fields.get("title") == title else fallback
+
+
+def _current_rows(db, tx, uid, generation):
+    from datetime import datetime, timedelta, timezone
+    min_time = (datetime(1970, 1, 1, tzinfo=timezone.utc)
+                + timedelta(milliseconds=generation)).isoformat().replace("+00:00", "Z")
+    owner_key = sha256(uid.encode("ascii")).hexdigest()
+    by_section = {
+        "regular": list(_vector_bindings(db, tx, uid)),
+        "expert": list(_expert_bindings(db, tx, uid, owner_key)) if _visible(db, tx, uid, owner_key) else [],
+    }
+    rows = []
+    for section, bindings in by_section.items():
+        ordered = sorted(bindings, reverse=True, key=lambda row: (timestamp(row["publishedAt"]), row["sourceId"]))
+        for binding in ordered:
+            if timestamp(binding["publishedAt"]) < timestamp(min_time):
+                continue
+            kind = binding["kind"]
+            profile = package_selected_profile(db, tx, binding)
+            png = preview_png(kind, profile)
+            ident = token(kind, binding["sourceId"], binding["publishedAt"])
+            stem = "cursor-" + sha256(ident.encode("ascii") + sha256(profile).digest()
+                                     + sha256(png).digest()).hexdigest()
+            label = cursor_caption(kind, profile)
+            if section == "regular":
+                label = _vector_caption(db, tx, binding, uid, label)
+            rows.append((section, label, stem, png, profile))
+    return rows
+
+
+def rehearse_current_creator(db, *, approved_alias):
+    """Exact two-section inventory rehearsal; never substitute for forward enrollment."""
+    if db.prefix != PREFIX or not is_match(approved_alias, OPAQUE):
+        raise Unavailable()
+
+    def read(tx):
+        if not tx:
+            raise Unavailable()
+        uid, generation, name = _enrollment(db, tx, approved_alias)
+        rows = _current_rows(db, tx, uid, generation)
+        bundle = _render(approved_alias, name, rows, None)
+        offline = {
+            rel: ("> Local review only. Not published.\\n\\n" + body).replace(
+                RELEASE, relpath("release-assets", dirname("git-tree/" + rel)) + "/"
+            )
+            for rel, body in bundle.public_files.items()
+        }
+        inventory = {
+            "currentComplete": True,
+            "regularCount": sum(row[0] == "regular" for row in rows),
+            "expertCount": sum(row[0] == "expert" for row in rows),
+            "pointer2Proven": any(row[:2] == ("regular", "Pointer 2") for row in rows),
+            "publicationApprovedByThisRehearsal": False,
+        }
+        return (ReviewBundle(offline, bundle.release_assets, (), (), bundle.manifest), inventory), []
 
     return db.transact(read, read_only=True)
 

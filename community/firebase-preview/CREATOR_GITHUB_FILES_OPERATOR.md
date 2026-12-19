@@ -77,3 +77,25 @@ alias authority. Do not retroactively synthesize creator pages.
 
 This draft does not run the future publisher, create a release/tag,
 deploy/merge a branch, or touch live Preview data.
+
+## Current-state local rehearsal, independent of a rollout event
+
+The separate `scripts/rehearse_creator_github_inventory.py` ADC adapter is
+read-only by transport (no commit operation), fixes the project and quota
+header to the authorized Preview default database, and rejects emulator or
+alternate credential paths. On a reviewed checkout using an existing
+authorized local account; do not initiate a new login for this command:
+
+    $env:GOOGLE_CLOUD_PROJECT='pointify-community-preview'
+    $env:PYTHONPATH="$PWD/prototypes/expert-community-publisher;$PWD/prototypes/expert-community-publisher/recipe-v2"
+    py -3 scripts/rehearse_creator_github_inventory.py --approved-public-alias '<exact approved alias>' --output '<new local folder>'
+
+Output is optional and local only; without it the command prints aggregate
+current inventory counts and current Pointer 2 proof. Local assets use
+relative links and a review watermark, never actual release URLs. Pointer 2
+is a title only if its current exact canonical published Vector slot has that
+title and verifies the same account/slot/time. Older private records and
+untrusted names do not become display labels. This never manufactures an
+enrollment time or approves publish; failure returns a redacted reason and
+no partial summary. The existing one-child public profile cannot provide
+full creator completeness on its own.

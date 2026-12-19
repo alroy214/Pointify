@@ -17,6 +17,24 @@ class PreviewFirebaseNamedConfigTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             make(json.dumps({**values, "enableNamedCursorProfiles": True}))
 
+    def test_expert_visibility_requires_exact_opt_in_not_raw_client_config(self):
+        config = runpy.run_path(str(Path(__file__).with_name("preview-firebase-config.py")))
+        values = {**config["FIXED"], "apiKey": "AIza" + "z" * 35}
+        make = config["make_client_config"]
+        key = "enableFirestoreExpertVisibility"
+        raw = json.dumps(values)
+        for disabled in (None, "", "false"):
+            with self.subTest(flag=disabled):
+                self.assertNotIn(key, make(raw, firestore_expert_visibility=disabled))
+        enabled = make(raw, firestore_expert_visibility="true")
+        self.assertIs(True, enabled[key])
+        self.assertEqual(make(raw), {name: value for name, value in enabled.items() if name != key})
+        for malformed in ("TRUE", " true", "yes", True):
+            with self.subTest(flag=malformed), self.assertRaises(ValueError):
+                make(raw, firestore_expert_visibility=malformed)
+        with self.assertRaises(ValueError):
+            make(json.dumps({**values, key: True}))
+
 
 if __name__ == "__main__":
     unittest.main()

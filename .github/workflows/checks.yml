@@ -82,6 +82,15 @@ jobs:
           POINTIFY_PREVIEW_EXPERT_PUBLISH_ORIGIN: ${{ vars.POINTIFY_PREVIEW_EXPERT_PUBLISH_ORIGIN }}
           POINTIFY_PREVIEW_EXPERT_RECIPE_QUEUE: ${{ vars.POINTIFY_PREVIEW_EXPERT_RECIPE_QUEUE }}
           POINTIFY_PREVIEW_NAMED_CURSOR_PROFILES: ${{ (env.POINTIFY_MANUAL_FULL_PREVIEW == 'true' || (github.event_name == 'pull_request' && github.event.pull_request.number == 254 && github.event.pull_request.head.ref == 'integration/pointify-next-preview' && github.event.pull_request.head.repo.full_name == github.repository)) && 'true' || 'false' }}
+          POINTIFY_PREVIEW_FIRESTORE_EXPERT_VISIBILITY: >-
+            ${{ github.event_name == 'pull_request' &&
+                github.repository == 'alroy214/Pointify' &&
+                github.event.pull_request.base.ref == 'main' &&
+                github.event.pull_request.base.repo.full_name == github.repository &&
+                github.event.pull_request.number == 254 &&
+                github.event.pull_request.head.repo.full_name == github.repository &&
+                github.event.pull_request.head.ref == 'integration/pointify-next-preview' &&
+                vars.POINTIFY_PREVIEW_FIRESTORE_EXPERT_VISIBILITY || 'false' }}
         run: |
           set -euo pipefail
           config_dir="$RUNNER_TEMP/pointify-preview-firebase"

@@ -2,8 +2,8 @@ package com.alroy.pointify
 
 import android.graphics.ImageDecoder
 import android.graphics.drawable.AnimatedImageDrawable
+import android.graphics.drawable.Animatable
 import android.graphics.drawable.Drawable
-import android.widget.ImageView
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
@@ -177,19 +177,14 @@ internal fun decodeExpertCommunityMedia(bytes: ByteArray, mime: String): Drawabl
 @Composable
 internal fun RecipeDrawable(drawable: Drawable, label: String, modifier: Modifier = Modifier) {
     DisposableEffect(drawable) {
-        onDispose { (drawable as? AnimatedImageDrawable)?.stop() }
+        onDispose { (drawable as? Animatable)?.stop() }
     }
     AndroidView(
-        factory = { context ->
-            ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
-        },
+        factory = ::SelectedRecipeImage,
         modifier = modifier.size(128.dp),
-        update = {
-            it.contentDescription = label
-            if (it.drawable !== drawable) {
-                it.setImageDrawable(drawable)
-                (drawable as? AnimatedImageDrawable)?.start()
-            }
+        update = { view ->
+            view.contentDescription = label
+            view.showPreview(drawable)
         }
     )
 }

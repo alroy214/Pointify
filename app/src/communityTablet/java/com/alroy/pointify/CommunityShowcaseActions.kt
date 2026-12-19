@@ -44,6 +44,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -107,7 +108,7 @@ internal fun CommunityFavoriteAction(
             id = design.id,
             favorite = favorite,
             pending = pending,
-            enabled = local != null && pending == null && !writing && (available || isSaved)
+            enabled = local != null && (available || isSaved)
         ) { selected ->
             if (pending == null && !writing && selected != favorite) {
                 writing = true
@@ -161,6 +162,7 @@ internal fun FavoriteSaveButton(
     val fill = temporaryHeartFill(favorite, pending, interaction)
     val colors = MaterialTheme.colorScheme
     val tint = if (enabled || pending != null) colors.primary else colors.onSurfaceVariant
+    val request: () -> Unit = { if (enabled && pending == null) onRequestFavorite(!favorite) }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -174,11 +176,13 @@ internal fun FavoriteSaveButton(
                 role = Role.Checkbox,
                 onClickLabel = action,
                 onLongClickLabel = action,
-                onLongClick = { onRequestFavorite(!favorite) },
-                onClick = { onRequestFavorite(!favorite) }
+                // Pending writes gate callbacks, not the active Compose pointer gesture.
+                onLongClick = request,
+                onClick = request
             )
             .testTag("community-card-heart-$id")
             .semantics {
+                if (pending != null) disabled()
                 contentDescription = action
                 stateDescription = label
                 toggleableState = ToggleableState(favorite)

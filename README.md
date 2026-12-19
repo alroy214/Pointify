@@ -46,7 +46,9 @@ Start with a preset, customize the shape and click point, then save it to your l
 <!-- community-gallery:begin -->
 ### Latest from the Community
 
-No public Community cursors are available right now.
+1. **Expert** <img src="https://github.com/alroy214/Pointify/releases/download/community-gallery/cursor-1046ac3012e4a7637a49306e21a3dbdbcb488af0f2bd7702dec9eac6cc4779ef.png" alt="Expert cursor" width="78"> [Download](https://github.com/alroy214/Pointify/releases/download/community-gallery/cursor-1046ac3012e4a7637a49306e21a3dbdbcb488af0f2bd7702dec9eac6cc4779ef.pointify)
+2. **Expert** <img src="https://github.com/alroy214/Pointify/releases/download/community-gallery/cursor-2552083616c101caddff1cc3f492947195701780e4a1affdac7c7d78efc420e7.png" alt="Expert cursor" width="78"> [Download](https://github.com/alroy214/Pointify/releases/download/community-gallery/cursor-2552083616c101caddff1cc3f492947195701780e4a1affdac7c7d78efc420e7.pointify)
+3. **Vector** <img src="https://github.com/alroy214/Pointify/releases/download/community-gallery/cursor-01e330282cadceb03eaa3ff5be41b48504b2ad1b1b9cfd059c36aec020dc07e9.svg" alt="Vector cursor" width="78"> [Download](https://github.com/alroy214/Pointify/releases/download/community-gallery/cursor-01e330282cadceb03eaa3ff5be41b48504b2ad1b1b9cfd059c36aec020dc07e9.pointify)
 <!-- community-gallery:end -->
 
 Download a `.pointify` file and choose **Import design** in the app to add it to your library.

@@ -1,7 +1,5 @@
 name: Check Community cursor gallery hourly
 on:
-  schedule:
-    - cron: '43 * * * *'
   workflow_dispatch:
   push:
     branches: [main]

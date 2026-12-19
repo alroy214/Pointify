@@ -72,6 +72,27 @@ class ProfileFilesTest {
         }
     }
 
+    @Test fun expertGalleryDownloadImportsWithItsPublishedHotspotAndImage() {
+        val fixture = InstrumentationRegistry.getInstrumentation().context.assets
+            .open("qa/expert-gallery-cursor.pointify").use { it.readBytes() }
+        val restored = ProfileFiles.decode(fixture, images)
+        val image = requireNotNull(restored.design.imageId)
+        try {
+            assertEquals("Community cursor", restored.name)
+            assertEquals(.25f, restored.design.hotspotX, 0f)
+            assertEquals(.25f, restored.design.hotspotY, 0f)
+            assertEquals(PointerLimits.DEFAULT_DISPLAY_SCALE, restored.design.defaultScale, 0f)
+            val bitmap = requireNotNull(images.get(image))
+            try {
+                assertEquals(0xffff0000.toInt(), bitmap.getPixel(0, 0))
+            } finally {
+                bitmap.recycle()
+            }
+        } finally {
+            images.remove(image)
+        }
+    }
+
     @Test fun rejectsInvalidVersionAndOutOfRangeSize() {
         val data = ProfileFiles.encode(SavedPointer("id", "Pointer", PointerDesign()), images)
         for (invalid in listOf(

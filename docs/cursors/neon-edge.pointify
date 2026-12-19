@@ -1,0 +1,14 @@
+{
+  "format": "pointify-profile",
+  "version": 1,
+  "name": "Neon Edge",
+  "shape": "SlimArrow",
+  "fill": -13248257,
+  "outline": -15387827,
+  "size": 36,
+  "stroke": 2,
+  "opacity": 1,
+  "x": 0.2,
+  "y": 0.11,
+  "image": null
+}

@@ -112,6 +112,9 @@ class ExpertAccountVisibilityTest(unittest.TestCase):
         self.assertEqual(response[0][0], 200)
         media = self.db.rows["expertV2PublicMedia/" + json.loads(response[1])["id"]]
         self.assertEqual(media["ownerKey"], self.owner)
+        self.assertEqual(media["publishedAt"], Timestamp("2026-12-12T13:01:00.000000Z"))
+        self.assertEqual(self.call("jobs/" + job + "/publish", actor="local-owner", data=confirm)[0][0], 200)
+        self.assertEqual(media, self.db.rows["expertV2PublicMedia/" + json.loads(response[1])["id"]])
 
 
 if __name__ == "__main__":

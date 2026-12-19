@@ -1,0 +1,14 @@
+{
+  "format": "pointify-profile",
+  "version": 1,
+  "name": "Phantom",
+  "shape": "ModernDex",
+  "fill": -592641,
+  "outline": -9415236,
+  "size": 32,
+  "stroke": 1.25,
+  "opacity": 1,
+  "x": 0.17,
+  "y": 0.16,
+  "image": null
+}

@@ -1,0 +1,40 @@
+name: Community gallery dry run
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pointify-community-gallery-dry-run
+  cancel-in-progress: false
+jobs:
+  check-preview:
+    if: github.repository == 'alroy214/Pointify'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check repository opt-in
+        id: gate
+        env:
+          COMMUNITY_GALLERY_ENABLED: ${{ vars.COMMUNITY_GALLERY_ENABLED }}
+        shell: bash
+        run: |
+          if [[ "$COMMUNITY_GALLERY_ENABLED" == 'true' ]]; then
+            echo 'enabled=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'enabled=false' >> "$GITHUB_OUTPUT"
+            echo 'Live guest catalog check is disabled; synthetic checks still run.'
+          fi
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Test the projector and writer guard using synthetic records
+        env:
+          PYTHONPATH: scripts:prototypes/expert-community-publisher:prototypes/expert-community-publisher/recipe-v2
+        run: |
+          python3 -m venv "$RUNNER_TEMP/pointify-gallery-proof"
+          python="$RUNNER_TEMP/pointify-gallery-proof/bin/python"
+          "$python" -m pip install -r prototypes/expert-community-publisher/requirements.txt
+          "$python" -m unittest scripts/test_firebase_gallery_projection_migration.py scripts/test_materialize_firebase_gallery.py scripts/test_direct_firebase_catalog.py
+      - name: Verify bounded guest catalog without publishing
+        if: steps.gate.outputs.enabled == 'true'
+        run: python3 scripts/firebase_gallery_catalog.py

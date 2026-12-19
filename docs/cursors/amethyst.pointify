@@ -1,0 +1,14 @@
+{
+  "format": "pointify-profile",
+  "version": 1,
+  "name": "Amethyst",
+  "shape": "Diamond",
+  "fill": -4879617,
+  "outline": -13032599,
+  "size": 40,
+  "stroke": 2.5,
+  "opacity": 1,
+  "x": 0.5,
+  "y": 0.5,
+  "image": null
+}

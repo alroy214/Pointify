@@ -212,7 +212,8 @@ def _publish(db, uid, job, reviewed, clock):
             return doc_id
         if state.get("status") != "ready" or not item or item.get("ownerUid") != uid or public:
             raise Conflict()
-        _recent_review(item, clock())
+        now = clock()
+        _recent_review(item, now)
         if (not compare_digest(state.get("reviewSha256", ""), reviewed)
                 or not compare_digest(_wire_image(item)["sha256"], reviewed)):
             raise Conflict()
@@ -228,6 +229,8 @@ def _publish(db, uid, job, reviewed, clock):
         reply = {key: item[key] for key in ("payload", "sha256", "mime", "hotspotX", "hotspotY")}
         reply["status"] = "published"
         reply["ownerKey"] = owner
+        reply["publishedAt"] = Timestamp(now.astimezone(timezone.utc).isoformat(timespec="microseconds")
+                                         .replace("+00:00", "Z"))
         def write(path, record, create=False):
             result = {"update": {"name": db.path(path), "fields": fields(record)}}
             if create:

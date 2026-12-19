@@ -1,0 +1,80 @@
+import unittest
+from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from publish_github_gallery import ASSETS, Halt, publish, validate_bundle
+
+STEM = "cursor-" + "a" * 64
+OLD = "cursor-" + "b" * 64
+FILES = {STEM + ".pointify": b"pointify fixture", STEM + ".svg": b"svg fixture"}
+FRESH = "\n" + "\n".join(ASSETS + name for name in FILES) + "\n"
+SOURCE = "before\n<!-- community-gallery:begin -->\nold\n<!-- community-gallery:end -->\nafter"
+
+
+def asset(name, payload, number):
+    return {"name": name, "id": number, "browser_download_url": ASSETS + name,
+            "state": "uploaded", "size": len(payload), "digest": "sha256:" + sha256(payload).hexdigest()}
+
+
+class GitHub:
+    def __init__(self, fail_update=False):
+        self.fail_update = fail_update
+        self.calls = []
+        self.readme_content = SOURCE
+        self.current = {OLD + ".svg": asset(OLD + ".svg", b"fixture", 23)}
+
+    def readme(self):
+        return self.readme_content, "blob"
+
+    def release(self, *, create):
+        return 4
+
+    def assets(self, release_id):
+        return dict(self.current)
+
+    def put_asset(self, release_id, name, payload):
+        self.calls.append(("upload", name))
+        self.current[name] = asset(name, payload, len(self.current) + 25)
+        return self.current[name]
+
+    def put_readme(self, text, sha):
+        self.calls.append(("readme", sha))
+        if self.fail_update:
+            raise Halt("protected README")
+        self.readme_content = text
+
+    def delete_asset(self, number):
+        self.calls.append(("delete", number))
+        self.current = {name: row for name, row in self.current.items() if row["id"] != number}
+
+
+class GitHubPublish(unittest.TestCase):
+    def test_upload_then_readme_then_delete_idempotently(self):
+        gh = GitHub()
+        self.assertEqual((1, 1), publish(gh, FRESH, FILES))
+        self.assertEqual(gh.calls, [("upload", STEM + ".pointify"), ("upload", STEM + ".svg"),
+                                    ("readme", "blob"), ("delete", 23)])
+        self.assertTrue(gh.readme_content.startswith("before\n"))
+        self.assertTrue(gh.readme_content.endswith("\nafter"))
+        gh.calls.clear()
+        self.assertEqual((1, 0), publish(gh, FRESH, FILES))
+        self.assertEqual(gh.calls, [])
+
+    def test_denied_readme_update_never_deletes_existing_release_assets(self):
+        gh = GitHub(fail_update=True)
+        with self.assertRaises(Halt):
+            publish(gh, FRESH, FILES)
+        self.assertIn(OLD + ".svg", gh.current)
+        self.assertFalse(any(action == "delete" for action, _ in gh.calls))
+
+    def test_refuse_the_wrong_filenames_or_orphan_assets(self):
+        with TemporaryDirectory() as path:
+            folder = Path(path)
+            folder.joinpath("README.md").write_text(SOURCE.replace("\nold\n", FRESH), encoding="utf-8")
+            for name, payload in FILES.items():
+                folder.joinpath(name).write_bytes(payload)
+            self.assertEqual(validate_bundle(folder), (FRESH, FILES))
+            folder.joinpath("Pointify.apk").write_bytes(b"unrelated fixture")
+            with self.assertRaises(Halt):
+                validate_bundle(folder)

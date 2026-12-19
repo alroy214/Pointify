@@ -388,7 +388,7 @@ class FirestoreCommunityRepository internal constructor(
 
     override suspend fun publishDraft(id: String) {
         val viewer = uid()
-        designs.document(pathSegment(id)).update(mapOf("status" to "published", "updatedAt" to FieldValue.serverTimestamp())).await()
+        designs.document(pathSegment(id)).update(firstVectorPublication()).await()
         sameSession(viewer)
     }
 
@@ -403,12 +403,19 @@ class FirestoreCommunityRepository internal constructor(
             check(draft.id == viewer + "_" + slot && draft.getString("ownerUid") == viewer)
             check(draftPublishRevision(draft) != null && draft.communityPointer() == expected)
             val created = checkNotNull(publicationIncarnation(draft))
-            tx.update(ref, mapOf("status" to "published", "updatedAt" to FieldValue.serverTimestamp()))
+            tx.update(ref, firstVectorPublication())
             created
         }.await()
         sameSession(viewer)
         return incarnation
     }
+
+    // Used only on the first draft-to-public transition. Restore keeps the original values.
+    private fun firstVectorPublication() = mapOf(
+        "status" to "published",
+        "updatedAt" to FieldValue.serverTimestamp(),
+        "publishedAt" to FieldValue.serverTimestamp(),
+    )
 
     private fun publicationIncarnation(doc: com.google.firebase.firestore.DocumentSnapshot): String? =
         doc.getTimestamp("createdAt")?.let { "${it.seconds}:${it.nanoseconds}" }
@@ -460,7 +467,7 @@ class FirestoreCommunityRepository internal constructor(
             check(slot?.toIntOrNull()?.let { it in 1..10 } == true)
             check(current.id == viewer + "_" + slot && current.getString("ownerUid") == viewer)
             check(draftPublishRevision(current) == revision)
-            tx.update(ref, mapOf("status" to "published", "updatedAt" to FieldValue.serverTimestamp()))
+            tx.update(ref, firstVectorPublication())
         }.await()
         sameSession(viewer)
     }

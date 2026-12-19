@@ -1,4 +1,4 @@
-"""One explicitly approved synthetic Expert fixture; no live writer identity."""
+"""One explicitly approved synthetic Expert fixture, never a broad gallery materializer."""
 from dataclasses import dataclass
 from hashlib import sha256
 
@@ -109,24 +109,55 @@ def _asset_for_observations(rows, permit):
 def reconcile_expert_fixture(db, permit, *, apply=False):
     """Evaluate exactly one approved fixture in one attested transaction.
 
-    The live operator entrypoint never passes apply=True. This write branch is
-    exercised only through an injected fixture database until an existing
-    restricted Preview writer and exact approval are independently verified.
+    This legacy rehearsal remains isolated; the operator uses the stricter
+    activation-only entrypoint that checks the actual index and public metadata.
     """
     permit = ExpertFixturePermit.parse(permit)
     if db.prefix != PREFIX or type(apply) is not bool:
         raise Unavailable()
     if apply and (isinstance(db, Firestore) or getattr(db, "isolated_fixture", False) is not True):
         raise Unavailable()
+    return _reconcile(db, permit, apply=apply, activation_only=False)
+
+
+def activate_expert_fixture(db, receipt, *, apply=False):
+    """Pin the trusted Preview route and refuse retired data, even on operator ADC."""
+    if type(db) is not Firestore or db.prefix != PREFIX or db.preview_operator_quota is not True:
+        raise Unavailable()
+    if type(apply) is not bool:
+        raise Unavailable()
+    return _reconcile(db, ExpertFixturePermit.parse(receipt), apply=apply, activation_only=True)
+
+
+def _check_index(rows, permit, desired):
+    index, entry = rows
+    if desired is None or index is None or entry is None:
+        raise Unavailable()
+    projected = desired[1]
+    data = index.fields
+    ids = data.get("ids")
+    if (set(data) != {"schema", "ids"} or type(data["schema"]) is not int
+            or data["schema"] != 1 or type(ids) is not list or not 1 <= len(ids) <= 24
+            or not all(is_match(candidate, ID) for candidate in ids) or len(set(ids)) != len(ids)
+            or permit.opaque not in ids
+            or entry.fields != {"kind": "expert", "publishedAt": projected["publishedAt"]}):
+        raise Unavailable()
+
+
+def _reconcile(db, permit, *, apply, activation_only):
     paths = _fixture_documents(permit)
+    prerequisites = (("communityGalleryCandidates", "latest"), ("communityGalleryEntries", permit.opaque))
+    reads = paths + prerequisites if activation_only else paths
 
     def update(tx):
-        rows = db.read(tx, *paths, require_complete=True)
-        if not tx or len(rows) != len(paths):
+        rows = db.read(tx, *reads, require_complete=True)
+        if not tx or len(rows) != len(reads):
             raise Unavailable()
-        asset, binding = rows[-2:]
+        asset, binding = rows[len(paths) - 2:len(paths)]
         _checked_existing(asset, binding, permit)
         desired = _asset_for_observations(rows, permit)
+        if activation_only:
+            _check_index(rows[len(paths):], permit, desired)
         writes = []
         if desired is None:
             for path, row in zip(paths[-2:], (asset, binding), strict=True):

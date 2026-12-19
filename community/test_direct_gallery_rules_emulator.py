@@ -114,6 +114,83 @@ def exercise(port):
     write(expert)
     for source in (names[VECTOR], names[EXPERT]):
         request("/" + source, want=403)
+    # The new fixture gate is independent of global catalog metadata state.
+    generation = "communityAccountErasureAccountGenerations/" + UID
+    write(generation, data={"createdAtMs": 1700000000000})
+    extra_id, extra_media = "d" * 64, "e" * 64
+    exact = "communityGalleryExpertAssets/" + EXPERT
+    sibling = "communityGalleryExpertAssets/" + extra_id
+    exact_binding = "communityGalleryExpertAssetBindings/" + EXPERT
+    sibling_binding = "communityGalleryExpertAssetBindings/" + extra_id
+    sibling_source = "expertV2PublicMedia/" + extra_media
+    # Approved fixture PNG byte value; same datum reused in source and projection.
+    raw_png = {"payload": {"bytesValue":
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/"
+        "x8AAwMCAO+jDlQAAAAASUVORK5CYII="}}
+    # Canonical and projection use a matching fixed digest. Rules prove equality;
+    # the separate protected projection code verifies actual content digest/PNG.
+    review = {"sha256": "f" * 64, "hotspotX": .1, "hotspotY": .1, "mime": "image/png"}
+    source = fixture_expert | review
+    projection = {"schema": 1, "publicationId": MEDIA} | review
+    second_projection = projection | {"publicationId": extra_media}
+    def asset_binding(source_id):
+        return {"schema": 1, "ownerUid": UID, "generation": 1700000000000,
+                "sourceId": source_id, "visibility": {"vector": True, "owner": True, "expert": False}}
+    primary = asset_binding(MEDIA)
+    second = asset_binding(extra_media) | {"guestAssetReadEnabled": True}
+    write(expert, data=source, raw=raw_png, published_at=True)
+    write(sibling_source, data=source, raw=raw_png, published_at=True)
+    write(exact, data=projection, raw=raw_png)
+    write(sibling, data=second_projection, raw=raw_png)
+    write(sibling_binding, data=second, published_at=True)
+    request("/" + exact, want=403)
+    for disabled in (primary, primary | {"guestAssetReadEnabled": False},
+                     primary | {"guestAssetReadEnabled": "true"}):
+        write(exact_binding, data=disabled, published_at=True)
+        request("/" + exact, want=403)
+        request("/" + sibling)
+    enabled = primary | {"guestAssetReadEnabled": True}
+    write(exact_binding, data=enabled, published_at=True)
+    expected = request("/" + exact)["fields"]
+    assert set(expected) == set(projection) | {"payload"}
+    request("/" + sibling)
+    for collection in ("communityGalleryExpertAssets", "communityGalleryExpertAssetBindings"):
+        request("/" + collection, want=403)
+    request("/" + exact_binding, want=403)
+    request("/" + expert, want=403)
+    write(exact, data=projection, raw=raw_png, admin=False, want=403)
+    write(exact_binding, data=enabled, published_at=True, admin=False, want=403)
+
+    for key in (OPERATION, OPERATION.upper()):
+        for collection in ("communityAccountErasureOperations", "communityAccountErasureOwnerFences"):
+            gate = collection + "/" + key
+            write(gate, data={"state": "requested"})
+            request("/" + exact, want=403)
+            request("/" + sibling, want=403)
+            write(gate)
+    write(generation, data={"createdAtMs": 1700000000001})
+    request("/" + exact, want=403)
+    write(generation, data={"createdAtMs": 1700000000000})
+    for individual in ("hidden", "unknown", None):
+        write(expert, data=source | {"publicationVisibility": individual},
+              raw=raw_png, published_at=True)
+        request("/" + exact, want=403)
+        request("/" + sibling)
+    write(expert)
+    request("/" + exact, want=403)
+    request("/" + sibling)
+    write(expert, data=source | {"publicationVisibility": "visible"},
+          raw=raw_png, published_at=True)
+    assert request("/" + exact)["fields"] == expected
+    write(exact, data=projection | {"sha256": "0" * 64}, raw=raw_png)
+    request("/" + exact, want=403)
+    write(exact, data=projection, raw={"payload": {"bytesValue": "AAAAAAAAAAA="}})
+    request("/" + exact, want=403)
+    write(exact, data=projection, raw=raw_png)
+    assert request("/" + exact)["fields"] == expected
+    write(exact_binding, data=enabled | {"guestAssetReadEnabled": False}, published_at=True)
+    request("/" + exact, want=403)
+    request("/" + sibling)
     write("config/communityGallery", data={"enabled": False})
     request("/" + index, want=403)
     print("Direct Firebase guest exact-GET, hiding, erasure and deletion passed.")

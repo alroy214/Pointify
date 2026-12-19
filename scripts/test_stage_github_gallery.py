@@ -1,8 +1,10 @@
 from base64 import b64encode
+from io import BytesIO
 import json
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+from PIL import Image
 
 from firebase_gallery_catalog import Unavailable
 from firebase_gallery_sources import PREFIX, _expert_publication_time, _listed
@@ -40,7 +42,9 @@ def mock_package(db, tx, binding):
     assert tx == "same-snapshot"
     shape = {"shape": "Arrow", "fill": -1, "outline": -2, "opacity": 1, "size": 28, "stroke": 1}
     if binding["kind"] == "expert":
-        shape["image"] = b64encode(b"synthetic image bytes").decode("ascii")
+        output = BytesIO()
+        Image.new("RGBA", (8, 16), (35, 110, 170, 255)).save(output, format="PNG")
+        shape["image"] = b64encode(output.getvalue()).decode("ascii")
     return json.dumps(shape).encode()
 
 
@@ -58,11 +62,17 @@ class GitHubGallery(unittest.TestCase):
         files = build(Firebase(), README, cutoff=CUTOFF)
         self.assertEqual(len(files), 7)
         pngs = [value for name, value in files.items() if name.endswith(".png")]
-        self.assertEqual(pngs, [b"synthetic image bytes"])
-        self.assertEqual(sum(name.endswith(".svg") and value.startswith(b"<svg") for name, value in files.items()), 2)
+        self.assertEqual(len(pngs), 3)
+        for png in pngs:
+            with Image.open(BytesIO(png), formats=("PNG",)) as decoded:
+                self.assertEqual(decoded.size, (100, 100))
+                self.assertEqual(decoded.mode, "RGBA")
+                self.assertGreater(decoded.getbbox()[2], 0)
         text = files["README.md"].decode()
-        self.assertLess(text.index("1. **Vector**"), text.index("2. **Expert**"))
-        self.assertLess(text.index("2. **Expert**"), text.index("3. **Vector**"))
+        self.assertIn("| **Vector** | **Expert** | **Vector** |", text)
+        self.assertIn("| :---: | :---: | :---: |", text)
+        self.assertEqual(text.count('width="78"'), 3)
+        self.assertEqual(sum("| [Download]" in line for line in text.splitlines()), 1)
         self.assertIn("| **Neon Edge** | **Amethyst** | **Phantom** |", text)
         self.assertTrue(text.endswith("footer\n"))
         self.assertNotIn("old\n", text)

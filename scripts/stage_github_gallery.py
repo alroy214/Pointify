@@ -2,6 +2,7 @@
 from base64 import b64decode
 from datetime import datetime, timezone
 from hashlib import sha256
+from io import BytesIO
 import argparse
 import json
 import os
@@ -17,6 +18,29 @@ from stage_firebase_gallery import BEGIN, END, FEATURED, stage
 
 PROJECT = "pointify-community-preview"
 ASSETS = "https://github.com/alroy214/Pointify/releases/download/community-gallery/"
+
+
+def preview_png(kind, profile):
+    from PIL import Image
+    if kind == "vector":
+        from cairosvg import svg2png
+        return svg2png(bytestring=vector_svg(profile), output_width=100, output_height=100)
+    source = b64decode(json.loads(profile)["image"], validate=True)
+    with Image.open(BytesIO(source), formats=("PNG",)) as opened:
+        if not 1 <= opened.width <= 256 or not 1 <= opened.height <= 256:
+            raise Unavailable()
+        if (opened.width, opened.height) == (100, 100):
+            return source
+        scale = 100 / max(opened.size)
+        pixels = opened.convert("RGBA").resize(
+            (max(1, round(opened.width * scale)), max(1, round(opened.height * scale))),
+            Image.Resampling.NEAREST,
+        )
+        canvas = Image.new("RGBA", (100, 100))
+        canvas.alpha_composite(pixels, ((100 - pixels.width) // 2, (100 - pixels.height) // 2))
+        output = BytesIO()
+        canvas.save(output, format="PNG")
+        return output.getvalue()
 
 
 def build(db, readme, *, cutoff):
@@ -38,23 +62,21 @@ def build(db, readme, *, cutoff):
                                      vector_complete=complete_vector, expert_complete=complete_expert)
         files, lines = {}, ["", "### Latest from the Community", ""]
         selected = index["ids"][:3]
-        for pos, identifier in enumerate(selected, 1):
+        headings, images, links = [], [], []
+        for identifier in selected:
             kind = meta[identifier]["kind"]
             profile = package_selected_profile(db, tx, bindings[identifier])
-            if kind == "vector":
-                extension = ".svg"
-                preview = vector_svg(profile)
-            else:
-                extension = ".png"
-                preview = b64decode(json.loads(profile)["image"], validate=True)
+            preview = preview_png(kind, profile)
             stem = "cursor-" + sha256(identifier.encode("ascii") + sha256(profile).digest() + sha256(preview).digest()).hexdigest()
-            file_name, preview_name = stem + ".pointify", stem + extension
+            file_name, preview_name = stem + ".pointify", stem + ".png"
             files[file_name], files[preview_name] = profile, preview
             label = "Expert" if kind == "expert" else "Vector"
-            lines.append(f'{pos}. **{label}** '
-                         f'<img src="{ASSETS}{preview_name}" alt="{label} cursor" width="78"> '
-                         f'[Download]({ASSETS}{file_name})')
-        if not selected:
+            headings.append(f"**{label}**")
+            images.append(f'<img src="{ASSETS}{preview_name}" alt="{label} cursor" width="78">')
+            links.append(f"[Download]({ASSETS}{file_name})")
+        if selected:
+            lines.extend("| " + " | ".join(row) + " |" for row in (headings, [":---:"] * len(headings), images, links))
+        else:
             lines.append("No public Community cursors are available right now.")
         prefix, remainder = readme.split(BEGIN, 1)
         _, suffix = remainder.split(END, 1)

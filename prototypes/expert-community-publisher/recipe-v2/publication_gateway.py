@@ -14,7 +14,7 @@ ID = r"[0-9a-f]{64}"
 UID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 MAX_BYTES = 262144
 BASE = "/v2/community/expert/"
-OWNER = re.compile(BASE + r"jobs/([0-9a-f]{64})(?:/(review|publish|acceptance-receipt))?")
+OWNER = re.compile(BASE + r"jobs/([0-9a-f]{64})(?:/(review|publish|visibility|acceptance-receipt))?")
 SLOT = re.compile(BASE + r"slots/(10|[1-9])")
 GUEST = re.compile(BASE + f"public/({ID})")
 MIMES = {"image/png", "image/gif"}
@@ -192,9 +192,12 @@ def _acceptance_receipt(db, uid, job):
             "priorPrimaryOutcome": "lease_expired" if generation == 2 else None}
 
 
-def _operation_reads(db, txn, *paths):
+def _operation_reads(db, txn, *paths, mask=None):
     names = [db.path(path) for path in paths]
-    rows = db.request("batchGet", {"documents": names, "transaction": txn})
+    payload = {"documents": names, "transaction": txn}
+    if mask is not None:
+        payload["mask"] = {"fieldPaths": mask}
+    rows = db.request("batchGet", payload)
     found = {}
     if type(rows) is not list or len(rows) != len(names):
         raise Unavailable()
@@ -413,7 +416,156 @@ def _confirmation(env):
     return data["reviewedSha256"]
 
 
-def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezone.utc), *, parallel_operations=False):
+def _visibility_request(env):
+    size = int(env.get("CONTENT_LENGTH", "0"))
+    if env.get("CONTENT_TYPE", "").split(";", 1)[0] != "application/json" or not 1 <= size <= 192:
+        raise ValueError()
+
+    def distinct(pairs):
+        data = dict(pairs)
+        if len(data) != len(pairs):
+            raise ValueError()
+        return data
+
+    data = json.loads(env["wsgi.input"].read(size), object_pairs_hook=distinct)
+    if (type(data) is not dict or set(data) != {"confirmed", "reviewedSha256", "expectedHidden", "hidden", "nonce"}
+            or data["confirmed"] is not True or type(data["expectedHidden"]) is not bool
+            or type(data["hidden"]) is not bool or data["hidden"] == data["expectedHidden"]
+            or type(data["reviewedSha256"]) is not str or not re.fullmatch(ID, data["reviewedSha256"])
+            or type(data["nonce"]) is not str or not re.fullmatch(r"[a-f0-9]{32}", data["nonce"])):
+        raise ValueError()
+    return data
+
+
+def _exact_update(db, path, fields_value, version, *, mask=None):
+    write = {"update": {"name": db.path(path), "fields": fields(fields_value)},
+             "currentDocument": {"updateTime": version}}
+    if mask is not None:
+        write["updateMask"] = {"fieldPaths": mask}
+    return write
+
+
+def _visibility_operation(db, uid, job, intent, clock, *, expected_operation=None):
+    owner, identifier = _owner_id(uid, job)
+    public = sha256(identifier.encode("ascii")).hexdigest()
+    canonical = f"expertV2PublicMedia/{public}"
+    lock_path = f"communityGalleryVisibilityLocks/{public}"
+    digest = intent["reviewedSha256"]
+    desired = "hidden" if intent["hidden"] else "visible"
+    prior = "hidden" if intent["expectedHidden"] else "visible"
+    action = "hide" if intent["hidden"] else "restore"
+    txn = db.request("beginTransaction", {})["transaction"]
+    closed = False
+    try:
+        community, expert = _operation_reads(db, txn, "config/community", "config/expertRecipeQueue")
+        if not community or not expert:
+            raise Denied()
+        _policy(community[0], expert[0], uid, write=True)
+        if (community[0].get("publicReadEnabled") is not True
+                or expert[0].get("individualVisibilityEnabled") is not True):
+            raise Denied()
+        generation = _operation_generation(db, txn, uid, owner)
+        key = sha256(f"pointify-gallery-visibility-v1:{public}:{generation}:{intent['nonce']}".encode("ascii")).hexdigest()
+        binding_path = f"communityGalleryVisibilityBindings/{key}"
+        source, = _operation_reads(db, txn, canonical,
+                                   mask=["ownerKey", "status", "sha256", "publicationVisibility", "publishedAt"])
+        old_binding, lock = _operation_reads(db, txn, binding_path, lock_path)
+        if source is None:
+            raise Denied()
+        data, source_version = source
+        published = data.get("publishedAt")
+        epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
+        if (data.get("ownerKey") != owner or data.get("status") != "published"
+                or not compare_digest(data.get("sha256", ""), digest)
+                or not isinstance(published, Timestamp)
+                or datetime.fromisoformat(published.value.replace("Z", "+00:00"))
+                < epoch + timedelta(milliseconds=generation)):
+            raise Denied()
+        marker = data.get("publicationVisibility", "visible")
+        if marker not in ("visible", "hidden"):
+            raise Denied()
+
+        operation = old_binding[0].get("operationId") if old_binding else token_hex(32)
+        if (type(operation) is not str or not re.fullmatch(ID, operation)
+                or (expected_operation is not None and operation != expected_operation)):
+            raise Conflict()
+        receipt_path = f"communityGalleryOperations/{operation}"
+        scope = sha256(f"pointify-gallery-operation-generation-v1:{operation}:{generation}".encode("ascii")).hexdigest()
+        receipt = {"schema": 1, "operationId": operation, "action": action, "generation": scope,
+                   "state": "requested", "readyRevision": None}
+        saved, = _operation_reads(db, txn, receipt_path)
+        if (old_binding is None) != (saved is None):
+            raise Conflict()
+        bound_version = old_binding[0].get("sourceVersion") if old_binding else source_version
+        binding = {"schema": 1, "operationId": operation, "sourceVersion": bound_version,
+                   "authGeneration": generation, "publicationId": public, "digest": digest,
+                   "expected": prior, "desired": desired}
+        locked = {"schema": 1, "operationId": operation, "bindingKey": key, "authGeneration": generation}
+
+        if old_binding:
+            if old_binding[0] != binding or lock is None or lock[0] != locked:
+                raise Conflict()
+            if saved[0] == receipt | {"state": "ready", "readyRevision": saved[0].get("readyRevision")} and marker == desired:
+                if not isinstance(saved[0]["readyRevision"], str) or not re.fullmatch(r"[1-9][0-9]{0,15}", saved[0]["readyRevision"]):
+                    raise Conflict()
+                return {"status": "applied", "hidden": intent["hidden"]}
+            if saved[0] != receipt or source_version != bound_version or marker != prior:
+                raise Conflict()
+        elif marker != prior:
+            raise Conflict()
+
+        if expected_operation is None:
+            if old_binding:
+                db.request("rollback", {"transaction": txn})
+            else:
+                writes = [_operation_create(db, binding_path, binding), _operation_create(db, receipt_path, receipt)]
+                if lock:
+                    previous = lock[0].get("operationId")
+                    previous_key = lock[0].get("bindingKey")
+                    if (lock[0].get("authGeneration") != generation or not isinstance(previous, str)
+                            or not re.fullmatch(ID, previous) or not isinstance(previous_key, str)
+                            or not re.fullmatch(ID, previous_key)):
+                        raise Conflict()
+                    old_receipt_path = f"communityGalleryOperations/{previous}"
+                    previous_binding, previous_receipt = _operation_reads(
+                        db, txn, f"communityGalleryVisibilityBindings/{previous_key}", old_receipt_path
+                    )
+                    if (not previous_binding or previous_binding[0].get("publicationId") != public
+                            or previous_binding[0].get("operationId") != previous
+                            or not previous_receipt or previous_receipt[0].get("operationId") != previous
+                            or previous_receipt[0].get("state") not in ("requested", "ready")):
+                        raise Conflict()
+                    writes += [_exact_update(db, lock_path, locked, lock[1]),
+                               _exact_update(db, old_receipt_path,
+                                             {"state": "superseded", "readyRevision": None},
+                                             previous_receipt[1], mask=["state", "readyRevision"])]
+                else:
+                    writes.append(_operation_create(db, lock_path, locked))
+                db.request("commit", {"transaction": txn, "writes": writes})
+            closed = True
+            return _visibility_operation(db, uid, job, intent, clock, expected_operation=operation)
+
+        if old_binding is None:
+            raise Conflict()
+        delta = clock().astimezone(timezone.utc) - epoch
+        revision = str((delta.days * 86400 + delta.seconds) * 1_000_000 + delta.microseconds)
+        if not re.fullmatch(r"[1-9][0-9]{0,15}", revision):
+            raise Conflict()
+        db.request("commit", {"transaction": txn, "writes": [
+            _exact_update(db, canonical, {"publicationVisibility": desired},
+                          source_version, mask=["publicationVisibility"]),
+            _exact_update(db, receipt_path, receipt | {"state": "ready", "readyRevision": revision}, saved[1]),
+        ]})
+        closed = True
+        return {"status": "applied", "hidden": intent["hidden"]}
+    finally:
+        if not closed:
+            try:
+                db.request("rollback", {"transaction": txn})
+            except Exception:
+                pass
+
+def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezone.utc), *, parallel_operations=False, visibility_operations=False):
     """verify_firebase must validate project, issuer, timestamp and signature, never decode-only."""
     def app(env, start):
         path, method = env.get("PATH_INFO", ""), env.get("REQUEST_METHOD")
@@ -429,10 +581,14 @@ def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezo
             elif slot and method == "GET":
                 actor = _principal(env, verify_firebase)
                 body = json.dumps(_slot_status(db, actor, int(slot[1]), clock)).encode()
-            elif owner and method == ("POST" if owner[2] == "publish" else "GET"):
+            elif owner and method == ("POST" if owner[2] in ("publish", "visibility") else "GET"):
+                if owner[2] == "visibility" and not visibility_operations:
+                    raise Unavailable()
                 actor = _principal(env, verify_firebase)
                 if owner[2] == "acceptance-receipt":
                     result = _acceptance_receipt(db, actor, owner[1])
+                elif owner[2] == "visibility":
+                    result = _visibility_operation(db, actor, owner[1], _visibility_request(env), clock)
                 elif method == "POST":
                     result = {"status": "published", "id": _publish(
                         db, actor, owner[1], _confirmation(env), clock, parallel_operations=parallel_operations

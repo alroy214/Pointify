@@ -81,6 +81,37 @@ class MicroPointerRasterTest {
     }
 
     @Test
+    fun miniArrowStaysVisibleWithNativeHotspotAtEveryCorner() {
+        val image = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+        try {
+            val design = PointerDesign(imageId = "transparent", microPointer = true)
+            listOf(0f, 1f).forEach { x ->
+                listOf(0f, 1f).forEach { y ->
+                    assertMiniAtCorner(image, design.withClickX(x).withClickY(y), x, y)
+                }
+            }
+        } finally {
+            image.recycle()
+        }
+    }
+
+    private fun assertMiniAtCorner(image: Bitmap, design: PointerDesign, x: Float, y: Float) {
+        val rendered = PointerRenderer.render(design, 1f, image)
+        try {
+            val lastPixel = (rendered.bitmap.width - 1).toFloat()
+            assertEquals(lastPixel * x, rendered.x, 0f)
+            assertEquals(lastPixel * y, rendered.y, 0f)
+            val nearX = if (x == 0f) 0..1 else (lastPixel.toInt() - 1)..lastPixel.toInt()
+            val nearY = if (y == 0f) 0..1 else (lastPixel.toInt() - 1)..lastPixel.toInt()
+            assertTrue(nearX.any { px -> nearY.any { py -> Color.alpha(rendered.bitmap.getPixel(px, py)) > 0 } })
+            // The exact returned coordinates must also be accepted as the Android icon hotspot.
+            rendered.icon()
+        } finally {
+            rendered.bitmap.recycle()
+        }
+    }
+
+    @Test
     fun animationMovesContentAroundTheFixedTagAndNativeSourceDoesNotBakeItIn() {
         val image = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
         try {

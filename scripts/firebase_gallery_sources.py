@@ -121,8 +121,10 @@ def read_verified_sources(db, tx, *, include_presence=False):
             if include_presence:
                 row["visibility"] = presence
             vector.append(row)
-        expert_fields = ("status", "ownerKey", "publishedAt", "mime", "hotspotX", "hotspotY")
+        expert_fields = ("status", "ownerKey", "publishedAt", "mime", "hotspotX", "hotspotY", "publicationVisibility")
         for ident, moment, data in _listed(db, tx, "expertV2PublicMedia", expert_fields, ID, expert=True):
+            if data.get("publicationVisibility", "visible") != "visible":
+                continue
             if data.get("mime") != "image/png" or not all(
                     type(data.get(k)) in (int, float) and 0 <= data[k] <= 0.99
                     for k in ("hotspotX", "hotspotY")):
@@ -168,7 +170,7 @@ def package_selected_profile(db, tx, binding):
         collection = "expertV2PublicMedia"
         visibility_key = sha256(uid.encode("ascii")).hexdigest()
         owner_field, owner_value = "ownerKey", visibility_key
-        fields = ["mime", "sha256", "hotspotX", "hotspotY", "payload"]
+        fields = ["mime", "sha256", "hotspotX", "hotspotY", "payload", "publicationVisibility"]
     else:
         raise Unavailable()
     if not _visible(db, tx, uid, visibility_key):
@@ -184,6 +186,8 @@ def package_selected_profile(db, tx, binding):
         if not isinstance(found, dict) or found.get("name") != name or not rows[0].get("readTime"):
             raise Unavailable()
         data = decode_fields(found.get("fields", {}))
+        if data.get("status") != "published" or data.get("publicationVisibility", "visible") != "visible":
+            raise Unavailable()
         moment = _expert_publication_time(data, found.get("createTime"))
     else:
         row, = db.read(tx, (collection, ident), mask=mask)

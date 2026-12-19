@@ -1,11 +1,12 @@
 from base64 import b64encode
+from hashlib import sha256
 import json
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from firebase_gallery_catalog import Unavailable
-from firebase_gallery_sources import PREFIX, _expert_publication_time, _listed
+from firebase_gallery_sources import PREFIX, _expert_publication_time, _listed, package_selected_profile, read_verified_sources
 from firestore_server import Timestamp
 from stage_github_gallery import build
 
@@ -84,6 +85,37 @@ class GitHubGallery(unittest.TestCase):
             build(Firebase(), README, cutoff=CUTOFF)
 
 class ExpertPublicationClock(unittest.TestCase):
+    @patch("firebase_gallery_sources._visibility", return_value=(True, {}))
+    @patch("firebase_gallery_sources.resolve_expert_owner", return_value="fixture")
+    @patch("firebase_gallery_sources._listed")
+    def test_individual_hidden_expert_is_never_ranked(self, listed, owner, visibility):
+        a, b = "a" * 64, "b" * 64
+        base = {"status": "published", "ownerKey": sha256(b"fixture").hexdigest(),
+                "mime": "image/png", "hotspotX": .5, "hotspotY": .5}
+        listed.side_effect = [[], [(a, STAMP, base | {"publicationVisibility": "hidden"}), (b, STAMP, base)]]
+        _, expert, _, _ = read_verified_sources(Firebase(), "same-snapshot")
+        self.assertIn("publicationVisibility", listed.call_args.args[3])
+        self.assertEqual([row["sourceId"] for row in expert], [b])
+        self.assertEqual(owner.call_count, 1)
+
+    @patch("firebase_gallery_sources._visible", return_value=True)
+    def test_previous_binding_cannot_pack_hidden_expert(self, visible):
+        ident = "a" * 64
+        name = PREFIX + "/expertV2PublicMedia/" + ident
+        binding = {"kind": "expert", "sourceId": ident, "ownerUid": "fixture", "publishedAt": STAMP}
+        def query(method, endpoint, body):
+            self.assertEqual(body["transaction"], "same-snapshot")
+            self.assertIn("publicationVisibility", body["mask"]["fieldPaths"])
+            return [{"readTime": CUTOFF, "found": {"name": name, "createTime": STAMP, "fields": {
+                "status": {"stringValue": "published"}, "publicationVisibility": {"stringValue": "hidden"},
+                "ownerKey": {"stringValue": sha256(b"fixture").hexdigest()},
+            }}}]
+        db = SimpleNamespace(prefix=PREFIX, path=lambda keys: PREFIX + "/" + "/".join(keys), request=query)
+        with patch("firebase_gallery_artifacts.profile_artifact") as artifact:
+            with self.assertRaises(Unavailable):
+                package_selected_profile(db, "same-snapshot", binding)
+            artifact.assert_not_called()
+
     def test_expert_legacy_scan_keeps_unstamped_rows(self):
         path = PREFIX + "/expertV2PublicMedia/" + "a" * 64
         raw = {"name": path, "createTime": "2026-12-18T02:01:02Z",

@@ -145,7 +145,7 @@ class Firestore:
                     and s not in (".", "..") for s in segments), "invalid document identifier")
         return self.prefix + "/" + "/".join(segments)
 
-    def read(self, transaction, *documents, mask=None):
+    def read(self, transaction, *documents, mask=None, require_complete=False):
         if not documents:
             return []
         names = [self.path(path) for path in documents]
@@ -154,10 +154,23 @@ class Firestore:
             body["mask"] = {"fieldPaths": mask}
         result = self.request("POST", ":batchGet", body)
         found = {}
+        observed = set()
+        if require_complete and (type(result) is not list or len(result) != len(names)):
+            raise ValueError("incomplete Firestore batch read")
         for item in result:
+            if require_complete:
+                if type(item) is not dict or not item.get("readTime"):
+                    raise ValueError("unattested Firestore batch row")
+                has_found, has_missing = "found" in item, "missing" in item
+                if has_found == has_missing:
+                    raise ValueError("unattested Firestore batch row")
+                name = item["found"]["name"] if has_found else item["missing"]
+                if name not in names or name in observed:
+                    raise ValueError("unexpected Firestore batch row")
+                observed.add(name)
             if "found" in item:
                 doc = item["found"]
-                found[doc["name"]] = Document(doc["updateTime"], decode_fields(doc["fields"]))
+                found[doc["name"]] = Document(doc["updateTime"], decode_fields(doc.get("fields", {})))
         return [found.get(name) for name in names]
 
     def native_writer_open(self, transaction, uid):

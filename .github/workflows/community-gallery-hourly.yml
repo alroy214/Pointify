@@ -7,14 +7,68 @@ on:
     paths:
       - '.github/workflows/community-gallery-hourly.yml'
       - 'scripts/publish_readme_gallery.py'
+      - 'scripts/stage_github_gallery.py'
+      - 'scripts/test_stage_github_gallery.py'
+      - 'scripts/publish_github_gallery.py'
+      - 'scripts/test_publish_github_gallery.py'
+      - 'scripts/firebase_gallery_*.py'
+      - 'scripts/stage_firebase_gallery.py'
+      - 'prototypes/expert-community-publisher/firestore_server.py'
 permissions:
   contents: read
 concurrency:
   group: pointify-community-gallery-${{ github.ref }}
   cancel-in-progress: false
 jobs:
+  stage-assets:
+    if: >-
+      github.repository == 'alroy214/Pointify' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    environment: pointify-preview-gallery-readonly
+    permissions:
+      contents: write
+      id-token: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install the existing gallery dependencies before authentication
+        run: python3 -m pip install -r prototypes/expert-community-publisher/requirements.txt
+      - name: Open a short-lived Preview read-only session
+        id: auth
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77
+        with:
+          project_id: pointify-community-preview
+          workload_identity_provider: ${{ vars.POINTIFY_PREVIEW_GALLERY_READ_WIF_PROVIDER }}
+          service_account: ${{ vars.POINTIFY_PREVIEW_GALLERY_READ_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_lifetime: 600s
+          access_token_scopes: https://www.googleapis.com/auth/datastore
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Generate the three newest cursor files and reconcile the GitHub gallery when enabled
+        env:
+          GOOGLE_CLOUD_PROJECT: pointify-community-preview
+          GH_TOKEN: ${{ github.token }}
+          POINTIFY_GALLERY_GITHUB_PUBLISH_ENABLED: ${{ vars.POINTIFY_GALLERY_GITHUB_PUBLISH_ENABLED }}
+          FIREBASE_PREVIEW_READ_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          PYTHONPATH: scripts:prototypes/expert-community-publisher:prototypes/expert-community-publisher/recipe-v2
+        run: |
+          stage_dir="$(mktemp -d)"
+          trap 'rm -rf -- "$stage_dir"' EXIT
+          env -u GH_TOKEN python3 scripts/stage_github_gallery.py --output "$stage_dir/output"
+          if [[ "$POINTIFY_GALLERY_GITHUB_PUBLISH_ENABLED" == 1 ]]; then
+            env -u FIREBASE_PREVIEW_READ_ACCESS_TOKEN python3 scripts/publish_github_gallery.py "$stage_dir/output"
+          else
+            echo "Gallery publication is disabled; nothing was published."
+          fi
+
   check:
-    if: github.repository == 'alroy214/Pointify' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
+    if: >-
+      github.repository == 'alroy214/Pointify' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -69,8 +123,9 @@ jobs:
               def test_denied_index_never_calls_another_host(self):
                   error = HTTPError(catalog.ROOT, 403, "Denied", None, None)
                   with patch("urllib.request.OpenerDirector.open", side_effect=error) as request:
-                      with self.assertRaises(catalog.Unavailable):
+                      with self.assertRaises(catalog.Unavailable) as failed:
                           catalog.latest()
+                      self.assertEqual("permission-denied", failed.exception.reason)
                   (call,) = request.call_args_list
                   self.assertEqual(catalog.ROOT + "communityGalleryCandidates/latest", call.args[0].full_url)
                   self.assertFalse(call.args[0].has_header("Authorization"))
@@ -79,16 +134,10 @@ jobs:
                   self.assertEqual([], catalog.latest(lambda _: {"schema":{"integerValue":"1"},"ids":{"arrayValue":{}}}))
           unittest.main()
           PY
-      - name: Report when the live guest check is off
-        if: github.event_name != 'pull_request' && vars.COMMUNITY_GALLERY_ENABLED != 'true'
-        run: echo 'Direct Firebase guest check disabled. No live read or README update attempted.' >> "$GITHUB_STEP_SUMMARY"
-      - name: Check the live Firebase Preview guest catalog
-        if: github.event_name != 'pull_request' && vars.COMMUNITY_GALLERY_ENABLED == 'true'
-        shell: bash
+      - name: Verify direct-from-Firebase GitHub gallery generation
+        if: github.event_name == 'pull_request'
+        env:
+          PYTHONPATH: scripts:prototypes/expert-community-publisher:prototypes/expert-community-publisher/recipe-v2
         run: |
-          if result="$(python3 scripts/publish_readme_gallery.py)"; then
-            printf '%s\nNo README update attempted.\n' "$result" >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo 'The approved Firebase guest catalog was unavailable. No README update attempted.' >> "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
+          python3 -m pip install -r prototypes/expert-community-publisher/requirements.txt
+          python3 -m unittest scripts/test_stage_github_gallery.py scripts/test_publish_github_gallery.py

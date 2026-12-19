@@ -1,0 +1,5 @@
+<resources>
+    <string name="public_creator_close">Close</string>
+    <string name="public_creator_unavailable">This public creator profile is unavailable.</string>
+    <string name="public_creator_cursors">Public cursors</string>
+</resources>

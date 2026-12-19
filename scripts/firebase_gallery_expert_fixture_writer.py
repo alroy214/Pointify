@@ -122,21 +122,21 @@ def reconcile_expert_fixture(db, permit, *, apply=False):
     return _reconcile(db, permit, apply=apply, activation_only=False)
 
 
-def activate_expert_fixture(db, receipt, *, apply=False, bootstrap=False, backfill_legacy=False):
+def activate_expert_fixture(db, receipt, *, apply=False, bootstrap=False, append=False, backfill_legacy=False):
     """Pin the trusted Preview route and refuse retired data, even on operator ADC."""
     if type(db) is not Firestore or db.prefix != PREFIX or db.preview_operator_quota is not True:
         raise Unavailable()
-    if (not all(type(flag) is bool for flag in (apply, bootstrap, backfill_legacy))
-            or (backfill_legacy and not bootstrap)):
+    if (not all(type(flag) is bool for flag in (apply, bootstrap, append, backfill_legacy))
+            or (bootstrap and append) or (backfill_legacy and not (bootstrap or append))):
         raise Unavailable()
     permit = ExpertFixturePermit.parse(receipt)
-    if bootstrap:
-        return _bootstrap(db, permit, apply=apply, backfill_legacy=backfill_legacy)
+    if bootstrap or append:
+        return _publish_new_fixture(db, permit, apply=apply, backfill_legacy=backfill_legacy, append=append)
     return _reconcile(db, permit, apply=apply, activation_only=True)
 
 
-def _bootstrap(db, permit, *, apply, backfill_legacy):
-    """Publish the first exact candidate only when every target is absent."""
+def _publish_new_fixture(db, permit, *, apply, backfill_legacy, append):
+    """Create the exact new pair; append cannot replace any existing pair."""
     paths = _fixture_documents(permit)
     index_path = ("communityGalleryCandidates", "latest")
     public_path = ("communityGalleryEntries", permit.opaque)
@@ -148,8 +148,11 @@ def _bootstrap(db, permit, *, apply, backfill_legacy):
             raise Unavailable()
         _, _, _, prior_meta = rows[:4]
         source, asset, binding, index, public = rows[12:]
-        if any(row is not None for row in (prior_meta, asset, binding, index, public)) or source is None:
+        if any(row is not None for row in (prior_meta, asset, binding, public)) or source is None:
             raise Unavailable()
+        if append != (index is not None):
+            raise Unavailable()
+        retained = _reviewed_existing_fixtures(db, tx, index, permit) if append else []
         at = source.fields.get("publishedAt")
         canonical_write = None
         if "publishedAt" not in source.fields and backfill_legacy:
@@ -159,6 +162,11 @@ def _bootstrap(db, permit, *, apply, backfill_legacy):
             # Apply existing asset checks to the exact canonical post-commit state.
             rows = list(rows)
             rows[12] = replace(source, fields={**source.fields, "publishedAt": at})
+        elif append:
+            # Even a source with explicit time gets the exact current attribution check.
+            owner_key = sha256(permit.owner.encode("ascii")).hexdigest()
+            if resolve_expert_owner(db, tx, permit.publication, owner_key) != permit.owner:
+                raise Unavailable()
         if type(at) is not Timestamp:
             raise Unavailable()
         candidate = {
@@ -178,18 +186,55 @@ def _bootstrap(db, permit, *, apply, backfill_legacy):
         if desired is None:
             raise Unavailable()
         asset_values, binding_values = desired
-        writes = [
+        if append:
+            ordered = sorted(retained + [(timestamp(at.value), permit.opaque)], reverse=True)
+            manifest["ids"] = [opaque for _, opaque in ordered]
+        index_write = (db.write(index_path, manifest, version=index.version) if append
+                       else db.write(index_path, manifest, exists=False))
+        writes = [index_write, *(
             db.write(path, data, exists=False) for path, data in (
-                (index_path, manifest), (public_path, public_meta), (paths[3], trusted_meta),
+                (public_path, public_meta), (paths[3], trusted_meta),
                 (paths[-2], asset_values), (paths[-1], binding_values),
             )
-        ]
+        )]
         if canonical_write is not None:
             writes.insert(0, canonical_write)
         return ({"eligible": True, "wouldWrite": len(writes), "applied": apply},
                 writes if apply else [])
 
     return db.transact(initialize, read_only=not apply)
+
+
+def _reviewed_existing_fixtures(db, tx, index, permit):
+    """Preserve only a previously enrolled one-owner synthetic window (one or two members)."""
+    data = index.fields
+    ids = data.get("ids")
+    if (set(data) != {"schema", "ids"} or type(data["schema"]) is not int
+            or data["schema"] != 1 or type(ids) is not list or not 1 <= len(ids) <= 2
+            or not all(is_match(opaque, ID) for opaque in ids) or len(set(ids)) != len(ids)
+            or permit.opaque in ids or type(index.version) is not str or not index.version):
+        raise Unavailable()
+    pairs = (("communityGalleryEntries", opaque) for opaque in ids)
+    bindings = (("communityGalleryExpertAssetBindings", opaque) for opaque in ids)
+    rows = db.read(tx, *pairs, *bindings, require_complete=True)
+    if len(rows) != 2 * len(ids):
+        raise Unavailable()
+    retained = []
+    for opaque, metadata, binding in zip(ids, rows[:len(ids)], rows[len(ids):], strict=True):
+        if metadata is None or binding is None:
+            raise Unavailable()
+        public, private = metadata.fields, binding.fields
+        at = public.get("publishedAt")
+        source = private.get("sourceId")
+        if (not _same_fields(public, {"kind": "expert", "publishedAt": at}) or type(at) is not Timestamp
+                or private.get("ownerUid") != permit.owner or type(private.get("generation")) is not int
+                or private["generation"] != permit.generation or private.get("guestAssetReadEnabled") is not True
+                or not is_match(source, ID) or source == permit.publication
+                or not _same_fields(private.get("publishedAt"), at)
+                or token("expert", source, at.value) != opaque):
+            raise Unavailable()
+        retained.append((timestamp(at.value), opaque))
+    return retained
 
 
 def _legacy_expert_publication_time(db, tx, source, permit):

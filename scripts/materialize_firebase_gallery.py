@@ -34,7 +34,7 @@ def run(project, *, apply, env, adc, firestore, expert_fixture=None):
     return {key: result[key] for key in ("candidates", "retired", "applied", "writes") if key in result}
 
 
-def run_expert_operator(project, raw, fixture, reviewed_hash, env, *, bootstrap=False, backfill_legacy=False):
+def run_expert_operator(project, raw, fixture, reviewed_hash, env, *, bootstrap=False, append=False, backfill_legacy=False):
     if (project != PROJECT or env.get("GOOGLE_CLOUD_PROJECT") != PROJECT
             or any(env.get(key) for key in ("FIRESTORE_EMULATOR_HOST", "FIREBASE_AUTH_EMULATOR_HOST",
                                             "GOOGLE_APPLICATION_CREDENTIALS"))):
@@ -61,7 +61,7 @@ def run_expert_operator(project, raw, fixture, reviewed_hash, env, *, bootstrap=
         return credentials.token
 
     database = Firestore(PROJECT, oauth_token=obtain, preview_operator_quota=True)
-    return activate_expert_fixture(database, fixture, apply=apply, bootstrap=bootstrap,
+    return activate_expert_fixture(database, fixture, apply=apply, bootstrap=bootstrap, append=append,
                                    backfill_legacy=backfill_legacy)
 
 
@@ -72,14 +72,17 @@ def main():
     parser.add_argument("--expert-fixture", help="One reviewed synthetic fixture JSON; dry-run by default")
     parser.add_argument("--apply-expert-fixture", metavar="REVIEWED_RECEIPT_SHA256",
                         help="Activate only the exact reviewed Expert receipt")
-    parser.add_argument("--bootstrap-expert-fixture", action="store_true",
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--append-expert-fixture", action="store_true",
+                      help="Append one reviewed already-public item to the exact synthetic window")
+    mode.add_argument("--bootstrap-expert-fixture", action="store_true",
                         help="Require absent index and write only the first exact fixture on apply")
     parser.add_argument("--backfill-legacy-expert-published-at", action="store_true",
-                        help="Allow canonical creation-time repair only for an attested bootstrap receipt")
+                        help="Allow canonical creation-time repair only for an attested new-fixture receipt")
     args = parser.parse_args()
-    if args.backfill_legacy_expert_published_at and not args.bootstrap_expert_fixture:
-        parser.error("Legacy repair requires --bootstrap-expert-fixture")
-    if (args.apply_expert_fixture is not None or args.bootstrap_expert_fixture) and (
+    if args.backfill_legacy_expert_published_at and not (args.bootstrap_expert_fixture or args.append_expert_fixture):
+        parser.error("Legacy repair requires --bootstrap-expert-fixture or --append-expert-fixture")
+    if (args.apply_expert_fixture is not None or args.bootstrap_expert_fixture or args.append_expert_fixture) and (
             args.expert_fixture is None or args.apply
     ):
         parser.error("Expert bootstrap/apply require --expert-fixture and cannot be combined with --apply")
@@ -97,7 +100,7 @@ def main():
                 raise ValueError("A JSON null must not select the other materializer")
         if args.expert_fixture is not None and not args.apply:
             result = run_expert_operator(args.project, raw, fixture, args.apply_expert_fixture, os.environ,
-                                         bootstrap=args.bootstrap_expert_fixture,
+                                         bootstrap=args.bootstrap_expert_fixture, append=args.append_expert_fixture,
                                          backfill_legacy=args.backfill_legacy_expert_published_at)
         else:
             result = run(args.project, apply=args.apply, env=os.environ, adc=adc_supplier, firestore=Firestore,

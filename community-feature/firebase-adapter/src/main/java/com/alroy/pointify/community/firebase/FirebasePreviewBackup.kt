@@ -36,6 +36,17 @@ class FirebasePreviewBackup internal constructor(
     fun isCurrent(identity: VerifiedCommunityBackupIdentity): Boolean =
         !closed && host.isCurrent(identity, auth.currentUser?.let { AccountIdentity(it.uid, it.isEmailVerified) })
 
+    /** Current verified Firebase identity; never derived from user-supplied backup bytes. */
+    fun accountIncarnation(session: VerifiedCommunityBackupIdentity): FirebaseBackupAccountIncarnation? {
+        val user = auth.currentUser
+        val creation = user?.metadata?.creationTimestamp ?: 0L
+        return if (user != null && creation > 0L && user.uid == session.uid && isCurrent(session)) {
+            FirebaseBackupAccountIncarnation(user.uid, creation)
+        } else {
+            null
+        }
+    }
+
     private fun uid(identity: VerifiedCommunityBackupIdentity): String {
         check(isCurrent(identity)) { "Account changed" }
         return identity.uid
@@ -122,3 +133,5 @@ const val MAX_CLOUD_BACKUP_BYTES = 768 * 1024
 interface FirebasePreviewBackupRevision
 
 data class FirebasePreviewBackupSnapshot(val revision: FirebasePreviewBackupRevision, val bytes: ByteArray)
+
+data class FirebaseBackupAccountIncarnation(val uid: String, val createdAtMillis: Long)

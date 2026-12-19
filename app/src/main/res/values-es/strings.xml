@@ -372,4 +372,15 @@
     <string name="designer_word_check_legend">✓ Término reconocido · ✗ No admitido · ? Sin verificar</string>
     <string name="designer_word_check_unavailable">Este modo no puede verificar cada palabra por separado.</string>
     <string name="status_system_pointer_enabler_required">Para aplicar un cursor del sistema en esta versión de GitHub, activa Pointify Enabler. Aún puedes diseñar y guardar cursores.</string>
+    <string name="backup_profiles_action">Elegir un perfil privado</string>
+    <string name="backup_profiles_confirm">Usar este perfil</string>
+    <string name="backup_profiles_title">Perfiles privados</string>
+    <string name="backup_profiles_read_only">La selección se guarda solo en este dispositivo. La sincronización no está activa.</string>
+    <string name="backup_profiles_choose">Perfil %1$d</string>
+    <string name="backup_profiles_empty">No se encontraron perfiles privados.</string>
+    <string name="backup_profiles_unavailable">La lista de perfiles no está disponible en esta copia.</string>
+    <string name="backup_profiles_count">Perfiles encontrados: %1$d</string>
+    <string name="backup_recent_account_designs">Diseños de tu cuenta</string>
+    <string name="backup_recent_account_designs_hint">Estos diseños se conservan en tu cuenta. Elige uno para copiarlo a este dispositivo.</string>
+    <string name="backup_copy_account_design">Copiar %1$s a este dispositivo</string>
 </resources>

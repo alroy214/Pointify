@@ -377,4 +377,15 @@
     <string name="designer_word_check_legend">✓ מילה מזוהה · ✗ לא נתמך · ? לא אומת</string>
     <string name="designer_word_check_unavailable">מצב הקלט הזה לא יכול לבדוק כל מילה בנפרד.</string>
     <string name="status_system_pointer_enabler_required">כדי להחיל סמן מערכת בגרסת GitHub, צריך להפעיל את Pointify Enabler. עדיין אפשר לעצב ולשמור סמנים.</string>
+    <string name="backup_profiles_action">בחירת פרופיל פרטי</string>
+    <string name="backup_profiles_confirm">בחירה בפרופיל הזה</string>
+    <string name="backup_profiles_title">פרופילים פרטיים</string>
+    <string name="backup_profiles_read_only">הבחירה נשמרת רק במכשיר הזה. הסנכרון עדיין לא פעיל.</string>
+    <string name="backup_profiles_choose">פרופיל %1$d</string>
+    <string name="backup_profiles_empty">לא נמצאו פרופילים פרטיים.</string>
+    <string name="backup_profiles_unavailable">רשימת הפרופילים לא זמינה בגיבוי הזה.</string>
+    <string name="backup_profiles_count">פרופילים שנמצאו: %1$d</string>
+    <string name="backup_recent_account_designs">עיצובים מהחשבון שלך</string>
+    <string name="backup_recent_account_designs_hint">העיצובים נשארים בחשבון שלך. בחר עיצוב כדי להעתיק אותו למכשיר הזה.</string>
+    <string name="backup_copy_account_design">העתק את %1$s למכשיר הזה</string>
 </resources>

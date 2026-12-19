@@ -1,7 +1,7 @@
 """Reconcile only the dedicated Pointify gallery release and README block."""
 import argparse
 from base64 import b64decode, b64encode
-from hashlib import sha256
+from hashlib import sha1, sha256
 import json
 import os
 from pathlib import Path
@@ -20,6 +20,14 @@ CANDIDATE_BRANCH = "automation/community-gallery-candidate"
 CANDIDATE_PATH = "gallery-update.json"
 BODY = "Managed assets for the README community gallery. This is not an app release."
 ASSET = re.compile(r"cursor-[a-f0-9]{64}\.(?:pointify|png|svg)")
+FEATURED_BLOBS = {
+    "featured-neon-edge.svg": "17c5fd7601ff682867513839df189b64697add1e",
+    "featured-amethyst.svg": "4a286b64ca4e3479ffa479f61763affcb5b4c435",
+    "featured-phantom.svg": "c5aa727d0b9cffc80c98ca3e3e469f10fdf2ca12",
+    "featured-neon-edge.pointify": "dd1b1bacc1dd7a2b4e0fe498c595696c7fcd5b42",
+    "featured-amethyst.pointify": "5551cfd11d3ebbc473a5a6284a41292a90ba9553",
+    "featured-phantom.pointify": "a8b9463bcb4a4efcffd88096bd4012e0ac9b70d5",
+}
 MAX_ASSET_BYTES = 2_000_000
 ROOT = "https://api.github.com/repos/" + REPO
 UPLOAD_ROOT = "https://uploads.github.com/repos/" + REPO
@@ -117,7 +125,7 @@ class GitHub:
         result = {}
         for row in rows:
             name, number = row.get("name"), row.get("id")
-            if (not isinstance(name, str) or not ASSET.fullmatch(name)
+            if (not isinstance(name, str) or not (ASSET.fullmatch(name) or name in FEATURED_BLOBS)
                     or row.get("browser_download_url") != ASSETS + name
                     or type(number) is not int or number <= 0 or name in result):
                 raise Halt("unexpected asset in the dedicated gallery release")
@@ -127,6 +135,20 @@ class GitHub:
     def put_asset(self, release_id, name, payload):
         return self.call("POST", f"/releases/{release_id}/assets?" + urlencode({"name": name}),
                          upload=True, raw=True, data=payload, content_type=TYPES[name.rsplit(".", 1)[1]])
+
+    def featured_downloads(self):
+        result = {}
+        for name, blob_sha in FEATURED_BLOBS.items():
+            row = self.call("GET", f"/git/blobs/{blob_sha}")
+            if row.get("sha") != blob_sha or row.get("encoding") != "base64":
+                raise Halt("unexpected featured blob response")
+            payload = b64decode("".join(row["content"].split()), validate=True)
+            header = f"blob {len(payload)}\0".encode("ascii")
+            if (not 0 < len(payload) <= MAX_ASSET_BYTES or row.get("size") != len(payload)
+                    or sha1(header + payload).hexdigest() != blob_sha):
+                raise Halt("featured source did not match the README artwork")
+            result[name] = payload
+        return result
 
     def readme(self):
         result = self.call("GET", "/contents/README.md?ref=main")
@@ -160,13 +182,16 @@ def match(row, name, payload):
             and row.get("digest") == "sha256:" + sha256(payload).hexdigest())
 
 
-def publish(client, block, desired):
+def publish(client, block, desired, featured=None):
     # Validate the current README before altering any GitHub assets.
     existing, _ = client.readme()
     _, old_block, _ = split(existing)
-    release_id = client.release(create=bool(desired))
+    featured = featured or {}
+    if not featured.keys() <= FEATURED_BLOBS.keys() or desired.keys() & featured.keys():
+        raise Halt("unexpected featured assets")
+    release_id = client.release(create=bool(desired or featured))
     old = client.assets(release_id) if release_id is not None else {}
-    for name, payload in desired.items():
+    for name, payload in (desired | featured).items():
         row = old.get(name)
         if row is None:
             row = client.put_asset(release_id, name, payload)
@@ -177,9 +202,10 @@ def publish(client, block, desired):
     if old_block != block:
         # Keep all linked assets until a normal PR has updated main.
         return len(desired) // 2, 0, True
-    for name in sorted(old.keys() - desired.keys()):
+    retired = old.keys() - desired.keys() - FEATURED_BLOBS.keys()
+    for name in sorted(retired):
         client.delete_asset(old[name]["id"])
-    return len(desired) // 2, len(old.keys() - desired.keys()), False
+    return len(desired) // 2, len(retired), False
 
 
 def main():
@@ -195,7 +221,8 @@ def main():
         raise SystemExit("GitHub gallery credential unavailable.")
     try:
         block, assets = validate_bundle(args.bundle)
-        count, removed, pending = publish(GitHub(token, os.environ["GITHUB_SHA"]), block, assets)
+        client = GitHub(token, os.environ["GITHUB_SHA"])
+        count, removed, pending = publish(client, block, assets, client.featured_downloads())
     except Halt as error:
         raise SystemExit(str(error)) from None
     except (KeyError, ValueError, OSError, TypeError):

@@ -40,6 +40,8 @@ class GitHub:
         return self.current[name]
 
     def stage_candidate(self, block):
+        if block == self.candidate:
+            return
         self.calls.append(("stage", block))
         if self.fail_update:
             raise Halt("rejected branch update")
@@ -67,6 +69,15 @@ class GitHubPublish(unittest.TestCase):
         gh.calls.clear()
         self.assertEqual((1, 0, False), publish(gh, FRESH, FILES))
         self.assertEqual(gh.calls, [])
+
+    def test_same_live_block_replaces_stale_candidate(self):
+        gh = GitHub()
+        empty = "\n### Latest from the Community\n\nNo public Community cursors are available right now.\n"
+        gh.readme_content = SOURCE.replace("\nold\n", empty)
+        gh.candidate = "stale"
+        self.assertEqual((0, 1, False), publish(gh, empty, {}))
+        self.assertEqual(gh.candidate, empty)
+        self.assertEqual(gh.calls[0], ("stage", empty))
 
     def test_denied_readme_update_never_deletes_existing_release_assets(self):
         gh = GitHub(fail_update=True)

@@ -180,11 +180,11 @@ internal fun RecipeDrawable(drawable: Drawable, label: String, modifier: Modifie
         onDispose { (drawable as? Animatable)?.stop() }
     }
     AndroidView(
-        factory = ::SelectedRecipeImage,
+        factory = ::selectedRecipeImage,
         modifier = modifier.size(128.dp),
         update = { view ->
             view.contentDescription = label
-            view.showPreview(drawable)
+            view.showRecipePreview(drawable)
         }
     )
 }

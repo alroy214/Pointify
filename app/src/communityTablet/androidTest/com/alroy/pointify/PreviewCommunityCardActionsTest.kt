@@ -85,7 +85,14 @@ class PreviewCommunityCardActionsTest {
     }
 
     @Test
-    fun longPressEmitsOneSaveIntentBeforeReleaseAndRegularTapEmitsRemove() {
+    fun longPressEmitsOneSaveIntentBeforeReleaseAndRegularTapEmitsRemove() =
+        verifyHeldSaveAndNextTap(commitBeforeRelease = false)
+
+    @Test
+    fun heldSaveCommitBeforeReleaseStillAllowsNextRealTap() =
+        verifyHeldSaveAndNextTap(commitBeforeRelease = true)
+
+    private fun verifyHeldSaveAndNextTap(commitBeforeRelease: Boolean) {
         val requests = CopyOnWriteArrayList<Boolean>()
         val id = "favorite-touch-fixture"
         var favorite by mutableStateOf(false)
@@ -107,13 +114,22 @@ class PreviewCommunityCardActionsTest {
             compose.waitUntil(STORE_SETTLE_TIMEOUT_MS) { requests.isNotEmpty() }
             assertEquals(listOf(true), requests.toList())
             heart.assertIsNotEnabled()
+            if (commitBeforeRelease) {
+                compose.runOnIdle {
+                    favorite = checkNotNull(pending)
+                    pending = null
+                }
+                heart.assertIsOn().assertIsEnabled()
+            }
         } finally {
             heart.performTouchInput { up() }
         }
         compose.runOnIdle {
             assertEquals(listOf(true), requests.toList())
-            favorite = checkNotNull(pending)
-            pending = null
+            if (!commitBeforeRelease) {
+                favorite = checkNotNull(pending)
+                pending = null
+            }
         }
         heart.assertIsOn().assertIsEnabled().performTouchInput { click() }
         compose.runOnIdle {

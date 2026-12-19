@@ -20,7 +20,7 @@ NATIVE_VISIBILITY_ORIGIN = "https://pointify-expert-preview-backup.onrender.com"
 def make_client_config(
     value, spark_presets=None, publication_origin=None, recipe_queue=None,
     native_visibility_origin=None, named_cursor_profiles=None,
-    firestore_expert_visibility=None,
+    firestore_expert_visibility=None, firestore_expert_image_paging=None,
 ):
     if not value or len(value) > 4096:
         raise ValueError("Missing or oversized Preview Android client configuration")
@@ -79,6 +79,12 @@ def make_client_config(
         raise ValueError("Expected a boolean Preview Firestore Expert visibility flag")
     if firestore_expert_visibility == "true":
         result["enableFirestoreExpertVisibility"] = True
+    if firestore_expert_image_paging not in (None, "", "false", "true"):
+        raise ValueError("Expected a boolean Preview Firestore Expert image paging flag")
+    if firestore_expert_image_paging == "true":
+        if result.get("enableFirestoreExpertVisibility") is not True:
+            raise ValueError("Expert image paging requires the direct Firestore Expert source")
+        result["enableFirestoreExpertImagePaging"] = True
     return result
 
 
@@ -92,6 +98,7 @@ def main():
             os.environ.get("POINTIFY_PREVIEW_NATIVE_VISIBILITY_ORIGIN"),
             os.environ.get("POINTIFY_PREVIEW_NAMED_CURSOR_PROFILES"),
             os.environ.get("POINTIFY_PREVIEW_FIRESTORE_EXPERT_VISIBILITY"),
+            os.environ.get("POINTIFY_PREVIEW_FIRESTORE_EXPERT_IMAGE_PAGING"),
         )
     except (ValueError, TypeError):
         raise SystemExit("Invalid Preview Firebase client configuration; nothing staged") from None

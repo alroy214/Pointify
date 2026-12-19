@@ -345,6 +345,31 @@ private fun rememberStudioActions(bindings: StudioBindings): StudioActions = wit
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun libraryCommunityStatus(profile: SavedPointer?): Int? =
+    profile?.let { LocalPublishedLibraryResolver.current?.invoke(listOf(it))?.get(it.id) }
+
+@Composable
+private fun StudioEditorHistory(
+    profile: SavedPointer?,
+    hasExpertReceipt: Boolean,
+    editor: StudioEditorState,
+    idle: Boolean
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (profile != null && (profile.canPublishFromStudio || hasExpertReceipt)) {
+            LocalStudioCommunityStatus.current?.invoke(profile, hasExpertReceipt)
+        }
+        EditorHistoryActions(
+            enabled = idle,
+            canUndo = editor.history.canUndo,
+            canRedo = editor.history.canRedo,
+            undo = editor::undo,
+            redo = editor::redo
+        )
+    }
+}
+
 private class StudioContent(
     private val bindings: StudioBindings,
     private val actions: StudioActions,
@@ -465,13 +490,14 @@ private class StudioContent(
 
     @Composable
     fun Editor(wide: Boolean, anchor: (DetailAnchor) -> Modifier) {
+        val editor = bindings.editor
         val exportAnimation = rememberStudioGifExport(draft, images, runtime.idle) {
             runtime.status = it
         }
         val savedProfile = state.saved.firstOrNull { it.id == activeProfileId }
         val matchedProfile = savedProfile?.takeIf { it.design == draft }
         val communityStatus = libraryCommunityStatus(matchedProfile)
-        val verifiedGenerated = matchedProfile?.let {
+        val expertReceipt = matchedProfile?.let {
             LocalStudioExpertReceipt.current?.invoke(it)
         } == true
         val publishDraft = rememberVectorPublicationAction()
@@ -483,6 +509,7 @@ private class StudioContent(
         } else {
             null
         }
+        val share = shareExpert ?: publishDraft
         CompositionLocalProvider(
             LocalRememberExpertEditorPublication provides { expertPublication = it }
         ) {
@@ -508,22 +535,18 @@ private class StudioContent(
                 shareImage = { fileActions.shareImage(draft) },
                 exportImage = { fileActions.exportImage(draft) },
                 exportAnimation = exportAnimation,
-                publishDraft = shareExpert ?: publishDraft,
-                communityBlocker = editorCommunityBlocker(
-                    shareExpert ?: publishDraft, matchedProfile, verifiedGenerated
-                ),
+                publishDraft = share,
+                communityBlocker = editorCommunityBlocker(share, matchedProfile, expertReceipt),
                 communityStatus = communityStatus,
-                verifiedGenerated = verifiedGenerated,
-                historyActions = { StudioEditorHistory(matchedProfile, verifiedGenerated) }
+                verifiedGenerated = expertReceipt,
+                historyActions = {
+                    StudioEditorHistory(matchedProfile, expertReceipt, editor, runtime.idle)
+                }
             ) {
                 Scaling(anchor)
             }
         }
     }
-
-    @Composable
-    private fun libraryCommunityStatus(profile: SavedPointer?): Int? =
-        profile?.let { LocalPublishedLibraryResolver.current?.invoke(listOf(it))?.get(it.id) }
 
     private fun editorCommunityBlocker(
         share: (() -> Unit)?,
@@ -542,23 +565,6 @@ private class StudioContent(
             images.source(draft.imageId)
         }
     )
-
-    @Composable
-    private fun StudioEditorHistory(profile: SavedPointer?, hasExpertReceipt: Boolean) {
-        val editor = bindings.editor
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (profile != null && (profile.canPublishFromStudio || hasExpertReceipt)) {
-                LocalStudioCommunityStatus.current?.invoke(profile, hasExpertReceipt)
-            }
-            EditorHistoryActions(
-                enabled = runtime.idle,
-                canUndo = editor.history.canUndo,
-                canRedo = editor.history.canRedo,
-                undo = editor::undo,
-                redo = editor::redo
-            )
-        }
-    }
 
     @Composable
     private fun rememberVectorPublicationAction(): (() -> Unit)? {

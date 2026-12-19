@@ -107,13 +107,17 @@ internal fun CommunityStudioScope(
         LocalStageCommunityExpertRecipe provides recipeShare,
         content = {
             PreviewStudioBackupTree(images, content)
-            state.owner?.let { owner ->
-                if (!owner.deletionInProcess.collectAsState().value) {
-                    MountBackgroundStudioShares(state, owner)
-                }
-            }
+            MountOwnerStudioShares(state)
         }
     )
+}
+
+@Composable
+private fun MountOwnerStudioShares(state: NativeHostState) {
+    val owner = state.owner ?: return
+    if (!owner.deletionInProcess.collectAsState().value) {
+        MountBackgroundStudioShares(state, owner)
+    }
 }
 
 @Composable

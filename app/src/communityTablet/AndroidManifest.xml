@@ -10,6 +10,17 @@
         </intent>
     </queries>
     <application>
+        <activity
+            android:name=".PublicCreatorLinkActivity"
+            android:exported="true">
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https" android:host="pointify-expert-preview.vercel.app"
+                    android:pathPrefix="/community/creator/"/>
+            </intent-filter>
+        </activity>
         <!-- The Preview Application supplies WorkManager configuration on demand. -->
         <provider
             android:name="androidx.startup.InitializationProvider"

@@ -1,0 +1,5 @@
+<resources>
+    <string name="public_creator_close">סגירה</string>
+    <string name="public_creator_unavailable">פרופיל היוצר הציבורי אינו זמין.</string>
+    <string name="public_creator_cursors">סמנים ציבוריים</string>
+</resources>

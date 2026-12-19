@@ -90,6 +90,16 @@ class IngressTest(unittest.TestCase):
         self.assertEqual(self.vercel("/api/expert?pointify_route=slots/1/dispatch&host=evil")[0], 400)
         self.assertEqual(self.calls, [])
 
+    def test_individual_visibility_routes_are_bodyless_posts(self):
+        for action in ("hide", "republish"):
+            suffix = "jobs/" + "a" * 64 + "/" + action
+            path = "/api/expert/v2/" + suffix
+            for origin in (self.vercel, self.render):
+                self.assertEqual(origin(path), (200, b"{}"))
+                self.assertEqual(origin(path, "GET")[0], 405)
+                self.assertEqual(origin(path, **{"Content-Length": "1"})[0], 400)
+            self.assertEqual(self.calls[-2:], [(BASE + suffix, "POST", "Bearer fake-user", b"")] * 2)
+
     def test_preview_gate_closed_by_default_and_render_staged_readiness_unchanged(self):
         with patch.dict(os.environ, {"POINTIFY_V2_PUBLICATION_API": ""}):
             self.assertEqual(self.vercel("/api/expert/v2/slots/1/dispatch")[0], 404)

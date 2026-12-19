@@ -36,3 +36,19 @@ protection and credentials remain untouched. Verify HTTP 200 JSON with no
 redirect at the same HTTPS host’s `/.well-known/assetlinks.json`. Then verify
 anonymous browser and actual signed installed App Link against an approved
 visible test creator, then hidden/missing, before publishing any gallery link.
+
+## GitHub gallery: browser-only artifact
+
+This is independent of the signed Android route. From this directory, run
+`python3 prepare_browser.py /path/to/fresh-output`. The output contains only
+a static GitHub Pages project page at `creator/`; no APK, Vercel config or
+`.well-known/assetlinks.json`. Preparation does not publish or enable Pages.
+
+If Pointify's existing project Pages destination is approved and active, the
+exact browser link format is
+`https://alroy214.github.io/Pointify/creator/?creator=<public-opaque-alias>`.
+There is no directory of aliases or content embedded in the artifact. Verify
+the actual anonymous browser view for the approved alias before adding a live
+gallery link; do not infer an individual cursor's creator from its name or
+copy a profile's contents to GitHub Markdown. Revoked or unreadable children
+are not rendered on a fresh load. The browser link does not open Android.

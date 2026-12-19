@@ -52,7 +52,7 @@ class StudioEditorStateTest {
     }
 
     @Test fun savedSnapshotRestoresDirtyCandidateAndProfileIdentity() {
-        val home = StudioState().draft.copy(microPointer = true)
+        val home = StudioState().draft.copy(microPointer = true, defaultScale = 1.25f, externalScaleOverride = 1.5f)
         val profile = SavedPointer("profile", "Design", home.copy(sizeDp = 48f, microPointerY = .19f))
         val persisted = StudioState(draft = home, saved = listOf(profile))
         val editor = StudioEditorState(persisted)
@@ -77,10 +77,10 @@ class StudioEditorStateTest {
         val current = requireNotNull(with(saver) { SaverScope { true }.save(editor) }) as List<*>
         val legacy = buildList<Any> {
             add(3)
-            for (offset in listOf(1, 13, 25)) {
+            for (offset in listOf(1, 15, 29)) {
                 addAll(current.subList(offset, offset + 9).filterNotNull())
             }
-            addAll(current.subList(37, 41).filterNotNull())
+            addAll(current.subList(43, 47).filterNotNull())
         }
         val restored = requireNotNull(saver.restore(legacy))
         assertEquals(editor.draft.value, restored.draft.value)

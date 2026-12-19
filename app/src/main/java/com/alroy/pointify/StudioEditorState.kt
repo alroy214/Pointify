@@ -3,6 +3,7 @@ package com.alroy.pointify
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.listSaver
 import com.alroy.pointify.core.PointerDesign
+import com.alroy.pointify.core.PointerLimits
 import com.alroy.pointify.core.Shape
 import com.alroy.pointify.core.StudioState
 
@@ -97,8 +98,8 @@ internal class StudioEditorState(initial: StudioState) {
         private const val SCHEMA_VERSION = 4
         private const val LEGACY_SCHEMA_VERSION = 3
         private const val LEGACY_DESIGN_FIELDS = 9
-        private const val DESIGN_FIELDS = LEGACY_DESIGN_FIELDS + 3
-        private const val UNSET_MINI_AXIS = -1f
+        private const val DESIGN_FIELDS = LEGACY_DESIGN_FIELDS + 5
+        private const val UNSET_OPTIONAL_VALUE = -1f
         private const val PROFILE_FIELDS = 1 + 3 * DESIGN_FIELDS
         private const val BASE_FIELDS = PROFILE_FIELDS + 4
         private const val HOME_AUTHORING_FIELD = PROFILE_FIELDS + 2
@@ -109,7 +110,8 @@ internal class StudioEditorState(initial: StudioState) {
             design.shape.name, design.fill, design.outline, design.sizeDp,
             design.strokeDp, design.opacity, design.hotspotX, design.hotspotY,
             design.imageId.orEmpty(), design.microPointer,
-            encodeMiniAxis(design.microPointerX), encodeMiniAxis(design.microPointerY)
+            encodeMiniAxis(design.microPointerX), encodeMiniAxis(design.microPointerY),
+            design.defaultScale, design.externalScaleOverride ?: UNSET_OPTIONAL_VALUE
         )
 
         private fun decode(values: List<Any>, offset: Int): PointerDesign = PointerDesign(
@@ -124,34 +126,40 @@ internal class StudioEditorState(initial: StudioState) {
             imageId = (values[offset + 8] as String).ifEmpty { null },
             microPointer = values[offset + LEGACY_DESIGN_FIELDS] as Boolean,
             microPointerX = decodeMiniAxis(values[offset + LEGACY_DESIGN_FIELDS + 1]),
-            microPointerY = decodeMiniAxis(values[offset + LEGACY_DESIGN_FIELDS + 2])
+            microPointerY = decodeMiniAxis(values[offset + LEGACY_DESIGN_FIELDS + 2]),
+            defaultScale = values[offset + LEGACY_DESIGN_FIELDS + 3] as Float,
+            externalScaleOverride = (values[offset + LEGACY_DESIGN_FIELDS + 4] as Float)
+                .takeUnless { it == UNSET_OPTIONAL_VALUE }
         ).validated()
 
         private fun decodeMiniAxis(value: Any): Float? {
             val axis = value as Float
-            if (axis == UNSET_MINI_AXIS) return null
+            if (axis == UNSET_OPTIONAL_VALUE) return null
             require(axis in 0f..1f)
             return axis
         }
 
         private fun encodeMiniAxis(value: Float?): Float =
-            value?.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: UNSET_MINI_AXIS
+            value?.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: UNSET_OPTIONAL_VALUE
 
         private fun upgradeLegacySnapshot(values: List<Any>): List<Any>? {
             val oldProfiles = 1 + 3 * LEGACY_DESIGN_FIELDS
             val oldBase = oldProfiles + 4
             if (values.size !in setOf(oldBase, oldBase + LEGACY_DESIGN_FIELDS)) return null
-            val defaultMini = listOf(false, UNSET_MINI_AXIS, UNSET_MINI_AXIS)
+            val defaultRenderingFields = listOf(
+                false, UNSET_OPTIONAL_VALUE, UNSET_OPTIONAL_VALUE,
+                PointerLimits.DEFAULT_DISPLAY_SCALE, UNSET_OPTIONAL_VALUE
+            )
             return buildList {
                 add(SCHEMA_VERSION)
                 values.subList(1, oldProfiles).chunked(LEGACY_DESIGN_FIELDS).forEach { fields ->
                     addAll(fields)
-                    addAll(defaultMini)
+                    addAll(defaultRenderingFields)
                 }
                 addAll(values.subList(oldProfiles, oldBase))
                 if (values.size > oldBase) {
                     addAll(values.subList(oldBase, values.size))
-                    addAll(defaultMini)
+                    addAll(defaultRenderingFields)
                 }
             }
         }

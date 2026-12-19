@@ -109,7 +109,11 @@ def make_client_wsgi(oauth_token, role, *, worker=None):
     from trusted_dispatch import DISPATCH, make_dispatch_wsgi
 
     db = PreviewFirestore(oauth_token)
-    publication = make_publication_wsgi(db, project_token)
+    # The existing alternate/Render role stays on its established path.
+    publication = make_publication_wsgi(
+        db, project_token,
+        order_receipts=(role == "primary" and os.getenv("POINTIFY_EXPERT_IMAGE_ORDER_RECEIPTS") == "1"),
+    )
     worker_enabled = os.getenv("POINTIFY_WORKER_ENABLED") == "1"
 
     @lru_cache(maxsize=1)

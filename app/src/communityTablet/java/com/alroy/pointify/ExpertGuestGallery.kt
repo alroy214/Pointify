@@ -234,17 +234,6 @@ internal fun ExpertGuestGallery(
 }
 
 @Composable
-private fun ExpertGuestRetry(feed: ExpertGuestFeed, images: ExpertImagePager?, revision: Int) {
-    val retry = {
-        if (images != null) images.refresh(revision, force = true)
-        else feed.load(revision, force = true)
-    }
-    TextButton(onClick = retry) {
-        Text(stringResource(R.string.expert_v2_retry))
-    }
-}
-
-@Composable
 private fun ExpertGalleryHeader(showBadge: Boolean, paged: Boolean) {
     Row(
         verticalAlignment = Alignment.CenterVertically,

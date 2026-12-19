@@ -71,6 +71,20 @@ internal class ExpertImagePager(private val scope: CoroutineScope) {
 }
 
 @Composable
+internal fun ExpertGuestRetry(feed: ExpertGuestFeed, images: ExpertImagePager?, revision: Int) {
+    val retry = {
+        if (images != null) {
+            images.refresh(revision, force = true)
+        } else {
+            feed.load(revision, force = true)
+        }
+    }
+    TextButton(onClick = retry) {
+        Text(stringResource(R.string.expert_v2_retry))
+    }
+}
+
+@Composable
 internal fun ExpertOlderImages(pager: ExpertImagePager) {
     when {
         pager.olderLoading -> CircularProgressIndicator()

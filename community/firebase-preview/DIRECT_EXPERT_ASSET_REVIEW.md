@@ -59,3 +59,39 @@ reported complete. It cannot be an independent switch flip with a later
 cleanup. A proven restricted writer and coordinated pause/rollback are
 required; neither is wired here. No runtime flags, cloud publication, or
 Firebase deployment.
+
+## Fixture-only operator preflight
+
+The repository's existing `scripts/materialize_firebase_gallery.py` operator
+entrypoint now accepts `--expert-fixture <reviewed synthetic receipt JSON>`
+for **read-only Preview preflight**, not for deployment. Use only an existing,
+separately approved keyless project-scoped Preview operator ADC session from
+the deployment environment. The Gallery Actions identity is read-only and
+must not be repurposed, granted a new role, or treated as a writer. This patch
+registers no credential, role or writer. Proof of the operator's existing
+restricted access and the actual fixture permit remains an out-of-band review;
+the fixture JSON is not an authorization token.
+
+The reviewed JSON has exactly `schema: 1`, `approvedSynthetic: true`,
+`opaqueId`, `ownerUid`, `publicationId`, `sha256`, and `generation`. It contains
+one explicitly reviewed synthetic fixture, not a wildcard, list, production
+record, credential or public file. Do not save it in Git. The entrypoint checks
+the exact non-emulator Preview project; `--apply` for a fixture is rejected
+before ADC, even when the old metadata writer opt-in is configured. Ordinary
+metadata materializer behavior and global settings are unchanged.
+
+An attested same-transaction lookup checks the actual independent generation,
+both erasure operations and fences, the three owner markers, global public
+policy, the existing protected metadata binding and its same calculated opaque
+ID, and the current canonical publication/digest/original verified PNG. An
+eligible transition pairs the asset and exact private generation binding;
+a disallowed known state retires both only if previously attached to this
+fixture. The transaction plan has version/existence preconditions, creates no
+duplicate on unchanged input, and emits only aggregate fixture status.
+Unexpected observations abort without modifying the previous state; no
+eligible fallback or cached replacement is inferred. The write branch rejects
+the real Firestore adapter and is exercised only with an isolated in-memory
+fixture database here. A future real apply requires independently verified
+existing least-scope operator access, explicit permission for the exact
+synthetic receipt, composed Rules proof and rollback discipline. No live
+project was accessed to test this command.

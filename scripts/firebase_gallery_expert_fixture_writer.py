@@ -1,0 +1,145 @@
+"""One explicitly approved synthetic Expert fixture; no live writer identity."""
+from dataclasses import dataclass
+from hashlib import sha256
+
+from firebase_gallery_attribution import UID, is_match
+from firebase_gallery_catalog import ID, Unavailable
+from firebase_gallery_expert_asset import checked_expert_asset_record
+from firebase_gallery_projection import _same_fields, token
+from firebase_gallery_sources import PREFIX
+from firestore_server import Firestore, Timestamp, native_erasure_operation_path
+
+
+@dataclass(frozen=True)
+class ExpertFixturePermit:
+    opaque: str
+    owner: str
+    publication: str
+    digest: str
+    generation: int
+
+    @classmethod
+    def parse(cls, value):
+        keys = {"schema", "approvedSynthetic", "opaqueId", "ownerUid", "publicationId", "sha256", "generation"}
+        if (type(value) is not dict or value.keys() != keys or type(value["schema"]) is not int
+                or value["schema"] != 1 or value["approvedSynthetic"] is not True
+                or not all(is_match(value[key], ID) for key in ("opaqueId", "publicationId", "sha256"))
+                or not is_match(value["ownerUid"], UID) or type(value["generation"]) is not int
+                or value["generation"] <= 0):
+            raise Unavailable()
+        return cls(value["opaqueId"], value["ownerUid"], value["publicationId"], value["sha256"],
+                   value["generation"])
+
+
+def _checked_existing(asset, binding, permit):
+    if asset is not None and (asset.fields.get("publicationId") != permit.publication
+                              or asset.fields.get("sha256") != permit.digest):
+        raise Unavailable()
+    if binding is not None and any(binding.fields.get(k) != expected for k, expected in (
+            ("sourceId", permit.publication), ("ownerUid", permit.owner), ("generation", permit.generation))):
+        raise Unavailable()
+    # An orphaned asset with no private ownership binding is an unknown state.
+    if asset is not None and binding is None:
+        raise Unavailable()
+
+
+def _policy_flag(data, name):
+    result = data.get(name)
+    if type(result) is not bool:
+        raise Unavailable()
+    return result
+
+
+def _is_visible(row):
+    return row is None or row.fields.get("state") == "visible"
+
+
+def _fixture_documents(permit):
+    owner = permit.owner
+    owner_key = sha256(owner.encode("ascii")).hexdigest()
+    operations, key = native_erasure_operation_path(owner)
+    return (
+        ("config", "community"), ("config", "communityGallery"), ("config", "expertRecipeQueue"),
+        ("communityGalleryBindings", permit.opaque),
+        ("communityAccountErasureAccountGenerations", owner),
+        (operations, key), (operations, key.upper()),
+        ("communityAccountErasureOwnerFences", key), ("communityAccountErasureOwnerFences", key.upper()),
+        ("communityVectorAccountVisibility", owner), ("communityVectorOwnerVisibility", owner),
+        ("communityAccountVisibility", owner_key), ("expertV2PublicMedia", permit.publication),
+        ("communityGalleryExpertAssets", permit.opaque), ("communityGalleryExpertAssetBindings", permit.opaque),
+    )
+
+
+def _asset_for_observations(rows, permit):
+    core, gallery, expert, projected, generation = rows[:5]
+    op_and_fence = rows[5:9]
+    markers, source = rows[9:12], rows[12]
+    if any(row is None for row in (core, gallery, expert)):
+        raise Unavailable()  # No policy inference from a missing row.
+    policy = (_policy_flag(core.fields, "enabled"), _policy_flag(core.fields, "publicReadEnabled"),
+              _policy_flag(gallery.fields, "enabled"), _policy_flag(expert.fields, "enabled"))
+    if not all(policy) or any(row is not None for row in op_and_fence) or not all(map(_is_visible, markers)):
+        return None
+    if generation is None or generation.fields.get("createdAtMs") != permit.generation:
+        return None
+    if projected is None or source is None or source.fields.get("status") != "published":
+        return None
+    if source.fields.get("publicationVisibility", "visible") == "hidden":
+        return None
+
+    meta = projected.fields
+    at = meta.get("publishedAt")
+    if (meta.get("kind") != "expert" or meta.get("ownerUid") != permit.owner
+            or meta.get("sourceId") != permit.publication or type(at) is not Timestamp
+            or token("expert", permit.publication, at.value) != permit.opaque):
+        raise Unavailable()
+    owner_key = sha256(permit.owner.encode("ascii")).hexdigest()
+    payload = checked_expert_asset_record(source.fields, {"sourceId": permit.publication,
+                                                          "publishedAt": at.value}, owner_key)
+    if payload["sha256"] != permit.digest:
+        raise Unavailable()
+    private = {"schema": 1, "ownerUid": permit.owner, "generation": permit.generation,
+               "sourceId": permit.publication, "publishedAt": at,
+               "visibility": {label: row is not None
+                              for label, row in zip(("vector", "owner", "expert"), markers, strict=True)},
+               "guestAssetReadEnabled": True}
+    return payload, private
+
+
+def reconcile_expert_fixture(db, permit, *, apply=False):
+    """Evaluate exactly one approved fixture in one attested transaction.
+
+    The live operator entrypoint never passes apply=True. This write branch is
+    exercised only through an injected fixture database until an existing
+    restricted Preview writer and exact approval are independently verified.
+    """
+    permit = ExpertFixturePermit.parse(permit)
+    if db.prefix != PREFIX or type(apply) is not bool:
+        raise Unavailable()
+    if apply and (isinstance(db, Firestore) or getattr(db, "isolated_fixture", False) is not True):
+        raise Unavailable()
+    paths = _fixture_documents(permit)
+
+    def update(tx):
+        rows = db.read(tx, *paths, require_complete=True)
+        if not tx or len(rows) != len(paths):
+            raise Unavailable()
+        asset, binding = rows[-2:]
+        _checked_existing(asset, binding, permit)
+        desired = _asset_for_observations(rows, permit)
+        writes = []
+        if desired is None:
+            for path, row in zip(paths[-2:], (asset, binding), strict=True):
+                if row is not None:
+                    writes.append({"delete": db.path(path),
+                                   "currentDocument": {"updateTime": row.version}})
+        else:
+            for path, row, values in zip(paths[-2:], (asset, binding), desired, strict=True):
+                if row is None:
+                    writes.append(db.write(path, values, exists=False))
+                elif not _same_fields(row.fields, values):
+                    writes.append(db.write(path, values, version=row.version))
+        return ({"eligible": desired is not None, "wouldWrite": len(writes), "applied": apply},
+                writes if apply else [])
+
+    return db.transact(update, read_only=not apply)

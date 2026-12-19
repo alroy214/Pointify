@@ -26,7 +26,12 @@ def build_expert_guest_asset(db, tx, binding):
     )
     if row is None:
         raise Unavailable()
-    data = row.fields
+    return checked_expert_asset_record(row.fields, binding, owner_key)
+
+
+def checked_expert_asset_record(data, binding, owner_key):
+    """Validate projected bytes from a caller-verified same-transaction row."""
+    publication = binding["sourceId"]
     if (data.get("status") != "published" or data.get("ownerKey") != owner_key
             or data.get("publicationVisibility", "visible") != "visible"
             or data.get("publishedAt") != Timestamp(binding["publishedAt"])):

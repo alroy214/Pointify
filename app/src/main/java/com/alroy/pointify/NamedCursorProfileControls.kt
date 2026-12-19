@@ -70,7 +70,10 @@ internal fun NamedCursorProfileControls(
     if (choosing) {
         NamedCursorPicker(profiles, active, enabled, {
             choosing = false
-        }, { creating = true }) { id ->
+        }, {
+            choosing = false
+            creating = true
+        }) { id ->
             executor.run(R.string.backup_named_sync_failed) {
                 sync.select(id)
                 if (sync.selected == id) {
@@ -110,7 +113,7 @@ private fun NamedCursorQueueStatus(sync: NamedCursorSync) {
 }
 
 @Composable
-private fun NamedCursorPicker(
+internal fun NamedCursorPicker(
     profiles: List<NamedCursorProfile>?,
     active: NamedCursorProfile?,
     enabled: Boolean,
@@ -118,6 +121,10 @@ private fun NamedCursorPicker(
     create: () -> Unit,
     select: (java.util.UUID) -> Unit
 ) {
+    var pending by remember(profiles, active?.id) { mutableStateOf(active?.id) }
+    val candidate = pending?.takeIf { id ->
+        id != active?.id && profiles?.any { it.id == id } == true
+    }
     AlertDialog(
         onDismissRequest = dismiss,
         title = { Text(stringResource(R.string.backup_profiles_title)) },
@@ -128,16 +135,21 @@ private fun NamedCursorPicker(
                     items(profiles.orEmpty(), key = { it.id }) { profile ->
                         TextButton(
                             enabled = enabled,
-                            onClick = { select(profile.id) },
-                            modifier = Modifier.semantics { selected = profile.id == active?.id }
+                            onClick = { pending = profile.id },
+                            modifier = Modifier.semantics { selected = profile.id == pending }
                         ) { Text(profile.name) }
                     }
+                }
+                TextButton(onClick = create, enabled = enabled && profiles != null) {
+                    Text(stringResource(R.string.backup_named_new))
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = create, enabled = enabled && profiles != null) {
-                Text(stringResource(R.string.backup_named_new))
+            TextButton(enabled = enabled && candidate != null, onClick = {
+                candidate?.let(select)
+            }) {
+                Text(stringResource(R.string.backup_named_confirm_choice))
             }
         },
         dismissButton = {

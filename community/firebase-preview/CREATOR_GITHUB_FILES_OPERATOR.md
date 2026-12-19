@@ -1,0 +1,79 @@
+# GitHub Files creator page: bounded Preview review bundle (#334)
+
+A creator’s page is GitHub Files Markdown, not a separate generic creator
+landing. It shows the current authorized username as the heading and
+separate **Regular** and **Expert** sections. Existing exact gallery
+captions are used; no invented artwork or author aliases. Both the
+title and thumbnail open that cursor's own Markdown page in this
+creator's namespace. The individual page shows the exact image and
+separate **Download image** and **Download cursor profile** links, and
+a relative **Back to creator profile** link. Thumbnail clicks never
+point to the download.
+
+- Stable destination once approved: the repo's GitHub Files view for
+  `docs/community-creator-previews/<opaque-alias>/README.md`.
+- Creator only owns `docs/community-creator-previews/<alias>/cursors/*`.
+  Asset bytes are separate, staged for the existing GitHub release
+  mechanism under a dedicated `community-creator-gallery` release
+  and verified opaque alias+stem asset names. **Do not commit bytes to
+  Git.** This namespace does not intersect the hourly top-three gallery
+  pruner. The existing top-three global files and requested four rows
+  are not rewritten by this operator.
+- Reuse the same creator link on each verified global cursor page and
+  the per-column Creator Profile row only once the exact real Markdown
+  destination and full live listing are checked. The common app/browser
+  entry URL and verified Android App Link are separate; this generator
+  only supplies the browser Files destination. Do not link the old
+  single-title demo or a temporary candidate.
+- Written Markdown contains only short currently public display
+  labels and opaque asset links. A current file removal does not erase
+  prior Git commits or public downloads; neither cursor bytes nor
+  identifiers of private accounts belong in Git. Assets are removed
+  from the dedicated release on retirement. Current page placement,
+  verified Android association, and release assets are not changed by
+  this planner.
+
+## One reviewed synthetic creator, local review only
+
+On the existing authorized Preview connection call
+`prepare_creator_github_bundle(db, reviewed_permit=..., deployed_cutover=...,
+previous=...)`, then `write_review_directory(bundle, fresh_path)`.
+The privately reviewed permit is exactly `schema, alias, uid, generation,
+enrolledAt`, where enrolledAt is the durable first qualifying public
+publish event after the real deployment cutover. Neither the cutover nor
+the permit is self-authenticating; obtain enrollment from the reviewed
+operator ledger or canonical positive event evidence (not repo content,
+chat or an invented timestamp). The prepared public manifest is
+`schema, alias, stems` and contains no author UID. No control file,
+provenance manifest, raw permit, or credentials are printed or committed.
+Everything prepared is local, not a write grant.
+
+The snapshot must attest full eligible inventory for the creator, both
+sections, current Auth generation and precise alias/owner provenance.
+Older still-public cursors are retained once an alias enrolled after
+cutover. A known hide/erasure/generation rotation or item retirement can
+remove the current creator subtree and exact owned asset names. Missing
+verification, unsupported public data (such as GIF not supported by
+the current packager), or a bound reached refuses incomplete output.
+Experts-only first-time enrollment and automated production of the
+forward enrollment input do not yet exist; this operator only supports
+an exactly reviewed already-enrolled test fixture using the #353 private
+alias authority. Do not retroactively synthesize creator pages.
+
+## Later publish sequencing, separate from this draft
+
+1. Recheck the exact canonical inventory and old managed manifest under
+   the already-approved operator identity; stop on mismatch. Validate
+   Git expected base and current dedicated release tag ownership.
+2. Upload only newly verified release assets, compare the complete
+   remote PNG/profile digests with the local review, and stage an exact
+   verified per-alias Markdown PR. Existing assets stay until current
+   references are removed. Do not replay an old candidate as current.
+3. After current Markdown replacement/removal and verification, retire
+   only the previous manifest’s no-longer-referenced files and dedicated
+   release assets for this alias. Preserve any other alias and the
+   existing hourly/global gallery files. Verify the active paths, not
+   whether bytes can still be obtained from a previously saved copy.
+
+This draft does not run the future publisher, create a release/tag,
+deploy/merge a branch, or touch live Preview data.

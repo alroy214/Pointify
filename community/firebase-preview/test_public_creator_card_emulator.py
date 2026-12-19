@@ -67,14 +67,12 @@ def exercise(port):
     design = {"status": "published", "version": 1, "hasImage": False,
               "title": "Pointer 1", "ownerUid": UID, "slot": "1"}
 
-    def check(want=200):
-        result = request("/" + alias, want=want)
-        if want == 200:
-            assert result["name"] == f"{DOCS}/{alias}"
-            assert result["fields"] == {key: value(val) for key, val in card.items()}
+    def check():
+        request("/" + alias, want=403)
 
     for item in (owner_marker, vector_marker, "communityAccountErasureOperations/" + OP,
-                 "communityAccountErasureOperations/" + OP.upper(), "communityAccountErasureOwnerFences/" + OP):
+                 "communityAccountErasureOperations/" + OP.upper(), "communityAccountErasureOwnerFences/" + OP,
+                 "communityAccountErasureOwnerFences/" + OP.upper()):
         write(item)
     write("config/community", {"enabled": True, "publicReadEnabled": True})
     write(generation, {"createdAtMs": GEN})
@@ -82,7 +80,7 @@ def exercise(port):
     write(binding, projected, stamp=STAMP)
     write(alias, card)
     write(source, design, stamp=STAMP)
-    check(403)
+    check()
     write("config/community", {"enabled": True, "publicReadEnabled": True, "publicCreatorCardsEnabled": True})
     check()
     request("/" + binding, want=403)
@@ -93,48 +91,48 @@ def exercise(port):
     write(alias, card, admin=False, want=403)
     write(binding, projected, stamp=STAMP, admin=False, want=403)
     write(alias, {**card, "ownerUid": UID})
-    check(403)
+    check()
     write(alias, {**card, "designs": ["Pointer 1", "Expert title"]})
-    check(403)
+    check()
     write(alias, card)
     for marker, key in ((owner_marker, "ownerMarker"), (vector_marker, "vectorMarker")):
         write(marker, {"state": "visible"})
-        check(403)
+        check()
         write(binding, {**projected, key: True}, stamp=STAMP)
         check()
         write(marker, {"state": "hidden"})
-        check(403)
+        check()
         write(marker)
-        check(403)
+        check()
         write(binding, projected, stamp=STAMP)
         check()
     for denied in ("communityAccountErasureOperations/" + OP, "communityAccountErasureOperations/" + OP.upper(),
-                   "communityAccountErasureOwnerFences/" + OP):
+                   "communityAccountErasureOwnerFences/" + OP, "communityAccountErasureOwnerFences/" + OP.upper()):
         write(denied, {"state": "requested"})
-        check(403)
+        check()
         write(denied)
         check()
     write(source, {**design, "status": "hidden"}, stamp=STAMP)
-    check(403)
+    check()
     write(source, design, stamp=LATER)
-    check(403)
+    check()
     write(source)
-    check(403)
+    check()
     write(source, design, stamp=STAMP)
     write(profile, {"handle": "pixel_otter_9000", "displayName": "pixel_otter_9000"})
-    check(403)
+    check()
     write(profile, {"handle": handle, "displayName": handle})
     write(generation, {"createdAtMs": GEN + 1})
-    check(403)
+    check()
     write(generation)
-    check(403)
+    check()
     write(generation, {"createdAtMs": GEN})
     check()
     write(binding)
-    check(403)
+    check()
     write(alias)
-    check(403)
-    print("Preview creator card exact GET, generation and retirement matrix passed.")
+    check()
+    print("Hard-denial smoke: the flag alone cannot expose a creator card or binding.")
 
 
 if __name__ == "__main__":

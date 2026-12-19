@@ -5,9 +5,10 @@ deploy it as one. There is no live writer, alias mapping or public enablement.
 
 ## Read contract and bounds
 
-Only the two new exact collection scopes are described. An anonymous ordinary
-`get` may return `publicCreatorCards/<opaque alias>`; list and all client
-writes are denied. `publicCreatorCardBindings/<alias>` separately holds the
+Only the two new exact collection scopes are described. This fragment
+currently **denies every operation**, even when the candidate config flag is
+true. The intended anonymous exact `get` shape is shown by the helper logic;
+list and all client writes are not part of that design. `publicCreatorCardBindings/<alias>` separately holds the
 native owner UID, trusted account generation, slot, source timestamp and
 visibility-marker presence. It is inaccessible to clients even at an exact
 path. No UID, account handle mapping, source path, or source timestamp appears
@@ -15,17 +16,27 @@ in the public card or its document ID. The public name is only the canonical
 generated, intentionally public handle, not identity information. Both public
 readers under #352 already accept this three-field document shape.
 
-The existing `config/community` gates also need an explicit
-`publicCreatorCardsEnabled: true`; absent/false denies. At read time, check
-the current generation, both known spellings of the erasure operation, its
-canonical fence, the two existing vector visibility markers, current profile
-label and exact source publication. A hid/deleted/moved/stale row denies the
-entire card without depending on a scheduled cleanup. Ten document accesses
-in the positive case: config, binding, generation, two operations, fence,
-two visibility markers, profile, and one vector publication. Verify the exact
-composed rules in the emulator; don't add an extra read. Confirm the retained
-symbol definitions and no wildcard/catch-all OR permission can grant either
-new scope independently.
+The final split reader will need the normal Community gates plus an explicit
+`publicCreatorCardsEnabled: true`; the field is **not** sufficient for enabling
+this fragment. At read time both erasure key spellings must be checked for
+both operations and fences. The app-facing Preview delete path uses a native
+key and the reviewed rules deny client writes to fences; that proves neither
+the absence nor impossibility of legacy uppercase fences provisioned by a
+trusted writer. The #297 generation enrollment checks both fence spellings.
+A readiness fence may precede consent, so this conservative prototype
+also refuses accounts with unreviewed readiness evidence rather than
+assuming which fence states are safe.
+
+Checking config, private binding, account generation, two operations, two
+fences, two vector visibility markers, current profile label and exact source
+publication uses **eleven** separate reads. Firestore allows only ten for a
+single-document operation, so the combined public match is hard-disabled.
+Keep all proofs: split into an identity/opaque-index exact read (profile
+validation, no item data) and exact separately revocable item read (source
+validation, no duplicate profile lookup); each can fit within ten for Vector.
+A separate app/browser protocol update is required. Use source and Rules
+behavior, not a flag or deployed test sample, to prove this limit. Confirm
+no wildcard/catch-all OR permission can grant either new scope independently.
 
 This first slice deliberately offers one canonical Vector cursor (same source
 document identity, owner, slot, publication timestamp, title, clean type and
@@ -61,8 +72,7 @@ improvement, not a claim of this prototype.
 4. Keep the feature gate off pending a composed-rules Emulator run and verified
    Preview-only trusted write/retire authority. Exercise both consecutive
    reads before/after individual hide, remove, account hide across both marker
-   paths, rename, generation change, each erasure operation spelling and the
-   fence. Test invalid alias, altered publication and anonymous authenticated
+   paths, rename, generation change, each erasure operation and fence spelling. Test invalid alias, altered publication and anonymous authenticated
    writes/lists denied, including the private binding. Record result without
    raw UID, private card data or internal source IDs. Then use the separate
    verified App Link and exact signed APK activation requirements in #334.
@@ -82,5 +92,7 @@ then adapt browser and app together.
 
 `test_public_creator_card_emulator.py PORT` is a loopback-only fixture for
 a disposable emulator with the exact combined rules loaded under
-`demo-pointify-creator-cards`. Do not run against a hosted project or a
-non-disposable local database.
+`demo-pointify-creator-cards`. It tests current hard-denial, including an
+otherwise complete projection and a true flag, not hypothetical positive
+visibility. The future split requires its own positive revocation matrix.
+Do not run against a hosted project or a non-disposable local database.

@@ -48,6 +48,7 @@ function creatorCardAccountAllows(binding) {
     && !exists(nativeErasureOperationPath(erasure))
     && !exists(nativeErasureOperationPath(erasure.upper()))
     && !exists(nativeErasureFencePath(erasure))
+    && !exists(nativeErasureFencePath(erasure.upper()))
     && creatorCardMarkerAllows(legacyMarker, binding.vectorMarker)
     && creatorCardMarkerAllows(ownerVectorVisibilityPath(uid), binding.ownerMarker);
 }
@@ -77,9 +78,10 @@ function creatorCardCanonical(alias, card) {
 }
 
 match /publicCreatorCards/{alias} {
-  allow get: if alias.matches('^[a-f0-9]{32}$') && creatorCardFeatureEnabled()
-    && creatorCardPublicShape(resource.data, alias) && creatorCardCanonical(alias, resource.data);
-  allow list, create, update, delete: if false;
+  // This draft's complete combined read would require eleven document accesses.
+  // Neither omit an erasure variant nor turn a config flag into an activation.
+  // Split the live identity and item reads before connecting the helpers.
+  allow get, list, create, update, delete: if false;
 }
 
 match /publicCreatorCardBindings/{alias} {

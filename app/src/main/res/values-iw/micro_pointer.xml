@@ -6,4 +6,9 @@
     <string name="micro_pointer_size">גודל הסמן הקטן</string>
     <string name="micro_pointer_shape">צורת הסמן הקטן</string>
     <string name="micro_pointer_arrow">חץ</string>
+    <string name="micro_pointer_dot">נקודה</string>
+    <string name="micro_pointer_diamond">יהלום</string>
+    <string name="micro_pointer_from_library">הוספה מהסמנים שלי</string>
+    <string name="micro_pointer_library_hint">בחר צורה מסמן מקומי ששמרת. המקור לא ישתנה.</string>
+    <string name="micro_pointer_click_guide">הטבעת מסמנת את נקודת הלחיצה.</string>
 </resources>

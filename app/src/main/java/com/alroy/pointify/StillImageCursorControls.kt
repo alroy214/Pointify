@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.alroy.pointify.core.DEFAULT_MICRO_POINTER_SIZE
+import com.alroy.pointify.core.MicroPointerStyle
 import com.alroy.pointify.core.PointerDesign
 import com.alroy.pointify.core.PointerRequest
 
@@ -41,7 +42,8 @@ internal fun animationKey(design: PointerDesign): Any = design.imageId
         microPointer = false,
         microPointerX = null,
         microPointerY = null,
-        microPointerRounded = false,
+        microPointerStyle = MicroPointerStyle.Arrow,
+        microPointerSavedShape = null,
         microPointerSize = DEFAULT_MICRO_POINTER_SIZE
     ).validated()
 

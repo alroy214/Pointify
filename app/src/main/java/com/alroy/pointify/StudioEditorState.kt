@@ -3,6 +3,7 @@ package com.alroy.pointify
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.listSaver
 import com.alroy.pointify.core.DEFAULT_MICRO_POINTER_SIZE
+import com.alroy.pointify.core.MicroPointerStyle
 import com.alroy.pointify.core.PointerDesign
 import com.alroy.pointify.core.PointerLimits
 import com.alroy.pointify.core.Shape
@@ -101,7 +102,7 @@ internal class StudioEditorState(initial: StudioState) {
         private const val LEGACY_SCHEMA_VERSION = 3
         private const val LEGACY_DESIGN_FIELDS = 9
         private const val AXIS_DESIGN_FIELDS = LEGACY_DESIGN_FIELDS + 5
-        private const val DESIGN_FIELDS = AXIS_DESIGN_FIELDS + 2
+        private const val DESIGN_FIELDS = AXIS_DESIGN_FIELDS + 3
         private const val UNSET_OPTIONAL_VALUE = -1f
         private const val PROFILE_FIELDS = 1 + 3 * DESIGN_FIELDS
         private const val BASE_FIELDS = PROFILE_FIELDS + 4
@@ -115,7 +116,8 @@ internal class StudioEditorState(initial: StudioState) {
             design.imageId.orEmpty(), design.microPointer,
             encodeMiniAxis(design.microPointerX), encodeMiniAxis(design.microPointerY),
             design.defaultScale, design.externalScaleOverride ?: UNSET_OPTIONAL_VALUE,
-            design.microPointerRounded, design.microPointerSize
+            design.microPointerStyle.name, design.microPointerSavedShape?.name.orEmpty(),
+            design.microPointerSize
         )
 
         private fun decode(values: List<Any>, offset: Int): PointerDesign = PointerDesign(
@@ -134,8 +136,13 @@ internal class StudioEditorState(initial: StudioState) {
             defaultScale = values[offset + LEGACY_DESIGN_FIELDS + 3] as Float,
             externalScaleOverride = (values[offset + LEGACY_DESIGN_FIELDS + 4] as Float)
                 .takeUnless { it == UNSET_OPTIONAL_VALUE },
-            microPointerRounded = values[offset + AXIS_DESIGN_FIELDS] as Boolean,
-            microPointerSize = values[offset + AXIS_DESIGN_FIELDS + 1] as Float
+            microPointerStyle = MicroPointerStyle.valueOf(
+                values[offset + AXIS_DESIGN_FIELDS] as String
+            ),
+            microPointerSavedShape = Shape.entries.firstOrNull {
+                it.name == values[offset + AXIS_DESIGN_FIELDS + 1]
+            },
+            microPointerSize = values[offset + AXIS_DESIGN_FIELDS + 2] as Float
         ).validated()
 
         private fun decodeMiniAxis(value: Any): Float? {
@@ -163,7 +170,8 @@ internal class StudioEditorState(initial: StudioState) {
             } else {
                 emptyList()
             }
-            val defaultRenderingFields = axisDefaults + listOf(false, DEFAULT_MICRO_POINTER_SIZE)
+            val defaultRenderingFields =
+                axisDefaults + listOf(MicroPointerStyle.Arrow.name, "", DEFAULT_MICRO_POINTER_SIZE)
             return buildList {
                 add(SCHEMA_VERSION)
                 values.subList(1, oldProfiles).chunked(fields).forEach { designFields ->

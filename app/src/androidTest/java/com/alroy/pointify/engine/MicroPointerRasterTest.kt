@@ -5,6 +5,7 @@ import android.graphics.Color
 import androidx.test.platform.app.InstrumentationRegistry
 import com.alroy.pointify.animationKey
 import com.alroy.pointify.core.MicroPointer
+import com.alroy.pointify.core.MicroPointerStyle
 import com.alroy.pointify.core.PointerDesign
 import com.alroy.pointify.core.PointerRenderer
 import com.alroy.pointify.core.PointerRequest
@@ -98,7 +99,9 @@ class MicroPointerRasterTest {
     @Test
     fun roundedTagKeepsHotspotAndChangesOnlyItsOwnSize() {
         val design = PointerDesign(
-            imageId = "transparent", microPointer = true, microPointerRounded = true
+            imageId = "transparent",
+            microPointer = true,
+            microPointerStyle = MicroPointerStyle.Rounded
         ).withClickX(.68f).withClickY(.12f)
         val source = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
         val rendered = PointerRenderer.render(design, 3f, source)

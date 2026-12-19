@@ -2,6 +2,7 @@ package com.alroy.pointify
 
 import androidx.compose.runtime.saveable.SaverScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.alroy.pointify.core.MicroPointerStyle
 import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.core.StudioState
 import org.junit.Assert.assertEquals
@@ -63,7 +64,9 @@ class StudioEditorStateTest {
         val editor = StudioEditorState(persisted)
         editor.select(profile.design, profile.id)
         editor.draft.value = profile.design.copy(
-            sizeDp = 32f, microPointerRounded = true, microPointerSize = .24f
+            sizeDp = 32f,
+            microPointerStyle = MicroPointerStyle.Rounded,
+            microPointerSize = .24f
         ).withClickX(.71f).withClickY(.41f)
         val saver = StudioEditorState.saver(persisted) { true }
         val snapshot = with(saver) { SaverScope { true }.save(editor) }
@@ -85,10 +88,10 @@ class StudioEditorStateTest {
         for ((version, designFields) in listOf(3 to 9, 4 to 14)) {
             val legacy = buildList<Any> {
                 add(version)
-                for (offset in listOf(1, 17, 33)) {
+                for (offset in listOf(1, 18, 35)) {
                     addAll(current.subList(offset, offset + designFields).filterNotNull())
                 }
-                addAll(current.subList(49, 53).filterNotNull())
+                addAll(current.subList(52, 56).filterNotNull())
             }
             val restored = requireNotNull(saver.restore(legacy))
             assertEquals(editor.draft.value, restored.draft.value)

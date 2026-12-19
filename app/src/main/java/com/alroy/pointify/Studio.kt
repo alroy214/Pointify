@@ -481,7 +481,8 @@ private class StudioContent(
             null
         }
         CompositionLocalProvider(
-            LocalRememberExpertEditorPublication provides { expertPublication = it }
+            LocalRememberExpertEditorPublication provides { expertPublication = it },
+            LocalMicroPointerProfiles provides state.saved
         ) {
             StudioCustomizeScreen(
                 draft = draft,

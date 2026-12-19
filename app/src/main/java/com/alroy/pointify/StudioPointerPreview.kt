@@ -161,6 +161,7 @@ private fun PointerPreviewPanel(
         if (d.microPointer) {
             PointerPreview(d.copy(microPointer = false), images, sizeModifier.then(motion))
             MicroPointerMarker(sizeModifier, d)
+            MicroPointerClickGuide(sizeModifier, d)
         } else {
             PointerPreview(d, images, sizeModifier.then(motion))
         }

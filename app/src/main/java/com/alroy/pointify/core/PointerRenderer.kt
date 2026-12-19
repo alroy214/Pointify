@@ -80,6 +80,16 @@ object PointerRenderer {
         )
     }
 
+    internal fun microSilhouette(shape: Shape, size: Float): Path {
+        val path = shapePath(shape)
+        val bounds = RectF()
+        path.computeBounds(bounds, true)
+        val scale = size / maxOf(bounds.width(), bounds.height())
+        path.offset(-bounds.left, -bounds.top)
+        path.transform(Matrix().apply { setScale(scale, scale) })
+        return path
+    }
+
     // These literals are vector artwork coordinates, not configuration or model limits.
     // Keep their exact geometry readable and editable as a single path definition.
     @Suppress("MagicNumber")

@@ -2,11 +2,15 @@ package com.alroy.pointify
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.AlertDialog
@@ -21,8 +25,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.testTag
@@ -33,7 +41,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.core.MICRO_POINTER_SIZE_RANGE
 import com.alroy.pointify.core.MicroPointer
+import com.alroy.pointify.core.MicroPointerStyle
 import com.alroy.pointify.core.PointerDesign
+import com.alroy.pointify.core.SavedPointer
+
+internal val LocalMicroPointerProfiles =
+    staticCompositionLocalOf<List<SavedPointer>> { emptyList() }
 
 @Composable
 internal fun MicroPointerOption(design: PointerDesign, onEdit: (PointerDesign) -> Unit) {
@@ -53,12 +66,12 @@ internal fun MicroPointerOption(design: PointerDesign, onEdit: (PointerDesign) -
                 }
             )
         }
-        if (design.microPointer) RoundedMicroPointerControls(design, onEdit)
+        if (design.microPointer) MicroPointerShapeControls(design, onEdit)
     }
 }
 
 @Composable
-private fun RoundedMicroPointerControls(design: PointerDesign, onEdit: (PointerDesign) -> Unit) {
+private fun MicroPointerShapeControls(design: PointerDesign, onEdit: (PointerDesign) -> Unit) {
     var showShapes by rememberSaveable { mutableStateOf(false) }
     OutlinedButton(
         onClick = { showShapes = true },
@@ -68,11 +81,11 @@ private fun RoundedMicroPointerControls(design: PointerDesign, onEdit: (PointerD
     }
     if (showShapes) {
         MicroPointerShapeDialog(design, close = { showShapes = false }) {
-            onEdit(design.copy(microPointerRounded = it))
+            onEdit(it)
             showShapes = false
         }
     }
-    if (design.microPointerRounded) {
+    if (design.microPointerStyle != MicroPointerStyle.Arrow) {
         ValueSlider(
             stringResource(R.string.micro_pointer_size),
             design.microPointerSize * 100,
@@ -86,48 +99,126 @@ private fun RoundedMicroPointerControls(design: PointerDesign, onEdit: (PointerD
 private fun MicroPointerShapeDialog(
     design: PointerDesign,
     close: () -> Unit,
-    choose: (Boolean) -> Unit
+    choose: (PointerDesign) -> Unit
 ) {
+    val saved = LocalMicroPointerProfiles.current.filter { it.canPublishFromStudio }
+    var showSaved by rememberSaveable { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text(stringResource(R.string.micro_pointer_shape)) },
+        title = {
+            val title =
+                if (showSaved) R.string.micro_pointer_from_library else R.string.micro_pointer_shape
+            Text(stringResource(title))
+        },
         text = {
-            Row(
-                Modifier.fillMaxWidth().selectableGroup(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                MicroPointerShapeTile(false, design, Modifier.weight(1f), choose)
-                MicroPointerShapeTile(true, design, Modifier.weight(1f), choose)
+            if (showSaved) {
+                SavedMicroShapes(saved) {
+                    choose(
+                        design.copy(
+                            microPointerStyle = MicroPointerStyle.Saved,
+                            microPointerSavedShape = it.design.shape
+                        )
+                    )
+                }
+            } else {
+                StarterMicroShapes(design) {
+                    choose(design.copy(microPointerStyle = it, microPointerSavedShape = null))
+                }
             }
         },
         confirmButton = {
             TextButton(onClick = close) { Text(stringResource(android.R.string.cancel)) }
+        },
+        dismissButton = {
+            if (showSaved) {
+                TextButton(onClick = { showSaved = false }) {
+                    Text(stringResource(R.string.micro_pointer_shape))
+                }
+            } else if (saved.isNotEmpty()) {
+                TextButton(onClick = { showSaved = true }) {
+                    Text(stringResource(R.string.micro_pointer_from_library))
+                }
+            }
         }
     )
 }
 
 @Composable
+private fun StarterMicroShapes(design: PointerDesign, choose: (MicroPointerStyle) -> Unit) {
+    val styles = listOf(
+        MicroPointerStyle.Arrow, MicroPointerStyle.Rounded,
+        MicroPointerStyle.Dot, MicroPointerStyle.Diamond
+    )
+    Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        styles.chunked(2).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { style ->
+                    MicroPointerShapeTile(style, design, Modifier.weight(1f)) { choose(style) }
+                }
+            }
+        }
+        if (design.microPointerStyle == MicroPointerStyle.Saved) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(56.dp)) {
+                    val sample = design.shapeSample()
+                    MicroPointerMarker(Modifier.matchParentSize(), sample)
+                    MicroPointerClickGuide(Modifier.matchParentSize(), sample)
+                }
+                Text(stringResource(R.string.micro_pointer_from_library))
+            }
+        }
+        Text(stringResource(R.string.micro_pointer_click_guide), Modifier.fillMaxWidth())
+    }
+}
+
+@Composable
+private fun SavedMicroShapes(profiles: List<SavedPointer>, choose: (SavedPointer) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(stringResource(R.string.micro_pointer_library_hint))
+        LazyColumn(Modifier.heightIn(max = 240.dp)) {
+            items(profiles, key = { it.id }) { profile ->
+                OutlinedButton(
+                    onClick = { choose(profile) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    MicroPointerMarker(
+                        Modifier.size(48.dp),
+                        PointerDesign(
+                            microPointerStyle = MicroPointerStyle.Saved,
+                            microPointerSavedShape = profile.design.shape
+                        ).shapeSample()
+                    )
+                    Text(profile.name, Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun MicroPointerShapeTile(
-    rounded: Boolean,
+    style: MicroPointerStyle,
     design: PointerDesign,
     modifier: Modifier,
-    choose: (Boolean) -> Unit
+    choose: () -> Unit
 ) {
-    val selected = rounded == design.microPointerRounded
+    val selected = style == design.microPointerStyle
     val color = if (selected) {
         MaterialTheme.colorScheme.secondaryContainer
     } else {
         MaterialTheme.colorScheme.surfaceVariant
     }
     val label = stringResource(
-        if (rounded) R.string.micro_pointer_rounded else R.string.micro_pointer_arrow
+        when (style) {
+            MicroPointerStyle.Arrow -> R.string.micro_pointer_arrow
+            MicroPointerStyle.Rounded -> R.string.micro_pointer_rounded
+            MicroPointerStyle.Dot -> R.string.micro_pointer_dot
+            MicroPointerStyle.Diamond -> R.string.micro_pointer_diamond
+            MicroPointerStyle.Saved -> R.string.micro_pointer_from_library
+        }
     )
     Surface(
-        modifier.selectable(
-            selected = selected,
-            role = Role.RadioButton,
-            onClick = { choose(rounded) }
-        ),
+        modifier.selectable(selected = selected, role = Role.RadioButton, onClick = choose),
         color = color,
         shape = MaterialTheme.shapes.medium
     ) {
@@ -135,19 +226,21 @@ private fun MicroPointerShapeTile(
             Modifier.padding(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            MicroPointerMarker(
-                Modifier.size(68.dp),
-                design.copy(
-                    microPointerRounded = rounded,
-                    microPointerX = .43f,
-                    microPointerY = .43f,
-                    opacity = 1f
-                )
-            )
+            Box(Modifier.size(56.dp)) {
+                val sample = design.copy(microPointerStyle = style).shapeSample()
+                MicroPointerMarker(Modifier.matchParentSize(), sample)
+                if (selected) MicroPointerClickGuide(Modifier.matchParentSize(), sample)
+            }
             Text(label, style = MaterialTheme.typography.labelMedium)
         }
     }
 }
+
+private fun PointerDesign.shapeSample(): PointerDesign = copy(
+    microPointerX = .43f,
+    microPointerY = .43f,
+    opacity = 1f
+)
 
 /** Outside the animated layer; the native Canvas origin is physical top-left in either locale. */
 @Composable
@@ -163,5 +256,19 @@ internal fun MicroPointerMarker(modifier: Modifier, design: PointerDesign) {
                 MicroPointer.pixelTip(edge, design.microPointerY)
             )
         }
+    }
+}
+
+/** Editor decoration only: never part of a rendered/downloaded cursor. */
+@Composable
+internal fun MicroPointerClickGuide(modifier: Modifier, design: PointerDesign) {
+    Canvas(modifier) {
+        val edge = size.minDimension
+        val point = Offset(
+            MicroPointer.pixelTip(edge, design.microPointerX),
+            MicroPointer.pixelTip(edge, design.microPointerY)
+        )
+        drawCircle(Color.White, 5.dp.toPx(), point, style = Stroke(2.dp.toPx()))
+        drawCircle(Color(0xffd23b57), 4.dp.toPx(), point, style = Stroke(1.dp.toPx()))
     }
 }

@@ -19,7 +19,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.alroy.pointify.core.MicroPointerStyle
 import com.alroy.pointify.core.PointerDesign
+import com.alroy.pointify.core.SavedPointer
+import com.alroy.pointify.core.Shape
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -49,8 +52,13 @@ class MicroPointerRtlTest {
     @Test
     fun pickerKeepsItsSelectionOnCancelAndOnlyRoundedTagShowsSize() {
         val design = mutableStateOf(PointerDesign(microPointer = true))
+        val original = PointerDesign(shape = Shape.LinkHand, microPointer = true)
+        val source = SavedPointer("local", "My Hand", original, createdLocally = true)
         compose.setContent {
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            CompositionLocalProvider(
+                LocalLayoutDirection provides LayoutDirection.Rtl,
+                LocalMicroPointerProfiles provides listOf(source)
+            ) {
                 MicroPointerOption(design.value) { design.value = it }
             }
         }
@@ -59,15 +67,24 @@ class MicroPointerRtlTest {
         size.assertDoesNotExist()
         shapes.performClick()
         compose.onNodeWithText("Arrow").assertIsSelected()
+        compose.onNodeWithText("Dot").assertExists()
+        compose.onNodeWithText("Diamond").assertExists()
         compose.onNodeWithText("Cancel", ignoreCase = true).performClick()
         size.assertDoesNotExist()
 
         shapes.performClick()
         compose.onNodeWithText("Rounded tag").performClick()
         size.assertExists()
-        assertTrue(design.value.microPointerRounded)
+        assertEquals(MicroPointerStyle.Rounded, design.value.microPointerStyle)
         shapes.performClick()
         compose.onNodeWithText("Rounded tag").assertIsSelected()
+        compose.onNodeWithText("Add from my cursors").performClick()
+        compose.onNodeWithText("My Hand").performClick()
+        compose.runOnIdle {
+            assertEquals(MicroPointerStyle.Saved, design.value.microPointerStyle)
+            assertEquals(Shape.LinkHand, design.value.microPointerSavedShape)
+            assertEquals(original, source.design)
+        }
     }
 
     private fun assertMarkerIsInHalf(background: Color, lowerRight: Boolean) {

@@ -67,13 +67,10 @@ internal fun NamedCursorProfileControls(
             Text(stringResource(R.string.backup_profiles_action))
         }
     }
-    if (choosing) {
+    if (choosing && !creating) {
         NamedCursorPicker(profiles, active, enabled, {
             choosing = false
-        }, {
-            choosing = false
-            creating = true
-        }) { id ->
+        }, { creating = true }) { id ->
             executor.run(R.string.backup_named_sync_failed) {
                 sync.select(id)
                 if (sync.selected == id) {

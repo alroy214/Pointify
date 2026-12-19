@@ -117,6 +117,25 @@ is no approved shared reservation field or consumer today. Do not add a
 second creator registry or alter private authority/rules from this
 read-only draft.
 
+### Smallest next Regular timestamp slice
+
+After review of the complete active Preview `designs/{id}` write rules,
+add the timestamp to the existing owner-authenticated `draft → published`
+transition in those three app commands using `FieldValue.serverTimestamp()`.
+The current owner, slot, validated vector and existing write/generation
+checks still apply. The corresponding **existing** rule must require
+`request.resource.data.publishedAt == request.time` whenever this field
+is first inserted, and allow that insertion only from an owned draft.
+Do not allow it on creation, arbitrary edits, a formerly published design,
+or hide/restore. Every other write capable of touching `designs` must
+retain the same typed field or retain its absence; no legacy backfill.
+If older Preview clients must still publish without this new field,
+their unstamped publication remains ineligible to enroll a creator.
+Missing or legacy inferred dates never qualify as forward enrollment.
+An additive `allow` cannot constrain an existing overlapping grant.
+[Firebase request-time documentation](https://firebase.google.com/docs/reference/rules/rules.firestore.Request) ·
+[Overlapping Firestore Rules](https://firebase.google.com/docs/rules/rules-behavior#overlapping_match_statements).
+
 Until then leave the creator link disabled and the existing published
 cursor pages unchanged; a repeatable GitHub review bundle is not a
 publication or ownership grant.

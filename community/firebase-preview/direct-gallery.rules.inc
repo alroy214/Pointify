@@ -38,6 +38,7 @@ function galleryExpertVisible(id, uid, publishedAt, visibility) {
   let key = hashing.sha256(uid).toHexString().lower();
   let marker = /databases/$(database)/documents/communityAccountVisibility/$(key);
   return source.status == 'published' && source.ownerKey == key
+    && source.get('publicationVisibility', 'visible') == 'visible'
     && source.publishedAt == publishedAt && source.mime == 'image/png'
     && source.hotspotX >= 0 && source.hotspotX <= 0.99
     && source.hotspotY >= 0 && source.hotspotY <= 0.99

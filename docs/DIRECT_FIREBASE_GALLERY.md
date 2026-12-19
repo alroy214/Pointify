@@ -8,7 +8,7 @@ No new host, credentials in GitHub or public access to canonical media collectio
   Ownership and canonical paths live in private bindings.
 - Every candidate from that index is then read as an anonymous Firestore guest.
   Its rules recheck the current canonical publication, its original timestamp,
-  and account visibility. No private attributes or media bytes leave the reader.
+  individual Expert visibility, and account visibility. No private attributes or media bytes leave the reader.
 - The separately documented guest index and private stage are not live. The Firebase-only checker deliberately does not touch the README until there is
   a supported direct public preview/download path. It does not publish a cached or incomplete list.
 - No changes to the existing app catalog, Expert publisher, release feed or
@@ -53,3 +53,12 @@ write revocable Community payloads into Git history, or reintroduce a Render
 fallback. Public preview/download still needs a verified rules-backed serving
 path on Firebase that uses fresh eligibility and does not issue persistent
 download tokens. No additional hosting service or billing is configured here.
+
+### Expert per-cursor visibility
+
+The exact metadata GET also checks the existing canonical Expert visibility
+marker (#315). Hiding denies that same entry without changing its original
+publication status or its sibling. The approved entry can reappear at its same
+ID after republishing, subject to the ordinary account and erasure guards.
+Only the explicitly visible marker or a missing legacy marker is accepted.
+This adds no guest entitlement, media path, catalog writer or deployment.

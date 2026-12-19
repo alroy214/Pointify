@@ -1,6 +1,7 @@
 """Read-only Firebase Preview to GitHub gallery files. Never publishes files."""
 from base64 import b64decode
 from datetime import datetime, timezone
+from hashlib import sha256
 import argparse
 import json
 import os
@@ -39,13 +40,14 @@ def build(db, readme, *, cutoff):
         for pos, identifier in enumerate(selected, 1):
             kind = meta[identifier]["kind"]
             profile = package_selected_profile(db, tx, bindings[identifier])
-            file_name = identifier + ".pointify"
             if kind == "vector":
-                preview_name = identifier + ".svg"
+                extension = ".svg"
                 preview = vector_svg(profile)
             else:
-                preview_name = identifier + ".png"
+                extension = ".png"
                 preview = b64decode(json.loads(profile)["image"], validate=True)
+            stem = "cursor-" + sha256(identifier.encode("ascii") + sha256(profile).digest() + sha256(preview).digest()).hexdigest()
+            file_name, preview_name = stem + ".pointify", stem + extension
             files[file_name], files[preview_name] = profile, preview
             label = "Expert" if kind == "expert" else "Vector"
             lines.append(f'{pos}. **{label}** '

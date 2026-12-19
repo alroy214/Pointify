@@ -6,7 +6,6 @@ from unittest.mock import patch
 
 from firebase_gallery_catalog import Unavailable
 from firebase_gallery_sources import PREFIX
-from firebase_gallery_projection import token
 from stage_github_gallery import build
 
 README = """# Pointify
@@ -56,13 +55,13 @@ class GitHubGallery(unittest.TestCase):
         expert = [{"sourceId": "a" * 64, "ownerUid": "fixture", "publishedAt": newer}]
         source.return_value = vectors, expert, True, True
         files = build(Firebase(), README, cutoff=CUTOFF)
-        expert_id = token("expert", "a" * 64, newer)
-        newest_id = token("vector", "fixture_1", newest)
         self.assertEqual(len(files), 7)
-        self.assertEqual(files[expert_id + ".png"], b"synthetic image bytes")
-        self.assertTrue(files[newest_id + ".svg"].startswith(b"<svg"))
+        pngs = [value for name, value in files.items() if name.endswith(".png")]
+        self.assertEqual(pngs, [b"synthetic image bytes"])
+        self.assertEqual(sum(name.endswith(".svg") and value.startswith(b"<svg") for name, value in files.items()), 2)
         text = files["README.md"].decode()
-        self.assertLess(text.index(newest_id), text.index(expert_id))
+        self.assertLess(text.index("1. **Vector**"), text.index("2. **Expert**"))
+        self.assertLess(text.index("2. **Expert**"), text.index("3. **Vector**"))
         self.assertIn("| **Neon Edge** | **Amethyst** | **Phantom** |", text)
         self.assertTrue(text.endswith("footer\n"))
         self.assertNotIn("old\n", text)

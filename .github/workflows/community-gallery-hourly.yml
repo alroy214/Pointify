@@ -9,6 +9,8 @@ on:
       - 'scripts/publish_readme_gallery.py'
       - 'scripts/stage_github_gallery.py'
       - 'scripts/test_stage_github_gallery.py'
+      - 'scripts/publish_github_gallery.py'
+      - 'scripts/test_publish_github_gallery.py'
 permissions:
   contents: read
 concurrency:
@@ -24,7 +26,7 @@ jobs:
       vars.POINTIFY_PREVIEW_GALLERY_BUILD_ENABLED == '1'
     environment: pointify-preview-gallery-readonly
     permissions:
-      contents: read
+      contents: write
       id-token: write
     runs-on: ubuntu-latest
     timeout-minutes: 8
@@ -46,15 +48,22 @@ jobs:
           access_token_scopes: https://www.googleapis.com/auth/datastore
           create_credentials_file: false
           export_environment_variables: false
-      - name: Generate the three newest cursor files and images without uploading them
+      - name: Generate the three newest cursor files and reconcile the GitHub gallery when enabled
         env:
           GOOGLE_CLOUD_PROJECT: pointify-community-preview
+          GH_TOKEN: ${{ github.token }}
+          POINTIFY_GALLERY_GITHUB_PUBLISH_ENABLED: ${{ vars.POINTIFY_GALLERY_GITHUB_PUBLISH_ENABLED }}
           FIREBASE_PREVIEW_READ_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
           PYTHONPATH: scripts:prototypes/expert-community-publisher:prototypes/expert-community-publisher/recipe-v2
         run: |
           stage_dir="$(mktemp -d)"
           trap 'rm -rf -- "$stage_dir"' EXIT
-          python3 scripts/stage_github_gallery.py --output "$stage_dir/output"
+          env -u GH_TOKEN python3 scripts/stage_github_gallery.py --output "$stage_dir/output"
+          if [[ "$POINTIFY_GALLERY_GITHUB_PUBLISH_ENABLED" == 1 ]]; then
+            env -u FIREBASE_PREVIEW_READ_ACCESS_TOKEN python3 scripts/publish_github_gallery.py "$stage_dir/output"
+          else
+            echo "Gallery publication is disabled; nothing was published."
+          fi
 
   check:
     if: >-
@@ -130,4 +139,4 @@ jobs:
           PYTHONPATH: scripts:prototypes/expert-community-publisher:prototypes/expert-community-publisher/recipe-v2
         run: |
           python3 -m pip install -r prototypes/expert-community-publisher/requirements.txt
-          python3 -m unittest scripts/test_stage_github_gallery.py
+          python3 -m unittest scripts/test_stage_github_gallery.py scripts/test_publish_github_gallery.py

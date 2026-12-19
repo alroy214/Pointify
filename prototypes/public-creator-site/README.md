@@ -32,13 +32,15 @@ trusted APK to generate a separate output directory:
 
 ```
 python3 prepare_static.py /path/to/approved-signed-preview.apk /path/to/fresh-output \
-  --approved-fingerprint "$VERIFIED_PREVIEW_CERT_FINGERPRINT"
+  --approved-fingerprint "$VERIFIED_PREVIEW_CERT_FINGERPRINT" \
+  --approved-apk-sha256 "$VERIFIED_COMBINED_PREVIEW_APK_SHA256"
 node --test profile.test.mjs
 ```
 
 Verify the exact APK against the sanctioned signing evidence first; this script
-checks the package, signature and required approved fingerprint, not whether a release
-was authorized. The output has only static files; the worker source, deployment
+checks the package, signature, required approved fingerprint and exact approved
+combined APK digest. A separately signed child-PR artifact is not the target,
+even if it has the same certificate and application ID. The output has only static files; the worker source, deployment
 protection and credentials remain untouched. Verify HTTP 200 JSON with no
 redirect at the same HTTPS host’s `/.well-known/assetlinks.json`. Then verify
 anonymous browser and actual signed installed App Link against an approved

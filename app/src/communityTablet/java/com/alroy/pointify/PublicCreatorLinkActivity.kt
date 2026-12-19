@@ -85,7 +85,8 @@ private const val CREATOR_READ_CHUNK = 1_024
 private const val MAX_PUBLIC_LABEL = 100
 
 private fun fetchPublicCreator(alias: String): PublicCreatorCard? {
-    val connection = URL(PublicCreatorLink.firestoreUrl(alias)).openConnection() as HttpURLConnection
+    val url = URL(PublicCreatorLink.firestoreUrl(alias))
+    val connection = url.openConnection() as HttpURLConnection
     try {
         connection.instanceFollowRedirects = false
         connection.connectTimeout = PUBLIC_CREATOR_TIMEOUT_MS

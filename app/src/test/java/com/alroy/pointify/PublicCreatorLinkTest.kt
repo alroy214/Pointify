@@ -21,7 +21,9 @@ class PublicCreatorLinkTest {
                 "databases/(default)/documents/publicCreatorCards/" + alias,
             PublicCreatorLink.firestoreUrl(alias)
         )
-        assertThrows(IllegalArgumentException::class.java) { PublicCreatorLink.firestoreUrl("$alias/other") }
+        assertThrows(IllegalArgumentException::class.java) {
+            PublicCreatorLink.firestoreUrl("$alias/other")
+        }
     }
 
     @Test

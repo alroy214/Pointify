@@ -1,5 +1,6 @@
 """Prepare an isolated static artifact only after inspecting a signed Preview APK."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -11,7 +12,11 @@ PACKAGE = "com.alroy.pointify.preview"
 RELATION = "delegate_permission/common.handle_all_urls"
 
 
-def association(apk, approved_fingerprint):
+def association(apk, approved_fingerprint, approved_apk_sha256):
+    with apk.open("rb") as stream:
+        actual_sha256 = hashlib.file_digest(stream, "sha256").hexdigest()
+    if actual_sha256 != approved_apk_sha256:
+        raise ValueError("The APK does not match the approved combined Preview artifact")
     checked = subprocess.run(
         ["apksigner", "verify", "--print-certs", str(apk)], check=True,
         capture_output=True, text=True,
@@ -36,10 +41,18 @@ def main():
     parser.add_argument("output_directory", type=Path)
     parser.add_argument("--approved-fingerprint", required=True,
                         help="Verified Preview SHA-256 certificate fingerprint (uppercase colon pairs)")
+    parser.add_argument("--approved-apk-sha256", required=True,
+                        help="Exact approved combined Preview APK SHA-256 (lowercase hex)")
     args = parser.parse_args()
     if not re.fullmatch(r"(?:[0-9A-F]{2}:){31}[0-9A-F]{2}", args.approved_fingerprint):
         parser.error("Expected uppercase colon-separated SHA-256 fingerprint")
-    statements = association(args.approved_preview_apk.resolve(strict=True), args.approved_fingerprint)
+    if not re.fullmatch(r"[0-9a-f]{64}", args.approved_apk_sha256):
+        parser.error("Expected lowercase hex SHA-256 of the approved combined Preview APK")
+    statements = association(
+        args.approved_preview_apk.resolve(strict=True),
+        args.approved_fingerprint,
+        args.approved_apk_sha256,
+    )
     output = args.output_directory
     output.mkdir(parents=False, exist_ok=False)
     for name in ("vercel.json", "creator.html", "page.mjs", "profile.mjs"):

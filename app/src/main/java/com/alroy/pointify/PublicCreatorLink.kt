@@ -15,7 +15,8 @@ internal object PublicCreatorLink {
         return FIRESTORE_DOCUMENT + alias
     }
 
-    fun firestoreUrl(alias: String): String = "https://firestore.googleapis.com/v1/" + publicDocument(alias)
+    fun firestoreUrl(alias: String): String =
+        "https://firestore.googleapis.com/v1/" + publicDocument(alias)
 
     fun url(alias: String): String {
         require(aliasFormat.matches(alias))

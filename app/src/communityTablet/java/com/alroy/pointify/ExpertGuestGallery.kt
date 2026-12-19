@@ -102,23 +102,21 @@ internal class FirestoreExpertGuestSource : ExpertGuestSource {
         records.map { it.first }
     }
 
-    suspend fun page(
-        cursor: String?,
-        acceptNext: (String) -> Boolean = { true }
-    ): ExpertImagePage = coroutineScope {
-        val page = readExpertGuestImagePage(cursor)
-        require(page.next?.let(acceptNext) != false)
-        val records = page.ids.chunked(4).flatMap { group ->
-            group.map { opaqueId ->
-                async { readExpertGuestRecipe(opaqueId)?.let { it to opaqueId } }
-            }.awaitAll().filterNotNull()
+    suspend fun page(cursor: String?, acceptNext: (String) -> Boolean = { true }): ExpertImagePage =
+        coroutineScope {
+            val page = readExpertGuestImagePage(cursor)
+            require(page.next?.let(acceptNext) != false)
+            val records = page.ids.chunked(4).flatMap { group ->
+                group.map { opaqueId ->
+                    async { readExpertGuestRecipe(opaqueId)?.let { it to opaqueId } }
+                }.awaitAll().filterNotNull()
+            }
+            require(records.distinctBy { it.first.id }.size == records.size)
+            if (cursor == null) active = emptyMap()
+            require(records.none { (recipe, _) -> active.keys.any { it.id == recipe.id } })
+            active = active + records
+            ExpertImagePage(records.map { it.first }, page.next)
         }
-        require(records.distinctBy { it.first.id }.size == records.size)
-        if (cursor == null) active = emptyMap()
-        require(records.none { (recipe, _) -> active.keys.any { it.id == recipe.id } })
-        active = active + records
-        ExpertImagePage(records.map { it.first }, page.next)
-    }
 
     override suspend fun guest(record: ExpertGuestRecipe): ByteArray =
         readExpertGuestPng(requireNotNull(active[record]), record)
@@ -208,23 +206,20 @@ internal fun ExpertGuestGallery(
             recent == null -> CircularProgressIndicator()
             recent.isFailure -> {
                 Text(stringResource(R.string.expert_v2_unavailable))
-                TextButton(
-                    onClick = {
-                        if (images != null) {
-                            images.refresh(revision, force = true)
-                        } else {
-                            feed.load(revision, force = true)
-                        }
-                    }
-                ) {
-                    Text(stringResource(R.string.expert_v2_retry))
-                }
+                ExpertGuestRetry(feed, images, revision)
             }
             else -> {
                 val records = recent.getOrThrow().filter {
                     motion.acceptsTrustedArt(it.mime) && it.id !in feed.invalidAnimations
                 }
-                GuestRecipeCards(client, records, motion, images?.revision ?: recent, favorites, stars) {
+                GuestRecipeCards(
+                    client,
+                    records,
+                    motion,
+                    images?.revision ?: recent,
+                    favorites,
+                    stars
+                ) {
                     selected = it
                 }
                 if (images != null) ExpertOlderImages(images)
@@ -235,6 +230,17 @@ internal fun ExpertGuestGallery(
         selected?.let { current ->
             GuestRecipeDialog(client, current, feed::markInvalidAnimation) { selected = null }
         }
+    }
+}
+
+@Composable
+private fun ExpertGuestRetry(feed: ExpertGuestFeed, images: ExpertImagePager?, revision: Int) {
+    val retry = {
+        if (images != null) images.refresh(revision, force = true)
+        else feed.load(revision, force = true)
+    }
+    TextButton(onClick = retry) {
+        Text(stringResource(R.string.expert_v2_retry))
     }
 }
 

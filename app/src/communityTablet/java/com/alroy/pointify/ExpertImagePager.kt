@@ -53,8 +53,7 @@ internal class ExpertImagePager(private val scope: CoroutineScope) {
 
     fun loadOlder() {
         val cursor = next ?: return
-        val current = recent?.getOrNull() ?: return
-        if (olderLoading) return
+        val current = recent?.getOrNull()?.takeUnless { olderLoading } ?: return
         olderLoading = true
         olderFailed = false
         request = scope.launch {

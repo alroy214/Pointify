@@ -27,7 +27,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.community.firebase.ExpertGuestRecipe
-import com.alroy.pointify.community.firebase.ExpertRecipePublicationClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -38,7 +37,7 @@ private const val THUMBNAIL_MAX_SOURCE_SIDE = 512
 private const val THUMBNAIL_TARGET_SIDE = 128
 
 /** Per visible catalog snapshot; no disk cache or fetch for offscreen catalog entries. */
-internal class ExpertGuestThumbnails(private val client: ExpertRecipePublicationClient) {
+internal class ExpertGuestThumbnails(private val client: ExpertGuestSource) {
     private val cache = LruCache<ExpertGuestRecipe, Bitmap>(THUMBNAIL_CACHE_SIZE)
     private val active = Semaphore(2)
 

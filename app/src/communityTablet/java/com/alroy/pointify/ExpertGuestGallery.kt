@@ -37,6 +37,10 @@ import com.alroy.pointify.community.CommunityMotion
 import com.alroy.pointify.community.firebase.ExpertGuestRecipe
 import com.alroy.pointify.community.firebase.ExpertRecipePublicationClient
 import com.alroy.pointify.community.firebase.FirebaseExpertImageStars
+import com.alroy.pointify.community.firebase.readExpertGuestCandidateKind
+import com.alroy.pointify.community.firebase.readExpertGuestCandidates
+import com.alroy.pointify.community.firebase.readExpertGuestPng
+import com.alroy.pointify.community.firebase.readExpertGuestRecipe
 import com.alroy.pointify.engine.CursorGif
 import java.io.IOException
 import java.net.URI
@@ -44,6 +48,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONException
@@ -54,9 +61,57 @@ internal fun CommunityMotion.acceptsTrustedArt(mime: String): Boolean = when (th
     CommunityMotion.ANIMATED -> mime == "image/gif"
 }
 
-/** Only the trusted Expert V2 guest endpoint can supply entries with an AI badge. */
+internal interface ExpertGuestSource {
+    val canShare: Boolean
+    suspend fun recent(): List<ExpertGuestRecipe>
+    suspend fun guest(record: ExpertGuestRecipe): ByteArray
+    fun publicMediaLink(record: ExpertGuestRecipe): String
+}
+
+private class HostedExpertGuestSource(
+    private val client: ExpertRecipePublicationClient
+) : ExpertGuestSource {
+    override val canShare = true
+    override suspend fun recent() = client.recent()
+    override suspend fun guest(record: ExpertGuestRecipe) = client.guest(record)
+    override fun publicMediaLink(record: ExpertGuestRecipe) = client.publicMediaLink(record)
+}
+
+private class FirestoreExpertGuestSource : ExpertGuestSource {
+    override val canShare = false
+    private var active: Map<ExpertGuestRecipe, String> = emptyMap()
+
+    override suspend fun recent(): List<ExpertGuestRecipe> = coroutineScope {
+        active = emptyMap()
+        val candidates = readExpertGuestCandidates()
+        val visible = candidates.chunked(4).flatMap { group ->
+            group.map { opaqueId ->
+                async { readExpertGuestCandidateKind(opaqueId)?.let { opaqueId to it } }
+            }.awaitAll().filterNotNull()
+        }
+        check(candidates.isEmpty() || visible.isNotEmpty())
+        val experts = visible.filter { it.second == "expert" }
+        val records = experts.chunked(4).flatMap { group ->
+            group.map { (opaqueId, _) ->
+                async { readExpertGuestRecipe(opaqueId)?.let { it to opaqueId } }
+            }.awaitAll().filterNotNull()
+        }
+        check(experts.isEmpty() || records.isNotEmpty())
+        check(records.map { it.first.id }.toSet().size == records.size)
+        active = records.toMap()
+        records.map { it.first }
+    }
+
+    override suspend fun guest(record: ExpertGuestRecipe): ByteArray =
+        readExpertGuestPng(requireNotNull(active[record]), record)
+
+    override fun publicMediaLink(record: ExpertGuestRecipe): String =
+        error("A Firestore asset is not a public share link.")
+}
+
+/** Only the selected guest source can supply entries with an AI badge. */
 internal class ExpertGuestFeed(
-    val client: ExpertRecipePublicationClient?,
+    val client: ExpertGuestSource?,
     private val scope: CoroutineScope
 ) {
     var recent by mutableStateOf<Result<List<ExpertGuestRecipe>>?>(null)
@@ -82,16 +137,22 @@ internal class ExpertGuestFeed(
 }
 
 @Composable
-internal fun rememberExpertGuestFeed(origin: String?): ExpertGuestFeed {
+internal fun rememberExpertGuestFeed(origin: String?, firestoreEnabled: Boolean): ExpertGuestFeed {
     val scope = rememberCoroutineScope()
-    return remember(origin, scope) {
-        val client = origin?.let { candidate ->
-            runCatching {
-                ExpertRecipePublicationClient(URI(candidate)) { error("Guest read only.") }
+    return remember(origin, firestoreEnabled, scope) {
+        val source = if (firestoreEnabled) {
+            FirestoreExpertGuestSource()
+        } else {
+            origin?.let { candidate ->
+                runCatching {
+                    val client = ExpertRecipePublicationClient(URI(candidate)) {
+                        error("Guest read only.")
+                    }
+                    HostedExpertGuestSource(client)
+                }.getOrNull()
             }
-                .getOrNull()
         }
-        ExpertGuestFeed(client, scope)
+        ExpertGuestFeed(source, scope)
     }
 }
 
@@ -106,7 +167,7 @@ internal fun ExpertGuestGallery(
     val favorites = rememberExpertImageFavorites()
     val client = feed.client
     val recent = feed.recent
-    var selected by remember(feed, motion) { mutableStateOf<ExpertGuestRecipe?>(null) }
+    var selected by remember(feed, motion, revision, recent) { mutableStateOf<ExpertGuestRecipe?>(null) }
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("community-expert-v2-gallery"),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -172,7 +233,7 @@ private fun ExpertGalleryHeader(showBadge: Boolean) {
 
 @Composable
 private fun GuestRecipeCards(
-    client: ExpertRecipePublicationClient,
+    client: ExpertGuestSource,
     records: List<ExpertGuestRecipe>,
     motion: CommunityMotion,
     revision: Result<List<ExpertGuestRecipe>>,
@@ -194,9 +255,10 @@ private fun GuestRecipeCards(
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         itemsIndexed(records, key = { _, item -> item.id }) { index, item ->
             if (item.mime == "image/png") {
-                GuestPngCard(thumbnails, index, item, favorites, stars, { onSelect(item) }) {
-                    share(item)
-                }
+                GuestPngCard(
+                    thumbnails, index, item, favorites, stars, { onSelect(item) },
+                    share = if (client.canShare) ({ share(item) }) else null
+                )
             } else {
                 OutlinedButton(
                     onClick = { onSelect(item) },
@@ -211,7 +273,7 @@ private fun GuestRecipeCards(
 
 @Composable
 private fun rememberExpertImageShare(
-    client: ExpertRecipePublicationClient
+    client: ExpertGuestSource
 ): (ExpertGuestRecipe) -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -250,7 +312,7 @@ private fun GuestPngCard(
     favorites: ExpertImageFavoritesUi,
     stars: FirebaseExpertImageStars?,
     open: () -> Unit,
-    share: () -> Unit
+    share: (() -> Unit)?
 ) {
     val thumbnail by produceState<Result<Bitmap>?>(null, thumbnails, item) {
         value = guestRead { thumbnails.load(item) }
@@ -267,7 +329,7 @@ private fun GuestPngCard(
 
 @Composable
 private fun GuestRecipeDialog(
-    client: ExpertRecipePublicationClient,
+    client: ExpertGuestSource,
     record: ExpertGuestRecipe,
     invalidAnimation: (String) -> Unit,
     close: () -> Unit
@@ -279,6 +341,7 @@ private fun GuestRecipeDialog(
                 if (record.mime == "image/gif" && !hasActualExpertMotion(bytes)) {
                     throw InvalidPublishedAnimation()
                 }
+                if (record.mime == "image/png") guestPngBounds(bytes)
                 val decoded = requireNotNull(decodeExpertCommunityMedia(bytes, record.mime))
                 if (record.mime == "image/gif") require(decoded is AnimatedImageDrawable)
                 decoded

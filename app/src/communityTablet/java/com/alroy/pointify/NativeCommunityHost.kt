@@ -226,7 +226,9 @@ private fun NativeCommunityHostContent(state: NativeHostState, onExit: () -> Uni
                 return@Surface
             }
             Column(Modifier.fillMaxSize()) {
-                val feed = rememberExpertGuestFeed(state.recipePublicationOrigin)
+                val feed = rememberExpertGuestFeed(
+                    state.recipePublicationOrigin, state.firestoreExpertVisibilityEnabled
+                )
                 val account by owner.account.state.collectAsState()
                 val uid = owner.expertSubmissionOwner()
                 val stars =

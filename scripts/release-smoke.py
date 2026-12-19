@@ -213,9 +213,9 @@ with ZipFile("ci-apks/preview-release.apk") as apk:
 adb("logcat", "-c")
 root = launch()
 tap(root, "Settings")
-# The optional notification row can push one control out of a compact viewport.
-# Verify both controls, but do not require them to be visible at the same time.
-root = reveal_earlier(wait_for("App appearance"), "Keep my pointer after restart")
+# The optional notification row can push App appearance below the fold.
+# Anchor on the overview, then separately verify both controls by scrolling.
+root = reveal_earlier(wait_for("Expand Settings"), "Keep my pointer after restart")
 root = scroll_editor_to(root, "App appearance")
 tap(root, "App appearance")
 # The overview link now opens Settings at the appearance section, not its top.

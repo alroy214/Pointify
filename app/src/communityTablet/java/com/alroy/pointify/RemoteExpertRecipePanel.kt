@@ -29,7 +29,7 @@ import kotlinx.coroutines.launch
 
 private const val PUBLIC_CANDIDATE_EDGE = 18
 
-private enum class RecipeReviewStage { CLOSED, PENDING, READY, ERROR, DONE }
+private enum class RecipeReviewStage { CLOSED, PENDING, READY, ERROR, DONE, HIDDEN }
 
 @Composable
 internal fun RemoteExpertRecipePanel(
@@ -53,21 +53,25 @@ internal fun RemoteExpertRecipePanel(
             }
         }
     }
+    var publication by remember(client, submission) { mutableStateOf<ExpertRecipeJob?>(null) }
     var pending by remember(client, submission) { mutableStateOf<ExpertRecipeJob?>(null) }
     var refreshGeneration by remember(client, submission) { mutableStateOf(0) }
     suspend fun show(state: ExpertRecipeJob) {
+        publication = state.takeIf { it.publicId != null && it.status in setOf("published", "hidden") }
         stage = when (state.status) {
             "ready_for_review" -> {
                 review = client.review(state.id, slot.ownerUid)
                 RecipeReviewStage.READY
             }
             "published" -> RecipeReviewStage.DONE
+            "hidden" -> RecipeReviewStage.HIDDEN
             "expired" -> RecipeReviewStage.ERROR
             else -> RecipeReviewStage.PENDING
         }
     }
     fun refresh() = action {
         review = null
+        publication = null
         pending = null
         refreshGeneration++
         val before = client.state(slot.slot, slot.ownerUid)
@@ -86,18 +90,33 @@ internal fun RemoteExpertRecipePanel(
         Text(stringResource(R.string.expert_recipe_check))
     }
     if (stage != RecipeReviewStage.CLOSED) {
-        RecipeReviewDialog(stage, review, busy, refresh = ::refresh, publish = { approved ->
-            action {
-                client.confirm(approved)
-                onPublished()
-                stage = RecipeReviewStage.DONE
-                review = null
-            }
-        }, close = {
-            pending = null
-            stage = RecipeReviewStage.CLOSED
-            review = null
-        })
+        RecipeReviewDialog(
+            stage, review, busy, publication,
+            RecipeReviewActions(
+                refresh = ::refresh,
+                changeVisibility = { checked ->
+                    action {
+                        pending = null
+                        val hide = checked.status == "published"
+                        show(client.setOwnPublicationHidden(checked, slot.ownerUid, hide))
+                    }
+                },
+                publish = { approved ->
+                    action {
+                        client.confirm(approved)
+                        onPublished()
+                        stage = RecipeReviewStage.DONE
+                        review = null
+                    }
+                },
+                close = {
+                    pending = null
+                    publication = null
+                    stage = RecipeReviewStage.CLOSED
+                    review = null
+                }
+            )
+        )
     }
 }
 
@@ -111,18 +130,24 @@ private suspend fun runExpertPanelAction(onError: () -> Unit, action: suspend ()
     }
 }
 
+private data class RecipeReviewActions(
+    val refresh: () -> Unit,
+    val changeVisibility: (ExpertRecipeJob) -> Unit,
+    val publish: (ExpertRecipeReview) -> Unit,
+    val close: () -> Unit
+)
+
 @Composable
 private fun RecipeReviewDialog(
     stage: RecipeReviewStage,
     review: ExpertRecipeReview?,
     busy: Boolean,
-    refresh: () -> Unit,
-    publish: (ExpertRecipeReview) -> Unit,
-    close: () -> Unit
+    publication: ExpertRecipeJob?,
+    actions: RecipeReviewActions
 ) {
     val drawable = remember(review) { review?.let(::decodeExpertRecipeReview) }
     AlertDialog(
-        onDismissRequest = { if (!busy) close() },
+        onDismissRequest = { if (!busy) actions.close() },
         title = { Text(stringResource(R.string.expert_recipe_check)) },
         text = {
             when {
@@ -133,6 +158,7 @@ private fun RecipeReviewDialog(
                 stage == RecipeReviewStage.DONE -> Text(
                     stringResource(R.string.pointify_expert_publish_done)
                 )
+                stage == RecipeReviewStage.HIDDEN -> Text(stringResource(R.string.expert_individual_hidden))
                 stage == RecipeReviewStage.READY && drawable != null -> RecipeDrawable(
                     drawable,
                     stringResource(R.string.designer_candidate)
@@ -142,17 +168,29 @@ private fun RecipeReviewDialog(
         },
         confirmButton = {
             if (stage == RecipeReviewStage.READY && review != null && drawable != null) {
-                TextButton(enabled = !busy, onClick = { publish(review) }) {
+                TextButton(enabled = !busy, onClick = { actions.publish(review) }) {
                     Text(stringResource(R.string.pointify_expert_publish_confirm))
                 }
-            } else if (stage == RecipeReviewStage.PENDING) {
-                TextButton(enabled = !busy, onClick = refresh) {
+            } else if (
+                publication?.individualVisibilityEnabled == true &&
+                stage in setOf(RecipeReviewStage.DONE, RecipeReviewStage.HIDDEN)
+            ) {
+                val action = if (stage == RecipeReviewStage.DONE) {
+                    R.string.expert_individual_hide
+                } else {
+                    R.string.expert_individual_republish
+                }
+                TextButton(enabled = !busy, onClick = { actions.changeVisibility(publication) }) {
+                    Text(stringResource(action))
+                }
+            } else if (stage in setOf(RecipeReviewStage.PENDING, RecipeReviewStage.ERROR)) {
+                TextButton(enabled = !busy, onClick = actions.refresh) {
                     Text(stringResource(R.string.expert_recipe_check))
                 }
             }
         },
         dismissButton = {
-            TextButton(enabled = !busy, onClick = close) { Text(stringResource(R.string.ui_done)) }
+            TextButton(enabled = !busy, onClick = actions.close) { Text(stringResource(R.string.ui_done)) }
         }
     )
 }

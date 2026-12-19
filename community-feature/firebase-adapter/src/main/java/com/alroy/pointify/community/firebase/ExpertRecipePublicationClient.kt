@@ -14,7 +14,12 @@ import org.json.JSONObject
 
 private val expertReceipt = Regex("[0-9a-f]{64}")
 
-data class ExpertRecipeJob(val id: String, val status: String, val publicId: String?)
+data class ExpertRecipeJob(
+    val id: String,
+    val status: String,
+    val publicId: String?,
+    val individualVisibilityEnabled: Boolean = false
+)
 
 private val awaitingExpertReceipt = setOf("submitted", "queued", "rendering", "waiting_for_retry")
 
@@ -137,7 +142,9 @@ class ExpertRecipePublicationClient(
                 )
         )
         val published = if (status in setOf("published", "hidden")) receipt(data.getString("id")) else null
-        return ExpertRecipeJob(job, status, published)
+        return ExpertRecipeJob(
+            job, status, published, data.opt("individualVisibilityEnabled") == true
+        )
     }
 
     /** Follow one immutable job without dispatching again after the explicit check. */

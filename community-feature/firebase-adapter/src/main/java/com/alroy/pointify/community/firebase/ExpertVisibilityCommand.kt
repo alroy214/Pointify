@@ -16,6 +16,7 @@ internal class ExpertVisibilityCommand private constructor(
         private val receipt = Regex("[0-9a-f]{64}")
 
         fun from(job: ExpertRecipeJob, hidden: Boolean): ExpertVisibilityCommand {
+            require(job.individualVisibilityEnabled)
             require(receipt.matches(job.id) && job.publicId?.let(receipt::matches) == true)
             val expectedStatus = if (hidden) "published" else "hidden"
             require(job.status == expectedStatus)

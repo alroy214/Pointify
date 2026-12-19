@@ -5,7 +5,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ExpertVisibilityCommandTest {
-    private val reviewed = ExpertRecipeJob("a".repeat(64), "published", "b".repeat(64))
+    private val reviewed = ExpertRecipeJob(
+        "a".repeat(64), "published", "b".repeat(64), individualVisibilityEnabled = true
+    )
     private val publicId = requireNotNull(reviewed.publicId)
 
     @Test
@@ -25,6 +27,7 @@ class ExpertVisibilityCommandTest {
         rejects { ExpertVisibilityCommand.from(reviewed.copy(publicId = null), true) }
         rejects { ExpertVisibilityCommand.from(reviewed.copy(id = "../catalog"), true) }
         rejects { ExpertVisibilityCommand.from(reviewed, false) }
+        rejects { ExpertVisibilityCommand.from(reviewed.copy(individualVisibilityEnabled = false), true) }
     }
 
     @Test

@@ -259,6 +259,15 @@ class FirebaseCommunityHostSession(
             null
         }
 
+    fun expertPublicationVisibility(uid: String): FirebaseExpertPublicationVisibility? =
+        if (verifiedViewerOwns(uid) && !deletionInProcess.value) {
+            FirebaseExpertPublicationVisibility(FirebaseFirestore.getInstance(app), uid) {
+                verifiedViewerOwns(uid) && !deletionInProcess.value
+            }
+        } else {
+            null
+        }
+
     fun ownsExpertSlot(uid: String): Boolean = verifiedViewerOwns(uid)
 
     fun verifiedViewerOwns(uid: String): Boolean =

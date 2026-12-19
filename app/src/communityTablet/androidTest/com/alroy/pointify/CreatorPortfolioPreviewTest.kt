@@ -1,13 +1,14 @@
 package com.alroy.pointify
 
-import android.accessibilityservice.AccessibilityServiceInfo
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
-import android.view.accessibility.AccessibilityWindowInfo
+import android.view.Window
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -16,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import com.alroy.pointify.community.CommunityCategory
 import com.alroy.pointify.community.CommunityModerationController
@@ -29,6 +31,7 @@ import com.alroy.pointify.community.DesignSocialState
 import com.alroy.pointify.community.GalleryDesign
 import com.alroy.pointify.community.InMemoryGalleryRepository
 import com.alroy.pointify.community.ReportReason
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -51,6 +54,7 @@ class CreatorPortfolioPreviewTest {
         val gallery = CommunityViewModel(catalog, FixtureBridge)
         val moderation =
             CommunityModerationController(gallery, FixtureBridge, catalog, FixtureBridge, "viewer")
+        val creatorWindow = AtomicReference<Window?>()
         try {
             compose.setContent {
                 MaterialTheme {
@@ -62,7 +66,12 @@ class CreatorPortfolioPreviewTest {
                         preview = { _, modifier -> Text("Cursor preview", modifier) },
                         onViewCreator = moderation::openCreator
                     )
-                    CommunityModerationDialogs(moderation)
+                    CommunityModerationDialogs(moderation) { _, modifier ->
+                        val owner = generateSequence(LocalView.current.parent) { it.parent }
+                            .filterIsInstance<DialogWindowProvider>().firstOrNull()
+                        SideEffect { creatorWindow.set(owner?.window) }
+                        Text("Cursor preview", modifier)
+                    }
                 }
             }
             compose.waitForIdle()
@@ -75,7 +84,7 @@ class CreatorPortfolioPreviewTest {
             compose.onNodeWithTag("community-creator-creations").assertIsDisplayed()
             compose.onNodeWithTag("community-creator-back").assertHasClickAction().performClick()
             compose.onNodeWithText(same.title).assertIsDisplayed().assertHasClickAction()
-            pressAndroidBack(same.title)
+            pressAndroidBack(creatorWindow)
             compose.waitUntil(timeoutMillis = 5_000) {
                 compose.onAllNodesWithTag(
                     "community-creator-creations"
@@ -94,29 +103,17 @@ class CreatorPortfolioPreviewTest {
         }
     }
 
-    private fun pressAndroidBack(expectedListItem: String) {
-        // Inject device-level Back so Android routes it to the focused dialog window.
-        // Instrumentation.sendKeyDownUpSync uses app-scoped injection and does not report failure.
-        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-        val serviceInfo = automation.serviceInfo
-        val originalFlags = serviceInfo.flags
-        try {
-            val windowFlag = AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
-            serviceInfo.flags = originalFlags or windowFlag
-            automation.serviceInfo = serviceInfo
-            compose.waitUntil(timeoutMillis = 5_000) {
-                automation.windows.any { window ->
-                    window.type == AccessibilityWindowInfo.TYPE_APPLICATION &&
-                        window.isActive && window.isFocused &&
-                        window.root?.findAccessibilityNodeInfosByText(expectedListItem)
-                            .orEmpty().any { it.text?.toString() == expectedListItem }
-                }
+    private fun pressAndroidBack(creatorWindow: AtomicReference<Window?>) {
+        // Read focus from the actual Compose Dialog window, not merged accessibility text.
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        compose.waitUntil(timeoutMillis = 5_000) {
+            var hasFocus = false
+            instrumentation.runOnMainSync {
+                hasFocus = creatorWindow.get()?.decorView?.hasWindowFocus() == true
             }
-            injectBackKey()
-        } finally {
-            serviceInfo.flags = originalFlags
-            automation.serviceInfo = serviceInfo
+            hasFocus
         }
+        injectBackKey()
     }
 
     private fun injectBackKey() {

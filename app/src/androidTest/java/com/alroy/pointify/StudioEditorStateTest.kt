@@ -2,6 +2,7 @@ package com.alroy.pointify
 
 import androidx.compose.runtime.saveable.SaverScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.alroy.pointify.core.MicroPointerStyle
 import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.core.StudioState
 import org.junit.Assert.assertEquals
@@ -62,7 +63,11 @@ class StudioEditorStateTest {
         val persisted = StudioState(draft = home, saved = listOf(profile))
         val editor = StudioEditorState(persisted)
         editor.select(profile.design, profile.id)
-        editor.draft.value = profile.design.copy(sizeDp = 32f).withClickX(.71f).withClickY(.41f)
+        editor.draft.value = profile.design.copy(
+            sizeDp = 32f,
+            microPointerStyle = MicroPointerStyle.Rounded,
+            microPointerSize = .24f
+        ).withClickX(.71f).withClickY(.41f)
         val saver = StudioEditorState.saver(persisted) { true }
         val snapshot = with(saver) { SaverScope { true }.save(editor) }
         assertNotNull(snapshot)
@@ -74,22 +79,24 @@ class StudioEditorStateTest {
         assertEquals(profile.design, restored.savedDraft.value)
     }
 
-    @Test fun versionThreeSnapshotRetainsOrdinaryUnsavedPlacement() {
+    @Test fun oldSnapshotsRetainOrdinaryUnsavedPlacement() {
         val persisted = StudioState()
         val editor = StudioEditorState(persisted)
         editor.draft.value = persisted.draft.withClickX(.37f).withClickY(.42f)
         val saver = StudioEditorState.saver(persisted) { true }
         val current = requireNotNull(with(saver) { SaverScope { true }.save(editor) }) as List<*>
-        val legacy = buildList<Any> {
-            add(3)
-            for (offset in listOf(1, 15, 29)) {
-                addAll(current.subList(offset, offset + 9).filterNotNull())
+        for ((version, designFields) in listOf(3 to 9, 4 to 14)) {
+            val legacy = buildList<Any> {
+                add(version)
+                for (offset in listOf(1, 18, 35)) {
+                    addAll(current.subList(offset, offset + designFields).filterNotNull())
+                }
+                addAll(current.subList(52, 56).filterNotNull())
             }
-            addAll(current.subList(43, 47).filterNotNull())
+            val restored = requireNotNull(saver.restore(legacy))
+            assertEquals(editor.draft.value, restored.draft.value)
+            assertTrue(restored.isDirty)
         }
-        val restored = requireNotNull(saver.restore(legacy))
-        assertEquals(editor.draft.value, restored.draft.value)
-        assertTrue(restored.isDirty)
     }
 
     @Test fun staleSnapshotDoesNotRestoreChangedOrRemovedProfile() {

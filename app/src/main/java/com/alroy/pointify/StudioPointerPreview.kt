@@ -36,9 +36,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerDesign
+import com.alroy.pointify.core.PointerImageSource
 import com.alroy.pointify.core.PointerLimits
 import com.alroy.pointify.core.PointerRenderer
 import com.alroy.pointify.core.recoverOperation
+import com.alroy.pointify.core.source
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -58,7 +60,8 @@ internal fun Hero(
     wide: Boolean,
     labelTag: String? = null,
     headerActions: @Composable () -> Unit = {},
-    tryAction: (@Composable () -> Unit)? = null
+    tryAction: (@Composable () -> Unit)? = null,
+    verifiedGenerated: Boolean = false
 ) {
     Card(
         shape = panelShape,
@@ -87,20 +90,7 @@ internal fun Hero(
             }
             PointerImagePreviews(d, images, wide)
             Text(
-                if (d.imageId ==
-                    null
-                ) {
-                    stringResource(
-                        R.string.ui_pointer_size_summary,
-                        d.shape.displayLabel(),
-                        d.baseSizeDp.roundToInt()
-                    )
-                } else {
-                    stringResource(
-                        R.string.ui_imported_size_summary,
-                        d.baseSizeDp.roundToInt()
-                    )
-                },
+                pointerSizeSummary(d, images, verifiedGenerated),
                 Modifier.padding(horizontal = 6.dp).then(
                     if (labelTag !=
                         null
@@ -114,6 +104,27 @@ internal fun Hero(
             )
         }
     }
+}
+
+@Composable
+private fun pointerSizeSummary(
+    design: PointerDesign,
+    images: LocalImages,
+    verifiedGenerated: Boolean
+): String {
+    val size = design.baseSizeDp.roundToInt()
+    if (design.imageId == null) {
+        return stringResource(R.string.ui_pointer_size_summary, design.shape.displayLabel(), size)
+    }
+    val label = when {
+        verifiedGenerated -> R.string.ui_generated_size_summary
+        else -> when (images.source(design.imageId)) {
+            PointerImageSource.Generated -> R.string.ui_generated_size_summary
+            PointerImageSource.Imported -> R.string.ui_imported_size_summary
+            null -> R.string.ui_image_size_summary
+        }
+    }
+    return stringResource(label, size)
 }
 
 @Composable
@@ -161,6 +172,7 @@ private fun PointerPreviewPanel(
         if (d.microPointer) {
             PointerPreview(d.copy(microPointer = false), images, sizeModifier.then(motion))
             MicroPointerMarker(sizeModifier, d)
+            MicroPointerClickGuide(sizeModifier, d)
         } else {
             PointerPreview(d, images, sizeModifier.then(motion))
         }

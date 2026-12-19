@@ -23,6 +23,8 @@ enum class Shape(val label: String, val tipX: Float = .5f, val tipY: Float = .5f
     Triangle("Triangle"),
     ModernDex("Modern DeX", DEX_TIP_X, DEX_TIP_Y)
 }
+enum class MicroPointerStyle { Arrow, Rounded, Dot, Diamond, Saved }
+
 data class PointerDesign(
     val shape: Shape = Shape.Arrow,
     val fill: Int = 0xff4169e1.toInt(),
@@ -37,7 +39,10 @@ data class PointerDesign(
     val externalScaleOverride: Float? = null,
     val microPointer: Boolean = false,
     val microPointerX: Float? = null,
-    val microPointerY: Float? = null
+    val microPointerY: Float? = null,
+    val microPointerStyle: MicroPointerStyle = MicroPointerStyle.Arrow,
+    val microPointerSavedShape: Shape? = null,
+    val microPointerSize: Float = DEFAULT_MICRO_POINTER_SIZE
 ) {
     val externalScale: Float get() = externalScaleOverride ?: defaultScale
     internal val baseSizeDp: Float get() = sizeDp * defaultScale
@@ -67,6 +72,18 @@ data class PointerDesign(
     )
 
     fun validated() = copy(
+        microPointerStyle = if (microPointerStyle == MicroPointerStyle.Saved &&
+            microPointerSavedShape == null
+        ) {
+            MicroPointerStyle.Arrow
+        } else {
+            microPointerStyle
+        },
+        microPointerSavedShape = microPointerSavedShape.takeIf {
+            microPointerStyle == MicroPointerStyle.Saved
+        },
+        microPointerSize = microPointerSize.finiteOr(DEFAULT_MICRO_POINTER_SIZE)
+            .coerceIn(MICRO_POINTER_SIZE_RANGE),
         defaultScale = defaultScale.finiteOr(PointerLimits.DEFAULT_DISPLAY_SCALE)
             .coerceIn(PointerLimits.DISPLAY_SCALE),
         externalScaleOverride = externalScaleOverride?.takeIf { it.isFinite() }
@@ -118,6 +135,9 @@ data class PointerDesign(
         )
     }
 }
+internal const val DEFAULT_MICRO_POINTER_SIZE = .16f
+internal val MICRO_POINTER_SIZE_RANGE = 0.08f..0.30f
+
 private fun Float.finiteOr(default: Float) = if (isFinite()) this else default
 
 /** Use the same name contract for a locally saved design and an imported one. */

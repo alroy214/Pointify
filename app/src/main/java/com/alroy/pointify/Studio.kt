@@ -6,7 +6,6 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -27,7 +26,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -38,12 +36,14 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.alroy.pointify.core.Appearance
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerDesign
+import com.alroy.pointify.core.PointerImageSource
 import com.alroy.pointify.core.PointerRequest
 import com.alroy.pointify.core.PresetStyle
 import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.core.StudioState
 import com.alroy.pointify.core.StudioStore
 import com.alroy.pointify.core.recoverOperation
+import com.alroy.pointify.core.source
 import com.alroy.pointify.designer.ExpertEditorPublication
 import com.alroy.pointify.designer.LocalOpenCommunityForExpert
 import com.alroy.pointify.designer.LocalRememberExpertEditorPublication
@@ -453,24 +453,24 @@ private class StudioContent(
         )
     }
 
-    private val canEditNewDesign: Boolean get() = runtime.idle && !bindings.editor.isDirty
+    private val canEditNewDesign: Boolean get() = runtime.idle
 
     private fun editNewDesign() {
-        if (!canEditNewDesign) return
-        bindings.editor.select(StudioState().draft, profileId = null, local = true)
-        navigation.openDetail(Screen.Editor, DetailAnchor.Top)
+        if (canEditNewDesign) navigation.openNewEditor()
     }
 
     @Composable
     fun Editor(wide: Boolean, anchor: (DetailAnchor) -> Modifier) {
+        val editor = bindings.editor
         val exportAnimation = rememberStudioGifExport(draft, images, runtime.idle) {
             runtime.status = it
         }
         val savedProfile = state.saved.firstOrNull { it.id == activeProfileId }
         val matchedProfile = savedProfile?.takeIf { it.design == draft }
-        val communityStatus = matchedProfile?.let { profile ->
-            LocalPublishedLibraryResolver.current?.invoke(listOf(profile))?.get(profile.id)
-        }
+        val communityStatus = libraryCommunityStatus(matchedProfile)
+        val expertReceipt = matchedProfile?.let {
+            LocalStudioExpertReceipt.current?.invoke(it)
+        } == true
         val publishDraft = rememberVectorPublicationAction()
         var expertPublication by remember { mutableStateOf<ExpertEditorPublication?>(null) }
         val stageExpert = LocalStageCommunityExpertRecipe.current
@@ -480,8 +480,10 @@ private class StudioContent(
         } else {
             null
         }
+        val share = shareExpert ?: publishDraft
         CompositionLocalProvider(
-            LocalRememberExpertEditorPublication provides { expertPublication = it }
+            LocalRememberExpertEditorPublication provides { expertPublication = it },
+            LocalMicroPointerProfiles provides state.saved
         ) {
             StudioCustomizeScreen(
                 draft = draft,
@@ -505,37 +507,36 @@ private class StudioContent(
                 shareImage = { fileActions.shareImage(draft) },
                 exportImage = { fileActions.exportImage(draft) },
                 exportAnimation = exportAnimation,
-                publishDraft = shareExpert ?: publishDraft,
-                communityBlocker = communityShareBlocker(
-                    hasShareAction = shareExpert != null || publishDraft != null,
-                    hasSavedAction = matchedProfile?.let {
-                        designActions.copy(publish = publish).publishAction(it)
-                    } != null,
-                    hasImage = draft.imageId != null,
-                    localAuthoring = bindings.editor.localAuthoring
-                ),
+                publishDraft = share,
+                communityBlocker = editorCommunityBlocker(share, matchedProfile, expertReceipt),
                 communityStatus = communityStatus,
-                historyActions = { StudioEditorHistory(matchedProfile) }
+                verifiedGenerated = expertReceipt,
+                historyActions = {
+                    StudioEditorHistory(matchedProfile, expertReceipt, editor, runtime.idle)
+                }
             ) {
                 Scaling(anchor)
             }
         }
     }
 
-    @Composable
-    private fun StudioEditorHistory(profile: SavedPointer?) {
-        val editor = bindings.editor
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            LocalStudioCommunityStatus.current?.invoke(profile)
-            EditorHistoryActions(
-                enabled = runtime.idle,
-                canUndo = editor.history.canUndo,
-                canRedo = editor.history.canRedo,
-                undo = editor::undo,
-                redo = editor::redo
-            )
+    private fun editorCommunityBlocker(
+        share: (() -> Unit)?,
+        profile: SavedPointer?,
+        verifiedGenerated: Boolean
+    ): Int? = communityShareBlocker(
+        hasShareAction = share != null,
+        hasSavedAction = profile?.let {
+            designActions.copy(publish = publish).publishAction(it)
+        } != null,
+        hasImage = draft.imageId != null,
+        localAuthoring = bindings.editor.localAuthoring,
+        imageSource = if (verifiedGenerated) {
+            PointerImageSource.Generated
+        } else {
+            images.source(draft.imageId)
         }
-    }
+    )
 
     @Composable
     private fun rememberVectorPublicationAction(): (() -> Unit)? {
@@ -828,6 +829,7 @@ private class StudioPointerControls(
 
 /** A destination is data, not a captured UI callback. */
 private sealed interface StudioDestination {
+    data object NewEditor : StudioDestination
     data class Home(val section: Screen?) : StudioDestination
     data class Detail(val screen: Screen, val anchor: DetailAnchor? = null) :
         StudioDestination
@@ -874,6 +876,8 @@ internal class StudioNavigationState(
         screenName.value = section.name
     }
 
+    fun openNewEditor() = requestExit(StudioDestination.NewEditor)
+
     fun back() = requestExit(StudioDestination.Home(null))
 
     fun select(section: Screen) {
@@ -900,7 +904,7 @@ internal class StudioNavigationState(
     fun confirmExit() {
         val destination = pendingExit ?: return
         pendingExit = null
-        leaveEditor(destination)
+        go(destination, restoreEditor = true)
     }
 
     fun resetToHome() {
@@ -912,11 +916,15 @@ internal class StudioNavigationState(
     private fun requestExit(destination: StudioDestination) {
         if (!canLeave()) return
         if (page != Screen.Editor) {
-            go(destination)
+            if (destination == StudioDestination.NewEditor && editor.isDirty) {
+                pendingExit = destination
+            } else {
+                go(destination)
+            }
             return
         }
         cancelPreview()
-        if (editor.isDirty) pendingExit = destination else leaveEditor(destination)
+        if (editor.isDirty) pendingExit = destination else go(destination, restoreEditor = true)
     }
 
     private fun finishEditor() {
@@ -924,13 +932,13 @@ internal class StudioNavigationState(
         editor.restoreFromHome()
     }
 
-    private fun leaveEditor(destination: StudioDestination) {
-        finishEditor()
-        go(destination)
-    }
-
-    private fun go(destination: StudioDestination) {
+    private fun go(destination: StudioDestination, restoreEditor: Boolean = false) {
+        if (restoreEditor) finishEditor()
         when (destination) {
+            StudioDestination.NewEditor -> {
+                openDetail(Screen.Editor, DetailAnchor.Top)
+                editor.select(StudioState().draft, profileId = null, local = true)
+            }
             is StudioDestination.Home -> {
                 if (page == Screen.Community && destination.section != null) {
                     scroll.prepareHomePositioning()

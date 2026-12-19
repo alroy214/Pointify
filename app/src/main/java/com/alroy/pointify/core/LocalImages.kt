@@ -16,6 +16,7 @@ internal const val MAX_POINTER_IMAGE_BYTES = 8 * 1024 * 1024
 
 class LocalImages(private val context: Context) {
     private val folder = File(context.filesDir, "pointers").apply { mkdirs() }
+    internal val origins = PointerImageOrigins(folder)
 
     private fun file(id: String): File {
         require(id.matches(Regex("[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}")))
@@ -40,7 +41,7 @@ class LocalImages(private val context: Context) {
             }
             out.toByteArray()
         } ?: error("Image unavailable")
-        return importBytes(bytes)
+        return importUserBytes(bytes)
     }
 
     fun exportBytes(id: String): ByteArray = file(id).let { f ->
@@ -52,6 +53,7 @@ class LocalImages(private val context: Context) {
 
     fun remove(id: String) {
         file(id).delete()
+        origins.remove(id)
     }
 
     fun clearAll(): Boolean {

@@ -5,6 +5,7 @@ import android.graphics.ImageDecoder
 import com.alroy.pointify.core.DesignerCandidateParser
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerDesign
+import com.alroy.pointify.core.saveGeneratedBytes
 import java.nio.ByteBuffer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -50,7 +51,7 @@ internal class ExpertRasterDraft private constructor(
     ): PointerDesign {
         require(hotspotX in 0f..1f && hotspotY in 0f..1f)
         return existing.copy(
-            imageId = images.importBytes(png),
+            imageId = images.saveGeneratedBytes(png),
             hotspotX = hotspotX,
             hotspotY = hotspotY
         )

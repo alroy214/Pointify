@@ -1,120 +1,81 @@
-"""Refresh only the public README listing; fetch metadata, never user media."""
-import datetime as dt
+"""Anonymous read-only Firebase gallery candidate. No Render, credentials or media."""
+import datetime
 import json
-from pathlib import Path
 import re
-import urllib.error
-import urllib.request
+from urllib.error import HTTPError
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-ORIGIN = "https://pointify-expert-preview-backup.onrender.com"
-GALLERY = ORIGIN + "/api/expert/v2/gallery"
-BEGIN = "<!-- community-gallery:begin -->"
-END = "<!-- community-gallery:end -->"
-LIMIT = 8192
+ROOT = ("https://firestore.googleapis.com/v1/projects/pointify-community-preview/"
+        "databases/(default)/documents/")
 ID = re.compile(r"[0-9a-f]{64}")
-STAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z")
+TIME = re.compile(r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?Z")
 
-
-class InvalidGallery(ValueError):
+class Unavailable(Exception):
     pass
 
-
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-
+class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        raise InvalidGallery("Unexpected redirect")
+        return None
 
-
-def unique_object(pairs):
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise InvalidGallery("Duplicate JSON field")
-        result[key] = value
-    return result
-
-
-def publication_time(value):
-    if type(value) is not str or not STAMP.fullmatch(value):
-        raise InvalidGallery("Invalid publication time")
-    second = dt.datetime.strptime(value[:19], "%Y-%m-%dT%H:%M:%S")
-    return second, value[20:-1].ljust(9, "0") if value[19] == "." else "000000000"
-
-
-def parse_catalog(raw, *, now):
-    if len(raw) > LIMIT:
-        raise InvalidGallery("Catalog too large")
-    obj = json.loads(raw, object_pairs_hook=unique_object)
-    if type(obj) is not dict or set(obj) != {"items"}:
-        raise InvalidGallery("Invalid catalog shape")
-    rows = obj["items"]
-    if type(rows) is not list or len(rows) > 3:
-        raise InvalidGallery("Invalid catalog count")
-    ids = set()
-    previous = None
-    result = []
-    upper = publication_time(now.isoformat().replace("+00:00", "Z"))
-    for entry in rows:
-        if type(entry) is not dict or set(entry) != {"id", "type", "publishedAt"}:
-            raise InvalidGallery("Invalid catalog entry")
-        ident, kind = entry["id"], entry["type"]
-        if (type(ident) is not str or not ID.fullmatch(ident) or ident in ids
-                or type(kind) is not str or kind not in ("vector", "expert")):
-            raise InvalidGallery("Invalid public identifier")
-        published = publication_time(entry["publishedAt"])
-        if published > upper or (previous is not None and published > previous):
-            raise InvalidGallery("Invalid publication order")
-        ids.add(ident)
-        previous = published
-        result.append((ident, kind))
-    return result
-
-
-def update_readme(original, rows):
-    if original.count(BEGIN) != 1 or original.count(END) != 1:
-        raise InvalidGallery("Expected one pair of README markers")
-    left, sep, remainder = original.partition(BEGIN + "\n")
-    if not sep or ("\n" + END) in left or not remainder.endswith("\n") or END not in remainder:
-        raise InvalidGallery("Invalid README marker order")
-    inner, _, right = remainder.partition(END)
-    if inner and not inner.endswith("\n"):
-        raise InvalidGallery("Expected an end marker on its own line")
-    if not right.startswith("\n"):
-        raise InvalidGallery("Expected a standalone end marker")
-    entries = ["", "### Latest from the Community", ""]
-    if rows:
-        for ix, (ident, kind) in enumerate(rows, 1):
-            label = "Expert" if kind == "expert" else "Vector"
-            entry = f"{GALLERY}/{ident}"
-            entries.append(f"{ix}. **{label} cursor** · [Preview]({entry}/preview) · "
-                           f"[Download .pointify]({entry}/download.pointify)")
-    else:
-        entries.append("No public Community cursors are available right now.")
-    entries.append("")
-    return left + BEGIN + "\n" + "\n".join(entries) + "\n" + END + right
-
-
-def main():
+def request(path, optional=False):
+    req = Request(ROOT + path, headers={"Accept": "application/json", "Cache-Control": "no-cache"})
     try:
-        req = urllib.request.Request(
-            GALLERY + "-catalog", headers={"Accept": "application/json", "Cache-Control": "no-cache"}
-        )
-        with urllib.request.build_opener(NoRedirect()).open(req, timeout=12) as response:
-            if response.status != 200 or response.headers.get_content_type() != "application/json":
-                raise InvalidGallery("Expected a JSON catalog")
-            cache = response.headers.get("Cache-Control", "").lower()
-            if "no-store" not in {option.strip() for option in cache.split(",")}:
-                raise InvalidGallery("Catalog cannot be cached")
-            rows = parse_catalog(response.read(LIMIT + 1), now=dt.datetime.now(dt.timezone.utc))
-        readme = Path("README.md")
-        before = readme.read_text(encoding="utf-8")
-        after = update_readme(before, rows)
-        if before != after:
-            readme.write_text(after, encoding="utf-8")
-        print(f"Community cursor listing refreshed: {len(rows)} public entries.")
-    except (OSError, ValueError, urllib.error.URLError):
-        raise SystemExit("Community catalog unavailable; README left unchanged.") from None
+        with build_opener(NoRedirect()).open(req, timeout=4) as reply:
+            raw = reply.read(8193)
+            if len(raw) > 8192 or reply.headers.get_content_type() != "application/json":
+                raise Unavailable()
+            fields = json.loads(raw).get("fields")
+            if type(fields) is not dict:
+                raise Unavailable()
+            return fields
+    except HTTPError as error:
+        if optional and error.code in (403, 404):
+            return None  # A particular entry may have been hidden, erased, or replaced.
+        raise Unavailable() from None
+    except (OSError, ValueError, AttributeError):
+        raise Unavailable() from None
 
+def timestamp(value):
+    match = TIME.fullmatch(value) if isinstance(value, str) else None
+    if not match:
+        raise Unavailable()
+    seconds, fraction = match.groups()
+    datetime.datetime.strptime(seconds, "%Y-%m-%dT%H:%M:%S")
+    return seconds, (fraction or "").ljust(9, "0")
+
+def latest(read=request):
+    try:
+        index = read("communityGalleryCandidates/latest")
+        if set(index) != {"schema", "ids"} or index["schema"] != {"integerValue": "1"}:
+            raise Unavailable()
+        encoded = index["ids"]["arrayValue"].get("values", [])
+        if type(encoded) is not list or len(encoded) > 24:
+            raise Unavailable()
+        ids = [field["stringValue"] for field in encoded]
+        if len(set(ids)) != len(ids) or any(type(i) is not str or not ID.fullmatch(i) for i in ids):
+            raise Unavailable()
+        rows = []
+        for uid in ids:
+            fields = read("communityGalleryEntries/" + uid, optional=True)
+            if fields is None:
+                continue
+            if set(fields) != {"kind", "publishedAt"}:
+                raise Unavailable()
+            kind = fields["kind"]["stringValue"]
+            if kind not in ("vector", "expert"):
+                raise Unavailable()
+            rows.append((timestamp(fields["publishedAt"]["timestampValue"]), kind, uid))
+        # Refuse to publish a synthetic “empty” result when the index existed
+        # but all reads suddenly hit a global access restriction.
+        if ids and not rows:
+            raise Unavailable()
+        rows.sort(reverse=True)
+        return [{"kind": kind, "id": uid} for _, kind, uid in rows[:3]]
+    except (KeyError, TypeError, ValueError, AttributeError):
+        raise Unavailable() from None
 
 if __name__ == "__main__":
-    main()
+    try:
+        print(f"Verified gallery entries: {len(latest())}")
+    except Unavailable:
+        raise SystemExit("Direct Firebase gallery unavailable; no links published.") from None

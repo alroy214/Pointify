@@ -1,7 +1,5 @@
 name: Check direct Firebase Community gallery
 on:
-  schedule:
-    - cron: '17 * * * *'
   workflow_dispatch:
 permissions:
   contents: read

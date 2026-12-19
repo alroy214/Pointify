@@ -66,3 +66,20 @@ or substituted. The one additional update uses a publishedAt-only field mask
 and the canonical update-version precondition; it commits with the five
 creates or nothing. The independently reviewed opaque ID must correspond to
 the attested creation timestamp. Dry-run reports six writes on this path.
+
+## Append existing public synthetic publications
+
+To add another already-public PNG for the same independently approved current
+creator generation, use `--append-expert-fixture` instead of bootstrap.
+Prepare a separate exact receipt/file hash for each publication. Begin in
+dry-run and, only if approved, use the existing explicit apply flags. It
+checks the exact unique trusted published job and review in all append cases.
+Both already-enrolled slots must share the exact owner and current generation;
+the existing versioned index is preserved and re-ordered by canonical upload
+time with the addition. It refuses a missing, conflicting or >2-entry index,
+or any existing target node; all four new projection paths use create-only
+preconditions. No current asset/binding is replaced and no visibility flag
+is modified on the source. A separate opt-in attested missing-field repair
+uses the same publishedAt-only mask as bootstrap when required. Expect five
+planned writes, or six if one exact legacy timestamp needs repair. Do not
+treat a failed append as authorization to use the broad materializer.

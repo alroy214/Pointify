@@ -89,14 +89,65 @@ def wait_for_ready(operation, read, *, seconds=40, clock=time.monotonic, sleep=t
 
 
 
+def wait_then_authorize(operation, read, authorize, **wait_options):
+    """Receipt readiness is a wake, never a grant to generate files."""
+    if not wait_for_ready(operation, read, **wait_options):
+        return False
+    from firebase_gallery_catalog import Unavailable
+    try:
+        return authorize(operation) is True
+    except Unavailable:
+        return False
+
+
+def _read_only_firestore(token):
+    from firestore_server import Firestore, FirestoreError
+
+    class PreviewOperationReader(Firestore):
+        def request(self, method, suffix, body=None):
+            if (method != "POST" or suffix not in (":beginTransaction", ":batchGet", ":rollback")
+                    or type(body) is not dict
+                    or (suffix == ":beginTransaction" and body != {"options": {"readOnly": {}}})
+                    or (suffix != ":beginTransaction" and not body.get("transaction"))):
+                raise ValueError("Preview operation transport is read only.")
+            request = Request(self.url + suffix, data=json.dumps(body).encode(), method="POST",
+                              headers={"Authorization": "Bearer " + token, "Content-Type": "application/json",
+                                       "Accept": "application/json", "Cache-Control": "no-cache"})
+            try:
+                with build_opener(NoRedirect()).open(request, timeout=8) as response:
+                    raw = response.read(131_073)
+                    if len(raw) > 131_072 or response.headers.get_content_type() != "application/json":
+                        raise ValueError("Invalid Preview authorization response.")
+                    return json.loads(raw)
+            except HTTPError:
+                raise FirestoreError("PREVIEW_READ_REJECTED") from None
+
+    if type(token) is not str or not re.fullmatch(r"[A-Za-z0-9._~-]{20,4096}", token):
+        raise ValueError("Invalid exact Preview authorization.")
+    return PreviewOperationReader("pointify-community-preview", oauth_token=lambda: token)
+
+
+def main(argv, env):
+    if (env.get("GOOGLE_CLOUD_PROJECT") != "pointify-community-preview"
+            or env.get("POINTIFY_GALLERY_OPERATION_WAIT_ENABLED") != "1"
+            or env.get("FIRESTORE_EMULATOR_HOST") or len(argv) != 2):
+        raise SystemExit("Exact Preview operation wait unavailable.")
+    token = env.get("FIREBASE_PREVIEW_READ_ACCESS_TOKEN", "")
+    from authorize_gallery_operation import authorize_current_ready_operation
+    from firestore_server import FirestoreError
+    try:
+        db = _read_only_firestore(token)
+        ready = wait_then_authorize(
+            argv[1], lambda operation, timeout: read_operation(operation, token, timeout),
+            lambda operation: authorize_current_ready_operation(db, opaque_operation=operation),
+        )
+    except (ValueError, OSError, TypeError, KeyError, FirestoreError):
+        raise SystemExit("Exact Preview operation wait unavailable.") from None
+    # Review-only result; never exports an authorization to write/publish.
+    print("authoritative-ready" if ready else "deferred")
+
+
 if __name__ == "__main__":
     import os
     import sys
-    token = os.getenv("FIREBASE_PREVIEW_READ_ACCESS_TOKEN", "")
-    if os.getenv("GOOGLE_CLOUD_PROJECT") != "pointify-community-preview" or len(sys.argv) != 2:
-        raise SystemExit("Exact Preview operation wait unavailable.")
-    try:
-        ready = wait_for_ready(sys.argv[1], lambda operation, timeout: read_operation(operation, token, timeout))
-    except (ValueError, OSError, TypeError, KeyError):
-        raise SystemExit("Exact Preview operation wait unavailable.") from None
-    print("ready" if ready else "deferred")
+    main(sys.argv, os.environ)

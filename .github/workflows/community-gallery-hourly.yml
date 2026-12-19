@@ -49,6 +49,8 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: Install existing pinned Firestore reader dependencies before authentication
+        run: python3 -m pip install -r prototypes/expert-community-publisher/requirements.txt
       - name: Open existing Preview read-only session
         id: auth
         uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77
@@ -61,11 +63,13 @@ jobs:
           access_token_scopes: https://www.googleapis.com/auth/datastore
           create_credentials_file: false
           export_environment_variables: false
-      - name: Wait only for the exact operation
+      - name: Wait and recheck exact current Preview authority
         env:
           GOOGLE_CLOUD_PROJECT: pointify-community-preview
           FIREBASE_PREVIEW_READ_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
           OPERATION_ID: ${{ inputs.gallery_operation }}
+          POINTIFY_GALLERY_OPERATION_WAIT_ENABLED: ${{ vars.POINTIFY_GALLERY_OPERATION_WAIT_ENABLED }}
+          PYTHONPATH: scripts:prototypes/expert-community-publisher
         run: python3 scripts/wait_gallery_operation.py "$OPERATION_ID"
 
   stage-assets:

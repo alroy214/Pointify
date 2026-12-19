@@ -14,10 +14,13 @@ owner update is `visible` ↔ `hidden`; canonical bytes, status, owner, timestam
 publication counters and shared feed are all unchanged. Keep the flag off
 until the actual live Rules source and all existing read grants are reviewed.
 
-The UI is intentionally not mounted by this slice. A dedicated next step must
-bind the Studio status surface to this adapter, without falling back to any
-renderer route. Review direct public reads, ratings and the app public
-catalog, including existing grants that are ORed in Rules. Gallery staging
+Studio's exact owner status and action can opt in to this adapter via a strictly
+boolean `enableFirestoreExpertVisibility` in packaged Preview configuration.
+Normal Preview staging intentionally does not emit it. While absent or false,
+existing status behavior is unchanged and there is no new write action. The
+enabled path uses only Firestore; a missing or denied direct response stays
+unavailable and never falls back. Review direct public reads, ratings and the
+app public catalog, including existing grants that are ORed in Rules. Gallery staging
 already filters the canonical marker. Existing GitHub release files retire
 after the trusted README update and asset cleanup, not at transaction time.
 
@@ -25,3 +28,10 @@ Before rollout, validate owner/other/guest get and update, unchanged sibling
 and original digest, same-ID republish, erasure guard, disabled or malformed
 marker, and no allowance for media bytes or author/count changes in emulator
 rules against the exact approved export. No hosting or deployment included.
+
+One combined Preview acceptance, not extra test loops: use two published
+synthetic Expert cursors, enable only after reviewed guest asset/read rules,
+hide one in Studio, check anonymous gallery and same image/download path (other
+cursor remains visible), reject a different user's write, then republish and
+see the exact same ID and bytes. Confirm the subsequent scheduled gallery
+refresh retires its old GitHub asset while hidden. Do not mark live from CI.

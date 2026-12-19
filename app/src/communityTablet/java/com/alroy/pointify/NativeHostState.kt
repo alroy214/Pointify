@@ -17,7 +17,8 @@ internal class NativeHostState(
     val store: StudioStore,
     val images: LocalImages,
     val expertShelf: ExpertCommunityShelf?,
-    val recipePublicationOrigin: String?
+    val recipePublicationOrigin: String?,
+    val firestoreExpertVisibilityEnabled: Boolean = false
 ) {
     val favorites = NativeCommunityFavorites(store, images)
     val bridge = NativeCommunityStudioBridge(store, images, expertShelf) { candidate = it }

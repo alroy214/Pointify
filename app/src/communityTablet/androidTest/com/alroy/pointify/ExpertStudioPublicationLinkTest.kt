@@ -5,6 +5,7 @@ import com.alroy.pointify.community.firebase.ExpertRecipeJob
 import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -51,5 +52,41 @@ class ExpertStudioPublicationLinkTest {
             context.getSharedPreferences("owned_publication_links", 0)
                 .edit().remove("synthetic:$localId:expert-receipt-v1").apply()
         }
+    }
+
+    @Test
+    fun absentOrDisabledGateKeepsTheExistingStatusRead() = runBlocking {
+        assertFalse(firestoreExpertVisibilityRequested(JSONObject()))
+        val string = JSONObject("""{"enableFirestoreExpertVisibility":"true"}""")
+        assertFalse(firestoreExpertVisibilityRequested(string))
+        val disabled = JSONObject("""{"enableFirestoreExpertVisibility":false}""")
+        val off = firestoreExpertVisibilityRequested(disabled)
+        assertFalse(off)
+        assertEquals(
+            "existing",
+            readExpertStudioUsingGate(off, { "existing" }, { error("unexpected direct read") })
+        )
+    }
+
+    @Test
+    fun selectedNativeVisibilityNeverFallsBackAfterMissingOrDeniedRead() = runBlocking {
+        val enabled = firestoreExpertVisibilityRequested(
+            JSONObject("""{"enableFirestoreExpertVisibility":true}""")
+        )
+        assertTrue(enabled)
+        val missing = readExpertStudioUsingGate<String>(
+            enabled,
+            established = { error("unexpected fallback") },
+            direct = { null }
+        )
+        assertNull(missing)
+        val denied = runCatching {
+            readExpertStudioUsingGate<String>(
+                enabled,
+                established = { error("unexpected fallback") },
+                direct = { throw IOException("direct read denied") }
+            )
+        }
+        assertTrue(denied.exceptionOrNull() is IOException)
     }
 }

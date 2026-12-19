@@ -21,7 +21,8 @@ internal fun ImageView.showRecipePreview(next: Drawable) {
     updateRecipeMotion()
 }
 
-private class SelectedRecipePlayback(private val view: ImageView) : View.OnAttachStateChangeListener {
+private class SelectedRecipePlayback(private val view: ImageView) :
+    View.OnAttachStateChangeListener {
     private var attachedTree: ViewTreeObserver? = null
     private val focus = ViewTreeObserver.OnWindowFocusChangeListener {
         view.updateRecipeMotion()

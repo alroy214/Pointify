@@ -40,3 +40,21 @@ canonical media, config, Rules, generation, markers or siblings. If the
 candidate projection does not exist, stop; do not switch to the broad writer.
 A verified active composed Rules release and the separately gated signed
 Preview build are still needed for guest access.
+
+## Empty-index bootstrap
+
+If the exact candidate/index projection is absent, the separately reviewed
+bootstrap command appends `--bootstrap-expert-fixture` to the above dry-run.
+With the same apply authorization and independently reviewed receipt hash,
+this mode may create exactly five documents, atomically: the one-ID index,
+public metadata, private trusted metadata, exact PNG and private gated binding.
+All five must be absent and every write uses `exists:false`. It cannot replace
+or clear any current index or any conflicting record. If an operator has
+already bootstrapped the same fixture, use the ordinary dry-run for status;
+do not try to bootstrap over existing state. The current authenticated owner
+and erasure/visibility checks still apply before writing. This mode never sets
+any client flags, policy, cloud roles or Rules.
+
+The real canonical `expertV2PublicMedia.publishedAt` must be a Firestore
+timestamp equal to the projected timestamp; this is also compared by the guest
+Rules. A document creation time or receipt-only date is not substituted.

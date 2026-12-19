@@ -1,11 +1,12 @@
 """One explicitly approved synthetic Expert fixture, never a broad gallery materializer."""
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from hashlib import sha256
 
 from firebase_gallery_attribution import UID, is_match
 from firebase_gallery_catalog import ID, Unavailable
 from firebase_gallery_expert_asset import checked_expert_asset_record
-from firebase_gallery_projection import _same_fields, token
+from firebase_gallery_projection import _same_fields, plan, token
 from firebase_gallery_sources import PREFIX
 from firestore_server import Firestore, Timestamp, native_erasure_operation_path
 
@@ -70,7 +71,7 @@ def _fixture_documents(permit):
     )
 
 
-def _asset_for_observations(rows, permit):
+def _asset_for_observations(rows, permit, *, bootstrap_projection=None):
     core, gallery, expert, projected, generation = rows[:5]
     op_and_fence = rows[5:9]
     markers, source = rows[9:12], rows[12]
@@ -82,12 +83,13 @@ def _asset_for_observations(rows, permit):
         return None
     if generation is None or generation.fields.get("createdAtMs") != permit.generation:
         return None
-    if projected is None or source is None or source.fields.get("status") != "published":
+    if (projected is None and bootstrap_projection is None
+            or source is None or source.fields.get("status") != "published"):
         return None
     if source.fields.get("publicationVisibility", "visible") == "hidden":
         return None
 
-    meta = projected.fields
+    meta = projected.fields if bootstrap_projection is None else bootstrap_projection
     at = meta.get("publishedAt")
     if (meta.get("kind") != "expert" or meta.get("ownerUid") != permit.owner
             or meta.get("sourceId") != permit.publication or type(at) is not Timestamp
@@ -120,13 +122,64 @@ def reconcile_expert_fixture(db, permit, *, apply=False):
     return _reconcile(db, permit, apply=apply, activation_only=False)
 
 
-def activate_expert_fixture(db, receipt, *, apply=False):
+def activate_expert_fixture(db, receipt, *, apply=False, bootstrap=False):
     """Pin the trusted Preview route and refuse retired data, even on operator ADC."""
     if type(db) is not Firestore or db.prefix != PREFIX or db.preview_operator_quota is not True:
         raise Unavailable()
-    if type(apply) is not bool:
+    if type(apply) is not bool or type(bootstrap) is not bool:
         raise Unavailable()
-    return _reconcile(db, ExpertFixturePermit.parse(receipt), apply=apply, activation_only=True)
+    permit = ExpertFixturePermit.parse(receipt)
+    if bootstrap:
+        return _bootstrap(db, permit, apply=apply)
+    return _reconcile(db, permit, apply=apply, activation_only=True)
+
+
+def _bootstrap(db, permit, *, apply):
+    """Publish the first exact candidate only when every target is absent."""
+    paths = _fixture_documents(permit)
+    index_path = ("communityGalleryCandidates", "latest")
+    public_path = ("communityGalleryEntries", permit.opaque)
+    reads = paths + (index_path, public_path)
+
+    def initialize(tx):
+        rows = db.read(tx, *reads, require_complete=True)
+        if not tx or len(rows) != len(reads):
+            raise Unavailable()
+        _, _, _, prior_meta = rows[:4]
+        source, asset, binding, index, public = rows[12:]
+        if any(row is not None for row in (prior_meta, asset, binding, index, public)) or source is None:
+            raise Unavailable()
+        at = source.fields.get("publishedAt")
+        if type(at) is not Timestamp:
+            # Guest Rules require equality with the stored canonical timestamp.
+            raise Unavailable()
+        candidate = {
+            "sourceId": permit.publication, "ownerUid": permit.owner, "publishedAt": at.value,
+            "visibility": {label: row is not None
+                           for label, row in zip(("vector", "owner", "expert"), rows[9:12], strict=True)},
+        }
+        cutoff = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        manifest, public_rows, trusted_rows = plan(
+            [], [candidate], cutoff=cutoff, vector_complete=True, expert_complete=True, require_presence=True
+        )
+        if manifest["ids"] != [permit.opaque]:
+            raise Unavailable()
+        public_meta = {**public_rows[permit.opaque], "publishedAt": at}
+        trusted_meta = {**trusted_rows[permit.opaque], "publishedAt": at}
+        desired = _asset_for_observations(rows, permit, bootstrap_projection=trusted_meta)
+        if desired is None:
+            raise Unavailable()
+        asset_values, binding_values = desired
+        writes = [
+            db.write(path, data, exists=False) for path, data in (
+                (index_path, manifest), (public_path, public_meta), (paths[3], trusted_meta),
+                (paths[-2], asset_values), (paths[-1], binding_values),
+            )
+        ]
+        return ({"eligible": True, "wouldWrite": len(writes), "applied": apply},
+                writes if apply else [])
+
+    return db.transact(initialize, read_only=not apply)
 
 
 def _check_index(rows, permit, desired):

@@ -6,7 +6,6 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -27,7 +26,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -345,31 +343,6 @@ private fun rememberStudioActions(bindings: StudioBindings): StudioActions = wit
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
-@Composable
-private fun libraryCommunityStatus(profile: SavedPointer?): Int? =
-    profile?.let { LocalPublishedLibraryResolver.current?.invoke(listOf(it))?.get(it.id) }
-
-@Composable
-private fun StudioEditorHistory(
-    profile: SavedPointer?,
-    hasExpertReceipt: Boolean,
-    editor: StudioEditorState,
-    idle: Boolean
-) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        if (profile != null && (profile.canPublishFromStudio || hasExpertReceipt)) {
-            LocalStudioCommunityStatus.current?.invoke(profile, hasExpertReceipt)
-        }
-        EditorHistoryActions(
-            enabled = idle,
-            canUndo = editor.history.canUndo,
-            canRedo = editor.history.canRedo,
-            undo = editor::undo,
-            redo = editor::redo
-        )
-    }
-}
-
 private class StudioContent(
     private val bindings: StudioBindings,
     private val actions: StudioActions,

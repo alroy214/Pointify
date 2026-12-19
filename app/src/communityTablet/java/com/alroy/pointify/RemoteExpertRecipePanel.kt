@@ -1,8 +1,8 @@
 package com.alroy.pointify
 
 import android.graphics.ImageDecoder
-import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.Animatable
+import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.Drawable
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog

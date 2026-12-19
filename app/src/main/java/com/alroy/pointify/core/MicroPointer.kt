@@ -6,15 +6,11 @@ import android.graphics.Paint
 import android.graphics.Path
 import kotlin.math.roundToInt
 
-/** A physical click marker. The legacy default remains inset from the physical top-left. */
+/** A physical top-left cursor tip. The legacy default remains inset from the physical top-left. */
 internal object MicroPointer {
     private const val TIP_INSET = .06f
-    private const val TAG_FRACTION = .13f
-    private const val TAG_GRID = 7f
-    private const val RIM_FRACTION = .16f
-    private const val MIN_RIM_PX = .75f
-    private val ink = Color.rgb(39, 34, 49)
-    private val rim = Color.rgb(255, 249, 253)
+    private const val ARROW_FRACTION = .22f
+    private const val OUTLINE_FRACTION = .055f
     private const val MAX_ALPHA = 255
 
     fun tip(edge: Float, position: Float? = null): Float =
@@ -22,11 +18,57 @@ internal object MicroPointer {
 
     fun pixelTip(edge: Float, position: Float?): Float = tip(edge, position).coerceAtMost(edge - 1f)
 
-    @Suppress("MagicNumber") // Vertices are discrete cells in an original seven-cell tag.
-    fun draw(canvas: Canvas, edge: Float, opacity: Float, x: Float, y: Float) {
-        val length = edge * TAG_FRACTION
-        val step = length / TAG_GRID
-        val stroke = (length * RIM_FRACTION).coerceAtLeast(MIN_RIM_PX)
+    fun draw(canvas: Canvas, edge: Float, design: PointerDesign, x: Float, y: Float) {
+        if (design.microPointerRounded) {
+            drawTag(canvas, edge, design, x, y)
+        } else {
+            drawArrow(canvas, edge, design.opacity, x, y)
+        }
+    }
+
+    @Suppress("MagicNumber") // Vertices are normalized artwork coordinates.
+    private fun drawArrow(canvas: Canvas, edge: Float, opacity: Float, x: Float, y: Float) {
+        val length = edge * ARROW_FRACTION
+        canvas.save()
+        canvas.translate(x, y)
+        val width = length * .69f
+        val inset = length * OUTLINE_FRACTION / 2f
+        canvas.scale(
+            if (x + width + inset >= edge) -1f else 1f,
+            if (y + length + inset >= edge) -1f else 1f
+        )
+        val arrow = Path().apply {
+            moveTo(0f, 0f)
+            lineTo(length * .69f, length * .59f)
+            lineTo(length * .43f, length * .63f)
+            lineTo(length * .59f, length * .93f)
+            lineTo(length * .45f, length)
+            lineTo(length * .28f, length * .70f)
+            lineTo(length * .075f, length * .89f)
+            close()
+        }
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            alpha = (MAX_ALPHA * opacity).roundToInt()
+        }
+        canvas.drawPath(arrow, paint)
+        paint.apply {
+            color = Color.BLACK
+            alpha = (MAX_ALPHA * opacity).roundToInt()
+            style = Paint.Style.STROKE
+            strokeJoin = Paint.Join.ROUND
+            strokeWidth = length * OUTLINE_FRACTION
+        }
+        canvas.drawPath(arrow, paint)
+        canvas.restore()
+    }
+
+    @Suppress("MagicNumber") // Two-cell wide top, one-cell wide stem and lightly rounded corners.
+    private fun drawTag(canvas: Canvas, edge: Float, design: PointerDesign, x: Float, y: Float) {
+        val length = edge * design.microPointerSize.coerceIn(MICRO_POINTER_SIZE_RANGE)
+        val half = length / 2f
+        val rounding = length * .10f
+        val stroke = (length * .09f).coerceAtLeast(.75f)
         val inset = stroke / 2f
         canvas.save()
         canvas.translate(x, y)
@@ -36,37 +78,29 @@ internal object MicroPointer {
         )
         val tag = Path().apply {
             moveTo(0f, 0f)
-            lineTo(4 * step, 0f)
-            lineTo(4 * step, step)
-            lineTo(5 * step, step)
-            lineTo(5 * step, 2 * step)
-            lineTo(6 * step, 2 * step)
-            lineTo(6 * step, 3 * step)
-            lineTo(length, 3 * step)
-            lineTo(length, 5 * step)
-            lineTo(5 * step, 5 * step)
-            lineTo(5 * step, length)
-            lineTo(3 * step, length)
-            lineTo(3 * step, 5 * step)
-            lineTo(2 * step, 5 * step)
-            lineTo(2 * step, 4 * step)
-            lineTo(step, 4 * step)
-            lineTo(step, 3 * step)
-            lineTo(0f, 3 * step)
+            lineTo(length - rounding, 0f)
+            quadTo(length, 0f, length, rounding)
+            lineTo(length, half - rounding)
+            quadTo(length, half, length - rounding, half)
+            lineTo(half + rounding, half)
+            quadTo(half, half, half, half + rounding)
+            lineTo(half, length - rounding)
+            quadTo(half, length, half - rounding, length)
+            lineTo(rounding, length)
+            quadTo(0f, length, 0f, length - rounding)
             close()
         }
-        val opacityAlpha = (MAX_ALPHA * opacity).roundToInt()
+        val opacityAlpha = (MAX_ALPHA * design.opacity).roundToInt()
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = rim
+            color = Color.rgb(250, 252, 221)
             alpha = opacityAlpha
-            style = Paint.Style.STROKE
-            strokeJoin = Paint.Join.MITER
-            strokeWidth = stroke
         }
         canvas.drawPath(tag, paint)
-        paint.color = ink
+        paint.color = Color.rgb(37, 39, 40)
         paint.alpha = opacityAlpha
-        paint.style = Paint.Style.FILL
+        paint.style = Paint.Style.STROKE
+        paint.strokeJoin = Paint.Join.ROUND
+        paint.strokeWidth = stroke
         canvas.drawPath(tag, paint)
         canvas.restore()
     }

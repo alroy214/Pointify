@@ -37,7 +37,9 @@ data class PointerDesign(
     val externalScaleOverride: Float? = null,
     val microPointer: Boolean = false,
     val microPointerX: Float? = null,
-    val microPointerY: Float? = null
+    val microPointerY: Float? = null,
+    val microPointerRounded: Boolean = false,
+    val microPointerSize: Float = DEFAULT_MICRO_POINTER_SIZE
 ) {
     val externalScale: Float get() = externalScaleOverride ?: defaultScale
     internal val baseSizeDp: Float get() = sizeDp * defaultScale
@@ -67,6 +69,8 @@ data class PointerDesign(
     )
 
     fun validated() = copy(
+        microPointerSize = microPointerSize.finiteOr(DEFAULT_MICRO_POINTER_SIZE)
+            .coerceIn(MICRO_POINTER_SIZE_RANGE),
         defaultScale = defaultScale.finiteOr(PointerLimits.DEFAULT_DISPLAY_SCALE)
             .coerceIn(PointerLimits.DISPLAY_SCALE),
         externalScaleOverride = externalScaleOverride?.takeIf { it.isFinite() }
@@ -118,6 +122,9 @@ data class PointerDesign(
         )
     }
 }
+internal const val DEFAULT_MICRO_POINTER_SIZE = .16f
+internal val MICRO_POINTER_SIZE_RANGE = 0.08f..0.30f
+
 private fun Float.finiteOr(default: Float) = if (isFinite()) this else default
 
 /** Use the same name contract for a locally saved design and an imported one. */

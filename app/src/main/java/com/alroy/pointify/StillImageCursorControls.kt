@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import com.alroy.pointify.core.DEFAULT_MICRO_POINTER_SIZE
 import com.alroy.pointify.core.PointerDesign
 import com.alroy.pointify.core.PointerRequest
 
@@ -36,7 +37,13 @@ internal class StillImageCursorControls(
 }
 
 internal fun animationKey(design: PointerDesign): Any = design.imageId
-    ?: design.copy(microPointer = false, microPointerX = null, microPointerY = null).validated()
+    ?: design.copy(
+        microPointer = false,
+        microPointerX = null,
+        microPointerY = null,
+        microPointerRounded = false,
+        microPointerSize = DEFAULT_MICRO_POINTER_SIZE
+    ).validated()
 
 internal val LocalStillImageCursorControls =
     staticCompositionLocalOf<StillImageCursorControls?> { null }

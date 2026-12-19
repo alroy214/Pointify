@@ -2,4 +2,8 @@
 <resources>
     <string name="micro_pointer_option">Micro cursor</string>
     <string name="micro_pointer_hint">The marker tip is the click point.</string>
+    <string name="micro_pointer_rounded">Rounded tag</string>
+    <string name="micro_pointer_size">Micro cursor size</string>
+    <string name="micro_pointer_shape">Micro cursor shape</string>
+    <string name="micro_pointer_arrow">Arrow</string>
 </resources>

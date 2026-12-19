@@ -10,9 +10,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.core.PointerDesign
@@ -40,6 +44,30 @@ class MicroPointerRtlTest {
         assertMarkerIsInHalf(background, lowerRight = false)
         compose.runOnIdle { design.value = initial.withClickX(.73f).withClickY(.69f) }
         assertMarkerIsInHalf(background, lowerRight = true)
+    }
+
+    @Test
+    fun pickerKeepsItsSelectionOnCancelAndOnlyRoundedTagShowsSize() {
+        val design = mutableStateOf(PointerDesign(microPointer = true))
+        compose.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                MicroPointerOption(design.value) { design.value = it }
+            }
+        }
+        val size = compose.onNodeWithContentDescription("Micro cursor size")
+        val shapes = compose.onNodeWithTag("micro-pointer-shape")
+        size.assertDoesNotExist()
+        shapes.performClick()
+        compose.onNodeWithText("Arrow").assertIsSelected()
+        compose.onNodeWithText("Cancel", ignoreCase = true).performClick()
+        size.assertDoesNotExist()
+
+        shapes.performClick()
+        compose.onNodeWithText("Rounded tag").performClick()
+        size.assertExists()
+        assertTrue(design.value.microPointerRounded)
+        shapes.performClick()
+        compose.onNodeWithText("Rounded tag").assertIsSelected()
     }
 
     private fun assertMarkerIsInHalf(background: Color, lowerRight: Boolean) {

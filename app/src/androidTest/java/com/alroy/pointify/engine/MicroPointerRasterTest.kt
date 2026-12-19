@@ -96,11 +96,14 @@ class MicroPointerRasterTest {
     }
 
     @Test
-    fun miniTagHasDarkInkAndAPaleRimInACompactRegion() {
-        val design = PointerDesign(imageId = "transparent", microPointer = true)
-            .withClickX(.68f).withClickY(.12f)
+    fun roundedTagKeepsHotspotAndChangesOnlyItsOwnSize() {
+        val design = PointerDesign(
+            imageId = "transparent", microPointer = true, microPointerRounded = true
+        ).withClickX(.68f).withClickY(.12f)
         val source = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
         val rendered = PointerRenderer.render(design, 3f, source)
+        val biggerDesign = design.copy(microPointerSize = .25f)
+        val larger = PointerRenderer.render(biggerDesign, 3f, source)
         try {
             val edge = rendered.bitmap.width
             val pixels = pixels(rendered.bitmap)
@@ -109,12 +112,22 @@ class MicroPointerRasterTest {
             assertTrue(marked.any { Color.red(pixels[it]) > 230 })
             val width = marked.maxOf { it % edge } - marked.minOf { it % edge } + 1
             val height = marked.maxOf { it / edge } - marked.minOf { it / edge } + 1
-            assertTrue(width <= edge * .16f + 2)
-            assertTrue(height <= edge * .16f + 2)
+            assertTrue(width <= edge * .16f + 4)
+            assertTrue(height <= edge * .16f + 4)
+            assertEquals(edge, larger.bitmap.width)
+            assertEquals(rendered.x, larger.x, 0f)
+            assertEquals(rendered.y, larger.y, 0f)
+            assertTrue(pixels(larger.bitmap).count { Color.alpha(it) > 0 } > marked.size)
+            val store = StudioStore(InstrumentationRegistry.getInstrumentation().targetContext)
+            assertEquals(
+                biggerDesign,
+                store.decodeDraftSnapshot(store.encodeDraftSnapshot(biggerDesign))
+            )
             assertEquals(edge * .68f, rendered.x, .01f)
             assertEquals(edge * .12f, rendered.y, .01f)
         } finally {
             rendered.bitmap.recycle()
+            larger.bitmap.recycle()
             source.recycle()
         }
     }

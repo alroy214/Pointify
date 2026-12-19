@@ -163,6 +163,10 @@ class StudioStore(context: Context) {
             .put("externalScaleOverride", d.externalScaleOverride?.toDouble() ?: JSONObject.NULL)
             .apply {
                 if (d.microPointer) put("microPointer", true)
+                if (d.microPointerRounded) put("microPointerRounded", true)
+                if (d.microPointerSize != DEFAULT_MICRO_POINTER_SIZE) {
+                    put("microPointerSize", d.microPointerSize.toDouble())
+                }
                 d.microPointerX?.takeIf {
                     it.isFinite()
                 }?.let { put("microPointerX", it.toDouble()) }
@@ -215,7 +219,12 @@ class StudioStore(context: Context) {
             },
             microPointer = o.optBoolean("microPointer", false),
             microPointerX = o.optDouble("microPointerX").toFloat().takeIf { it.isFinite() },
-            microPointerY = o.optDouble("microPointerY").toFloat().takeIf { it.isFinite() }
+            microPointerY = o.optDouble("microPointerY").toFloat().takeIf { it.isFinite() },
+            microPointerRounded = o.optBoolean("microPointerRounded", false),
+            microPointerSize = o.optDouble(
+                "microPointerSize",
+                DEFAULT_MICRO_POINTER_SIZE.toDouble()
+            ).toFloat()
         ).validated()
     }
     private fun encode(s: StudioState): String = JSONObject().put("draft", design(s.draft)).put(

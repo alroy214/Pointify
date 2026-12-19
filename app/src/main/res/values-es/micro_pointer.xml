@@ -2,4 +2,8 @@
 <resources>
     <string name="micro_pointer_option">Micropuntero</string>
     <string name="micro_pointer_hint">La punta de la marca indica el punto de clic.</string>
+    <string name="micro_pointer_rounded">Marca redondeada</string>
+    <string name="micro_pointer_size">Tamaño del micropuntero</string>
+    <string name="micro_pointer_shape">Forma del micropuntero</string>
+    <string name="micro_pointer_arrow">Flecha</string>
 </resources>

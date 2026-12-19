@@ -54,7 +54,7 @@ object PointerRenderer {
             val edge = pixels.toFloat()
             val x = MicroPointer.pixelTip(edge, d.microPointerX)
             val y = MicroPointer.pixelTip(edge, d.microPointerY)
-            MicroPointer.draw(Canvas(bitmap), edge, d.opacity, x, y)
+            MicroPointer.draw(Canvas(bitmap), edge, d, x, y)
             return Rendered(bitmap, x, y)
         }
         return Rendered(

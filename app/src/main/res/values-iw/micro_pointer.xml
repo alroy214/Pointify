@@ -2,4 +2,8 @@
 <resources>
     <string name="micro_pointer_option">סמן קטן</string>
     <string name="micro_pointer_hint">קצה הסימן הוא נקודת הלחיצה.</string>
+    <string name="micro_pointer_rounded">סמן מעוגל</string>
+    <string name="micro_pointer_size">גודל הסמן הקטן</string>
+    <string name="micro_pointer_shape">צורת הסמן הקטן</string>
+    <string name="micro_pointer_arrow">חץ</string>
 </resources>

@@ -46,10 +46,10 @@ Start with a preset, customize the shape and click point, then save it to your l
 <!-- community-gallery:begin -->
 ### Latest from the Community
 
-| **Neon Alien** | **Unicorn** | **Neon** |
+| **Fire** | **Neon Alien** | **Unicorn** |
 | :---: | :---: | :---: |
-| <img src="https://github.com/alroy214/Pointify/releases/download/community-gallery/cursor-56f0aa59b06f5ba84cce6df9264c9c1b9d4c2b12542dc51fd2603ac18a118407.png" alt="Neon Alien cursor" width="78"> | <img src="https://github.com/alroy214/Pointify/releases/download/community-gallery/cursor-6866a9ee8f1b561fbe46feadf6e38cc2077c1e8841f77ff278a4ca202b01c594.png" alt="Unicorn cursor" width="78"> | <img src="https://github.com/alroy214/Pointify/releases/download/community-gallery/cursor-d3c7d93426bd26a84675a570c4cc7bcdfe2565ac2ccd9cea8ba5818c652a4de5.png" alt="Neon cursor" width="78"> |
-| [Download](https://github.com/alroy214/Pointify/releases/download/community-gallery/cursor-56f0aa59b06f5ba84cce6df9264c9c1b9d4c2b12542dc51fd2603ac18a118407.pointify) | [Download](https://github.com/alroy214/Pointify/releases/download/community-gallery/cursor-6866a9ee8f1b561fbe46feadf6e38cc2077c1e8841f77ff278a4ca202b01c594.pointify) | [Download](https://github.com/alroy214/Pointify/releases/download/community-gallery/cursor-d3c7d93426bd26a84675a570c4cc7bcdfe2565ac2ccd9cea8ba5818c652a4de5.pointify) |
+| <img src="https://github.com/alroy214/Pointify/releases/download/community-gallery/cursor-c257ce90c6e3e3ea34d8fb3ed01f5c8aba08475ece19909b736741241e3c72e3.png" alt="Fire cursor" width="78"> | <img src="https://github.com/alroy214/Pointify/releases/download/community-gallery/cursor-56f0aa59b06f5ba84cce6df9264c9c1b9d4c2b12542dc51fd2603ac18a118407.png" alt="Neon Alien cursor" width="78"> | <img src="https://github.com/alroy214/Pointify/releases/download/community-gallery/cursor-6866a9ee8f1b561fbe46feadf6e38cc2077c1e8841f77ff278a4ca202b01c594.png" alt="Unicorn cursor" width="78"> |
+| [Download](https://github.com/alroy214/Pointify/releases/download/community-gallery/cursor-c257ce90c6e3e3ea34d8fb3ed01f5c8aba08475ece19909b736741241e3c72e3.pointify) | [Download](https://github.com/alroy214/Pointify/releases/download/community-gallery/cursor-56f0aa59b06f5ba84cce6df9264c9c1b9d4c2b12542dc51fd2603ac18a118407.pointify) | [Download](https://github.com/alroy214/Pointify/releases/download/community-gallery/cursor-6866a9ee8f1b561fbe46feadf6e38cc2077c1e8841f77ff278a4ca202b01c594.pointify) |
 <!-- community-gallery:end -->
 
 Download a `.pointify` file and choose **Import design** in the app to add it to your library.

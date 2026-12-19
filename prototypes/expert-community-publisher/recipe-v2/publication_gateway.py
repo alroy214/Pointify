@@ -262,6 +262,34 @@ def _operation_create(db, path, value):
             "currentDocument": {"exists": False}}
 
 
+def _gallery_authority_writes(db, tx, uid, media_id, digest, operation, generation, revision, action):
+    """Create an exact private reverse link and advance only this cursor's current pointer."""
+    auth_path = f"communityGalleryOperationAuthority/{operation}"
+    ptr_path = f"communityGalleryMutationCurrent/{media_id}"
+    authority, current = _operation_reads(db, tx, auth_path, ptr_path)
+    if authority is not None:
+        raise Conflict()
+    receipt, = _operation_reads(db, tx, f"communityGalleryOperations/{operation}")
+    if receipt is None or receipt[0].get("operationId") != operation or receipt[0].get("state") != "requested":
+        raise Conflict()
+    opaque_generation = receipt[0].get("generation")
+    if not isinstance(opaque_generation, str) or not re.fullmatch(ID, opaque_generation):
+        raise Conflict()
+    pointer = {"schema": 1, "operationId": operation, "generation": opaque_generation,
+               "readyRevision": revision}
+    reverse = pointer | {"action": action, "ownerUid": uid, "authGeneration": generation,
+                         "publicationId": media_id, "digest": digest}
+    if current is None:
+        advance = _operation_create(db, ptr_path, pointer)
+    else:
+        prior = current[0]
+        if (type(prior.get("schema")) is not int or prior["schema"] != 1
+                or set(prior) != set(pointer) or prior["operationId"] == operation):
+            raise Conflict()
+        advance = _exact_update(db, ptr_path, pointer, current[1])
+    return [_operation_create(db, auth_path, reverse), advance]
+
+
 def _publish(db, uid, job, reviewed, clock, *, parallel_operations=False, expected_operation=None):
     owner, identifier = _owner_id(uid, job)
     doc_id = sha256(identifier.encode()).hexdigest()
@@ -298,6 +326,7 @@ def _publish(db, uid, job, reviewed, clock, *, parallel_operations=False, expect
                 type(x) is not str or re.fullmatch(ID, x) is None for x in recent):
             raise Conflict()
         ready_write = None
+        authority_writes = []
         if parallel_operations and item["mime"] == "image/png":
             if c.get("publicReadEnabled") is not True:
                 raise Denied()
@@ -329,6 +358,9 @@ def _publish(db, uid, job, reviewed, clock, *, parallel_operations=False, expect
             ready_write = {"update": {"name": db.path(receipt_path),
                                       "fields": fields(receipt | {"state": "ready", "readyRevision": revision})},
                            "currentDocument": {"updateTime": saved[1]}}
+            generation = _operation_generation(db, txn, uid, owner)
+            authority_writes = _gallery_authority_writes(db, txn, uid, doc_id, reviewed,
+                                                         operation, generation, revision, "publish")
         reply = {key: item[key] for key in ("payload", "sha256", "mime", "hotspotX", "hotspotY")}
         reply["status"] = "published"
         reply["ownerKey"] = owner
@@ -345,6 +377,7 @@ def _publish(db, uid, job, reviewed, clock, *, parallel_operations=False, expect
             write(paths[5], {"active": total + 1}),
             write(paths[6], {"ids": ([doc_id] + [x for x in recent if x != doc_id])[:20]}),
             *([ready_write] if ready_write is not None else []),
+            *authority_writes,
         ]})
         committed = True
         return doc_id
@@ -551,10 +584,12 @@ def _visibility_operation(db, uid, job, intent, clock, *, expected_operation=Non
         revision = str((delta.days * 86400 + delta.seconds) * 1_000_000 + delta.microseconds)
         if not re.fullmatch(r"[1-9][0-9]{0,15}", revision):
             raise Conflict()
+        authority = _gallery_authority_writes(db, txn, uid, public, digest, operation, generation, revision, action)
         db.request("commit", {"transaction": txn, "writes": [
             _exact_update(db, canonical, {"publicationVisibility": desired},
                           source_version, mask=["publicationVisibility"]),
             _exact_update(db, receipt_path, receipt | {"state": "ready", "readyRevision": revision}, saved[1]),
+            *authority,
         ]})
         closed = True
         return {"status": "applied", "hidden": intent["hidden"]}

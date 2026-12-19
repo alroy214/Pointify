@@ -103,7 +103,10 @@ class MicroPointerRasterTest {
             assertEquals(lastPixel * y, rendered.y, 0f)
             val nearX = if (x == 0f) 0..1 else (lastPixel.toInt() - 1)..lastPixel.toInt()
             val nearY = if (y == 0f) 0..1 else (lastPixel.toInt() - 1)..lastPixel.toInt()
-            assertTrue(nearX.any { px -> nearY.any { py -> Color.alpha(rendered.bitmap.getPixel(px, py)) > 0 } })
+            val tipIsVisible = nearX.any { px ->
+                nearY.any { py -> Color.alpha(rendered.bitmap.getPixel(px, py)) > 0 }
+            }
+            assertTrue(tipIsVisible)
             // The exact returned coordinates must also be accepted as the Android icon hotspot.
             rendered.icon()
         } finally {

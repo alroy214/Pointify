@@ -52,8 +52,13 @@ class StudioEditorStateTest {
     }
 
     @Test fun savedSnapshotRestoresDirtyCandidateAndProfileIdentity() {
-        val home = StudioState().draft.copy(microPointer = true, defaultScale = 1.25f, externalScaleOverride = 1.5f)
-        val profile = SavedPointer("profile", "Design", home.copy(sizeDp = 48f, microPointerY = .19f))
+        val home = StudioState().draft.copy(
+            microPointer = true,
+            defaultScale = 1.25f,
+            externalScaleOverride = 1.5f
+        )
+        val saved = home.copy(sizeDp = 48f, microPointerY = .19f)
+        val profile = SavedPointer("profile", "Design", saved)
         val persisted = StudioState(draft = home, saved = listOf(profile))
         val editor = StudioEditorState(persisted)
         editor.select(profile.design, profile.id)

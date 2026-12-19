@@ -147,8 +147,11 @@ internal class StudioEditorState(initial: StudioState) {
             val oldBase = oldProfiles + 4
             if (values.size !in setOf(oldBase, oldBase + LEGACY_DESIGN_FIELDS)) return null
             val defaultRenderingFields = listOf(
-                false, UNSET_OPTIONAL_VALUE, UNSET_OPTIONAL_VALUE,
-                PointerLimits.DEFAULT_DISPLAY_SCALE, UNSET_OPTIONAL_VALUE
+                false,
+                UNSET_OPTIONAL_VALUE,
+                UNSET_OPTIONAL_VALUE,
+                PointerLimits.DEFAULT_DISPLAY_SCALE,
+                UNSET_OPTIONAL_VALUE
             )
             return buildList {
                 add(SCHEMA_VERSION)
@@ -186,17 +189,20 @@ internal class StudioEditorState(initial: StudioState) {
                 }
             )
 
+        private fun normalizeSnapshot(snapshot: List<Any>): List<Any>? =
+            when (snapshot.firstOrNull()) {
+                SCHEMA_VERSION -> snapshot
+                LEGACY_SCHEMA_VERSION -> upgradeLegacySnapshot(snapshot)
+                else -> null
+            }
+
         private fun restoreSnapshot(
             snapshot: List<Any>,
             persisted: StudioState,
             imageExists: (String) -> Boolean
         ): StudioEditorState? {
             // Unknown/corrupt snapshots fall back to persisted Home.
-            val values = when (snapshot.firstOrNull()) {
-                SCHEMA_VERSION -> snapshot
-                LEGACY_SCHEMA_VERSION -> upgradeLegacySnapshot(snapshot) ?: return null
-                else -> return null
-            }
+            val values = normalizeSnapshot(snapshot) ?: return null
             return if (values.size !in setOf(BASE_FIELDS, BASE_FIELDS + DESIGN_FIELDS)) {
                 null
             } else {

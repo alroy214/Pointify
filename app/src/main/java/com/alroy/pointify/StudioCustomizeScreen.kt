@@ -11,6 +11,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerDesign
+import com.alroy.pointify.core.PointerImageSource
 import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.designer.AiDesignerEntry
 
@@ -41,6 +42,7 @@ internal fun StudioCustomizeScreen(
     publishDraft: (() -> Unit)? = null,
     communityBlocker: Int? = null,
     communityStatus: Int? = null,
+    verifiedGenerated: Boolean = false,
     displayScaling: @Composable () -> Unit
 ) {
     StudioCustomizeHeader(reset)
@@ -76,6 +78,7 @@ internal fun StudioCustomizeScreen(
                     draft,
                     images,
                     false,
+                    verifiedGenerated = verifiedGenerated,
                     headerActions = historyActions,
                     tryAction = tryAction
                 )
@@ -91,6 +94,7 @@ internal fun StudioCustomizeScreen(
             draft,
             images,
             false,
+            verifiedGenerated = verifiedGenerated,
             headerActions = historyActions,
             tryAction = tryAction
         )
@@ -129,11 +133,16 @@ internal fun communityShareBlocker(
     hasShareAction: Boolean,
     hasSavedAction: Boolean,
     hasImage: Boolean,
-    localAuthoring: Boolean
+    localAuthoring: Boolean,
+    imageSource: PointerImageSource? = null
 ): Int? {
     if (!COMMUNITY_TABLET_ENABLED) return null
     return when {
         hasShareAction || hasSavedAction -> null
+        hasImage && imageSource == PointerImageSource.Imported ->
+            R.string.editor_community_imported_unavailable
+        hasImage && imageSource == PointerImageSource.Generated ->
+            R.string.editor_community_generated_unavailable
         hasImage -> R.string.editor_community_raster_unavailable
         !localAuthoring -> R.string.editor_community_original_required
         else -> R.string.editor_community_account_unavailable

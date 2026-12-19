@@ -216,7 +216,7 @@ internal object ProfileFiles {
             ) {
                 "Invalid embedded image encoding"
             }
-            images.importBytes(decoded)
+            images.importUserBytes(decoded)
         }
 
     private fun opaqueColor(color: Int): Int {

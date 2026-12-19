@@ -1,5 +1,7 @@
 package com.alroy.pointify
 
+import android.graphics.Bitmap
+import android.graphics.Color
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -19,9 +21,13 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.platform.app.InstrumentationRegistry
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerDesign
+import com.alroy.pointify.core.PointerImageSource
 import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.core.StudioState
+import com.alroy.pointify.designer.ExpertRasterDraft
+import java.io.ByteArrayOutputStream
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
@@ -123,6 +129,43 @@ class StudioPublishShortcutTest {
         compose.onNodeWithTag("editor-share-menu").performScrollTo().performClick()
         publish.assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(local, chosen.value) }
+    }
+
+    @Test
+    fun expertUseRetainsLocalSourceWithoutTrustingAnImportedCopy() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val images = LocalImages(context)
+        val bytes = ByteArrayOutputStream().use { out ->
+            val bitmap = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
+            try {
+                bitmap.setPixel(1, 1, Color.MAGENTA)
+                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out))
+                out.toByteArray()
+            } finally {
+                bitmap.recycle()
+            }
+        }
+        val result = checkNotNull(ExpertRasterDraft.from(bytes)).use(images, PointerDesign(), .5f, .5f)
+        val generated = checkNotNull(result.imageId)
+        val copied = images.importUserBytes(bytes)
+        val unclassified = images.importBytes(bytes)
+        try {
+            val reloaded = LocalImages(context)
+            assertEquals(PointerImageSource.Generated, reloaded.source(generated))
+            assertEquals(PointerImageSource.Imported, reloaded.source(copied))
+            assertNull(reloaded.source(unclassified))
+            val saved = SavedPointer("fixture", "Generated art", result, createdLocally = true)
+            assertFalse(saved.canPublishFromStudio)
+            if (COMMUNITY_TABLET_ENABLED) {
+                assertEquals(R.string.editor_community_generated_unavailable,
+                    communityShareBlocker(false, false, true, false, reloaded.source(generated)))
+                assertEquals(R.string.editor_community_imported_unavailable,
+                    communityShareBlocker(false, false, true, false, reloaded.source(copied)))
+            }
+        } finally {
+            listOf(generated, copied, unclassified).forEach(images::remove)
+        }
+        assertNull(LocalImages(context).source(generated))
     }
 
     private fun label(id: Int, vararg args: String): String =

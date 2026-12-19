@@ -38,6 +38,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.alroy.pointify.core.Appearance
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerDesign
+import com.alroy.pointify.core.PointerImageSource
 import com.alroy.pointify.core.PointerRequest
 import com.alroy.pointify.core.PresetStyle
 import com.alroy.pointify.core.SavedPointer
@@ -471,6 +472,9 @@ private class StudioContent(
         val communityStatus = matchedProfile?.let { profile ->
             LocalPublishedLibraryResolver.current?.invoke(listOf(profile))?.get(profile.id)
         }
+        val verifiedGenerated = matchedProfile?.let {
+            LocalStudioExpertReceipt.current?.invoke(it)
+        } == true
         val publishDraft = rememberVectorPublicationAction()
         var expertPublication by remember { mutableStateOf<ExpertEditorPublication?>(null) }
         val stageExpert = LocalStageCommunityExpertRecipe.current
@@ -512,10 +516,16 @@ private class StudioContent(
                         designActions.copy(publish = publish).publishAction(it)
                     } != null,
                     hasImage = draft.imageId != null,
-                    localAuthoring = bindings.editor.localAuthoring
+                    localAuthoring = bindings.editor.localAuthoring,
+                    imageSource = if (verifiedGenerated) {
+                        PointerImageSource.Generated
+                    } else {
+                        images.source(draft.imageId)
+                    }
                 ),
                 communityStatus = communityStatus,
-                historyActions = { StudioEditorHistory(matchedProfile) }
+                verifiedGenerated = verifiedGenerated,
+                historyActions = { StudioEditorHistory(matchedProfile, verifiedGenerated) }
             ) {
                 Scaling(anchor)
             }
@@ -523,10 +533,12 @@ private class StudioContent(
     }
 
     @Composable
-    private fun StudioEditorHistory(profile: SavedPointer?) {
+    private fun StudioEditorHistory(profile: SavedPointer?, hasExpertReceipt: Boolean) {
         val editor = bindings.editor
         Row(verticalAlignment = Alignment.CenterVertically) {
-            LocalStudioCommunityStatus.current?.invoke(profile)
+            if (profile != null && (profile.canPublishFromStudio || hasExpertReceipt)) {
+                LocalStudioCommunityStatus.current?.invoke(profile, hasExpertReceipt)
+            }
             EditorHistoryActions(
                 enabled = runtime.idle,
                 canUndo = editor.history.canUndo,

@@ -63,7 +63,7 @@ internal class StudioFileImporter(
         }
 
     private suspend fun importStaticFile(bytes: ByteArray): StudioImportResult.Image = try {
-        StudioImportResult.Image(importImageWith { images.importBytes(bytes) })
+        StudioImportResult.Image(importImageWith { images.importUserBytes(bytes) })
     } catch (error: IOException) {
         throw StudioStaticImageImportFailure(error)
     } catch (error: IllegalArgumentException) {

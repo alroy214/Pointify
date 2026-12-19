@@ -10,6 +10,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -26,10 +27,37 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun StudioCommunityStatus(state: NativeHostState, profile: SavedPointer?) {
+internal fun rememberExactExpertStudioReceipt(state: NativeHostState, profile: SavedPointer): Boolean {
+    val imageId = profile.design.imageId ?: return false
     val context = LocalContext.current
-    val owner = state.owner
-    val uid = owner?.expertSubmissionOwner()
+    val owner = state.owner ?: return false
+    val uid = owner.expertSubmissionOwner() ?: return false
+    val valid by key(owner, uid, profile, imageId) {
+        produceState(false) {
+            value = try {
+                val revision = expertLocalRevision(state, profile)
+                withContext(Dispatchers.IO) {
+                    readExpertStudioLink(context, uid, profile.id, revision) != null
+                } && state.owner === owner && owner.ownsExpertSlot(uid)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
+            }
+        }
+    }
+    return valid
+}
+
+@Composable
+internal fun StudioCommunityStatus(state: NativeHostState, profile: SavedPointer, hasExpertReceipt: Boolean) {
+    val context = LocalContext.current
+    val owner = state.owner ?: return
+    val uid = owner.expertSubmissionOwner() ?: return
+    if (!profile.canPublishFromStudio && !hasExpertReceipt) return
+    if (hasExpertReceipt && !state.firestoreExpertVisibilityEnabled &&
+        state.recipePublicationOrigin == null
+    ) return
     val scope = rememberCoroutineScope()
     val owned = state.controllers?.ownPublications
     val ownedState = owned?.state?.collectAsState()?.value
@@ -38,7 +66,7 @@ internal fun StudioCommunityStatus(state: NativeHostState, profile: SavedPointer
         mutableStateOf<StudioStatusCheck?>(null)
     }
     var unavailable by remember(owner, uid, profile, owned, ownedState) { mutableStateOf(false) }
-    val active = profile?.let { state.studioShares.phase(uid, it) }
+    val active = state.studioShares.phase(uid, profile)
     val label = when {
         checking -> R.string.studio_community_checking
         active == StudioSharePhase.Publishing -> R.string.library_community_publishing
@@ -57,7 +85,7 @@ internal fun StudioCommunityStatus(state: NativeHostState, profile: SavedPointer
                 scope.launch {
                     try {
                         checked = readStudioStatus(context, state, uid, profile)
-                        unavailable = checked == null
+                            ?: StudioStatusCheck(R.string.studio_community_not_verified)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
@@ -71,7 +99,7 @@ internal fun StudioCommunityStatus(state: NativeHostState, profile: SavedPointer
         ) { Text(stringResource(label)) }
         StudioExpertVisibilityButton(state, checked?.expert) { changed ->
             checked = changed?.let { StudioStatusCheck(it.label, it) }
-            unavailable = changed == null
+            unavailable = false
         }
         issue?.let { Text(stringResource(it), style = MaterialTheme.typography.labelSmall) }
     }
@@ -131,15 +159,17 @@ private fun ExpertEditAction(
 private suspend fun readStudioStatus(
     context: Context,
     state: NativeHostState,
-    uid: String?,
-    profile: SavedPointer?
+    uid: String,
+    profile: SavedPointer
 ): StudioStatusCheck? {
-    if (uid == null || profile == null) return null
     val link = withContext(Dispatchers.IO) {
         readLinks(context, uid, listOf(profile), state.bridge)[profile.id]
     }
     return if (link != null) {
         readLinkedStudioStatus(state, uid, profile, link)?.let { StudioStatusCheck(it) }
+    } else if (profile.canPublishFromStudio) {
+        val reviewed = state.bridge.reviewStudioVector(profile) ?: return null
+        StudioStatusCheck(R.string.studio_community_not_published).takeIf { reviewed.id.isNotEmpty() }
     } else {
         readExpertStudioUsingGate(
             enabled = state.firestoreExpertVisibilityEnabled,

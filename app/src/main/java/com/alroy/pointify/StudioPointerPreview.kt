@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerDesign
+import com.alroy.pointify.core.PointerImageSource
 import com.alroy.pointify.core.PointerLimits
 import com.alroy.pointify.core.PointerRenderer
 import com.alroy.pointify.core.recoverOperation
@@ -58,8 +59,10 @@ internal fun Hero(
     wide: Boolean,
     labelTag: String? = null,
     headerActions: @Composable () -> Unit = {},
-    tryAction: (@Composable () -> Unit)? = null
+    tryAction: (@Composable () -> Unit)? = null,
+    verifiedGenerated: Boolean = false
 ) {
+    val imageSource = images.source(d.imageId)
     Card(
         shape = panelShape,
         colors = CardDefaults.cardColors(
@@ -97,7 +100,14 @@ internal fun Hero(
                     )
                 } else {
                     stringResource(
-                        R.string.ui_imported_size_summary,
+                        when {
+                            verifiedGenerated -> R.string.ui_generated_size_summary
+                            imageSource == PointerImageSource.Generated ->
+                                R.string.ui_generated_size_summary
+                            imageSource == PointerImageSource.Imported ->
+                                R.string.ui_imported_size_summary
+                            else -> R.string.ui_image_size_summary
+                        },
                         d.baseSizeDp.roundToInt()
                     )
                 },

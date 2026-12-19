@@ -3,45 +3,53 @@ package com.alroy.pointify
 import android.content.Context
 import android.graphics.drawable.Animatable
 import android.graphics.drawable.Drawable
+import android.view.View
+import android.view.ViewTreeObserver
 import android.widget.ImageView
 
-/** A selected preview owns playback only while attached, visible and in the focused window. */
-internal class SelectedRecipeImage(context: Context) : ImageView(context) {
-    init {
-        scaleType = ScaleType.FIT_CENTER
-    }
+/** Use the platform ImageView without a custom subclass or an AppCompat theme dependency. */
+internal fun selectedRecipeImage(context: Context): ImageView = ImageView(context).apply {
+    scaleType = ImageView.ScaleType.FIT_CENTER
+    addOnAttachStateChangeListener(SelectedRecipePlayback(this))
+}
 
-    fun showPreview(next: Drawable) {
-        if (drawable !== next) {
-            setRecipeMotion(drawable as? Animatable, enabled = false)
-            setImageDrawable(next)
-        }
-        updateMotion()
-    }
-
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        updateMotion()
-    }
-
-    override fun onDetachedFromWindow() {
+internal fun ImageView.showRecipePreview(next: Drawable) {
+    if (drawable !== next) {
         setRecipeMotion(drawable as? Animatable, enabled = false)
-        super.onDetachedFromWindow()
+        setImageDrawable(next)
+    }
+    updateRecipeMotion()
+}
+
+private class SelectedRecipePlayback(private val view: ImageView) : View.OnAttachStateChangeListener {
+    private var attachedTree: ViewTreeObserver? = null
+    private val focus = ViewTreeObserver.OnWindowFocusChangeListener {
+        view.updateRecipeMotion()
+    }
+    private val visibility = ViewTreeObserver.OnGlobalLayoutListener {
+        view.updateRecipeMotion()
     }
 
-    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
-        super.onWindowFocusChanged(hasWindowFocus)
-        updateMotion()
+    override fun onViewAttachedToWindow(attached: View) {
+        val tree = attached.viewTreeObserver
+        attachedTree = tree
+        tree.addOnWindowFocusChangeListener(focus)
+        tree.addOnGlobalLayoutListener(visibility)
+        view.updateRecipeMotion()
     }
 
-    override fun onVisibilityAggregated(isVisible: Boolean) {
-        super.onVisibilityAggregated(isVisible)
-        updateMotion(visible = isVisible)
+    override fun onViewDetachedFromWindow(detached: View) {
+        attachedTree?.takeIf(ViewTreeObserver::isAlive)?.let { tree ->
+            tree.removeOnWindowFocusChangeListener(focus)
+            tree.removeOnGlobalLayoutListener(visibility)
+        }
+        attachedTree = null
+        setRecipeMotion(view.drawable as? Animatable, enabled = false)
     }
+}
 
-    private fun updateMotion(visible: Boolean = isShown) {
-        setRecipeMotion(drawable as? Animatable, isAttachedToWindow && hasWindowFocus() && visible)
-    }
+private fun ImageView.updateRecipeMotion() {
+    setRecipeMotion(drawable as? Animatable, isAttachedToWindow && hasWindowFocus() && isShown)
 }
 
 internal fun setRecipeMotion(animation: Animatable?, enabled: Boolean) {

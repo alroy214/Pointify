@@ -99,7 +99,7 @@ class MicroPointerRasterTest {
     @Test
     fun roundedTagKeepsHotspotAndChangesOnlyItsOwnSize() {
         val design = PointerDesign(
-            imageId = "transparent",
+            imageId = "00000000-0000-4000-8000-000000000001",
             microPointer = true,
             microPointerStyle = MicroPointerStyle.Rounded
         ).withClickX(.68f).withClickY(.12f)

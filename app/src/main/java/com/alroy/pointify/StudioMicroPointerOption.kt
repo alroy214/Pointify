@@ -43,7 +43,13 @@ import com.alroy.pointify.core.MICRO_POINTER_SIZE_RANGE
 import com.alroy.pointify.core.MicroPointer
 import com.alroy.pointify.core.MicroPointerStyle
 import com.alroy.pointify.core.PointerDesign
+import com.alroy.pointify.core.PointerLimits
 import com.alroy.pointify.core.SavedPointer
+
+private val microClickGuideColor = Color(0xffd23b57)
+private val microSizePercent = with(MICRO_POINTER_SIZE_RANGE) {
+    (start * PointerLimits.PERCENT)..(endInclusive * PointerLimits.PERCENT)
+}
 
 internal val LocalMicroPointerProfiles =
     staticCompositionLocalOf<List<SavedPointer>> { emptyList() }
@@ -88,10 +94,10 @@ private fun MicroPointerShapeControls(design: PointerDesign, onEdit: (PointerDes
     if (design.microPointerStyle != MicroPointerStyle.Arrow) {
         ValueSlider(
             stringResource(R.string.micro_pointer_size),
-            design.microPointerSize * 100,
-            MICRO_POINTER_SIZE_RANGE.start * 100..MICRO_POINTER_SIZE_RANGE.endInclusive * 100,
+            design.microPointerSize * PointerLimits.PERCENT,
+            microSizePercent,
             SliderValueFormat.Percent
-        ) { onEdit(design.copy(microPointerSize = it / 100)) }
+        ) { onEdit(design.copy(microPointerSize = it / PointerLimits.PERCENT)) }
     }
 }
 
@@ -146,8 +152,10 @@ private fun MicroPointerShapeDialog(
 @Composable
 private fun StarterMicroShapes(design: PointerDesign, choose: (MicroPointerStyle) -> Unit) {
     val styles = listOf(
-        MicroPointerStyle.Arrow, MicroPointerStyle.Rounded,
-        MicroPointerStyle.Dot, MicroPointerStyle.Diamond
+        MicroPointerStyle.Arrow,
+        MicroPointerStyle.Rounded,
+        MicroPointerStyle.Dot,
+        MicroPointerStyle.Diamond
     )
     Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         styles.chunked(2).forEach { row ->
@@ -273,6 +281,6 @@ internal fun MicroPointerClickGuide(modifier: Modifier, design: PointerDesign) {
             MicroPointer.pixelTip(edge, design.microPointerY)
         )
         drawCircle(Color.White, 5.dp.toPx(), point, style = Stroke(2.dp.toPx()))
-        drawCircle(Color(0xffd23b57), 4.dp.toPx(), point, style = Stroke(1.dp.toPx()))
+        drawCircle(microClickGuideColor, 4.dp.toPx(), point, style = Stroke(1.dp.toPx()))
     }
 }

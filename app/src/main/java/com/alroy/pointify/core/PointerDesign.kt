@@ -74,7 +74,11 @@ data class PointerDesign(
     fun validated() = copy(
         microPointerStyle = if (microPointerStyle == MicroPointerStyle.Saved &&
             microPointerSavedShape == null
-        ) MicroPointerStyle.Arrow else microPointerStyle,
+        ) {
+            MicroPointerStyle.Arrow
+        } else {
+            microPointerStyle
+        },
         microPointerSavedShape = microPointerSavedShape.takeIf {
             microPointerStyle == MicroPointerStyle.Saved
         },

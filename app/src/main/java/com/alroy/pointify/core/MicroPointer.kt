@@ -104,7 +104,8 @@ internal object MicroPointer {
                 close()
             }
             MicroPointerStyle.Saved -> PointerRenderer.microSilhouette(
-                requireNotNull(design.microPointerSavedShape), length
+                requireNotNull(design.microPointerSavedShape),
+                length
             )
             else -> roundedPath(length, half, rounding)
         }

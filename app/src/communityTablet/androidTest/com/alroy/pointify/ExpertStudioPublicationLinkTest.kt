@@ -52,4 +52,14 @@ class ExpertStudioPublicationLinkTest {
                 .edit().remove("synthetic:$localId:expert-receipt-v1").apply()
         }
     }
+
+    @Test
+    fun hiddenReceiptIsNotAProofOfPublicBytes() = runBlocking {
+        val hidden = ExpertRecipeJob(receipt.jobId, "hidden", receipt.publicId, true)
+        assertTrue(receipt.matches(hidden))
+        assertFalse(receipt.matches(hidden.copy(publicId = "d".repeat(64))))
+        assertFalse(receipt.matches(hidden.copy(id = "d".repeat(64))))
+        assertFalse(receipt.matches(hidden.copy(status = "expired")))
+        assertFalse(receipt.isPublic({ hidden }, { _, _ -> error("hidden media must not be fetched") }))
+    }
 }

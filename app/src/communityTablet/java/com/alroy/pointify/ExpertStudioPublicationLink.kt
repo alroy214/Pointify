@@ -25,13 +25,16 @@ internal data class ExpertStudioReceipt(
         )
     }
 
+    fun matches(state: ExpertRecipeJob): Boolean =
+        state.id == jobId && state.publicId == publicId &&
+            state.status in setOf("published", "hidden")
+
     suspend fun isPublic(
         current: suspend (Int) -> ExpertRecipeJob,
         preview: suspend (String, String) -> Boolean
     ): Boolean {
         val state = current(slot)
-        return state.id == jobId && state.status == "published" && state.publicId == publicId &&
-            preview(publicId, digest)
+        return matches(state) && state.status == "published" && preview(publicId, digest)
     }
 }
 
@@ -88,24 +91,56 @@ private fun decodeExpertStudioLink(raw: String, revision: String): ExpertStudioR
     null
 }
 
+internal data class ExpertStudioVisibility(
+    val revision: String,
+    val receipt: ExpertStudioReceipt,
+    val job: ExpertRecipeJob
+) {
+    val label: Int
+        get() = if (job.status == "hidden") {
+            R.string.expert_individual_hidden
+        } else {
+            R.string.library_community_published
+        }
+}
+
 internal suspend fun readExpertStudioStatus(
     context: Context,
     state: NativeHostState,
     uid: String,
     profile: SavedPointer
-): Int? {
-    val owner = state.owner
-    val origin = state.recipePublicationOrigin
-    if (owner == null || origin == null || !owner.ownsExpertSlot(uid)) return null
+): ExpertStudioVisibility? {
+    val owner = state.owner ?: return null
+    val origin = state.recipePublicationOrigin ?: return null
+    if (!owner.ownsExpertSlot(uid)) return null
     val revision = expertLocalRevision(state, profile)
-    val link = readExpertStudioLink(context, uid, profile.id, revision)
-    val client = owner.recipePublicationClient(origin)
-    val public = if (link == null || client == null) {
-        false
-    } else {
-        link.isPublic({ client.state(it, uid) }, client::verifyPublishedPng)
-    }
+    val link = readExpertStudioLink(context, uid, profile.id, revision) ?: return null
+    val client = owner.recipePublicationClient(origin) ?: return null
+    val job = client.state(link.slot, uid)
+    if (!link.matches(job)) return null
+    if (job.status == "published" && !client.verifyPublishedPng(link.publicId, link.digest)) return null
     val same = state.owner === owner && owner.ownsExpertSlot(uid) &&
         expertLocalRevision(state, profile) == revision
-    return R.string.library_community_published.takeIf { same && public }
+    return ExpertStudioVisibility(revision, link, job).takeIf { same }
+}
+
+internal suspend fun updateExpertStudioVisibility(
+    context: Context,
+    state: NativeHostState,
+    uid: String,
+    profile: SavedPointer,
+    reviewed: ExpertStudioVisibility
+): ExpertStudioVisibility {
+    val owner = checkNotNull(state.owner)
+    val client = owner.recipePublicationClient(checkNotNull(state.recipePublicationOrigin))
+    val latest = readExpertStudioStatus(context, state, uid, profile)
+    checkNotNull(latest)
+    check(client != null && latest == reviewed && latest.job.individualVisibilityEnabled)
+    check(state.owner === owner && owner.ownsExpertSlot(uid))
+    val confirmed = client.setOwnPublicationHidden(latest.job, uid, latest.job.status == "published")
+    check(latest.receipt.matches(confirmed) && state.owner === owner && owner.ownsExpertSlot(uid))
+    if (confirmed.status == "published") {
+        check(client.verifyPublishedPng(latest.receipt.publicId, latest.receipt.digest))
+    }
+    return latest.copy(job = confirmed)
 }

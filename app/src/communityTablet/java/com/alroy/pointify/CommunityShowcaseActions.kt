@@ -103,7 +103,6 @@ internal fun CommunityFavoriteAction(
     var failed by remember(design.id) { mutableStateOf(false) }
     var writing by remember(design.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val trace = LocalFavoriteTrace.current
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         FavoriteSaveButton(
             id = design.id,
@@ -111,7 +110,6 @@ internal fun CommunityFavoriteAction(
             pending = pending,
             enabled = local != null && (available || isSaved)
         ) { selected ->
-            trace?.invoke("request=$selected favorite=$favorite pending=$pending writing=$writing")
             if (pending == null && !writing && selected != favorite) {
                 writing = true
                 pending = selected
@@ -124,15 +122,12 @@ internal fun CommunityFavoriteAction(
                                     host.controllers
                                 ).transfer.downloadForFavorite(design.id)
                         }
-                        trace?.invoke("store committed=$committed")
                         check(committed == selected) {
                             "Local favorite did not retain the requested state"
                         }
                     } catch (e: CancellationException) {
-                        trace?.invoke("store write cancelled")
                         throw e
                     } catch (_: Exception) {
-                        trace?.invoke("store write failed")
                         failed = true
                     } finally {
                         pending = null
@@ -164,22 +159,16 @@ internal fun FavoriteSaveButton(
         }
     )
     val interaction = remember { MutableInteractionSource() }
-    val trace = LocalFavoriteTrace.current
-    ObserveFavoritePressTrace(interaction, trace)
     val fill = temporaryHeartFill(favorite, pending, interaction)
     val colors = MaterialTheme.colorScheme
     val tint = if (enabled || pending != null) colors.primary else colors.onSurfaceVariant
-    val request: (String) -> Unit = { kind ->
-        trace?.invoke("$kind callback enabled=$enabled favorite=$favorite pending=$pending")
-        if (enabled && pending == null) onRequestFavorite(!favorite)
-    }
+    val request: () -> Unit = { if (enabled && pending == null) onRequestFavorite(!favorite) }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
         modifier = Modifier
             .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
             .clip(MaterialTheme.shapes.medium)
-            .traceFavoritePointer(trace)
             .combinedClickable(
                 interactionSource = interaction,
                 indication = LocalIndication.current,
@@ -188,8 +177,8 @@ internal fun FavoriteSaveButton(
                 onClickLabel = action,
                 onLongClickLabel = action,
                 // Pending writes gate callbacks, not the active Compose pointer gesture.
-                onLongClick = { request("hold") },
-                onClick = { request("tap") }
+                onLongClick = request,
+                onClick = request
             )
             .testTag("community-card-heart-$id")
             .semantics {

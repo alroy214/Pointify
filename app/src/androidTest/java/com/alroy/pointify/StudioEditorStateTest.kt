@@ -52,12 +52,17 @@ class StudioEditorStateTest {
     }
 
     @Test fun savedSnapshotRestoresDirtyCandidateAndProfileIdentity() {
-        val home = StudioState().draft
-        val profile = SavedPointer("profile", "Design", home.copy(sizeDp = 48f))
-        val persisted = StudioState(saved = listOf(profile))
+        val home = StudioState().draft.copy(
+            microPointer = true,
+            defaultScale = 1.25f,
+            externalScaleOverride = 1.5f
+        )
+        val saved = home.copy(sizeDp = 48f, microPointerY = .19f)
+        val profile = SavedPointer("profile", "Design", saved)
+        val persisted = StudioState(draft = home, saved = listOf(profile))
         val editor = StudioEditorState(persisted)
         editor.select(profile.design, profile.id)
-        editor.draft.value = profile.design.copy(sizeDp = 32f)
+        editor.draft.value = profile.design.copy(sizeDp = 32f).withClickX(.71f).withClickY(.41f)
         val saver = StudioEditorState.saver(persisted) { true }
         val snapshot = with(saver) { SaverScope { true }.save(editor) }
         assertNotNull(snapshot)
@@ -66,6 +71,25 @@ class StudioEditorStateTest {
         assertEquals(editor.draft.value, restored.draft.value)
         assertEquals(profile.id, restored.activeProfileId.value)
         assertEquals(home, restored.homeDraft.value)
+        assertEquals(profile.design, restored.savedDraft.value)
+    }
+
+    @Test fun versionThreeSnapshotRetainsOrdinaryUnsavedPlacement() {
+        val persisted = StudioState()
+        val editor = StudioEditorState(persisted)
+        editor.draft.value = persisted.draft.withClickX(.37f).withClickY(.42f)
+        val saver = StudioEditorState.saver(persisted) { true }
+        val current = requireNotNull(with(saver) { SaverScope { true }.save(editor) }) as List<*>
+        val legacy = buildList<Any> {
+            add(3)
+            for (offset in listOf(1, 15, 29)) {
+                addAll(current.subList(offset, offset + 9).filterNotNull())
+            }
+            addAll(current.subList(43, 47).filterNotNull())
+        }
+        val restored = requireNotNull(saver.restore(legacy))
+        assertEquals(editor.draft.value, restored.draft.value)
+        assertTrue(restored.isDirty)
     }
 
     @Test fun staleSnapshotDoesNotRestoreChangedOrRemovedProfile() {

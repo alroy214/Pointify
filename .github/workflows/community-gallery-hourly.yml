@@ -1,49 +1,43 @@
-name: Refresh Community cursor gallery hourly
+name: Check Community cursor gallery hourly
 on:
   schedule:
-    - cron: '37 * * * *'
+    - cron: '43 * * * *'
   workflow_dispatch:
   pull_request:
     paths:
       - '.github/workflows/community-gallery-hourly.yml'
-      - 'scripts/publish_readme_gallery.py'
-      - 'README.md'
+      - 'scripts/firebase_gallery_catalog.py'
+      - 'scripts/test_direct_firebase_catalog.py'
 permissions:
   contents: read
 concurrency:
   group: pointify-community-gallery-${{ github.ref }}
   cancel-in-progress: false
 jobs:
-  prepare:
+  check:
     if: github.repository == 'alroy214/Pointify' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: Record trigger
+        shell: bash
+        run: |
+          printf 'Gallery trigger: %s\n' "$GITHUB_EVENT_NAME" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Generate a README candidate for a normal pull request
-        id: candidate
+      - name: Verify catalog reader with synthetic fixtures
+        run: python3 -m unittest discover -s scripts -p test_direct_firebase_catalog.py
+      - name: Report when the live guest check is off
+        if: github.event_name != 'pull_request' && vars.COMMUNITY_GALLERY_ENABLED != 'true'
+        run: echo 'Direct Firebase guest check disabled. No live read or README update attempted.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Check the live Firebase Preview guest catalog
+        if: github.event_name != 'pull_request' && vars.COMMUNITY_GALLERY_ENABLED == 'true'
         shell: bash
         run: |
-          set -euo pipefail
-          python3 scripts/publish_readme_gallery.py
-          changed="$(git diff --name-only)"
-          case "$changed" in
-            "") exit 0 ;;
-            README.md) ;;
-            *) echo 'Unexpected changed files; not staging a candidate.' >&2; exit 1 ;;
-          esac
-          mkdir -p gallery-candidate
-          cp README.md gallery-candidate/README.md
-          git rev-parse HEAD > gallery-candidate/base-commit.txt
-          (cd gallery-candidate && sha256sum README.md > README.sha256)
-          echo 'ready=true' >> "$GITHUB_OUTPUT"
-      - name: Store the candidate without writing to main
-        if: steps.candidate.outputs.ready == 'true' && github.event_name != 'pull_request'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: community-gallery-readme-candidate
-          path: gallery-candidate/
-          if-no-files-found: error
-          retention-days: 1
+          if result="$(python3 scripts/firebase_gallery_catalog.py)"; then
+            printf '%s\nNo README update attempted.\n' "$result" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'The approved Firebase guest catalog was unavailable. No README update attempted.' >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi

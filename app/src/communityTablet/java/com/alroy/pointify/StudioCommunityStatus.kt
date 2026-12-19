@@ -27,12 +27,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun rememberExactExpertStudioReceipt(state: NativeHostState, profile: SavedPointer): Boolean {
-    val imageId = profile.design.imageId ?: return false
+internal fun rememberExactExpertStudioReceipt(
+    state: NativeHostState,
+    profile: SavedPointer
+): Boolean {
     val context = LocalContext.current
-    val owner = state.owner ?: return false
-    val uid = owner.expertSubmissionOwner() ?: return false
-    val valid by key(owner, uid, profile, imageId) {
+    val owner = state.owner
+    val uid = owner?.expertSubmissionOwner()
+    if (profile.design.imageId == null || owner == null || uid == null) return false
+    val valid by key(owner, uid, profile) {
         produceState(false) {
             value = try {
                 val revision = expertLocalRevision(state, profile)
@@ -50,14 +53,34 @@ internal fun rememberExactExpertStudioReceipt(state: NativeHostState, profile: S
 }
 
 @Composable
-internal fun StudioCommunityStatus(state: NativeHostState, profile: SavedPointer, hasExpertReceipt: Boolean) {
+internal fun StudioCommunityStatus(
+    state: NativeHostState,
+    profile: SavedPointer,
+    hasExpertReceipt: Boolean
+) {
+    val uid = state.owner?.expertSubmissionOwner() ?: return
+    if (!canRequestStudioStatus(state, profile, hasExpertReceipt)) return
+    StudioCommunityStatusControl(state, profile, uid)
+}
+
+private fun canRequestStudioStatus(
+    state: NativeHostState,
+    profile: SavedPointer,
+    hasExpertReceipt: Boolean
+): Boolean {
+    val direct = state.firestoreExpertVisibilityEnabled
+    val established = state.recipePublicationOrigin != null
+    return profile.canPublishFromStudio || (hasExpertReceipt && (direct || established))
+}
+
+@Composable
+private fun StudioCommunityStatusControl(
+    state: NativeHostState,
+    profile: SavedPointer,
+    uid: String
+) {
     val context = LocalContext.current
-    val owner = state.owner ?: return
-    val uid = owner.expertSubmissionOwner() ?: return
-    if (!profile.canPublishFromStudio && !hasExpertReceipt) return
-    if (hasExpertReceipt && !state.firestoreExpertVisibilityEnabled &&
-        state.recipePublicationOrigin == null
-    ) return
+    val owner = state.owner
     val scope = rememberCoroutineScope()
     val owned = state.controllers?.ownPublications
     val ownedState = owned?.state?.collectAsState()?.value
@@ -169,7 +192,11 @@ private suspend fun readStudioStatus(
         readLinkedStudioStatus(state, uid, profile, link)?.let { StudioStatusCheck(it) }
     } else if (profile.canPublishFromStudio) {
         val reviewed = state.bridge.reviewStudioVector(profile) ?: return null
-        StudioStatusCheck(R.string.studio_community_not_published).takeIf { reviewed.id.isNotEmpty() }
+        if (reviewed.id.isEmpty()) {
+            null
+        } else {
+            StudioStatusCheck(R.string.studio_community_not_published)
+        }
     } else {
         readExpertStudioUsingGate(
             enabled = state.firestoreExpertVisibilityEnabled,

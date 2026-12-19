@@ -45,6 +45,7 @@ import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.core.StudioState
 import com.alroy.pointify.core.StudioStore
 import com.alroy.pointify.core.recoverOperation
+import com.alroy.pointify.core.source
 import com.alroy.pointify.designer.ExpertEditorPublication
 import com.alroy.pointify.designer.LocalOpenCommunityForExpert
 import com.alroy.pointify.designer.LocalRememberExpertEditorPublication
@@ -469,9 +470,7 @@ private class StudioContent(
         }
         val savedProfile = state.saved.firstOrNull { it.id == activeProfileId }
         val matchedProfile = savedProfile?.takeIf { it.design == draft }
-        val communityStatus = matchedProfile?.let { profile ->
-            LocalPublishedLibraryResolver.current?.invoke(listOf(profile))?.get(profile.id)
-        }
+        val communityStatus = libraryCommunityStatus(matchedProfile)
         val verifiedGenerated = matchedProfile?.let {
             LocalStudioExpertReceipt.current?.invoke(it)
         } == true
@@ -510,18 +509,8 @@ private class StudioContent(
                 exportImage = { fileActions.exportImage(draft) },
                 exportAnimation = exportAnimation,
                 publishDraft = shareExpert ?: publishDraft,
-                communityBlocker = communityShareBlocker(
-                    hasShareAction = shareExpert != null || publishDraft != null,
-                    hasSavedAction = matchedProfile?.let {
-                        designActions.copy(publish = publish).publishAction(it)
-                    } != null,
-                    hasImage = draft.imageId != null,
-                    localAuthoring = bindings.editor.localAuthoring,
-                    imageSource = if (verifiedGenerated) {
-                        PointerImageSource.Generated
-                    } else {
-                        images.source(draft.imageId)
-                    }
+                communityBlocker = editorCommunityBlocker(
+                    shareExpert ?: publishDraft, matchedProfile, verifiedGenerated
                 ),
                 communityStatus = communityStatus,
                 verifiedGenerated = verifiedGenerated,
@@ -531,6 +520,28 @@ private class StudioContent(
             }
         }
     }
+
+    @Composable
+    private fun libraryCommunityStatus(profile: SavedPointer?): Int? =
+        profile?.let { LocalPublishedLibraryResolver.current?.invoke(listOf(it))?.get(it.id) }
+
+    private fun editorCommunityBlocker(
+        share: (() -> Unit)?,
+        profile: SavedPointer?,
+        verifiedGenerated: Boolean
+    ): Int? = communityShareBlocker(
+        hasShareAction = share != null,
+        hasSavedAction = profile?.let {
+            designActions.copy(publish = publish).publishAction(it)
+        } != null,
+        hasImage = draft.imageId != null,
+        localAuthoring = bindings.editor.localAuthoring,
+        imageSource = if (verifiedGenerated) {
+            PointerImageSource.Generated
+        } else {
+            images.source(draft.imageId)
+        }
+    )
 
     @Composable
     private fun StudioEditorHistory(profile: SavedPointer?, hasExpertReceipt: Boolean) {

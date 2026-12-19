@@ -99,8 +99,10 @@ internal fun CommunityStudioScope(
         LocalNativeCommunityHost provides state.takeIf { config != null && activity != null },
         LocalBeginStudioVectorShare provides state::beginVectorShare,
         LocalRetryStudioPublication provides state::retryPublication,
-        LocalStudioExpertReceipt provides { profile -> rememberExactExpertStudioReceipt(state, profile) },
-        LocalStudioCommunityStatus provides { profile, expert -> StudioCommunityStatus(state, profile, expert) },
+        LocalStudioExpertReceipt provides
+            { profile -> rememberExactExpertStudioReceipt(state, profile) },
+        LocalStudioCommunityStatus provides
+            { profile, expert -> StudioCommunityStatus(state, profile, expert) },
         LocalPublishedLibraryResolver provides { profiles -> linkedLibraryLabels(state, profiles) },
         LocalStageCommunityExpertRecipe provides recipeShare,
         content = {

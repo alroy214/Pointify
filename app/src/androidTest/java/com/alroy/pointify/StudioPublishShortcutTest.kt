@@ -24,6 +24,8 @@ import com.alroy.pointify.core.PointerDesign
 import com.alroy.pointify.core.PointerImageSource
 import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.core.StudioState
+import com.alroy.pointify.core.importUserBytes
+import com.alroy.pointify.core.source
 import com.alroy.pointify.designer.ExpertRasterDraft
 import java.io.ByteArrayOutputStream
 import org.junit.Assert.assertEquals
@@ -145,7 +147,8 @@ class StudioPublishShortcutTest {
                 bitmap.recycle()
             }
         }
-        val result = checkNotNull(ExpertRasterDraft.from(bytes)).use(images, PointerDesign(), .5f, .5f)
+        val raster = checkNotNull(ExpertRasterDraft.from(bytes))
+        val result = raster.use(images, PointerDesign(), .5f, .5f)
         val generated = checkNotNull(result.imageId)
         val copied = images.importUserBytes(bytes)
         val unclassified = images.importBytes(bytes)
@@ -157,10 +160,14 @@ class StudioPublishShortcutTest {
             val saved = SavedPointer("fixture", "Generated art", result, createdLocally = true)
             assertFalse(saved.canPublishFromStudio)
             if (COMMUNITY_TABLET_ENABLED) {
-                assertEquals(R.string.editor_community_generated_unavailable,
-                    communityShareBlocker(false, false, true, false, reloaded.source(generated)))
-                assertEquals(R.string.editor_community_imported_unavailable,
-                    communityShareBlocker(false, false, true, false, reloaded.source(copied)))
+                assertEquals(
+                    R.string.editor_community_generated_unavailable,
+                    communityShareBlocker(false, false, true, false, reloaded.source(generated))
+                )
+                assertEquals(
+                    R.string.editor_community_imported_unavailable,
+                    communityShareBlocker(false, false, true, false, reloaded.source(copied))
+                )
             }
         } finally {
             listOf(generated, copied, unclassified).forEach(images::remove)

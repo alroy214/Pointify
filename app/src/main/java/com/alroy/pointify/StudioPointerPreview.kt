@@ -40,6 +40,7 @@ import com.alroy.pointify.core.PointerImageSource
 import com.alroy.pointify.core.PointerLimits
 import com.alroy.pointify.core.PointerRenderer
 import com.alroy.pointify.core.recoverOperation
+import com.alroy.pointify.core.source
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -62,7 +63,6 @@ internal fun Hero(
     tryAction: (@Composable () -> Unit)? = null,
     verifiedGenerated: Boolean = false
 ) {
-    val imageSource = images.source(d.imageId)
     Card(
         shape = panelShape,
         colors = CardDefaults.cardColors(
@@ -90,27 +90,7 @@ internal fun Hero(
             }
             PointerImagePreviews(d, images, wide)
             Text(
-                if (d.imageId ==
-                    null
-                ) {
-                    stringResource(
-                        R.string.ui_pointer_size_summary,
-                        d.shape.displayLabel(),
-                        d.baseSizeDp.roundToInt()
-                    )
-                } else {
-                    stringResource(
-                        when {
-                            verifiedGenerated -> R.string.ui_generated_size_summary
-                            imageSource == PointerImageSource.Generated ->
-                                R.string.ui_generated_size_summary
-                            imageSource == PointerImageSource.Imported ->
-                                R.string.ui_imported_size_summary
-                            else -> R.string.ui_image_size_summary
-                        },
-                        d.baseSizeDp.roundToInt()
-                    )
-                },
+                pointerSizeSummary(d, images, verifiedGenerated),
                 Modifier.padding(horizontal = 6.dp).then(
                     if (labelTag !=
                         null
@@ -124,6 +104,27 @@ internal fun Hero(
             )
         }
     }
+}
+
+@Composable
+private fun pointerSizeSummary(
+    design: PointerDesign,
+    images: LocalImages,
+    verifiedGenerated: Boolean
+): String {
+    val size = design.baseSizeDp.roundToInt()
+    if (design.imageId == null) {
+        return stringResource(R.string.ui_pointer_size_summary, design.shape.displayLabel(), size)
+    }
+    val label = when {
+        verifiedGenerated -> R.string.ui_generated_size_summary
+        else -> when (images.source(design.imageId)) {
+            PointerImageSource.Generated -> R.string.ui_generated_size_summary
+            PointerImageSource.Imported -> R.string.ui_imported_size_summary
+            null -> R.string.ui_image_size_summary
+        }
+    }
+    return stringResource(label, size)
 }
 
 @Composable

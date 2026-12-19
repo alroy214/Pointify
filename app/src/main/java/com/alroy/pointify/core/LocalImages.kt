@@ -14,28 +14,14 @@ import kotlin.math.roundToInt
 
 internal const val MAX_POINTER_IMAGE_BYTES = 8 * 1024 * 1024
 
-internal enum class PointerImageSource(val marker: String) {
-    Imported("imported-v1"),
-    Generated("generated-v1")
-}
-
 class LocalImages(private val context: Context) {
     private val folder = File(context.filesDir, "pointers").apply { mkdirs() }
+    internal val origins = PointerImageOrigins(folder)
 
     private fun file(id: String): File {
         require(id.matches(Regex("[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}")))
         return File(folder, "$id.png")
     }
-
-    private fun sourceFile(id: String): File = File(folder, "${file(id).name}.source")
-
-    internal fun source(id: String?): PointerImageSource? = runCatching {
-        if (id == null || !contains(id)) return null
-        val source = sourceFile(id)
-        if (source.length() !in 1L..32L) return null
-        val marker = source.readText()
-        PointerImageSource.entries.singleOrNull { it.marker == marker }
-    }.getOrNull()
 
     fun get(id: String?): Bitmap? = id?.let { BitmapFactory.decodeFile(file(it).absolutePath) }
 
@@ -67,7 +53,7 @@ class LocalImages(private val context: Context) {
 
     fun remove(id: String) {
         file(id).delete()
-        sourceFile(id).delete()
+        origins.remove(id)
     }
 
     fun clearAll(): Boolean {
@@ -77,15 +63,7 @@ class LocalImages(private val context: Context) {
         return success
     }
 
-    fun importBytes(bytes: ByteArray): String = saveBytes(bytes, null)
-
-    internal fun importUserBytes(bytes: ByteArray): String =
-        saveBytes(bytes, PointerImageSource.Imported)
-
-    internal fun saveGeneratedBytes(bytes: ByteArray): String =
-        saveBytes(bytes, PointerImageSource.Generated)
-
-    private fun saveBytes(bytes: ByteArray, source: PointerImageSource?): String {
+    fun importBytes(bytes: ByteArray): String {
         val bitmap = decodeImage(bytes)
         try {
             val id = UUID.randomUUID().toString()
@@ -100,12 +78,6 @@ class LocalImages(private val context: Context) {
                     "Invalid normalized image"
                 }
                 check(!output.exists() && temp.renameTo(output)) { "Could not store image" }
-                try {
-                    if (source != null) sourceFile(id).writeText(source.marker)
-                } catch (error: Exception) {
-                    remove(id)
-                    throw error
-                }
                 return id
             } finally {
                 temp.delete()

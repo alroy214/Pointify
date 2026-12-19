@@ -36,3 +36,15 @@ workflow. No IAM, private rule, app, secret, deployment, renderer or
 hourly change. The #387 wait-only job still does not publish; live
 version agreement and safely integrated creator/asset retirement remain
 prerequisites.
+
+## Bounded wait handoff
+
+The isolated workflow wait-only job now calls this authorizer after the exact
+receipt becomes ready. Its transport is separately read-only: Begin only
+with readOnly options, exact batch GETs and rollback, never commit. It
+does not turn a ready receipt into a reusable permission or workflow output;
+it prints only `authoritative-ready` or `deferred`. A stale canonical version,
+superseded pointer or missing evidence yields no publication. The job and
+command require the existing explicit default-off variable. An operation
+input cannot enter the no-input legacy publisher, even on success. The
+existing cron and no-input recovery behavior are unchanged.

@@ -11,7 +11,9 @@ ID = re.compile(r"[0-9a-f]{64}")
 TIME = re.compile(r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?Z")
 
 class Unavailable(Exception):
-    pass
+    def __init__(self, reason="invalid-response"):
+        super().__init__(reason)
+        self.reason = reason
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -31,8 +33,11 @@ def request(path, optional=False):
     except HTTPError as error:
         if optional and error.code in (403, 404):
             return None  # A particular entry may have been hidden, erased, or replaced.
-        raise Unavailable() from None
-    except (OSError, ValueError, AttributeError):
+        reason = {403: "permission-denied", 404: "index-not-found"}.get(error.code, "upstream-unavailable")
+        raise Unavailable(reason) from None
+    except OSError:
+        raise Unavailable("upstream-unavailable") from None
+    except (ValueError, AttributeError):
         raise Unavailable() from None
 
 def timestamp(value):
@@ -68,7 +73,7 @@ def latest(read=request):
         # Refuse to publish a synthetic “empty” result when the index existed
         # but all reads suddenly hit a global access restriction.
         if ids and not rows:
-            raise Unavailable()
+            raise Unavailable("no-verifiable-entries")
         rows.sort(reverse=True)
         return [{"kind": kind, "id": uid} for _, kind, uid in rows[:3]]
     except (KeyError, TypeError, ValueError, AttributeError):
@@ -77,5 +82,5 @@ def latest(read=request):
 if __name__ == "__main__":
     try:
         print(f"Verified gallery entries: {len(latest())}")
-    except Unavailable:
-        raise SystemExit("Direct Firebase gallery unavailable; no links published.") from None
+    except Unavailable as error:
+        raise SystemExit(f"Direct Firebase gallery unavailable ({error.reason}); no links published.") from None

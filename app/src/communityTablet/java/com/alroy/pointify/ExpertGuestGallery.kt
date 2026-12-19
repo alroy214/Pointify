@@ -68,9 +68,8 @@ internal interface ExpertGuestSource {
     fun publicMediaLink(record: ExpertGuestRecipe): String
 }
 
-private class HostedExpertGuestSource(
-    private val client: ExpertRecipePublicationClient
-) : ExpertGuestSource {
+private class HostedExpertGuestSource(private val client: ExpertRecipePublicationClient) :
+    ExpertGuestSource {
     override val canShare = true
     override suspend fun recent() = client.recent()
     override suspend fun guest(record: ExpertGuestRecipe) = client.guest(record)
@@ -110,10 +109,7 @@ private class FirestoreExpertGuestSource : ExpertGuestSource {
 }
 
 /** Only the selected guest source can supply entries with an AI badge. */
-internal class ExpertGuestFeed(
-    val client: ExpertGuestSource?,
-    private val scope: CoroutineScope
-) {
+internal class ExpertGuestFeed(val client: ExpertGuestSource?, private val scope: CoroutineScope) {
     var recent by mutableStateOf<Result<List<ExpertGuestRecipe>>?>(null)
         private set
     var invalidAnimations by mutableStateOf(setOf<String>())
@@ -167,7 +163,9 @@ internal fun ExpertGuestGallery(
     val favorites = rememberExpertImageFavorites()
     val client = feed.client
     val recent = feed.recent
-    var selected by remember(feed, motion, revision, recent) { mutableStateOf<ExpertGuestRecipe?>(null) }
+    var selected by remember(feed, motion, revision, recent) {
+        mutableStateOf<ExpertGuestRecipe?>(null)
+    }
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("community-expert-v2-gallery"),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -256,7 +254,12 @@ private fun GuestRecipeCards(
         itemsIndexed(records, key = { _, item -> item.id }) { index, item ->
             if (item.mime == "image/png") {
                 GuestPngCard(
-                    thumbnails, index, item, favorites, stars, { onSelect(item) },
+                    thumbnails,
+                    index,
+                    item,
+                    favorites,
+                    stars,
+                    { onSelect(item) },
                     share = if (client.canShare) ({ share(item) }) else null
                 )
             } else {
@@ -272,9 +275,7 @@ private fun GuestRecipeCards(
 }
 
 @Composable
-private fun rememberExpertImageShare(
-    client: ExpertGuestSource
-): (ExpertGuestRecipe) -> Unit {
+private fun rememberExpertImageShare(client: ExpertGuestSource): (ExpertGuestRecipe) -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var checking by remember(client) { mutableStateOf(false) }

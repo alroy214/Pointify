@@ -8,6 +8,7 @@ on:
     paths:
       - '.github/workflows/community-gallery-hourly.yml'
       - 'README.md'
+      - 'scripts/publish_github_gallery.py'
   pull_request:
     paths:
       - '.github/workflows/community-gallery-hourly.yml'

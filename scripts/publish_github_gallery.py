@@ -172,8 +172,9 @@ def publish(client, block, desired):
             row = client.put_asset(release_id, name, payload)
         if not match(row, name, payload):
             raise Halt("asset integrity check failed; README not changed")
+    # Refresh even an unchanged public snapshot so a consumer cannot apply a stale candidate.
+    client.stage_candidate(block)
     if old_block != block:
-        client.stage_candidate(block)
         # Keep all linked assets until a normal PR has updated main.
         return len(desired) // 2, 0, True
     for name in sorted(old.keys() - desired.keys()):

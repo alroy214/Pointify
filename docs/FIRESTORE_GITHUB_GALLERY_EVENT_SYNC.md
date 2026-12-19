@@ -97,3 +97,23 @@ Primary references:
 - [Firebase Functions deployment and billing plan](https://firebase.google.com/docs/functions/get-started)
 - [GitHub workflow dispatch API](https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event)
 - [GitHub repository dispatch API](https://docs.github.com/en/rest/repos/repos#create-a-repository-dispatch-event)
+
+## Isolated adapter and present workflow limits
+
+`scripts/community_gallery_event_wake.py` is an offline parser to place
+behind an already authenticated provider transport, if approved. It
+ignores all before/after document data and returns only the fixed existing
+workflow/ref. The opaque CloudEvent-ID replay key is kept private and
+nothing from the event reaches GitHub. A caller must still implement
+authenticated transport and durable pending/ack; this file has no API
+calls and cannot activate delivery. Its tests cover duplicates,
+out-of-order changes and production/projection path rejection.
+
+The current workflow already recomputes its latest-three candidate from
+a fresh Firestore snapshot. Do not add a second top-three handler. Its
+current single gallery stage does not produce a verified complete creator
+inventory, and its checked existing visibility helpers should not be
+assumed to supply the newer per-item immutable generation and both
+erasure-fence proofs. Reuse the creator and current-visibility
+reconciliation work only once it is reviewed and available; a harmless
+wake does not establish publication readiness.

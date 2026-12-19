@@ -88,24 +88,55 @@ private fun decodeExpertStudioLink(raw: String, revision: String): ExpertStudioR
     null
 }
 
+internal data class ExpertStudioVisibility(
+    val uid: String,
+    val profile: SavedPointer,
+    val revision: String,
+    val receipt: ExpertStudioReceipt,
+    val hidden: Boolean
+) {
+    val label: Int
+        get() = if (hidden) {
+            R.string.expert_individual_hidden
+        } else {
+            R.string.library_community_published
+        }
+}
+
 internal suspend fun readExpertStudioStatus(
     context: Context,
     state: NativeHostState,
     uid: String,
     profile: SavedPointer
-): Int? {
-    val owner = state.owner
-    val origin = state.recipePublicationOrigin
-    if (owner == null || origin == null || !owner.ownsExpertSlot(uid)) return null
-    val revision = expertLocalRevision(state, profile)
-    val link = readExpertStudioLink(context, uid, profile.id, revision)
-    val client = owner.recipePublicationClient(origin)
-    val public = if (link == null || client == null) {
-        false
-    } else {
-        link.isPublic({ client.state(it, uid) }, client::verifyPublishedPng)
+): ExpertStudioVisibility? {
+    val owner = state.owner ?: return null
+    return owner.expertPublicationVisibility(uid)?.let { client ->
+        val revision = expertLocalRevision(state, profile)
+        readExpertStudioLink(context, uid, profile.id, revision)?.let { link ->
+            val hidden = client.isHidden(link.jobId, link.publicId, link.digest)
+            val current = state.owner === owner && expertLocalRevision(state, profile) == revision
+            ExpertStudioVisibility(uid, profile, revision, link, hidden).takeIf { current }
+        }
     }
-    val same = state.owner === owner && owner.ownsExpertSlot(uid) &&
-        expertLocalRevision(state, profile) == revision
-    return R.string.library_community_published.takeIf { same && public }
+}
+
+internal suspend fun updateExpertStudioVisibility(
+    context: Context,
+    state: NativeHostState,
+    reviewed: ExpertStudioVisibility
+): ExpertStudioVisibility {
+    val owner = checkNotNull(state.owner)
+    val client = checkNotNull(owner.expertPublicationVisibility(reviewed.uid))
+    val latest = readExpertStudioStatus(context, state, reviewed.uid, reviewed.profile)
+    check(latest == reviewed && state.owner === owner)
+    val link = reviewed.receipt
+    val hidden = client.setHidden(
+        link.jobId,
+        link.publicId,
+        link.digest,
+        expectedHidden = reviewed.hidden,
+        hidden = !reviewed.hidden
+    )
+    check(state.owner === owner && owner.ownsExpertSlot(reviewed.uid))
+    return reviewed.copy(hidden = hidden)
 }

@@ -87,7 +87,6 @@ class NamedCursorSyncTest {
             val now = runBlocking { store.states.first() }
             assertEquals(before, now.copy(saved = now.saved.filterNot { it.id == localId }))
             assertEquals(2, service.writes)
-            assertEquals(1, service.enrollments)
         } finally {
             runBlocking { persistence.removeDesign(localId) }
         }
@@ -108,11 +107,9 @@ class NamedCursorSyncTest {
         compose.waitUntil(8_000) {
             compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
         }
-        assertEquals(0, service.enrollments)
         assertEquals(0, service.writes)
         compose.onNodeWithTag(tag).performClick()
         compose.waitUntil(8_000) { service.writes == 1 }
-        assertEquals(1, service.enrollments)
     }
 
     private fun mount(
@@ -181,20 +178,12 @@ class NamedCursorSyncTest {
 
         @Volatile var writes = 0
 
-        @Volatile var enrollments = 0
-
         @Volatile var loseNextAcknowledgement = false
 
         @Volatile var backup: CloudBackupSnapshot? = null
 
         override fun privateCursorBinding(session: CloudBackupSession) =
             PrivateCursorRemoteInventory(account, session).takeIf { isCurrent(session) }
-
-        override suspend fun enrollNamedProfiles(session: CloudBackupSession): Boolean {
-            check(isCurrent(session) && backup == null)
-            enrollments++
-            return true
-        }
 
         override suspend fun reviewNamedProfiles(session: CloudBackupSession) = backup.also {
             check(isCurrent(session))

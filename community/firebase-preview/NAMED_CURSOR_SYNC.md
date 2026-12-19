@@ -30,14 +30,13 @@
   script only sets it from explicit `POINTIFY_PREVIEW_NAMED_CURSOR_PROFILES=true`;
   it remains omitted from ordinary builds. In Firebase
   `config/privateBackup.namedProfilesEnabled` is also independently false if
-  absent. A verified owner must already have a trusted generation entry from
-  trusted Preview enrollment route (#297), not client input. If a live server
-  read proves the named bank absent, Account shows an explicit Start button.
-  It sends one bodyless POST with an in-memory Firebase ID token to the fixed
-  Render Preview origin; no redirects, account values, or API keys. It accepts
-  only a current verified 204 and rereads the bank before creating anything.
-  Reopen/reconnect retries already-enabled sync, not enrollment; an unavailable
-  enrollment service requires a new explicit action.
+  absent. Read, create and update the named bank directly in Firestore. A verified
+  owner must already have a trusted Firebase account-generation record; the
+  Android app cannot create or rewrite it. After an explicit Start, an absent
+  bank is created under Firestore transaction/rules checks. If the trusted
+  generation or named gate is missing, setup stops without writing a bank or
+  removing any local cursor. Do not make first-time sync depend on a rendering
+  service, loosen rules, or substitute the public gallery reader for the owner.
 - Assemble the staged `firebase-spark-named-private-backup.rules.inc` inside
   the exact currently approved ruleset in the Firestore documents match.
   Replace the canonical current leaf's original combined `allow get, delete`:

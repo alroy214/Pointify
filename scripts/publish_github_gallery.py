@@ -182,9 +182,21 @@ def match(row, name, payload):
             and row.get("digest") == "sha256:" + sha256(payload).hexdigest())
 
 
+def with_preview_page_links(block):
+    # Mirror the exact normal PR wrapper, not arbitrary HTML or destinations.
+    image = re.compile(
+        r'(<img src="' + re.escape(ASSETS) +
+        r'(cursor-[a-f0-9]{64})\.png" alt="(?:Expert|Vector|Fire|Unicorn|Neon|Neon Alien) cursor" width="78">)'
+    )
+    return image.sub(
+        lambda match: f'<a href="docs/community-gallery-previews/{match[2]}.md">{match[1]}</a>',
+        block,
+    )
+
+
 def publish(client, block, desired, featured=None):
     # Validate the current README before altering any GitHub assets.
-    existing, _ = client.readme()
+    existing, readme_sha = client.readme()
     _, old_block, _ = split(existing)
     featured = featured or {}
     if not featured.keys() <= FEATURED_BLOBS.keys() or desired.keys() & featured.keys():
@@ -199,10 +211,12 @@ def publish(client, block, desired, featured=None):
             raise Halt("asset integrity check failed; README not changed")
     # Refresh even an unchanged public snapshot so a consumer cannot apply a stale candidate.
     client.stage_candidate(block)
-    if old_block != block:
+    if old_block not in (block, with_preview_page_links(block)):
         # Keep all linked assets until a normal PR has updated main.
         return len(desired) // 2, 0, True
-    retired = old.keys() - desired.keys() - FEATURED_BLOBS.keys()
+    retired = {name for name in old.keys() - desired.keys() if ASSET.fullmatch(name)}
+    if retired and client.readme()[1] != readme_sha:
+        raise Halt("README changed before asset retirement")
     for name in sorted(retired):
         client.delete_asset(old[name]["id"])
     return len(desired) // 2, len(retired), False

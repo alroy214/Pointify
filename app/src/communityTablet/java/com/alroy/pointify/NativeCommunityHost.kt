@@ -68,7 +68,8 @@ internal fun CommunityStudioScope(
             } else {
                 null
             },
-            config?.expertPublicationOrigin?.takeIf { config.expertRecipeQueueEnabled }
+            config?.expertPublicationOrigin?.takeIf { config.expertRecipeQueueEnabled },
+            firestoreExpertVisibilityEnabled = config?.firestoreExpertVisibilityEnabled == true
         )
     }
     MountNativeCommunitySession(activity, config, state)

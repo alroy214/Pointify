@@ -16,7 +16,8 @@ internal class PreviewCommunityConfig(
     val sparkExpertAssetIds: List<String>,
     val expertRecipeQueueEnabled: Boolean,
     val nativeVisibilityOrigin: String?,
-    val namedCursorProfilesEnabled: Boolean = false
+    val namedCursorProfilesEnabled: Boolean = false,
+    val firestoreExpertVisibilityEnabled: Boolean = false
 )
 
 /** Only the opt-in Preview ships client configuration. Missing or mismatched configuration fails closed. */
@@ -56,6 +57,11 @@ internal fun loadPreviewCommunityConfig(context: Context): PreviewCommunityConfi
                 true
         },
         namedCursorProfilesEnabled =
-        json.opt("enableAccountBackup") == true && json.opt("enableNamedCursorProfiles") == true
+        json.opt("enableAccountBackup") == true && json.opt("enableNamedCursorProfiles") == true,
+        firestoreExpertVisibilityEnabled = firestoreExpertVisibilityRequested(json)
     )
 }.getOrNull()
+
+// Intentionally not emitted by current Preview staging; activate only with proven guest rules.
+internal fun firestoreExpertVisibilityRequested(json: JSONObject): Boolean =
+    json.opt("enableFirestoreExpertVisibility") == true

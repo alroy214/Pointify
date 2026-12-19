@@ -109,3 +109,63 @@ internal suspend fun readExpertStudioStatus(
         expertLocalRevision(state, profile) == revision
     return R.string.library_community_published.takeIf { same && public }
 }
+
+internal data class ExpertStudioVisibility(
+    val uid: String,
+    val profile: SavedPointer,
+    val revision: String,
+    val receipt: ExpertStudioReceipt,
+    val hidden: Boolean
+) {
+    val label: Int
+        get() = if (hidden) {
+            R.string.expert_individual_hidden
+        } else {
+            R.string.library_community_published
+        }
+}
+
+internal suspend fun readFirestoreExpertStudioStatus(
+    context: Context,
+    state: NativeHostState,
+    uid: String,
+    profile: SavedPointer
+): ExpertStudioVisibility? {
+    val owner = state.owner ?: return null
+    return owner.expertPublicationVisibility(uid)?.let { client ->
+        val revision = expertLocalRevision(state, profile)
+        readExpertStudioLink(context, uid, profile.id, revision)?.let { link ->
+            val hidden = client.isHidden(link.jobId, link.publicId, link.digest)
+            val current = state.owner === owner && expertLocalRevision(state, profile) == revision
+            ExpertStudioVisibility(uid, profile, revision, link, hidden).takeIf { current }
+        }
+    }
+}
+
+internal suspend fun updateExpertStudioVisibility(
+    context: Context,
+    state: NativeHostState,
+    reviewed: ExpertStudioVisibility
+): ExpertStudioVisibility {
+    check(state.firestoreExpertVisibilityEnabled)
+    val owner = checkNotNull(state.owner)
+    val client = checkNotNull(owner.expertPublicationVisibility(reviewed.uid))
+    val latest = readFirestoreExpertStudioStatus(context, state, reviewed.uid, reviewed.profile)
+    check(latest == reviewed && state.owner === owner)
+    val link = reviewed.receipt
+    val hidden = client.setHidden(
+        link.jobId,
+        link.publicId,
+        link.digest,
+        expectedHidden = reviewed.hidden,
+        hidden = !reviewed.hidden
+    )
+    check(state.owner === owner && owner.ownsExpertSlot(reviewed.uid))
+    return reviewed.copy(hidden = hidden)
+}
+
+internal suspend fun <T> readExpertStudioUsingGate(
+    enabled: Boolean,
+    established: suspend () -> T?,
+    direct: suspend () -> T?
+): T? = if (enabled) direct() else established()

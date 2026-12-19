@@ -132,7 +132,71 @@ def exercise(port):
     check()
     write(alias)
     check()
-    print("Hard-denial smoke: the flag alone cannot expose a creator card or binding.")
+    # Separate, scoped activation in this isolated demo only.
+    item_id = "2" * 32
+    index = "publicCreatorProfiles/" + ALIAS
+    child = index + "/items/" + item_id
+    private_index = "publicCreatorIndexBindings/" + ALIAS
+    private_child = private_index + "/items/" + item_id
+    projected_index = {k: projected[k] for k in
+                       ("schema", "uid", "generation", "vectorMarker", "ownerMarker")}
+    projected_index["items"] = [item_id]
+    index_card = {"alias": ALIAS, "name": "@" + handle, "items": [item_id]}
+    item_card = {"id": item_id, "title": "Pointer 1"}
+    write(generation, {"createdAtMs": GEN})
+    write(profile, {"handle": handle, "displayName": handle})
+    write(source, design, stamp=STAMP)
+    write(private_index, projected_index)
+    write(private_child, projected, stamp=STAMP)
+    write(index, index_card)
+    write(child, item_card)
+    request("/" + index, want=403)
+    request("/" + child, want=403)
+    write("config/community", {"enabled": True, "publicReadEnabled": True, "publicCreatorSplitEnabled": True})
+    assert request("/" + index)["fields"] == {k: value(v) for k, v in index_card.items()}
+    assert request("/" + child)["fields"] == {k: value(v) for k, v in item_card.items()}
+    for collection in ("publicCreatorProfiles", index + "/items", "publicCreatorIndexBindings",
+                       private_index, private_child):
+        request("/" + collection, want=403)
+    write(index, index_card, admin=False, want=403)
+    write(child, item_card, admin=False, want=403)
+    write(private_index, projected_index, admin=False, want=403)
+    write(private_child, projected, stamp=STAMP, admin=False, want=403)
+    request("/" + index + "/items/" + "3" * 32, want=403)
+    for denial in ("communityAccountErasureOperations/" + OP, "communityAccountErasureOperations/" + OP.upper(),
+                   "communityAccountErasureOwnerFences/" + OP, "communityAccountErasureOwnerFences/" + OP.upper()):
+        write(denial, {"state": "requested"})
+        request("/" + index, want=403)
+        request("/" + child, want=403)
+        write(denial)
+    for marker in (owner_marker, vector_marker):
+        write(marker, {"state": "hidden"})
+        request("/" + index, want=403)
+        request("/" + child, want=403)
+        write(marker)
+    write(generation, {"createdAtMs": GEN + 1})
+    request("/" + index, want=403)
+    request("/" + child, want=403)
+    write(generation, {"createdAtMs": GEN})
+    write(source, {**design, "status": "hidden"}, stamp=STAMP)
+    assert request("/" + index)["fields"] == {k: value(v) for k, v in index_card.items()}
+    request("/" + child, want=403)
+    write(source)
+    request("/" + child, want=403)
+    write(source, design, stamp=LATER)
+    request("/" + child, want=403)
+    write(source, design, stamp=STAMP)
+    write(profile, {"handle": "pixel_otter_9000", "displayName": "pixel_otter_9000"})
+    request("/" + index, want=403)
+    write(profile, {"handle": handle, "displayName": handle})
+    write(private_child)
+    request("/" + child, want=403)
+    write(private_index)
+    request("/" + index, want=403)
+    # The old one-read contract stays hard-denied even with both flags set.
+    request("/" + alias, want=403)
+    print("Combined exact split-profile and Vector-item fixture passed.")
+
 
 
 if __name__ == "__main__":

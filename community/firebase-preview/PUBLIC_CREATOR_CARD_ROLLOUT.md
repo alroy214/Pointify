@@ -96,3 +96,45 @@ a disposable emulator with the exact combined rules loaded under
 otherwise complete projection and a true flag, not hypothetical positive
 visibility. The future split requires its own positive revocation matrix.
 Do not run against a hosted project or a non-disposable local database.
+
+## Staged split read connector (no synthetic publishing)
+
+The new paths `publicCreatorProfiles/{alias}` and
+`publicCreatorProfiles/{alias}/items/{item}` use separate exact reads,
+independently governed by the existing Community flags and a distinct
+`publicCreatorSplitEnabled` flag (absent/false denies, not set by this change).
+The old `publicCreatorCards` document stays hard-denied.
+
+* **Index**: `{alias,name,items}` only. Checks exact private binding, current
+  generated handle, generation, both erasure operation spellings, both fence
+  spellings and both existing vector account visibility markers. The short
+  list holds one or two unrelated random item IDs, no cursor titles, IDs
+  derived from account information, or raw paths.
+* **Item**: `{id,title}` only. Reads its private binding at the exact parent
+  alias and item ID, checks the same generation, markers, operations and
+  fences itself, then checks the live same-owner vector slot and exact
+  publication timestamp/title. There is no stale-positive title cache. The
+  index is not evidence that a child is still readable. Readers must display
+  nothing if no valid child remains. The raw index may still expose an
+  independently public current profile name if individual cursor status
+  changed but account visibility did not. To require immediate revocation
+  of that name on last cursor hide independently of account-level visibility,
+  add a trusted same-transaction profile-publicity signal before activation.
+* **Writer**: no writer or trusted cloud identity exists in this change.
+  Establish the private binding and public rows atomically, never use a
+  child from a different alias, transact replacement/retirement of *both*
+  bounded child binding/public pairs along with their parent pair, and never
+  reuse retired aliases or item IDs. Put the private descendants in the
+  native erasure inventory; there is no broad scan or UID in a public index.
+  Do not promote a renderer worker, broaden the built-in Gallery identity,
+  or insert sample records to fabricate success.
+* **Expert**: still not in this protocol. With two fences, account and Expert
+  owner markers plus the source need another document unless we can reuse
+  a proven consolidated authority. #347/#350 check individual visibility on
+  the same canonical source read, but do not by themselves prove the rest
+  of the contract or make any Expert titles anonymous.
+
+Review the active composed Preview rules from their deployed source, check
+for OR overlaps, then exercise the actual exact caps, anonymous query/write
+denial and hide/delete on disposable data. No release, configuration change,
+Live writes, paid service, or broad guest access are part of this draft.

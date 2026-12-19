@@ -87,3 +87,70 @@ match /publicCreatorCards/{alias} {
 match /publicCreatorCardBindings/{alias} {
   allow read, write: if false;
 }
+
+
+// Candidate split connector. Leave publicCreatorSplitEnabled unset until
+// the complete composed rules, bounded writer and linked Preview are approved.
+// Each independent read uses at most ten distinct documents. The lookups are
+// deliberately not combined into one GET or substituted for the closed route.
+function creatorSplitFeatureEnabled() {
+  let config = get(/databases/$(database)/documents/config/community).data;
+  return config.get('enabled', false) == true
+    && config.get('publicReadEnabled', false) == true
+    && config.get('publicCreatorSplitEnabled', false) == true;
+}
+
+function creatorSplitOpaque(id) {
+  return id is string && id.matches('^[a-f0-9]{32}$');
+}
+
+function creatorSplitItems(ids) {
+  return ids is list && ids.size() in [1,2] && creatorSplitOpaque(ids[0])
+    && (ids.size() == 1 || (creatorSplitOpaque(ids[1]) && ids[0] != ids[1]));
+}
+
+function creatorSplitIndexShape(data, alias) {
+  return creatorCardExactFields(data, ['alias','name','items']) && data.alias == alias
+    && data.name is string && data.name.size() <= 32 && creatorSplitItems(data.items);
+}
+
+function creatorSplitIndexBindingShape(binding) {
+  return creatorCardExactFields(binding, ['schema','uid','generation','vectorMarker','ownerMarker','items'])
+    && binding.schema == 1 && binding.uid is string && binding.uid.matches('^[A-Za-z0-9_-]{1,128}$')
+    && binding.generation is int && binding.generation > 0
+    && binding.vectorMarker is bool && binding.ownerMarker is bool && creatorSplitItems(binding.items);
+}
+
+function creatorSplitIndexIsCurrent(alias, data) {
+  let binding = get(/databases/$(database)/documents/publicCreatorIndexBindings/$(alias)).data;
+  return creatorSplitIndexBindingShape(binding) && binding.items == data.items
+    && creatorCardAccountAllows(binding) && creatorCardNameIsCurrent(binding.uid, data.name);
+}
+
+function creatorSplitItemIsCurrent(alias, item, data) {
+  let binding = get(/databases/$(database)/documents/publicCreatorIndexBindings/$(alias)/items/$(item)).data;
+  return creatorCardExactFields(data, ['id','title']) && data.id == item && data.title is string
+    && creatorCardBindingShape(binding) && creatorCardAccountAllows(binding)
+    && creatorCardVectorIsCurrent(binding, data.title);
+}
+
+match /publicCreatorProfiles/{alias} {
+  allow get: if creatorSplitOpaque(alias) && creatorSplitFeatureEnabled()
+    && creatorSplitIndexShape(resource.data, alias)
+    && creatorSplitIndexIsCurrent(alias, resource.data);
+  allow list, create, update, delete: if false;
+
+  match /items/{item} {
+    allow get: if creatorSplitOpaque(alias) && creatorSplitOpaque(item)
+      && creatorSplitFeatureEnabled() && creatorSplitItemIsCurrent(alias, item, resource.data);
+    allow list, create, update, delete: if false;
+  }
+}
+
+match /publicCreatorIndexBindings/{alias} {
+  allow read, write: if false;
+
+  match /items/{item} {
+    allow read, write: if false;
+  }
+}

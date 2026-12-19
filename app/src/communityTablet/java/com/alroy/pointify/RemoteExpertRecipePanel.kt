@@ -57,7 +57,9 @@ internal fun RemoteExpertRecipePanel(
     var pending by remember(client, submission) { mutableStateOf<ExpertRecipeJob?>(null) }
     var refreshGeneration by remember(client, submission) { mutableStateOf(0) }
     suspend fun show(state: ExpertRecipeJob) {
-        publication = state.takeIf { it.publicId != null && it.status in setOf("published", "hidden") }
+        publication = state.takeIf {
+            it.publicId != null && it.status in setOf("published", "hidden")
+        }
         stage = when (state.status) {
             "ready_for_review" -> {
                 review = client.review(state.id, slot.ownerUid)
@@ -91,7 +93,10 @@ internal fun RemoteExpertRecipePanel(
     }
     if (stage != RecipeReviewStage.CLOSED) {
         RecipeReviewDialog(
-            stage, review, busy, publication,
+            stage,
+            review,
+            busy,
+            publication,
             RecipeReviewActions(
                 refresh = ::refresh,
                 changeVisibility = { checked ->
@@ -158,7 +163,9 @@ private fun RecipeReviewDialog(
                 stage == RecipeReviewStage.DONE -> Text(
                     stringResource(R.string.pointify_expert_publish_done)
                 )
-                stage == RecipeReviewStage.HIDDEN -> Text(stringResource(R.string.expert_individual_hidden))
+                stage == RecipeReviewStage.HIDDEN -> Text(
+                    stringResource(R.string.expert_individual_hidden)
+                )
                 stage == RecipeReviewStage.READY && drawable != null -> RecipeDrawable(
                     drawable,
                     stringResource(R.string.designer_candidate)
@@ -167,32 +174,49 @@ private fun RecipeReviewDialog(
             }
         },
         confirmButton = {
-            if (stage == RecipeReviewStage.READY && review != null && drawable != null) {
-                TextButton(enabled = !busy, onClick = { actions.publish(review) }) {
-                    Text(stringResource(R.string.pointify_expert_publish_confirm))
-                }
-            } else if (
-                publication?.individualVisibilityEnabled == true &&
-                stage in setOf(RecipeReviewStage.DONE, RecipeReviewStage.HIDDEN)
-            ) {
-                val action = if (stage == RecipeReviewStage.DONE) {
-                    R.string.expert_individual_hide
-                } else {
-                    R.string.expert_individual_republish
-                }
-                TextButton(enabled = !busy, onClick = { actions.changeVisibility(publication) }) {
-                    Text(stringResource(action))
-                }
-            } else if (stage in setOf(RecipeReviewStage.PENDING, RecipeReviewStage.ERROR)) {
-                TextButton(enabled = !busy, onClick = actions.refresh) {
-                    Text(stringResource(R.string.expert_recipe_check))
-                }
-            }
+            RecipeReviewConfirm(stage, review, drawable != null, busy, publication, actions)
         },
         dismissButton = {
-            TextButton(enabled = !busy, onClick = actions.close) { Text(stringResource(R.string.ui_done)) }
+            TextButton(enabled = !busy, onClick = actions.close) {
+                Text(stringResource(R.string.ui_done))
+            }
         }
     )
+}
+
+@Composable
+private fun RecipeReviewConfirm(
+    stage: RecipeReviewStage,
+    review: ExpertRecipeReview?,
+    hasDrawable: Boolean,
+    busy: Boolean,
+    publication: ExpertRecipeJob?,
+    actions: RecipeReviewActions
+) {
+    val canChangeVisibility = publication?.individualVisibilityEnabled == true &&
+        stage in setOf(RecipeReviewStage.DONE, RecipeReviewStage.HIDDEN)
+    when {
+        stage == RecipeReviewStage.READY && review != null && hasDrawable -> {
+            TextButton(enabled = !busy, onClick = { actions.publish(review) }) {
+                Text(stringResource(R.string.pointify_expert_publish_confirm))
+            }
+        }
+        canChangeVisibility && publication != null -> {
+            val label = if (stage == RecipeReviewStage.DONE) {
+                R.string.expert_individual_hide
+            } else {
+                R.string.expert_individual_republish
+            }
+            TextButton(enabled = !busy, onClick = { actions.changeVisibility(publication) }) {
+                Text(stringResource(label))
+            }
+        }
+        stage in setOf(RecipeReviewStage.PENDING, RecipeReviewStage.ERROR) -> {
+            TextButton(enabled = !busy, onClick = actions.refresh) {
+                Text(stringResource(R.string.expert_recipe_check))
+            }
+        }
+    }
 }
 
 private fun decodeExpertRecipeReview(review: ExpertRecipeReview): Drawable? =

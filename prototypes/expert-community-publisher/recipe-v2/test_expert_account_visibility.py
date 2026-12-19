@@ -5,7 +5,7 @@ from io import BytesIO
 import json
 import unittest
 
-from firestore_server import Timestamp, decode_fields, fields
+from firestore_server import Timestamp, decode_fields, fields, native_erasure_operation_path
 from publication_gateway import BASE, make_publication_wsgi
 
 
@@ -36,7 +36,11 @@ class MemoryFirestore:
         if operation == "commit":
             for change in body["writes"]:
                 update = change["update"]
-                self.rows[update["name"]] = decode_fields(update["fields"])
+                values = decode_fields(update["fields"])
+                if "updateMask" in change:
+                    self.rows.setdefault(update["name"], {}).update(values)
+                else:
+                    self.rows[update["name"]] = values
             return {}
         raise AssertionError(operation)
 
@@ -54,11 +58,11 @@ class ExpertAccountVisibilityTest(unittest.TestCase):
             clock=lambda: datetime(2026, 12, 12, 13, 1, tzinfo=timezone.utc),
         )
 
-    def call(self, route, *, actor="", data=None):
+    def call(self, route, *, actor="", data=None, method=None):
         status = []
         payload = b"" if data is None else json.dumps(data).encode()
         body = b"".join(self.app({
-            "PATH_INFO": BASE + route, "REQUEST_METHOD": "GET" if data is None else "POST",
+            "PATH_INFO": BASE + route, "REQUEST_METHOD": method or ("GET" if data is None else "POST"),
             "HTTP_AUTHORIZATION": ("Bearer " + actor) if actor else "",
             "CONTENT_LENGTH": str(len(payload)), "CONTENT_TYPE": "application/json",
             "wsgi.input": BytesIO(payload),
@@ -112,6 +116,60 @@ class ExpertAccountVisibilityTest(unittest.TestCase):
         self.assertEqual(response[0][0], 200)
         media = self.db.rows["expertV2PublicMedia/" + json.loads(response[1])["id"]]
         self.assertEqual(media["ownerKey"], self.owner)
+
+    def put_publication(self, job):
+        key = self.owner + "-" + job
+        media_id = sha256(key.encode()).hexdigest()
+        self.db.rows["expertV2TrustedJobs/" + key] = dict(
+            owner=self.owner, status="published", reviewSha256=self.record["sha256"], publicationId=media_id,
+        )
+        self.db.rows["expertV2PublicMedia/" + media_id] = self.record | {"ownerKey": self.owner}
+        return media_id
+
+    def test_individual_hide_and_republish_preserves_sibling_bytes_and_identity(self):
+        job = "a" * 64
+        first, second = self.put_publication(job), self.put_publication("b" * 64)
+        self.db.rows["config/expertRecipeQueue"]["individualVisibilityEnabled"] = True
+        feed = "expertV2PublicFeed/recent"
+        self.db.rows[feed] = {"ids": [first, second]}
+        count = "expertV2PublicationCounts/" + self.owner
+        self.db.rows[count] = {"active": 2}
+        base = "jobs/" + job
+        self.assertEqual(self.call(base + "/hide", actor="other-user", method="POST")[0][0], 404)
+        self.assertEqual(self.call(base + "/hide", actor="local-owner", method="POST")[0][0], 200)
+        self.assertEqual(json.loads(self.call(base, actor="local-owner")[1]), {"status": "hidden", "id": first})
+        self.assertEqual(self.call("public/" + first)[0][0], 404)
+        self.assertEqual(self.call("public/" + second)[1], self.image)
+        self.assertEqual([item["id"] for item in json.loads(self.call("catalog")[1])["items"]], [second])
+        self.assertNotIn("communityAccountVisibility/" + self.owner, self.db.rows)
+        self.db.rows[feed] = {"ids": [second]}
+        for _ in range(2):
+            restored = self.call(base + "/republish", actor="local-owner", method="POST")
+            self.assertEqual(json.loads(restored[1]), {"status": "published", "id": first})
+        self.assertEqual(self.call("public/" + first)[1], self.image)
+        self.assertEqual(self.db.rows[feed]["ids"], [first, second])
+        self.assertEqual(self.db.rows[count]["active"], 2)
+
+    def test_visibility_requires_flag_and_does_not_override_account_hide(self):
+        job = "a" * 64
+        publication = self.put_publication(job)
+        path = "jobs/" + job + "/hide"
+        self.assertEqual(self.call(path, actor="local-owner", method="POST")[0][0], 404)
+        self.db.rows["config/expertRecipeQueue"]["individualVisibilityEnabled"] = True
+        self.assertEqual(self.call(path, method="POST")[0][0], 403)
+        self.assertEqual(self.call(path, actor="local-owner", method="POST")[0][0], 200)
+        self.db.rows["communityAccountVisibility/" + self.owner] = {"state": "hidden"}
+        self.assertEqual(self.call("jobs/" + job + "/republish", actor="local-owner", method="POST")[0][0], 403)
+        self.assertEqual(self.call("public/" + publication)[0][0], 404)
+
+    def test_visibility_is_fenced_by_native_erasure_even_if_receipt_has_no_visible_fields(self):
+        job = "a" * 64
+        self.put_publication(job)
+        self.db.rows["config/expertRecipeQueue"]["individualVisibilityEnabled"] = True
+        deletion = "/".join(native_erasure_operation_path("local-owner"))
+        self.db.rows[deletion] = {"phase": "pending"}
+        self.assertEqual(self.call("jobs/" + job + "/hide", actor="local-owner", method="POST")[0][0], 403)
+        self.assertIn(deletion, self.db.transaction_reads)
 
 
 if __name__ == "__main__":

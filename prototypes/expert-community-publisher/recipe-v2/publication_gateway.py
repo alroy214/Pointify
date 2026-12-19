@@ -13,7 +13,7 @@ ID = r"[0-9a-f]{64}"
 UID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 MAX_BYTES = 262144
 BASE = "/v2/community/expert/"
-OWNER = re.compile(BASE + r"jobs/([0-9a-f]{64})(?:/(review|publish|acceptance-receipt))?")
+OWNER = re.compile(BASE + r"jobs/([0-9a-f]{64})(?:/(review|publish|acceptance-receipt|hide|republish))?")
 SLOT = re.compile(BASE + r"slots/(10|[1-9])")
 GUEST = re.compile(BASE + f"public/({ID})")
 MIMES = {"image/png", "image/gif"}
@@ -113,6 +113,11 @@ def _is_visible(marker):
     return marker is None or marker.get("state") == "visible"
 
 
+def _is_public(record):
+    return (bool(record) and record.get("status") == "published"
+            and record.get("publicationVisibility", "visible") == "visible")
+
+
 def _mark_owner_visible(db, expert, records):
     owners = {record.get("ownerKey") for record in records
               if record and type(record.get("ownerKey")) is str
@@ -154,7 +159,15 @@ def _status(db, uid, job, review, clock):
         _recent_review(item, clock())
         return {"status": "ready_for_review", **_wire_image(item)}
     if state == "published":
-        return {"status": "published", "id": trusted["publicationId"]}
+        publication_id = trusted["publicationId"]
+        if (e or {}).get("individualVisibilityEnabled") is True:
+            media, = _read(db, (f"expertV2PublicMedia/{publication_id}",),
+                           mask=["status", "ownerKey", "publicationVisibility"])
+            if not media or media.get("ownerKey") != owner:
+                raise Unavailable()
+            if not _is_public(media):
+                return {"status": "hidden", "id": publication_id}
+        return {"status": "published", "id": publication_id}
     if state == "claimed":
         lease = trusted.get("expiresAt")
         if type(lease) is not int or lease <= int(clock().timestamp()):
@@ -253,8 +266,7 @@ def _guest(db, identifier):
     c, e, public = _read(db, ("config/community", "config/expertRecipeQueue",
                               f"expertV2PublicMedia/{identifier}"))
     _policy(c, e, public=True)
-    if (not public or public.get("status") != "published"
-            or not _mark_owner_visible(db, e, [public])[0]):
+    if not _is_public(public) or not _mark_owner_visible(db, e, [public])[0]:
         raise Unavailable()
     return _wire_image(public, binary=True)
 
@@ -271,11 +283,67 @@ def _feed(db):
         return {"items": []}
     # One bounded lookup. Do not pull or expose binary payloads, owner identity or prompts in the guest response.
     metadata = _read(db, tuple(f"expertV2PublicMedia/{identifier}" for identifier in ids),
-                     mask=["status", "mime", "sha256", "hotspotX", "hotspotY", "ownerKey"])
+                     mask=["status", "mime", "sha256", "hotspotX", "hotspotY", "ownerKey", "publicationVisibility"])
     visible = _mark_owner_visible(db, e, metadata)
     return {"items": [{"id": identifier} | _public_image_metadata(record)
                       for identifier, record, allowed in zip(ids, metadata, visible, strict=True)
-                      if allowed and record and record.get("status") == "published"]}
+                      if allowed and _is_public(record)]}
+
+
+def _change_publication_visibility(db, uid, job, visible):
+    owner, key = _owner_id(uid, job)
+    media_id = sha256(key.encode()).hexdigest()
+    paths = ("config/community", "config/expertRecipeQueue", f"expertV2TrustedJobs/{key}",
+             f"expertV2PublicMedia/{media_id}", _visibility_path(owner), "expertV2PublicFeed/recent")
+    txn = db.request("beginTransaction", {})["transaction"]
+    committed = False
+    try:
+        config, expert, trusted, media, account, feed = _read(
+            db, paths, txn, native_writer_uid=uid,
+            mask=["enabled", "writesEnabled", "pilotUids", "individualVisibilityEnabled", "owner",
+                  "ownerKey", "publicationId", "status", "sha256", "reviewSha256", "state", "ids",
+                  "publicationVisibility"],
+        )
+        _policy(config, expert, uid, write=True)
+        if expert.get("individualVisibilityEnabled") is not True:
+            raise Unavailable()
+        if not _is_visible(account):
+            raise Denied()
+        if (not trusted or trusted.get("owner") != owner or trusted.get("status") != "published"
+                or trusted.get("publicationId") != media_id or not media or media.get("ownerKey") != owner
+                or media.get("status") != "published"):
+            raise Unavailable()
+        digest = media.get("sha256")
+        if (type(digest) is not str or not re.fullmatch(ID, digest)
+                or trusted.get("reviewSha256") != digest):
+            raise Unavailable()
+        target = "visible" if visible else "hidden"
+        current = media.get("publicationVisibility", "visible")
+        if current not in ("visible", "hidden"):
+            raise Conflict()
+        result = {"status": "published" if visible else "hidden", "id": media_id}
+        if current == target:
+            return result
+        writes = [{"update": {"name": db.path(paths[3]), "fields": fields({"publicationVisibility": target})},
+                   "updateMask": {"fieldPaths": ["publicationVisibility"]}, "currentDocument": {"exists": True}}]
+        if visible:
+            recent = (feed or {}).get("ids", [])
+            if (type(recent) is not list or len(recent) > 20
+                    or any(type(item) is not str or not re.fullmatch(ID, item) for item in recent)
+                    or len(set(recent)) != len(recent)):
+                raise Conflict()
+            if media_id not in recent:
+                writes.append({"update": {"name": db.path(paths[5]), "fields": fields({"ids": ([media_id] + recent)[:20]})},
+                               "updateMask": {"fieldPaths": ["ids"]}})
+        db.request("commit", {"transaction": txn, "writes": writes})
+        committed = True
+        return result
+    finally:
+        if not committed:
+            try:
+                db.request("rollback", {"transaction": txn})
+            except Exception:
+                pass
 
 
 def _principal(env, verify):
@@ -325,10 +393,14 @@ def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezo
             elif slot and method == "GET":
                 actor = _principal(env, verify_firebase)
                 body = json.dumps(_slot_status(db, actor, int(slot[1]), clock)).encode()
-            elif owner and method == ("POST" if owner[2] == "publish" else "GET"):
+            elif owner and method == ("POST" if owner[2] in ("publish", "hide", "republish") else "GET"):
                 actor = _principal(env, verify_firebase)
                 if owner[2] == "acceptance-receipt":
                     result = _acceptance_receipt(db, actor, owner[1])
+                elif owner[2] in ("hide", "republish"):
+                    if env.get("CONTENT_LENGTH", "0") not in ("", "0"):
+                        raise ValueError()
+                    result = _change_publication_visibility(db, actor, owner[1], owner[2] == "republish")
                 elif method == "POST":
                     result = {"status": "published", "id": _publish(db, actor, owner[1], _confirmation(env), clock)}
                 else:

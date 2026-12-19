@@ -9,6 +9,7 @@ on:
       - '.github/workflows/community-gallery-hourly.yml'
       - 'README.md'
       - 'scripts/publish_github_gallery.py'
+      - 'scripts/firebase_gallery_sources.py'
   pull_request:
     paths:
       - '.github/workflows/community-gallery-hourly.yml'

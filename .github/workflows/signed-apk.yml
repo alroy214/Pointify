@@ -20,6 +20,8 @@ on:
       - 'scripts/publish_readme_gallery.py'
       - 'scripts/publish_github_gallery.py'
       - 'scripts/test_publish_github_gallery.py'
+      - 'scripts/firebase_gallery_sources.py'
+      - 'scripts/test_stage_github_gallery.py'
 permissions:
   contents: read
 jobs:

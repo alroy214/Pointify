@@ -5,7 +5,8 @@ import unittest
 from unittest.mock import patch
 
 from firebase_gallery_catalog import Unavailable
-from firebase_gallery_sources import PREFIX
+from firebase_gallery_sources import PREFIX, _expert_publication_time, _listed
+from firestore_server import Timestamp
 from stage_github_gallery import build
 
 README = """# Pointify
@@ -81,3 +82,27 @@ class GitHubGallery(unittest.TestCase):
         source.return_value = [{"sourceId": "fixture_1", "publishedAt": STAMP}], [], True, True
         with self.assertRaises(Unavailable):
             build(Firebase(), README, cutoff=CUTOFF)
+
+class ExpertPublicationClock(unittest.TestCase):
+    def test_expert_legacy_scan_keeps_unstamped_rows(self):
+        path = PREFIX + "/expertV2PublicMedia/" + "a" * 64
+        raw = {"name": path, "createTime": "2026-12-18T02:01:02Z",
+               "updateTime": "2026-12-19T01:00:00Z",
+               "fields": {"status": {"stringValue": "published"}}}
+        db = SimpleNamespace(path=lambda keys: PREFIX + "/" + "/".join(keys))
+        def query(method, endpoint, body):
+            self.assertEqual(body["transaction"], "same-snapshot")
+            self.assertEqual([x["field"]["fieldPath"] for x in body["structuredQuery"]["orderBy"]], ["__name__"])
+            return [{"document": raw}]
+        db.request = query
+        from firebase_gallery_catalog import ID
+        rows = _listed(db, "same-snapshot", "expertV2PublicMedia", ("status", "publishedAt"), ID, expert=True)
+        self.assertEqual(rows[0][1], raw["createTime"])
+
+    def test_explicit_timestamp_wins_and_bad_values_fail_closed(self):
+        explicit = Timestamp("2026-12-18T00:00:00Z")
+        self.assertEqual(_expert_publication_time({"publishedAt": explicit}, "2026-12-18T23:00:00Z"), explicit)
+        with self.assertRaises((Unavailable, ValueError, TypeError)):
+            _expert_publication_time({"publishedAt": None}, "2026-12-18T23:00:00Z")
+        with self.assertRaises((Unavailable, ValueError, TypeError)):
+            _expert_publication_time({}, None)

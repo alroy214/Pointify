@@ -11,13 +11,26 @@ PREFIX = "projects/pointify-community-preview/databases/(default)/documents"
 CAP = 48
 
 
-def _listed(db, tx, collection, mask, id_pattern):
+def _expert_publication_time(data, created):
+    # The trusted Expert gateway creates public media only at confirmation
+    # (exists:false) and binds it to the published job. Never use updateTime.
+    # See Firestore REST Document.createTime; only use the fallback after
+    # read_verified_sources has proved the exact trusted job and review.
+    moment = data.get("publishedAt") if "publishedAt" in data else Timestamp(created)
+    if not isinstance(moment, Timestamp):
+        raise Unavailable()
+    timestamp(moment.value)
+    return moment
+
+
+def _listed(db, tx, collection, mask, id_pattern, *, expert=False):
+    order = ("__name__",) if expert else ("publishedAt", "__name__")
     query = {"from": [{"collectionId": collection}],
              "select": {"fields": [{"fieldPath": k} for k in mask]},
              "where": {"fieldFilter": {"field": {"fieldPath": "status"}, "op": "EQUAL",
                                         "value": {"stringValue": "published"}}},
              "orderBy": [{"field": {"fieldPath": k}, "direction": "DESCENDING"}
-                         for k in ("publishedAt", "__name__")], "limit": CAP + 1}
+                         for k in order], "limit": CAP + 1}
     rows = db.request("POST", ":runQuery", {"transaction": tx, "structuredQuery": query})
     if type(rows) is not list or not rows or len(rows) > CAP + 2:
         raise Unavailable()
@@ -36,10 +49,10 @@ def _listed(db, tx, collection, mask, id_pattern):
         if not is_match(ident, id_pattern) or name != db.path((collection, ident)):
             raise Unavailable()
         data = decode_fields(doc["fields"])
-        moment = data.get("publishedAt")
+        moment = _expert_publication_time(data, doc.get("createTime")) if expert else data.get("publishedAt")
         if data.get("status") != "published" or not isinstance(moment, Timestamp):
             raise Unavailable()
-        current = timestamp(moment.value), name
+        current = name if expert else (timestamp(moment.value), name)
         if prior is not None and current >= prior:
             raise Unavailable()
         prior = current
@@ -109,7 +122,7 @@ def read_verified_sources(db, tx, *, include_presence=False):
                 row["visibility"] = presence
             vector.append(row)
         expert_fields = ("status", "ownerKey", "publishedAt", "mime", "hotspotX", "hotspotY")
-        for ident, moment, data in _listed(db, tx, "expertV2PublicMedia", expert_fields, ID):
+        for ident, moment, data in _listed(db, tx, "expertV2PublicMedia", expert_fields, ID, expert=True):
             if data.get("mime") != "image/png" or not all(
                     type(data.get(k)) in (int, float) and 0 <= data[k] <= 0.99
                     for k in ("hotspotX", "hotspotY")):
@@ -160,8 +173,24 @@ def package_selected_profile(db, tx, binding):
         raise Unavailable()
     if not _visible(db, tx, uid, visibility_key):
         raise Unavailable()
-    row, = db.read(tx, (collection, ident), mask=["status", "publishedAt", owner_field, *fields])
-    if (row is None or row.fields.get(owner_field) != owner_value
-            or row.fields.get("publishedAt") != Timestamp(binding["publishedAt"])):
+    mask = ["status", "publishedAt", owner_field, *fields]
+    if kind == "expert":
+        # BatchGet retains createTime even when document fields are masked.
+        # Match the exact path and timestamp again before serializing pixels.
+        name = db.path((collection, ident))
+        rows = db.request("POST", ":batchGet", {"documents": [name], "transaction": tx,
+                                               "mask": {"fieldPaths": mask}})
+        found = rows[0].get("found") if isinstance(rows, list) and len(rows) == 1 and isinstance(rows[0], dict) else None
+        if not isinstance(found, dict) or found.get("name") != name or not rows[0].get("readTime"):
+            raise Unavailable()
+        data = decode_fields(found.get("fields", {}))
+        moment = _expert_publication_time(data, found.get("createTime"))
+    else:
+        row, = db.read(tx, (collection, ident), mask=mask)
+        if row is None:
+            raise Unavailable()
+        data, moment = row.fields, row.fields.get("publishedAt")
+    if (data.get(owner_field) != owner_value or not isinstance(moment, Timestamp)
+            or timestamp(moment.value) != timestamp(binding["publishedAt"])):
         raise Unavailable()
-    return profile_artifact(kind, row.fields, owner_visible=True)
+    return profile_artifact(kind, data, owner_visible=True)

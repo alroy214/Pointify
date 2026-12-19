@@ -2,7 +2,6 @@
 from base64 import b64decode
 from datetime import datetime, timezone
 from hashlib import sha256
-from io import BytesIO
 from xml.etree import ElementTree
 import argparse
 import json
@@ -37,7 +36,6 @@ def cursor_caption(kind, profile):
 
 
 def preview_png(kind, profile):
-    from PIL import Image
     if kind == "vector":
         from cairosvg import svg2png
         svg = vector_svg(profile)
@@ -52,22 +50,9 @@ def preview_png(kind, profile):
             path.set("stroke-width", f'{float(path.attrib["stroke-width"]) * 24 / 100:.8g}')
             svg = ElementTree.tostring(root)
         return svg2png(bytestring=svg, output_width=100, output_height=100)
-    source = b64decode(json.loads(profile)["image"], validate=True)
-    with Image.open(BytesIO(source), formats=("PNG",)) as opened:
-        if not 1 <= opened.width <= 256 or not 1 <= opened.height <= 256:
-            raise Unavailable()
-        if (opened.width, opened.height) == (100, 100):
-            return source
-        scale = 100 / max(opened.size)
-        pixels = opened.convert("RGBA").resize(
-            (max(1, round(opened.width * scale)), max(1, round(opened.height * scale))),
-            Image.Resampling.NEAREST,
-        )
-        canvas = Image.new("RGBA", (100, 100))
-        canvas.alpha_composite(pixels, ((100 - pixels.width) // 2, (100 - pixels.height) // 2))
-        output = BytesIO()
-        canvas.save(output, format="PNG")
-        return output.getvalue()
+    # Expert metadata and the image digest have already been validated against
+    # Firestore in package_selected_profile; do not re-encode the stored PNG.
+    return b64decode(json.loads(profile)["image"], validate=True)
 
 
 def build(db, readme, *, cutoff):
@@ -99,7 +84,8 @@ def build(db, readme, *, cutoff):
             files[file_name], files[preview_name] = profile, preview
             label = cursor_caption(kind, profile)
             headings.append(f"**{label}**")
-            images.append(f'<img src="{ASSETS}{preview_name}" alt="{label} cursor" width="78">')
+            images.append(f'<a href="docs/community-gallery-previews.md#{stem}">'
+                          f'<img src="{ASSETS}{preview_name}" alt="{label} cursor" width="78"></a>')
             links.append(f"[Download]({ASSETS}{file_name})")
         if selected:
             lines.extend("| " + " | ".join(row) + " |" for row in (headings, [":---:"] * len(headings), images, links))

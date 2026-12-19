@@ -1,4 +1,4 @@
-from base64 import b64encode
+from base64 import b64decode, b64encode
 from hashlib import sha256
 from io import BytesIO
 import json
@@ -82,15 +82,18 @@ class GitHubGallery(unittest.TestCase):
         self.assertEqual(len(files), 7)
         pngs = [value for name, value in files.items() if name.endswith(".png")]
         self.assertEqual(len(pngs), 3)
-        for png in pngs:
+        for png, expected in zip(pngs, [(100, 100), (8, 16), (100, 100)], strict=True):
             with Image.open(BytesIO(png), formats=("PNG",)) as decoded:
-                self.assertEqual(decoded.size, (100, 100))
+                self.assertEqual(decoded.size, expected)
                 self.assertEqual(decoded.mode, "RGBA")
                 self.assertGreater(decoded.getbbox()[2], 0)
+        source_profile = mock_package(Firebase(), "same-snapshot", {"kind": "expert"})
+        self.assertEqual(pngs[1], b64decode(json.loads(source_profile)["image"]))
         text = files["README.md"].decode()
         self.assertIn("| **Vector** | **Expert** | **Vector** |", text)
         self.assertIn("| :---: | :---: | :---: |", text)
         self.assertEqual(text.count('width="78"'), 3)
+        self.assertEqual(text.count('href="docs/community-gallery-previews.md#cursor-'), 3)
         self.assertEqual(sum("| [Download]" in line for line in text.splitlines()), 1)
         self.assertIn("| **Neon Edge** | **Amethyst** | **Phantom** |", text)
         self.assertTrue(text.endswith("footer\n"))

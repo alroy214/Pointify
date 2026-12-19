@@ -79,6 +79,48 @@ publication events of either type must reuse it; never synthesize a second
 alias or infer enrollment from a past scan. The operator then uses the one
 current owned inventory. Do not change legacy pilot exact-GET behavior.
 
+## Why there is no safe shared issuer yet
+
+- **Regular:** the installed owner flows in `FirestoreCommunityRepository.kt`
+  (`publishDraft`, `publishDraftWithIncarnation`, `publishOwnDraft`) commit
+  `status=published` and server `updatedAt` directly to the authorized
+  `designs/<uid>_<slot>` document. The client receives success, not a private,
+  trusted publication receipt containing an explicit creation-vs-reveal
+  transition and canonical `publishedAt`. `updatedAt` can change for unrelated
+  edits; `createdAt` is a draft timestamp. Neither may be repurposed to enroll
+  a creator after cutover.
+- **Expert:** the reviewed parallel-operation gateway in #389/#390 has
+  an opt-in authenticated `publication_gateway._publish` transaction
+  that writes explicit `publishedAt` with the canonical media and ready
+  receipt. Its private operation binding is per **publication** and Auth
+  generation, not a unique per-creator reservation. #392 waits for and
+  verifies that receipt; it does not issue aliases.
+- **Shared authority:** the existing `publicCreatorIndexBindings/<alias>`
+  key is deliberately opaque and unique per generated alias, not a
+  reservation addressed by the account generation. The #353 fixture
+  accepts a manually reviewed Vector alias and rejects collisions, but
+  two different random keys can both be absent. A transaction that only
+  checks for an absent random alias (or rechecks an unchanged owner row)
+  cannot prevent concurrent first Regular/Expert events from creating
+  two aliases.
+
+A future approved integration must provide both of these interfaces:
+(1) a trusted post-commit Regular receipt from a verified real public
+transition, matching the explicit Expert event/actor/generation/cutover
+contract, and (2) one transactional reservation on the **existing private
+account-generation authority** or an already-approved equivalent
+owner-generation serialization point, atomically paired with creation of
+the existing alias binding. It must read back the winning committed alias
+on collision or retry. An opaque alias is never derived from a public
+label, raw owner ID, client assertion, scan time, or guessed key. There
+is no approved shared reservation field or consumer today. Do not add a
+second creator registry or alter private authority/rules from this
+read-only draft.
+
+Until then leave the creator link disabled and the existing published
+cursor pages unchanged; a repeatable GitHub review bundle is not a
+publication or ownership grant.
+
 ## Later publish sequencing, separate from this draft
 
 1. Recheck the exact canonical inventory and old managed manifest under

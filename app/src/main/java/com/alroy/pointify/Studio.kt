@@ -901,7 +901,7 @@ internal class StudioNavigationState(
     fun confirmExit() {
         val destination = pendingExit ?: return
         pendingExit = null
-        leaveEditor(destination)
+        go(destination, restoreEditor = true)
     }
 
     fun resetToHome() {
@@ -921,7 +921,7 @@ internal class StudioNavigationState(
             return
         }
         cancelPreview()
-        if (editor.isDirty) pendingExit = destination else leaveEditor(destination)
+        if (editor.isDirty) pendingExit = destination else go(destination, restoreEditor = true)
     }
 
     private fun finishEditor() {
@@ -929,12 +929,8 @@ internal class StudioNavigationState(
         editor.restoreFromHome()
     }
 
-    private fun leaveEditor(destination: StudioDestination) {
-        finishEditor()
-        go(destination)
-    }
-
-    private fun go(destination: StudioDestination) {
+    private fun go(destination: StudioDestination, restoreEditor: Boolean = false) {
+        if (restoreEditor) finishEditor()
         when (destination) {
             StudioDestination.NewEditor -> {
                 openDetail(Screen.Editor, DetailAnchor.Top)

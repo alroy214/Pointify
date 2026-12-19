@@ -52,8 +52,6 @@ Start with a preset, customize the shape and click point, then save it to your l
 | [Download](https://github.com/alroy214/Pointify/releases/download/community-gallery/cursor-c257ce90c6e3e3ea34d8fb3ed01f5c8aba08475ece19909b736741241e3c72e3.pointify) | [Download](https://github.com/alroy214/Pointify/releases/download/community-gallery/cursor-56f0aa59b06f5ba84cce6df9264c9c1b9d4c2b12542dc51fd2603ac18a118407.pointify) | [Download](https://github.com/alroy214/Pointify/releases/download/community-gallery/cursor-6866a9ee8f1b561fbe46feadf6e38cc2077c1e8841f77ff278a4ca202b01c594.pointify) |
 <!-- community-gallery:end -->
 
-[View a public creator profile (Preview)](https://alroy214.github.io/Pointify/creator/?creator=ad0ba6aab6c0b3c0ce02e5294a93dab8)
-
 Download a `.pointify` file and choose **Import design** in the app to add it to your library.
 
 ## Getting started

@@ -1,10 +1,10 @@
 """One explicitly approved synthetic Expert fixture, never a broad gallery materializer."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from hashlib import sha256
 
-from firebase_gallery_attribution import UID, is_match
-from firebase_gallery_catalog import ID, Unavailable
+from firebase_gallery_attribution import UID, is_match, resolve_expert_owner
+from firebase_gallery_catalog import ID, Unavailable, timestamp
 from firebase_gallery_expert_asset import checked_expert_asset_record
 from firebase_gallery_projection import _same_fields, plan, token
 from firebase_gallery_sources import PREFIX
@@ -122,19 +122,20 @@ def reconcile_expert_fixture(db, permit, *, apply=False):
     return _reconcile(db, permit, apply=apply, activation_only=False)
 
 
-def activate_expert_fixture(db, receipt, *, apply=False, bootstrap=False):
+def activate_expert_fixture(db, receipt, *, apply=False, bootstrap=False, backfill_legacy=False):
     """Pin the trusted Preview route and refuse retired data, even on operator ADC."""
     if type(db) is not Firestore or db.prefix != PREFIX or db.preview_operator_quota is not True:
         raise Unavailable()
-    if type(apply) is not bool or type(bootstrap) is not bool:
+    if (not all(type(flag) is bool for flag in (apply, bootstrap, backfill_legacy))
+            or (backfill_legacy and not bootstrap)):
         raise Unavailable()
     permit = ExpertFixturePermit.parse(receipt)
     if bootstrap:
-        return _bootstrap(db, permit, apply=apply)
+        return _bootstrap(db, permit, apply=apply, backfill_legacy=backfill_legacy)
     return _reconcile(db, permit, apply=apply, activation_only=True)
 
 
-def _bootstrap(db, permit, *, apply):
+def _bootstrap(db, permit, *, apply, backfill_legacy):
     """Publish the first exact candidate only when every target is absent."""
     paths = _fixture_documents(permit)
     index_path = ("communityGalleryCandidates", "latest")
@@ -150,8 +151,15 @@ def _bootstrap(db, permit, *, apply):
         if any(row is not None for row in (prior_meta, asset, binding, index, public)) or source is None:
             raise Unavailable()
         at = source.fields.get("publishedAt")
+        canonical_write = None
+        if "publishedAt" not in source.fields and backfill_legacy:
+            at = _legacy_expert_publication_time(db, tx, source, permit)
+            canonical_write = db.write(paths[12], {"publishedAt": at}, version=source.version)
+            canonical_write["updateMask"] = {"fieldPaths": ["publishedAt"]}
+            # Apply existing asset checks to the exact canonical post-commit state.
+            rows = list(rows)
+            rows[12] = replace(source, fields={**source.fields, "publishedAt": at})
         if type(at) is not Timestamp:
-            # Guest Rules require equality with the stored canonical timestamp.
             raise Unavailable()
         candidate = {
             "sourceId": permit.publication, "ownerUid": permit.owner, "publishedAt": at.value,
@@ -176,10 +184,27 @@ def _bootstrap(db, permit, *, apply):
                 (paths[-2], asset_values), (paths[-1], binding_values),
             )
         ]
+        if canonical_write is not None:
+            writes.insert(0, canonical_write)
         return ({"eligible": True, "wouldWrite": len(writes), "applied": apply},
                 writes if apply else [])
 
     return db.transact(initialize, read_only=not apply)
+
+
+def _legacy_expert_publication_time(db, tx, source, permit):
+    """Use Firestore creation time only after the trusted publication join."""
+    owner_key = sha256(permit.owner.encode("ascii")).hexdigest()
+    data = source.fields
+    if ("publishedAt" in data or data.get("status") != "published"
+            or data.get("publicationVisibility", "visible") != "visible"
+            or data.get("ownerKey") != owner_key or data.get("sha256") != permit.digest
+            or data.get("mime") != "image/png" or type(source.created) is not str
+            or type(source.version) is not str or not source.version
+            or resolve_expert_owner(db, tx, permit.publication, owner_key) != permit.owner):
+        raise Unavailable()
+    timestamp(source.created)
+    return Timestamp(source.created)
 
 
 def _check_index(rows, permit, desired):

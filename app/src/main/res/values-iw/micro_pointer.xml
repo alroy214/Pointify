@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="micro_pointer_option">סמן קטן</string>
-    <string name="micro_pointer_hint">קצה החץ הוא נקודת הלחיצה.</string>
+    <string name="micro_pointer_hint">קצה הסימן הוא נקודת הלחיצה.</string>
 </resources>

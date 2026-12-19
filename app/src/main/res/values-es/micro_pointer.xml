@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="micro_pointer_option">Micropuntero</string>
-    <string name="micro_pointer_hint">La punta de la flecha marca el clic.</string>
+    <string name="micro_pointer_hint">La punta de la marca indica el punto de clic.</string>
 </resources>

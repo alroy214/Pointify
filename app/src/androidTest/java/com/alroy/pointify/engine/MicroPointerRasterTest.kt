@@ -67,7 +67,7 @@ class MicroPointerRasterTest {
             assertEquals(edge * .71f, rendered.x, .01f)
             assertEquals(edge * .41f, rendered.y, .01f)
             assertTrue(
-                rendered.bitmap.getPixel(rendered.x.toInt() + 2, rendered.y.toInt() + 3) != 0
+                rendered.bitmap.getPixel(rendered.x.toInt() + 1, rendered.y.toInt() + 1) != 0
             )
             assertEquals(legacy, moved.resetHotspot())
             assertEquals(.38f, moved.copy(microPointer = false).clickX, 0f)
@@ -81,7 +81,7 @@ class MicroPointerRasterTest {
     }
 
     @Test
-    fun miniArrowStaysVisibleWithNativeHotspotAtEveryCorner() {
+    fun miniTagStaysVisibleWithNativeHotspotAtEveryCorner() {
         val image = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
         try {
             val design = PointerDesign(imageId = "transparent", microPointer = true)
@@ -92,6 +92,30 @@ class MicroPointerRasterTest {
             }
         } finally {
             image.recycle()
+        }
+    }
+
+    @Test
+    fun miniTagHasDarkInkAndAPaleRimInACompactRegion() {
+        val design = PointerDesign(imageId = "transparent", microPointer = true)
+            .withClickX(.68f).withClickY(.12f)
+        val source = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+        val rendered = PointerRenderer.render(design, 3f, source)
+        try {
+            val edge = rendered.bitmap.width
+            val pixels = pixels(rendered.bitmap)
+            val marked = pixels.indices.filter { Color.alpha(pixels[it]) != 0 }
+            assertTrue(marked.any { Color.red(pixels[it]) < 70 })
+            assertTrue(marked.any { Color.red(pixels[it]) > 230 })
+            val width = marked.maxOf { it % edge } - marked.minOf { it % edge } + 1
+            val height = marked.maxOf { it / edge } - marked.minOf { it / edge } + 1
+            assertTrue(width <= edge * .16f + 2)
+            assertTrue(height <= edge * .16f + 2)
+            assertEquals(edge * .68f, rendered.x, .01f)
+            assertEquals(edge * .12f, rendered.y, .01f)
+        } finally {
+            rendered.bitmap.recycle()
+            source.recycle()
         }
     }
 

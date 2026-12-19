@@ -70,6 +70,36 @@ class GitHubPublish(unittest.TestCase):
         self.assertEqual((1, 0, False), publish(gh, FRESH, FILES))
         self.assertEqual(gh.calls, [])
 
+    def test_retirement_waits_for_exact_live_preview_links_and_preserves_unmanaged_assets(self):
+        gh = GitHub()
+        png = STEM + ".png"
+        image = f'<img src="{ASSETS}{png}" alt="Fire cursor" width="78">'
+        wrapped = f'<a href="docs/community-gallery-previews/{STEM}.md">{image}</a>'
+        block = (
+            "\n### Latest from the Community\n\n| **Fire** |\n| :---: |\n"
+            f"| {image} |\n| [Download]({ASSETS}{STEM}.pointify) |\n"
+        )
+        desired = {STEM + ".pointify": FILES[STEM + ".pointify"], png: b"png fixture"}
+        gh.current["other.zip"] = asset("other.zip", b"untouched", 24)
+        gh.readme_content = SOURCE.replace("\nold\n", block.replace(image, wrapped.replace(STEM, OLD, 1)))
+        self.assertEqual((1, 0, True), publish(gh, block, desired))
+        self.assertIn(OLD + ".svg", gh.current)
+        gh.readme_content = SOURCE.replace("\nold\n", block.replace(image, wrapped))
+        self.assertEqual((1, 1, False), publish(gh, block, desired))
+        self.assertNotIn(OLD + ".svg", gh.current)
+        self.assertIn("other.zip", gh.current)
+
+    def test_retirement_aborts_if_the_live_readme_moves(self):
+        class MovingReadme(GitHub):
+            def readme(self):
+                return self.readme_content, "before" if self.candidate is None else "after"
+
+        gh = MovingReadme()
+        gh.readme_content = SOURCE.replace("\nold\n", FRESH)
+        with self.assertRaisesRegex(Halt, "README changed before asset retirement"):
+            publish(gh, FRESH, FILES)
+        self.assertIn(OLD + ".svg", gh.current)
+
     def test_same_live_block_replaces_stale_candidate(self):
         gh = GitHub()
         empty = "\n### Latest from the Community\n\nNo public Community cursors are available right now.\n"

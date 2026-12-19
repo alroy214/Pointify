@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
@@ -24,27 +25,40 @@ class MicroPointerRtlTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
-    fun markerRendersInPhysicalTopLeftEvenInRtl() {
+    fun markerKeepsLegacyTopLeftAndFollowsBothPhysicalAxesInRtl() {
         val background = Color.Magenta
+        val initial = PointerDesign(microPointer = true)
+        val design = mutableStateOf(initial)
         compose.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 val bounds = Modifier.size(64.dp)
                 Box(bounds.background(background).testTag("micro-rtl-canvas")) {
-                    MicroPointerMarker(bounds, PointerDesign(microPointer = true))
+                    MicroPointerMarker(bounds, design.value)
                 }
             }
         }
+        assertMarkerIsInHalf(background, lowerRight = false)
+        compose.runOnIdle { design.value = initial.withClickX(.73f).withClickY(.69f) }
+        assertMarkerIsInHalf(background, lowerRight = true)
+    }
+
+    private fun assertMarkerIsInHalf(background: Color, lowerRight: Boolean) {
         val pixels = compose.onNodeWithTag("micro-rtl-canvas").captureToImage().toPixelMap()
-        var leftTop = 0
+        var inExpectedHalf = 0
         var elsewhere = 0
         for (y in 0 until pixels.height) {
             for (x in 0 until pixels.width) {
                 if (pixels[x, y] != background) {
-                    if (x < pixels.width / 2 && y < pixels.height / 2) leftTop++ else elsewhere++
+                    val expected = if (lowerRight) {
+                        x >= pixels.width / 2 && y >= pixels.height / 2
+                    } else {
+                        x < pixels.width / 2 && y < pixels.height / 2
+                    }
+                    if (expected) inExpectedHalf++ else elsewhere++
                 }
             }
         }
-        assertTrue(leftTop > 0)
+        assertTrue(inExpectedHalf > 0)
         assertEquals(0, elsewhere)
     }
 }

@@ -90,6 +90,13 @@ def exercise(port):
     request("/" + names[VECTOR], want=403)
     request("/" + names[EXPERT])
     write(vector, data=fixture_vector, published_at=True)
+    # Individual Expert visibility is independent of account and legacy publication status.
+    for marker in ("hidden", "unknown", None):
+        write(expert, data={**fixture_expert, "publicationVisibility": marker}, published_at=True)
+        request("/" + names[EXPERT], want=403)
+        request("/" + names[VECTOR])
+    write(expert, data={**fixture_expert, "publicationVisibility": "visible"}, published_at=True)
+    request("/" + names[EXPERT])
     write("communityAccountVisibility/" + KEY, data={"state": "hidden"})
     request("/" + names[EXPERT], want=403)
     request("/" + names[VECTOR])

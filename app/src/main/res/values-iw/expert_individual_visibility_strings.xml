@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="expert_individual_hidden">הסמן מוסתר מהקהילה</string>
+    <string name="expert_individual_hide">הסתרת סמן</string>
+    <string name="expert_individual_republish">פרסום מחדש</string>
+</resources>

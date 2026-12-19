@@ -16,6 +16,7 @@ MAX_REPLY = 360_000
 ROUTES = (
     ("dispatch", "POST", re.compile(r"slots/(?:10|[1-9])/dispatch")),
     ("confirm", "POST", re.compile(r"jobs/[0-9a-f]{64}/publish")),
+    ("visibility", "POST", re.compile(r"jobs/[0-9a-f]{64}/(?:hide|republish)")),
     ("get", "GET", re.compile(r"(?:catalog|slots/(?:10|[1-9])|jobs/[0-9a-f]{64}(?:/(?:review|acceptance-receipt))?|public/[0-9a-f]{64})")),
 )
 

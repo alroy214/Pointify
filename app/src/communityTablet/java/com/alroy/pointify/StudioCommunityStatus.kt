@@ -8,6 +8,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -33,13 +34,13 @@ internal fun StudioCommunityStatus(state: NativeHostState, profile: SavedPointer
     val owned = state.controllers?.ownPublications
     val ownedState = owned?.state?.collectAsState()?.value
     var checking by remember(owner, uid, profile, owned, ownedState) { mutableStateOf(false) }
-    var checked by remember(owner, uid, profile, owned, ownedState) { mutableStateOf<Int?>(null) }
+    var checked by remember(owner, uid, profile, owned, ownedState) { mutableStateOf<StudioStatusCheck?>(null) }
     var unavailable by remember(owner, uid, profile, owned, ownedState) { mutableStateOf(false) }
     val active = profile?.let { state.studioShares.phase(uid, it) }
     val label = when {
         checking -> R.string.studio_community_checking
         active == StudioSharePhase.Publishing -> R.string.library_community_publishing
-        checked != null -> checked ?: R.string.studio_community_status
+        checked != null -> checked?.label ?: R.string.studio_community_status
         else -> R.string.studio_community_status
     }
     val issue = statusIssue(state.localShareSaveFailed, unavailable, active)
@@ -66,8 +67,57 @@ internal fun StudioCommunityStatus(state: NativeHostState, profile: SavedPointer
                 }
             }
         ) { Text(stringResource(label)) }
+        val expert = checked?.expert
+        if (uid != null && profile != null && expert != null && expert.job.individualVisibilityEnabled) {
+            key(owner, uid, profile) {
+                StudioExpertVisibilityButton(context, state, uid, profile, expert) { changed ->
+                    checked = changed?.let { StudioStatusCheck(it.label, it) }
+                    unavailable = changed == null
+                }
+            }
+        }
         issue?.let { Text(stringResource(it), style = MaterialTheme.typography.labelSmall) }
     }
+}
+
+private data class StudioStatusCheck(val label: Int, val expert: ExpertStudioVisibility? = null)
+
+@Composable
+private fun StudioExpertVisibilityButton(
+    context: Context,
+    state: NativeHostState,
+    uid: String,
+    profile: SavedPointer,
+    reviewed: ExpertStudioVisibility,
+    onChange: (ExpertStudioVisibility?) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var busy by remember(reviewed) { mutableStateOf(false) }
+    val actionLabel = if (reviewed.job.status == "hidden") {
+        R.string.expert_individual_republish
+    } else {
+        R.string.expert_individual_hide
+    }
+    TextButton(
+        enabled = !busy,
+        modifier = Modifier.testTag("studio-expert-visibility"),
+        onClick = {
+            if (!busy) {
+                busy = true
+                scope.launch {
+                    try {
+                        onChange(updateExpertStudioVisibility(context, state, uid, profile, reviewed))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        onChange(null)
+                    } finally {
+                        busy = false
+                    }
+                }
+            }
+        }
+    ) { Text(stringResource(actionLabel)) }
 }
 
 private suspend fun readStudioStatus(
@@ -75,15 +125,15 @@ private suspend fun readStudioStatus(
     state: NativeHostState,
     uid: String?,
     profile: SavedPointer?
-): Int? {
+): StudioStatusCheck? {
     if (uid == null || profile == null) return null
     val link = withContext(Dispatchers.IO) {
         readLinks(context, uid, listOf(profile), state.bridge)[profile.id]
     }
     return if (link != null) {
-        readLinkedStudioStatus(state, uid, profile, link)
+        readLinkedStudioStatus(state, uid, profile, link)?.let { StudioStatusCheck(it) }
     } else {
-        readExpertStudioStatus(context, state, uid, profile)
+        readExpertStudioStatus(context, state, uid, profile)?.let { StudioStatusCheck(it.label, it) }
     }
 }
 

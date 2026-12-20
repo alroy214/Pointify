@@ -1,6 +1,12 @@
 name: Verify complete Pointify cursor library
 on:
   workflow_dispatch:
+    inputs:
+      operation:
+        description: Verify the exact library or prove its current delta without writes
+        type: choice
+        default: verify
+        options: [verify, delta-proof]
 
 permissions: {}
 
@@ -24,7 +30,15 @@ jobs:
       - name: Install pinned image import dependency
         run: python -m pip install --disable-pip-version-check 'Pillow==13.0.0'
       - name: Verify complete cursor library without publication
+        if: inputs.operation != 'delta-proof'
         env:
           PYTHONDONTWRITEBYTECODE: '1'
           PYTHONPATH: scripts:prototypes/expert-community-publisher
         run: python scripts/verify_public_cursor_library_workflow.py
+      - name: Prove full-library delta without modifying GitHub or Firebase
+        if: inputs.operation == 'delta-proof'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONDONTWRITEBYTECODE: '1'
+          PYTHONPATH: scripts:prototypes/expert-community-publisher
+        run: python scripts/prove_public_cursor_library_delta.py

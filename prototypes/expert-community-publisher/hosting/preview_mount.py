@@ -102,7 +102,7 @@ def trusted_worker_bearer(raw):
             and compare_digest(raw, "Bearer " + key))
 
 
-def make_client_wsgi(oauth_token, role, *, worker=None):
+def make_client_wsgi(oauth_token, role, *, worker=None, gallery_wake=None):
     from pointify_recipe_worker import PreviewFirestore, create_wsgi
     from protected_primary import preview_primary_bridge
     from publication_gateway import make_publication_wsgi
@@ -111,9 +111,10 @@ def make_client_wsgi(oauth_token, role, *, worker=None):
     db = PreviewFirestore(oauth_token)
     publication = make_publication_wsgi(
         db, project_token,
-        parallel_operations=(role == "primary"
+        wake_operation=gallery_wake,
+        parallel_operations=((role == "primary" or gallery_wake is not None)
                              and os.getenv("POINTIFY_EXPERT_PUBLISH_OPERATION_BROKER") == "1"),
-        visibility_operations=(role == "primary"
+        visibility_operations=((role == "primary" or gallery_wake is not None)
                                and os.getenv("POINTIFY_EXPERT_VISIBILITY_OPERATION_BROKER") == "1"),
     )
     worker_enabled = os.getenv("POINTIFY_WORKER_ENABLED") == "1"

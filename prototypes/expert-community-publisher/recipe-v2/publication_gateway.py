@@ -290,7 +290,7 @@ def _gallery_authority_writes(db, tx, uid, media_id, digest, operation, generati
     return [_operation_create(db, auth_path, reverse), advance]
 
 
-def _publish(db, uid, job, reviewed, clock, *, parallel_operations=False, expected_operation=None):
+def _publish(db, uid, job, reviewed, clock, *, parallel_operations=False, expected_operation=None, wake_operation=None):
     owner, identifier = _owner_id(uid, job)
     doc_id = sha256(identifier.encode()).hexdigest()
     paths = ("config/community", "config/expertRecipeQueue", f"expertV2TrustedJobs/{identifier}",
@@ -348,7 +348,10 @@ def _publish(db, uid, job, reviewed, clock, *, parallel_operations=False, expect
                     db.request("rollback", {"transaction": txn})
                 committed = True
                 # First commit wakes GitHub while the trusted final transaction continues.
-                return _publish(db, uid, job, reviewed, clock, parallel_operations=True, expected_operation=operation)
+                if wake_operation:
+                    wake_operation(operation, early=True)
+                return _publish(db, uid, job, reviewed, clock, parallel_operations=True,
+                                expected_operation=operation, wake_operation=wake_operation)
             utc = now.astimezone(timezone.utc)
             since_epoch = utc - datetime(1970, 1, 1, tzinfo=timezone.utc)
             micros = (since_epoch.days * 86400 + since_epoch.seconds) * 1_000_000 + since_epoch.microseconds
@@ -380,6 +383,8 @@ def _publish(db, uid, job, reviewed, clock, *, parallel_operations=False, expect
             *authority_writes,
         ]})
         committed = True
+        if ready_write is not None and wake_operation:
+            wake_operation(operation, early=False)
         return doc_id
     finally:
         if not committed:
@@ -478,7 +483,7 @@ def _exact_update(db, path, fields_value, version, *, mask=None):
     return write
 
 
-def _visibility_operation(db, uid, job, intent, clock, *, expected_operation=None):
+def _visibility_operation(db, uid, job, intent, clock, *, expected_operation=None, wake_operation=None):
     owner, identifier = _owner_id(uid, job)
     public = sha256(identifier.encode("ascii")).hexdigest()
     canonical = f"expertV2PublicMedia/{public}"
@@ -576,7 +581,10 @@ def _visibility_operation(db, uid, job, intent, clock, *, expected_operation=Non
                     writes.append(_operation_create(db, lock_path, locked))
                 db.request("commit", {"transaction": txn, "writes": writes})
             closed = True
-            return _visibility_operation(db, uid, job, intent, clock, expected_operation=operation)
+            if wake_operation:
+                wake_operation(operation, early=True)
+            return _visibility_operation(db, uid, job, intent, clock, expected_operation=operation,
+                                         wake_operation=wake_operation)
 
         if old_binding is None:
             raise Conflict()
@@ -592,6 +600,8 @@ def _visibility_operation(db, uid, job, intent, clock, *, expected_operation=Non
             *authority,
         ]})
         closed = True
+        if wake_operation:
+            wake_operation(operation, early=False)
         return {"status": "applied", "hidden": intent["hidden"]}
     finally:
         if not closed:
@@ -600,7 +610,7 @@ def _visibility_operation(db, uid, job, intent, clock, *, expected_operation=Non
             except Exception:
                 pass
 
-def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezone.utc), *, parallel_operations=False, visibility_operations=False):
+def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezone.utc), *, parallel_operations=False, visibility_operations=False, wake_operation=None):
     """verify_firebase must validate project, issuer, timestamp and signature, never decode-only."""
     def app(env, start):
         path, method = env.get("PATH_INFO", ""), env.get("REQUEST_METHOD")
@@ -623,10 +633,12 @@ def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezo
                 if owner[2] == "acceptance-receipt":
                     result = _acceptance_receipt(db, actor, owner[1])
                 elif owner[2] == "visibility":
-                    result = _visibility_operation(db, actor, owner[1], _visibility_request(env), clock)
+                    result = _visibility_operation(db, actor, owner[1], _visibility_request(env), clock,
+                                                   wake_operation=wake_operation)
                 elif method == "POST":
                     result = {"status": "published", "id": _publish(
-                        db, actor, owner[1], _confirmation(env), clock, parallel_operations=parallel_operations
+                        db, actor, owner[1], _confirmation(env), clock, parallel_operations=parallel_operations,
+                        wake_operation=wake_operation,
                     )}
                 else:
                     result = _status(db, actor, owner[1], owner[2] == "review", clock)

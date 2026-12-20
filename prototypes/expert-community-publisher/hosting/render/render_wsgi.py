@@ -7,6 +7,29 @@ DISPATCH = "/v2/community/expert/worker"
 REGULAR_PROOF = "/api/expert/v2/regular/gallery-proof"
 REGULAR_ASSETS = "/api/expert/v2/regular/gallery-assets"
 CATALOG_TOP_THREE = "/api/expert/v2/gallery/top-three-snapshot"
+_CATALOG_RUNTIME = "POINTIFY_RENDER_GALLERY_TOP_THREE_OIDC_V1"
+_SENDER_RUNTIME = "POINTIFY_RENDER_REGULAR_GALLERY_DISPATCH_V1"
+_SENDER_SECRET = "POINTIFY_RENDER_POINTIFY_ACTIONS_DISPATCH_TOKEN_V1"
+_PREVIEW_RENDER = {
+    "RENDER": "true",
+    "RENDER_SERVICE_ID": "srv-dcdmtdnlot8c73926ue0",
+    "RENDER_EXTERNAL_URL": "https://pointify-expert-preview-backup.onrender.com",
+}
+
+
+def _configured_gallery_runtime(env, preview_enabled):
+    """Only the reviewed Render service can opt in; dormant modes never read secrets."""
+    if preview_enabled is not True or any(env.get(key) != value for key, value in _PREVIEW_RENDER.items()):
+        return False, None
+    catalog = env.get(_CATALOG_RUNTIME) == "1"
+    if env.get(_SENDER_RUNTIME) != "1":
+        return catalog, None
+    token = env.get(_SENDER_SECRET)
+    if not token:
+        return catalog, None
+    # An explicitly provisioned secret is needed here; its authorization is enforced by GitHub,
+    # not by its spelling or presence. Do not use historical/shared secrets as fallbacks.
+    return catalog, lambda: token
 
 
 def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, native_visibility=None, gallery=None,
@@ -109,6 +132,12 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
     from time import monotonic
     from preview_mount import PROJECT, adc_supplier, make_client_wsgi, trusted_worker_bearer
 
+    preview_enabled = enabled()
+    catalog_runtime, sender_runtime = _configured_gallery_runtime(os.environ, preview_enabled)
+    if regular_gallery_credential is None:
+        regular_gallery_credential = sender_runtime
+    catalog_enabled = preview_enabled and (catalog_snapshot_configured is True or catalog_runtime)
+
     worker_enabled = os.getenv("POINTIFY_WORKER_ENABLED") == "1"
     if worker_enabled:
         from pointify_recipe_worker import create_wsgi
@@ -207,11 +236,11 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
                   ("Cache-Control", "no-store"), ("Content-Length", str(len(payload)))])
             return [payload]
 
-    app = create_render_wsgi(worker, client if enabled() else None,
+    app = create_render_wsgi(worker, client if preview_enabled else None,
             check_worker_bearer=trusted_worker_bearer if worker_enabled else None, native_visibility=visibility,
-            gallery=gallery if enabled() and os.getenv("POINTIFY_GALLERY_DOWNLOADS_ENABLED") == "1" else None,
-            regular_proof=regular_proof if enabled() else None,
-            catalog_snapshot=catalog if enabled() and catalog_snapshot_configured is True else None)
+            gallery=gallery if preview_enabled and os.getenv("POINTIFY_GALLERY_DOWNLOADS_ENABLED") == "1" else None,
+            regular_proof=regular_proof if preview_enabled else None,
+            catalog_snapshot=catalog if catalog_enabled else None)
     # An app inherited from the arbiter retains the arbiter's PID.
     app.pointify_app_created_pid = os.getpid()
     return app

@@ -8,11 +8,12 @@ from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
 from time import monotonic
+from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
 
 from firebase_gallery_catalog import Unavailable
 from prepare_regular_gallery_workflow import (
-    REPO, REPO_ID, REF, WORKFLOW_REF, _mint_job_token, _open_private,
+    REPO, REPO_ID, REF, WORKFLOW_REF, OidcReadUnavailable, _mint_job_token, _open_private,
 )
 from publish_github_gallery import validate_bundle
 from regular_render_gallery_preflight import ORIGIN, _NoRedirect, _TOKEN, _hex, _pairs
@@ -35,7 +36,7 @@ def _workflow_token(env):
         "RUNNER_ENVIRONMENT": "github-hosted",
     }
     if any(env.get(field) != value for field, value in required.items()):
-        raise Unavailable()
+        raise OidcReadUnavailable("job-scope")
     # Environment/subject authority is checked in Render's signed JWT verifier, not by caller input.
     return _mint_job_token(env, AUDIENCE)
 
@@ -43,27 +44,34 @@ def _workflow_token(env):
 def _fetch(env):
     token = _workflow_token(env)
     if type(token) is not str or len(token) > 8192 or not _TOKEN.fullmatch(token):
-        raise Unavailable()
+        raise OidcReadUnavailable("oidc-jwt-rejected")
     req = Request(ENDPOINT, data=b"{}", method="POST", headers={
         "Authorization": "Bearer " + token, "Content-Type": "application/json",
         "Accept": "application/json", "Cache-Control": "no-store",
     })
     deadline = monotonic() + SECONDS
-    with build_opener(ProxyHandler({}), _NoRedirect()).open(req, timeout=SECONDS) as reply:
-        if (reply.status != 200 or reply.geturl() != ENDPOINT or reply.headers.get_content_type() != "application/json"
-                or reply.headers.get("Content-Encoding")):
-            raise Unavailable()
-        body = bytearray()
-        while True:
-            chunk = reply.read1(min(64 * 1024, BODY_MAX + 1 - len(body)))
-            if monotonic() >= deadline:
+    phase = "render-transport"
+    try:
+        with build_opener(ProxyHandler({}), _NoRedirect()).open(req, timeout=SECONDS) as reply:
+            phase = "render-response"
+            if (reply.status != 200 or reply.geturl() != ENDPOINT or reply.headers.get_content_type() != "application/json"
+                    or reply.headers.get("Content-Encoding")):
                 raise Unavailable()
-            if not chunk:
-                break
-            body.extend(chunk)
-            if len(body) > BODY_MAX:
-                raise Unavailable()
-    return json.loads(body, object_pairs_hook=_pairs)
+            body = bytearray()
+            while True:
+                chunk = reply.read1(min(64 * 1024, BODY_MAX + 1 - len(body)))
+                if monotonic() >= deadline:
+                    raise Unavailable()
+                if not chunk:
+                    break
+                body.extend(chunk)
+                if len(body) > BODY_MAX:
+                    raise Unavailable()
+        return json.loads(body, object_pairs_hook=_pairs)
+    except HTTPError as error:
+        raise OidcReadUnavailable("render-authorization" if error.code in (401, 403) else phase) from None
+    except Exception:
+        raise OidcReadUnavailable(phase) from None
 
 
 def _media(value, checksum, max_bytes):
@@ -125,8 +133,10 @@ def _files(readme, rows):
 
 def _stage_current_catalog(readme, env, review):
     """Keep candidate bytes and the live recheck inside one synchronous scope."""
+    phase = "snapshot-invalid"
     try:
         initial = _snapshot(_fetch(env))
+        phase = "review-staging"
         files = _files(readme, initial[1])
         with TemporaryDirectory(prefix="pointify-top-three-review-", dir=env["RUNNER_TEMP"]) as directory:
             folder = Path(directory)
@@ -138,13 +148,20 @@ def _stage_current_catalog(readme, env, review):
                 raise Unavailable()
             # Re-read after staging, before calling review; never turn missing into empty.
             def require_current():
-                if _snapshot(_fetch(env)) != initial:
-                    raise Unavailable()
+                latest = _fetch(env)
+                try:
+                    current = _snapshot(latest)
+                except Exception:
+                    raise OidcReadUnavailable("snapshot-invalid") from None
+                if current != initial:
+                    raise OidcReadUnavailable("snapshot-changed")
 
             require_current()
             review(folder, initial[0], require_current)
+    except OidcReadUnavailable:
+        raise
     except Exception:
-        raise Unavailable() from None
+        raise OidcReadUnavailable(phase) from None
 
 
 def stage_current_catalog(readme, env, review):

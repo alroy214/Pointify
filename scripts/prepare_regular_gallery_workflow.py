@@ -21,6 +21,21 @@ _TOKEN = re.compile(r"[A-Za-z0-9._~+/-]{1,8192}={0,2}")
 _ACTIONS_HOST = re.compile(r"(?:[a-z0-9-]+\.)+actions\.githubusercontent\.com")
 
 
+class OidcReadUnavailable(Unavailable):
+    """Only fixed internal stages, never runtime values or error strings."""
+
+    _LABELS = frozenset({
+        "job-scope", "oidc-endpoint-missing", "oidc-endpoint-rejected", "oidc-path-rejected", "oidc-query-rejected", "oidc-credential-missing",
+        "oidc-credential-rejected", "oidc-transport", "oidc-response", "oidc-jwt-rejected",
+        "render-authorization", "render-transport", "render-response", "snapshot-invalid",
+        "snapshot-changed", "review-staging",
+    })
+
+    def __init__(self, stage):
+        self.stage = stage if stage in self._LABELS else "review-staging"
+        super().__init__()
+
+
 def _approved(env):
     exact = {
         "GITHUB_REPOSITORY": REPO, "GITHUB_REPOSITORY_ID": REPO_ID,
@@ -39,22 +54,35 @@ def _request_token(env, audience):
 
 def _mint_job_token(env, audience):
     # Callers must perform their own exact workflow and audience checks before minting.
+    endpoint = env.get("ACTIONS_ID_TOKEN_REQUEST_URL")
+    if not endpoint:
+        raise OidcReadUnavailable("oidc-endpoint-missing")
+    phase = "oidc-endpoint-rejected"
     try:
-        endpoint = env["ACTIONS_ID_TOKEN_REQUEST_URL"]
         base = urlsplit(endpoint)
         if (len(endpoint) > 4096 or base.scheme != "https" or not _ACTIONS_HOST.fullmatch(base.hostname or "")
                 or base.username is not None or base.password is not None or base.port not in (None, 443)
-                or base.fragment or not base.path.startswith("/") or not base.path.endswith("/oidctoken")
-                or any(key == "audience" for key, _ in parse_qsl(base.query, max_num_fields=16))):
+                or base.fragment):
             raise Unavailable()
-        credential = env["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]
+        phase = "oidc-path-rejected"
+        if not base.path.startswith("/") or not base.path.endswith("/oidctoken"):
+            raise Unavailable()
+        phase = "oidc-query-rejected"
+        if any(key == "audience" for key, _ in parse_qsl(base.query, max_num_fields=16)):
+            raise Unavailable()
+        credential = env.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN")
+        if not credential:
+            raise OidcReadUnavailable("oidc-credential-missing")
+        phase = "oidc-credential-rejected"
         if not _TOKEN.fullmatch(credential):
             raise Unavailable()
         query = (base.query + "&" if base.query else "") + "audience=" + quote(audience, safe="")
         url = urlunsplit((base.scheme, base.netloc, base.path, query, ""))
         req = Request(url, method="GET", headers={"Authorization": "Bearer " + credential,
                                                   "Accept": "application/json", "Cache-Control": "no-store"})
+        phase = "oidc-transport"
         with build_opener(ProxyHandler({}), _NoRedirect()).open(req, timeout=4) as reply:
+            phase = "oidc-response"
             if reply.status != 200 or reply.geturl() != url or reply.headers.get_content_type() != "application/json":
                 raise Unavailable()
             raw = reply.read(16_385)
@@ -64,8 +92,10 @@ def _mint_job_token(env, audience):
         if type(token) is not str or not 1 <= len(token) <= 8192:
             raise Unavailable()
         return token
+    except OidcReadUnavailable:
+        raise
     except Exception:
-        raise Unavailable() from None
+        raise OidcReadUnavailable(phase) from None
 
 
 def _write_private_candidate(folder, candidate):

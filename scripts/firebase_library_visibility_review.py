@@ -34,16 +34,16 @@ def _owner_allowed(db, tx, uid, owner_key, *, allow_absent_generation=False):
     return gen, not excluded
 
 
-def _current_public_row(db, tx, collection, source, owners, *, expert_owners=None, legacy_regular_owners=None):
+def _current_public_row(db, tx, collection, source, owners, *, expert_owners=None, legacy_regular_owners=None,
+                        exact_expert_media_later=False):
     if not _name(collection, source.name):
         raise Unavailable()
     ident = source.name.rsplit("/", 1)[-1]
-    current, = db.read(tx, (collection, ident), mask=list(COLLECTIONS[collection][1]), require_complete=True)
-    if current is None or current.version != source.version or current.fields != source.fields:
-        # A listed but now deleted, hidden or different row is inconsistent;
-        # it must not be mistaken for a complete result in this transaction.
-        raise Unavailable()
-    fields = current.fields
+    if not (collection == "expertV2PublicMedia" and exact_expert_media_later):
+        current, = db.read(tx, (collection, ident), mask=list(COLLECTIONS[collection][1]), require_complete=True)
+        if current is None or current.version != source.version or current.fields != source.fields:
+            raise Unavailable()
+    fields = source.fields
     if fields.get("status") != "published":
         raise Unavailable()
     if collection == "designs":
@@ -94,8 +94,27 @@ def _current_public_row(db, tx, collection, source, owners, *, expert_owners=Non
     return True
 
 
+def _catalog_regular_links(db, tx, rows, check):
+    # The existing allowlist accepts sixteen exact paths. Groups of eight rows
+    # keep both documents paired under the original same-transaction read.
+    out = {}
+    for offset in range(0, len(rows), 8):
+        ids = [row.name.rsplit("/", 1)[-1] for row in rows[offset:offset + 8]]
+        paths = []
+        for ident in ids:
+            slot = sha256(("pointify-regular-private-slot-v1\n" + ident).encode("ascii")).hexdigest()
+            paths.extend((("regularGalleryHeads", ident), ("regularGalleryStableSlots", slot)))
+        check()
+        result = db.read(tx, *paths, require_complete=True)
+        if len(result) != len(paths):
+            raise Unavailable()
+        check()
+        out.update((ident, tuple(result[2 * i:2 * i + 2])) for i, ident in enumerate(ids))
+    return out
+
+
 def _review_visible_sources(db, tx, check, *, note=lambda *_: None, legacy_witnesses=None, guest_read=None,
-                            legacy_expert_full=False):
+                            legacy_expert_full=False, bracketed=False):
     """Private in-transaction seam. Do not serialize the returned source rows."""
     if db.prefix != PREFIX or not _transaction(tx):
         raise Unavailable()
@@ -118,13 +137,19 @@ def _review_visible_sources(db, tx, check, *, note=lambda *_: None, legacy_witne
         current = []
         if collection == "expertV2PublicMedia" and legacy_expert_full:
             rows = sorted(rows, key=lambda row: row.published_at is None)
+        links = (_catalog_regular_links(db, tx, rows, check)
+                 if bracketed and collection == "designs" and legacy_witnesses is not None else None)
         for row in rows:
             check()
             if collection == "designs" and legacy_witnesses is not None:
                 ident = row.name.rsplit("/", 1)[-1]
-                (head,) = db.read(tx, ("regularGalleryHeads", ident), require_complete=True)
+                pair = links[ident] if links is not None else None
+                if pair is None:
+                    (head,) = db.read(tx, ("regularGalleryHeads", ident), require_complete=True)
+                else:
+                    head, _ = pair
                 if head is None:
-                    witness = read_legacy_public_regular_witness(db, tx, row, guest_read=guest_read)
+                    witness = read_legacy_public_regular_witness(db, tx, row, guest_read=guest_read, catalog_links=pair)
                     if witness is not None:
                         if len(legacy_witnesses) >= MAX_LEGACY_CURRENT:
                             raise Unavailable()
@@ -136,7 +161,8 @@ def _review_visible_sources(db, tx, check, *, note=lambda *_: None, legacy_witne
                     check()
                     continue
             if _current_public_row(db, tx, collection, row, owners, expert_owners=expert_owners,
-                                   legacy_regular_owners=regular_owners if legacy_expert_full else None):
+                                   legacy_regular_owners=regular_owners if legacy_expert_full else None,
+                                   exact_expert_media_later=bracketed):
                 current.append(row)
             check()
         eligible[collection] = tuple(current)

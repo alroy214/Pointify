@@ -135,7 +135,7 @@ def verify_legacy_public_guest(source, *, guest_read=None):
     return LegacyRegularWitness(source_id, source.version, source.created_at, source.published_at, profile, digest)
 
 
-def read_legacy_public_regular_witness(db, tx, source_or_id, *, guest_read=None):
+def read_legacy_public_regular_witness(db, tx, source_or_id, *, guest_read=None, catalog_links=None):
     """Require exact current source and explicit gates in one transaction, then independent public proof.
 
     Return None only for explicit exclusion by hide/erasure evidence. A denied,
@@ -150,8 +150,11 @@ def read_legacy_public_regular_witness(db, tx, source_or_id, *, guest_read=None)
     uid = source.fields.get("ownerUid")
     if not is_match(uid, UID) or source_id.rsplit("_", 1)[0] != uid:
         raise Unavailable()
-    (current,) = db.read(tx, ("designs", source_id), mask=list(FIELDS), require_complete=True)
-    if current is None or current.version != source.version or current.fields != source.fields:
+    if catalog_links is None:
+        (current,) = db.read(tx, ("designs", source_id), mask=list(FIELDS), require_complete=True)
+        if current is None or current.version != source.version or current.fields != source.fields:
+            raise Unavailable()
+    elif type(source_or_id) is not PrivateCatalogRow or type(catalog_links) is not tuple or len(catalog_links) != 2:
         raise Unavailable()
     operations, key = native_erasure_operation_path(uid)
     operation, upper_operation, fence, upper_fence, vector, owner = db.read(
@@ -166,9 +169,9 @@ def read_legacy_public_regular_witness(db, tx, source_or_id, *, guest_read=None)
     if "hidden" in markers or any(row is not None for row in (operation, upper_operation, fence, upper_fence)):
         return None
     stable = sha256(("pointify-regular-private-slot-v1\n" + source_id).encode("ascii")).hexdigest()
-    head, binding = db.read(
+    head, binding = (db.read(
         tx, ("regularGalleryHeads", source_id), ("regularGalleryStableSlots", stable), require_complete=True,
-    )
+    ) if catalog_links is None else catalog_links)
     if head is not None or binding is not None:
         raise Unavailable()
     return verify_legacy_public_guest(source, guest_read=guest_read)

@@ -3,15 +3,16 @@ from dataclasses import dataclass
 from hashlib import sha256
 import json
 import re
+from concurrent.futures import ThreadPoolExecutor
 from time import monotonic
 
 from firebase_gallery_artifacts import _expert_png, profile_artifact
 from firebase_gallery_catalog import Unavailable, timestamp
 from firebase_gallery_projection import token
 from firebase_gallery_vector import Unavailable as InvalidAsset
-from firebase_library_source_snapshot import COLLECTIONS, PREFIX, SECONDS
-from firebase_library_legacy_witness import verify_legacy_public_guest
-from firebase_library_visibility_review import _review_visible_sources
+from firebase_library_source_snapshot import COLLECTIONS, PREFIX, SECONDS, _scan
+from firebase_library_legacy_witness import MAX_LEGACY_CURRENT, read_public_legacy_vector, verify_legacy_public_guest
+from firebase_library_visibility_review import _catalog_regular_links, _review_visible_sources
 from firestore_server import FirestoreError
 from regular_firestore_contract import read_current_regular_catalog_assets
 
@@ -172,7 +173,7 @@ def review_exact_public_top_three_snapshot(db, *, cutoff, enabled=False, clock=m
 
 
 def review_exact_public_library(db, *, cutoff, enabled=False, clock=monotonic, note=lambda *_: None,
-                                read_legacy_assets=None, guest_read=None, expert_guest_read=None, read_legacy_asset_batch=None):
+                                read_legacy_assets=None, guest_read=None, expert_guest_read=None, read_legacy_asset_batch=None, discovery_factory=None):
     """Return complete library source evidence plus intended assets, in memory only.
 
     Release-confirmed asset digests are separate evidence; the payload map here
@@ -183,7 +184,7 @@ def review_exact_public_library(db, *, cutoff, enabled=False, clock=monotonic, n
     return _review(
         db, cutoff=cutoff, enabled=enabled, clock=clock, whole=True, note=note,
         read_legacy_assets=read_legacy_assets, guest_read=guest_read, expert_guest_read=expert_guest_read,
-        read_legacy_asset_batch=read_legacy_asset_batch,
+        read_legacy_asset_batch=read_legacy_asset_batch, discovery_factory=discovery_factory,
     )
 
 
@@ -204,15 +205,65 @@ def _library_evidence(items):
     return regular, expert, payloads
 
 
+def _guest_barrier(regular, expert, guest_read, expert_guest_read, check):
+    """Independent guest lookups only; no authoritative transport reaches workers."""
+    def attempt(kind, ident):
+        try:
+            check()
+            if kind == "vector":
+                return (read_public_legacy_vector if guest_read is None else guest_read)(ident)
+            if callable(expert_guest_read):
+                png = expert_guest_read(ident)
+                return png if type(png) is bytes and 1 <= len(png) <= MAX_FILE_BYTES else None
+        except (Unavailable, InvalidAsset, OSError, KeyError, TypeError, ValueError):
+            return None
+        return None
+
+    if not regular and not expert:
+        return {}, {}
+    with ThreadPoolExecutor(max_workers=2, thread_name_prefix="pointify-guest-proof") as workers:
+        first = {key: workers.submit(attempt, "vector", key) for key in regular}
+        second = {key: workers.submit(attempt, "expert", key) for key in expert}
+        result = ({key: task.result() for key, task in first.items()},
+                  {key: task.result() for key, task in second.items()})
+    check()
+    return result
+
+
+def _discover_guest_scope(db, check, *, include_regular):
+    if getattr(db, "prefix", None) != PREFIX:
+        raise Unavailable()
+
+    def read(tx):
+        rows = _scan(db, tx, "designs", check) if include_regular else ()
+        links = _catalog_regular_links(db, tx, rows, check)
+        regular = tuple(key for key, (head, _) in links.items() if head is None)
+        expert = {
+            row.name.rsplit("/", 1)[-1]: row
+            for row in _scan(db, tx, EXPERT_MEDIA_COLLECTION, check)
+            if row.published_at is None and row.fields.get("publicationVisibility", "visible") == "visible"
+        }
+        # Discovery is a bounded candidate set, not authority. Explicitly
+        # excluded candidates can be denied by guest without leaking output.
+        if len(regular) > 2 * MAX_LEGACY_CURRENT or len(expert) > 2 * LEGACY_EXPERT_MAX:
+            raise LibraryCoverageUnavailable("library-byte-limit")
+        return (regular, expert), []
+
+    return db.transact(read, read_only=True)
+
+
 def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None,
-            read_legacy_assets=None, guest_read=None, expert_guest_read=None, read_legacy_asset_batch=None):
+            read_legacy_assets=None, guest_read=None, expert_guest_read=None, read_legacy_asset_batch=None, discovery_factory=None):
     if (enabled is not True or getattr(db, "prefix", None) != PREFIX
             or (read_legacy_assets is not None and (not whole or not callable(read_legacy_assets)))
             or (read_legacy_asset_batch is not None and (not whole or not callable(read_legacy_asset_batch)
                                                         or read_legacy_assets is not None))
-            or (expert_guest_read is not None and (not whole or not callable(expert_guest_read)))):
+            or (expert_guest_read is not None and (not whole or not callable(expert_guest_read)))
+            or (discovery_factory is not None and (not whole or not callable(discovery_factory)))):
         raise Unavailable()
     deadline = clock() + SECONDS
+    bracketed = discovery_factory is not None
+    pre_regular, pre_expert, discovered_experts = {}, {}, {}
 
     def check():
         if clock() >= deadline:
@@ -220,8 +271,10 @@ def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None,
 
     def read(tx):
         legacy = None if read_legacy_assets is None and read_legacy_asset_batch is None else {}
-        sources = _review_visible_sources(db, tx, check, note=note, legacy_witnesses=legacy, guest_read=guest_read,
-                                          legacy_expert_full=whole)
+        sources = _review_visible_sources(
+            db, tx, check, note=note, legacy_witnesses=legacy, guest_read=pre_regular.get if bracketed else guest_read,
+            legacy_expert_full=whole, bracketed=bracketed,
+        )
         legacy = legacy or {}
         note("publication-date")
         eligible = []
@@ -278,7 +331,9 @@ def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None,
                 item = _exact_expert(db, tx, source, ident, opaque, published,
                                      found=next(expert_rows) if whole else None)
                 if ident in legacy_expert:
-                    _verify_public_expert(expert_guest_read, ident, item.png)
+                    if bracketed and discovered_experts.get(ident) != source:
+                        raise Unavailable()
+                    _verify_public_expert(pre_expert.get if bracketed else expert_guest_read, ident, item.png)
                     legacy_expert[ident] = item.png
             else:
                 try:
@@ -317,19 +372,39 @@ def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None,
         return (value, tuple(legacy.values()), tuple(legacy_expert.items())), []
 
     try:
+        if bracketed:
+            note("guest-discovery")
+            regular_scope, discovered_experts = _discover_guest_scope(
+                db, check, include_regular=bool(read_legacy_assets or read_legacy_asset_batch),
+            )
+            note("guest-before")
+            pre_regular, pre_expert = _guest_barrier(
+                regular_scope, discovered_experts, guest_read, expert_guest_read, check,
+            )
+            # Only the authoritative transaction gets this fresh transport.
+            db = discovery_factory()
+            if getattr(db, "prefix", None) != PREFIX:
+                raise Unavailable()
         note("transaction-open")
         result, legacy, legacy_expert = db.transact(read, read_only=True)
+        post_regular, post_expert = {}, {}
+        if bracketed:
+            note("guest-after")
+            post_regular, post_expert = _guest_barrier(
+                (witness.source_id for _, witness in legacy), (ident for ident, _ in legacy_expert),
+                guest_read, expert_guest_read, check,
+            )
         # No staged bytes leave the process until guest rules still attest the
         # exact same versions after the privileged transaction is closed.
         for source, witness in legacy:
             note("regular-visibility-proof")
             check()
-            if verify_legacy_public_guest(source, guest_read=guest_read) != witness:
+            if verify_legacy_public_guest(source, guest_read=post_regular.get if bracketed else guest_read) != witness:
                 raise Unavailable()
         for ident, png in legacy_expert:
             note("expert-visibility-proof")
             check()
-            _verify_public_expert(expert_guest_read, ident, png)
+            _verify_public_expert(post_expert.get if bracketed else expert_guest_read, ident, png)
         check()
         return result
     except LibraryCoverageUnavailable as error:

@@ -210,6 +210,16 @@ class RegularRenderMountTests(unittest.TestCase):
         self.assertEqual(len(db.commits), 1)
         self.assertEqual(len([path for path in db.records if path[0] == "regularGalleryCanonicalPng"]), 1)
 
+    def test_leftover_publication_cannot_mint_first_binding_for_new_generation(self):
+        db = FixtureFirestore()
+        db.records[("communityAccountErasureAccountGenerations", UID)] = Document(
+            COMMIT, {"createdAtMs": 1797724800124},
+        )
+        claims = {"sub": UID, "auth_time": 1797724801, "email_verified": True}
+        self.assertEqual(self.request(db, claims=claims), ("409 Conflict", b'{"status":"not_ready"}'))
+        self.assertEqual(db.commits, [])
+        self.assertFalse(any(path[0] == "regularGalleryStableSlots" for path in db.records))
+
     def test_isolated_process_output_limit(self):
         # Controlled test program is sent to the child stdin only. No bundle or network is needed.
         interpreter_fixture = Path("/dev/stdin")

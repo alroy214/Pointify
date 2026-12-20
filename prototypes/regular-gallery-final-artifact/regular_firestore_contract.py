@@ -11,6 +11,7 @@ transaction as the final read. Nothing here authenticates a request, opens a
 transaction, performs a commit, or adapts Expert operations.
 """
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from hashlib import sha256
 import re
 
@@ -156,6 +157,15 @@ def prepare_regular_first_writes(
     path = ("regularGalleryStableSlots", _opaque("pointify-regular-private-slot-v1", design))
     (binding,) = db.read(txn, path, require_complete=True)
     work = current.links.work
+    # A reused account must never claim a leftover first-publish aggregate from an earlier era.
+    try:
+        committed = datetime.fromisoformat(current.evidence.source.version)
+    except ValueError:
+        raise Unavailable() from None
+    epoch_offset = committed - datetime(1970, 1, 1, tzinfo=timezone.utc)
+    committed_ms = (epoch_offset.days * 86400 + epoch_offset.seconds) * 1000 + epoch_offset.microseconds // 1000
+    if committed_ms < work.auth_generation:
+        raise Unavailable()
     expected = {
         "schema": 1,
         "designId": design,

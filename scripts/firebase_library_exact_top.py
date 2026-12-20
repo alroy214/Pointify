@@ -118,13 +118,14 @@ def review_exact_public_top_three(db, *, cutoff, enabled=False, clock=monotonic)
     return review_exact_public_top_three_snapshot(db, cutoff=cutoff, enabled=enabled, clock=clock).items
 
 
-def review_exact_public_top_three_snapshot(db, *, cutoff, enabled=False, clock=monotonic):
+def review_exact_public_top_three_snapshot(db, *, cutoff, enabled=False, clock=monotonic,
+                                         note=lambda *_: None):
     """Call only with an already-authorized trusted Preview Firestore transport.
 
     Returns the whole bounded selection or raises. A capped/incomplete scan,
     unknown eligible date or winning missing asset never masquerades as empty.
     """
-    return _review(db, cutoff=cutoff, enabled=enabled, clock=clock, whole=False)
+    return _review(db, cutoff=cutoff, enabled=enabled, clock=clock, whole=False, note=note)
 
 
 def review_exact_public_library(db, *, cutoff, enabled=False, clock=monotonic):
@@ -155,7 +156,7 @@ def _library_evidence(items):
     return regular, expert, payloads
 
 
-def _review(db, *, cutoff, enabled, clock, whole):
+def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None):
     if enabled is not True or getattr(db, "prefix", None) != PREFIX:
         raise Unavailable()
     deadline = clock() + SECONDS
@@ -165,7 +166,8 @@ def _review(db, *, cutoff, enabled, clock, whole):
             raise Unavailable()
 
     def read(tx):
-        sources = _review_visible_sources(db, tx, check)
+        sources = _review_visible_sources(db, tx, check, note=note)
+        note("publication-date")
         eligible = []
         checkpoint = timestamp(cutoff)
         for kind, collection in (("vector", "designs"), ("expert", "expertV2PublicMedia")):
@@ -185,6 +187,7 @@ def _review(db, *, cutoff, enabled, clock, whole):
         for moment, kind, opaque, ident, source in (eligible if whole else eligible[:TOP]):
             check()
             published = f"{moment[0]}.{moment[1]}Z"
+            note("expert-exact-asset" if kind == "expert" else "regular-exact-asset")
             if kind == "expert":
                 item = _exact_expert(db, tx, source, ident, opaque, published)
             else:
@@ -213,11 +216,27 @@ def _review(db, *, cutoff, enabled, clock, whole):
         if len({item.stem for item in result}) != len(result):
             raise Unavailable()
         value = _library_evidence(result) if whole else PrivateExactGallerySnapshot(tuple(result), tuple(revisions))
+        note("transaction-close")
         return value, []
 
     try:
+        note("transaction-open")
         result = db.transact(read, read_only=True)
         check()
         return result
-    except (FirestoreError, InvalidAsset, AttributeError, KeyError, OSError, OverflowError, TypeError, ValueError):
+    except FirestoreError as error:
+        note(None, {
+            "UNAUTHENTICATED": "backend-access",
+            "PERMISSION_DENIED": "backend-access",
+            "READ_SCOPE": "local-scope",
+            "READ_CAP": "read-limit",
+            "DEADLINE_EXCEEDED": "read-timeout",
+            "FAILED_PRECONDITION": "backend-precondition",
+            "RESOURCE_EXHAUSTED": "backend-quota",
+        }.get(error.code, "backend-error"))
+        raise Unavailable() from None
+    except OSError:
+        note(None, "backend-transport")
+        raise Unavailable() from None
+    except (InvalidAsset, AttributeError, KeyError, OverflowError, TypeError, ValueError):
         raise Unavailable() from None

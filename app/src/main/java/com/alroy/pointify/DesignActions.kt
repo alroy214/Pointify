@@ -63,7 +63,10 @@ internal data class DesignActions(
     val export: (SavedPointer) -> Unit,
     val share: (SavedPointer) -> Unit,
     val remove: (SavedPointer) -> Unit,
-    val publish: ((SavedPointer) -> Unit)? = null
+    val publish: ((SavedPointer) -> Unit)? = null,
+    val quickApply: ((SavedPointer) -> Unit)? = null,
+    val canQuickApply: Boolean = false,
+    val appliedProfileId: String? = null
 ) {
     fun publishAction(profile: SavedPointer): (() -> Unit)? =
         publish?.takeIf { profile.canPublishFromStudio }?.let { action -> { action(profile) } }

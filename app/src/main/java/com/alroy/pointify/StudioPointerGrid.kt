@@ -214,7 +214,7 @@ private fun PointerTileMenu(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 contentColor = MaterialTheme.colorScheme.onSurfaceVariant
             ),
-            modifier = Modifier.semantics {
+            modifier = Modifier.testTag("pointer-menu-${p.id}").semantics {
                 contentDescription = actionsDescription
             }
         ) {
@@ -224,6 +224,7 @@ private fun PointerTileMenu(
             )
         }
         DropdownMenu(expanded = menuOpen, onDismissRequest = { setMenuOpen(false) }) {
+            QuickApplyTileMenuItem(p, actions, onDismiss = { setMenuOpen(false) })
             DropdownMenuItem(text = {
                 Text(stringResource(R.string.ui_export))
             }, leadingIcon = { ActionGlyph(StudioGlyph.Export) }, onClick = {
@@ -258,6 +259,22 @@ private fun PointerTileMenu(
             })
         }
     }
+}
+
+@Composable
+private fun QuickApplyTileMenuItem(p: SavedPointer, actions: DesignActions, onDismiss: () -> Unit) {
+    val apply = actions.quickApply ?: return
+    if (p.id == actions.appliedProfileId) return
+    DropdownMenuItem(
+        text = { Text(stringResource(R.string.ui_apply)) },
+        leadingIcon = { ActionGlyph(StudioGlyph.Apply) },
+        enabled = actions.canQuickApply,
+        modifier = Modifier.testTag("home-quick-apply"),
+        onClick = {
+            onDismiss()
+            apply(p)
+        }
+    )
 }
 
 @Composable

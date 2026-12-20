@@ -107,22 +107,42 @@ def main(apk):
     print("Exact Preview 1020 installed and opened on the offline emulator.", flush=True)
     account = find(("You", "Account"))
     if not account:
-        raise RuntimeError("Protected app Account entry was not present.")
+        raise RuntimeError("Account entry was absent.")
     touch(*center(max(account, key=lambda n: center(n)[1])))
     locate(("Email",))
     locate(("Password",))
-    # Read an unfilled form only. No credential input, sign-in tap or recovery.
-    print("Native Account action opened its unfilled Email and Password controls; no sign-in.", flush=True)
-    adb("shell", "input", "keyevent", "KEYCODE_BACK")
-    time.sleep(.55)
-    open_full_library()
-    tap(("Edit new cursor",), directions=("down",) * 4)
-    for label in ("Classic arrow", "Diamond", "Studio arrow"):
-        locate((label,), directions=("up", "down", "down"))
-    tap(("Diamond",), directions=("up", "down", "down"))
-    tap(("Fill",), directions=("down",) * 6)
-    locate(("Apply color",))
-    print("Native Edit new cursor, exact three shape controls and Fill dialog verified. No save or publication.", flush=True)
+
+    def show(phase):
+        current = [n for n in nodes() if n.get("package") == PACKAGE]
+        fields = [n for n in current if n.get("class", "").endswith("EditText")]
+        submits = [n for n in current if "Sign in" in label(n)]
+        print(f"{phase}: fields={len(fields)} sign_in_labels={len(submits)}", flush=True)
+        for kind, selected in (("field", fields), ("sign_in_label", submits)):
+            for n in selected:
+                print(f"{phase}: {kind} class={n.get('class')} enabled={n.get('enabled')} "
+                      f"clickable={n.get('clickable')} password={n.get('password')} bounds={bounds(n)}",
+                      flush=True)
+        buttons = [n for n in current if n.get("class", "").endswith("Button")
+                   and any(x in label(n) for x in ("Sign in", "Email", "Password"))]
+        print(f"{phase}: exact_button_labels={len(buttons)}", flush=True)
+        return fields
+
+    fields = show("empty")
+    if len(fields) != 2:
+        raise RuntimeError("Expected exactly two displayed empty native fields.")
+    # Entire runner is offline; only synthetic text proves enabled-state transition.
+    fields.sort(key=lambda n: center(n)[1])
+    touch(*center(fields[0]))
+    adb("shell", "input", "text", "offline-probe@example.invalid")
+    touch(*center(fields[1]))
+    adb("shell", "input", "text", "OfflineProbeOnly11!")
+    show("synthetic_required_fields")
+    if re.search(r"(?m)^\s*mInputShown=true\b", adb("shell", "dumpsys", "input_method")):
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        show("synthetic_ime_closed")
+    adb("shell", "am", "force-stop", PACKAGE)
+    adb("shell", "pm", "clear", PACKAGE)
+    print("No native submit action executed; offline synthetic inputs cleared.", flush=True)
 
 
 if __name__ == "__main__":

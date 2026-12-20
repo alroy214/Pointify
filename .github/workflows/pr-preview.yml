@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   exact-public-top-three-fixture:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'review/408-exact-stored-gallery-top-three'
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'review/408-regular-gallery-candidate-freshness'
     permissions:
       contents: read
     runs-on: ubuntu-latest

@@ -1,6 +1,8 @@
 """Bounded internal top-three snapshot. No route, authorization, network publication or fallback."""
 from dataclasses import dataclass
 from hashlib import sha256
+import json
+import re
 from time import monotonic
 
 from firebase_gallery_artifacts import _expert_png, profile_artifact
@@ -14,6 +16,8 @@ from regular_firestore_contract import read_current_regular_catalog_assets
 
 TOP = 3
 MAX_FILE_BYTES = 2_000_000
+STEM = re.compile(r"cursor-[a-f0-9]{64}")
+HEX = re.compile(r"[a-f0-9]{64}")
 
 
 @dataclass(frozen=True, repr=False)
@@ -26,6 +30,57 @@ class ExactPublicGalleryItem:
     profile: bytes
     png_sha256: str
     profile_sha256: str
+
+
+@dataclass(frozen=True, repr=False)
+class PrivateExactGallerySnapshot:
+    """Internal only: source revisions must not be serialized into a public bundle."""
+    items: tuple
+    winner_revisions: tuple
+
+
+def _public_proof(snapshot):
+    if (type(snapshot) is not PrivateExactGallerySnapshot
+            or type(snapshot.items) is not tuple or type(snapshot.winner_revisions) is not tuple
+            or len(snapshot.items) != len(snapshot.winner_revisions) or len(snapshot.items) > TOP):
+        raise Unavailable()
+    rows = []
+    stems = set()
+    for item, revision in zip(snapshot.items, snapshot.winner_revisions):
+        if (type(item) is not ExactPublicGalleryItem or type(item.stem) is not str
+                or STEM.fullmatch(item.stem) is None or item.stem in stems
+                or (item.kind, item.caption) not in (("vector", "Vector"), ("expert", "Expert"))
+                or timestamp(revision) < timestamp(item.published_at)):
+            raise Unavailable()
+        _item(item.kind, item.stem, item.caption, item.published_at, item.png, item.profile,
+              item.png_sha256, item.profile_sha256)
+        stems.add(item.stem)
+        rows.append([item.kind, item.stem, item.caption, item.published_at,
+                     revision, item.png_sha256, item.profile_sha256])
+    wire = json.dumps(rows, separators=(",", ":"), ensure_ascii=True).encode("ascii")
+    return sha256(b"pointify-private-gallery-proof-v1\n" + wire).hexdigest()
+
+
+def check_gallery_candidate(staged, read_fresh, *, applied_proof=None):
+    """Pure decision; refresh must be the same authorized complete snapshot read.
+
+    A matched proof is not publication authority or an atomic cross-service lock.
+    Never invoke a writer or fall back to the staged bytes from this function.
+    """
+    try:
+        if not callable(read_fresh) or (applied_proof is not None and (
+                type(applied_proof) is not str or HEX.fullmatch(applied_proof) is None)):
+            raise Unavailable()
+        old = _public_proof(staged)
+        fresh = read_fresh()
+        now = _public_proof(fresh)
+    except (Unavailable, FirestoreError, AttributeError, KeyError, OSError, OverflowError, TypeError, ValueError):
+        return "preserve", None
+    if old != now:
+        return "rebuild", None
+    if applied_proof == now:
+        return "unchanged", now
+    return "match_for_review", now
 
 
 def _exact_expert(db, tx, source, ident, opaque, published):
@@ -55,6 +110,10 @@ def _item(kind, stem, caption, published, png, profile, png_hex, profile_hex):
 
 
 def review_exact_public_top_three(db, *, cutoff, enabled=False, clock=monotonic):
+    return review_exact_public_top_three_snapshot(db, cutoff=cutoff, enabled=enabled, clock=clock).items
+
+
+def review_exact_public_top_three_snapshot(db, *, cutoff, enabled=False, clock=monotonic):
     """Call only with an already-authorized trusted Preview Firestore transport.
 
     Returns the whole bounded selection or raises. A capped/incomplete scan,
@@ -82,7 +141,7 @@ def review_exact_public_top_three(db, *, cutoff, enabled=False, clock=monotonic)
                 opaque = token(kind, ident, source.published_at)
                 eligible.append((moment, kind, opaque, ident, source))
         eligible.sort(key=lambda item: item[:3], reverse=True)
-        result = []
+        result, revisions = [], []
         for moment, kind, opaque, ident, source in eligible[:TOP]:
             check()
             published = f"{moment[0]}.{moment[1]}Z"
@@ -99,10 +158,11 @@ def review_exact_public_top_three(db, *, cutoff, enabled=False, clock=monotonic)
                 item = _item("vector", descriptor["stem"], descriptor["caption"], published,
                              saved["png"], saved["profile"], saved["pngSha256"], saved["profileSha256"])
             result.append(item)
+            revisions.append(source.version)
             check()
         if len({item.stem for item in result}) != len(result):
             raise Unavailable()
-        return tuple(result), []
+        return PrivateExactGallerySnapshot(tuple(result), tuple(revisions)), []
 
     try:
         result = db.transact(read, read_only=True)

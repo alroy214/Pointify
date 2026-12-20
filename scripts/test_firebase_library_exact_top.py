@@ -1,4 +1,5 @@
 """Synthetic complete Firestore snapshot, exact artifact and retirement tests."""
+from dataclasses import replace
 import json
 from base64 import b64decode
 from hashlib import sha256
@@ -8,7 +9,8 @@ import unittest
 from PIL import Image
 
 from firebase_gallery_catalog import Unavailable
-from firebase_library_exact_top import review_exact_public_top_three
+from firebase_library_exact_top import check_gallery_candidate, review_exact_public_top_three
+from firebase_library_exact_top import review_exact_public_top_three_snapshot
 from firebase_library_source_snapshot import COLLECTIONS, PREFIX, allows_library_query
 from firestore_server import Document, Firestore, Timestamp, decode_fields, fields
 from regular_firestore_contract import (
@@ -139,6 +141,67 @@ def populated():
 
 def run(db):
     return review_exact_public_top_three(db, cutoff=CUTOFF, enabled=True, clock=lambda: 0)
+
+
+def snapshot(db):
+    return review_exact_public_top_three_snapshot(db, cutoff=CUTOFF, enabled=True, clock=lambda: 0)
+
+
+class GalleryCandidateFreshnessTest(unittest.TestCase):
+    def test_positive_same_snapshot_matches_then_known_applied_is_noop(self):
+        db, _, _, _ = populated()
+        staged = snapshot(db)
+        decision, proof = check_gallery_candidate(staged, lambda: snapshot(db))
+        self.assertEqual("match_for_review", decision)
+        self.assertRegex(proof, r"^[a-f0-9]{64}$")
+        self.assertEqual(("unchanged", proof), check_gallery_candidate(
+            staged, lambda: snapshot(db), applied_proof=proof,
+        ))
+
+    def test_same_winner_bytes_and_public_metadata_but_changed_revision_demands_rebuild(self):
+        db, first, _, _ = populated()
+        staged = snapshot(db)
+        row = db.rows[first]
+        db.rows[first] = Document(date(59), row.fields)
+        current = snapshot(db)
+        self.assertEqual(staged.items, current.items)
+        self.assertNotEqual(staged.winner_revisions, current.winner_revisions)
+        self.assertEqual(("rebuild", None), check_gallery_candidate(staged, lambda: current))
+
+    def test_hide_after_matching_and_older_event_cannot_replace_newer_order(self):
+        db, first, _, expected = populated()
+        before_hide = snapshot(db)
+        self.assertEqual("match_for_review", check_gallery_candidate(before_hide, lambda: snapshot(db))[0])
+        row = db.rows[first]
+        db.rows[first] = Document(date(59), row.fields | {"publicationVisibility": "hidden"})
+        after_hide = snapshot(db)
+        self.assertEqual(expected[1:], tuple(item.png for item in after_hide.items))
+        self.assertEqual(("rebuild", None), check_gallery_candidate(before_hide, lambda: after_hide))
+        _, newer_applied = check_gallery_candidate(after_hide, lambda: snapshot(db))
+        # Repeat an older wake: its staged old result remains superseded by fresh authoritative state.
+        self.assertEqual(("rebuild", None), check_gallery_candidate(
+            before_hide, lambda: snapshot(db), applied_proof=newer_applied,
+        ))
+        self.assertEqual(("unchanged", newer_applied), check_gallery_candidate(
+            after_hide, lambda: snapshot(db), applied_proof=newer_applied,
+        ))
+
+    def test_missing_media_or_malformed_observation_preserves_previous_state(self):
+        db, first, _, _ = populated()
+        plan = snapshot(db)
+        _, already_applied = check_gallery_candidate(plan, lambda: snapshot(db))
+        row = db.rows[first]
+        db.rows[first] = Document(row.version, {k: v for k, v in row.fields.items() if k != "payload"})
+        self.assertEqual(("preserve", None), check_gallery_candidate(
+            plan, lambda: snapshot(db), applied_proof=already_applied,
+        ))
+        self.assertEqual(("preserve", None), check_gallery_candidate(
+            plan, lambda: replace(plan, winner_revisions=()), applied_proof=already_applied,
+        ))
+        forged = replace(plan.items[0], png=b"not the reviewed stored bytes")
+        self.assertEqual(("preserve", None), check_gallery_candidate(
+            plan, lambda: replace(plan, items=(forged, *plan.items[1:])), applied_proof=already_applied,
+        ))
 
 
 class ExactTopTest(unittest.TestCase):

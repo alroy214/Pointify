@@ -15,6 +15,7 @@ MAX_CONFIRM = 192
 MAX_REPLY = 360_000
 ROUTES = (
     ("dispatch", "POST", re.compile(r"slots/(?:10|[1-9])/dispatch")),
+    ("regular-finalize", "POST", re.compile(r"regular/slots/(?:10|[1-9])/(?:finalize|reconcile)")),
     ("confirm", "POST", re.compile(r"jobs/[0-9a-f]{64}/publish")),
     ("get", "GET", re.compile(r"(?:catalog|slots/(?:10|[1-9])|jobs/[0-9a-f]{64}(?:/(?:review|acceptance-receipt))?|public/[0-9a-f]{64})")),
 )
@@ -27,13 +28,18 @@ def enabled():
             and not os.getenv("FIREBASE_AUTH_EMULATOR_HOST"))
 
 
-def project_token(bearer):
+def preview_claims(bearer):
     from google.auth.transport.requests import Request
     from google.oauth2.id_token import verify_firebase_token
 
     claims = verify_firebase_token(bearer, Request(), audience=PROJECT)
     if claims.get("iss") != ISSUER or claims.get("aud") != PROJECT:
         raise ValueError("unexpected Firebase Preview identity")
+    return claims
+
+
+def project_token(bearer):
+    claims = preview_claims(bearer)
     return {"uid": claims.get("sub"), "email_verified": claims.get("email_verified")}
 
 
@@ -76,7 +82,7 @@ def request_shape(path, method, lengths, types, *, transfer=False, encoding=Fals
         return kind, 405, 0
     if transfer or encoding:
         return kind, 400, 0
-    if kind != "confirm":
+    if kind not in ("confirm", "regular-finalize"):
         return kind, 0 if lengths in ([], ["0"]) else 400, 0
     if (len(lengths) != 1 or re.fullmatch(r"[0-9]{1,3}", lengths[0]) is None
             or not 1 <= int(lengths[0]) <= MAX_CONFIRM or types != ["application/json"]):
@@ -98,6 +104,13 @@ def make_client_wsgi(oauth_token, role, *, worker=None):
 
     db = PreviewFirestore(oauth_token)
     publication = make_publication_wsgi(db, project_token)
+    regular = None
+    if role == "backup" and enabled() and os.getenv("POINTIFY_REGULAR_FINALIZE_ENABLED") == "1":
+        from firestore_server import Firestore
+        from regular_publication_mount import make_regular_wsgi, staged_renderer
+        renderer = staged_renderer(os.getenv("POINTIFY_RENDER_REGULAR_PNG_CAIRO_SHA256"))
+        if renderer is not None:
+            regular = make_regular_wsgi(Firestore(PROJECT, oauth_token=oauth_token), preview_claims, renderer)
     worker_enabled = os.getenv("POINTIFY_WORKER_ENABLED") == "1"
 
     @lru_cache(maxsize=1)
@@ -114,6 +127,11 @@ def make_client_wsgi(oauth_token, role, *, worker=None):
                                   primary_bridge=preview_primary_bridge() if role == "backup" else None)
 
     def app(env, start):
+        if re.fullmatch(BASE + r"regular/slots/(?:10|[1-9])/(?:finalize|reconcile)", env.get("PATH_INFO", "")):
+            if regular is None:
+                start("404 Not Found", [("Cache-Control", "no-store"), ("Content-Length", "0")])
+                return [b""]
+            return regular(env, start)
         if DISPATCH.fullmatch(env.get("PATH_INFO", "")):
             if not worker_enabled:
                 body = b'{"status":"worker_disabled"}'

@@ -1,5 +1,7 @@
 """Synthetic Render mount and actual Firestore wire-shape rehearsal; no network."""
+from contextlib import nullcontext
 from dataclasses import replace
+from hashlib import sha256
 from io import BytesIO
 import json
 import os
@@ -15,7 +17,7 @@ from expert_media_ingest import MAX_BYTES
 from firebase_gallery_vector import Unavailable
 from firestore_server import Document, Firestore, Timestamp, decode_fields, native_erasure_operation_path
 from preview_mount import PROJECT, make_client_wsgi
-from regular_publication_mount import _bounded_child
+from regular_publication_mount import _bounded_child, staged_renderer
 from render_wsgi import create_render_wsgi
 
 SOURCE = "2026-12-20T00:00:00.123Z"
@@ -23,6 +25,8 @@ COMMIT = "2026-12-20T00:00:00.124Z"
 NONCE = "a" * 64
 UID = "synthetic_owner"
 PATH = "/api/expert/v2/regular/slots/1/finalize"
+STAGED = object()
+PACKAGED_FIXTURE = "POINTIFY_TEST_STAGED_REGULAR_PNG"
 
 
 def png_fixture(_record, *, trusted_revision):
@@ -67,7 +71,7 @@ class FixtureFirestore:
         self.transactions.append(tx)
         result, writes = callback(tx)
         if writes:
-            assert not read_only and len(writes) == 3
+            assert not read_only and len(writes) == 4
             for write in writes:
                 name = write["update"]["name"].split("/documents/", 1)[1]
                 key = tuple(name.split("/", 1))
@@ -90,10 +94,14 @@ class RegularRenderMountTests(unittest.TestCase):
         env = {"POINTIFY_V2_PUBLICATION_API": "1", "GOOGLE_CLOUD_PROJECT": PROJECT,
                "POINTIFY_REGULAR_FINALIZE_ENABLED": "1" if on else "0",
                "FIRESTORE_EMULATOR_HOST": "", "FIREBASE_AUTH_EMULATOR_HOST": ""}
+        render_override = (
+            nullcontext() if renderer is STAGED
+            else patch("regular_publication_mount.staged_renderer", return_value=renderer)
+        )
         with (patch.dict(os.environ, env), patch.dict("sys.modules", modules),
               patch("firestore_server.Firestore", return_value=db),
               patch("preview_mount.preview_claims", return_value=fixture_claims if claims is None else claims),
-              patch("regular_publication_mount.staged_renderer", return_value=renderer)):
+              render_override):
             app = create_render_wsgi(self.expert, make_client_wsgi(lambda: "no-token", role))
             data = json.dumps({"candidateNonce": NONCE}).encode() if body is None else body
             headers = {}
@@ -150,6 +158,67 @@ class RegularRenderMountTests(unittest.TestCase):
                 self.assertEqual(self.request(db, renderer=transition), ("409 Conflict", b'{"status":"not_ready"}'))
                 self.assertEqual(db.commits, [])
                 self.assertFalse(any(path[0] == "regularGalleryCurrent" for path in db.records))
+
+    @unittest.skipUnless(os.environ.get(PACKAGED_FIXTURE) == "1", "requires qualified Bookworm bundle")
+    def test_enabled_mount_uses_locked_renderer_and_rejects_hide_during_render(self):
+        db = FixtureFirestore()
+        # No renderer stub in this request: mounted code discovers the real bundle and starts its child.
+        self.assertEqual(self.request(db, renderer=STAGED), ("200 OK", b'{"status":"ready"}'))
+        self.assertEqual(self.request(db, renderer=STAGED), ("200 OK", b'{"status":"ready"}'))
+        self.assertEqual(len(db.commits), 1)
+        sidecar, = (v.fields for k, v in db.records.items() if k[0] == "regularGalleryCanonicalPng")
+        png = sidecar["png"]
+        self.assertEqual(sha256(png).hexdigest(), sidecar["pngSha256"])
+        with Image.open(BytesIO(png), formats=("PNG",)) as image:
+            rgba = image.convert("RGBA")
+            self.assertEqual(rgba.size, (100, 100))
+            self.assertIsNotNone(rgba.getbbox())
+            self.assertEqual(sha256(rgba.tobytes()).hexdigest(), sidecar["pixelSha256"])
+
+        pending = FixtureFirestore()
+        real_renderer = staged_renderer(os.environ["POINTIFY_RENDER_REGULAR_PNG_CAIRO_SHA256"])
+        self.assertIsNotNone(real_renderer)
+
+        def hide_after_render(record, *, trusted_revision):
+            result = real_renderer(record, trusted_revision=trusted_revision)
+            before = pending.records[pending.design]
+            pending.records[pending.design] = Document(
+                COMMIT, before.fields | {"status": "hidden", "updatedAt": Timestamp(COMMIT)},
+            )
+            return result
+
+        self.assertEqual(self.request(pending, renderer=hide_after_render)[0], "409 Conflict")
+        self.assertEqual(pending.commits, [])
+        self.assertFalse(any(k[0] == "regularGalleryCurrent" for k in pending.records))
+
+    @unittest.skipUnless(os.environ.get(PACKAGED_FIXTURE) == "1", "requires qualified Bookworm bundle")
+    def test_enabled_mount_never_rebinds_private_stable_slot_across_generations(self):
+        db = FixtureFirestore()
+        self.assertEqual(self.request(db, renderer=STAGED), ("200 OK", b'{"status":"ready"}'))
+        key, = (path for path in db.records if path[0] == "regularGalleryStableSlots")
+        first = db.records[key]
+        self.assertRegex(first.fields["stableId"], r"^[0-9a-f]{64}$")
+        self.assertEqual(first.fields["designId"], UID + "_1")
+        self.assertNotIn(UID, key[1])
+        self.assertEqual(self.request(db, renderer=STAGED), ("200 OK", b'{"status":"ready"}'))
+        self.assertIs(db.records[key], first)
+
+        generation = ("communityAccountErasureAccountGenerations", UID)
+        db.records[generation] = Document(COMMIT, {"createdAtMs": first.fields["authGeneration"] + 1})
+        self.assertEqual(self.request(db, renderer=STAGED), ("409 Conflict", b'{"status":"not_ready"}'))
+        self.assertIs(db.records[key], first)
+        self.assertEqual(len(db.commits), 1)
+        self.assertEqual(len([path for path in db.records if path[0] == "regularGalleryCanonicalPng"]), 1)
+
+    def test_leftover_publication_cannot_mint_first_binding_for_new_generation(self):
+        db = FixtureFirestore()
+        db.records[("communityAccountErasureAccountGenerations", UID)] = Document(
+            COMMIT, {"createdAtMs": 1797724800124},
+        )
+        claims = {"sub": UID, "auth_time": 1797724801, "email_verified": True}
+        self.assertEqual(self.request(db, claims=claims), ("409 Conflict", b'{"status":"not_ready"}'))
+        self.assertEqual(db.commits, [])
+        self.assertFalse(any(path[0] == "regularGalleryStableSlots" for path in db.records))
 
     def test_isolated_process_output_limit(self):
         # Controlled test program is sent to the child stdin only. No bundle or network is needed.

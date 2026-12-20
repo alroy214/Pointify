@@ -1,4 +1,4 @@
-"""Bounded internal top-three snapshot. No route, authorization, network publication or fallback."""
+"""Bounded internal gallery snapshots. No route, authorization, network publication or fallback."""
 from dataclasses import dataclass
 from hashlib import sha256
 import json
@@ -16,8 +16,13 @@ from regular_firestore_contract import read_current_regular_catalog_assets
 
 TOP = 3
 MAX_FILE_BYTES = 2_000_000
+MAX_LIBRARY_BYTES = 64_000_000
 STEM = re.compile(r"cursor-[a-f0-9]{64}")
 HEX = re.compile(r"[a-f0-9]{64}")
+
+
+class LibraryCoverageUnavailable(Unavailable):
+    """Public-safe aggregate reason only; never includes source identity."""
 
 
 @dataclass(frozen=True, repr=False)
@@ -119,6 +124,38 @@ def review_exact_public_top_three_snapshot(db, *, cutoff, enabled=False, clock=m
     Returns the whole bounded selection or raises. A capped/incomplete scan,
     unknown eligible date or winning missing asset never masquerades as empty.
     """
+    return _review(db, cutoff=cutoff, enabled=enabled, clock=clock, whole=False)
+
+
+def review_exact_public_library(db, *, cutoff, enabled=False, clock=monotonic):
+    """Return complete library source evidence plus intended assets, in memory only.
+
+    Release-confirmed asset digests are separate evidence; the payload map here
+    is not proof that assets exist on GitHub. No owner ids or creator aliases.
+    An eligible legacy row without canonical artifacts (or a stamp usable by
+    that proof) rejects the entire snapshot, including rows outside top three.
+    """
+    return _review(db, cutoff=cutoff, enabled=enabled, clock=clock, whole=True)
+
+
+def _library_evidence(items):
+    rows = {"vector": [], "expert": []}
+    payloads = {}
+    for row in items:
+        rows[row.kind].append({
+            "row": {"kind": row.kind, "stem": row.stem, "caption": row.caption, "publishedAt": row.published_at},
+            "pngDigest": row.png_sha256, "profileDigest": row.profile_sha256,
+        })
+        payloads[row.stem + ".png"] = row.png
+        payloads[row.stem + ".pointify"] = row.profile
+    # Commit to the common sanitized projection, not a raw Firestore tx token
+    # or a cut-off timestamp. Both rows were proved together by the caller.
+    digest = sha256(json.dumps(rows, sort_keys=True, separators=(",", ":")).encode("ascii")).hexdigest()
+    regular, expert = ({"revision": digest, "complete": True, "rows": rows[kind]} for kind in ("vector", "expert"))
+    return regular, expert, payloads
+
+
+def _review(db, *, cutoff, enabled, clock, whole):
     if enabled is not True or getattr(db, "prefix", None) != PREFIX:
         raise Unavailable()
     deadline = clock() + SECONDS
@@ -135,6 +172,8 @@ def review_exact_public_top_three_snapshot(db, *, cutoff, enabled=False, clock=m
             for source in sources[collection]:
                 check()
                 ident = source.name.rsplit("/", 1)[-1]
+                if whole and source.published_at is None:
+                    raise LibraryCoverageUnavailable(f"{kind}-missing-published-at")
                 moment = timestamp(source.published_at)
                 if moment > checkpoint:
                     raise Unavailable()
@@ -142,27 +181,39 @@ def review_exact_public_top_three_snapshot(db, *, cutoff, enabled=False, clock=m
                 eligible.append((moment, kind, opaque, ident, source))
         eligible.sort(key=lambda item: item[:3], reverse=True)
         result, revisions = [], []
-        for moment, kind, opaque, ident, source in eligible[:TOP]:
+        total_bytes = 0
+        for moment, kind, opaque, ident, source in (eligible if whole else eligible[:TOP]):
             check()
             published = f"{moment[0]}.{moment[1]}Z"
             if kind == "expert":
                 item = _exact_expert(db, tx, source, ident, opaque, published)
             else:
-                saved = read_current_regular_catalog_assets(
-                    db, tx, ident, source_version=source.version, published_at=source.published_at,
-                )
+                try:
+                    saved = read_current_regular_catalog_assets(
+                        db, tx, ident, source_version=source.version, published_at=source.published_at,
+                    )
+                except InvalidAsset:
+                    if whole:
+                        raise LibraryCoverageUnavailable("regular-canonical-proof-unavailable") from None
+                    raise
                 descriptor = saved["descriptor"]
                 if (saved["visibility"] != "current" or descriptor["kind"] != "vector"
                         or descriptor["caption"] != "Vector" or descriptor["publishedAt"] != published):
                     raise Unavailable()
                 item = _item("vector", descriptor["stem"], descriptor["caption"], published,
                              saved["png"], saved["profile"], saved["pngSha256"], saved["profileSha256"])
+            if whole:
+                total_bytes += len(item.png) + len(item.profile)
+                if total_bytes > MAX_LIBRARY_BYTES:
+                    raise LibraryCoverageUnavailable("library-byte-limit")
             result.append(item)
-            revisions.append(source.version)
+            if not whole:
+                revisions.append(source.version)
             check()
         if len({item.stem for item in result}) != len(result):
             raise Unavailable()
-        return PrivateExactGallerySnapshot(tuple(result), tuple(revisions)), []
+        value = _library_evidence(result) if whole else PrivateExactGallerySnapshot(tuple(result), tuple(revisions))
+        return value, []
 
     try:
         result = db.transact(read, read_only=True)

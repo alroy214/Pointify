@@ -20,6 +20,8 @@ from preview_mount import PROJECT, make_client_wsgi
 from regular_publication_mount import _bounded_child, staged_renderer
 from render_wsgi import create_render_wsgi
 
+CREATED = "2026-12-20T00:00:00.012345678Z"
+INCARNATION = "1797724800:12345678"
 SOURCE = "2026-12-20T00:00:00.123Z"
 COMMIT = "2026-12-20T00:00:00.124Z"
 NONCE = "a" * 64
@@ -54,7 +56,7 @@ class FixtureFirestore:
             ("config", "community"): Document(SOURCE, {"enabled": True, "publicReadEnabled": True, "writesEnabled": True}),
             self.design: Document(SOURCE, {
                 "ownerUid": UID, "slot": "1", "status": "published", "version": 1, "hasImage": False,
-                "publishedAt": stamp, "updatedAt": stamp,
+                "publishedAt": stamp, "updatedAt": stamp, "createdAt": Timestamp(CREATED),
                 "pointer": {"shape": "Arrow", "fill": -1, "outline": -16777216, "size": 24,
                             "stroke": 1, "opacity": .9, "x": .25, "y": .3},
             }),
@@ -71,19 +73,22 @@ class FixtureFirestore:
         self.transactions.append(tx)
         result, writes = callback(tx)
         if writes:
-            assert not read_only and len(writes) == 4
+            assert not read_only and len(writes) in (1, 4)
             for write in writes:
                 name = write["update"]["name"].split("/documents/", 1)[1]
                 key = tuple(name.split("/", 1))
-                assert key not in self.records and write["currentDocument"] == {"exists": False}
-                self.records[key] = Document(COMMIT, decode_fields(write["update"]["fields"]))
+                existing = self.records.get(key)
+                expected = {"exists": False} if existing is None else {"updateTime": existing.version}
+                assert write["currentDocument"] == expected
+                commit = COMMIT if len(writes) == 4 else f"2026-12-20T00:00:01.{len(self.commits):03}Z"
+                self.records[key] = Document(commit, decode_fields(write["update"]["fields"]))
             self.commits.append(writes)
         return result
 
 
 class RegularRenderMountTests(unittest.TestCase):
     def request(self, db, *, on=True, renderer=png_fixture, method="POST", claims=None,
-                authorization="Bearer fake-id", body=None, role="backup"):
+                authorization="Bearer fake-id", body=None, role="backup", path=PATH):
         fixture_claims = {"sub": UID, "auth_time": 1_760_000_000, "email_verified": True}
         modules = {
             "pointify_recipe_worker": SimpleNamespace(PreviewFirestore=lambda _: object(), create_wsgi=None),
@@ -106,7 +111,7 @@ class RegularRenderMountTests(unittest.TestCase):
             data = json.dumps({"candidateNonce": NONCE}).encode() if body is None else body
             headers = {}
             wire = b"".join(app({
-                "PATH_INFO": PATH, "REQUEST_METHOD": method, "CONTENT_LENGTH": str(len(data)),
+                "PATH_INFO": path, "REQUEST_METHOD": method, "CONTENT_LENGTH": str(len(data)),
                 "CONTENT_TYPE": "application/json", "HTTP_AUTHORIZATION": authorization, "wsgi.input": BytesIO(data),
             }, lambda status, _: headers.update(status=status)))
             return headers["status"], wire
@@ -219,6 +224,50 @@ class RegularRenderMountTests(unittest.TestCase):
         self.assertEqual(self.request(db, claims=claims), ("409 Conflict", b'{"status":"not_ready"}'))
         self.assertEqual(db.commits, [])
         self.assertFalse(any(path[0] == "regularGalleryStableSlots" for path in db.records))
+
+    def test_reconcile_publishes_only_opaque_proof_and_retires_then_restores_by_cas(self):
+        db = FixtureFirestore()
+        self.assertEqual(self.request(db), ("200 OK", b'{"status":"ready"}'))
+        path = PATH.replace("/finalize", "/reconcile")
+        payload = json.dumps({"incarnation": INCARNATION}).encode()
+        call = lambda **options: self.request(db, body=payload, path=path, **options)
+        self.assertEqual(call(on=False)[0], "404 Not Found")
+        self.assertEqual(call(role="primary")[0], "404 Not Found")
+        self.assertEqual(call(authorization="")[0], "401 Unauthorized")
+        self.assertEqual(call(), ("200 OK", b'{"status":"reconciled"}'))
+        key, = (path for path in db.records if path[0] == "regularGalleryStableVisibility")
+        first = db.records[key]
+        self.assertEqual(set(first.fields), {"stableId", "revision", "visibility", "pngSha256", "profileSha256"})
+        self.assertEqual(first.fields["revision"], 1)
+        self.assertEqual(first.fields["visibility"], "current")
+        marker = db.records[db.design]
+        hidden_at = "2026-12-20T00:00:02Z"
+        db.records[db.design] = Document(hidden_at, marker.fields | {
+            "status": "hidden", "updatedAt": Timestamp(hidden_at),
+            "ownerManualHide": {"prior": "published", "generationMs": None,
+                                "incarnation": Timestamp(CREATED), "hiddenAt": Timestamp(hidden_at)},
+        })
+        self.assertEqual(call()[0], "200 OK")
+        retired = db.records[key]
+        self.assertEqual(retired.fields, {"stableId": key[1], "revision": 2, "visibility": "retired"})
+        self.assertEqual(call()[0], "200 OK")
+        self.assertIs(db.records[key], retired)
+
+        restore = "2026-12-20T00:00:03Z"
+        changed = marker.fields | {"updatedAt": Timestamp(restore)}
+        db.records[db.design] = Document(restore, changed | {"pointer": changed["pointer"] | {"size": 25}})
+        self.assertEqual(call()[0], "409 Conflict")
+        self.assertIs(db.records[key], retired)
+        db.records[db.design] = Document(restore, changed)
+        self.assertEqual(call()[0], "200 OK")
+        self.assertEqual(db.records[key].fields, first.fields | {"revision": 3})
+        self.assertEqual(call()[0], "200 OK")
+        self.assertEqual(len(db.commits), 4)
+
+        parent, erasure = native_erasure_operation_path(UID)
+        db.records[(parent, erasure.upper())] = Document(restore, {"state": "pending"})
+        self.assertEqual(call()[0], "409 Conflict")
+        self.assertEqual(len(db.commits), 4)
 
     def test_isolated_process_output_limit(self):
         # Controlled test program is sent to the child stdin only. No bundle or network is needed.

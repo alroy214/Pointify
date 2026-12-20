@@ -15,10 +15,12 @@ from datetime import datetime, timezone
 from hashlib import sha256
 import re
 
-from firebase_gallery_vector import Unavailable
+import time
+
+from firebase_gallery_vector import Unavailable, vector_profile
 from firestore_server import Timestamp, native_erasure_operation_path
 from regular_commit_prepare import Candidate, ReadEvidence, TrustedRegularWork, prepare_first_create, render_candidate
-from regular_final_contract import Versioned, _hex, _version
+from regular_final_contract import Versioned, _hex, _version, verify_original_regular_png
 
 PREFIX = "projects/pointify-community-preview/databases/(default)/documents"
 DESIGN = re.compile(r"^([A-Za-z0-9_-]{1,128})_(10|[1-9])$")
@@ -192,3 +194,124 @@ def prepare_regular_first_writes(
         (current.links.png, plan.sidecar),
         (path, expected | {"stableId": stable_slot_candidate}),
     )]
+
+
+INCARNATION_HINT = re.compile(r"([1-9][0-9]{0,10}):(0|[1-9][0-9]{0,8})")
+
+
+def _canonical_instant(value):
+    if not _version(value):
+        raise Unavailable()
+    base, fraction = (value[:-1].split(".", 1) + [""])[:2]
+    try:
+        seconds = datetime.fromisoformat(base).replace(tzinfo=timezone.utc)
+    except ValueError:
+        raise Unavailable() from None
+    delta = seconds - datetime(1970, 1, 1, tzinfo=timezone.utc)
+    return delta.days * 86400 + delta.seconds, int(fraction.ljust(9, "0"))
+
+
+def prepare_regular_reconcile(db, txn, actor, *, slot, incarnation_hint, enabled=False):
+    """Owner wake reconciles current authority, never an exact client event. No public output."""
+    if (enabled is not True or getattr(db, "prefix", None) != PREFIX
+            or type(txn) is not str or not txn or type(actor) is not VerifiedRegularOwner
+            or actor.email_verified is not True or type(actor.uid) is not str or not UID.fullmatch(actor.uid)
+            or type(actor.auth_time_seconds) is not int or not 0 < actor.auth_time_seconds <= int(time.time())
+            or type(slot) is not int or not 1 <= slot <= 10 or type(incarnation_hint) is not str):
+        raise Unavailable()
+    hint = INCARNATION_HINT.fullmatch(incarnation_hint)
+    if hint is None:
+        raise Unavailable()
+    uid, design = actor.uid, f"{actor.uid}_{slot}"
+    parent, erase = native_erasure_operation_path(uid)
+    owner_key = sha256(uid.encode("ascii")).hexdigest()
+    binding_path = ("regularGalleryStableSlots", _opaque("pointify-regular-private-slot-v1", design))
+    head, source, generation, config, binding, *gates = db.read(
+        txn, ("regularGalleryHeads", design), ("designs", design),
+        ("communityAccountErasureAccountGenerations", uid), ("config", "community"), binding_path,
+        (parent, erase), (parent, erase.upper()),
+        ("communityAccountErasureOwnerFences", erase), ("communityAccountErasureOwnerFences", erase.upper()),
+        ("communityVectorAccountVisibility", uid), ("communityVectorOwnerVisibility", uid),
+        ("communityAccountVisibility", owner_key), require_complete=True,
+    )
+    if (any(row is None for row in (head, source, generation, config, binding))
+            or any(row is not None for row in gates[:4])
+            or any(row is not None and row.fields.get("state") != "visible" for row in gates[4:])
+            or any(config.fields.get(key) is not True for key in ("enabled", "publicReadEnabled", "writesEnabled"))):
+        raise Unavailable()
+    birth = generation.fields.get("createdAtMs")
+    nonce, published = head.fields.get("operationId"), head.fields.get("committedAt")
+    created, changed = (source.fields.get(key) for key in ("createdAt", "updatedAt"))
+    if (type(birth) is not int or not 0 < birth <= actor.auth_time_seconds * 1000
+            or type(published) is not Timestamp or type(created) is not Timestamp or type(changed) is not Timestamp
+            or not _hex(nonce) or type(head.fields.get("schema")) is not int
+            or head.fields != {"schema": 1, "operationId": nonce, "committedAt": published}
+            or _canonical_instant(published.value) != _canonical_instant(head.version)
+            or _canonical_instant(changed.value) != _canonical_instant(source.version)
+            or _canonical_instant(created.value) != tuple(map(int, hint.groups()))
+            or _canonical_instant(created.value) > _canonical_instant(head.version)
+            or _canonical_instant(head.version) > _canonical_instant(source.version)):
+        raise Unavailable()
+    secs, nanos = _canonical_instant(head.version)
+    if secs * 1000 + nanos // 1_000_000 < birth:
+        raise Unavailable()
+    data = source.fields
+    if (data.get("ownerUid") != uid or data.get("slot") != str(slot)
+            or type(data.get("version")) is not int or data["version"] != 1 or data.get("hasImage") is not False
+            or data.get("publishedAt") != published):
+        raise Unavailable()
+    links = resolve_regular_links(design, birth, nonce, head.version)
+    work, fields = links.work, binding.fields
+    stable, png_hash = fields.get("stableId"), fields.get("pngSha256")
+    if (not _hex(stable) or not _hex(png_hash) or type(fields.get("schema")) is not int
+            or type(fields.get("authGeneration")) is not int or not _version(binding.version)
+            or fields != {"schema": 1, "designId": design, "authGeneration": birth, "incarnation": work.incarnation,
+                          "operationId": work.operation, "sourceVersion": head.version, "pngSha256": png_hash,
+                          "stableId": stable}):
+        raise Unavailable()
+    (receipt,) = db.read(txn, ("regularGalleryOperations", nonce), require_complete=True)
+    if (receipt is None or receipt.version != head.version or type(receipt.fields.get("schema")) is not int
+            or receipt.fields != head.fields | {"action": "publish", "designId": design}):
+        raise Unavailable()
+
+    proof = data.get("ownerManualHide")
+    sanitized = {"stableId": stable}
+    if data.get("status") == "hidden":
+        if (type(proof) is not dict or set(proof) != {"prior", "generationMs", "incarnation", "hiddenAt"}
+                or proof["prior"] != "published" or proof["incarnation"] != created or proof["hiddenAt"] != changed
+                or (proof["generationMs"] is not None
+                    and (type(proof["generationMs"]) is not int or proof["generationMs"] != birth))):
+            raise Unavailable()
+        sanitized["visibility"] = "retired"
+    elif data.get("status") == "published" and "ownerManualHide" not in data:
+        final, pointer, png = db.read(txn, links.final, links.pointer, links.png, require_complete=True)
+        if (final is None or final.version != binding.version or final.fields.get("pngSha256") != png_hash):
+            raise Unavailable()
+        profile = vector_profile(data, owner_visible=True)
+        verify_original_regular_png(
+            _row(final), _row(pointer), _row(png),
+            operation=work.operation, publication_key=work.publication_key, incarnation=work.incarnation,
+            generation=birth, original_version=head.version, current_profile=profile,
+        )
+        sanitized.update(visibility="current", pngSha256=png_hash, profileSha256=sha256(profile).hexdigest())
+    else:
+        raise Unavailable()
+
+    # Private until an independently reviewed consumer is enabled. Reconciliation never returns these fields.
+    path = ("regularGalleryStableVisibility", stable)
+    (before,) = db.read(txn, path, require_complete=True)
+    if before is None:
+        return [db.write(path, sanitized | {"revision": 1}, exists=False)]
+    prior = before.fields
+    revision = prior.get("revision")
+    state = prior.get("visibility")
+    expected_keys = {"stableId", "visibility", "revision"}
+    if state == "current":
+        expected_keys |= {"pngSha256", "profileSha256"}
+    if (set(prior) != expected_keys or prior.get("stableId") != stable or state not in ("current", "retired")
+            or type(revision) is not int or not 0 < revision < 2**63 - 1 or not _version(before.version)
+            or (state == "current" and not all(_hex(prior[k]) for k in ("pngSha256", "profileSha256")))):
+        raise Unavailable()
+    if prior == sanitized | {"revision": revision}:
+        return []
+    return [db.write(path, sanitized | {"revision": revision + 1}, version=before.version)]

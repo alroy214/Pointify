@@ -16,7 +16,7 @@ MAX_REPLY = 360_000
 ROUTES = (
     ("dispatch", "POST", re.compile(r"slots/(?:10|[1-9])/(?:dispatch|dispatch-exact-v1)")),
     ("generation", "POST", re.compile(r"account/generation")),
-    ("regular-finalize", "POST", re.compile(r"regular/slots/(?:10|[1-9])/finalize")),
+    ("regular-finalize", "POST", re.compile(r"regular/slots/(?:10|[1-9])/(?:finalize|reconcile)")),
     ("confirm", "POST", re.compile(r"jobs/[0-9a-f]{64}/publish")),
     ("withdraw", "POST", re.compile(r"jobs/[0-9a-f]{64}/withdraw")),
     ("get", "GET", re.compile(r"(?:catalog|slots/(?:10|[1-9])|jobs/[0-9a-f]{64}(?:/(?:review|acceptance-receipt))?|public/[0-9a-f]{64})")),
@@ -144,7 +144,7 @@ def make_client_wsgi(oauth_token, role, *, worker=None, gallery_wake=None):
                                   primary_bridge=preview_primary_bridge() if role == "backup" else None)
 
     def app(env, start):
-        if re.fullmatch(BASE + r"regular/slots/(?:10|[1-9])/finalize", env.get("PATH_INFO", "")):
+        if re.fullmatch(BASE + r"regular/slots/(?:10|[1-9])/(?:finalize|reconcile)", env.get("PATH_INFO", "")):
             if regular is None:
                 start("404 Not Found", [("Cache-Control", "no-store"), ("Content-Length", "0")])
                 return [b""]

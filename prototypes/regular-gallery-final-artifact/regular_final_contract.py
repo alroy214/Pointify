@@ -78,7 +78,28 @@ def select_saved_regular_png(snapshot, *, expected_operation, enabled=False):
     final, pointer, sidecar, source = (
         snapshot.final, snapshot.current_pointer, snapshot.sidecar, snapshot.current_source,
     )
-    if any(type(row) is not Versioned or not _version(row.version) for row in (final, pointer, sidecar, source)):
+    if type(source) is not Versioned or not _version(source.version):
+        raise Unavailable()
+    if snapshot.current_owner_visible is not True or snapshot.current_erasure_clear is not True:
+        raise Unavailable()
+    return verify_original_regular_png(
+        final, pointer, sidecar,
+        operation=expected_operation,
+        publication_key=snapshot.current_publication_key,
+        incarnation=snapshot.current_incarnation,
+        generation=snapshot.current_auth_generation,
+        original_version=source.version,
+        current_profile=vector_profile(source.fields, owner_visible=True),
+    )
+
+
+def verify_original_regular_png(
+    final, pointer, sidecar, *, operation, publication_key, incarnation, generation,
+    original_version, current_profile,
+):
+    """Verify immutable artifact group against actual original version and current vector bytes."""
+    if (not _hex(operation) or not _version(original_version)
+            or any(type(row) is not Versioned or not _version(row.version) for row in (final, pointer, sidecar))):
         raise Unavailable()
     if not final.version == pointer.version == sidecar.version:
         raise Unavailable()
@@ -89,26 +110,24 @@ def select_saved_regular_png(snapshot, *, expected_operation, enabled=False):
     proof, chosen, saved = final.fields, pointer.fields, sidecar.fields
     if (not _has(proof, proof_keys) or not _has(chosen, shared) or not _has(saved, sidecar_keys)
             or proof["schema"] != SCHEMA or proof["state"] != "ready" or proof["action"] != "publish"
-            or proof["operationId"] != expected_operation
+            or proof["operationId"] != operation
             or not all(_hex(proof[field]) for field in (
                 "publicationKey", "incarnation", "vectorSha256", "pngSha256", "pixelSha256",
             ))):
         raise Unavailable()
     if any(chosen[key] != proof[key] or saved[key] != proof[key] for key in shared):
         raise Unavailable()
-    if (snapshot.current_owner_visible is not True or snapshot.current_erasure_clear is not True
-            or snapshot.current_publication_key != proof["publicationKey"]
-            or snapshot.current_incarnation != proof["incarnation"]
-            or type(snapshot.current_auth_generation) is not int
+    if (publication_key != proof["publicationKey"]
+            or incarnation != proof["incarnation"]
+            or type(generation) is not int
             or type(proof["authGeneration"]) is not int or proof["authGeneration"] <= 0
-            or proof["authGeneration"] != snapshot.current_auth_generation
-            or proof["sourceVersion"] != source.version
+            or proof["authGeneration"] != generation
+            or proof["sourceVersion"] != original_version
             or saved["mime"] != PNG
             or saved["pngSha256"] != proof["pngSha256"]
             or saved["pixelSha256"] != proof["pixelSha256"]):
         raise Unavailable()
-    vector = vector_profile(source.fields, owner_visible=True)
-    canonical = json.dumps(json.loads(vector), sort_keys=True, separators=(",", ":"), allow_nan=False)
+    canonical = json.dumps(json.loads(current_profile), sort_keys=True, separators=(",", ":"), allow_nan=False)
     if not compare_digest(sha256(canonical.encode("utf-8")).hexdigest(), proof["vectorSha256"]):
         raise Unavailable()
     return _verified_media(saved["png"], proof["pngSha256"], proof["pixelSha256"])

@@ -12,16 +12,16 @@ import time
 from expert_media_ingest import MAX_BYTES
 from firebase_gallery_vector import Unavailable, vector_profile
 from regular_firestore_contract import VerifiedRegularOwner, observe_regular_first_publication
-from regular_firestore_contract import prepare_regular_first_writes, render_observed_regular
+from regular_firestore_contract import prepare_regular_first_writes, prepare_regular_reconcile, render_observed_regular
 
-ROUTE = re.compile(r"/v2/community/expert/regular/slots/(10|[1-9])/finalize")
+ROUTE = re.compile(r"/v2/community/expert/regular/slots/(10|[1-9])/(finalize|reconcile)")
 NONCE = re.compile(r"[a-f0-9]{64}")
 BEARER = re.compile(r"Bearer ([A-Za-z0-9._-]{1,4096})")
 OWNER = re.compile(r"[A-Za-z0-9_-]{1,128}")
 
 
-def _pairs(pairs):
-    if len(pairs) != 1 or pairs[0][0] != "candidateNonce":
+def _pairs(expected, pairs):
+    if len(pairs) != 1 or pairs[0][0] != expected:
         raise ValueError("unexpected body")
     return dict(pairs)
 
@@ -106,14 +106,27 @@ def make_regular_wsgi(db, verify_claims, render_png):
             raw = env["wsgi.input"].read(length)
             if len(raw) != length:
                 raise ValueError("invalid frame")
-            body = json.loads(raw, object_pairs_hook=_pairs)
-            nonce = body["candidateNonce"]
-            if type(nonce) is not str or not NONCE.fullmatch(nonce):
-                raise ValueError("invalid nonce")
+            is_reconcile = route[2] == "reconcile"
+            key = "incarnation" if is_reconcile else "candidateNonce"
+            body = json.loads(raw, object_pairs_hook=lambda pairs: _pairs(key, pairs))
+            value = body[key]
+            if type(value) is not str or (not is_reconcile and not NONCE.fullmatch(value)):
+                raise ValueError("invalid route body")
         except (KeyError, TypeError, ValueError):
             return reply(start, "400 Bad Request", "invalid_request")
         actor = VerifiedRegularOwner(uid, signed_in, True)
-        inputs = {"slot": int(route[1]), "candidate_nonce": nonce, "enabled": True}
+        slot = int(route[1])
+        if is_reconcile:
+            try:
+                db.transact(lambda tx: (None, prepare_regular_reconcile(
+                    db, tx, actor, slot=slot, incarnation_hint=value, enabled=True,
+                )))
+            except Unavailable:
+                return reply(start, "409 Conflict", "not_ready")
+            except Exception:
+                return reply(start, "503 Service Unavailable", "unavailable")
+            return reply(start, "200 OK", "reconciled")
+        inputs = {"slot": slot, "candidate_nonce": value, "enabled": True}
         try:
             first = db.transact(
                 lambda tx: (observe_regular_first_publication(db, tx, actor, **inputs), []), read_only=True,

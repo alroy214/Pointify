@@ -1,7 +1,7 @@
-name: Verify three Preview 1020 native recipes offline
+name: Observe exact Preview 1020 Regular menu without submission
 on:
   push:
-    branches: [review/408-audit-1020-offline-native-recipes]
+    branches: [review/408-audit-1020-native-regular-share]
 permissions:
   contents: read
 jobs:

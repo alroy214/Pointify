@@ -144,6 +144,8 @@ def persist_reviewed_legacy_regular_batch(db, selected, *, read_witness=None, re
             elif (type(previous.fields) is not dict or type(previous.fields.get("schema")) is not int
                   or previous.fields != row):
                 raise Unavailable()
+        if len(writes) not in (0, BATCH_SIZE):
+            raise Unavailable()
         return len(writes), writes
 
     return db.transact(write)

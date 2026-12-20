@@ -168,7 +168,7 @@ def _stored_profile(doc, version, expected):
 
 
 def prepare_regular_first_writes(
-    db, txn, actor, prepared, *, slot, candidate_nonce, stable_slot_candidate, enabled=False,
+    db, txn, actor, prepared, *, slot, candidate_nonce, stable_slot_candidate, enabled=False, gallery_delivery=False,
 ):
     """Atomic first create, including private slot binding; never returns a public receipt."""
     if (type(prepared) is not RegularPreparedRender or enabled is not True
@@ -230,7 +230,7 @@ def prepare_regular_first_writes(
     (reverse,) = db.read(txn, reverse_path, require_complete=True)
     if reverse is not None:
         raise Unavailable()
-    return [db.write(target, data, exists=False) for target, data in (
+    writes = [db.write(target, data, exists=False) for target, data in (
         (current.links.final, plan.final),
         (current.links.pointer, plan.pointer),
         (current.links.png, plan.sidecar),
@@ -238,6 +238,11 @@ def prepare_regular_first_writes(
         (reverse_path, {"schema": 1, "bindingKey": path[1]}),
         (profile_path, profile_sidecar),
     )]
+    if gallery_delivery is True:
+        writes += _pending_regular_delivery(
+            db, txn, stable_slot_candidate, current.evidence.source.version, "current", require_new=True,
+        )
+    return writes
 
 
 INCARNATION_HINT = re.compile(r"([1-9][0-9]{0,10}):(0|[1-9][0-9]{0,8})")
@@ -397,10 +402,10 @@ def _observe_regular_visibility(
             assets["descriptor"] = descriptor
     else:
         raise Unavailable()
-    return sanitized, assets
+    return sanitized, assets, source.version
 
 
-def prepare_regular_reconcile(db, txn, actor, *, slot, incarnation_hint, enabled=False):
+def _regular_owner_visibility(db, txn, actor, *, slot, incarnation_hint, enabled):
     """Owner wake reconciles current authority, never an exact client event. No public output."""
     if (enabled is not True or getattr(db, "prefix", None) != PREFIX
             or type(txn) is not str or not txn or type(actor) is not VerifiedRegularOwner
@@ -411,11 +416,31 @@ def prepare_regular_reconcile(db, txn, actor, *, slot, incarnation_hint, enabled
     hint = INCARNATION_HINT.fullmatch(incarnation_hint)
     if hint is None:
         raise Unavailable()
-    sanitized, _ = _observe_regular_visibility(
+    return _observe_regular_visibility(
         db, txn, actor.uid, slot, hint=tuple(map(int, hint.groups())),
         actor_auth_ms=actor.auth_time_seconds * 1000,
     )
 
+
+def prepare_regular_reconcile(db, txn, actor, *, slot, incarnation_hint, enabled=False):
+    sanitized, _, _ = _regular_owner_visibility(
+        db, txn, actor, slot=slot, incarnation_hint=incarnation_hint, enabled=enabled,
+    )
+    return _regular_visibility_writes(db, txn, sanitized)
+
+
+def prepare_regular_reconcile_delivery(db, txn, actor, *, slot, incarnation_hint, enabled=False):
+    """Authorizes the owner and atomically coalesces their latest revision for delivery."""
+    sanitized, _, source_version = _regular_owner_visibility(
+        db, txn, actor, slot=slot, incarnation_hint=incarnation_hint, enabled=enabled,
+    )
+    stable = sanitized["stableId"]
+    writes = _regular_visibility_writes(db, txn, sanitized)
+    writes += _pending_regular_delivery(db, txn, stable, source_version, sanitized["visibility"])
+    return stable, writes
+
+
+def _regular_visibility_writes(db, txn, sanitized):
     # Private until an independently reviewed consumer is enabled. Reconciliation never returns these fields.
     stable = sanitized["stableId"]
     path = ("regularGalleryStableVisibility", stable)
@@ -470,25 +495,109 @@ def _read_regular_stable_snapshot(
         raise Unavailable()
 
     def read(txn):
-        (reverse,) = db.read(txn, ("regularGalleryStableReverse", stable_id), require_complete=True)
-        if (reverse is None or not _version(reverse.version) or type(reverse.fields.get("schema")) is not int
-                or set(reverse.fields) != {"schema", "bindingKey"} or reverse.fields["schema"] != 1
-                or not _hex(reverse.fields["bindingKey"])):
-            raise Unavailable()
-        binding_key = reverse.fields["bindingKey"]
-        (binding,) = db.read(txn, ("regularGalleryStableSlots", binding_key), require_complete=True)
-        if binding is None or binding.version != reverse.version or binding.fields.get("stableId") != stable_id:
-            raise Unavailable()
-        design = binding.fields.get("designId")
-        match = DESIGN.fullmatch(design) if type(design) is str else None
-        if match is None or _opaque("pointify-regular-private-slot-v1", design) != binding_key:
-            raise Unavailable()
-        observed, assets = _observe_regular_visibility(
-            db, txn, match[1], int(match[2]), binding_version=binding.version, with_assets=with_assets,
-            with_descriptor=with_descriptor, creator_alias_hint=creator_alias_hint,
+        observed, assets, _ = _observe_regular_stable(
+            db, txn, stable_id, with_assets=with_assets, with_descriptor=with_descriptor,
+            creator_alias_hint=creator_alias_hint,
         )
-        if observed["stableId"] != stable_id:
-            raise Unavailable()
         return {k: v for k, v in observed.items() if k != "stableId"} | assets, []
 
     return db.transact(read, read_only=True)
+
+
+def _observe_regular_stable(db, txn, stable_id, *, with_assets=False, with_descriptor=False, creator_alias_hint=None):
+    (reverse,) = db.read(txn, ("regularGalleryStableReverse", stable_id), require_complete=True)
+    if (reverse is None or not _version(reverse.version) or type(reverse.fields.get("schema")) is not int
+            or set(reverse.fields) != {"schema", "bindingKey"} or reverse.fields["schema"] != 1
+            or not _hex(reverse.fields["bindingKey"])):
+        raise Unavailable()
+    binding_key = reverse.fields["bindingKey"]
+    (binding,) = db.read(txn, ("regularGalleryStableSlots", binding_key), require_complete=True)
+    if binding is None or binding.version != reverse.version or binding.fields.get("stableId") != stable_id:
+        raise Unavailable()
+    design = binding.fields.get("designId")
+    match = DESIGN.fullmatch(design) if type(design) is str else None
+    if match is None or _opaque("pointify-regular-private-slot-v1", design) != binding_key:
+        raise Unavailable()
+    observed, assets, source_version = _observe_regular_visibility(
+        db, txn, match[1], int(match[2]), binding_version=binding.version, with_assets=with_assets,
+        with_descriptor=with_descriptor, creator_alias_hint=creator_alias_hint,
+    )
+    if observed["stableId"] != stable_id:
+        raise Unavailable()
+    return observed, assets, source_version
+
+
+def _delivery_path(stable):
+    if not _hex(stable):
+        raise Unavailable()
+    return ("regularGalleryDelivery", stable)
+
+
+def _delivery_row(row, stable):
+    if row is None:
+        return None
+    d = row.fields
+    if (set(d) != {"schema", "stableId", "sourceVersion", "visibility", "revision", "state"}
+            or type(d.get("schema")) is not int or d["schema"] != 1 or d["stableId"] != stable
+            or not _version(row.version) or not _version(d["sourceVersion"])
+            or d["visibility"] not in ("current", "retired")
+            or d["state"] not in ("pending", "accepted")
+            or type(d["revision"]) is not int or not 0 < d["revision"] < 2**63 - 1):
+        raise Unavailable()
+    return d
+
+
+def _pending_regular_delivery(db, txn, stable, source_version, visibility, *, require_new=False):
+    path = _delivery_path(stable)
+    (before,) = db.read(txn, path, require_complete=True)
+    prior = _delivery_row(before, stable)
+    if prior is not None:
+        if require_new or _canonical_instant(prior["sourceVersion"]) > _canonical_instant(source_version):
+            raise Unavailable()
+        if prior["sourceVersion"] == source_version:
+            if prior["visibility"] != visibility:
+                raise Unavailable()
+            return []
+    pending = {"schema": 1, "stableId": stable, "sourceVersion": source_version,
+               "visibility": visibility, "revision": 1 if prior is None else prior["revision"] + 1,
+               "state": "pending"}
+    if before is None:
+        return [db.write(path, pending, exists=False)]
+    return [db.write(path, pending, version=before.version)]
+
+
+def _observe_regular_delivery(db, txn, stable):
+    observed, _, source_version = _observe_regular_stable(db, txn, stable)
+    (row,) = db.read(txn, _delivery_path(stable), require_complete=True)
+    pending = _delivery_row(row, stable)
+    if (pending is None or pending["sourceVersion"] != source_version
+            or pending["visibility"] != observed["visibility"]):
+        raise Unavailable()
+    return row
+
+
+def attempt_regular_delivery(db, stable, dispatch):
+    """One on-demand attempt. Accepted means workflow acknowledged, not published."""
+    if not callable(dispatch) or not _hex(stable) or getattr(db, "prefix", None) != PREFIX:
+        return "pending"
+    try:
+        chosen = db.transact(lambda tx: (_observe_regular_delivery(db, tx, stable), []), read_only=True)
+        if chosen.fields["state"] == "accepted":
+            return "accepted"
+        if dispatch({"kind": "regular", "stableId": stable}) is not True:
+            return "pending"
+
+        def acknowledge(tx):
+            current = _observe_regular_delivery(db, tx, stable)
+            if current.version != chosen.version or current.fields != chosen.fields:
+                # A different/newer revision must not be acknowledged by this response.
+                same_revision = current.fields == chosen.fields | {"state": "accepted"}
+                return ("accepted" if same_revision else "pending"), []
+            return "accepted", [db.write(
+                _delivery_path(stable), current.fields | {"state": "accepted"}, version=chosen.version,
+            )]
+
+        return db.transact(acknowledge)
+    except Exception:
+        # Ambiguous/replaced authority and transport failure remain pending. Never log selectors or creds.
+        return "pending"

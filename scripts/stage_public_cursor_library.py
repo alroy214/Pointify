@@ -6,7 +6,7 @@ import re
 from time import monotonic
 from types import MappingProxyType
 
-from firebase_gallery_catalog import Unavailable
+from firebase_gallery_catalog import Unavailable, timestamp
 from firebase_library_exact_top import MAX_FILE_BYTES, review_exact_public_library
 
 ASSET = re.compile(r"cursor-[a-f0-9]{64}\.(?:png|pointify)")
@@ -29,6 +29,48 @@ class StagedCursorLibrary:
         if payload is None or sha256(payload).hexdigest() != sha256_digest:
             raise Unavailable()
         return payload
+
+    def catalog(self, *, revision):
+        """Expose only the exhaustive public rows committed by the same manifest."""
+        manifest = json.loads(self.manifest)
+        if (type(revision) is not str or DIGEST.fullmatch(revision) is None
+                or manifest["revision"] != revision or type(self._sources) is not tuple or len(self._sources) != 2):
+            raise Unavailable()
+        catalog = {}
+        seen_stems = set()
+        seen_files = {}
+        for kind, label, caption, source in zip(("vector", "expert"), ("regular", "expert"),
+                                                ("Vector", "Expert"), self._sources):
+            if (type(source) is not dict or source.keys() != {"revision", "complete", "rows"}
+                    or source["revision"] != revision or source["complete"] is not True
+                    or type(source["rows"]) is not list):
+                raise Unavailable()
+            for entry in source["rows"]:
+                if (type(entry) is not dict or entry.keys() != {"row", "pngDigest", "profileDigest"}
+                        or type(entry["row"]) is not dict
+                        or entry["row"].keys() != {"kind", "stem", "caption", "publishedAt"}):
+                    raise Unavailable()
+                row = entry["row"]
+                stem = row["stem"]
+                if (row["kind"] != kind or row["caption"] != caption or type(stem) is not str
+                        or not ASSET.fullmatch(stem + ".png") or stem in seen_stems):
+                    raise Unavailable()
+                date, nanos = timestamp(row["publishedAt"])
+                if row["publishedAt"] != f"{date}.{nanos}Z":
+                    raise Unavailable()
+                seen_stems.add(stem)
+                for suffix, key in (("png", "pngDigest"), ("pointify", "profileDigest")):
+                    digest = entry[key]
+                    if type(digest) is not str or DIGEST.fullmatch(digest) is None:
+                        raise Unavailable()
+                    seen_files[f"{stem}.{suffix}"] = digest
+            catalog[label] = {"revision": revision, "complete": True, "rows": source["rows"]}
+        committed = {kind: catalog[label]["rows"] for kind, label in (("vector", "regular"), ("expert", "expert"))}
+        canonical = json.dumps(committed, sort_keys=True, separators=(",", ":")).encode("ascii")
+        proof = {entry["file"]: entry["sha256"] for entry in manifest["assets"]}
+        if sha256(canonical).hexdigest() != revision or seen_files != proof:
+            raise Unavailable()
+        return catalog
 
     def render(self, *, render_library, confirmed_release_digests, previous_stems):
         """Invoke the existing renderer only after separate trusted release proof.

@@ -46,7 +46,10 @@ class PublicCreatorLinkActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        alias = intent.takeIf { it.action == Intent.ACTION_VIEW }?.dataString?.let(PublicCreatorLink::alias)
+        alias =
+            intent.takeIf {
+                it.action == Intent.ACTION_VIEW
+            }?.dataString?.let(PublicCreatorLink::alias)
         setContent {
             MaterialTheme {
                 Surface(Modifier.fillMaxSize()) { CreatorContent() }
@@ -64,7 +67,8 @@ class PublicCreatorLinkActivity : ComponentActivity() {
         val shown = portfolio ?: return
         val cursor = shown.section(kind).next ?: return
         load {
-            val page = withContext(Dispatchers.IO) { client.page(shown.regular.alias, kind, cursor) }
+            val page =
+                withContext(Dispatchers.IO) { client.page(shown.regular.alias, kind, cursor) }
             portfolio = shown.append(kind, cursor, page)
         }
     }
@@ -114,9 +118,18 @@ class PublicCreatorLinkActivity : ComponentActivity() {
         val viewed = selected
         val ready = portfolio
         BackHandler(enabled = viewed != null, onBack = ::closeOrBack)
-        Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(
+            Modifier.fillMaxSize().padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
             TextButton(onClick = ::closeOrBack) {
-                val label = if (viewed == null) R.string.public_creator_close else R.string.public_creator_back
+                val label = if (viewed ==
+                    null
+                ) {
+                    R.string.public_creator_close
+                } else {
+                    R.string.public_creator_back
+                }
                 Text(stringResource(label))
             }
             when {
@@ -133,7 +146,9 @@ class PublicCreatorLinkActivity : ComponentActivity() {
                 ready == null -> {
                     Text(stringResource(R.string.public_creator_unavailable))
                     if (alias != null) {
-                        TextButton(onClick = ::startProfile) { Text(stringResource(R.string.public_creator_retry)) }
+                        TextButton(onClick = ::startProfile) {
+                            Text(stringResource(R.string.public_creator_retry))
+                        }
                     }
                 }
                 else -> {
@@ -142,11 +157,15 @@ class PublicCreatorLinkActivity : ComponentActivity() {
                         listOf(ready.regular, ready.expert).forEach { section ->
                             item(key = section.kind) { SectionHeader(section) }
                             items(section.markers, key = { it.id }) { marker ->
-                                TextButton(onClick = { preview(marker) }, enabled = !loading) { Text(marker.title) }
+                                TextButton(onClick = {
+                                    preview(marker)
+                                }, enabled = !loading) { Text(marker.title) }
                             }
                             if (section.next != null) {
                                 item(key = "more-" + section.kind.wire) {
-                                    TextButton(onClick = { more(section.kind) }, enabled = !loading) {
+                                    TextButton(onClick = {
+                                        more(section.kind)
+                                    }, enabled = !loading) {
                                         Text(stringResource(R.string.public_creator_more))
                                     }
                                 }
@@ -175,9 +194,14 @@ class PublicCreatorLinkActivity : ComponentActivity() {
     }
 }
 
+private const val MAX_CREATOR_BITMAP_EDGE = 1024
+
 private fun decodeCreatorBitmap(bytes: ByteArray): Bitmap {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-    require(bounds.outMimeType == "image/png" && bounds.outWidth in 1..1024 && bounds.outHeight in 1..1024)
+    require(
+        bounds.outMimeType == "image/png" && bounds.outWidth in 1..MAX_CREATOR_BITMAP_EDGE &&
+            bounds.outHeight in 1..MAX_CREATOR_BITMAP_EDGE
+    )
     return requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
 }

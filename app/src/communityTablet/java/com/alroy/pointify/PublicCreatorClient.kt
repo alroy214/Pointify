@@ -35,24 +35,47 @@ internal data class PublicCreatorPortfolio(
     val expert: PublicCreatorPage
 ) {
     init {
-        require(regular.kind == PublicCreatorKind.Regular && expert.kind == PublicCreatorKind.Expert)
-        require(regular.alias == expert.alias && regular.name == expert.name && regular.revision == expert.revision)
+        require(
+            regular.kind == PublicCreatorKind.Regular && expert.kind == PublicCreatorKind.Expert
+        )
+        require(
+            regular.alias == expert.alias && regular.name == expert.name &&
+                regular.revision == expert.revision
+        )
         require(regular.markers.isNotEmpty() || expert.markers.isNotEmpty())
-        require(regular.markers.map { it.id }.toSet().intersect(expert.markers.map { it.id }.toSet()).isEmpty())
+        require(
+            regular.markers.map {
+                it.id
+            }.toSet().intersect(expert.markers.map { it.id }.toSet()).isEmpty()
+        )
     }
 
     val name: String get() = regular.name
     fun section(kind: PublicCreatorKind): PublicCreatorPage =
         if (kind == PublicCreatorKind.Regular) regular else expert
 
-    fun append(kind: PublicCreatorKind, cursor: String, next: PublicCreatorPage): PublicCreatorPortfolio {
+    fun append(
+        kind: PublicCreatorKind,
+        cursor: String,
+        next: PublicCreatorPage
+    ): PublicCreatorPortfolio {
         val current = section(kind)
-        require(cursor == current.next && next.alias == current.alias && next.kind == kind &&
-            next.name == current.name && next.revision == current.revision)
-        require(cursor !in current.visited && (next.next == null || next.next !in (current.visited + cursor)))
+        require(
+            cursor == current.next && next.alias == current.alias && next.kind == kind &&
+                next.name == current.name && next.revision == current.revision
+        )
+        require(
+            cursor !in current.visited &&
+                (next.next == null || next.next !in (current.visited + cursor))
+        )
         val merged = current.markers + next.markers
         require(merged.map { it.id }.distinct().size == merged.size && merged.size <= MAX_MARKERS)
-        val page = current.copy(markers = merged, next = next.next, visited = current.visited + cursor)
+        val page = current.copy(
+            markers = merged,
+            next = next.next,
+            visited =
+            current.visited + cursor
+        )
         return if (kind == PublicCreatorKind.Regular) copy(regular = page) else copy(expert = page)
     }
 }
@@ -63,6 +86,8 @@ private const val PAGE_SIZE = 10
 private const val MAX_MARKERS = 24
 private const val MAX_JSON_BYTES = 32_768
 private const val MAX_PNG_BYTES = 262_144
+private const val MAX_LABEL_LENGTH = 80
+private const val UNSIGNED_BYTE_MASK = 0xff
 private const val TIMEOUT_MS = 24_000
 private val opaque = Regex("[0-9a-f]{32}")
 private val digestFormat = Regex("[0-9a-f]{64}")
@@ -104,7 +129,9 @@ internal class PublicCreatorClient {
             require(connection.responseCode == HttpURLConnection.HTTP_OK)
             require(connection.contentType?.substringBefore(';')?.trim() == mime)
             require(connection.contentEncoding == null)
-            val expected = connection.contentLength.takeIf { it in 1..cap } ?: error("Invalid creator content size")
+            val expected =
+                connection.contentLength.takeIf { it in 1..cap }
+                    ?: error("Invalid creator content size")
             val result = ByteArrayOutputStream(expected)
             connection.inputStream.use { input ->
                 val buffer = ByteArray(8_192)
@@ -130,10 +157,15 @@ internal fun decodePublicCreatorPage(
     kind: PublicCreatorKind,
     cursor: String?
 ): PublicCreatorPage {
-    require(root.keys().asSequence().toSet() == setOf("alias", "name", "kind", "cursor", "revision", "items", "next"))
+    require(
+        root.keys().asSequence().toSet() ==
+            setOf("alias", "name", "kind", "cursor", "revision", "items", "next")
+    )
     require(opaque.matches(alias) && root.get("alias") == alias && root.get("kind") == kind.wire)
     require(root.nullableOpaque("cursor") == cursor)
-    val name = (root.get("name") as String).also { require(it.startsWith("@") && publicCreatorLabel(it)) }
+    val name = (root.get("name") as String).also {
+        require(it.startsWith("@") && publicCreatorLabel(it))
+    }
     val revision = requireNotNull(root.nullableOpaque("revision"))
     val items = root.getJSONArray("items")
     val markers = decodeMarkers(items, kind)
@@ -147,7 +179,10 @@ private fun decodeMarkers(items: JSONArray, kind: PublicCreatorKind): List<Publi
     require(items.length() <= PAGE_SIZE)
     return List(items.length()) { index ->
         val entry = items.getJSONObject(index)
-        require(entry.keys().asSequence().toSet() == setOf("id", "kind", "title", "publishedAt", "imageSha256"))
+        require(
+            entry.keys().asSequence().toSet() ==
+                setOf("id", "kind", "title", "publishedAt", "imageSha256")
+        )
         val id = requireNotNull(entry.nullableOpaque("id"))
         require(entry.get("kind") == kind.wire)
         val title = (entry.get("title") as String).also { require(publicCreatorLabel(it)) }
@@ -159,17 +194,25 @@ private fun decodeMarkers(items: JSONArray, kind: PublicCreatorKind): List<Publi
     }.also { require(it.map(PublicCreatorMarker::id).distinct().size == it.size) }
 }
 
-private fun JSONObject.nullableOpaque(name: String): String? =
-    get(name).let { value ->
-        if (value === JSONObject.NULL) null else (value as String).also { require(opaque.matches(it)) }
+private fun JSONObject.nullableOpaque(name: String): String? = get(name).let { value ->
+    if (value ===
+        JSONObject.NULL
+    ) {
+        null
+    } else {
+        (value as String).also { require(opaque.matches(it)) }
     }
+}
 
 private fun publicCreatorLabel(value: String): Boolean =
-    value.length in 1..80 && value == value.trim() &&
+    value.length in 1..MAX_LABEL_LENGTH && value == value.trim() &&
         value.none { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() }
 
-internal fun verifiedPublicCreatorPng(bytes: ByteArray, digest: String): Boolean =
-    bytes.size in pngHeader.size..MAX_PNG_BYTES && bytes.copyOfRange(0, pngHeader.size).contentEquals(pngHeader) &&
-        digestFormat.matches(digest) &&
-        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 0xff) } ==
-        digest
+internal fun verifiedPublicCreatorPng(bytes: ByteArray, digest: String): Boolean {
+    if (bytes.size !in pngHeader.size..MAX_PNG_BYTES || !digestFormat.matches(digest)) return false
+    if (!bytes.copyOfRange(0, pngHeader.size).contentEquals(pngHeader)) return false
+    val actual = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") {
+        "%02x".format(it.toInt() and UNSIGNED_BYTE_MASK)
+    }
+    return actual == digest
+}

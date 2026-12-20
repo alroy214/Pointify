@@ -38,7 +38,11 @@ class PublicCreatorClientTest {
         assertTrue(runCatching { PublicCreatorPortfolio(normal, foreignRevision) }.isFailure)
         val wrongAlias = wire(expert, cursor = null, ids = 20..20, next = null, revision = revision)
             .put("alias", "9".repeat(32))
-        assertTrue(runCatching { decodePublicCreatorPage(wrongAlias, alias, expert, null) }.isFailure)
+        assertTrue(
+            runCatching {
+                decodePublicCreatorPage(wrongAlias, alias, expert, null)
+            }.isFailure
+        )
         assertTrue(runCatching { parse(expert, ids = 20..20, next = cursor) }.isFailure)
     }
 
@@ -50,7 +54,11 @@ class PublicCreatorClientTest {
         )
         val duplicate = parse(regular, cursor, ids = 10..10)
         assertTrue(runCatching { first.append(regular, cursor, duplicate) }.isFailure)
-        val second = first.append(regular, cursor, parse(regular, cursor, ids = 11..20, next = otherCursor))
+        val second = first.append(
+            regular,
+            cursor,
+            parse(regular, cursor, ids = 11..20, next = otherCursor)
+        )
         val cycle = parse(regular, otherCursor, ids = 21..30, next = cursor)
         assertTrue(runCatching { second.append(regular, otherCursor, cycle) }.isFailure)
 
@@ -67,7 +75,8 @@ class PublicCreatorClientTest {
         ids: IntRange,
         next: String? = null,
         revision: String = this.revision
-    ): PublicCreatorPage = decodePublicCreatorPage(wire(kind, cursor, ids, next, revision), alias, kind, cursor)
+    ): PublicCreatorPage =
+        decodePublicCreatorPage(wire(kind, cursor, ids, next, revision), alias, kind, cursor)
 
     private fun wire(
         kind: PublicCreatorKind,
@@ -84,8 +93,14 @@ class PublicCreatorClientTest {
                     .put("publishedAt", JSONObject.NULL)
             )
         }
-        return JSONObject().put("alias", alias).put("name", "@lunar_otter_1234").put("kind", kind.wire)
-            .put("revision", revision).put("cursor", cursor ?: JSONObject.NULL).put("next", next ?: JSONObject.NULL)
+        return JSONObject().put(
+            "alias",
+            alias
+        ).put("name", "@lunar_otter_1234").put("kind", kind.wire)
+            .put("revision", revision).put("cursor", cursor ?: JSONObject.NULL).put(
+                "next",
+                next ?: JSONObject.NULL
+            )
             .put("items", items)
     }
 }

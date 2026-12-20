@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -53,11 +54,12 @@ class MicroPointerRtlTest {
     fun pickerKeepsItsSelectionOnCancelAndShowsSizeForArrowAndRoundedTag() {
         val design = mutableStateOf(PointerDesign(microPointer = true))
         val original = PointerDesign(shape = Shape.LinkHand, microPointer = true)
-        val source = SavedPointer("local", "My Hand", original, createdLocally = true)
+        val source = SavedPointer("saved-vector", "My Hand", original, createdLocally = false)
+        val image = SavedPointer("saved-image", "My Image", original.copy(imageId = "image"))
         compose.setContent {
             CompositionLocalProvider(
                 LocalLayoutDirection provides LayoutDirection.Rtl,
-                LocalMicroPointerProfiles provides listOf(source)
+                LocalMicroPointerProfiles provides listOf(source, image)
             ) {
                 MicroPointerOption(design.value) { design.value = it }
             }
@@ -81,6 +83,7 @@ class MicroPointerRtlTest {
         shapes.performClick()
         compose.onNodeWithText("Rounded tag").assertIsSelected()
         compose.onNodeWithText("Inception mode").performClick()
+        compose.onNodeWithText("My Image").assertIsNotEnabled()
         compose.onNodeWithText("My Hand").performClick()
         compose.runOnIdle {
             assertEquals(MicroPointerStyle.Saved, design.value.microPointerStyle)
@@ -90,7 +93,7 @@ class MicroPointerRtlTest {
     }
 
     @Test
-    fun previewFollowsToggleAndInceptionOpensWithNoSavedShapes() {
+    fun previewFollowsToggleAndInceptionIsHiddenWithNoSavedCursors() {
         val design = mutableStateOf(PointerDesign())
         compose.setContent { MicroPointerOption(design.value) { design.value = it } }
         val preview = compose.onNodeWithTag("micro-pointer-preview")
@@ -101,11 +104,7 @@ class MicroPointerRtlTest {
         preview.assertExists()
         size.assertExists()
         compose.onNodeWithTag("micro-pointer-shape").performClick()
-        compose.onNodeWithText("Inception mode").performClick()
-        compose.onNodeWithText(
-            "No eligible shapes yet. Save a vector cursor to add its shape here."
-        ).assertExists()
-        compose.onNodeWithTag("micro-pointer-inception-back").performClick()
+        compose.onNodeWithText("Inception mode").assertDoesNotExist()
         compose.onNodeWithText("Arrow").assertIsSelected()
     }
 

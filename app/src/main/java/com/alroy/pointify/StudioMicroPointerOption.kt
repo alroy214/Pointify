@@ -137,7 +137,7 @@ private fun MicroPointerShapeDialog(
     close: () -> Unit,
     choose: (PointerDesign) -> Unit
 ) {
-    val saved = LocalMicroPointerProfiles.current.filter { it.canPublishFromStudio }
+    val saved = LocalMicroPointerProfiles.current
     var showSaved by rememberSaveable { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = close,
@@ -173,7 +173,7 @@ private fun MicroPointerShapeDialog(
                 ) {
                     Text(stringResource(R.string.micro_pointer_shape))
                 }
-            } else {
+            } else if (saved.isNotEmpty()) {
                 TextButton(onClick = { showSaved = true }) {
                     Text(stringResource(R.string.micro_pointer_inception))
                 }
@@ -215,26 +215,36 @@ private fun StarterMicroShapes(design: PointerDesign, choose: (MicroPointerStyle
 @Composable
 private fun SavedMicroShapes(profiles: List<SavedPointer>, choose: (SavedPointer) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        val hint = if (profiles.isEmpty()) {
-            R.string.micro_pointer_library_empty
-        } else {
-            R.string.micro_pointer_library_hint
-        }
-        Text(stringResource(hint), style = MaterialTheme.typography.bodySmall)
+        Text(
+            stringResource(R.string.micro_pointer_library_hint),
+            style = MaterialTheme.typography.bodySmall
+        )
         LazyColumn(Modifier.heightIn(max = 240.dp)) {
             items(profiles, key = { it.id }) { profile ->
+                val canUseSilhouette = profile.design.imageId == null
                 OutlinedButton(
                     onClick = { choose(profile) },
+                    enabled = canUseSilhouette,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    MicroPointerMarker(
-                        Modifier.size(48.dp),
-                        PointerDesign(
-                            microPointerStyle = MicroPointerStyle.Saved,
-                            microPointerSavedShape = profile.design.shape
-                        ).shapeSample()
-                    )
-                    Text(profile.name, Modifier.weight(1f))
+                    if (canUseSilhouette) {
+                        MicroPointerMarker(
+                            Modifier.size(48.dp),
+                            PointerDesign(
+                                microPointerStyle = MicroPointerStyle.Saved,
+                                microPointerSavedShape = profile.design.shape
+                            ).shapeSample()
+                        )
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(profile.name)
+                        if (!canUseSilhouette) {
+                            Text(
+                                stringResource(R.string.micro_pointer_library_image_unavailable),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
                 }
             }
         }

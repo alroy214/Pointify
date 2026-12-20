@@ -13,5 +13,5 @@
     <string name="micro_pointer_click_guide">El anillo marca el punto de clic.</string>
     <string name="micro_pointer_inception">Modo Inception</string>
     <string name="micro_pointer_preview">Vista previa del micropuntero</string>
-    <string name="micro_pointer_library_empty">Todavía no hay formas compatibles. Guarda un puntero vectorial para añadirlo aquí.</string>
+    <string name="micro_pointer_library_image_unavailable">Inception aún no admite punteros de imagen.</string>
 </resources>

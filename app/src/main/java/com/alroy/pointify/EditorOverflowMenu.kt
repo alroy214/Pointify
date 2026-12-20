@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.dismiss
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.core.SavedPointer
@@ -222,6 +223,7 @@ private fun EditorTransferMenu(
     items: @Composable (() -> Unit) -> Unit
 ) {
     var open by remember(enabled, profileId) { mutableStateOf(false) }
+    val dismissMenu = { open = false }
     Box {
         EditorToolButton(
             label = stringResource(label),
@@ -231,8 +233,17 @@ private fun EditorTransferMenu(
             modifier = Modifier.testTag(tag),
             menu = true
         )
-        DropdownMenu(expanded = open && enabled, onDismissRequest = { open = false }) {
-            items { open = false }
+        DropdownMenu(
+            expanded = open && enabled,
+            onDismissRequest = dismissMenu,
+            modifier = Modifier.testTag("$tag-popup").semantics {
+                dismiss {
+                    dismissMenu()
+                    true
+                }
+            }
+        ) {
+            items(dismissMenu)
         }
     }
 }

@@ -101,14 +101,14 @@ def trusted_worker_bearer(raw):
             and compare_digest(raw, "Bearer " + key))
 
 
-def make_client_wsgi(oauth_token, role, *, worker=None):
+def make_client_wsgi(oauth_token, role, *, worker=None, gallery_wake=None):
     from pointify_recipe_worker import PreviewFirestore, create_wsgi
     from protected_primary import preview_primary_bridge
     from publication_gateway import make_publication_wsgi
     from trusted_dispatch import DISPATCH, make_dispatch_wsgi
 
     db = PreviewFirestore(oauth_token)
-    publication = make_publication_wsgi(db, project_token)
+    publication = make_publication_wsgi(db, project_token, wake_operation=gallery_wake)
     generation = None
     if (role == "backup" and enabled()
             and os.getenv("POINTIFY_PREVIEW_GENERATION_ENROLLMENT") == "1"):

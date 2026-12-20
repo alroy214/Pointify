@@ -1,6 +1,5 @@
 package com.alroy.pointify
 
-
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -34,7 +33,10 @@ class ExpertRecipeLivePreviewTest {
         check(context.packageName == "com.alroy.pointify.preview")
         val expectedOwner = checkNotNull(args.getString("pointifyLivePreviewUid"))
         val configuration = checkNotNull(loadPreviewCommunityConfig(context))
-        check(configuration.expertRecipeQueueEnabled && configuration.expertPublicationOrigin == ORIGIN)
+        check(
+            configuration.expertRecipeQueueEnabled &&
+                configuration.expertPublicationOrigin == ORIGIN
+        )
         val secretFile = File(context.filesDir, "expert-live-preview-account.json")
         val account = try {
             readAccount(secretFile)
@@ -49,7 +51,7 @@ class ExpertRecipeLivePreviewTest {
                     config = configuration.firebase,
                     webClientId = null,
                     expertPublicationOrigin = ORIGIN,
-                    onSessionInvalidated = {},
+                    onSessionInvalidated = {}
                 )
                 host.account.emailSignIn(account.email, account.password)
             }
@@ -59,7 +61,10 @@ class ExpertRecipeLivePreviewTest {
                         !it.busy && (it.failed || it.status != CommunityAccountStatus.SIGNED_OUT)
                     }
                 }
-                check(state.status == CommunityAccountStatus.VERIFIED && host.ownsExpertSlot(expectedOwner)) {
+                check(
+                    state.status == CommunityAccountStatus.VERIFIED &&
+                        host.ownsExpertSlot(expectedOwner)
+                ) {
                     "Expected the verified synthetic account in Firebase Preview"
                 }
                 exerciseNewRecipe(host, expectedOwner)
@@ -87,7 +92,9 @@ class ExpertRecipeLivePreviewTest {
     private suspend fun exerciseNewRecipe(host: FirebaseCommunityHostSession, owner: String) {
         val tokenIds = longArrayOf(13, 66, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
         val seed = SecureRandom().nextInt().toLong() and 0xffff_ffffL
-        val submitted = host.submitExpertRecipe(ExpertRecipeSubmission(tokenIds, seed, animated = true))
+        val submitted = host.submitExpertRecipe(
+            ExpertRecipeSubmission(tokenIds, seed, animated = true)
+        )
         check(submitted.ownerUid == owner)
         val client = checkNotNull(host.recipePublicationClient(ORIGIN))
         val guest = ExpertRecipePublicationClient(URI(ORIGIN)) {
@@ -118,7 +125,11 @@ class ExpertRecipeLivePreviewTest {
         // Keep the private job ID on the runner, not in publicly visible Actions logs.
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         File(context.filesDir, "expert-live-preview-proof.json").writeText(
-            JSONObject().put("job", ready.id).put("asset", publicId).put("sha256", review.digest).toString()
+            JSONObject()
+                .put("job", ready.id)
+                .put("asset", publicId)
+                .put("sha256", review.digest)
+                .toString()
         )
     }
 

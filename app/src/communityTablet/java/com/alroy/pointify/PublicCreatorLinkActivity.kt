@@ -122,16 +122,7 @@ class PublicCreatorLinkActivity : ComponentActivity() {
             Modifier.fillMaxSize().padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            TextButton(onClick = ::closeOrBack) {
-                val label = if (viewed ==
-                    null
-                ) {
-                    R.string.public_creator_close
-                } else {
-                    R.string.public_creator_back
-                }
-                Text(stringResource(label))
-            }
+            CreatorBackButton(viewed != null)
             when {
                 viewed != null -> {
                     Text(viewed.title, style = MaterialTheme.typography.headlineMedium)
@@ -143,14 +134,7 @@ class PublicCreatorLinkActivity : ComponentActivity() {
                     }
                 }
                 ready == null && loading -> CircularProgressIndicator()
-                ready == null -> {
-                    Text(stringResource(R.string.public_creator_unavailable))
-                    if (alias != null) {
-                        TextButton(onClick = ::startProfile) {
-                            Text(stringResource(R.string.public_creator_retry))
-                        }
-                    }
-                }
+                ready == null -> CreatorMissingProfile()
                 else -> {
                     Text(ready.name, style = MaterialTheme.typography.headlineMedium)
                     LazyColumn(state = list) {
@@ -174,6 +158,28 @@ class PublicCreatorLinkActivity : ComponentActivity() {
                     }
                     if (loading) CircularProgressIndicator()
                 }
+            }
+        }
+    }
+
+    @Composable
+    private fun CreatorBackButton(viewingCursor: Boolean) {
+        TextButton(onClick = ::closeOrBack) {
+            val label = if (viewingCursor) {
+                R.string.public_creator_back
+            } else {
+                R.string.public_creator_close
+            }
+            Text(stringResource(label))
+        }
+    }
+
+    @Composable
+    private fun CreatorMissingProfile() {
+        Text(stringResource(R.string.public_creator_unavailable))
+        if (alias != null) {
+            TextButton(onClick = ::startProfile) {
+                Text(stringResource(R.string.public_creator_retry))
             }
         }
     }

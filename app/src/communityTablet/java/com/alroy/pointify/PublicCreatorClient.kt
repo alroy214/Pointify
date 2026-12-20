@@ -209,8 +209,9 @@ private fun publicCreatorLabel(value: String): Boolean =
         value.none { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() }
 
 internal fun verifiedPublicCreatorPng(bytes: ByteArray, digest: String): Boolean {
-    if (bytes.size !in pngHeader.size..MAX_PNG_BYTES || !digestFormat.matches(digest)) return false
-    if (!bytes.copyOfRange(0, pngHeader.size).contentEquals(pngHeader)) return false
+    val sizeValid = bytes.size in pngHeader.size..MAX_PNG_BYTES
+    val headerValid = sizeValid && bytes.copyOfRange(0, pngHeader.size).contentEquals(pngHeader)
+    if (!headerValid || !digestFormat.matches(digest)) return false
     val actual = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") {
         "%02x".format(it.toInt() and UNSIGNED_BYTE_MASK)
     }

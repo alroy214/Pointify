@@ -58,7 +58,7 @@ def preview_png(kind, profile):
         return output.getvalue()
 
 
-def build(db, readme, *, cutoff, operation_gate=None, selection_gate=None):
+def build(db, readme, *, cutoff, operation_gate=None, selection_gate=None, preview_builder=preview_png):
     """Package only the newest eligible three, in one read-only snapshot."""
     if db.prefix != PREFIX:
         raise Unavailable()
@@ -89,7 +89,7 @@ def build(db, readme, *, cutoff, operation_gate=None, selection_gate=None):
             if selection_gate is not None:
                 selection_gate(db, tx, bindings[identifier], operation)
             profile = package_selected_profile(db, tx, bindings[identifier])
-            preview = preview_png(kind, profile)
+            preview = preview_builder(kind, profile)
             stem = "cursor-" + sha256(identifier.encode("ascii") + sha256(profile).digest() + sha256(preview).digest()).hexdigest()
             file_name, preview_name = stem + ".pointify", stem + ".png"
             files[file_name], files[preview_name] = profile, preview

@@ -12,8 +12,6 @@ from urllib.error import HTTPError
 from expert_media_ingest import require
 
 STAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z")
-
-
 _ERASURE_UID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 
 
@@ -114,12 +112,16 @@ def decode_fields(data):
 
 
 class Firestore:
-    def __init__(self, project, *, oauth_token=None, emulator=False, quota_project=None, read_deadline=None):
+    def __init__(self, project, *, oauth_token=None, emulator=False, quota_project=None, read_deadline=None, catalog_snapshot=False):
         require(bool(re.fullmatch(r"[a-z][a-z0-9-]{4,29}", project)), "invalid Firestore project")
         require(quota_project is None or (quota_project == project and not emulator),
                 "quota project must match the live Firestore project")
         self.quota_project = quota_project
+        require(type(catalog_snapshot) is bool and (not catalog_snapshot or (
+            project == "pointify-community-preview" and read_deadline is not None and not emulator
+        )), "invalid catalog read scope")
         self.read_deadline = read_deadline
+        self.catalog_snapshot = catalog_snapshot
         self.prefix = f"projects/{project}/databases/(default)/documents"
         if emulator:
             host = os.environ.get("FIRESTORE_EMULATOR_HOST", "")
@@ -134,10 +136,15 @@ class Firestore:
 
     def request(self, method, suffix, body=None):
         if self.read_deadline is not None:
-            if (method != "POST" or suffix not in (":beginTransaction", ":batchGet", ":rollback")
-                    or type(body) is not dict
-                    or (suffix == ":beginTransaction" and body != {"options": {"readOnly": {}}})
-                    or (suffix != ":beginTransaction" and not body.get("transaction"))):
+            if self.catalog_snapshot:
+                from firebase_library_transport_scope import allows_catalog_operation
+                permitted = allows_catalog_operation(method, suffix, body)
+            else:
+                permitted = (method == "POST" and suffix in (":beginTransaction", ":batchGet", ":rollback")
+                             and type(body) is dict
+                             and (body == {"options": {"readOnly": {}}} if suffix == ":beginTransaction"
+                                  else bool(body.get("transaction"))))
+            if not permitted:
                 raise FirestoreError("READ_SCOPE")
             if monotonic() >= self.read_deadline:
                 raise FirestoreError("DEADLINE_EXCEEDED")

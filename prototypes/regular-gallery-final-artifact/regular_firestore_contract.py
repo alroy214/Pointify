@@ -488,6 +488,33 @@ def read_trusted_regular_stable_asset_descriptor(db, stable_id, *, creator_alias
     )
 
 
+def read_current_regular_catalog_assets(db, txn, design, *, source_version, published_at):
+    """Resolve an already reviewed catalog item without starting a second transaction.
+
+    Private server seam only: neither a catalog enumeration nor a grant to
+    publish. A missing legacy artifact or version/date mismatch stops output.
+    """
+    if (getattr(db, "prefix", None) != PREFIX or type(design) is not str
+            or DESIGN.fullmatch(design) is None or not _version(source_version)):
+        raise Unavailable()
+    stamp = _canonical_instant(published_at)
+    key = _opaque("pointify-regular-private-slot-v1", design)
+    (binding,) = db.read(txn, ("regularGalleryStableSlots", key), require_complete=True)
+    stable_id = binding.fields.get("stableId") if binding else None
+    if not _hex(stable_id):
+        raise Unavailable()
+    observed, assets, current_version = _observe_regular_stable(
+        db, txn, stable_id, with_assets=True, with_descriptor=True, expected_binding_key=key,
+    )
+    if _canonical_instant(current_version) != _canonical_instant(source_version):
+        raise Unavailable()
+    record = {name: value for name, value in observed.items() if name != "stableId"} | assets
+    if (record["visibility"] != "current"
+            or _canonical_instant(record["descriptor"]["publishedAt"]) != stamp):
+        raise Unavailable()
+    return record
+
+
 def _read_regular_stable_snapshot(
     db, stable_id, *, enabled, with_assets, with_descriptor=False, creator_alias_hint=None,
 ):
@@ -504,13 +531,16 @@ def _read_regular_stable_snapshot(
     return db.transact(read, read_only=True)
 
 
-def _observe_regular_stable(db, txn, stable_id, *, with_assets=False, with_descriptor=False, creator_alias_hint=None):
+def _observe_regular_stable(db, txn, stable_id, *, with_assets=False, with_descriptor=False, creator_alias_hint=None,
+                            expected_binding_key=None):
     (reverse,) = db.read(txn, ("regularGalleryStableReverse", stable_id), require_complete=True)
     if (reverse is None or not _version(reverse.version) or type(reverse.fields.get("schema")) is not int
             or set(reverse.fields) != {"schema", "bindingKey"} or reverse.fields["schema"] != 1
             or not _hex(reverse.fields["bindingKey"])):
         raise Unavailable()
     binding_key = reverse.fields["bindingKey"]
+    if expected_binding_key is not None and binding_key != expected_binding_key:
+        raise Unavailable()
     (binding,) = db.read(txn, ("regularGalleryStableSlots", binding_key), require_complete=True)
     if binding is None or binding.version != reverse.version or binding.fields.get("stableId") != stable_id:
         raise Unavailable()

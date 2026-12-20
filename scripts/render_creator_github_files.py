@@ -167,26 +167,22 @@ def _library_source(source, *, kind, public_assets, stems):
     return dated, undated
 
 
-def _library_image(stem, caption, width):
-    return f'<img src="{LIBRARY_RELEASE}{stem}.png" alt="{caption} cursor" width="{width}">'
+def _library_image(stem, caption, width, *, square=False):
+    height = f' height="{width}"' if square else ""
+    return f'<img src="{LIBRARY_RELEASE}{stem}.png" alt="{caption} cursor" width="{width}"{height}>'
 
 
-# Curated gallery admission date for the public inventory backfill, not a
-# Firestore publication timestamp. Do not reuse it for later arrivals.
-LIBRARY_ADDED_DATES = {
-    "cursor-29cc4072fbdccbc17404c20d8a539023b5e98138f1b9d8969d53c90775ab2a42": "2026-12-20",
-    "cursor-3f6702271f285fe05ed855fdd670ca1fa192376ac5a808bad6eaffb0bd2e972f": "2026-12-20",
-    "cursor-6865927be3fddb4d66e299dafaaf57e81a351b715f7238fe9cb5ee47beb0018c": "2026-12-20",
-    "cursor-981043f2d1c20330554a805335e5371fb00f7debe67fcf26a4ca9b0ceaa07e15": "2026-12-20",
-    "cursor-db92854851448cc1bad0fd02b078aecd0973de1ad55365b890732088fa92dcae": "2026-12-20",
-}
-
-
-def _library_date_note(row):
-    if row["publishedAt"] is not None:
-        return ""
-    added = LIBRARY_ADDED_DATES.get(row["stem"])
-    return f"Added {added}" if added else ""
+# Public browse presentation only. Keep normal inventory and existing direct
+# pages intact; this is not a visibility or ownership change in Firebase.
+LIBRARY_CREATOR_PLACEHOLDER = "Creator: —"
+LIBRARY_UNLISTED_STEMS = frozenset({
+    "cursor-ce98afabef95e5a864d82e043b95a9ad9c91e3246dbaa80f5035eb9a91d5344d",
+    "cursor-29cc4072fbdccbc17404c20d8a539023b5e98138f1b9d8969d53c90775ab2a42",
+    "cursor-3f6702271f285fe05ed855fdd670ca1fa192376ac5a808bad6eaffb0bd2e972f",
+    "cursor-bdc0921191fe6a5feadb94d191f0f3072dbd9026b06df6767dea1377bc3f4760",
+    "cursor-b4a7dbad0d66aeae641d28edf07fdfca6c3d1f7236a81053380816213b47b089",
+    "cursor-0caa3942eee0232a1203e34585125269fb70a16f49ee68d2cad5f9fe2400916b",
+})
 
 
 def _library_card_tables(rows):
@@ -200,10 +196,9 @@ def _library_card_tables(rows):
 
         names = table_row(lambda r: f"**[{r['caption']}](cursors/{r['stem']}.md)**")
         images = table_row(lambda r: f'<a href="cursors/{r["stem"]}.md">'
-                           + _library_image(r["stem"], r["caption"], 78) + "</a>")
+                           + _library_image(r["stem"], r["caption"], 47, square=True) + "</a>")
         downloads = table_row(lambda r: f"[Download]({LIBRARY_RELEASE}{r['stem']}.pointify)")
-        dates = [table_row(_library_date_note)] if any(map(_library_date_note, cards)) else []
-        tables.append("\n".join([names, "| :---: | :---: | :---: |", images, *dates, downloads]))
+        tables.append("\n".join([names, "| :---: | :---: | :---: |", images, table_row(lambda _: LIBRARY_CREATOR_PLACEHOLDER), downloads]))
     return tables
 
 
@@ -226,15 +221,14 @@ def render_public_cursor_library(*, regular, expert, public_assets, previous_ste
         raise Unavailable()
     files = {}
     body = ["# Pointify Community Cursor Library",
-            "Browse all currently public Regular and Expert cursors.",
+            "Browse public Regular and Expert cursors.",
             "[Back to Pointify](../../README.md)"]
 
     def append_cursor(row, name):
         stem, caption = row["stem"], row["caption"]
         href = f"cursors/{stem}.md"
         files[f"{LIBRARY_DIR}/{href}"] = "\n\n".join((
-            f"# {caption}", f"Type: {name}",
-            *((_library_date_note(row) + ".",) if _library_date_note(row) else ()),
+            f"# {caption}", f"Type: {name}", LIBRARY_CREATOR_PLACEHOLDER,
             f'<a href="{LIBRARY_RELEASE}{stem}.png">{_library_image(stem, caption, 260)}</a>',
             (f"[**Download image**]({LIBRARY_RELEASE}{stem}.png) · "
              f"[**Download cursor profile**]({LIBRARY_RELEASE}{stem}.pointify)"),
@@ -243,10 +237,12 @@ def render_public_cursor_library(*, regular, expert, public_assets, previous_ste
 
     for (_, name), (dated, undated) in zip(LIBRARY_SECTIONS, lists):
         body += [f"## {name}"]
-        if not (dated or undated):
-            body += ["No public cursors in this category."]
-        body.extend(_library_card_tables(dated))
-        body.extend(_library_card_tables(undated))
+        visible_dated = [row for row in dated if row["stem"] not in LIBRARY_UNLISTED_STEMS]
+        visible_undated = [row for row in undated if row["stem"] not in LIBRARY_UNLISTED_STEMS]
+        if not (visible_dated or visible_undated):
+            body += ["No cursors listed in this category yet."]
+        body.extend(_library_card_tables(visible_dated))
+        body.extend(_library_card_tables(visible_undated))
         for row in dated + undated:
             append_cursor(row, name)
     files[f"{LIBRARY_DIR}/README.md"] = "\n\n".join(body) + "\n"

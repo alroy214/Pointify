@@ -10,7 +10,10 @@ import com.google.firebase.firestore.FirebaseFirestoreSettings
 import com.google.firebase.firestore.MemoryCacheSettings
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.Source
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.tasks.await
 import java.util.Locale
@@ -22,10 +25,19 @@ class FirestoreCommunityRepository internal constructor(
     private val db: FirebaseFirestore,
     private val expertCatalogSource: ExpertPublicCatalogSource? = null,
     private val regularPublicationReceiptsEnabled: Boolean = false,
+    private val regularFinalizer: ExpertRecipePublicationClient? = null,
 ) : CommunityCatalogRepository, CommunitySocialRepository, CommunityReportsRepository, CommunityTransferRepository, OwnPublicationsRepository, CommunityProfileRepository {
     constructor(app: FirebaseApp, environment: FirebaseEnvironment, expertCatalogSource: ExpertPublicCatalogSource? = null) :
         this(app, environment, memoryFirestore(app, environment), expertCatalogSource)
+    internal constructor(
+        app: FirebaseApp,
+        environment: FirebaseEnvironment,
+        expertCatalogSource: ExpertPublicCatalogSource?,
+        regularFinalizer: ExpertRecipePublicationClient,
+    ) : this(app, environment, memoryFirestore(app, environment), expertCatalogSource, true, regularFinalizer)
+
     init {
+        require(regularFinalizer == null || environment == FirebaseEnvironment.PREVIEW && regularPublicationReceiptsEnabled)
         if (environment == null) CommunityBuildIsolation.requireDemo(app, db)
         else {
             requireLiveApp(app, environment)
@@ -37,7 +49,12 @@ class FirestoreCommunityRepository internal constructor(
     private val sessionVerified = auth.currentUser?.isEmailVerified == true
     @Volatile private var closed = false
     private val displayNames = DisplayNameCache()
-    fun closeSession() { closed = true; displayNames.clear() }
+    private val regularBackground = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    fun closeSession() {
+        closed = true
+        regularBackground.cancel()
+        displayNames.clear()
+    }
     private val designs get() = db.collection("designs")
     private val profiles get() = db.collection("profiles")
     private fun viewer(): String? { sameSession(sessionUid); return sessionUid }
@@ -372,7 +389,8 @@ class FirestoreCommunityRepository internal constructor(
     override suspend fun publishDraft(id: String) {
         val viewer = uid()
         if (regularPublicationReceiptsEnabled) {
-            publishDraftWithReceipt(id, viewer)
+            val submit = if (regularFinalizer == null) null else ::tryFinalizeRegular
+            commitRegularWithFinalization(regularBackground, viewer, submit) { publishDraftWithReceipt(id, viewer) }
         } else {
             designs.document(pathSegment(id)).update(
                 mapOf("status" to "published", "updatedAt" to FieldValue.serverTimestamp())
@@ -381,12 +399,21 @@ class FirestoreCommunityRepository internal constructor(
         sameSession(viewer)
     }
 
-    private suspend fun publishDraftWithReceipt(id: String, viewer: String) {
+    private suspend fun tryFinalizeRegular(
+        publication: CommittedRegularPublication,
+        owner: String,
+    ): RegularFinalizationResult {
+        sameSession(owner)
+        check(auth.currentUser?.isEmailVerified == true)
+        return checkNotNull(regularFinalizer).finalizeRegular(publication, owner)
+    }
+
+    private suspend fun publishDraftWithReceipt(id: String, viewer: String): CommittedRegularPublication {
         val marker = designs.document(pathSegment(id))
         val head = db.collection("regularGalleryHeads").document(marker.id)
         val operationId = newRegularPublicationOperationId()
         val receipt = db.collection("regularGalleryOperations").document(operationId)
-        db.runTransaction { tx ->
+        val committedSlot = db.runTransaction { tx ->
             sameSession(viewer)
             check(sessionVerified) { "Verified account required" }
             val before = tx.get(marker)
@@ -404,7 +431,9 @@ class FirestoreCommunityRepository internal constructor(
             tx.update(marker, writes.marker)
             tx.set(head, writes.head)
             tx.set(receipt, writes.receipt)
+            slotNumber
         }.await()
+        return CommittedRegularPublication(checkNotNull(committedSlot), operationId)
     }
 
     override suspend fun loadOwnPublications(): List<OwnPublication> {

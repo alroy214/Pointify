@@ -17,4 +17,12 @@ if [[ "${POINTIFY_PREVIEW_ATTRIBUTION_ONCE:-}" == 1 &&
       "$POINTIFY_PREVIEW_ATTRIBUTION_START_EPOCH" "$POINTIFY_PREVIEW_ATTRIBUTION_END_EPOCH" ) 2>/dev/null &
 fi
 cd "$r/.pointify-render-worker"
+# Qualification is opt-in and never enables publication or blocks existing routes.
+if [[ "${POINTIFY_RENDER_PROBE_REGULAR_PNG:-0}" == 1 ]]; then
+  if timeout --kill-after=2s 12s python -I regular_png_readiness.py; then
+    echo "Pointify optional Regular PNG runtime qualified (probe only)."
+  else
+    echo "Pointify optional Regular PNG runtime not qualified; existing routes unchanged." >&2
+  fi
+fi
 exec python -m gunicorn -c render-gunicorn.conf.py 'render_wsgi:create_app()'

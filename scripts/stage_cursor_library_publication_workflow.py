@@ -11,7 +11,8 @@ from verify_public_cursor_library_workflow import _EXPECTED, _captured_snapshot,
 
 WORKFLOW_REF = "alroy214/Pointify/.github/workflows/community-cursor-library-publish.yml@refs/heads/main"
 AUDIENCE = "urn:pointify:render:preview:gallery-library-writer:v1"
-WRITER_ID = _EXPECTED | {"GITHUB_WORKFLOW_REF": WORKFLOW_REF, "GITHUB_ACTOR_ID": "31711733"}
+WRITER_ID = _EXPECTED | {"GITHUB_WORKFLOW_REF": WORKFLOW_REF, "GITHUB_ACTOR_ID": "31711733",
+                         "GITHUB_TRIGGERING_ACTOR": "alroy214"}
 COMMIT = re.compile(r"[a-f0-9]{40}")
 
 

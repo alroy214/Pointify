@@ -10,6 +10,36 @@ concurrency:
   group: pointify-preview-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
+  regular-png-bookworm-package:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'review/408-regular-render-bookworm-package'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Qualify the optional package on a standalone Bookworm test container
+        run: |
+          set -euo pipefail
+          docker run --rm --mount "type=bind,source=$GITHUB_WORKSPACE,target=/review,readonly" \
+            python:3.12.12-bookworm bash -euc '
+              apt-get update -qq
+              apt-get install -y --no-install-recommends libcairo2=1.16.0-7
+              native=$(readlink -f /usr/lib/x86_64-linux-gnu/libcairo.so.2)
+              dpkg-query -S "$native"
+              export POINTIFY_RENDER_REGULAR_PNG_CAIRO_SHA256=$(sha256sum "$native" | cut -d" " -f1)
+              echo "Bookworm package-owned libcairo SHA-256: $POINTIFY_RENDER_REGULAR_PNG_CAIRO_SHA256"
+              bundle=$(mktemp -d /tmp/pointify-regular-bookworm.XXXXXX)
+              host=/review/prototypes/expert-community-publisher
+              scripts=/review/scripts
+              cp "$host/hosting/render/"{regular_png_readiness.py,regular-png-bookworm.lock} "$bundle/"
+              cp "$host/expert_media_ingest.py" "$scripts/"{firebase_gallery_vector.py,firebase_gallery_regular_png.py,test_firebase_gallery_regular_png.py} "$bundle/"
+              bash "$host/hosting/render/package-regular-png-bookworm.sh" "$bundle"
+              python -I "$bundle/regular_png_readiness.py"
+              PYTHONPATH="$bundle/regular-png-python:$bundle" python -m unittest -v test_firebase_gallery_regular_png
+            '
   regular-first-publication-rules-fixture:
     # Temporary, isolated review harness; does not gate normal Android jobs.
     if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'review/408-regular-private-rules'

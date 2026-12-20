@@ -53,3 +53,13 @@ def prepare_current_operation_gallery(db, readme, *, opaque_operation, cutoff, r
         selection_gate=_current_public_selection,
         **({"preview_builder": preview_builder} if preview_builder is not None else {}),
     )
+
+
+def prepare_current_regular_gallery_event(stable_id, oidc_token_for_audience, *, load_verified_assets=None):
+    """Separate Regular review route; the existing Expert preparation is unchanged.
+
+    The actual gallery candidate remains unavailable until a protected reader
+    supplies both exact saved bytes. A retired proof yields invalidation only.
+    """
+    from regular_render_gallery_preflight import prepare_regular_event
+    return prepare_regular_event(stable_id, oidc_token_for_audience, load_verified_assets)

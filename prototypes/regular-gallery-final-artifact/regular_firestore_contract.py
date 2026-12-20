@@ -169,6 +169,7 @@ def _stored_profile(doc, version, expected):
 
 def prepare_regular_first_writes(
     db, txn, actor, prepared, *, slot, candidate_nonce, stable_slot_candidate, enabled=False, gallery_delivery=False,
+    creator_enrollment=False,
 ):
     """Atomic first create, including private slot binding; never returns a public receipt."""
     if (type(prepared) is not RegularPreparedRender or enabled is not True
@@ -242,6 +243,13 @@ def prepare_regular_first_writes(
         writes += _pending_regular_delivery(
             db, txn, stable_slot_candidate, current.evidence.source.version, "current", require_new=True,
         )
+    if creator_enrollment is True:
+        from creator_portfolio_enrollment import capture_creator_enrollment
+        _, creator_writes = capture_creator_enrollment(
+            db, txn, uid=actor.uid, expected_generation=work.auth_generation,
+            verified_publication_origin=current.evidence.source.fields.get("createdAt"),
+        )
+        writes += creator_writes
     return writes
 
 

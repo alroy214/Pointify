@@ -1,14 +1,14 @@
 # Shared public creator: trusted enrollment contract (#334)
 
 This is the first writer, not an Android or public endpoint. It is called only
-after the existing authenticated hosted Expert first-publication checks and
-adds two **private** create-only writes to that same Firestore transaction when
-the review host explicitly passes `creator_enrollment=True`. Ordinary host
+after existing authenticated Expert first-publish or verified Regular first-finalize checks,
+and adds two **private** create-only writes to the canonical Firestore transaction
+when the corresponding review factory explicitly passes `creator_enrollment=True`. Ordinary host
 configuration still does not pass it. The publisher response is unchanged.
 
-Both Regular and Expert must later invoke the same transaction builder with
-the verified publishing UID and exact independently reviewed source
-incarnation. Its one private owner/generation slot is checked bidirectionally
+Both invoke the same transaction builder with the verified publishing UID and
+exact independently reviewed source incarnation. Regular also checks the
+same account generation already admitted by its canonical finalizer. Its one private owner/generation slot is checked bidirectionally
 against the private opaque alias record. A new Auth generation cannot reuse
 the earlier alias; ambiguous/missing rows, alias collisions, both erasure
 operation/fence spellings, all three visibility gates and a malformed handle
@@ -18,10 +18,10 @@ alias, and this is not a migration of legacy rows.
 
 ## Remaining before activation
 
-1. Wire the existing verified Regular first-publish transaction to the same
-   builder, and test concurrent Regular/Expert first publication and account
-   erasure against exact composed Preview Rules. Do not permit client access to
-   either private collection.
+1. Verify true concurrent Regular/Expert first publication and account erasure
+   against the exact composed non-production Rules. Both orderings and a
+   retirement between render and commit are covered in offline fixtures. Do
+   not permit client access to either private collection.
 2. The guest route must run a fresh read-only authoritative transaction that
    resolves the alias, joins the complete exact Regular and Expert inventory
    of that same current owner/generation, and proves current canonical media

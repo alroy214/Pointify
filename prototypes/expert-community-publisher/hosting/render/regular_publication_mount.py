@@ -84,7 +84,7 @@ def staged_renderer(native_pin):
     return render
 
 
-def make_regular_wsgi(db, verify_claims, render_png, *, post_commit_dispatch=None):
+def make_regular_wsgi(db, verify_claims, render_png, *, post_commit_dispatch=None, creator_enrollment=False):
     def reply(start, status, label, delivery=None):
         payload = {"status": label}
         if delivery is not None:
@@ -158,7 +158,7 @@ def make_regular_wsgi(db, verify_claims, render_png, *, post_commit_dispatch=Non
             def finalize(tx):
                 writes = prepare_regular_first_writes(
                     db, tx, actor, candidate, stable_slot_candidate=stable_slot_candidate,
-                    gallery_delivery=post_commit_dispatch is not None, **inputs,
+                    gallery_delivery=post_commit_dispatch is not None, creator_enrollment=creator_enrollment, **inputs,
                 )
                 return stable_slot_candidate if writes and post_commit_dispatch is not None else None, writes
 

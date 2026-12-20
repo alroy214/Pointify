@@ -194,14 +194,16 @@ def with_preview_page_links(block):
     )
 
 
-def publish(client, block, desired, featured=None):
+def publish(client, block, desired, featured=None, *, existing_release_only=False):
     # Validate the current README before altering any GitHub assets.
     existing, readme_sha = client.readme()
     _, old_block, _ = split(existing)
     featured = featured or {}
     if not featured.keys() <= FEATURED_BLOBS.keys() or desired.keys() & featured.keys():
         raise Halt("unexpected featured assets")
-    release_id = client.release(create=bool(desired or featured))
+    release_id = client.release(create=bool(desired or featured) and not existing_release_only)
+    if release_id is None and existing_release_only:
+        raise Halt("Dedicated gallery release is unavailable")
     old = client.assets(release_id) if release_id is not None else {}
     for name, payload in (desired | featured).items():
         row = old.get(name)
@@ -214,6 +216,9 @@ def publish(client, block, desired, featured=None):
     if old_block not in (block, with_preview_page_links(block)):
         # Keep all linked assets until a normal PR has updated main.
         return len(desired) // 2, 0, True
+    if existing_release_only:
+        # The ordinary post-merge README run owns retirement of old assets.
+        return len(desired) // 2, 0, False
     retired = {name for name in old.keys() - desired.keys() if ASSET.fullmatch(name)}
     if retired and client.readme()[1] != readme_sha:
         raise Halt("README changed before asset retirement")

@@ -14,10 +14,9 @@ from firebase_gallery_projection import plan
 from firebase_gallery_sources import PREFIX, package_selected_profile, read_verified_sources
 from firebase_gallery_vector import vector_svg
 from firestore_server import FirestoreError
-from stage_firebase_gallery import BEGIN, END, FEATURED, stage
+from stage_firebase_gallery import ASSETS, BEGIN, END, FEATURED, stage
 
 PROJECT = "pointify-community-preview"
-ASSETS = "https://github.com/alroy214/Pointify/releases/download/community-gallery/"
 # Curated captions for exact reviewed demo artwork, never user-supplied Markdown.
 CAPTIONS = {
     ("expert", "cb994b5d502c8f22fda6811898a2e2509ffefd9ed217ccbae39d21d749bed221"): "Fire",

@@ -3,11 +3,11 @@ on:
   workflow_dispatch:
     inputs:
       gallery_kind:
-        description: Regular event or existing gallery refresh
+        description: Regular event, read-only catalog proof or existing gallery refresh
         required: false
         default: expert
         type: choice
-        options: [expert, regular]
+        options: [expert, regular, catalog-proof]
       gallery_operation:
         description: Opaque Regular stable selector (leave blank for an ordinary refresh)
         required: false
@@ -28,6 +28,8 @@ on:
       - 'scripts/test_stage_github_gallery.py'
       - 'scripts/publish_github_gallery.py'
       - 'scripts/test_publish_github_gallery.py'
+      - 'scripts/prepare_top_three_gallery_review.py'
+      - 'scripts/test_prepare_top_three_gallery_review.py'
       - 'scripts/prepare_regular_gallery_workflow.py'
       - 'scripts/regular_render_gallery_preflight.py'
       - 'scripts/test_prepare_regular_gallery_workflow.py'
@@ -63,12 +65,47 @@ jobs:
           PYTHONPATH: scripts
         run: python3 scripts/prepare_regular_gallery_workflow.py
 
+
+  verify-live-catalog-read:
+    if: >-
+      github.repository == 'alroy214/Pointify' && github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' && inputs.gallery_kind == 'catalog-proof' &&
+      inputs.gallery_operation == ''
+    environment: pointify-preview-gallery-top-three-readonly
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify an authorized current catalog without publishing
+        env:
+          PYTHONPATH: scripts
+        run: |
+          python3 -S - <<'PY'
+          import os
+          from pathlib import Path
+          from prepare_top_three_gallery_review import Unavailable, stage_current_catalog
+          from publish_github_gallery import validate_bundle
+
+          def check(folder, _):
+              _, files = validate_bundle(folder)
+              print(f"Verified {len(files) // 2} current public cursor asset pairs. Nothing was published.")
+          try:
+              stage_current_catalog(Path("README.md").read_text(encoding="utf-8"), os.environ, check)
+          except Unavailable:
+              raise SystemExit("The live catalog did not return a complete verified bundle.") from None
+          PY
+
   stage-assets:
     if: >-
       github.repository == 'alroy214/Pointify' &&
       github.ref == 'refs/heads/main' &&
-      (github.event_name == 'schedule' || github.event_name == 'push' ||
-       (github.event_name == 'workflow_dispatch' && inputs.gallery_kind != 'regular'))
+      (github.event_name == 'push' ||
+       (github.event_name == 'workflow_dispatch' && inputs.gallery_kind == 'expert'))
     environment: pointify-preview-gallery-readonly
     permissions:
       contents: write
@@ -125,6 +162,8 @@ jobs:
           persist-credentials: false
       - name: Verify typed Regular receiver with offline fixtures
         run: PYTHONPATH=scripts python3 -m unittest scripts/test_prepare_regular_gallery_workflow.py scripts/test_regular_render_gallery_preflight.py
+      - name: Verify fixed catalog authority and exact no-write Gallery bundle
+        run: PYTHONPATH=scripts python3 -S -m unittest scripts/test_prepare_top_three_gallery_review.py scripts/test_publish_github_gallery.py
       - name: Verify catalog reader with synthetic fixtures
         run: |
           PYTHONPATH=scripts python3 - <<'PY'

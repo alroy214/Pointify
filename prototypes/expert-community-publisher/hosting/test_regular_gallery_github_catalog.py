@@ -14,7 +14,7 @@ import regular_gallery_github_catalog as catalog
 from firebase_library_source_snapshot import _query
 from firebase_library_transport_scope import allows_catalog_operation
 from firestore_server import Document, Firestore, FirestoreError
-from regular_gallery_github_read import AUDIENCE as ITEM_AUDIENCE, ENVIRONMENT as ITEM_ENV, ISSUER
+from regular_gallery_github_read import AUDIENCE as ITEM_AUDIENCE, ENVIRONMENT as ITEM_ENV, ISSUER, _JwksUnavailable
 from render_wsgi import REGULAR_ASSETS, REGULAR_PROOF, create_app, create_render_wsgi
 from test_firebase_library_exact_top import CUTOFF, date, populated
 
@@ -30,12 +30,12 @@ class CatalogSnapshotAuthTest(unittest.TestCase):
         self.factory = Mock(return_value=self.db)
         self.jwks = Mock(get_signing_key=Mock(return_value=SimpleNamespace(key=self.key.public_key())))
 
-    def request(self, *, override=None, body=b"{}", key=None, enabled=True, query=""):
+    def request(self, *, override=None, body=b"{}", key=None, enabled=True, query="", diagnostic=None):
         issued = int(time())
         claims = catalog.CLAIMS | {"iss": ISSUER, "aud": catalog.AUDIENCE, "iat": issued,
                                    "nbf": issued - 1, "exp": issued + 300} | (override or {})
         token = jwt.encode(claims, key or self.key, algorithm="RS256", headers={"kid": "synthetic"})
-        lookup = catalog._make_catalog(self.factory, self.jwks, enabled=enabled, cutoff=lambda: CUTOFF)
+        lookup = catalog._make_catalog(self.factory, self.jwks, enabled=enabled, cutoff=lambda: CUTOFF, diagnostic=diagnostic)
         served = create_render_wsgi(lambda *_: [], catalog_snapshot=lookup)
         response = []
         data = b"".join(served({
@@ -89,6 +89,44 @@ class CatalogSnapshotAuthTest(unittest.TestCase):
             with self.subTest(override=override):
                 self.assertEqual(self.request(override=override)[0][0], "403 Forbidden")
         self.factory.assert_not_called()
+
+    def test_denial_enum_does_not_distinguish_public_response(self):
+        recorded = Mock()
+        wrong = "PRIVATE_FIXTURE_NEVER_LOG_THIS"
+        for claims, signing_key, stage, fields in (
+            ({"sub": wrong, "workflow_ref": wrong}, self.key, "claims", {"sub", "workflow_ref", "job_workflow_ref"}),
+            ({"sub": wrong}, self.other, "signature", set()),
+            ({"iss": wrong}, self.key, "issuer", set()),
+            ({"aud": wrong}, self.key, "audience", set()),
+            ({"exp": 1}, self.key, "time", set()),
+        ):
+            recorded.reset_mock()
+            result, payload = self.request(override=claims, key=signing_key, diagnostic=recorded)
+            self.assertEqual(result[0], "403 Forbidden")
+            self.assertEqual(payload, {"status": "forbidden"})
+            phase, reported = recorded.call_args.args
+            self.assertEqual((phase, set(reported)), (stage, fields))
+            self.assertNotIn(wrong, repr(recorded.call_args))
+        self.factory.assert_not_called()
+
+    def test_key_source_distinguishes_unavailable_and_missing_key(self):
+        recorded = Mock()
+        for error, stage in ((_JwksUnavailable(), "jwks"), (ValueError("private fixture"), "key")):
+            self.jwks.get_signing_key.side_effect = error
+            result, payload = self.request(diagnostic=recorded)
+            self.assertEqual(result[0], "403 Forbidden")
+            self.assertEqual(payload, {"status": "forbidden"})
+            recorded.assert_called_with(stage, ())
+        self.factory.assert_not_called()
+
+    def test_logged_fields_are_allowlisted_and_rate_limited(self):
+        with patch.dict(catalog._auth_log_last, clear=True), self.assertLogs("gunicorn.error") as log:
+            catalog._log_catalog_denial("claims", ("sub", "UNKNOWN_FIXTURE"))
+            catalog._log_catalog_denial("claims", ("repository_id",))
+            catalog._log_catalog_denial("UNKNOWN_FIXTURE", ("sub",))
+        self.assertEqual(len(log.output), 1)
+        self.assertTrue(log.output[0].endswith("catalog-auth-denied phase=claims fields=sub"))
+        self.assertNotIn("UNKNOWN_FIXTURE", log.output[0])
 
     def test_fixed_authority_rejects_per_item_scope_wrong_identity_and_bad_body_before_reader(self):
         rejected = ({"aud": ITEM_AUDIENCE}, {"environment": ITEM_ENV}, {"sub": "not-protected"},

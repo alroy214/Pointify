@@ -1,6 +1,9 @@
 """Protected fixed-quantity gallery read. Never exposes a database query grant."""
 from base64 import b64encode
 from datetime import datetime, timezone
+import logging
+from threading import Lock
+from time import monotonic
 
 from firebase_library_exact_top import TOP, _public_proof, review_exact_public_top_three_snapshot
 from firebase_library_source_snapshot import PREFIX
@@ -22,6 +25,26 @@ CLAIMS = _REQUIRED | {
 MAX_EXACT_PROFILE = 360_000
 
 
+_AUTH_PHASES = frozenset({"header", "jwks", "key", "signature", "issuer",
+                          "audience", "time", "payload", "claims"})
+_AUTH_FIELDS = frozenset(CLAIMS) | {"job_workflow_ref"}
+_auth_log_lock = Lock()
+_auth_log_last = {}
+
+
+def _log_catalog_denial(phase, fields):
+    if phase not in _AUTH_PHASES:
+        return
+    with _auth_log_lock:
+        now = monotonic()
+        if now - _auth_log_last.get(phase, float("-inf")) < 60:
+            return
+        _auth_log_last[phase] = now
+    # Only authored fixed reason/field names. No claims, credential, exception, or URL values.
+    names = ",".join(sorted(_AUTH_FIELDS.intersection(fields))) if phase == "claims" else "-"
+    logging.getLogger("gunicorn.error").warning("catalog-auth-denied phase=%s fields=%s", phase, names or "-")
+
+
 def _public_record(snapshot):
     proof = _public_proof(snapshot)
     if len(snapshot.items) > TOP:
@@ -38,12 +61,12 @@ def _public_record(snapshot):
     return {"schema": 1, "proof": proof, "items": items}
 
 
-def _make_catalog(db_factory, jwks, *, enabled, cutoff):
+def _make_catalog(db_factory, jwks, *, enabled, cutoff, diagnostic=None):
     def app(env, start):
         if (enabled is not True or env.get("PATH_INFO") != ROUTE
                 or env.get("REQUEST_METHOD") != "POST" or env.get("QUERY_STRING", "")):
             return _reply(start, "404 Not Found", {"status": "not_found"})
-        if not _verify(env.get("HTTP_AUTHORIZATION"), jwks, audience=AUDIENCE, required=CLAIMS):
+        if not _verify(env.get("HTTP_AUTHORIZATION"), jwks, audience=AUDIENCE, required=CLAIMS, diagnostic=diagnostic):
             return _reply(start, "403 Forbidden", {"status": "forbidden"})
         try:
             if (env.get("CONTENT_LENGTH") != "2" or env.get("CONTENT_TYPE") != "application/json"
@@ -69,4 +92,4 @@ def make_github_gallery_catalog(db_factory, *, enabled=False):
     def cutoff():
         return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
     return _make_catalog(db_factory, _FixedGithubKeys() if enabled is True else None,
-                         enabled=enabled, cutoff=cutoff)
+                         enabled=enabled, cutoff=cutoff, diagnostic=_log_catalog_denial)

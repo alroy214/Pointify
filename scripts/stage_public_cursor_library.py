@@ -7,7 +7,7 @@ from time import monotonic
 from types import MappingProxyType
 
 from firebase_gallery_catalog import Unavailable, timestamp
-from firebase_library_exact_top import MAX_FILE_BYTES, review_exact_public_library
+from firebase_library_exact_top import MAX_FILE_BYTES, public_caption_allowed, review_exact_public_library
 
 ASSET = re.compile(r"cursor-[a-f0-9]{64}\.(?:png|pointify)")
 DIGEST = re.compile(r"[a-f0-9]{64}")
@@ -39,8 +39,7 @@ class StagedCursorLibrary:
         catalog = {}
         seen_stems = set()
         seen_files = {}
-        for kind, label, caption, source in zip(("vector", "expert"), ("regular", "expert"),
-                                                ("Vector", "Expert"), self._sources):
+        for kind, label, source in zip(("vector", "expert"), ("regular", "expert"), self._sources):
             if (type(source) is not dict or source.keys() != {"revision", "complete", "rows"}
                     or source["revision"] != revision or source["complete"] is not True
                     or type(source["rows"]) is not list):
@@ -52,7 +51,7 @@ class StagedCursorLibrary:
                     raise Unavailable()
                 row = entry["row"]
                 stem = row["stem"]
-                if (row["kind"] != kind or row["caption"] != caption or type(stem) is not str
+                if (row["kind"] != kind or not public_caption_allowed(kind, row["caption"]) or type(stem) is not str
                         or not ASSET.fullmatch(stem + ".png") or stem in seen_stems):
                     raise Unavailable()
                 if row["publishedAt"] is not None:

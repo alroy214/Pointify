@@ -211,6 +211,30 @@ class GalleryCandidateFreshnessTest(unittest.TestCase):
 
 
 class ExactTopTest(unittest.TestCase):
+    def test_public_slot_title_is_shared_by_top_three_and_full_library(self):
+        db, _, _, _ = populated()
+        key = "designs", UID + "_1"
+        row = db.rows[key]
+        baseline = snapshot(db)
+        for title, expected_caption in (
+            ("Pointer 1", "Pointer 1"),
+            ("Pointer 2", "Vector"),
+            ("Private editor text", "Vector"),
+            ("Pointer 1\n", "Vector"),
+        ):
+            with self.subTest(title=title):
+                db.rows[key] = Document(row.version, row.fields | {"title": title})
+                current = snapshot(db)
+                regular, _, assets = review_exact_public_library(db, cutoff=CUTOFF, enabled=True, clock=lambda: 0)
+                match = next(item for item in current.items if item.kind == "vector")
+                self.assertEqual(expected_caption, match.caption)
+                entry = next(item for item in regular["rows"] if item["row"]["stem"] == match.stem)
+                self.assertEqual(expected_caption, entry["row"]["caption"])
+                self.assertEqual(baseline.items[1].profile, assets[match.stem + ".pointify"])
+                self.assertEqual(baseline.items[1].png, assets[match.stem + ".png"])
+                self.assertEqual("rebuild" if title == "Pointer 1" else "match_for_review",
+                                 check_gallery_candidate(baseline, lambda: current)[0])
+
     def test_mixed_rank_terminal_proof_and_verbatim_png(self):
         db, _, _, expected = populated()
         rows = run(db)

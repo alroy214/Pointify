@@ -26,6 +26,23 @@ STEM = re.compile(r"cursor-[a-f0-9]{64}")
 HEX = re.compile(r"[a-f0-9]{64}")
 LEGACY_EXPERT_MAX = 3
 GUEST_PROOF_WORKERS = 6
+REGULAR_NUMBERED_CAPTION = re.compile(r"Pointer (?:[1-9]|10)")
+
+
+def public_caption_allowed(kind, caption):
+    if type(caption) is not str:
+        return False
+    if kind == "vector":
+        return caption == "Vector" or REGULAR_NUMBERED_CAPTION.fullmatch(caption) is not None
+    return kind == "expert" and caption == "Expert"
+
+
+def _regular_public_caption(ident, source):
+    # Copy only the canonical public slot title from this exact source revision.
+    # Never derive it from stored profile metadata or arbitrary editor text.
+    title = source.fields.get("title")
+    expected = "Pointer " + ident.rsplit("_", 1)[-1]
+    return title if title == expected and public_caption_allowed("vector", title) else "Vector"
 
 
 def _verify_public_expert(guest_read, ident, item_png):
@@ -82,7 +99,7 @@ def _public_proof(snapshot):
     for item, revision in zip(snapshot.items, snapshot.winner_revisions):
         if (type(item) is not ExactPublicGalleryItem or type(item.stem) is not str
                 or STEM.fullmatch(item.stem) is None or item.stem in stems
-                or (item.kind, item.caption) not in (("vector", "Vector"), ("expert", "Expert"))
+                or not public_caption_allowed(item.kind, item.caption)
                 or timestamp(revision) < timestamp(item.published_at)):
             raise Unavailable()
         _item(item.kind, item.stem, item.caption, item.published_at, item.png, item.profile,
@@ -375,7 +392,7 @@ def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None,
                 if (saved["visibility"] != "current" or descriptor["kind"] != "vector"
                         or descriptor["caption"] != "Vector" or descriptor["publishedAt"] != published):
                     raise Unavailable()
-                item = _item("vector", descriptor["stem"], descriptor["caption"], published,
+                item = _item("vector", descriptor["stem"], _regular_public_caption(ident, source), published,
                              saved["png"], saved["profile"], saved["pngSha256"], saved["profileSha256"])
             if whole:
                 total_bytes += len(item.png) + len(item.profile)

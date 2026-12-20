@@ -197,6 +197,29 @@ class ExpertRecipePublicationClient(
         return owner to JSONObject(response.decodeToString())
     }
 
+    internal suspend fun finalizeRegular(
+        publication: CommittedRegularPublication,
+        ownerRequired: String,
+    ): RegularFinalizationResult {
+        val (owner, token) = session()
+        require(owner == ownerRequired)
+        require(token.matches(Regex("[A-Za-z0-9._-]{16,4096}")))
+        val reply = exchange(
+            publication.finalizationPath(),
+            token,
+            publication.finalizationBody(),
+            "application/json",
+            regularFinalize = true,
+        )
+        val data = JSONObject(reply.bytes.decodeToString())
+        require(data.length() == 1 && data.has("status"))
+        return when {
+            reply.code == 200 && data.getString("status") == "ready" -> RegularFinalizationResult.READY
+            reply.code == 503 && data.getString("status") == "unavailable" -> RegularFinalizationResult.RETRY
+            else -> RegularFinalizationResult.STOP
+        }
+    }
+
     private data class WireResponse(val code: Int, val bytes: ByteArray)
 
     private suspend fun read(
@@ -215,7 +238,8 @@ class ExpertRecipePublicationClient(
         token: String?,
         body: JSONObject?,
         mime: String,
-        emptyPost: Boolean = false
+        emptyPost: Boolean = false,
+        regularFinalize: Boolean = false,
     ): WireResponse = withContext(Dispatchers.IO) {
         require(token == null || (token.length in 16..8192 && token.none(Char::isWhitespace)))
         val conn = base.resolve(
@@ -237,9 +261,14 @@ class ExpertRecipePublicationClient(
                 conn.outputStream.use { it.write(data) }
             }
             val code = conn.responseCode
-            require(if (emptyPost) code in setOf(200, 202, 503) else code == 200)
+            require(when {
+                regularFinalize -> code in setOf(200, 503) // 409/403/404 never retry.
+                emptyPost -> code in setOf(200, 202, 503)
+                else -> code == 200
+            })
             require(conn.contentType?.substringBefore(';') == mime)
             val cap = when {
+                regularFinalize -> 192
                 emptyPost -> 1024
                 path == "catalog" -> 8192
                 mime == "application/json" -> 360_000

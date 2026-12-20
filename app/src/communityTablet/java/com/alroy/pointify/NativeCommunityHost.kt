@@ -134,6 +134,7 @@ private fun MountNativeCommunitySession(
                     sparkAssetIds = config.sparkExpertAssetIds.takeIf {
                         config.expertMediaEnabled
                     }.orEmpty(),
+                    regularFinalizationOrigin = config.regularFinalizationOrigin,
                     onSessionInvalidated = state::clearGallery
                 )
             }.getOrNull()

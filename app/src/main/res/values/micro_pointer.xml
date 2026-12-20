@@ -12,4 +12,6 @@
     <string name="micro_pointer_library_hint">Choose a saved vector shape.</string>
     <string name="micro_pointer_click_guide">Ring shows the click point.</string>
     <string name="micro_pointer_inception">Inception mode</string>
+    <string name="micro_pointer_preview">Micro cursor preview</string>
+    <string name="micro_pointer_library_empty">No eligible shapes yet. Save a vector cursor to add its shape here.</string>
 </resources>

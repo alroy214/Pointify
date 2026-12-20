@@ -135,6 +135,40 @@ class MicroPointerRasterTest {
         }
     }
 
+    @Test
+    fun defaultArrowRetainsItsLegacyExtentAndReallyResizesAroundTheSameTip() {
+        val source = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+        val arrow = PointerDesign(imageId = "arrow-test", microPointer = true)
+        val sizes = listOf(
+            arrow.copy(microPointerSize = .08f),
+            arrow,
+            arrow.copy(microPointerSize = .30f)
+        )
+        val rasters = sizes.map { PointerRenderer.render(it, 3f, source) }
+        try {
+            val (small, legacy, large) = rasters
+            val heights = rasters.map { occupiedHeight(it.bitmap) }
+            assertEquals(.22f, MicroPointer.sizeFraction(arrow), 0f)
+            assertEquals(legacy.bitmap.width * .22f, heights[1].toFloat(), 3f)
+            assertTrue(heights[0] < heights[1])
+            assertTrue(heights[1] < heights[2])
+            assertEquals(legacy.x, small.x, 0f)
+            assertEquals(legacy.y, small.y, 0f)
+            assertEquals(legacy.x, large.x, 0f)
+            assertEquals(legacy.y, large.y, 0f)
+        } finally {
+            rasters.forEach { it.bitmap.recycle() }
+            source.recycle()
+        }
+    }
+
+    private fun occupiedHeight(bitmap: Bitmap): Int {
+        val edge = bitmap.width
+        val data = pixels(bitmap)
+        val visibleRows = data.indices.filter { Color.alpha(data[it]) > 0 }.map { it / edge }
+        return visibleRows.last() - visibleRows.first() + 1
+    }
+
     private fun assertMiniAtCorner(image: Bitmap, design: PointerDesign, x: Float, y: Float) {
         val rendered = PointerRenderer.render(design, 1f, image)
         try {

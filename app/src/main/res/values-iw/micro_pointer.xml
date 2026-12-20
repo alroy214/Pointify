@@ -12,4 +12,6 @@
     <string name="micro_pointer_library_hint">בחר צורה מסמן וקטורי ששמרת.</string>
     <string name="micro_pointer_click_guide">הטבעת מסמנת את נקודת הלחיצה.</string>
     <string name="micro_pointer_inception">מצב אינספשן</string>
+    <string name="micro_pointer_preview">תצוגה מקדימה של הסמן הקטן</string>
+    <string name="micro_pointer_library_empty">אין עדיין צורות מתאימות. שמור סמן וקטורי כדי להוסיף אותו כאן.</string>
 </resources>

@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -47,9 +48,6 @@ import com.alroy.pointify.core.PointerLimits
 import com.alroy.pointify.core.SavedPointer
 
 private val microClickGuideColor = Color(0xffd23b57)
-private val microSizePercent = with(MICRO_POINTER_SIZE_RANGE) {
-    (start * PointerLimits.PERCENT)..(endInclusive * PointerLimits.PERCENT)
-}
 
 internal val LocalMicroPointerProfiles =
     staticCompositionLocalOf<List<SavedPointer>> { emptyList() }
@@ -79,6 +77,7 @@ internal fun MicroPointerOption(design: PointerDesign, onEdit: (PointerDesign) -
 @Composable
 private fun MicroPointerShapeControls(design: PointerDesign, onEdit: (PointerDesign) -> Unit) {
     var showShapes by rememberSaveable { mutableStateOf(false) }
+    MicroPointerPreviewCard(design)
     OutlinedButton(
         onClick = { showShapes = true },
         modifier = Modifier.testTag("micro-pointer-shape")
@@ -91,13 +90,44 @@ private fun MicroPointerShapeControls(design: PointerDesign, onEdit: (PointerDes
             showShapes = false
         }
     }
-    if (design.microPointerStyle != MicroPointerStyle.Arrow) {
-        ValueSlider(
-            stringResource(R.string.micro_pointer_size),
-            design.microPointerSize * PointerLimits.PERCENT,
-            microSizePercent,
-            SliderValueFormat.Percent
-        ) { onEdit(design.copy(microPointerSize = it / PointerLimits.PERCENT)) }
+    val style = design.microPointerStyle
+    val min = MicroPointer.sizeFraction(style, MICRO_POINTER_SIZE_RANGE.start) * PointerLimits.PERCENT
+    val max = MicroPointer.sizeFraction(style, MICRO_POINTER_SIZE_RANGE.endInclusive) *
+        PointerLimits.PERCENT
+    ValueSlider(
+        stringResource(R.string.micro_pointer_size),
+        MicroPointer.sizeFraction(design) * PointerLimits.PERCENT,
+        min..max,
+        SliderValueFormat.Percent
+    ) {
+        val size = MicroPointer.storedSize(style, it / PointerLimits.PERCENT)
+        onEdit(design.copy(microPointerSize = size))
+    }
+}
+
+@Composable
+private fun MicroPointerPreviewCard(design: PointerDesign) {
+    Card(Modifier.fillMaxWidth().testTag("micro-pointer-preview")) {
+        Row(
+            Modifier.fillMaxWidth().padding(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(Modifier.size(64.dp).padding(6.dp)) {
+                MicroPointerMarker(Modifier.matchParentSize(), design)
+                MicroPointerClickGuide(Modifier.matchParentSize(), design)
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    stringResource(R.string.micro_pointer_preview),
+                    style = MaterialTheme.typography.titleSmall
+                )
+                Text(
+                    stringResource(R.string.micro_pointer_click_guide),
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
     }
 }
 
@@ -113,7 +143,7 @@ private fun MicroPointerShapeDialog(
         onDismissRequest = close,
         title = {
             val title =
-                if (showSaved) R.string.micro_pointer_from_library else R.string.micro_pointer_shape
+                if (showSaved) R.string.micro_pointer_inception else R.string.micro_pointer_shape
             Text(stringResource(title))
         },
         text = {
@@ -137,12 +167,15 @@ private fun MicroPointerShapeDialog(
         },
         dismissButton = {
             if (showSaved) {
-                TextButton(onClick = { showSaved = false }) {
+                TextButton(
+                    onClick = { showSaved = false },
+                    modifier = Modifier.testTag("micro-pointer-inception-back")
+                ) {
                     Text(stringResource(R.string.micro_pointer_shape))
                 }
-            } else if (saved.isNotEmpty()) {
+            } else {
                 TextButton(onClick = { showSaved = true }) {
-                    Text(stringResource(R.string.micro_pointer_from_library))
+                    Text(stringResource(R.string.micro_pointer_inception))
                 }
             }
         }
@@ -182,11 +215,12 @@ private fun StarterMicroShapes(design: PointerDesign, choose: (MicroPointerStyle
 @Composable
 private fun SavedMicroShapes(profiles: List<SavedPointer>, choose: (SavedPointer) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(stringResource(R.string.micro_pointer_inception))
-        Text(
-            stringResource(R.string.micro_pointer_library_hint),
-            style = MaterialTheme.typography.bodySmall
-        )
+        val hint = if (profiles.isEmpty()) {
+            R.string.micro_pointer_library_empty
+        } else {
+            R.string.micro_pointer_library_hint
+        }
+        Text(stringResource(hint), style = MaterialTheme.typography.bodySmall)
         LazyColumn(Modifier.heightIn(max = 240.dp)) {
             items(profiles, key = { it.id }) { profile ->
                 OutlinedButton(

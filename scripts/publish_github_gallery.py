@@ -10,8 +10,7 @@ from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from stage_github_gallery import ASSETS
-from stage_firebase_gallery import BEGIN, END
+from stage_firebase_gallery import ASSETS, BEGIN, END
 
 REPO = "alroy214/Pointify"
 TAG = "community-gallery"

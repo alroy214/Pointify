@@ -16,8 +16,7 @@ from prepare_regular_gallery_workflow import (
 )
 from publish_github_gallery import publish, validate_bundle
 from regular_render_gallery_preflight import ORIGIN, _NoRedirect, _TOKEN, _hex, _pairs
-from stage_firebase_gallery import BEGIN, END, stage
-from stage_github_gallery import ASSETS
+from stage_firebase_gallery import ASSETS, BEGIN, END, stage
 
 ENDPOINT = ORIGIN + "/api/expert/v2/gallery/top-three-snapshot"
 AUDIENCE = "urn:pointify:render:preview:gallery-top-three:v1"

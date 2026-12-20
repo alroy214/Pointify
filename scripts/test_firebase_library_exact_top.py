@@ -9,8 +9,10 @@ import unittest
 from PIL import Image
 
 from firebase_gallery_catalog import Unavailable
-from firebase_library_exact_top import check_gallery_candidate, review_exact_public_top_three
-from firebase_library_exact_top import review_exact_public_top_three_snapshot
+from firebase_library_exact_top import (
+    LibraryCoverageUnavailable, check_gallery_candidate, review_exact_public_library, review_exact_public_top_three,
+    review_exact_public_top_three_snapshot,
+)
 from firebase_library_source_snapshot import COLLECTIONS, PREFIX, allows_library_query
 from firestore_server import Document, Firestore, Timestamp, decode_fields, fields
 from regular_firestore_contract import (
@@ -218,6 +220,52 @@ class ExactTopTest(unittest.TestCase):
         stored = [row.fields["profile"] for key, row in db.rows.items() if key[0] == "regularGalleryCanonicalProfile"]
         self.assertTrue(any(rows[1].profile is value for value in stored))
         self.assertTrue(all(UID not in row.stem for row in rows))
+
+    def test_full_library_uses_one_complete_mixed_witness_and_exact_payloads(self):
+        db, first, _, expected = populated()
+        regular, expert, payloads = review_exact_public_library(db, cutoff=CUTOFF, enabled=True, clock=lambda: 0)
+        self.assertEqual(1, db.read_transactions)
+        self.assertEqual(set(COLLECTIONS), db.terminal)
+        self.assertTrue(regular["complete"] and expert["complete"])
+        self.assertEqual(regular["revision"], expert["revision"])
+        self.assertEqual(8, len(payloads))
+        for index, entry in enumerate(expert["rows"]):
+            stem = entry["row"]["stem"]
+            png, profile = payloads[stem + ".png"], payloads[stem + ".pointify"]
+            self.assertEqual(expected[index * 2], png)
+            self.assertEqual(png, b64decode(json.loads(profile)["image"], validate=True))
+            self.assertEqual(entry["pngDigest"], sha256(png).hexdigest())
+            self.assertEqual(entry["profileDigest"], sha256(profile).hexdigest())
+        for index, entry in enumerate(regular["rows"]):
+            stem = entry["row"]["stem"]
+            self.assertEqual(expected[index * 2 + 1], payloads[stem + ".png"])
+            self.assertNotIn(UID, json.dumps(entry))
+        row = db.rows[first]
+        db.rows[first] = Document(date(59), row.fields | {"publicationVisibility": "hidden"})
+        next_regular, next_expert, next_payloads = review_exact_public_library(
+            db, cutoff=CUTOFF, enabled=True, clock=lambda: 0,
+        )
+        self.assertEqual(6, len(next_payloads))
+        self.assertEqual(1, len(next_expert["rows"]))
+        self.assertNotEqual(regular["revision"], next_regular["revision"])
+
+    def test_full_library_rejects_missing_older_canonical_profile(self):
+        db, _, _, expected = populated()
+        oldest, = (key[1] for key, value in db.rows.items() if key[0] == "regularGalleryCanonicalPng"
+                   and value.fields["png"] == expected[-1])
+        del db.rows[("regularGalleryCanonicalProfile", oldest)]
+        self.assertEqual(3, len(run(db)))
+        with self.assertRaisesRegex(LibraryCoverageUnavailable, "^regular-canonical-proof-unavailable$"):
+            review_exact_public_library(db, cutoff=CUTOFF, enabled=True, clock=lambda: 0)
+
+        db, _, _, _ = populated()
+        key = ("designs", UID + "_2")
+        marker = db.rows[key]
+        unstamped = dict(marker.fields)
+        del unstamped["publishedAt"]
+        db.rows[key] = Document(marker.version, unstamped)
+        with self.assertRaisesRegex(LibraryCoverageUnavailable, "^vector-missing-published-at$"):
+            review_exact_public_library(db, cutoff=CUTOFF, enabled=True, clock=lambda: 0)
 
     def test_proven_hidden_refills_from_next_exact_eligible_item(self):
         db, first, _, expected = populated()

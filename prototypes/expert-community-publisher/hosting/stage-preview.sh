@@ -29,6 +29,8 @@ if [[ "$platform" == render ]]; then
   cp "$repo/scripts"/firebase_gallery_{catalog,projection,sources,attribution,vector,artifacts,render_guest}.py "$dest/"
   cp "$repo/scripts/firebase_gallery_regular_png.py" "$dest/"
   cp "$repo/scripts"/firebase_library_{exact_top,source_snapshot,visibility_review,transport_scope}.py "$dest/"
+  # Private manifest delegate only; existing Render start does not mount it.
+  cp "$repo/scripts"/{stage_public_cursor_library,public_cursor_library_manifest_wsgi}.py "$dest/"
   cp "$repo/prototypes/regular-gallery-final-artifact"/{regular_commit_prepare,regular_final_contract,regular_firestore_contract}.py "$dest/"
   cat "$dest/requirements-render.txt" >> "$dest/requirements.txt"
   # Optional import surface only; existing start command passes no visibility dependencies.

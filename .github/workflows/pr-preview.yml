@@ -12,7 +12,9 @@ concurrency:
 jobs:
   regular-publication-wire-demo:
     # Branch-scoped synthetic proof only; no default-branch or release dependency.
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'review/408-regular-firestore-wire-demo'
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (github.head_ref == 'review/408-regular-firestore-wire-demo' || github.head_ref == 'review/408-regular-candidate-wire')
     permissions:
       contents: read
     runs-on: ubuntu-latest
@@ -20,6 +22,12 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        if: github.head_ref == 'review/408-regular-candidate-wire'
+        with:
+          ref: a854c25b4f904d04b250265274a9c53d6ea48282
+          path: regular-verified-fixture
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
@@ -32,6 +40,8 @@ jobs:
           distribution: temurin
           java-version: '25'
       - name: Verify the atomic synthetic Regular PNG wire bridge on loopback
+        env:
+          ATTACH_RULES_CANDIDATE: ${{ github.head_ref == 'review/408-regular-candidate-wire' }}
         run: |
           set -euo pipefail
           proto="$GITHUB_WORKSPACE/prototypes/regular-gallery-final-artifact"
@@ -43,10 +53,17 @@ jobs:
           printf '%s\n' "rules_version = '2'; service cloud.firestore { match /databases/{db}/documents { match /{doc=**} { allow read, write: if false; } } }" > firestore.rules
           printf '%s\n' '{"firestore":{"rules":"firestore.rules"},"emulators":{"firestore":{"host":"127.0.0.1","port":8262},"ui":{"enabled":false}}}' > firebase.json
           python -m pip install --disable-pip-version-check Pillow==13.0.0
-          npm install --no-audit --no-fund --ignore-scripts --no-save firebase-tools@15.0.0
+          packages=(firebase-tools@15.0.0)
+          probe='python -m unittest -v test_regular_firestore_wire_demo'
+          if [[ "$ATTACH_RULES_CANDIDATE" == true ]]; then
+            packages+=(@firebase/rules-unit-testing@5.0.0 firebase@12.8.0)
+            python -m test_regular_candidate_wire_demo assemble "$GITHUB_WORKSPACE/regular-verified-fixture/prototypes/regular-gallery-first-publication"
+            node --check candidate-fixture.mjs
+            probe+=' && node candidate-fixture.mjs'
+          fi
+          npm install --no-audit --no-fund --ignore-scripts --no-save "${packages[@]}"
           GCLOUD_PROJECT=demo-pointify-regular-wire FIREBASE_CLI_DISABLE_UPDATE_CHECK=1 \
-            ./node_modules/.bin/firebase emulators:exec --only firestore --project demo-pointify-regular-wire \
-              'python -m unittest -v test_regular_firestore_wire_demo'
+            ./node_modules/.bin/firebase emulators:exec --only firestore --project demo-pointify-regular-wire "$probe"
   scope:
     runs-on: ubuntu-latest
     timeout-minutes: 5

@@ -84,6 +84,9 @@ class DurableVisibilityProofDemo(VisibilityAppProofDemo):
         _require(action == "review")
         return super().consume(bearer=bearer, action=action, revision=revision, ticket=ticket)
 
+    def _prepare_account_catalog_invalidation(self, tx, ident, action):
+        return []
+
     def consume_and_change(self, *, bearer, hidden, revision, ticket, require_ready):
         self._loopback()
         _require(type(hidden) is bool)
@@ -98,8 +101,9 @@ class DurableVisibilityProofDemo(VisibilityAppProofDemo):
             # A conflict/readiness failure raises and leaves the ticket unused;
             # already-successful requests always consume even if state no-ops.
             result, writes = visibility(tx)
+            catalog = self._prepare_account_catalog_invalidation(tx, ident, action) if writes else []
             if self._clock() >= min(expires_at, ident.expires_at):
                 raise VisibilityUnavailable("demo proof expired during transaction")
-            return result, [delete, *writes]
+            return result, [delete, *writes, *catalog]
 
         return self._db.transact(body)

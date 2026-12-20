@@ -129,6 +129,12 @@ def prepare_expert_catalog_dirty(db, transaction, publication_id, action):
     return _prepare_catalog_dirty(db, transaction, publication_id, action)
 
 
+def prepare_account_visibility_catalog_dirty(db, transaction, owner_digest, action):
+    if action not in ("hide", "restore"):
+        raise Unavailable()
+    return _prepare_catalog_dirty(db, transaction, owner_digest, "account-" + action)
+
+
 def _prepare_catalog_dirty(db, transaction, stable_id, action):
     """Prepare an exact head CAS write in the caller's same canonical transaction.
 

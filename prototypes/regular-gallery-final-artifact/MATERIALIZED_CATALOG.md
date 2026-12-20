@@ -27,8 +27,10 @@ are covered and bootstrap completeness is independently verified.
   canonical writer), not merely the later wake.
 - The Render Expert gateway now has the same unmounted CAS dirty preparation
   in its actual verified-owner publish and withdraw commits. Existing retries
-  prepare no new write. The separately approved account visibility transport is
-  not changed; its own proof and final writer allowlist must also be covered.
+  prepare no new write. The attested native owner account visibility handler now
+  has the same *unmounted* CAS preparation in its ticket-consuming transaction,
+  only for actual hide/restore. This does not cover Android direct owner
+  visibility or any legacy/admin writer outside that handler.
 - Remaining source authorities: native Regular publish and hide/restore;
   Expert visibility authorities; account
   erasure operations, both visibility marker families, owner generations and

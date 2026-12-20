@@ -11,6 +11,7 @@ from firebase_gallery_projection import project_current_preview_gallery
 PROJECT = "pointify-community-preview"
 APPLY_GATE = "POINTIFY_PREVIEW_GALLERY_WRITE_ENABLED"
 EXPERT_APPLY_GATE = "POINTIFY_PREVIEW_EXPERT_ONE_FIXTURE_WRITE"
+INVENTORY_APPLY_GATE = "POINTIFY_PREVIEW_EXPERT_IMAGE_INVENTORY_WRITE"
 
 
 def run(project, *, apply, env, adc, firestore, expert_fixture=None):
@@ -65,6 +66,19 @@ def run_expert_operator(project, raw, fixture, reviewed_hash, env, *, bootstrap=
                                    backfill_legacy=backfill_legacy)
 
 
+def run_images(project, *, apply, env, adc, firestore):
+    if (project != PROJECT or env.get("GOOGLE_CLOUD_PROJECT") != PROJECT
+            or any(env.get(key) for key in ("FIRESTORE_EMULATOR_HOST", "FIREBASE_AUTH_EMULATOR_HOST",
+                                            "GOOGLE_APPLICATION_CREDENTIALS"))):
+        raise ValueError("Exact non-emulator Preview ADC context required")
+    if apply and env.get(INVENTORY_APPLY_GATE) != "1":
+        raise ValueError("Explicit authorized Expert inventory writer is required")
+    from firebase_gallery_expert_image_reconcile import reconcile_preview_expert_images
+    db = firestore(PROJECT, oauth_token=adc(), preview_operator_quota=True)
+    cutoff = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    return reconcile_preview_expert_images(db, cutoff=cutoff, apply=apply)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project", required=True, choices=(PROJECT,))
@@ -79,7 +93,13 @@ def main():
                         help="Require absent index and write only the first exact fixture on apply")
     parser.add_argument("--backfill-legacy-expert-published-at", action="store_true",
                         help="Allow canonical creation-time repair only for an attested new-fixture receipt")
+    parser.add_argument("--reconcile-expert-images", action="store_true",
+                        help="Reconcile the complete bounded static Expert inventory; dry-run by default")
     args = parser.parse_args()
+    if args.reconcile_expert_images and (args.expert_fixture is not None or args.bootstrap_expert_fixture
+                                         or args.append_expert_fixture or args.apply_expert_fixture is not None
+                                         or args.backfill_legacy_expert_published_at):
+        parser.error("Expert inventory reconciliation cannot run with fixture operation flags")
     if args.backfill_legacy_expert_published_at and not (args.bootstrap_expert_fixture or args.append_expert_fixture):
         parser.error("Legacy repair requires --bootstrap-expert-fixture or --append-expert-fixture")
     if (args.apply_expert_fixture is not None or args.bootstrap_expert_fixture or args.append_expert_fixture) and (
@@ -98,7 +118,9 @@ def main():
             fixture = json.loads(raw)
             if fixture is None:
                 raise ValueError("A JSON null must not select the other materializer")
-        if args.expert_fixture is not None and not args.apply:
+        if args.reconcile_expert_images:
+            result = run_images(args.project, apply=args.apply, env=os.environ, adc=adc_supplier, firestore=Firestore)
+        elif args.expert_fixture is not None and not args.apply:
             result = run_expert_operator(args.project, raw, fixture, args.apply_expert_fixture, os.environ,
                                          bootstrap=args.bootstrap_expert_fixture, append=args.append_expert_fixture,
                                          backfill_legacy=args.backfill_legacy_expert_published_at)

@@ -25,8 +25,12 @@ are covered and bootstrap completeness is independently verified.
   here. Before serving materialized heads, require a simultaneous dirty epoch
   in the actual allowed source write (or unify ownership with a reviewed
   canonical writer), not merely the later wake.
+- The Render Expert gateway now has the same unmounted CAS dirty preparation
+  in its actual verified-owner publish and withdraw commits. Existing retries
+  prepare no new write. The separately approved account visibility transport is
+  not changed; its own proof and final writer allowlist must also be covered.
 - Remaining source authorities: native Regular publish and hide/restore;
-  Expert `recipe-v2/publication_gateway.py` and visibility authorities; account
+  Expert visibility authorities; account
   erasure operations, both visibility marker families, owner generations and
   public-gate/config transitions. Uninventoried old app versions or bypassable
   paths are also blockers. All can alter present eligibility. Existing

@@ -32,7 +32,7 @@ def _name(value):
     return escape(value, quote=True)
 
 
-def _rows(rows, confirmed_assets):
+def _rows(rows, confirmed_assets, *, allow_undated_regular=False):
     if type(rows) is not list or type(confirmed_assets) is not frozenset:
         raise Unavailable()
     found = set()
@@ -41,7 +41,8 @@ def _rows(rows, confirmed_assets):
                 or row["kind"] not in ("expert", "vector") or row["caption"] not in CAPTION):
             raise Unavailable()
         stem = _stem(row["stem"])
-        timestamp(row["publishedAt"])
+        if not (allow_undated_regular and row["kind"] == "vector" and row["publishedAt"] is None):
+            timestamp(row["publishedAt"])
         if stem not in confirmed_assets or stem in found:
             raise Unavailable()
         found.add(stem)
@@ -149,7 +150,7 @@ def _library_source(source, *, kind, public_assets, stems):
         if type(row.get("caption")) is not str:
             raise Unavailable()
         try:
-            _rows([row], frozenset({stem}))
+            _rows([row], frozenset({stem}), allow_undated_regular=True)
         except ValueError:
             raise Unavailable() from None
         for suffix, digest in (("png", entry["pngDigest"]), ("pointify", entry["profileDigest"])):
@@ -160,7 +161,10 @@ def _library_source(source, *, kind, public_assets, stems):
         rendered.append(row)
     # Canonical newest-first within each labelled cursor type; stable tie break.
     rendered.sort(key=lambda row: row["stem"])
-    return sorted(rendered, key=lambda row: timestamp(row["publishedAt"]), reverse=True)
+    dated = sorted((row for row in rendered if row["publishedAt"] is not None),
+                   key=lambda row: timestamp(row["publishedAt"]), reverse=True)
+    undated = [row for row in rendered if row["publishedAt"] is None]
+    return dated, undated
 
 
 def _library_image(stem, caption, width):
@@ -188,22 +192,33 @@ def render_public_cursor_library(*, regular, expert, public_assets, previous_ste
     body = ["# Pointify Community Cursor Library",
             "Browse all currently public Regular and Expert cursors.",
             "[Back to Pointify](../../README.md)"]
-    for (_, name), rows in zip(LIBRARY_SECTIONS, lists):
+
+    def append_cursor(row, name):
+        stem, caption = row["stem"], row["caption"]
+        href = f"cursors/{stem}.md"
+        body.extend((f"### [{caption}]({href})",
+                     f'<a href="{href}">{_library_image(stem, caption, 78)}</a>'))
+        files[f"{LIBRARY_DIR}/{href}"] = "\n\n".join((
+            f"# {caption}", f"Type: {name}",
+            *(("Publication date unknown.",) if row["publishedAt"] is None else ()),
+            f'<a href="{LIBRARY_RELEASE}{stem}.png">{_library_image(stem, caption, 260)}</a>',
+            (f"[**Download image**]({LIBRARY_RELEASE}{stem}.png) · "
+             f"[**Download cursor profile**]({LIBRARY_RELEASE}{stem}.pointify)"),
+            "[Back to the cursor library](../README.md)",
+        )) + "\n"
+
+    for (_, name), (dated, undated) in zip(LIBRARY_SECTIONS, lists):
         body += [f"## {name}"]
-        if not rows:
-            body += ["No public cursors in this category."]
-        for row in rows:
-            stem, caption = row["stem"], row["caption"]
-            href = f"cursors/{stem}.md"
-            body += [f"### [{caption}]({href})",
-                     f'<a href="{href}">{_library_image(stem, caption, 78)}</a>']
-            files[f"{LIBRARY_DIR}/{href}"] = "\n\n".join((
-                f"# {caption}", f"Type: {name}",
-                f'<a href="{LIBRARY_RELEASE}{stem}.png">{_library_image(stem, caption, 260)}</a>',
-                (f"[**Download image**]({LIBRARY_RELEASE}{stem}.png) · "
-                 f"[**Download cursor profile**]({LIBRARY_RELEASE}{stem}.pointify)"),
-                "[Back to the cursor library](../README.md)",
-            )) + "\n"
+        if not dated:
+            body += ["No public cursors with a known publication date in this category."
+                     if undated else "No public cursors in this category."]
+        for row in dated:
+            append_cursor(row, name)
+    undated = lists[0][1]
+    if undated:
+        body += ["## Regular cursors with unknown publication dates"]
+        for row in undated:
+            append_cursor(row, "Regular")
     files[f"{LIBRARY_DIR}/README.md"] = "\n\n".join(body) + "\n"
     retired = tuple(sorted(previous_stems - stems))
     return files, tuple(f"{LIBRARY_DIR}/cursors/{stem}.md" for stem in retired), retired

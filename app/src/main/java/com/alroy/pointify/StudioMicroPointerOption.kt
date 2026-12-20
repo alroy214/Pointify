@@ -233,7 +233,9 @@ private fun SavedMicroShapes(profiles: List<SavedPointer>, choose: (SavedPointer
                 OutlinedButton(onClick = { choose(profile) }, modifier = Modifier.fillMaxWidth()) {
                     MicroPointerMarker(
                         Modifier.size(48.dp),
-                        PointerDesign().withSavedMicroCursor(profile).shapeSample()
+                        PointerDesign(microPointer = true)
+                            .withSavedMicroCursor(profile)
+                            .shapeSample()
                     )
                     Text(profile.name, Modifier.weight(1f))
                 }
@@ -307,7 +309,9 @@ internal fun MicroPointerMarker(modifier: Modifier, design: PointerDesign) {
     val context = LocalContext.current
     val images = remember(context) { LocalImages(context) }
     val loaded by produceState<Pair<String, Bitmap?>?>(null, images, id) {
-        value = if (id == null) null else {
+        value = if (id == null) {
+            null
+        } else {
             id to withContext(Dispatchers.IO) { images.microPointerImage(design) }
         }
     }

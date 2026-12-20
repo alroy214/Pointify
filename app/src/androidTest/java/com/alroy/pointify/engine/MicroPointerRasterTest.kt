@@ -3,8 +3,8 @@ package com.alroy.pointify.engine
 import android.graphics.Bitmap
 import android.graphics.Color
 import androidx.test.platform.app.InstrumentationRegistry
-import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.animationKey
+import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.MicroPointer
 import com.alroy.pointify.core.MicroPointerStyle
 import com.alroy.pointify.core.PointerDesign

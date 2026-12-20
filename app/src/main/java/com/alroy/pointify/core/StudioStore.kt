@@ -242,16 +242,20 @@ class StudioStore(context: Context) {
                 "microPointerSize",
                 DEFAULT_MICRO_POINTER_SIZE.toDouble()
             ).toFloat(),
-            localMicroPointerImage = o.optJSONObject("localMicroPointerImage")?.let { image ->
-                LocalMicroPointerImage(
-                    image.optString("id"),
-                    image.optDouble("x").toFloat(),
-                    image.optDouble("y").toFloat(),
-                    image.optDouble("opacity", 1.0).toFloat()
-                )
-            }
+            localMicroPointerImage = parseLocalMicroPointerImage(o)
         ).validated()
     }
+
+    private fun parseLocalMicroPointerImage(o: JSONObject): LocalMicroPointerImage? =
+        o.optJSONObject("localMicroPointerImage")?.let { image ->
+            LocalMicroPointerImage(
+                image.optString("id"),
+                image.optDouble("x").toFloat(),
+                image.optDouble("y").toFloat(),
+                image.optDouble("opacity", 1.0).toFloat()
+            )
+        }
+
     private fun encode(s: StudioState): String = JSONObject().put("draft", design(s.draft)).put(
         "saved",
         JSONArray().apply {

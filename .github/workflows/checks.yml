@@ -1,6 +1,9 @@
 name: Pointify checks
 on:
   workflow_call:
+    outputs:
+      shared_apk_artifact_id:
+        value: ${{ jobs.checks.outputs.shared_apk_artifact_id }}
   workflow_dispatch:
 permissions:
   contents: read

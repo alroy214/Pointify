@@ -319,9 +319,16 @@ jobs:
        (github.event.pull_request.number != 95 && !(github.event.pull_request.number == 251 && github.event.pull_request.head.ref == 'integration/pointify-final-preview-main') && needs.preview-community-ui.result == 'skipped'))
     runs-on: ubuntu-latest
     steps:
+      - name: Require the shared APK producer artifact
+        env:
+          SHARED_APK_ARTIFACT_ID: ${{ needs.validate.outputs.shared_apk_artifact_id }}
+        run: |
+          set -euo pipefail
+          [[ "$SHARED_APK_ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]
       - uses: actions/download-artifact@v8
         with:
-          name: Pointify-shared-test-apks-${{ github.run_attempt }}
+          artifact-ids: ${{ needs.validate.outputs.shared_apk_artifact_id }}
+          digest-mismatch: error
           path: ci-apks
       - name: Verify tested APK checksums
         run: |

@@ -394,7 +394,11 @@ private class StudioContent(
             problem = problem,
             busy = runtime.busy,
             canApply = available && !runtime.busy,
-            actions = designActions,
+            actions = designActions.copy(
+                quickApply = pointerControls::applySaved,
+                canQuickApply = available && runtime.idle,
+                appliedProfileId = state.activeProfileId.takeIf { state.lastPointerRequest != null }
+            ),
             apply = pointerControls::apply,
             edit = editorActions::edit,
             openDetail = navigation::openDetail,
@@ -804,6 +808,15 @@ private class StudioPointerControls(
         val home = currentScreen() == Screen.Home
         val design = if (home) editor.homeDraft.value else editor.draft.value
         val profileId = if (home) editor.homeProfileId.value else editor.activeProfileId.value
+        submit(design, profileId)
+    }
+
+    fun applySaved(profile: SavedPointer) {
+        if (!enabled() || !available || currentScreen() != Screen.Home) return
+        submit(profile.design.validated(), profile.id)
+    }
+
+    private fun submit(design: PointerDesign, profileId: String?) {
         display.logApply(design)
         val animate = animation?.takeIf { it.selected(design) }?.let { it::start }
         actions.apply(PointerRequest(design, display.pointerDensity(design)), profileId, animate) {

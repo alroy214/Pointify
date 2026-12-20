@@ -40,7 +40,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: pointify-community-gallery-${{ github.ref }}${{ github.event_name == 'workflow_dispatch' && inputs.gallery_kind == 'regular' && format('-regular-read-{0}', github.run_id) || '' }}
+  group: pointify-community-gallery-${{ github.ref }}${{ vars.POINTIFY_TOP_THREE_GALLERY_EVENT_ACTIVE != '1' && github.event_name == 'workflow_dispatch' && inputs.gallery_kind == 'regular' && format('-regular-read-{0}', github.run_id) || '' }}
   cancel-in-progress: false
 jobs:
   prepare-regular-event:
@@ -102,10 +102,48 @@ jobs:
               raise SystemExit("The live catalog did not return a complete verified bundle.") from None
           PY
 
+  reconcile-current-event:
+    needs: prepare-regular-event
+    if: >-
+      github.repository == 'alroy214/Pointify' && github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' && inputs.gallery_kind == 'regular' &&
+      vars.POINTIFY_TOP_THREE_GALLERY_EVENT_ACTIVE == '1'
+    environment: pointify-preview-gallery-top-three-readonly
+    permissions:
+      contents: write
+      id-token: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Recheck the complete snapshot and stage the managed Gallery candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: scripts:prototypes/expert-community-publisher
+        run: |
+          python3 - <<'PY'
+          import os
+          from firebase_gallery_catalog import Unavailable
+          from prepare_top_three_gallery_review import publish_current_catalog
+          from publish_github_gallery import GitHub
+
+          try:
+              github = GitHub(os.environ["GH_TOKEN"], os.environ["GITHUB_SHA"])
+              readme, _ = github.readme()
+              publish_current_catalog(readme, os.environ, github)
+          except (KeyError, Unavailable):
+              raise SystemExit("No verified current Gallery reconciliation.") from None
+          # The existing writer stages a candidate; it does not bypass a protected README PR.
+          print("Gallery reconciliation checked. See the protected candidate branch.")
+          PY
+
   stage-assets:
     if: >-
       github.repository == 'alroy214/Pointify' &&
       github.ref == 'refs/heads/main' &&
+      vars.POINTIFY_TOP_THREE_GALLERY_EVENT_ACTIVE != '1' &&
       (github.event_name == 'push' ||
        (github.event_name == 'workflow_dispatch' && inputs.gallery_kind == 'expert'))
     environment: pointify-preview-gallery-readonly

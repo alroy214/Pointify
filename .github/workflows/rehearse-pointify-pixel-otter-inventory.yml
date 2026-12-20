@@ -1,4 +1,4 @@
-name: Pixel Otter protected own inventory
+name: Pixel Otter protected native cursor publication
 on:
   push:
     branches: [review/408-pixel-otter-once-auth-read]

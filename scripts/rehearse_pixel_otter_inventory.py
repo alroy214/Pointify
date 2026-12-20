@@ -1,7 +1,5 @@
-"""Restricted Android UI-only review of the existing Pixel Otter inventory.
-
-The job and its protected environment are not activated in this source draft.
-There is no account creation, retry, profile editing, upload, hide or deletion.
+"""Protected native publication for the three owner-approved Pixel Otter recipes.
+No profile editing, hiding, deletion, import, provider bypass or credential logging.
 """
 import os
 import re
@@ -49,23 +47,33 @@ def take_access(env):
     return email, password, handle
 
 
-def adb(*args, data=None, timeout=25):
+def adb(*args, data=None, timeout=25, phase="emulator command"):
     result = subprocess.run(("adb", *args), input=data, stdout=subprocess.PIPE,
                             stderr=subprocess.DEVNULL, timeout=timeout, check=False)
     if result.returncode:
-        raise Incomplete("An Android emulator operation did not complete.")
+        raise Incomplete(f"Protected emulator step failed: {phase}.")
     return result.stdout
 
 
 def body():
-    try:
-        adb("shell", "uiautomator", "dump", "--compressed", XML_PATH)
-        raw = adb("shell", "cat", XML_PATH)
-        if len(raw) > 256_000:
-            raise Incomplete("Android UI hierarchy exceeded the private bound.")
-        return ET.fromstring(raw)
-    finally:
-        adb("shell", "rm", "-f", XML_PATH)
+    # Retry only a read-only screen observation, never login or a tap.
+    for attempt in range(3):
+        try:
+            adb("shell", "uiautomator", "dump", "--compressed", XML_PATH, phase="native screen observation")
+            raw = adb("shell", "cat", XML_PATH, phase="private screen read")
+            if len(raw) > 256_000:
+                raise Incomplete("Protected screen observation exceeded its bounded size.")
+            return ET.fromstring(raw)
+        except ET.ParseError:
+            if attempt == 2:
+                raise Incomplete("Protected emulator returned incomplete native screen data.") from None
+        except Incomplete:
+            if attempt == 2:
+                raise
+        finally:
+            # A cleanup failure stops the protected runner.
+            adb("shell", "rm", "-f", XML_PATH, phase="private screen cleanup")
+        time.sleep(.9)
 
 
 def tags(node):
@@ -124,13 +132,13 @@ def secure_submit(tree, email, password):
         f"input tap {px} {py}\ninput text {shlex.quote(password)}\n"
         f"input tap {sx} {sy}\n"
     ).encode("ascii")
-    adb("shell", "sh", "-s", data=commands)
+    adb("shell", "sh", "-s", data=commands, phase="one native credential submission")
     time.sleep(10)
-    adb("shell", "am", "force-stop", PACKAGE)
+    adb("shell", "am", "force-stop", PACKAGE, phase="private process restart")
 
 
 def launch():
-    adb("shell", "monkey", "-p", PACKAGE, "-c", "android.intent.category.LAUNCHER", "1")
+    adb("shell", "monkey", "-p", PACKAGE, "-c", "android.intent.category.LAUNCHER", "1", phase="native app launch")
     time.sleep(2)
 
 
@@ -163,6 +171,227 @@ def own_state(tree):
     return next(iter(cards))[1]
 
 
+def touch(x, y):
+    adb("shell", "input", "tap", str(x), str(y))
+    time.sleep(.35)
+
+
+def nodes():
+    return list(body().iter("node"))
+
+
+def label(node):
+    return tuple(node.get(key, "") for key in ("text", "content-desc", "resource-id"))
+
+
+def bounds(node):
+    m = BOUNDS.fullmatch(node.get("bounds", ""))
+    return tuple(map(int, m.groups())) if m else (0, 0, 0, 0)
+
+
+def center(node):
+    x1, y1, x2, y2 = bounds(node)
+    return (x1 + x2) // 2, (y1 + y2) // 2
+
+
+def editor_find(values, *, node_type=None):
+    choices = []
+    for node in nodes():
+        if (node.get("package") != PACKAGE or node.get("enabled") != "true"
+                or (node_type is not None and not node.get("class", "").endswith(node_type))):
+            continue
+        if values and not any(a.lower() == w.lower() or a.lower().startswith(w.lower() + ",")
+                              for w in values for a in label(node)):
+            continue
+        if center(node) != (0, 0):
+            choices.append(node)
+    return choices
+
+
+def swipe(direction, *, x=530):
+    a, b = (1550, 540) if direction == "down" else (500, 1530)
+    adb("shell", "input", "swipe", str(x), str(a), str(x), str(b), "540")
+    time.sleep(.25)
+
+
+def editor_locate(values, *, node_type=None, directions=()):
+    for move in (None, *directions):
+        if move:
+            swipe(move)
+        options = editor_find(values, node_type=node_type)
+        if options:
+            return options[-1]
+    raise RuntimeError("Expected local UI control unavailable: " + ", ".join(values or (node_type,)))
+
+
+def editor_tap(values, **kw):
+    touch(*center(editor_locate(values, **kw)))
+
+
+def open_full_library():
+    # A single Pointers tap only selects the matching Home section. The app
+    # opens full Library on an intentional hold/double-click of its nav tab.
+    options = editor_find(("Pointers",))
+    if not options:
+        raise RuntimeError("Pointers navigation tab unavailable.")
+    target = max(options, key=lambda node: center(node)[1])
+    x, y = center(target)
+    adb("shell", "input", "swipe", str(x), str(y), str(x), str(y), "760")
+    time.sleep(.8)
+
+
+def color(label_text, hex_value):
+    editor_tap((label_text,), directions=("down",) * 6)
+    fields = editor_find((), node_type="EditText")
+    if not fields:
+        adb("shell", "input", "swipe", "535", "1260", "535", "680", "460")
+        fields = editor_find((), node_type="EditText")
+    if not fields:
+        raise RuntimeError("Exact HEX editor was not visible.")
+    # Preview 1262 lays out HEX above its RGB row. Do not edit an R/G/B channel.
+    field = min(fields, key=lambda node: center(node)[1])
+    touch(*center(field))
+    adb("shell", "input", "keyevent", "KEYCODE_MOVE_END")
+    adb("shell", "input", "keyevent", *(["KEYCODE_DEL"] * 10))
+    adb("shell", "input", "text", hex_value)
+    if not editor_find((hex_value,), node_type="EditText"):
+        raise RuntimeError("Expected exact native HEX input was not observed.")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    editor_tap(("Apply color",))
+    time.sleep(.25)
+
+
+
+
+# Only the three approved native vector recipes; default names never become
+# public titles. No profile import, direct writes or hidden resource endpoints.
+RECIPES = (
+    ("Mint Frame", "Classic arrow", "222B30", "86C8AB", 34, 2.4, 18, 10),
+    ("Amber Cut", "Diamond", "DFA84C", "593616", 36, 2.6, 50, 50),
+    ("Ivory Tide", "Studio arrow", "FFF3D8", "223968", 34, 2.2, 16, 12),
+)
+CONSENT = "I want to share this design and its category with anyone browsing the community."
+
+
+def displayed_slider(label_value, unit):
+    for move in (None, "down", "down", "down", "down", "down"):
+        if move:
+            swipe(move)
+        discovered = nodes()
+        sliders = [n for n in discovered if n.get("package") == PACKAGE
+                   and n.get("class", "").endswith("SeekBar") and label_value in label(n)]
+        labels = [n for n in discovered if n.get("text") == label_value and n not in sliders]
+        if len(sliders) != 1 or len(labels) != 1:
+            continue
+        target = sliders[0]
+        heading_y = center(labels[0])[1]
+        val = [n.get("text","") for n in discovered if n.get("package") == PACKAGE
+               and re.fullmatch(unit, n.get("text","")) and abs(center(n)[1] - heading_y) < 16]
+        if len(val) != 1:
+            continue
+        return target, float(val[0].removesuffix("%"))
+    raise Incomplete("Required recipe slider and displayed value were not uniquely verified.")
+
+
+def set_recipe_slider(name, goal, unit, tolerance):
+    target, got = displayed_slider(name, unit)
+    left, _, right, _ = bounds(target)
+    y = center(target)[1]
+    lo, hi = left + 2, right - 2
+    for _ in range(12):
+        if abs(got - goal) <= tolerance:
+            return
+        if lo > hi:
+            break
+        at = (lo + hi) // 2
+        touch(at, y)
+        nxt, got = displayed_slider(name, unit)
+        if abs(center(nxt)[1] - y) > 3:
+            raise Incomplete("Recipe slider moved while setting its value.")
+        if got < goal:
+            lo = at + 1
+        else:
+            hi = at - 1
+    raise Incomplete("The exact approved vector setting was not visible; no publish was requested.")
+
+
+def same_screen(check, attempts=8):
+    for _ in range(attempts):
+        tree = body()
+        if check(tree):
+            return tree
+        time.sleep(.55)
+    raise Incomplete("Expected native publication control or status did not appear.")
+
+
+def single_tap(tree, text, *, class_suffix=None):
+    options = [n for n in find(tree, text) if n.get("clickable") == "true"
+               and n.get("enabled") == "true"
+               and (class_suffix is None or n.get("class","").endswith(class_suffix))]
+    if len(options) != 1:
+        raise Incomplete("An exact, unique enabled publication control was not visible.")
+    x,y = map(str, center(options[0]))
+    adb("shell", "input", "tap", x, y, phase="one allowlisted native control")
+
+
+def create_and_publish(recipe):
+    name, shape, fill, outline, size, stroke, hot_x, hot_y = recipe
+    if recipe not in RECIPES:
+        raise Incomplete("Unapproved recipe.")
+    adb("shell", "am", "force-stop", PACKAGE, phase="reset navigation, not app data")
+    launch()
+    open_full_library()
+    if editor_find((name,)):
+        raise Incomplete("A matching saved recipe already exists; refusing duplicate publication.")
+    editor_tap(("Edit new cursor",), directions=("down",) * 4)
+    editor_tap((shape,), directions=("down",) * 6)
+    color("Fill", fill)
+    color("Outline", outline)
+    set_recipe_slider("Outline width", stroke, r"[0-4]\.[0-9]", .01)
+    set_recipe_slider("Size", size, r"[0-9]{1,2}", .01)
+    set_recipe_slider("Horizontal", hot_x, r"[0-9]{1,2}%", .01)
+    set_recipe_slider("Vertical", hot_y, r"[0-9]{1,2}%", .01)
+
+    for move in ("up",) * 7:
+        if editor_find(("Save", "More design actions")):
+            break
+        swipe(move)
+    if editor_find(("Save",)):
+        editor_tap(("Save",))
+    else:
+        editor_tap(("More design actions",))
+        editor_tap(("Save as New Design",))
+    editor_locate(("Save your design",))
+    editor_tap((), node_type="EditText")
+    adb("shell", "input", "text", name.replace(" ", "%s"), phase="enter approved local design name")
+    editor_tap(("Save",))
+    editor_locate((name,))
+    print(f"Native approved recipe saved: {name}.", flush=True)
+
+    editor_tap(("Share",))
+    tree = same_screen(lambda t: bool(find(t, "Share to Community")))
+    single_tap(tree, "Share to Community")
+    review = same_screen(lambda t: bool(find(t, CONSENT)))
+    if not find(review, "Publish design") or not find(review, name):
+        raise Incomplete("The native public review did not show the exact saved recipe; stopped before approval.")
+    category = find(review, "Creative")
+    if category:
+        single_tap(review, "Creative")
+        review = body()
+    checkboxes = [n for n in review.iter("node") if n.get("package") == PACKAGE
+                  and n.get("class", "").endswith("CheckBox")
+                  and n.get("enabled") == "true" and n.get("checked") == "false"]
+    if len(checkboxes) != 1 or not find(review, CONSENT) or not find(review, name):
+        raise Incomplete("The single publication checkbox for the approved recipe was not verified.")
+    adb("shell", "input", "tap", *map(str, center(checkboxes[0])), phase="approve exact public review")
+    review = body()
+    if not find(review, CONSENT) or not find(review, name):
+        raise Incomplete("The consent review no longer matches the approved recipe.")
+    single_tap(review, "Publish design")
+    print(f"One publication request submitted for the exact recipe: {name}; not yet verified.", flush=True)
+    same_screen(lambda t: bool(find(t, "Published")) and not find(t, CONSENT), attempts=12)
+    print(f"Native published status observed: {name}.", flush=True)
+
 def run(apk, env):
     email, password, expected = take_access(env)
     try:
@@ -171,7 +400,7 @@ def run(apk, env):
         # Prevent system autofill or IME layout shifts on this disposable device.
         adb("shell", "settings", "put", "secure", "autofill_service", "null")
         adb("shell", "settings", "put", "secure", "show_ime_with_hard_keyboard", "0")
-        adb("install", apk, timeout=60)
+        adb("install", apk, timeout=60, phase="signed APK installation")
         if not re.search(rb"(?m)^\s*versionName=.*1262(?:\s|$)", adb("shell", "dumpsys", "package", PACKAGE)):
             raise Incomplete("Installed package did not attest the exact Preview version.")
         launch()
@@ -191,14 +420,8 @@ def run(apk, env):
         if not verified:
             raise Incomplete("Independent approved Pixel Otter profile identity was not established.")
         print("Verified the protected test-account profile identity through the native app.", flush=True)
-        designs = [n for n in locate(account, "My designs") if n.get("clickable") == "true"]
-        if len(designs) != 1:
-            raise Incomplete("The single native own-designs disclosure was not verified.")
-        x, y = map(str, center(designs[0]))
-        adb("shell", "input", "tap", x, y)
-        time.sleep(2)
-        state = own_state(body())
-        print(f"Own Vector inventory card observed: {state}. No publication or account-edit action.", flush=True)
+        for recipe in RECIPES:
+            create_and_publish(recipe)
     finally:
         # The hosted device and session are not reused or exported.
         adb("shell", "am", "force-stop", PACKAGE)
@@ -211,4 +434,4 @@ if __name__ == "__main__":
     except Incomplete as error:
         raise SystemExit(str(error)) from None
     except Exception:
-        raise SystemExit("Protected native inventory rehearsal did not complete; no upload was attempted.") from None
+        raise SystemExit("Protected native publishing pass stopped. No subsequent recipe was submitted.") from None

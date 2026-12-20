@@ -115,12 +115,12 @@ def _bundle(read, advertised, *, capture=False):
     return raw_manifest, result
 
 
-def _open_verified_session(env, *, capture):
-    if any(env.get(key) != value for key, value in _EXPECTED.items()):
+def _open_verified_session(env, *, capture, job_identity=_EXPECTED, audience=AUDIENCE):
+    if any(env.get(key) != value for key, value in job_identity.items()):
         raise Unavailable()
     deadline = monotonic() + _VERIFY_SECONDS
     try:
-        token = _mint_job_token(env, AUDIENCE)
+        token = _mint_job_token(env, audience)
         manifest, result = _checked_get(
             _BUNDLE, token, bound=_MAX_BUNDLE, deadline=deadline,
             consume=lambda read, length: _bundle(read, length, capture=capture),
@@ -153,7 +153,10 @@ def capture_library_snapshot_from_workflow(env):
     manifest with Render, before exposing detached, bounded in-memory bytes.
     A cached bundle alone never authorizes a current snapshot or mutation.
     """
-    result, assert_fresh = _open_verified_session(env, capture=True)
+    return _captured_snapshot(*_open_verified_session(env, capture=True))
+
+
+def _captured_snapshot(result, assert_fresh):
     regular, expert, assets = result
     superseded = False
 

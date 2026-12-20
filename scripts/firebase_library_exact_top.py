@@ -10,6 +10,7 @@ from firebase_gallery_catalog import Unavailable, timestamp
 from firebase_gallery_projection import token
 from firebase_gallery_vector import Unavailable as InvalidAsset
 from firebase_library_source_snapshot import COLLECTIONS, PREFIX, SECONDS
+from firebase_library_legacy_witness import verify_legacy_public_guest
 from firebase_library_visibility_review import _review_visible_sources
 from firestore_server import FirestoreError
 from regular_firestore_contract import read_current_regular_catalog_assets
@@ -128,7 +129,8 @@ def review_exact_public_top_three_snapshot(db, *, cutoff, enabled=False, clock=m
     return _review(db, cutoff=cutoff, enabled=enabled, clock=clock, whole=False, note=note)
 
 
-def review_exact_public_library(db, *, cutoff, enabled=False, clock=monotonic, note=lambda *_: None):
+def review_exact_public_library(db, *, cutoff, enabled=False, clock=monotonic, note=lambda *_: None,
+                                read_legacy_assets=None, guest_read=None):
     """Return complete library source evidence plus intended assets, in memory only.
 
     Release-confirmed asset digests are separate evidence; the payload map here
@@ -136,7 +138,10 @@ def review_exact_public_library(db, *, cutoff, enabled=False, clock=monotonic, n
     An eligible legacy row without canonical artifacts (or a stamp usable by
     that proof) rejects the entire snapshot, including rows outside top three.
     """
-    return _review(db, cutoff=cutoff, enabled=enabled, clock=clock, whole=True, note=note)
+    return _review(
+        db, cutoff=cutoff, enabled=enabled, clock=clock, whole=True, note=note,
+        read_legacy_assets=read_legacy_assets, guest_read=guest_read,
+    )
 
 
 def _library_evidence(items):
@@ -156,8 +161,9 @@ def _library_evidence(items):
     return regular, expert, payloads
 
 
-def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None):
-    if enabled is not True or getattr(db, "prefix", None) != PREFIX:
+def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None, read_legacy_assets=None, guest_read=None):
+    if (enabled is not True or getattr(db, "prefix", None) != PREFIX
+            or (read_legacy_assets is not None and (not whole or not callable(read_legacy_assets)))):
         raise Unavailable()
     deadline = clock() + SECONDS
 
@@ -166,7 +172,9 @@ def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None):
             raise Unavailable()
 
     def read(tx):
-        sources = _review_visible_sources(db, tx, check, note=note)
+        legacy = None if read_legacy_assets is None else {}
+        sources = _review_visible_sources(db, tx, check, note=note, legacy_witnesses=legacy, guest_read=guest_read)
+        legacy = legacy or {}
         note("publication-date")
         eligible = []
         checkpoint = timestamp(cutoff)
@@ -174,6 +182,13 @@ def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None):
             for source in sources[collection]:
                 check()
                 ident = source.name.rsplit("/", 1)[-1]
+                if kind == "vector" and ident in legacy:
+                    moment = timestamp(source.published_at) if source.published_at is not None else None
+                    if moment is not None and moment > checkpoint:
+                        raise Unavailable()
+                    order_key = sha256(("pointify-legacy-order-v1\n" + ident).encode("ascii")).hexdigest()
+                    eligible.append((moment, kind, order_key, ident, source))
+                    continue
                 if whole and source.published_at is None:
                     raise LibraryCoverageUnavailable(f"{kind}-missing-published-at")
                 moment = timestamp(source.published_at)
@@ -181,20 +196,26 @@ def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None):
                     raise Unavailable()
                 opaque = token(kind, ident, source.published_at)
                 eligible.append((moment, kind, opaque, ident, source))
-        eligible.sort(key=lambda item: item[:3], reverse=True)
+        eligible.sort(key=lambda item: (item[0] is not None, item[0] or ("", ""), item[1:3]), reverse=True)
         result, revisions = [], []
         total_bytes = 0
         for moment, kind, opaque, ident, source in (eligible if whole else eligible[:TOP]):
             check()
-            published = f"{moment[0]}.{moment[1]}Z"
+            published = f"{moment[0]}.{moment[1]}Z" if moment is not None else None
             note("expert-exact-asset" if kind == "expert" else "regular-exact-asset")
             if kind == "expert":
                 item = _exact_expert(db, tx, source, ident, opaque, published)
             else:
                 try:
-                    saved = read_current_regular_catalog_assets(
-                        db, tx, ident, source_version=source.version, published_at=source.published_at,
-                    )
+                    if ident in legacy:
+                        witness = legacy[ident][1]
+                        saved = read_legacy_assets(db, tx, witness)
+                        if saved["profile"] != witness.profile or saved["profileSha256"] != witness.profile_sha256:
+                            raise Unavailable()
+                    else:
+                        saved = read_current_regular_catalog_assets(
+                            db, tx, ident, source_version=source.version, published_at=source.published_at,
+                        )
                 except InvalidAsset:
                     if whole:
                         raise LibraryCoverageUnavailable("regular-canonical-proof-unavailable") from None
@@ -217,11 +238,18 @@ def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None):
             raise Unavailable()
         value = _library_evidence(result) if whole else PrivateExactGallerySnapshot(tuple(result), tuple(revisions))
         note("transaction-close")
-        return value, []
+        return (value, tuple(legacy.values())), []
 
     try:
         note("transaction-open")
-        result = db.transact(read, read_only=True)
+        result, legacy = db.transact(read, read_only=True)
+        # No staged bytes leave the process until guest rules still attest the
+        # exact same versions after the privileged transaction is closed.
+        for source, witness in legacy:
+            note("regular-visibility-proof")
+            check()
+            if verify_legacy_public_guest(source, guest_read=guest_read) != witness:
+                raise Unavailable()
         check()
         return result
     except LibraryCoverageUnavailable as error:

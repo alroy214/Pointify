@@ -72,7 +72,15 @@ def allows_catalog_operation(method, suffix, body):
     if suffix != ":batchGet" or set(body) not in ({"transaction", "documents"}, {"transaction", "documents", "mask"}):
         return False
     docs = body["documents"]
-    if type(docs) is not list or not 1 <= len(docs) <= 16 or not all(_document(doc) for doc in docs):
+    if type(docs) is not list or not 1 <= len(docs) <= 16:
+        return False
+    # Private sidecar only by exact opaque ID and single-document proof read;
+    # never a query/list, selector mask, or a broadened batch purpose.
+    legacy = PREFIX + "/regularGalleryLegacyDerived/"
+    if any(type(doc) is str and doc.startswith(legacy) for doc in docs):
+        return (len(docs) == 1 and "mask" not in body
+                and re.fullmatch(re.escape(legacy) + HEX, docs[0]) is not None)
+    if not all(_document(doc) for doc in docs):
         return False
     if len(set(docs)) != len(docs):
         return False

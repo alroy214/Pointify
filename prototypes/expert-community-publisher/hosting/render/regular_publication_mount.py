@@ -12,7 +12,10 @@ import time
 from expert_media_ingest import MAX_BYTES
 from firebase_gallery_vector import Unavailable, vector_profile
 from regular_firestore_contract import VerifiedRegularOwner, observe_regular_first_publication
-from regular_firestore_contract import prepare_regular_first_writes, prepare_regular_reconcile, render_observed_regular
+from regular_firestore_contract import (
+    prepare_regular_first_writes, prepare_regular_reconcile,
+    read_trusted_regular_stable_visibility, render_observed_regular,
+)
 
 ROUTE = re.compile(r"/v2/community/expert/regular/slots/(10|[1-9])/(finalize|reconcile)")
 NONCE = re.compile(r"[a-f0-9]{64}")
@@ -77,7 +80,45 @@ def staged_renderer(native_pin):
     return render
 
 
-def make_regular_wsgi(db, verify_claims, render_png):
+def _commit_result(db, writes, *, minted_stable=None):
+    """Extract a selector from this transaction's exact private write intent."""
+    if not writes:
+        return None
+    if minted_stable is not None:
+        expected = db.path(("regularGalleryStableReverse", minted_stable))
+        if sum(write.get("update", {}).get("name") == expected
+               and write.get("currentDocument") == {"exists": False} for write in writes) == 1:
+            return minted_stable
+        return None
+    if len(writes) != 1:
+        return None
+    root = db.path(("regularGalleryStableVisibility", "x")).rsplit("/", 1)[0] + "/"
+    name = writes[0].get("update", {}).get("name")
+    if type(name) is not str or not name.startswith(root):
+        return None
+    suffix = name[len(root):]
+    return suffix if NONCE.fullmatch(suffix) else None
+
+
+def _after_commit_regular(db, stable_id, dispatch):
+    """A best-effort internal hint, not a receipt or an authorization to publish."""
+    if not callable(dispatch) or type(stable_id) is not str or not NONCE.fullmatch(stable_id):
+        return
+    try:
+        proof = read_trusted_regular_stable_visibility(db, stable_id, enabled=True)
+        if proof == {"visibility": "retired"}:
+            dispatch({"kind": "regular", "stableId": stable_id})
+        elif (type(proof) is dict and set(proof) == {"visibility", "pngSha256", "profileSha256"}
+              and proof["visibility"] == "current"
+              and all(type(proof[key]) is str and NONCE.fullmatch(proof[key])
+                      for key in ("pngSha256", "profileSha256"))):
+            dispatch({"kind": "regular", "stableId": stable_id})
+    except Exception:
+        # A missed hint cannot change the already committed outcome or expose private diagnostics.
+        pass
+
+
+def make_regular_wsgi(db, verify_claims, render_png, *, post_commit_dispatch=None):
     def reply(start, status, label):
         body = json.dumps({"status": label}, separators=(",", ":")).encode()
         start(status, [("Content-Type", "application/json"), ("Cache-Control", "no-store"),
@@ -118,13 +159,17 @@ def make_regular_wsgi(db, verify_claims, render_png):
         slot = int(route[1])
         if is_reconcile:
             try:
-                db.transact(lambda tx: (None, prepare_regular_reconcile(
-                    db, tx, actor, slot=slot, incarnation_hint=value, enabled=True,
-                )))
+                def reconcile(tx):
+                    writes = prepare_regular_reconcile(db, tx, actor, slot=slot, incarnation_hint=value, enabled=True)
+                    stable = _commit_result(db, writes) if post_commit_dispatch is not None else None
+                    return stable, writes
+
+                committed = db.transact(reconcile)
             except Unavailable:
                 return reply(start, "409 Conflict", "not_ready")
             except Exception:
                 return reply(start, "503 Service Unavailable", "unavailable")
+            _after_commit_regular(db, committed, post_commit_dispatch)
             return reply(start, "200 OK", "reconciled")
         inputs = {"slot": slot, "candidate_nonce": value, "enabled": True}
         try:
@@ -134,13 +179,19 @@ def make_regular_wsgi(db, verify_claims, render_png):
             # Render outside the transaction so a hide or erasure can win the race.
             candidate = render_observed_regular(first, render_png=render_png, enabled=True)
             stable_slot_candidate = token_hex(32)
-            db.transact(lambda tx: (None, prepare_regular_first_writes(
-                db, tx, actor, candidate, stable_slot_candidate=stable_slot_candidate, **inputs,
-            )))
+            def finalize(tx):
+                writes = prepare_regular_first_writes(
+                    db, tx, actor, candidate, stable_slot_candidate=stable_slot_candidate, **inputs,
+                )
+                stable = _commit_result(db, writes, minted_stable=stable_slot_candidate) if post_commit_dispatch is not None else None
+                return stable, writes
+
+            committed = db.transact(finalize)
         except Unavailable:
             return reply(start, "409 Conflict", "not_ready")
         except Exception:
             return reply(start, "503 Service Unavailable", "unavailable")
+        _after_commit_regular(db, committed, post_commit_dispatch)
         # No nonce, identity, sidecar, digest or renderer diagnostic is returned.
         return reply(start, "200 OK", "ready")
 

@@ -13,12 +13,43 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 import regular_gallery_github_library as library
 from regular_gallery_github_read import ISSUER
 from render_wsgi import (CATALOG_TOP_THREE, REGULAR_ASSETS, _catalog_log_last, _library_backend_denial,
-                         create_render_wsgi)
+                         create_render_wsgi, _read_installed_guest_expert)
 from firebase_library_exact_top import LibraryCoverageUnavailable
+from firebase_gallery_catalog import Unavailable
 from stage_public_cursor_library import StagedCursorLibrary
 
 
 class LibraryRoutesTest(unittest.TestCase):
+    def test_installed_guest_uses_exact_same_public_client_and_fails_closed(self):
+        ident = "a" * 64
+        responses = []
+        seen = []
+        png = b"synthetic exact witness bytes"
+        def guest(env, start):
+            seen.append((env["REQUEST_METHOD"], env["PATH_INFO"], env["HTTP_AUTHORIZATION"],
+                         env.get("QUERY_STRING", ""), env["CONTENT_LENGTH"]))
+            start("200 OK", [("Content-Type", "image/png"), ("Content-Length", str(len(png)))])
+            return [png]
+        mount = create_render_wsgi(lambda *_: [], client=guest)
+        self.assertEqual([png], mount({"PATH_INFO": "/api/expert/v2/public/" + ident,
+                                       "REQUEST_METHOD": "GET"},
+                                      lambda code, headers: responses.append((code, headers))))
+        self.assertEqual(png, _read_installed_guest_expert(guest, ident))
+        self.assertEqual(seen[0], seen[1])
+        self.assertEqual(("GET", "/v2/community/expert/public/" + ident, "", "", "0"), seen[1])
+        for code, mime, size in (("404 Not Found", "image/png", len(png)),
+                                 ("503 Service Unavailable", "image/png", len(png)),
+                                 ("200 OK", "application/json", len(png)),
+                                 ("200 OK", "image/png", len(png) + 1)):
+            def rejected(env, start):
+                start(code, [("Content-Type", mime), ("Content-Length", str(size))])
+                return [png]
+            with self.assertRaises(Unavailable):
+                _read_installed_guest_expert(rejected, ident)
+        with self.assertRaises(Unavailable):
+            _read_installed_guest_expert(guest, "../bad")
+        self.assertEqual(2, len(seen))
+
     @classmethod
     def setUpClass(cls):
         cls.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)

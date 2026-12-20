@@ -49,23 +49,33 @@ def take_access(env):
     return email, password, handle
 
 
-def adb(*args, data=None, timeout=25):
+def adb(*args, data=None, timeout=25, phase="emulator command"):
     result = subprocess.run(("adb", *args), input=data, stdout=subprocess.PIPE,
                             stderr=subprocess.DEVNULL, timeout=timeout, check=False)
     if result.returncode:
-        raise Incomplete("An Android emulator operation did not complete.")
+        raise Incomplete(f"Protected emulator step failed: {phase}.")
     return result.stdout
 
 
 def body():
-    try:
-        adb("shell", "uiautomator", "dump", "--compressed", XML_PATH)
-        raw = adb("shell", "cat", XML_PATH)
-        if len(raw) > 256_000:
-            raise Incomplete("Android UI hierarchy exceeded the private bound.")
-        return ET.fromstring(raw)
-    finally:
-        adb("shell", "rm", "-f", XML_PATH)
+    # Retry only a read-only screen observation, never login or a tap.
+    for attempt in range(3):
+        try:
+            adb("shell", "uiautomator", "dump", "--compressed", XML_PATH, phase="native screen observation")
+            raw = adb("shell", "cat", XML_PATH, phase="private screen read")
+            if len(raw) > 256_000:
+                raise Incomplete("Protected screen observation exceeded its bounded size.")
+            return ET.fromstring(raw)
+        except ET.ParseError:
+            if attempt == 2:
+                raise Incomplete("Protected emulator returned incomplete native screen data.") from None
+        except Incomplete:
+            if attempt == 2:
+                raise
+        finally:
+            # A cleanup failure stops the protected runner.
+            adb("shell", "rm", "-f", XML_PATH, phase="private screen cleanup")
+        time.sleep(.9)
 
 
 def tags(node):
@@ -124,13 +134,13 @@ def secure_submit(tree, email, password):
         f"input tap {px} {py}\ninput text {shlex.quote(password)}\n"
         f"input tap {sx} {sy}\n"
     ).encode("ascii")
-    adb("shell", "sh", "-s", data=commands)
+    adb("shell", "sh", "-s", data=commands, phase="one native credential submission")
     time.sleep(10)
-    adb("shell", "am", "force-stop", PACKAGE)
+    adb("shell", "am", "force-stop", PACKAGE, phase="private process restart")
 
 
 def launch():
-    adb("shell", "monkey", "-p", PACKAGE, "-c", "android.intent.category.LAUNCHER", "1")
+    adb("shell", "monkey", "-p", PACKAGE, "-c", "android.intent.category.LAUNCHER", "1", phase="native app launch")
     time.sleep(2)
 
 
@@ -171,7 +181,7 @@ def run(apk, env):
         # Prevent system autofill or IME layout shifts on this disposable device.
         adb("shell", "settings", "put", "secure", "autofill_service", "null")
         adb("shell", "settings", "put", "secure", "show_ime_with_hard_keyboard", "0")
-        adb("install", apk, timeout=60)
+        adb("install", apk, timeout=60, phase="signed APK installation")
         if not re.search(rb"(?m)^\s*versionName=.*1262(?:\s|$)", adb("shell", "dumpsys", "package", PACKAGE)):
             raise Incomplete("Installed package did not attest the exact Preview version.")
         launch()

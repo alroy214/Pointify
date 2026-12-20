@@ -162,7 +162,7 @@ def restore_empty_form_geometry():
         adb("shell", "input", "keyevent", "KEYCODE_BACK", phase="dismiss keyboard only")
         time.sleep(.6)
     if ime_is_shown():
-        raise Incomplete("Native keyboard stayed visible; account submission stopped.")
+        raise Incomplete("Native keyboard stayed visible; stopped before the next native action.")
 
 
 def secure_submit(coordinates, email, password):
@@ -411,10 +411,11 @@ def create_and_publish(recipe):
     editor_tap((), node_type="EditText")
     adb("shell", "input", "text", name.replace(" ", "%s"))
     editor_locate((name,), node_type="EditText")
-    if re.search(r"(?m)^\s*mInputShown=true\b", adb("shell", "dumpsys", "input_method")):
-        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    print("Exact approved name entered; verifying the keyboard before Save.", flush=True)
+    restore_empty_form_geometry()
     editor_locate(("Save your design",))
     editor_locate((name,), node_type="EditText")
+    print("Keyboard closed and exact approved name rechecked; submitting one local Save.", flush=True)
     editor_tap(("Save",))
     for _ in range(5):
         tree = nodes()

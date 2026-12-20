@@ -3,12 +3,19 @@ package com.alroy.pointify.designer
 import android.graphics.Bitmap
 import android.graphics.Color
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.AnnotatedString
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.alroy.pointify.core.LocalImages
@@ -87,14 +94,21 @@ class ExpertRasterTest {
                     }, {}, null, nano, captionFirst = true)
                 }
             }
-            compose.onNodeWithTag("designer-expert-prompt").performTextInput(original)
-            compose.onNodeWithTag("designer-generate").performClick()
+            // This workflow tests accepting a caption, not platform keyboard integration.
+            val prompt = compose.onNodeWithTag("designer-expert-prompt")
+            prompt.assertIsNotFocused().performSemanticsAction(SemanticsActions.SetText) {
+                assertTrue(it(AnnotatedString(original)))
+            }
+            prompt.assertIsNotFocused().assertTextContains(original)
+            val generate = compose.onNodeWithTag("designer-generate")
+            generate.assertIsDisplayed().assertIsEnabled().performClick()
             waitForTag("designer-expert-accept-caption")
             assertEquals(1, suggestions.get())
             assertTrue(rendered.isEmpty())
             compose.onNodeWithTag("designer-expert-accept-caption").performScrollTo().performClick()
             assertTrue(rendered.isEmpty())
-            compose.onNodeWithTag("designer-generate").performClick()
+            prompt.assertTextContains("blue dragon")
+            generate.assertIsDisplayed().assertIsEnabled().performClick()
             waitForTag("designer-use")
             assertEquals(listOf("blue dragon"), rendered.toList())
             assertEquals(1, suggestions.get())

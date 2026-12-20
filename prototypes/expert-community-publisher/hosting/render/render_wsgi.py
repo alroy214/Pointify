@@ -45,7 +45,7 @@ def _configured_gallery_runtime(env, preview_enabled):
 _CATALOG_FAILURE_PHASES = frozenset({
     "backend-init", "transaction-open", "configuration", "regular-scan", "expert-scan",
     "regular-visibility-proof", "expert-visibility-proof", "publication-date",
-    "regular-exact-asset", "expert-exact-asset", "transaction-close", "output-proof",
+    "regular-exact-asset", "regular-legacy-sidecars", "expert-exact-asset", "transaction-close", "output-proof",
 })
 _CATALOG_FAILURE_REASONS = frozenset({
     "unavailable", "backend-access", "local-scope", "read-limit", "read-timeout",
@@ -347,10 +347,10 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
                 read_deadline=monotonic() + 40, catalog_snapshot=True,
             )
 
-        from firebase_library_legacy_assets import read_legacy_assets
+        from firebase_library_legacy_assets import read_legacy_asset_batch
 
         return make_github_gallery_library(db_for_library, enabled=True, backend_diagnostic=_library_backend_denial,
-                                           read_legacy_assets=read_legacy_assets, writer_enabled=library_writer_enabled,
+                                           read_legacy_asset_batch=read_legacy_asset_batch, writer_enabled=library_writer_enabled,
                                            expert_guest_read=lambda ident: _read_installed_guest_expert(client, ident))
 
     def library(env, start):

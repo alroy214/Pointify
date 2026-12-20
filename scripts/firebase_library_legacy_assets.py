@@ -9,6 +9,7 @@ from hashlib import sha256
 import json
 
 from firebase_gallery_regular_png import _check_png
+from firestore_server import FirestoreError
 from firebase_gallery_vector import KEYS as POINTER_FIELDS, Unavailable, vector_profile
 from regular_firestore_contract import DESIGN, MAX_REGULAR_PROFILE_BYTES, PREFIX, _canonical_instant
 
@@ -80,10 +81,38 @@ def _record(witness, png):
 
 def read_legacy_assets(db, tx, witness):
     """Use only from the same read transaction as the trusted current guest witness."""
-    if getattr(db, "prefix", None) != PREFIX:
+    saved, = read_legacy_asset_batch(db, tx, (witness,))
+    return saved
+
+
+def read_legacy_asset_batch(db, tx, witnesses):
+    """One complete read of up to three exact witnessed sidecars, never a query."""
+    if (getattr(db, "prefix", None) != PREFIX or type(witnesses) is not tuple
+            or not 1 <= len(witnesses) <= BATCH_SIZE):
         raise Unavailable()
-    observed = _witness(witness, witness.source_id)
-    (stored,) = db.read(tx, _path(observed), require_complete=True)
+    observed = tuple(_witness(witness, witness.source_id) for witness in witnesses)
+    paths = tuple(_path(item) for item in observed)
+    if len(set(paths)) != len(paths):
+        raise Unavailable()
+    try:
+        rows = db.read(tx, *paths, require_complete=True)
+    except FirestoreError as error:
+        if error.code != "READ_CAP" or len(paths) == 1:
+            raise
+        # Only explicit oversized transport may split once; partial responses
+        # were discarded by the client. Still the exact same transaction.
+        split = len(paths) // 2
+        left = db.read(tx, *paths[:split], require_complete=True)
+        right = db.read(tx, *paths[split:], require_complete=True)
+        if len(left) != split or len(right) != len(paths) - split:
+            raise Unavailable()
+        rows = [*left, *right]
+    if len(rows) != len(paths):
+        raise Unavailable()
+    return tuple(_asset_from_record(item, row) for item, row in zip(observed, rows))
+
+
+def _asset_from_record(observed, stored):
     if (stored is None or type(stored.fields) is not dict or type(stored.fields.get("schema")) is not int
             or _record(observed, stored.fields.get("png")) != stored.fields):
         raise Unavailable()

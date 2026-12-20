@@ -1,0 +1,40 @@
+name: Regular hide Preview fixture
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+    paths:
+      - '.github/workflows/regular-hide-preview-fixture.yml'
+      - 'app/src/communityTablet/java/com/alroy/pointify/NativeCommunityHost.kt'
+      - 'app/src/communityTablet/java/com/alroy/pointify/PreviewCommunityConfig.kt'
+      - 'community-feature/firebase-adapter/**'
+permissions:
+  contents: read
+jobs:
+  enabled-regular-hide-jvm-fixture:
+    if: >-
+      github.repository == 'alroy214/Pointify' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'review/408-enable-regular-hide-in-preview-config'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '9.3.1'
+      - uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+      - name: Run only the enabled synthetic configuration
+        run: >-
+          gradle --no-daemon --no-scan -PpointifyPreview=true
+          :community-feature:firebase-adapter:testDebugUnitTest
+          --tests 'com.alroy.pointify.community.firebase.PreviewRegularReceiptConfigTest'

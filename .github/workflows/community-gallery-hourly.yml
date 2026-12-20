@@ -5,8 +5,14 @@ on:
       timezone: 'Etc/UTC'
   workflow_dispatch:
     inputs:
+      gallery_kind:
+        description: Exact event family (Expert is the existing default)
+        required: false
+        default: expert
+        type: choice
+        options: [expert, regular]
       gallery_operation:
-        description: Exact opaque Preview operation (default-off event receiver)
+        description: Exact opaque Preview operation or Regular stable selector
         required: false
         type: string
   push:
@@ -27,19 +33,47 @@ on:
       - 'scripts/test_publish_github_gallery.py'
       - 'scripts/publish_current_gallery_event.py'
       - 'scripts/test_publish_current_gallery_event.py'
+      - 'scripts/prepare_regular_gallery_workflow.py'
+      - 'scripts/test_prepare_regular_gallery_workflow.py'
+      - 'scripts/regular_render_gallery_preflight.py'
+      - 'scripts/test_regular_render_gallery_preflight.py'
       - 'scripts/firebase_gallery_*.py'
       - 'scripts/stage_firebase_gallery.py'
       - 'prototypes/expert-community-publisher/firestore_server.py'
 permissions:
   contents: read
 concurrency:
-  group: pointify-community-gallery-${{ github.ref }}-${{ inputs.gallery_operation || 'regular' }}
+  group: pointify-community-gallery-${{ github.ref }}-${{ inputs.gallery_kind || 'expert' }}-${{ inputs.gallery_operation || 'regular' }}
   cancel-in-progress: false
 jobs:
+  prepare-regular-event:
+    if: >-
+      github.repository == 'alroy214/Pointify' && github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' && inputs.gallery_kind == 'regular' &&
+      inputs.gallery_operation != ''
+    environment: pointify-preview-gallery-readonly
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install existing pinned gallery review dependencies
+        run: python3 -m pip install -r prototypes/expert-community-publisher/requirements.txt
+      - name: Verify and stage only the exact private Regular review item
+        env:
+          GALLERY_KIND: regular
+          GALLERY_SELECTOR: ${{ inputs.gallery_operation }}
+          PYTHONPATH: scripts:prototypes/expert-community-publisher:prototypes/expert-community-publisher/recipe-v2
+        run: python3 scripts/prepare_regular_gallery_workflow.py
+
   wait-exact-operation:
     if: >-
       github.repository == 'alroy214/Pointify' && github.ref == 'refs/heads/main' &&
-      github.event_name == 'workflow_dispatch' && inputs.gallery_operation != '' &&
+      github.event_name == 'workflow_dispatch' && inputs.gallery_kind != 'regular' && inputs.gallery_operation != '' &&
       vars.POINTIFY_GALLERY_OPERATION_WAIT_ENABLED == '1'
     environment: pointify-preview-gallery-readonly
     permissions:
@@ -83,7 +117,7 @@ jobs:
       github.repository == 'alroy214/Pointify' &&
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'schedule' || github.event_name == 'push' ||
-       (github.event_name == 'workflow_dispatch' && (inputs.gallery_operation == '' ||
+       (github.event_name == 'workflow_dispatch' && inputs.gallery_kind != 'regular' && (inputs.gallery_operation == '' ||
         (vars.POINTIFY_GALLERY_GITHUB_PUBLISH_ENABLED == '1' &&
          vars.POINTIFY_GALLERY_OPERATION_WAIT_ENABLED == '1' &&
          vars.POINTIFY_GALLERY_OPERATION_PREPARE_ENABLED == '1' &&
@@ -220,4 +254,4 @@ jobs:
           PYTHONPATH: scripts:prototypes/expert-community-publisher:prototypes/expert-community-publisher/recipe-v2
         run: |
           python3 -m pip install -r prototypes/expert-community-publisher/requirements.txt CairoSVG==2.8.2
-          python3 -m unittest scripts/test_stage_github_gallery.py scripts/test_publish_github_gallery.py scripts/test_publish_current_gallery_event.py
+          python3 -m unittest scripts/test_stage_github_gallery.py scripts/test_publish_github_gallery.py scripts/test_publish_current_gallery_event.py scripts/test_regular_render_gallery_preflight.py scripts/test_prepare_regular_gallery_workflow.py

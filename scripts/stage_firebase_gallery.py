@@ -3,6 +3,7 @@ BEGIN = "<!-- community-gallery:begin -->"
 END = "<!-- community-gallery:end -->"
 FEATURED = ("Neon Edge", "Amethyst", "Phantom")
 PROJECT = "pointify-community-preview"
+ASSETS = "https://github.com/alroy214/Pointify/releases/download/community-gallery/"
 
 
 def stage(readme, latest):

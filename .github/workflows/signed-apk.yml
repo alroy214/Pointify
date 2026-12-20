@@ -20,6 +20,7 @@ on:
       - 'scripts/publish_readme_gallery.py'
       - 'scripts/publish_github_gallery.py'
       - 'scripts/stage_github_gallery.py'
+      - 'scripts/stage_firebase_gallery.py'
       - 'scripts/test_publish_github_gallery.py'
       - 'scripts/prepare_top_three_gallery_review.py'
       - 'scripts/test_prepare_top_three_gallery_review.py'

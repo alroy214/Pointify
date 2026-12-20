@@ -4,6 +4,17 @@ on:
     - cron: '43 * * * *'
       timezone: 'Etc/UTC'
   workflow_dispatch:
+    inputs:
+      gallery_kind:
+        description: Regular event or existing gallery refresh
+        required: false
+        default: expert
+        type: choice
+        options: [expert, regular]
+      gallery_operation:
+        description: Opaque Regular stable selector (leave blank for an ordinary refresh)
+        required: false
+        type: string
   push:
     branches: [main]
     paths:
@@ -20,20 +31,47 @@ on:
       - 'scripts/test_stage_github_gallery.py'
       - 'scripts/publish_github_gallery.py'
       - 'scripts/test_publish_github_gallery.py'
+      - 'scripts/prepare_regular_gallery_workflow.py'
+      - 'scripts/regular_render_gallery_preflight.py'
+      - 'scripts/test_prepare_regular_gallery_workflow.py'
+      - 'scripts/test_regular_render_gallery_preflight.py'
       - 'scripts/firebase_gallery_*.py'
       - 'scripts/stage_firebase_gallery.py'
       - 'prototypes/expert-community-publisher/firestore_server.py'
 permissions:
   contents: read
 concurrency:
-  group: pointify-community-gallery-${{ github.ref }}
+  group: pointify-community-gallery-${{ github.ref }}${{ github.event_name == 'workflow_dispatch' && inputs.gallery_kind == 'regular' && format('-regular-read-{0}', github.run_id) || '' }}
   cancel-in-progress: false
 jobs:
+  prepare-regular-event:
+    if: >-
+      github.repository == 'alroy214/Pointify' && github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' && inputs.gallery_kind == 'regular' &&
+      inputs.gallery_operation != ''
+    environment: pointify-preview-gallery-readonly
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify and stage only the exact private Regular review item
+        env:
+          GALLERY_KIND: regular
+          GALLERY_SELECTOR: ${{ inputs.gallery_operation }}
+          PYTHONPATH: scripts
+        run: python3 scripts/prepare_regular_gallery_workflow.py
+
   stage-assets:
     if: >-
       github.repository == 'alroy214/Pointify' &&
       github.ref == 'refs/heads/main' &&
-      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'push')
+      (github.event_name == 'schedule' || github.event_name == 'push' ||
+       (github.event_name == 'workflow_dispatch' && inputs.gallery_kind != 'regular'))
     environment: pointify-preview-gallery-readonly
     permissions:
       contents: write
@@ -88,6 +126,8 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: Verify typed Regular receiver with offline fixtures
+        run: PYTHONPATH=scripts python3 -m unittest scripts/test_prepare_regular_gallery_workflow.py scripts/test_regular_render_gallery_preflight.py
       - name: Verify catalog reader with synthetic fixtures
         run: |
           PYTHONPATH=scripts python3 - <<'PY'

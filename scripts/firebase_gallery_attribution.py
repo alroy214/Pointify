@@ -9,13 +9,14 @@ DIGEST = re.compile(r"[a-f0-9]{64}")
 UID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 JOB_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 COLLECTION = "expertV2TrustedJobs"
+NO_TRUSTED_JOB = object()
 
 
 def is_match(value, pattern):
     return type(value) is str and pattern.fullmatch(value) is not None
 
 
-def resolve_expert_owner(db, tx, publication, owner_key, *, require_complete=False):
+def resolve_expert_owner(db, tx, publication, owner_key, *, require_complete=False, distinguish_absent=False):
     """Join against precisely one authoritative job and its private review.
 
     No lookup against the users collection and no reversal of owner hashes.
@@ -45,7 +46,7 @@ def resolve_expert_owner(db, tx, publication, owner_key, *, require_complete=Fal
         elif i != len(rows) - 1 or not (row.get("readTime") or row.get("done") is True):
             raise Unavailable()
     if not documents:
-        return None
+        return NO_TRUSTED_JOB if require_complete and distinguish_absent else None
     if len(documents) != 1 or type(documents[0]) is not dict:
         raise Unavailable()
     doc = documents[0]

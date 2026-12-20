@@ -7,7 +7,8 @@ DISPATCH = "/v2/community/expert/worker"
 REGULAR_PROOF = "/api/expert/v2/regular/gallery-proof"
 REGULAR_ASSETS = "/api/expert/v2/regular/gallery-assets"
 CATALOG_TOP_THREE = "/api/expert/v2/gallery/top-three-snapshot"
-LIBRARY_PATHS = ("/api/expert/v2/gallery/library-manifest", "/api/expert/v2/gallery/library-asset")
+LIBRARY_PATHS = ("/api/expert/v2/gallery/library-manifest", "/api/expert/v2/gallery/library-asset",
+                 "/api/expert/v2/gallery/library-catalog")
 _LIBRARY_RUNTIME = "POINTIFY_RENDER_GALLERY_LIBRARY_OIDC_V1"
 _CATALOG_RUNTIME = "POINTIFY_RENDER_GALLERY_TOP_THREE_OIDC_V1"
 _SENDER_RUNTIME = "POINTIFY_RENDER_REGULAR_GALLERY_DISPATCH_V1"

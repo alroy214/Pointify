@@ -12,7 +12,7 @@ from stage_public_cursor_library import ASSET, DIGEST
 MANIFEST_ROUTE = "/api/expert/v2/gallery/library-manifest"
 ASSET_ROUTE = "/api/expert/v2/gallery/library-asset"
 AUDIENCE = "urn:pointify:render:preview:gallery-library:v1"
-ENVIRONMENT = "pointify-preview-gallery-library-readonly"
+ENVIRONMENT = "pointify-preview-cursor-library-readonly"
 WORKFLOW = REPOSITORY + "/.github/workflows/community-cursor-library.yml@" + REF
 OWNER_ID = "31711733"
 _owner, _repo = REPOSITORY.split("/", 1)

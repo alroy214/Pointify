@@ -109,20 +109,23 @@ class LibraryTest(unittest.TestCase):
             self.assertIn(stem + ".png", page)
             self.assertIn(stem + ".pointify", page)
 
-    def test_backfilled_date_is_gallery_only_and_only_for_admitted_stem(self):
-        from render_creator_github_files import LIBRARY_ADDED_DATES
-        known = card(1, "vector", 1)
-        other = card(2, "vector", 1)
-        stem, date = next(iter(LIBRARY_ADDED_DATES.items()))
-        known["row"].update(stem=stem, publishedAt=None)
-        other["row"]["publishedAt"] = None
-        files, _, _ = render(regular=source(known, other), expert=source())
-        self.assertEqual(1, files[f"{LIBRARY_DIR}/README.md"].count(f"Added {date}"))
-        self.assertIn(f"Added {date}.", files[f"{LIBRARY_DIR}/cursors/{stem}.md"])
-        self.assertIsNone(known["row"]["publishedAt"])
-        known["row"]["publishedAt"] = "2025-01-04T00:00:00Z"
-        files, _, _ = render(regular=source(known, other), expert=source())
-        self.assertNotIn(f"Added {date}", str(files))
+    def test_examples_and_replaced_cards_are_unlisted_only(self):
+        from render_creator_github_files import LIBRARY_UNLISTED_STEMS
+        selected = card(1, "vector", 1)
+        stem = sorted(LIBRARY_UNLISTED_STEMS)[0]
+        selected["row"]["stem"] = stem
+        other = card(2, "expert", 1)
+        files, stale, retired = render(regular=source(selected), expert=source(other),
+                                       previous=[stem, other["row"]["stem"]])
+        index = files[f"{LIBRARY_DIR}/README.md"]
+        self.assertNotIn(stem, index)
+        self.assertIn(other["row"]["stem"], index)
+        self.assertIn(f"{LIBRARY_DIR}/cursors/{stem}.md", files)
+        self.assertEqual(((), ()), (stale, retired))
+        self.assertIn("No cursors listed in this category yet.", index)
+        self.assertNotIn("Added ", index)
+        self.assertIn('width="47" height="47"', index)
+        self.assertIn("Creator: —", index)
 
     def test_unknown_is_explicit_and_still_requires_exact_assets_for_both_kinds(self):
         for kind in ("vector", "expert"):

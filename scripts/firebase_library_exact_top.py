@@ -25,6 +25,7 @@ MAX_LIBRARY_BYTES = 64_000_000
 STEM = re.compile(r"cursor-[a-f0-9]{64}")
 HEX = re.compile(r"[a-f0-9]{64}")
 LEGACY_EXPERT_MAX = 3
+GUEST_PROOF_WORKERS = 6
 
 
 def _verify_public_expert(guest_read, ident, item_png):
@@ -34,6 +35,18 @@ def _verify_public_expert(guest_read, ident, item_png):
     if type(png) is not bytes or png != item_png:
         raise Unavailable()
 
+
+
+class _LibraryWallDeadline(Unavailable):
+    pass
+
+
+class _LibraryGuestWorkerFailure(Unavailable):
+    pass
+
+
+class _LibraryGuestProofMismatch(Unavailable):
+    pass
 
 
 class LibraryCoverageUnavailable(Unavailable):
@@ -221,11 +234,16 @@ def _guest_barrier(regular, expert, guest_read, expert_guest_read, check):
 
     if not regular and not expert:
         return {}, {}
-    with ThreadPoolExecutor(max_workers=2, thread_name_prefix="pointify-guest-proof") as workers:
-        first = {key: workers.submit(attempt, "vector", key) for key in regular}
-        second = {key: workers.submit(attempt, "expert", key) for key in expert}
-        result = ({key: task.result() for key, task in first.items()},
-                  {key: task.result() for key, task in second.items()})
+    try:
+        with ThreadPoolExecutor(max_workers=GUEST_PROOF_WORKERS, thread_name_prefix="pointify-guest-proof") as workers:
+            first = {key: workers.submit(attempt, "vector", key) for key in regular}
+            second = {key: workers.submit(attempt, "expert", key) for key in expert}
+            result = ({key: task.result() for key, task in first.items()},
+                      {key: task.result() for key, task in second.items()})
+    except Exception:
+        # A broken worker/executor is distinct from expected guest denial and
+        # the outer wall deadline. Never print exception text or selectors.
+        raise _LibraryGuestWorkerFailure() from None
     check()
     return result
 
@@ -267,6 +285,8 @@ def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None,
 
     def check():
         if clock() >= deadline:
+            if bracketed:
+                raise _LibraryWallDeadline()
             raise Unavailable()
 
     def read(tx):
@@ -399,14 +419,33 @@ def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None,
         for source, witness in legacy:
             note("regular-visibility-proof")
             check()
-            if verify_legacy_public_guest(source, guest_read=post_regular.get if bracketed else guest_read) != witness:
-                raise Unavailable()
+            try:
+                if verify_legacy_public_guest(source, guest_read=post_regular.get if bracketed else guest_read) != witness:
+                    raise Unavailable()
+            except (Unavailable, InvalidAsset, ValueError, KeyError, TypeError):
+                if bracketed:
+                    raise _LibraryGuestProofMismatch() from None
+                raise
         for ident, png in legacy_expert:
             note("expert-visibility-proof")
             check()
-            _verify_public_expert(post_expert.get if bracketed else expert_guest_read, ident, png)
+            try:
+                _verify_public_expert(post_expert.get if bracketed else expert_guest_read, ident, png)
+            except Unavailable:
+                if bracketed:
+                    raise _LibraryGuestProofMismatch() from None
+                raise
         check()
         return result
+    except _LibraryWallDeadline:
+        note(None, "library-wall-deadline")
+        raise Unavailable() from None
+    except _LibraryGuestWorkerFailure:
+        note(None, "guest-worker-failed")
+        raise Unavailable() from None
+    except _LibraryGuestProofMismatch:
+        note(None, "guest-proof-mismatch")
+        raise Unavailable() from None
     except LibraryCoverageUnavailable as error:
         note(None, {
             "vector-missing-published-at": "missing-publication-date",

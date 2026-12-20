@@ -5,12 +5,13 @@ import json
 
 from firebase_library_exact_top import MAX_FILE_BYTES
 from firebase_library_source_snapshot import PREFIX
-from public_cursor_library_manifest_wsgi import make_library_manifest_wsgi, _manifest
+from public_cursor_library_manifest_wsgi import make_library_manifest_wsgi, _manifest, _respond
 from regular_gallery_github_read import REF, REPOSITORY, REPOSITORY_ID, _FixedGithubKeys, _REQUIRED, _reply, _verify
-from stage_public_cursor_library import ASSET, DIGEST
+from stage_public_cursor_library import ASSET, DIGEST, MAX_MANIFEST_BYTES
 
 MANIFEST_ROUTE = "/api/expert/v2/gallery/library-manifest"
 ASSET_ROUTE = "/api/expert/v2/gallery/library-asset"
+CATALOG_ROUTE = "/api/expert/v2/gallery/library-catalog"
 AUDIENCE = "urn:pointify:render:preview:gallery-library:v1"
 ENVIRONMENT = "pointify-preview-cursor-library-readonly"
 WORKFLOW = REPOSITORY + "/.github/workflows/community-cursor-library.yml@" + REF
@@ -23,13 +24,14 @@ CLAIMS = _REQUIRED | {
 REQUEST_MAX = 384
 
 
-def _pairs(items):
-    if len(items) != 3 or {name for name, _ in items} != {"revision", "file", "sha256"}:
-        raise ValueError("invalid selector")
-    return dict(items)
+def _selector_request(environ, *, catalog):
+    limits = {"revision": DIGEST} if catalog else {"revision": DIGEST, "file": ASSET, "sha256": DIGEST}
 
+    def pairs(items):
+        if len(items) != len(limits) or {key for key, _ in items} != limits.keys():
+            raise ValueError("invalid selector")
+        return dict(items)
 
-def _asset_request(environ):
     raw = environ.get("CONTENT_LENGTH")
     if (environ.get("REQUEST_METHOD") != "POST" or environ.get("QUERY_STRING", "")
             or environ.get("CONTENT_TYPE") != "application/json"
@@ -40,10 +42,10 @@ def _asset_request(environ):
     payload = environ["wsgi.input"].read(int(raw))
     if type(payload) is not bytes or len(payload) != int(raw):
         raise ValueError("invalid request")
-    data = json.loads(payload.decode("ascii"), object_pairs_hook=_pairs)
-    if (type(data) is not dict or data.keys() != {"revision", "file", "sha256"}
+    data = json.loads(payload.decode("ascii"), object_pairs_hook=pairs)
+    if (type(data) is not dict or data.keys() != limits.keys()
             or any(type(data[key]) is not str or pattern.fullmatch(data[key]) is None
-                   for key, pattern in (("revision", DIGEST), ("file", ASSET), ("sha256", DIGEST)))):
+                   for key, pattern in limits.items())):
         raise ValueError("invalid selector")
     return data
 
@@ -58,7 +60,7 @@ def _make_library(read_complete_stage, jwks, *, enabled):
 
     def app(env, start):
         path = env.get("PATH_INFO")
-        if enabled is not True or path not in (MANIFEST_ROUTE, ASSET_ROUTE):
+        if enabled is not True or path not in (MANIFEST_ROUTE, ASSET_ROUTE, CATALOG_ROUTE):
             return _reply(start, "404 Not Found", {"status": "not_found"})
         if path == MANIFEST_ROUTE:
             if env.get("HTTP_CONTENT_ENCODING"):
@@ -67,12 +69,21 @@ def _make_library(read_complete_stage, jwks, *, enabled):
         if not authorize(env):
             return _reply(start, "403 Forbidden", {"status": "forbidden"})
         try:
-            selector = _asset_request(env)
+            selector = _selector_request(env, catalog=path == CATALOG_ROUTE)
         except Exception:
             return _reply(start, "400 Bad Request", {"status": "invalid_request"})
         try:
             staged = read_complete_stage()
             proof = json.loads(_manifest(staged))
+            if path == CATALOG_ROUTE:
+                if proof["revision"] != selector["revision"]:
+                    raise ValueError("unavailable")
+                catalog = staged.catalog(revision=selector["revision"])
+                body = json.dumps({"schema": 1, "revision": selector["revision"], **catalog},
+                                  sort_keys=True, separators=(",", ":")).encode("ascii")
+                if not 1 <= len(body) <= MAX_MANIFEST_BYTES:
+                    raise ValueError("unavailable")
+                return _respond(start, "200 OK", body)
             matches = [item for item in proof["assets"] if item["file"] == selector["file"]]
             if (proof["revision"] != selector["revision"] or len(matches) != 1
                     or matches[0]["sha256"] != selector["sha256"]):

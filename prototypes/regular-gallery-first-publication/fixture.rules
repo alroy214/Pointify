@@ -20,6 +20,18 @@ service cloud.firestore {
         && !existsAfter(/databases/$(database)/documents/fixtureErasure/$(request.auth.uid))
         && !existsAfter(/databases/$(database)/documents/fixtureHidden/$(request.auth.uid));
     }
+    function regularHideEnabled() {
+      return get(/databases/$(database)/documents/fixtureConfig/community).data.get('regularHideEnabled', false) == true;
+    }
+    function regularHideOwnerReadsAllowed(uid) {
+      return owner(uid)
+        && get(/databases/$(database)/documents/fixtureConfig/community).data.writesEnabled == true
+        && !exists(/databases/$(database)/documents/fixtureErasure/$(uid))
+        && !exists(/databases/$(database)/documents/fixtureHidden/$(uid));
+    }
+    function regularHideOwnerWritesAllowed(uid) {
+      return owner(uid) && fixtureWritesAllowed();
+    }
     function vectorFirstPublicationTime(before, after) {
       // Model compatibility only: existing owners may submit an old status-only write.
       return !('publishedAt' in before)
@@ -33,6 +45,13 @@ service cloud.firestore {
         && vectorFirstPublicationTime(resource.data, request.resource.data)
         && request.resource.data.diff(resource.data).affectedKeys()
             .hasOnly(['status', 'updatedAt', 'publishedAt']);
+    }
+    match /designs/{id} {
+      allow get: if ownSlot(id) && owner(resource.data.ownerUid);
+      allow update: if fixtureWritesAllowed() && ownSlot(id) && owner(resource.data.ownerUid)
+        && resource.data.status == 'published' && request.resource.data.status == 'hidden'
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']);
     }
     // FRAGMENT_MARKER
   }

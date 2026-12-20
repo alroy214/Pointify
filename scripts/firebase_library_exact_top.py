@@ -128,7 +128,7 @@ def review_exact_public_top_three_snapshot(db, *, cutoff, enabled=False, clock=m
     return _review(db, cutoff=cutoff, enabled=enabled, clock=clock, whole=False, note=note)
 
 
-def review_exact_public_library(db, *, cutoff, enabled=False, clock=monotonic):
+def review_exact_public_library(db, *, cutoff, enabled=False, clock=monotonic, note=lambda *_: None):
     """Return complete library source evidence plus intended assets, in memory only.
 
     Release-confirmed asset digests are separate evidence; the payload map here
@@ -136,7 +136,7 @@ def review_exact_public_library(db, *, cutoff, enabled=False, clock=monotonic):
     An eligible legacy row without canonical artifacts (or a stamp usable by
     that proof) rejects the entire snapshot, including rows outside top three.
     """
-    return _review(db, cutoff=cutoff, enabled=enabled, clock=clock, whole=True)
+    return _review(db, cutoff=cutoff, enabled=enabled, clock=clock, whole=True, note=note)
 
 
 def _library_evidence(items):
@@ -224,6 +224,14 @@ def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None):
         result = db.transact(read, read_only=True)
         check()
         return result
+    except LibraryCoverageUnavailable as error:
+        note(None, {
+            "vector-missing-published-at": "missing-publication-date",
+            "expert-missing-published-at": "missing-publication-date",
+            "regular-canonical-proof-unavailable": "original-unavailable",
+            "library-byte-limit": "read-limit",
+        }.get(error.args[0] if len(error.args) == 1 else None, "unavailable"))
+        raise
     except FirestoreError as error:
         note(None, {
             "UNAUTHENTICATED": "backend-access",

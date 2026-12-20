@@ -64,5 +64,10 @@ class LibraryStageTests(unittest.TestCase):
         oldest, = (key[1] for key, value in db.rows.items() if key[0] == "regularGalleryCanonicalPng"
                    and value.fields["png"] == expected[-1])
         del db.rows[("regularGalleryCanonicalProfile", oldest)]
+        observed = []
         with self.assertRaisesRegex(Unavailable, "regular-canonical-proof-unavailable"):
-            stage(db)
+            stage_cursor_library(db, cutoff=CUTOFF, enabled=True, clock=lambda: 0,
+                                 note=lambda *fields: observed.append(fields))
+        self.assertIn(("transaction-open",), observed)
+        self.assertIn(("regular-exact-asset",), observed)
+        self.assertEqual((None, "original-unavailable"), observed[-1])

@@ -5,14 +5,16 @@ import json
 from time import time
 from types import MappingProxyType, SimpleNamespace
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import jwt
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 import regular_gallery_github_library as library
 from regular_gallery_github_read import ISSUER
-from render_wsgi import CATALOG_TOP_THREE, REGULAR_ASSETS, create_render_wsgi
+from render_wsgi import (CATALOG_TOP_THREE, REGULAR_ASSETS, _catalog_log_last, _library_backend_denial,
+                         create_render_wsgi)
+from firebase_library_exact_top import LibraryCoverageUnavailable
 from stage_public_cursor_library import StagedCursorLibrary
 
 
@@ -48,7 +50,7 @@ class LibraryRoutesTest(unittest.TestCase):
         self.selector = {"revision": self.revision, "file": self.name,
                          "sha256": sha256(self.files[self.name]).hexdigest()}
 
-    def request(self, path, data=None, *, override=None, key=None, mount=None, raw=None):
+    def request(self, path, data=None, *, override=None, key=None, mount=None, raw=None, envelope=None):
         now = int(time())
         claims = library.CLAIMS | {"iss": ISSUER, "aud": library.AUDIENCE, "iat": now,
                                    "nbf": now - 1, "exp": now + 300} | (override or {})
@@ -60,7 +62,7 @@ class LibraryRoutesTest(unittest.TestCase):
             "PATH_INFO": path, "REQUEST_METHOD": "POST" if body else "GET",
             "CONTENT_LENGTH": str(len(body)), "CONTENT_TYPE": "application/json" if body else "",
             "wsgi.input": BytesIO(body), "HTTP_AUTHORIZATION": "Bearer " + token,
-        }, lambda status, headers: response.append((status, dict(headers)))))
+        } | (envelope or {}), lambda status, headers: response.append((status, dict(headers)))))
         return response[0] + (result,)
 
     def test_receives_manifest_and_current_exact_file_with_independent_fresh_stage(self):
@@ -72,6 +74,92 @@ class LibraryRoutesTest(unittest.TestCase):
                          (state, headers["Content-Type"], headers["Cache-Control"]))
         self.assertEqual(self.files[self.name], body)
         self.assertEqual(self.stage.call_count, 2)
+
+    def test_bundle_fetches_one_stage_and_preserves_wire_order_and_current_bytes(self):
+        status, headers, body = self.request(library.BUNDLE_ROUTE)
+        self.assertEqual("200 OK", status)
+        self.assertEqual("application/octet-stream", headers["Content-Type"])
+        self.assertEqual(str(len(body)), headers["Content-Length"])
+        self.assertEqual("no-store", headers["Cache-Control"])
+        self.assertTrue(body.startswith(b"POINTIFY-LIBRARY/1\n"))
+        offset = len(library.BUNDLE_MAGIC)
+        sections = []
+        for _ in range(2):
+            length = int.from_bytes(body[offset:offset + 4], "big")
+            offset += 4
+            sections.append(body[offset:offset + length])
+            offset += length
+        manifest, catalog = sections
+        self.assertEqual(self.stage.return_value.manifest, manifest)
+        self.assertEqual(self.revision, json.loads(catalog)["revision"])
+        for row in json.loads(manifest)["assets"]:
+            self.assertEqual(self.files[row["file"]], body[offset:offset + row["bytes"]])
+            offset += row["bytes"]
+        self.assertEqual(offset, len(body))
+        self.stage.assert_called_once_with()
+
+    def test_bundle_rejects_non_bodyless_and_wrong_identity_before_any_stage(self):
+        for envelope in ({"QUERY_STRING": "x=1"}, {"HTTP_TRANSFER_ENCODING": "chunked"},
+                         {"HTTP_CONTENT_ENCODING": "gzip"}, {"CONTENT_LENGTH": "1"}):
+            self.assertEqual("400 Bad Request", self.request(library.BUNDLE_ROUTE, envelope=envelope)[0])
+        self.assertEqual("400 Bad Request", self.request(library.BUNDLE_ROUTE, {})[0])
+        self.assertEqual("403 Forbidden", self.request(
+            library.BUNDLE_ROUTE, override={"environment": "unrelated"},
+        )[0])
+        self.stage.assert_not_called()
+
+    def test_bundle_oversize_or_bad_last_file_does_not_emit_a_partial_body(self):
+        with patch.object(library, "MAX_LIBRARY_BYTES", sum(map(len, self.files.values())) - 1):
+            status, headers, body = self.request(library.BUNDLE_ROUTE)
+        self.assertEqual("503 Service Unavailable", status)
+        self.assertEqual("application/json", headers["Content-Type"])
+        self.assertNotIn(library.BUNDLE_MAGIC, body)
+        self.files[sorted(self.files)[-1]] = b"bad last file"
+        status, _, body = self.request(library.BUNDLE_ROUTE)
+        self.assertEqual("503 Service Unavailable", status)
+        self.assertNotIn(library.BUNDLE_MAGIC, body)
+
+    def test_all_full_routes_use_fixed_failure_logger_without_reading_for_denied_jobs(self):
+        def fail(*, note):
+            note("regular-exact-asset", "original-unavailable")
+            raise LibraryCoverageUnavailable("regular-canonical-proof-unavailable")
+
+        backend = Mock()
+        staged = Mock(side_effect=fail)
+        mount = create_render_wsgi(lambda *_: [], library_snapshot=library._make_library(
+            staged, self.jwks, enabled=True, backend_diagnostic=backend,
+        ))
+        for route, data in ((library.MANIFEST_ROUTE, None), (library.BUNDLE_ROUTE, None),
+                            (library.CATALOG_ROUTE, {"revision": self.revision}),
+                            (library.ASSET_ROUTE, self.selector)):
+            forbidden = self.request(route, data, mount=mount, override={"environment": "wrong"})
+            self.assertEqual("403 Forbidden", forbidden[0])
+            self.assertEqual(0, staged.call_count - backend.call_count)
+            response = self.request(route, data, mount=mount)
+            self.assertEqual("503 Service Unavailable", response[0])
+            if route in (library.MANIFEST_ROUTE, library.BUNDLE_ROUTE):
+                self.assertEqual(b'{"error":"original-unavailable"}', response[2])
+            else:
+                self.assertEqual(b'{"status":"unavailable"}', response[2])
+        self.assertEqual(4, staged.call_count)
+        self.assertEqual(4, backend.call_count)
+        for call in backend.call_args_list:
+            self.assertEqual(("regular-exact-asset", "original-unavailable"), call.args)
+
+    def test_catalog_unavailable_and_library_administration_logging_are_coarse(self):
+        def broken(*, note):
+            note("configuration", "backend-access")
+            raise RuntimeError("PRIVATE_RAW_EXCEPTION")
+
+        mount = create_render_wsgi(lambda *_: [], library_snapshot=library._make_library(
+            broken, self.jwks, enabled=True, backend_diagnostic=_library_backend_denial,
+        ))
+        with patch.dict(_catalog_log_last, clear=True), self.assertLogs("gunicorn.error") as log:
+            for route in (library.MANIFEST_ROUTE, library.BUNDLE_ROUTE):
+                self.assertEqual(b'{"error":"catalog-unavailable"}', self.request(route, mount=mount)[2])
+            _library_backend_denial("PRIVATE_RAW_EXCEPTION", "backend-access")
+        self.assertEqual(1, len(log.output))
+        self.assertTrue(log.output[0].endswith("library-read-unavailable phase=configuration reason=backend-access"))
 
     def test_catalog_same_revision_rows_only_and_rejects_private_extra_or_stale(self):
         status, headers, body = self.request(library.CATALOG_ROUTE, {"revision": self.revision})

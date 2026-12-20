@@ -78,6 +78,18 @@ def tap(values, **kw):
     touch(*center(locate(values, **kw)))
 
 
+def open_full_library():
+    # A single Pointers tap only selects the matching Home section. The app
+    # opens full Library on an intentional hold/double-click of its nav tab.
+    options = find(("Pointers",))
+    if not options:
+        raise RuntimeError("Pointers navigation tab unavailable.")
+    target = max(options, key=lambda node: center(node)[1])
+    x, y = center(target)
+    adb("shell", "input", "swipe", str(x), str(y), str(x), str(y), "760")
+    time.sleep(.8)
+
+
 def color(label_text, hex_value):
     tap((label_text,), directions=("down",) * 6)
     fields = find((), node_type="EditText")
@@ -114,7 +126,7 @@ def main(apk):
     adb("shell", "monkey", "-p", PACKAGE, "-c", "android.intent.category.LAUNCHER", "1")
     time.sleep(2)
     print("Pinned Preview 1262 installed and opened; emulator network disabled.", flush=True)
-    tap(("Pointers", "Library", "My designs"), directions=("down",) * 3)
+    open_full_library()
     tap(("Edit new cursor",), directions=("down",) * 4)
     tap(("Diamond",), directions=("down",) * 6)
     print("Native Edit new cursor opened and Diamond selected (no import).", flush=True)
@@ -140,7 +152,7 @@ def main(apk):
     adb("shell", "am", "force-stop", PACKAGE)
     adb("shell", "monkey", "-p", PACKAGE, "-c", "android.intent.category.LAUNCHER", "1")
     time.sleep(1)
-    tap(("Pointers", "Library", "My designs"), directions=("down",) * 3)
+    open_full_library()
     locate(("Amber Cut",), directions=("down",) * 5)
     print("Verified Amber Cut named local design remains in Library after force-stop/relaunch. No account or publication action.", flush=True)
 

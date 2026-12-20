@@ -1,11 +1,17 @@
 """Default-off, currently unmounted repository-bound Regular gallery proof read."""
+from base64 import b64encode
+from hashlib import sha256
 import json
 import re
 from time import monotonic
 
 import jwt
 
-from regular_firestore_contract import PREFIX, read_trusted_regular_stable_visibility
+from regular_firestore_contract import (
+    MAX_REGULAR_PROFILE_BYTES, PREFIX, read_trusted_regular_stable_assets,
+    read_trusted_regular_stable_visibility,
+)
+from expert_media_ingest import MAX_BYTES
 
 ISSUER = "https://token.actions.githubusercontent.com"
 JWKS = ISSUER + "/.well-known/jwks"
@@ -16,6 +22,7 @@ REF = "refs/heads/main"
 WORKFLOW = REPOSITORY + "/.github/workflows/community-gallery-hourly.yml@" + REF
 ENVIRONMENT = "pointify-preview-gallery-readonly"
 ROUTE = "/api/expert/v2/regular/gallery-proof"
+ASSETS_ROUTE = "/api/expert/v2/regular/gallery-assets"
 
 _BEARER = re.compile(r"Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)")
 _HEX = re.compile(r"[a-f0-9]{64}")
@@ -82,10 +89,29 @@ def _valid_proof(payload):
                     for field in ("pngSha256", "profileSha256")))
 
 
-def _make_lookup(db, jwks, *, enabled):
+def _asset_reply(result):
+    if result == {"visibility": "retired"}:
+        return result
+    if type(result) is not dict or set(result) != {"visibility", "pngSha256", "profileSha256", "png", "profile"}:
+        raise ValueError("invalid assets")
+    proof = {key: result[key] for key in ("visibility", "pngSha256", "profileSha256")}
+    if not _valid_proof(proof):
+        raise ValueError("invalid proof")
+    png, profile = result["png"], result["profile"]
+    if (type(png) is not bytes or not 1 <= len(png) <= MAX_BYTES
+            or type(profile) is not bytes or not 1 <= len(profile) <= MAX_REGULAR_PROFILE_BYTES
+            or sha256(png).hexdigest() != proof["pngSha256"]
+            or sha256(profile).hexdigest() != proof["profileSha256"]):
+        raise ValueError("invalid assets")
+    return proof | {"pngBase64": b64encode(png).decode("ascii"),
+                    "profileBase64": b64encode(profile).decode("ascii")}
+
+
+def _make_lookup(db, jwks, *, enabled, read_db=None):
     def app(env, start):
+        path = env.get("PATH_INFO")
         if (enabled is not True or getattr(db, "prefix", None) != PREFIX
-                or env.get("PATH_INFO") != ROUTE or env.get("REQUEST_METHOD") != "POST"
+                or path not in (ROUTE, ASSETS_ROUTE) or env.get("REQUEST_METHOD") != "POST"
                 or env.get("QUERY_STRING", "")):
             return _reply(start, "404 Not Found", {"status": "not_found"})
         if not _verify(env.get("HTTP_AUTHORIZATION"), jwks):
@@ -105,9 +131,15 @@ def _make_lookup(db, jwks, *, enabled):
         except (KeyError, OSError, TypeError, ValueError):
             return _reply(start, "400 Bad Request", {"status": "invalid_request"})
         try:
-            proof = read_trusted_regular_stable_visibility(db, payload["stableId"], enabled=True)
-            if not _valid_proof(proof):
-                raise ValueError("invalid proof")
+            active_db = read_db() if read_db is not None else db
+            if getattr(active_db, "prefix", None) != PREFIX:
+                raise ValueError("invalid reader")
+            if path == ASSETS_ROUTE:
+                proof = _asset_reply(read_trusted_regular_stable_assets(active_db, payload["stableId"], enabled=True))
+            else:
+                proof = read_trusted_regular_stable_visibility(active_db, payload["stableId"], enabled=True)
+                if not _valid_proof(proof):
+                    raise ValueError("invalid proof")
         except Exception:
             return _reply(start, "503 Service Unavailable", {"status": "unavailable"})
         return _reply(start, "200 OK", proof)
@@ -134,7 +166,7 @@ class _FixedGithubKeys:
         return matching[0]
 
 
-def make_github_regular_gallery_read(db, *, enabled=False):
+def make_github_regular_gallery_read(db, *, enabled=False, read_db=None):
     """Factory only; exporting this function does not mount or enable the gate."""
     jwks = _FixedGithubKeys() if enabled is True else None
-    return _make_lookup(db, jwks, enabled=enabled)
+    return _make_lookup(db, jwks, enabled=enabled, read_db=read_db)

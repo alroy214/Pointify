@@ -147,6 +147,13 @@ def _read_only_firestore(token, *, prepare=False, library_review=False):
     if library_review is True:
         from firebase_library_source_snapshot import allows_library_query
 
+        def library_query(body):
+            if allows_library_query(body):
+                return True
+            query = body.get("structuredQuery")
+            return (type(query) is dict and query.get("from") == [{"collectionId": "expertV2TrustedJobs"}]
+                    and _review_gallery_query(body))
+
     class PreviewOperationReader(Firestore):
         def request(self, method, suffix, body=None):
             allowed = (":beginTransaction", ":batchGet", ":rollback", ":runQuery") if prepare or library_review is True else (
@@ -157,7 +164,7 @@ def _read_only_firestore(token, *, prepare=False, library_review=False):
                     or (suffix == ":beginTransaction" and body != {"options": {"readOnly": {}}})
                     or (suffix != ":beginTransaction" and not body.get("transaction"))):
                 raise ValueError("Preview operation transport is read only.")
-            if suffix == ":runQuery" and not (allows_library_query(body) if library_review is True
+            if suffix == ":runQuery" and not (library_query(body) if library_review is True
                                                else _review_gallery_query(body)):
                 raise ValueError("Query is outside the existing public gallery preparation.")
             request = Request(self.url + suffix, data=json.dumps(body).encode(), method="POST",

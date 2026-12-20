@@ -38,9 +38,24 @@ def _pairs(rows):
     return result
 
 
+_LEGACY_JOB_TOKEN = re.compile(r"[A-Za-z0-9_-]{1,1024}")
+_STATELESS_JOB_TOKEN = re.compile(r"ghs_[0-9]{1,30}_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+")
+
+
+def valid_github_job_bearer(token):
+    """Validate the safe wire envelope only; GitHub authenticates the bearer.
+
+    Installation tokens are opaque. Support GitHub's legacy form and bounded
+    stateless form without decoding or logging either credential.
+    """
+    return (type(token) is str and 1 <= len(token) <= 8192
+            and (_LEGACY_JOB_TOKEN.fullmatch(token) is not None
+                 or _STATELESS_JOB_TOKEN.fullmatch(token) is not None))
+
+
 class LibraryRelease:
     def __init__(self, token):
-        if type(token) is not str or not re.fullmatch(r"[A-Za-z0-9_-]{1,1024}", token):
+        if not valid_github_job_bearer(token):
             raise Unavailable()
         self._token = token
         self._http = build_opener(ProxyHandler({}), NoRedirect())

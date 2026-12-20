@@ -3,7 +3,7 @@ import os
 import re
 
 from github_cursor_library_candidate import BRANCH, LibraryCandidate
-from library_release_assets import Unavailable, _manifest
+from library_release_assets import Unavailable, _manifest, valid_github_job_bearer
 from managed_cursor_library_draft import DRAFT_MAX_FILES, DraftLibraryRelease, confirm_private_draft_assets
 from publish_github_gallery import GitHub
 from stage_moderated_cursor_library import stage_moderated_library
@@ -16,47 +16,81 @@ WRITER_ID = _EXPECTED | {"GITHUB_WORKFLOW_REF": WORKFLOW_REF, "GITHUB_ACTOR_ID":
 COMMIT = re.compile(r"[a-f0-9]{40}")
 
 
+_PHASES = frozenset({
+    "writer-identity", "writer-source-ref", "github-token-format", "oidc-request", "render-bundle-proof",
+    "render-manifest-freshness", "github-main-read", "complete-source-proof", "github-release-inventory",
+    "github-private-draft-files", "github-docs-candidate", "unexpected",
+})
+
+
+class WriterUnavailable(Unavailable):
+    def __init__(self, phase):
+        self.phase = phase if phase in _PHASES else "unexpected"
+        super().__init__(self.phase)
+
+
 def stage_from_workflow(env):
     if any(env.get(k) != v for k, v in WRITER_ID.items()):
-        raise Unavailable()
+        raise WriterUnavailable("writer-identity")
     commit, token = env.get("GITHUB_SHA"), env.get("GH_TOKEN")
-    if (type(commit) is not str or not COMMIT.fullmatch(commit)
-            or type(token) is not str or not re.fullmatch(r"[A-Za-z0-9_-]{1,1024}", token)):
-        raise Unavailable()
-    # A separate pinned Render identity supplies only read-only bundle bytes and a fresh manifest.
-    current = _captured_snapshot(*_open_verified_session(
-        env, capture=True, job_identity=WRITER_ID, audience=AUDIENCE,
-    ))
-    candidate = LibraryCandidate(GitHub(token, commit), commit, open_review=False)
-    release = DraftLibraryRelease(token, commit)
+    if type(commit) is not str or not COMMIT.fullmatch(commit):
+        raise WriterUnavailable("writer-source-ref")
+    if not valid_github_job_bearer(token):
+        raise WriterUnavailable("github-token-format")
 
-    def fresh():
-        # No optional asset mutation if the approved source ref has moved.
-        candidate.assert_current_main()
-        return current()
+    phase = "oidc-request"
 
-    initial = _manifest(fresh)
-    expected_names = frozenset(initial[1])
-    if not expected_names:
-        raise Unavailable()
+    def note(value):
+        nonlocal phase
+        phase = value if value in _PHASES else "unexpected"
 
-    def same_revision():
-        snapshot = fresh()
-        if snapshot[0]["revision"] != initial[0] or snapshot[1]["revision"] != initial[0]:
+    try:
+        # Separately pinned Render identity supplies only read-only bytes and fresh proof.
+        current = _captured_snapshot(*_open_verified_session(
+            env, capture=True, job_identity=WRITER_ID, audience=AUDIENCE, note=note,
+        ))
+        note("github-main-read")
+        candidate = LibraryCandidate(GitHub(token, commit), commit, open_review=False)
+        release = DraftLibraryRelease(token, commit)
+
+        def fresh():
+            previous = phase
+            note("github-main-read")
+            candidate.assert_current_main()
+            note("render-manifest-freshness")
+            snapshot = current()
+            note(previous)
+            return snapshot
+
+        note("complete-source-proof")
+        initial = _manifest(fresh)
+        expected_names = frozenset(initial[1])
+        if not expected_names:
             raise Unavailable()
-        return snapshot
 
-    # Before the base tag has been explicitly made public, canonical docs links
-    # cannot resolve. Do not stage them, and never promote the release in this job.
-    if release.prepare(create=len(expected_names) <= DRAFT_MAX_FILES, expected_names=expected_names):
-        confirmed = confirm_private_draft_assets(release, same_revision)
-        if confirmed != initial[1]:
-            raise Unavailable()
-        return "draft", release.release_id(), len(confirmed)
+        def same_revision():
+            snapshot = fresh()
+            if snapshot[0]["revision"] != initial[0] or snapshot[1]["revision"] != initial[0]:
+                raise WriterUnavailable("render-manifest-freshness")
+            return snapshot
 
-    staged = stage_moderated_library(release=release, read_moderated_stems=candidate.read_moderated_stems,
-                                     stage_candidate=candidate.stage, upload=False, read_current_snapshot=same_revision)
-    return "candidate", staged, len(expected_names)
+        # Draft URLs are unavailable to guests. Never promote or stage docs in draft mode.
+        note("github-release-inventory")
+        if release.prepare(create=len(expected_names) <= DRAFT_MAX_FILES, expected_names=expected_names):
+            note("github-private-draft-files")
+            confirmed = confirm_private_draft_assets(release, same_revision)
+            if confirmed != initial[1]:
+                raise Unavailable()
+            return "draft", release.release_id(), len(confirmed)
+
+        note("github-docs-candidate")
+        staged = stage_moderated_library(release=release, read_moderated_stems=candidate.read_moderated_stems,
+                                         stage_candidate=candidate.stage, upload=False, read_current_snapshot=same_revision)
+        return "candidate", staged, len(expected_names)
+    except WriterUnavailable:
+        raise
+    except Exception:
+        raise WriterUnavailable(phase) from None
 
 
 def main(env):
@@ -67,8 +101,10 @@ def main(env):
                 or (mode == "candidate" and staged is not None
                     and (type(staged) is not str or not COMMIT.fullmatch(staged)))):
             raise Unavailable()
-    except Exception:
-        raise SystemExit("Library candidate unavailable. No main update or review was submitted; any uploaded asset must be checked separately.") from None
+    except Exception as error:
+        phase = error.phase if isinstance(error, WriterUnavailable) and error.phase in _PHASES else "unexpected"
+        raise SystemExit(f"Library candidate unavailable ({phase}). No main update or review was submitted; "
+                         "any uploaded draft asset must be checked separately.") from None
     if mode == "draft":
         print(f"Verified {count} exact files in nonpublic library draft {staged}. Review it before publishing; no docs candidate staged.")
     elif staged is None:

@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   regular-gallery-typed-sender-fixture:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'review/408-regular-durable-gallery-pending'
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'review/408-live-render-regular-delivery-candidate'
     permissions:
       contents: read
     runs-on: ubuntu-latest

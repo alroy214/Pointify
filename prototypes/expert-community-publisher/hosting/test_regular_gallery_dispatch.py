@@ -11,6 +11,7 @@ from unittest.mock import Mock, patch
 from firestore_server import Firestore
 from preview_mount import BASE, PROJECT, make_client_wsgi
 from regular_gallery_dispatch import WORKFLOW, make_regular_gallery_dispatch
+from render_wsgi import create_app
 
 STABLE = "b" * 64
 TOKEN = "fixture_" + "x" * 32
@@ -42,6 +43,33 @@ class RegularGalleryDispatchTest(unittest.TestCase):
         credential.return_value = None
         self.assertFalse(dispatch({"kind": "regular", "stableId": STABLE}))
         self.assertEqual(3, sender.call_count)
+
+    def test_stock_gunicorn_start_never_injects_sender_and_existing_expert_request_is_unchanged(self):
+        adc = Mock(side_effect=AssertionError("no network or credential use in test"))
+        response = []
+
+        def existing_expert(env, start):
+            self.assertEqual(BASE + "slots/1/dispatch", env["PATH_INFO"])
+            self.assertEqual("Bearer fixture-owner", env["HTTP_AUTHORIZATION"])
+            start("200 OK", [("Content-Type", "application/json")])
+            return [b'{"status":"existing-expert"}']
+
+        with (patch.dict(os.environ, {"POINTIFY_WORKER_ENABLED": "0"}),
+              patch("render_wsgi.enabled", return_value=True),
+              patch("render_wsgi.staged_worker", return_value=lambda *_: []),
+              patch("preview_mount.adc_supplier", return_value=adc),
+              patch("preview_mount.make_client_wsgi", return_value=existing_expert) as make_client,
+              patch("regular_gallery_dispatch.make_regular_gallery_dispatch") as sender_factory):
+            app = create_app()
+            make_client.assert_not_called()
+            output = b"".join(app({
+                "PATH_INFO": "/api/expert/v2/slots/1/dispatch", "REQUEST_METHOD": "POST",
+                "CONTENT_LENGTH": "0", "HTTP_AUTHORIZATION": "Bearer fixture-owner", "wsgi.input": BytesIO(),
+            }, lambda status, _headers: response.append(status)))
+            self.assertEqual([("200 OK", {"status": "existing-expert"})], list(zip(response, [json.loads(output)])))
+            make_client.assert_called_once_with(adc, "backup", worker=None)
+            sender_factory.assert_not_called()
+            adc.assert_not_called()
 
     def test_mounted_callback_requires_commit_and_current_authority_before_wake(self):
         markers = []

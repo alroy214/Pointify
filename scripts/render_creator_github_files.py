@@ -119,3 +119,91 @@ def render_community_table(rows, *, confirmed_assets, verified_live_creator_for_
         lines.append(profiles)
     lines.append(downloads)
     return "\n".join("| " + " | ".join(line) + " |" for line in lines) + "\n"
+
+
+
+# The all-public library owns a separate path and release namespace. The
+# existing newest-three pruner and forward-enrolled creator folders own neither.
+LIBRARY_DIR = "docs/community-cursor-library"
+LIBRARY_RELEASE = "https://github.com/alroy214/Pointify/releases/download/community-cursor-library/"
+LIBRARY_DIGEST = re.compile(r"[a-f0-9]{64}")
+LIBRARY_SECTIONS = (("vector", "Regular"), ("expert", "Expert"))
+
+
+def _library_source(source, *, kind, public_assets, stems):
+    # Only the trusted scanner may construct this snapshot. An event, client,
+    # caller-provided JSON or set of release files cannot attest completeness.
+    if (type(source) is not dict or source.keys() != {"revision", "complete", "rows"}
+            or source["complete"] is not True or type(source["revision"]) is not str
+            or not source["revision"] or type(source["rows"]) is not list):
+        raise Unavailable()
+    rendered = []
+    for entry in source["rows"]:
+        if (type(entry) is not dict or entry.keys() != {"row", "pngDigest", "profileDigest"}
+                or type(entry["row"]) is not dict or entry["row"].get("kind") != kind):
+            raise Unavailable()
+        row = entry["row"]
+        stem = _stem(row.get("stem"))
+        if stem in stems:
+            raise Unavailable()
+        if type(row.get("caption")) is not str:
+            raise Unavailable()
+        try:
+            _rows([row], frozenset({stem}))
+        except ValueError:
+            raise Unavailable() from None
+        for suffix, digest in (("png", entry["pngDigest"]), ("pointify", entry["profileDigest"])):
+            if (type(digest) is not str or not LIBRARY_DIGEST.fullmatch(digest)
+                    or public_assets.get(f"{stem}.{suffix}") != digest):
+                raise Unavailable()
+        stems.add(stem)
+        rendered.append(row)
+    # Canonical newest-first within each labelled cursor type; stable tie break.
+    rendered.sort(key=lambda row: row["stem"])
+    return sorted(rendered, key=lambda row: timestamp(row["publishedAt"]), reverse=True)
+
+
+def _library_image(stem, caption, width):
+    return f'<img src="{LIBRARY_RELEASE}{stem}.png" alt="{caption} cursor" width="{width}">'
+
+
+def render_public_cursor_library(*, regular, expert, public_assets, previous_stems):
+    """Pure plan from a complete, same-snapshot trusted public inventory.
+
+    public_assets contains independently confirmed exact release digests.
+    previous_stems must come from the previous normal moderated library
+    publication. Returns (text files, stale paths, retired stems); nothing is
+    written or deleted here, and none of the evidence enters public files.
+    """
+    if type(public_assets) is not dict or type(previous_stems) is not frozenset:
+        raise Unavailable()
+    for stem in previous_stems:
+        _stem(stem)
+    stems = set()
+    lists = (_library_source(regular, kind="vector", public_assets=public_assets, stems=stems),
+             _library_source(expert, kind="expert", public_assets=public_assets, stems=stems))
+    if regular["revision"] != expert["revision"]:
+        raise Unavailable()
+    files = {}
+    body = ["# Pointify Community Cursor Library",
+            "Browse all currently public Regular and Expert cursors.",
+            "[Back to Pointify](../../README.md)"]
+    for (_, name), rows in zip(LIBRARY_SECTIONS, lists):
+        body += [f"## {name}"]
+        if not rows:
+            body += ["No public cursors in this category."]
+        for row in rows:
+            stem, caption = row["stem"], row["caption"]
+            href = f"cursors/{stem}.md"
+            body += [f"### [{caption}]({href})",
+                     f'<a href="{href}">{_library_image(stem, caption, 78)}</a>']
+            files[f"{LIBRARY_DIR}/{href}"] = "\n\n".join((
+                f"# {caption}", f"Type: {name}",
+                f'<a href="{LIBRARY_RELEASE}{stem}.png">{_library_image(stem, caption, 260)}</a>',
+                (f"[**Download image**]({LIBRARY_RELEASE}{stem}.png) · "
+                 f"[**Download cursor profile**]({LIBRARY_RELEASE}{stem}.pointify)"),
+                "[Back to the cursor library](../README.md)",
+            )) + "\n"
+    files[f"{LIBRARY_DIR}/README.md"] = "\n\n".join(body) + "\n"
+    retired = tuple(sorted(previous_stems - stems))
+    return files, tuple(f"{LIBRARY_DIR}/cursors/{stem}.md" for stem in retired), retired

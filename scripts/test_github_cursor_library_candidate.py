@@ -82,6 +82,32 @@ class CursorLibraryCandidateTest(unittest.TestCase):
         self.assertEqual(["/git/trees", "/git/commits", "/git/refs/heads/" + candidate.BRANCH], writes)
         self.assertNotIn("/pulls", writes)
 
+    def test_strictly_behind_seed_parents_candidate_on_exact_main_without_force_or_pr(self):
+        seed = "7" * 40
+        gh = GitHubFixture(tip=seed, compare={"status": "behind", "base_commit": {"sha": MAIN},
+                                            "merge_base_commit": {"sha": seed}, "ahead_by": 0, "behind_by": 1})
+        sink = candidate.LibraryCandidate(gh, MAIN, open_review=False)
+        self.assertEqual(COMMIT, sink.stage(FILES, (), ()))
+        self.assertIn(("GET", "/git/commits/" + MAIN, None), gh.calls)
+        self.assertNotIn(("GET", "/git/commits/" + seed, None), gh.calls)
+        commit = next(data for method, path, data in gh.calls if method == "POST" and path == "/git/commits")
+        self.assertEqual([MAIN], commit["parents"])
+        write = [(path, data) for method, path, data in gh.calls if method == "PATCH"]
+        self.assertEqual([("/git/refs/heads/" + candidate.BRANCH, {"sha": COMMIT, "force": False})], write)
+        self.assertNotIn("/pulls", [path for method, path, _ in gh.calls if method == "POST"])
+
+    def test_divergent_ambiguous_or_too_far_behind_seed_cannot_stage(self):
+        seed = "7" * 40
+        comparison = {"status": "behind", "base_commit": {"sha": MAIN},
+                      "merge_base_commit": {"sha": seed}, "ahead_by": 0, "behind_by": 1}
+        for delta in ({"status": "diverged"}, {"ahead_by": 1}, {"ahead_by": False}, {"behind_by": 0},
+                      {"behind_by": candidate.MAX_BEHIND + 1}, {"base_commit": {"sha": seed}},
+                      {"merge_base_commit": {"sha": "8" * 40}}):
+            gh = GitHubFixture(tip=seed, compare=comparison | delta)
+            with self.assertRaises(Unavailable):
+                candidate.LibraryCandidate(gh, MAIN).stage(FILES, (), ())
+            self.assertTrue(all(method == "GET" for method, _, _ in gh.calls))
+
     def test_main_drift_and_delete_or_outside_path_never_update_ref(self):
         for files, stale, drift in (({"README.md": "x\n"}, (), False),
                                     (FILES, ("obsolete",), False), (FILES, (), True)):

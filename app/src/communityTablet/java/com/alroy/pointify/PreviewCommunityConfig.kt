@@ -73,7 +73,9 @@ internal fun firestoreExpertVisibilityRequested(json: JSONObject): Boolean =
 private fun previewRegularPublicationOrigin(json: JSONObject): String? {
     if (!json.has("enableRegularPublicationReceipts") &&
         !json.has("enableRegularFinalization") && !json.has("regularFinalizationOrigin")
-    ) return null
+    ) {
+        return null
+    }
     require(json.opt("enableRegularPublicationReceipts") == true)
     require(json.opt("enableRegularFinalization") == true)
     return json.getString("regularFinalizationOrigin").also {

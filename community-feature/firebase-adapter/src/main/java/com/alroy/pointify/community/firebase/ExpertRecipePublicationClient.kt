@@ -241,6 +241,7 @@ class ExpertRecipePublicationClient(
     ): RegularFinalizationResult {
         val (owner, token) = session()
         require(owner == ownerRequired)
+        require(token.matches(Regex("[A-Za-z0-9._-]{16,4096}")))
         val reply = exchange(
             publication.finalizationPath(), token, publication.finalizationBody(),
             "application/json", regularFinalize = true,

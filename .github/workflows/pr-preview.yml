@@ -72,6 +72,7 @@ jobs:
       (github.event.pull_request.number == 95 ||
        (github.event.pull_request.number == 251 && github.event.pull_request.head.ref == 'integration/pointify-final-preview-main') ||
        (github.event.pull_request.number == 254 && github.event.pull_request.head.ref == 'integration/pointify-next-preview') ||
+       (github.repository == 'alroy214/Pointify' && github.event.pull_request.base.repo.full_name == github.repository && github.event.pull_request.head.ref == 'draft/452-combined-pointify-preview' && github.event.pull_request.base.ref == 'integration/pointify-epic-followup-preview') ||
        github.event.pull_request.head.ref == 'fix/community-single-profile' ||
        github.event.pull_request.head.ref == 'fix/home-community-single-entry' ||
        github.event.pull_request.head.ref == 'fix/community-own-designs-gallery' ||
@@ -263,7 +264,7 @@ jobs:
       needs.validate.result == 'success' &&
       needs.expert-publication-rehearsal.result == 'success' &&
       (needs.preview-community-ui.result == 'success' ||
-       (github.event.pull_request.number != 95 && !(github.event.pull_request.number == 251 && github.event.pull_request.head.ref == 'integration/pointify-final-preview-main') && !(github.event.pull_request.number == 254 && github.event.pull_request.head.ref == 'integration/pointify-next-preview') && needs.preview-community-ui.result == 'skipped'))
+       (!(github.repository == 'alroy214/Pointify' && github.event.pull_request.base.repo.full_name == github.repository && github.event.pull_request.head.ref == 'draft/452-combined-pointify-preview' && github.event.pull_request.base.ref == 'integration/pointify-epic-followup-preview') && github.event.pull_request.number != 95 && !(github.event.pull_request.number == 251 && github.event.pull_request.head.ref == 'integration/pointify-final-preview-main') && !(github.event.pull_request.number == 254 && github.event.pull_request.head.ref == 'integration/pointify-next-preview') && needs.preview-community-ui.result == 'skipped'))
     runs-on: ubuntu-latest
     steps:
       # A selective rerun may inherit the successful producer from an earlier attempt.

@@ -6,6 +6,20 @@ PROJECT = "pointify-community-preview"
 ASSETS = "https://github.com/alroy214/Pointify/releases/download/community-gallery/"
 
 
+# Account owner confirmed attribution for these exact three published mini
+# gallery assets. A new or changed stem never inherits the displayed handle.
+MINI_CREATOR = "[`pixel_mouse_6253`](docs/community-cursor-library/creators/pixel_mouse_6253/)"
+MINI_CREATOR_STEMS = frozenset({
+    "cursor-c257ce90c6e3e3ea34d8fb3ed01f5c8aba08475ece19909b736741241e3c72e3",
+    "cursor-56f0aa59b06f5ba84cce6df9264c9c1b9d4c2b12542dc51fd2603ac18a118407",
+    "cursor-6866a9ee8f1b561fbe46feadf6e38cc2077c1e8841f77ff278a4ca202b01c594",
+})
+
+
+def mini_creator_cells(stems):
+    return [MINI_CREATOR if stem in MINI_CREATOR_STEMS else "" for stem in stems]
+
+
 def stage(readme, latest):
     if readme.count(BEGIN) != 1 or readme.count(END) != 1:
         raise ValueError("Invalid Community README markers")

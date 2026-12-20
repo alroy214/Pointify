@@ -53,6 +53,14 @@ class GitHub:
 
 
 class GitHubPublish(unittest.TestCase):
+    def test_creator_credit_is_exact_asset_only_and_keeps_column_position(self):
+        from stage_firebase_gallery import MINI_CREATOR, MINI_CREATOR_STEMS, mini_creator_cells
+        known = sorted(MINI_CREATOR_STEMS)
+        self.assertEqual(3, len(known))
+        self.assertEqual([MINI_CREATOR, "", MINI_CREATOR], mini_creator_cells([known[1], STEM, known[0]]))
+        self.assertEqual([""], mini_creator_cells(["cursor-" + "d" * 64]))
+        self.assertTrue(MINI_CREATOR.endswith("creators/pixel_mouse_6253/)"))
+
     def test_upload_then_wait_for_normal_pr_then_delete_idempotently(self):
         gh = GitHub()
         self.assertEqual((1, 0, True), publish(gh, FRESH, FILES))

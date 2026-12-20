@@ -19,6 +19,8 @@ CURRENT = {"visibility": "current", "pngSha256": hashlib.sha256(PNG).hexdigest()
 RETIRED = {"visibility": "retired"}
 ASSETS = CURRENT | {"pngBase64": b64encode(PNG).decode(), "profileBase64": b64encode(PROFILE).decode()}
 STEM = "cursor-" + "d" * 64
+DESCRIPTOR = {"kind": "vector", "stem": STEM, "caption": "Vector",
+              "publishedAt": "2026-01-01T00:00:01.000000000Z"}
 
 
 class Reply(BytesIO):
@@ -102,6 +104,30 @@ class RegularPreflightTests(unittest.TestCase):
         for replies in invalid:
             with self.assertRaises(Unavailable):
                 self.prepare(replies)
+
+    def test_deployed_emitter_wire_layout_and_strict_rejection(self):
+        # Exact #462 Render current/asset wire shape, including an optional reviewed alias.
+        for descriptor in (DESCRIPTOR, DESCRIPTOR | {"creatorAlias": "b" * 32}):
+            emitted = ASSETS | {"descriptor": descriptor}
+            result, _, _, _ = self.prepare([CURRENT, emitted, CURRENT])
+            self.assertEqual(("current", PNG, PROFILE), (result.action, result.png, result.profile))
+            self.assertFalse(hasattr(result, "descriptor"))
+        malformed = [
+            ASSETS | {"descriptor": DESCRIPTOR, "stem": STEM},
+            ASSETS | {"descriptor": DESCRIPTOR | {"uid": "not public"}},
+            ASSETS | {"descriptor": DESCRIPTOR | {"caption": "not whitelisted"}},
+            ASSETS | {"descriptor": DESCRIPTOR | {"publishedAt": "2026-02-30T00:00:01.000000000Z"}},
+            ASSETS | {"descriptor": DESCRIPTOR | {"creatorAlias": None}},
+            ASSETS | {"descriptor": DESCRIPTOR | {"creatorAlias": "X" * 32}},
+            ASSETS | {"descriptor": None},
+            RETIRED | {"descriptor": DESCRIPTOR},
+            json.dumps(ASSETS | {"descriptor": DESCRIPTOR}).replace(
+                '"caption": "Vector"', '"caption": "Vector", "caption": "Vector"'
+            ).encode(),
+        ]
+        for emitted in malformed:
+            with self.assertRaises(Unavailable):
+                self.prepare([CURRENT, emitted, CURRENT])
 
     def test_response_from_different_route_never_supplies_authority(self):
         reply = Reply(RETIRED)

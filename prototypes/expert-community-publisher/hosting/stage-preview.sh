@@ -3,8 +3,8 @@
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 repo="$(cd "$root/../.." && pwd -P)"
-[[ "$#" == 3 && ( "$1" == vercel || "$1" == render ) ]] || {
-  echo "Usage: $0 vercel|render APPROVED_ASSET_DIRECTORY NEW_BUNDLE_DIRECTORY" >&2; exit 2;
+[[ "$#" == 3 && "$1" == render ]] || {
+  echo "Usage: $0 render APPROVED_ASSET_DIRECTORY NEW_BUNDLE_DIRECTORY" >&2; exit 2;
 }
 platform=$1
 asset_root=$(realpath "$2")

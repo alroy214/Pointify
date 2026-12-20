@@ -6,12 +6,15 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
 import com.alroy.pointify.community.CommunityAccountEntry
 import com.alroy.pointify.community.CommunityAccountStatus
+import com.alroy.pointify.community.firebase.FirebaseBackupRevisionConflict
 import com.alroy.pointify.community.firebase.FirebaseCommunityHostSession
 import com.alroy.pointify.community.firebase.FirebasePreviewBackup
 import com.alroy.pointify.community.firebase.FirebasePreviewBackupRevision
 import com.alroy.pointify.community.firebase.VerifiedCommunityBackupIdentity
+import com.alroy.pointify.core.recoverOperation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -26,6 +29,12 @@ internal fun PreviewCloudBackup(content: @Composable () -> Unit) {
         return
     }
     val owner = LocalNativeCommunityHost.current?.owner
+    val context = LocalContext.current.applicationContext
+    val namedEnabled =
+        remember(context) {
+            loadPreviewCommunityConfig(context)?.namedCursorProfilesEnabled ==
+                true
+        }
     val scope = rememberCoroutineScope()
     val gateway = remember(owner, scope) { owner?.backup?.let { PreviewBackupGateway(it, scope) } }
     DisposableEffect(gateway) { onDispose { gateway?.close() } }
@@ -37,6 +46,7 @@ internal fun PreviewCloudBackup(content: @Composable () -> Unit) {
     }
     CompositionLocalProvider(
         LocalCloudBackupGateway provides gateway,
+        LocalNamedCursorCloudGateway provides gateway?.takeIf { namedEnabled },
         LocalBackupAccountAccess provides access,
         content = content
     )
@@ -60,7 +70,8 @@ private fun backupAccess(
 private class PreviewBackupGateway(
     private val remote: FirebasePreviewBackup,
     scope: CoroutineScope
-) : CloudBackupGateway {
+) : CloudBackupGateway,
+    NamedCursorCloudGateway {
     private data class BoundSession(
         val ui: CloudBackupSession,
         val provider: VerifiedCommunityBackupIdentity
@@ -95,6 +106,30 @@ private class PreviewBackupGateway(
             CloudBackupSnapshot(Revision(it.revision), it.bytes)
         }
 
+    override suspend fun enrollNamedProfiles(session: CloudBackupSession): Boolean =
+        verified(session)?.let { remote.enrollNamedProfiles(it) } == true
+
+    override suspend fun reviewNamedProfiles(session: CloudBackupSession): CloudBackupSnapshot? =
+        remote.reviewNamedProfiles(checkNotNull(verified(session)))?.let {
+            CloudBackupSnapshot(Revision(it.revision), it.bytes)
+        }
+
+    override suspend fun saveNamedProfiles(
+        session: CloudBackupSession,
+        expectedRevision: CloudBackupRevision?,
+        bytes: ByteArray,
+        stillSelected: () -> Boolean
+    ) {
+        recoverOperation(onFailure = { throw namedSyncError(it) }) {
+            remote.saveNamedProfiles(
+                checkNotNull(verified(session)),
+                expectedRevision?.let { (it as Revision).provider },
+                bytes,
+                stillSelected
+            )
+        }
+    }
+
     override suspend fun save(
         session: CloudBackupSession,
         expectedRevision: CloudBackupRevision?,
@@ -116,3 +151,14 @@ private class PreviewBackupGateway(
         remote.delete(checkNotNull(verified(session)), (expectedRevision as Revision).provider)
     }
 }
+
+private fun namedSyncError(error: Exception): Exception = if (generateSequence<Throwable>(error) {
+        it.cause
+    }.take(MAX_CONFLICT_CAUSE_DEPTH).any { it is FirebaseBackupRevisionConflict }
+) {
+    NamedCursorRevisionConflict(error)
+} else {
+    error
+}
+
+private const val MAX_CONFLICT_CAUSE_DEPTH = 8

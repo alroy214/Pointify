@@ -14,6 +14,7 @@ internal class FirebaseSparkPrivateBackupPort(
     private val expected: SparkPrivateBackupErasure.Fence,
     private val readActiveFence: suspend () -> SparkPrivateBackupErasure.Fence,
     private val freshBoundIdToken: suspend (SparkPrivateBackupErasure.Fence) -> String,
+    private val leaf: FirebaseBackupLeaf = FirebaseBackupLeaf.Current,
 ) : SparkPrivateBackupErasure.Port {
     init {
         require(Regex("[A-Za-z0-9_-]{1,128}").matches(expected.uid))
@@ -21,7 +22,7 @@ internal class FirebaseSparkPrivateBackupPort(
 
     private val document =
         "projects/pointify-community-preview/databases/(default)/documents/" +
-            "pointifyPrivateBackups/${expected.uid}/snapshots/current"
+            "pointifyPrivateBackups/${expected.uid}/snapshots/${leaf.path}"
 
     override suspend fun readFence(): SparkPrivateBackupErasure.Fence = readActiveFence()
 
@@ -35,7 +36,7 @@ internal class FirebaseSparkPrivateBackupPort(
         val json = JSONObject(response.body)
         check(json.getString("name") == document)
         val schema = json.getJSONObject("fields").getJSONObject("schema").getString("integerValue")
-        check(isErasablePrivateBackupSchema(schema))
+        check(if (leaf == FirebaseBackupLeaf.Named) schema == "2" else isErasablePrivateBackupSchema(schema))
         return Instant.parse(json.getString("updateTime"))
     }
 

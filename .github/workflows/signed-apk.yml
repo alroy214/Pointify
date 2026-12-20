@@ -30,6 +30,8 @@ on:
       - 'scripts/regular_render_gallery_preflight.py'
       - 'scripts/test_prepare_regular_gallery_workflow.py'
       - 'scripts/test_regular_render_gallery_preflight.py'
+      - 'scripts/render_creator_github_files.py'
+      - 'scripts/test_public_cursor_library.py'
 permissions:
   contents: read
 jobs:

@@ -38,7 +38,10 @@ internal fun loadPreviewCommunityConfig(context: Context): PreviewCommunityConfi
             require(it.distinct() == it && it.all { id -> id.matches(Regex("[0-9a-f]{64}")) })
         }
     }.orEmpty()
-    val regularReceipts = PreviewRegularReceiptConfig.fromPackagedOptions(FirebaseEnvironment.PREVIEW, json)
+    val regularReceipts = PreviewRegularReceiptConfig.fromPackagedOptions(
+        FirebaseEnvironment.PREVIEW,
+        json
+    )
     PreviewCommunityConfig(
         config,
         json.optString("webClientId").takeIf { it.isNotBlank() },

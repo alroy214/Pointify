@@ -122,7 +122,7 @@ class LegacyMigrationTest(unittest.TestCase):
             db.transact(read, read_only=True)
         self.assertEqual(1, len(db.commits))
 
-    def test_complete_sidecars_share_one_batch_and_split_only_on_explicit_size_cap(self):
+    def test_complete_sidecars_share_one_batch_and_fall_back_to_singles_only_on_explicit_size_cap(self):
         db = FakeDB()
         migration.persist_reviewed_legacy_regular_batch(db, IDS, read_witness=witness, render_png=png)
         original = db.read
@@ -143,14 +143,14 @@ class LegacyMigrationTest(unittest.TestCase):
         calls.clear()
 
         def too_large(tx, *paths, require_complete):
-            if len(paths) == 3:
+            if len(paths) > 1:
                 calls.append((tx, len(paths), require_complete))
                 raise FirestoreError("READ_CAP")
             return batch_read(tx, *paths, require_complete=require_complete)
 
         with patch.object(db, "read", side_effect=too_large):
             self.assertEqual(result, db.transact(read, read_only=True))
-        self.assertEqual([("read", 3, True), ("read", 1, True), ("read", 2, True)], calls)
+        self.assertEqual([("read", 3, True), ("read", 1, True), ("read", 1, True), ("read", 1, True)], calls)
         with patch.object(db, "read", side_effect=TimeoutError("socket unavailable")) as transport:
             with self.assertRaises(TimeoutError):
                 db.transact(read, read_only=True)

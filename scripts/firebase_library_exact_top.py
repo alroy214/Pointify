@@ -16,6 +16,9 @@ from firestore_server import FirestoreError
 from regular_firestore_contract import read_current_regular_catalog_assets
 
 TOP = 3
+EXPERT_MEDIA_COLLECTION = "expertV2PublicMedia"
+EXPERT_MEDIA_MASK = (*COLLECTIONS[EXPERT_MEDIA_COLLECTION][1], "payload", "sha256")
+EXPERT_ASSET_BATCH = 2
 MAX_FILE_BYTES = 2_000_000
 MAX_LIBRARY_BYTES = 64_000_000
 STEM = re.compile(r"cursor-[a-f0-9]{64}")
@@ -99,11 +102,40 @@ def check_gallery_candidate(staged, read_fresh, *, applied_proof=None):
     return "match_for_review", now
 
 
-def _exact_expert(db, tx, source, ident, opaque, published):
-    mask = list(COLLECTIONS["expertV2PublicMedia"][1])
-    (current,) = db.read(
-        tx, ("expertV2PublicMedia", ident), mask=[*mask, "payload", "sha256"], require_complete=True,
-    )
+def _expert_rows(db, tx, ids, check):
+    """Read homogeneous, exact, complete groups within the original snapshot."""
+    for offset in range(0, len(ids), EXPERT_ASSET_BATCH):
+        paths = tuple((EXPERT_MEDIA_COLLECTION, ident) for ident in ids[offset:offset + EXPERT_ASSET_BATCH])
+        check()
+        try:
+            rows = db.read(tx, *paths, mask=list(EXPERT_MEDIA_MASK), require_complete=True)
+        except FirestoreError as error:
+            if error.code != "READ_CAP" or len(paths) == 1:
+                raise
+            rows = []
+            for path in paths:
+                check()
+                single = db.read(tx, path, mask=list(EXPERT_MEDIA_MASK), require_complete=True)
+                if len(single) != 1:
+                    raise Unavailable()
+                rows.extend(single)
+        if len(rows) != len(paths):
+            raise Unavailable()
+        check()
+        yield from zip((path[1] for path in paths), rows)
+
+
+def _exact_expert(db, tx, source, ident, opaque, published, *, found=None):
+    mask = COLLECTIONS[EXPERT_MEDIA_COLLECTION][1]
+    if found is None:
+        # Latest-three retains its former exact per-winner read.
+        (current,) = db.read(
+            tx, (EXPERT_MEDIA_COLLECTION, ident), mask=list(EXPERT_MEDIA_MASK), require_complete=True,
+        )
+    else:
+        observed_ident, current = found
+        if observed_ident != ident:
+            raise Unavailable()
     if (current is None or current.version != source.version
             or {key: current.fields[key] for key in mask if key in current.fields} != source.fields
             or current.fields.get("status") != "published"
@@ -234,6 +266,8 @@ def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None,
                 raise Unavailable()
             batched_regular = dict(zip(legacy, rows))
             check()
+        expert_ids = tuple(ident for _, kind, _, ident, _ in eligible if kind == "expert") if whole else ()
+        expert_rows = _expert_rows(db, tx, expert_ids, check) if whole else None
         result, revisions = [], []
         total_bytes = 0
         for moment, kind, opaque, ident, source in (eligible if whole else eligible[:TOP]):
@@ -241,7 +275,8 @@ def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None,
             published = f"{moment[0]}.{moment[1]}Z" if moment is not None else None
             note("expert-exact-asset" if kind == "expert" else "regular-exact-asset")
             if kind == "expert":
-                item = _exact_expert(db, tx, source, ident, opaque, published)
+                item = _exact_expert(db, tx, source, ident, opaque, published,
+                                     found=next(expert_rows) if whole else None)
                 if ident in legacy_expert:
                     _verify_public_expert(expert_guest_read, ident, item.png)
                     legacy_expert[ident] = item.png

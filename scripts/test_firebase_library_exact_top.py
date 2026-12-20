@@ -253,6 +253,45 @@ class ExactTopTest(unittest.TestCase):
         self.assertEqual(1, len(next_expert["rows"]))
         self.assertNotEqual(regular["revision"], next_regular["revision"])
 
+    def test_full_expert_reads_six_current_rows_in_three_pairs(self):
+        from firestore_server import FirestoreError
+        from firebase_library_transport_scope import allows_catalog_operation
+        db, _, _, expected = populated()
+        for index in range(3, 7):
+            db.insert_expert(index, date(12 - index), expected[0])
+        original = db.read
+        counts = []
+        fail = [None]
+
+        def read(tx, *paths, mask=None, require_complete):
+            if all(path[0] == "expertV2PublicMedia" for path in paths) and "payload" in (mask or ()):
+                counts.append(len(paths))
+                self.assertTrue(allows_catalog_operation("POST", ":batchGet", {
+                    "transaction": tx,
+                    "documents": [db.prefix + "/" + "/".join(path) for path in paths],
+                    "mask": {"fieldPaths": mask},
+                }))
+                if len(paths) > 1 and fail[0]:
+                    raise FirestoreError(fail[0])
+            return original(tx, *paths, mask=mask, require_complete=require_complete)
+
+        def review():
+            return review_exact_public_library(db, cutoff=CUTOFF, enabled=True, clock=lambda: 0)
+
+        db.read = read
+        result = review()
+        self.assertEqual(6, len(result[1]["rows"]))
+        self.assertEqual([2, 2, 2], counts)
+        counts.clear()
+        fail[0] = "READ_CAP"
+        self.assertEqual(result, review())
+        self.assertEqual([2, 1, 1] * 3, counts)
+        counts.clear()
+        fail[0] = "DEADLINE_EXCEEDED"
+        with self.assertRaises(Unavailable):
+            review()
+        self.assertEqual([2], counts)
+
     def test_undated_expert_exact_guest_twice_and_never_fake_date(self):
         db, first, _, expected = populated()
         row = db.rows[first]

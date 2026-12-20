@@ -34,6 +34,11 @@ def _approved(env):
 def _request_token(env, audience):
     if audience != AUDIENCE or not _approved(env):
         raise Unavailable()
+    return _mint_job_token(env, audience)
+
+
+def _mint_job_token(env, audience):
+    # Callers must perform their own exact workflow and audience checks before minting.
     try:
         endpoint = env["ACTIONS_ID_TOKEN_REQUEST_URL"]
         base = urlsplit(endpoint)

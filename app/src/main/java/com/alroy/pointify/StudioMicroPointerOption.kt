@@ -91,9 +91,9 @@ private fun MicroPointerShapeControls(design: PointerDesign, onEdit: (PointerDes
         }
     }
     val style = design.microPointerStyle
-    val min = MicroPointer.sizeFraction(style, MICRO_POINTER_SIZE_RANGE.start) * PointerLimits.PERCENT
-    val max = MicroPointer.sizeFraction(style, MICRO_POINTER_SIZE_RANGE.endInclusive) *
-        PointerLimits.PERCENT
+    val range = MICRO_POINTER_SIZE_RANGE
+    val min = MicroPointer.sizeFraction(style, range.start) * PointerLimits.PERCENT
+    val max = MicroPointer.sizeFraction(style, range.endInclusive) * PointerLimits.PERCENT
     ValueSlider(
         stringResource(R.string.micro_pointer_size),
         MicroPointer.sizeFraction(design) * PointerLimits.PERCENT,

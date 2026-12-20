@@ -14,14 +14,14 @@ class _NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def make_regular_gallery_dispatch(credential, *, open_request=None):
+def make_regular_gallery_dispatch(credential, *, open_request=None, event_kind="regular"):
     """The caller supplies a repository-scoped Actions-write credential only after receiver review."""
-    if not callable(credential):
+    if not callable(credential) or event_kind not in ("regular", "expert-event"):
         raise ValueError("missing credential supplier")
     sender = open_request or build_opener(ProxyHandler({}), _NoRedirect()).open
 
     def dispatch(event):
-        if (type(event) is not dict or set(event) != {"kind", "stableId"} or event["kind"] != "regular"
+        if (type(event) is not dict or set(event) != {"kind", "stableId"} or event["kind"] != event_kind
                 or type(event["stableId"]) is not str or STABLE.fullmatch(event["stableId"]) is None):
             return False
         try:
@@ -30,7 +30,7 @@ def make_regular_gallery_dispatch(credential, *, open_request=None):
                 return False
             request = Request(
                 WORKFLOW,
-                data=json.dumps({"ref": "main", "inputs": {"gallery_kind": "regular",
+                data=json.dumps({"ref": "main", "inputs": {"gallery_kind": event_kind,
                                                          "gallery_operation": event["stableId"]}},
                                 separators=(",", ":")).encode("ascii"),
                 headers={"Authorization": "Bearer " + token, "Accept": "application/vnd.github+json",

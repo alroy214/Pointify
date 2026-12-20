@@ -1,3 +1,4 @@
+from base64 import b64encode
 import hashlib
 from io import BytesIO
 from email.message import Message
@@ -16,6 +17,8 @@ PROFILE = b"exact saved fixture profile"
 CURRENT = {"visibility": "current", "pngSha256": hashlib.sha256(PNG).hexdigest(),
            "profileSha256": hashlib.sha256(PROFILE).hexdigest()}
 RETIRED = {"visibility": "retired"}
+ASSETS = CURRENT | {"pngBase64": b64encode(PNG).decode(), "profileBase64": b64encode(PROFILE).decode()}
+STEM = "cursor-" + "d" * 64
 
 
 class Reply(BytesIO):
@@ -32,17 +35,21 @@ class Reply(BytesIO):
 
 
 class RegularPreflightTests(unittest.TestCase):
-    def prepare(self, replies, loader=None):
+    def prepare(self, replies):
         requests, audiences = [], []
         outstanding = iter(replies)
 
         def open_request(req, timeout):
             requests.append(req)
-            self.assertEqual(4, timeout)
+            self.assertEqual(10 if req.full_url == client.ASSETS_ENDPOINT else 4, timeout)
             item = next(outstanding)
             if isinstance(item, Exception):
                 raise item
-            return item if isinstance(item, Reply) else Reply(item)
+            if isinstance(item, Reply):
+                return item
+            reply = Reply(item)
+            reply.url = req.full_url
+            return reply
 
         def token(audience):
             audiences.append(audience)
@@ -50,43 +57,51 @@ class RegularPreflightTests(unittest.TestCase):
 
         with patch.object(client, "build_opener") as opener:
             opener.return_value.open.side_effect = open_request
-            result = prepare_current_regular_gallery_event(ID, token, load_verified_assets=loader)
+            result = prepare_current_regular_gallery_event(ID, token)
         return result, requests, audiences, opener
 
-    def test_actual_review_entry_pins_origin_and_rechecks_exact_bytes(self):
-        result, requests, audiences, opener = self.prepare([CURRENT, CURRENT], lambda *_: (PNG, PROFILE))
+    def test_prepare_fetches_both_exact_assets_then_rechecks_before_packaging(self):
+        result, requests, audiences, opener = self.prepare([CURRENT, ASSETS, CURRENT])
         self.assertEqual(("current", PNG, PROFILE), (result.action, result.png, result.profile))
-        self.assertEqual([client.AUDIENCE] * 2, audiences)
-        self.assertEqual(2, len(requests))
+        self.assertEqual({STEM + ".png": PNG, STEM + ".pointify": PROFILE}, result.release_assets_for(STEM))
+        self.assertEqual([client.AUDIENCE] * 3, audiences)
+        self.assertEqual([client.PROOF_ENDPOINT, client.ASSETS_ENDPOINT, client.PROOF_ENDPOINT],
+                         [req.full_url for req in requests])
         for req in requests:
-            self.assertEqual(client.PROOF_ENDPOINT, req.full_url)
             self.assertEqual("POST", req.get_method())
             self.assertEqual({"stableId": ID}, json.loads(req.data))
         self.assertTrue(all(call.args[0].proxies == {} for call in opener.call_args_list))
         self.assertTrue(all(call.args[1].redirect_request(None, None, None, None, None, None) is None
                             for call in opener.call_args_list))
+        with self.assertRaises(Unavailable):
+            result.release_assets_for(ID)
 
-    def test_retired_only_invalidates_even_after_asset_load(self):
-        def no_load(*_):
-            raise AssertionError("retired must never load cached media")
-
-        for result, _, _, _ in [self.prepare([RETIRED], no_load),
-                                self.prepare([CURRENT, RETIRED], lambda *_: (PNG, PROFILE))]:
+    def test_retired_invalidates_without_loading_or_reusing_assets(self):
+        initial, requests, _, _ = self.prepare([RETIRED])
+        self.assertEqual(1, len(requests))
+        final, _, _, _ = self.prepare([CURRENT, ASSETS, RETIRED])
+        for result in (initial, final):
             self.assertEqual(("invalidate", None, None), (result.action, result.png, result.profile))
-
-    def test_unknown_or_mismatched_candidate_does_not_prepare(self):
-        invalid = [
-            ([CURRENT], None),
-            ([CURRENT], lambda *_: (PNG, b"wrong profile")),
-            ([CURRENT], lambda *_: (b"wrong png", PROFILE)),
-            ([CURRENT, CURRENT | {"pngSha256": "b" * 64}], lambda *_: (PNG, PROFILE)),
-            ([{"visibility": "unknown"}], None),
-            ([b"x" * (client.BODY_CAP + 1)], None),
-            ([URLError("fixture timeout")], None),
-        ]
-        for replies, loader in invalid:
             with self.assertRaises(Unavailable):
-                self.prepare(replies, loader)
+                result.release_assets_for(STEM)
+
+    def test_unknown_missing_tampered_and_changed_candidates_do_not_prepare(self):
+        invalid = [
+            [CURRENT, CURRENT],
+            [CURRENT, ASSETS | {"profileBase64": b64encode(b"wrong").decode()}],
+            [CURRENT, ASSETS | {"pngBase64": b64encode(b"wrong").decode()}],
+            [CURRENT, ASSETS | {"profileBase64": "!broken!"}],
+            [CURRENT, ASSETS | {"profileBase64": "a" * (client.PROFILE_BYTES_CAP * 2)}],
+            [CURRENT, ASSETS, CURRENT | {"pngSha256": "b" * 64}],
+            [CURRENT, RETIRED, CURRENT],
+            [{"visibility": "unknown"}],
+            [b"x" * (client.BODY_CAP + 1)],
+            [CURRENT, b"x" * (client.ASSETS_BODY_CAP + 1)],
+            [URLError("fixture timeout")],
+        ]
+        for replies in invalid:
+            with self.assertRaises(Unavailable):
+                self.prepare(replies)
 
     def test_response_from_different_route_never_supplies_authority(self):
         reply = Reply(RETIRED)

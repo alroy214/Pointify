@@ -160,3 +160,48 @@ class LibraryTest(unittest.TestCase):
                     verified_live_creator_for_stem={}, completeness_attested=True,
                     deployed_cutover="2025-01-01T00:00:00Z", trusted_enrolled_at="2025-01-02T00:00:00Z",
                 )
+
+
+class VerifiedCreatorLibraryTest(unittest.TestCase):
+    def setUp(self):
+        self._regular = card(210, "vector", 2)
+        self._expert = card(211, "expert", 1)
+        self._other = card(212, "expert", 1)
+        self._creator = {"alias": "a" * 32, "publicHandle": "fixture_creator_9024",
+                         "complete": True, "stems": frozenset(
+                             row["row"]["stem"] for row in (self._regular, self._expert))}
+
+    def make(self, *creators, revision="private-snapshot-revision"):
+        from render_creator_github_files import render_verified_library_creator_views
+        return render_verified_library_creator_views(
+            regular=source(self._regular), expert=source(self._expert, self._other),
+            public_assets=assets(self._regular, self._expert, self._other),
+            creators=creators, revision=revision,
+        )
+
+    def test_verified_name_links_to_matching_regular_and_expert_gallery_only(self):
+        out = self.make(self._creator)
+        index = out[f"{LIBRARY_DIR}/README.md"]
+        alias = self._creator["alias"]
+        profile = out[f"{LIBRARY_DIR}/creators/{alias}/README.md"]
+        self.assertEqual(2, index.count(f"[`fixture_creator_9024`](creators/{alias}/)"))
+        self.assertIn("Sample cursor", index)
+        self.assertIn("## Regular", profile)
+        self.assertIn("## Expert", profile)
+        self.assertEqual(2, profile.count('width="47" height="47"'))
+        for stem in self._creator["stems"]:
+            self.assertIn(f"../../cursors/{stem}.md", profile)
+        self.assertNotIn(self._other["row"]["stem"], profile)
+        self.assertNotIn("private-snapshot-revision", str(out))
+
+    def test_partial_unknown_or_ambiguous_attribution_refuses_to_stage(self):
+        c = self._creator
+        for candidate in (c | {"complete": False}, c | {"publicHandle": "bad/handle"},
+                          c | {"stems": frozenset({"cursor-" + "e" * 64})}):
+            with self.assertRaises(Unavailable):
+                self.make(candidate)
+        with self.assertRaises(Unavailable):
+            self.make(c, c | {"alias": "b" * 32, "publicHandle": "other_1"})
+        with self.assertRaises(Unavailable):
+            self.make(c, revision="wrong")
+        self.assertEqual({f"{LIBRARY_DIR}/README.md"}, self.make().keys())

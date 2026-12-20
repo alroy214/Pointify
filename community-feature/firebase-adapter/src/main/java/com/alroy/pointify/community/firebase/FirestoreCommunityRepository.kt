@@ -497,23 +497,14 @@ class FirestoreCommunityRepository internal constructor(
                 val slot = current.getString("slot")
                 check(slot?.toIntOrNull()?.let { it in 1..10 } == true)
                 check(current.id == viewer + "_" + slot && current.getString("ownerUid") == viewer)
-                val updatedAt = FieldValue.serverTimestamp()
-                val change: Map<String, Any> = if (restore) {
-                    val prior = checkNotNull(manualHidePrior(current, generation))
-                    mapOf("status" to prior, "ownerManualHide" to FieldValue.delete())
-                } else {
-                    val status = current.getString("status")
-                    check(isManualHidePrior(status) && current.get("ownerManualHide") == null)
-                    val incarnation = checkNotNull(current.get("createdAt") as? com.google.firebase.Timestamp)
-                    val proof: Map<String, Any?> = mapOf(
-                        "prior" to checkNotNull(status),
-                        "generationMs" to proofGeneration,
-                        "incarnation" to incarnation,
-                        "hiddenAt" to updatedAt,
+                val snapshot = manualVisibilitySnapshot(current, generation)
+                tx.update(
+                    ref,
+                    ownerVisibilityWrite(
+                        snapshot, restore, proofGeneration,
+                        FieldValue.serverTimestamp(), FieldValue.delete(),
                     )
-                    mapOf("status" to "hidden", "ownerManualHide" to proof)
-                }
-                tx.update(ref, change + ("updatedAt" to updatedAt))
+                )
             }.await()
         }
         try {
@@ -528,23 +519,32 @@ class FirestoreCommunityRepository internal constructor(
         sameSession(viewer)
     }
 
-    private fun manualHidePrior(current: com.google.firebase.firestore.DocumentSnapshot, generation: Long?): String? {
-        if (current.getString("status") != "hidden") return null
-        val proof = current.get("ownerManualHide") as? Map<*, *> ?: return null
-        if (proof.keys != setOf("prior", "generationMs", "incarnation", "hiddenAt")) return null
-        val prior = proof["prior"] as? String ?: return null
-        if (!isManualHidePrior(prior)) return null
-        val incarnation = proof["incarnation"] as? com.google.firebase.Timestamp ?: return null
-        val hiddenAt = proof["hiddenAt"] as? com.google.firebase.Timestamp ?: return null
-        if (incarnation != current.get("createdAt") || hiddenAt != current.get("updatedAt")) return null
-        val boundGeneration = proof["generationMs"]
-        if (boundGeneration != null && (boundGeneration !is Long || boundGeneration <= 0 || boundGeneration != generation)) {
-            return null
-        }
-        return prior
-    }
+    private fun manualHidePrior(current: DocumentSnapshot, generation: Long?): String? =
+        ownerVisibilityRestorePrior(manualVisibilitySnapshot(current, generation))
 
-    private fun isManualHidePrior(status: String?): Boolean = status == "draft" || status == "published"
+    private fun manualVisibilitySnapshot(
+        current: DocumentSnapshot,
+        generation: Long?,
+    ): OwnerVisibilitySnapshot {
+        val stored = current.get("ownerManualHide")
+        val fields = stored as? Map<*, *>
+        val proof = if (fields != null && fields.keys == setOf("prior", "generationMs", "incarnation", "hiddenAt")) {
+            val prior = fields["prior"] as? String
+            val bound = fields["generationMs"]
+            val incarnation = fields["incarnation"] as? com.google.firebase.Timestamp
+            val hiddenAt = fields["hiddenAt"] as? com.google.firebase.Timestamp
+            if (prior != null && (bound == null || bound is Long) && incarnation != null && hiddenAt != null
+            ) {
+                OwnerVisibilityProof(prior, bound as Long?, incarnation, hiddenAt)
+            } else null
+        } else null
+        return OwnerVisibilitySnapshot(
+            current.getString("status"), generation,
+            current.get("createdAt") as? com.google.firebase.Timestamp,
+            current.get("updatedAt") as? com.google.firebase.Timestamp,
+            stored != null, proof,
+        )
+    }
 
     override suspend fun downloadPublished(id: String): DownloadedDesign {
         val viewer = viewer()

@@ -167,7 +167,8 @@ def make_regular_wsgi(db, verify_claims, render_png, *, post_commit_dispatch=Non
             return reply(start, "409 Conflict", "not_ready")
         except Exception:
             return reply(start, "503 Service Unavailable", "unavailable")
-        _after_commit_regular(db, committed, post_commit_dispatch)
+        if committed is not None:
+            attempt_regular_delivery(db, committed, post_commit_dispatch)
         # No nonce, identity, sidecar, digest or renderer diagnostic is returned.
         return reply(start, "200 OK", "ready")
 

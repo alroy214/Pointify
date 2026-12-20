@@ -292,6 +292,116 @@ class ExactTopTest(unittest.TestCase):
             review()
         self.assertEqual([2], counts)
 
+    def test_bracketed_full_library_rejects_changes_and_keeps_guest_outside(self):
+        for outcome in ("current", "asset-changed", "version-changed", "owner-changed", "guest-denied"):
+            with self.subTest(outcome=outcome):
+                db, _, second, expected = populated()
+                item = db.rows[second]
+                old = dict(item.fields)
+                del old["publishedAt"]
+                db.rows[second] = Document(item.version, old)
+                transaction = db.transact
+                snapshot_active = False
+                guest_calls = []
+                exact_metadata_reads = []
+                normal_read = db.read
+
+                def marked_transact(callback, *, read_only):
+                    nonlocal snapshot_active
+                    snapshot_active = True
+                    try:
+                        return transaction(callback, read_only=read_only)
+                    finally:
+                        snapshot_active = False
+
+                def observed_read(tx, *parts, mask=None, require_complete):
+                    if all(path[0] == "expertV2PublicMedia" for path in parts) and "payload" not in (mask or ()):
+                        exact_metadata_reads.append(parts)
+                    return normal_read(tx, *parts, mask=mask, require_complete=require_complete)
+
+                def guest(ident):
+                    self.assertFalse(snapshot_active)
+                    self.assertEqual(second[1], ident)
+                    guest_calls.append(db.read_transactions)
+                    if len(guest_calls) == 1:
+                        if outcome == "asset-changed":
+                            raw = expected[0]
+                            db.rows[second] = Document(date(58), old | {"payload": raw, "sha256": sha256(raw).hexdigest()})
+                        if outcome == "version-changed":
+                            db.rows[second] = Document(date(58), old)
+                        if outcome == "owner-changed":
+                            job, _ = db.jobs[ident]
+                            db.rows[("expertV2PrivateReviews", job)] = Document(date(58), {"ownerUid": "NotThisOwner"})
+                    if outcome == "guest-denied" and len(guest_calls) == 2:
+                        raise Unavailable()
+                    return old["payload"]
+
+                db.transact = marked_transact
+                db.read = observed_read
+
+                def review():
+                    return review_exact_public_library(db, cutoff=CUTOFF, enabled=True, clock=lambda: 0,
+                                                       expert_guest_read=guest, discovery_factory=lambda: db)
+
+                if outcome == "current":
+                    self.assertEqual(2, len(review()[1]["rows"]))
+                    self.assertEqual([1, 2], guest_calls)
+                else:
+                    with self.assertRaises(Unavailable):
+                        review()
+                self.assertEqual(2, db.read_transactions)
+                self.assertEqual([], exact_metadata_reads)
+
+    def test_bracketed_legacy_regular_joins_sidecar_and_rechecks_visibility(self):
+        for action in ("none", "guest-version-change", "canonical-retirement"):
+            with self.subTest(action=action):
+                db, _, _, expected = populated()
+                key = ("designs", UID + "_1")
+                del db.rows[("regularGalleryHeads", key[1])]
+                stable = sha256(("pointify-regular-private-slot-v1\n" + key[1]).encode("ascii")).hexdigest()
+                db.rows.pop(("regularGalleryStableSlots", stable), None)
+                row = db.rows[key]
+                guest_fields = {k: row.fields[k] for k in COLLECTIONS["designs"][1] if k in row.fields}
+                gesture = []
+                legacy_link_reads = []
+                previous_read = db.read
+
+                def read(tx, *paths, mask=None, require_complete):
+                    if len(paths) > 1 and all(p[0] in ("regularGalleryHeads", "regularGalleryStableSlots") for p in paths):
+                        legacy_link_reads.append((db.read_transactions, len(paths)))
+                    return previous_read(tx, *paths, mask=mask, require_complete=require_complete)
+
+                def guest(ident):
+                    self.assertEqual(key[1], ident)
+                    gesture.append(db.read_transactions)
+                    if action == "canonical-retirement" and len(gesture) == 1:
+                        db.rows[("communityVectorAccountVisibility", UID)] = Document(date(59), {"state": "hidden"})
+                    return {"name": f"{PREFIX}/designs/{ident}", "fields": fields(guest_fields), "createTime": CREATED,
+                            "updateTime": date(59) if action == "guest-version-change" and len(gesture) == 2 else row.version}
+
+                def assets(_db, tx, witnesses):
+                    self.assertEqual(TX, tx)
+                    witness, = witnesses
+                    self.assertEqual(key[1], witness.source_id)
+                    raw = expected[0]
+                    return ({"visibility": "current", "png": raw, "pngSha256": sha256(raw).hexdigest(),
+                             "profile": witness.profile, "profileSha256": witness.profile_sha256,
+                             "descriptor": {"kind": "vector", "stem": "cursor-" + "a" * 64, "caption": "Vector",
+                                            "publishedAt": row.fields["publishedAt"].value.replace("Z", ".000000000Z")}},)
+
+                db.read = read
+                fn = lambda: review_exact_public_library(
+                    db, cutoff=CUTOFF, enabled=True, clock=lambda: 0, guest_read=guest,
+                    read_legacy_asset_batch=assets, discovery_factory=lambda: db,
+                )
+                if action == "guest-version-change":
+                    with self.assertRaises(Unavailable):
+                        fn()
+                else:
+                    self.assertEqual(0 if action == "canonical-retirement" else 2, len(fn()[0]["rows"]))
+                self.assertEqual([1] if action == "canonical-retirement" else [1, 2], gesture)
+                self.assertEqual([(1, 4), (2, 4)], legacy_link_reads)
+
     def test_undated_expert_exact_guest_twice_and_never_fake_date(self):
         db, first, _, expected = populated()
         row = db.rows[first]

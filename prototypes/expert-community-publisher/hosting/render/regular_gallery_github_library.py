@@ -193,7 +193,7 @@ def _make_library(read_complete_stage, jwks, *, enabled, backend_diagnostic=None
 
 
 def make_github_gallery_library(db_factory, *, enabled=False, backend_diagnostic=None, read_legacy_assets=None,
-                                 writer_enabled=False, expert_guest_read=None, read_legacy_asset_batch=None):
+                                 writer_enabled=False, expert_guest_read=None, read_legacy_asset_batch=None, discovery_factory=None):
     from stage_public_cursor_library import stage_cursor_library
 
     def stage(*, note=lambda *_: None):
@@ -204,6 +204,7 @@ def make_github_gallery_library(db_factory, *, enabled=False, backend_diagnostic
         return stage_cursor_library(
             db, cutoff=cutoff, enabled=True, note=note, read_legacy_assets=read_legacy_assets,
             expert_guest_read=expert_guest_read, read_legacy_asset_batch=read_legacy_asset_batch,
+            discovery_factory=discovery_factory,
         )
 
     return _make_library(stage, _FixedGithubKeys() if enabled is True else None, enabled=enabled,

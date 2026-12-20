@@ -44,6 +44,7 @@ def _configured_gallery_runtime(env, preview_enabled):
 
 _CATALOG_FAILURE_PHASES = frozenset({
     "backend-init", "transaction-open", "configuration", "regular-scan", "expert-scan",
+    "guest-discovery", "guest-before", "guest-after",
     "regular-visibility-proof", "expert-visibility-proof", "publication-date",
     "regular-exact-asset", "regular-legacy-sidecars", "expert-exact-asset", "transaction-close", "output-proof",
 })
@@ -351,7 +352,8 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
 
         return make_github_gallery_library(db_for_library, enabled=True, backend_diagnostic=_library_backend_denial,
                                            read_legacy_asset_batch=read_legacy_asset_batch, writer_enabled=library_writer_enabled,
-                                           expert_guest_read=lambda ident: _read_installed_guest_expert(client, ident))
+                                           expert_guest_read=lambda ident: _read_installed_guest_expert(client, ident),
+                                           discovery_factory=db_for_library)
 
     def library(env, start):
         try:

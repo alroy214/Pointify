@@ -369,14 +369,56 @@ def same_screen(check, attempts=8):
     raise Incomplete("Expected native publication control or status did not appear.")
 
 
-def single_tap(tree, text, *, class_suffix=None):
-    options = [n for n in find(tree, text) if n.get("clickable") == "true"
-               and n.get("enabled") == "true"
-               and (class_suffix is None or n.get("class","").endswith(class_suffix))]
-    if len(options) != 1:
-        raise Incomplete("An exact, unique enabled publication control was not visible.")
-    x,y = map(str, center(options[0]))
-    adb("shell", "input", "tap", x, y, phase="one allowlisted native control")
+def inside(inner, outer):
+    a, b, c, d = bounds(inner)
+    x, y, z, w = bounds(outer)
+    return 0 <= x <= a < c <= z <= 1080 and 0 <= y <= b < d <= w <= 1920
+
+
+def nearest_action(tree, text, phase):
+    # Source-derived Compose action shapes: direct semantics or a Text child
+    # of its action, including the nested menu Text/Column. Never climb into
+    # a scroll container or select a coordinate detached from its exact label.
+    parents = {child: p for p in tree.iter() for child in p}
+    actions = set()
+    for caption in find(tree, text):
+        node = caption
+        for _ in range(3):
+            if (node is None or node.get("package") != PACKAGE
+                    or node.get("class") not in {"android.view.View", "android.widget.Button",
+                                                 "android.widget.TextView"}
+                    or not inside(caption, node)):
+                break
+            if node.get("clickable") == "true":
+                actions.add(node)
+                break
+            node = parents.get(node)
+    if len(actions) != 1:
+        raise Incomplete(f"Exact {phase} control was absent or ambiguous.")
+    action = next(iter(actions))
+    if action.get("enabled") != "true":
+        raise Incomplete(f"Exact {phase} control is disabled in the native app.")
+    return action
+
+
+def tap_action(node, phase):
+    adb("shell", "input", "tap", *map(str, center(node)), phase=phase)
+
+
+def only_consent_checkbox(tree, checked):
+    checkboxes = [n for n in tree.iter("node") if n.get("package") == PACKAGE
+                  and n.get("class") == "android.widget.CheckBox"
+                  and n.get("enabled") == "true" and n.get("clickable") == "true"
+                  and n.get("checked") == checked and inside(n, n)]
+    labels = find(tree, CONSENT)
+    if len(checkboxes) != 1 or len(labels) != 1:
+        raise Incomplete("Exact native consent text and checkbox state were not uniquely verified.")
+    # They belong to the same source Row; the two visual bounds must overlap vertically.
+    _, top, _, bottom = bounds(checkboxes[0])
+    _, label_top, _, label_bottom = bounds(labels[0])
+    if max(top, label_top) >= min(bottom, label_bottom):
+        raise Incomplete("Native checkbox did not align with the exact publication consent.")
+    return checkboxes[0]
 
 
 def create_and_publish(recipe):
@@ -426,25 +468,31 @@ def create_and_publish(recipe):
     print(f"Native Save dialog completed: {name}.", flush=True)
 
     editor_tap(("Share",))
+    print("Native Share menu requested.", flush=True)
     tree = same_screen(lambda t: bool(find(t, "Share to Community")))
-    single_tap(tree, "Share to Community")
+    action = nearest_action(tree, "Share to Community", "Share to Community menu action")
+    print("Exact native Share to Community action verified; opening review.", flush=True)
+    tap_action(action, "open publication review")
     review = same_screen(lambda t: bool(find(t, CONSENT)))
     if not find(review, "Publish design") or not find(review, name):
         raise Incomplete("The native public review did not show the exact saved recipe; stopped before approval.")
-    category = find(review, "Creative")
-    if category:
-        single_tap(review, "Creative")
+    print("Exact saved design and consent text verified in native publication review.", flush=True)
+    if find(review, "Creative"):
+        action = nearest_action(review, "Creative", "Creative category")
+        tap_action(action, "choose Creative category once")
+        print("Native Creative category action submitted once.", flush=True)
         review = body()
-    checkboxes = [n for n in review.iter("node") if n.get("package") == PACKAGE
-                  and n.get("class", "").endswith("CheckBox")
-                  and n.get("enabled") == "true" and n.get("checked") == "false"]
-    if len(checkboxes) != 1 or not find(review, CONSENT) or not find(review, name):
-        raise Incomplete("The single publication checkbox for the approved recipe was not verified.")
-    adb("shell", "input", "tap", *map(str, center(checkboxes[0])), phase="approve exact public review")
+    checkbox = only_consent_checkbox(review, "false")
+    if not find(review, name):
+        raise Incomplete("Native consent review no longer shows the exact approved design.")
+    tap_action(checkbox, "approve exact public review once")
     review = body()
-    if not find(review, CONSENT) or not find(review, name):
-        raise Incomplete("The consent review no longer matches the approved recipe.")
-    single_tap(review, "Publish design")
+    only_consent_checkbox(review, "true")
+    if not find(review, name):
+        raise Incomplete("The checked consent review no longer matches the approved recipe.")
+    action = nearest_action(review, "Publish design", "Publish design button")
+    print("Exact checked consent and enabled final Publish action verified.", flush=True)
+    tap_action(action, "one final native publication submission")
     print(f"One publication request submitted for the exact recipe: {name}; not yet verified.", flush=True)
     same_screen(lambda t: bool(find(t, "Published")) and not find(t, CONSENT), attempts=12)
     print(f"Native published status observed: {name}.", flush=True)

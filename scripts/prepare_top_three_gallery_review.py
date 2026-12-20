@@ -14,7 +14,7 @@ from firebase_gallery_catalog import Unavailable
 from prepare_regular_gallery_workflow import (
     REPO, REPO_ID, REF, WORKFLOW_REF, _mint_job_token, _open_private,
 )
-from publish_github_gallery import validate_bundle
+from publish_github_gallery import publish, validate_bundle
 from regular_render_gallery_preflight import ORIGIN, _NoRedirect, _TOKEN, _hex, _pairs
 from stage_firebase_gallery import BEGIN, END, stage
 from stage_github_gallery import ASSETS
@@ -124,8 +124,8 @@ def _files(readme, rows):
     return files | {"README.md": (prefix + BEGIN + "\n".join(lines) + "\n" + END + suffix).encode("utf-8")}
 
 
-def stage_current_catalog(readme, env, review):
-    """Use the bundle only inside a trusted review callback; a matching proof is not permission to publish."""
+def _stage_current_catalog(readme, env, review):
+    """Keep candidate bytes and the live recheck inside one synchronous scope."""
     try:
         initial = _snapshot(_fetch(env))
         files = _files(readme, initial[1])
@@ -138,9 +138,31 @@ def stage_current_catalog(readme, env, review):
             if verified != {name: blob for name, blob in files.items() if name != "README.md"}:
                 raise Unavailable()
             # Re-read after staging, before calling review; never turn missing into empty.
-            if _snapshot(_fetch(env)) != initial:
-                raise Unavailable()
-            # No file paths or asset bytes outlive this synchronous callback by default.
-            review(folder, initial[0])
+            def require_current():
+                if _snapshot(_fetch(env)) != initial:
+                    raise Unavailable()
+
+            require_current()
+            review(folder, initial[0], require_current)
     except Exception:
         raise Unavailable() from None
+
+
+def stage_current_catalog(readme, env, review):
+    """Use the bundle only inside a trusted review callback."""
+    _stage_current_catalog(readme, env, lambda folder, proof, _guard: review(folder, proof))
+
+
+def publish_current_catalog(readme, env, client):
+    """Trusted caller must serialize runs and supply a scoped, authorized writer.
+
+    Each write phase rechecks the authoritative snapshot. This is not an atomic
+    transaction across Firestore and GitHub. An already-uploaded asset is not
+    deleted to compensate for a later mismatch: a separate fresh, protected
+    reconciliation must validate which assets are still referenced.
+    """
+    def apply(folder, _proof, require_current):
+        block, assets = validate_bundle(folder)
+        publish(client, block, assets, require_current=require_current)
+
+    _stage_current_catalog(readme, env, apply)

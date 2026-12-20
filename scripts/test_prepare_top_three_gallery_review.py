@@ -11,6 +11,7 @@ from unittest.mock import Mock, patch
 
 import prepare_top_three_gallery_review as client
 from publish_github_gallery import validate_bundle
+from test_publish_github_gallery import GitHub, OLD
 from stage_firebase_gallery import BEGIN, END
 
 README = ("prefix\n### Featured cursors\n| **Neon Edge** | **Amethyst** | **Phantom** |\n"
@@ -108,3 +109,42 @@ class CatalogReviewTest(TestCase):
             with self.assertRaises(client.Unavailable):
                 client._fetch(ENV | {"GITHUB_REF": "refs/heads/other"})
             mint.assert_not_called()
+
+    def spread_for_publication(self, replies, gh):
+        with TemporaryDirectory() as temp, patch.object(client, "_fetch", side_effect=replies):
+            try:
+                client.publish_current_catalog(README, ENV | {"RUNNER_TEMP": temp}, gh)
+            finally:
+                self.assertEqual(list(Path(temp).iterdir()), [])
+
+    def test_publication_blocked_before_any_release_mutation(self):
+        gh = GitHub()
+        with self.assertRaises(client.Unavailable):
+            self.spread_for_publication([WIRE, WIRE, dict(WIRE, items=[])], gh)
+        self.assertEqual(gh.calls, [])
+        self.assertIn(OLD + ".svg", gh.current)
+
+    def test_stale_after_upload_does_not_stage_or_retire(self):
+        gh = GitHub()
+        with self.assertRaises(client.Unavailable):
+            self.spread_for_publication([WIRE, WIRE, WIRE, dict(WIRE, proof="f" * 64)], gh)
+        self.assertEqual([action for action, _ in gh.calls], ["upload", "upload"])
+        self.assertIsNone(gh.candidate)
+        self.assertIn(OLD + ".svg", gh.current)
+
+    def test_current_candidate_stages_but_waits_for_readme_to_retire(self):
+        gh = GitHub()
+        self.spread_for_publication([WIRE] * 4, gh)
+        self.assertEqual([action for action, _ in gh.calls], ["upload", "upload", "stage"])
+        self.assertIn(OLD + ".svg", gh.current)
+        self.assertIn("Latest from the Community", gh.candidate)
+
+    def test_hide_during_retirement_checks_preserves_previous_assets(self):
+        already_live = client._files(README, client._snapshot(WIRE)[1])["README.md"].decode()
+        gh = GitHub()
+        gh.readme_content = already_live
+        with self.assertRaises(client.Unavailable):
+            self.spread_for_publication([WIRE, WIRE, WIRE, WIRE, dict(WIRE, items=[])], gh)
+        self.assertTrue(any(action == "stage" for action, _ in gh.calls))
+        self.assertFalse(any(action == "delete" for action, _ in gh.calls))
+        self.assertIn(OLD + ".svg", gh.current)

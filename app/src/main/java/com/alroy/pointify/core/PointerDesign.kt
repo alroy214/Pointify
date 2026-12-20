@@ -33,10 +33,8 @@ data class LocalMicroPointerImage(
     val opacity: Float
 ) {
     internal fun validated(): LocalMicroPointerImage? {
-        if (!id.matches(privateImageId)) return null
-        if (!hotspotX.isFinite() || !hotspotY.isFinite() || !opacity.isFinite()) {
-            return null
-        }
+        val finite = hotspotX.isFinite() && hotspotY.isFinite() && opacity.isFinite()
+        if (!finite || !id.matches(privateImageId)) return null
         return copy(
             hotspotX = hotspotX.coerceIn(0f, 1f),
             hotspotY = hotspotY.coerceIn(0f, 1f),

@@ -11,6 +11,16 @@ import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import org.json.JSONObject
 
+private fun parseLocalMicroPointerImage(o: JSONObject): LocalMicroPointerImage? =
+    o.optJSONObject("localMicroPointerImage")?.let { image ->
+        LocalMicroPointerImage(
+            image.optString("id"),
+            image.optDouble("x").toFloat(),
+            image.optDouble("y").toFloat(),
+            image.optDouble("opacity", 1.0).toFloat()
+        )
+    }
+
 private val Context.studioData by preferencesDataStore("studio")
 enum class ThemeMode { System, Light, Dark }
 data class SavedPointer(
@@ -245,16 +255,6 @@ class StudioStore(context: Context) {
             localMicroPointerImage = parseLocalMicroPointerImage(o)
         ).validated()
     }
-
-    private fun parseLocalMicroPointerImage(o: JSONObject): LocalMicroPointerImage? =
-        o.optJSONObject("localMicroPointerImage")?.let { image ->
-            LocalMicroPointerImage(
-                image.optString("id"),
-                image.optDouble("x").toFloat(),
-                image.optDouble("y").toFloat(),
-                image.optDouble("opacity", 1.0).toFloat()
-            )
-        }
 
     private fun encode(s: StudioState): String = JSONObject().put("draft", design(s.draft)).put(
         "saved",

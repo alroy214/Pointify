@@ -25,8 +25,11 @@ class LocalImages(private val context: Context) {
 
     fun get(id: String?): Bitmap? = id?.let { BitmapFactory.decodeFile(file(it).absolutePath) }
 
-    internal fun microPointerImage(design: PointerDesign): Bitmap? =
-        design.localMicroPointerImage?.takeIf { design.microPointer }?.validated()?.let { get(it.id) }
+    internal fun microPointerImage(design: PointerDesign): Bitmap? {
+        if (!design.microPointer) return null
+        val reference = design.localMicroPointerImage?.validated()
+        return get(reference?.id)
+    }
 
     internal fun contains(id: String): Boolean = runCatching { file(id).isFile }.getOrDefault(false)
 

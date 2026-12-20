@@ -55,9 +55,13 @@ class StagedCursorLibrary:
                 if (row["kind"] != kind or row["caption"] != caption or type(stem) is not str
                         or not ASSET.fullmatch(stem + ".png") or stem in seen_stems):
                     raise Unavailable()
-                date, nanos = timestamp(row["publishedAt"])
-                if row["publishedAt"] != f"{date}.{nanos}Z":
-                    raise Unavailable()
+                if row["publishedAt"] is None:
+                    if kind != "vector":
+                        raise Unavailable()
+                else:
+                    date, nanos = timestamp(row["publishedAt"])
+                    if row["publishedAt"] != f"{date}.{nanos}Z":
+                        raise Unavailable()
                 seen_stems.add(stem)
                 for suffix, key in (("png", "pngDigest"), ("pointify", "profileDigest")):
                     digest = entry[key]
@@ -89,7 +93,8 @@ class StagedCursorLibrary:
         )
 
 
-def stage_cursor_library(db, *, cutoff, enabled=False, clock=monotonic, note=lambda *_: None):
+def stage_cursor_library(db, *, cutoff, enabled=False, clock=monotonic, note=lambda *_: None,
+                         read_legacy_assets=None, guest_read=None):
     """Use the already-authorized complete snapshot reader, without adding authority.
 
     The manifest is metadata-only. Binary assets are consumed one at a time,
@@ -97,6 +102,7 @@ def stage_cursor_library(db, *, cutoff, enabled=False, clock=monotonic, note=lam
     """
     regular, expert, payloads = review_exact_public_library(
         db, cutoff=cutoff, enabled=enabled, clock=clock, note=note,
+        read_legacy_assets=read_legacy_assets, guest_read=guest_read,
     )
     note("output-proof")
     assets = {}

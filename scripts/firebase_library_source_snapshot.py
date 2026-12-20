@@ -12,7 +12,7 @@ from firestore_server import FirestoreError, Timestamp, decode_fields
 
 PREFIX = "projects/pointify-community-preview/databases/(default)/documents"
 COLLECTIONS = {
-    "designs": (VECTOR_ID, ("status", "ownerUid", "publishedAt", "hasImage", "version", "pointer")),
+    "designs": (VECTOR_ID, ("status", "ownerUid", "publishedAt", "hasImage", "version", "pointer", "title")),
     "expertV2PublicMedia": (ID, ("status", "ownerKey", "publishedAt", "mime", "hotspotX", "hotspotY",
                                 "publicationVisibility")),
 }

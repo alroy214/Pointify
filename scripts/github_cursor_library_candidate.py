@@ -182,13 +182,14 @@ class LibraryCandidate:
             raise Unavailable()
         return self._open_review()
 
-def prepare_library_review(*, github, release, main, read_manifest, read_catalog, read_file):
+def prepare_library_review(*, github, release, main, read_current_snapshot=None,
+                           read_manifest=None, read_catalog=None, read_file=None):
     """Bind the existing verified transport to a candidate branch; assets are read-only here."""
     from stage_moderated_cursor_library import stage_moderated_library
 
     candidate = LibraryCandidate(github, main)
     return stage_moderated_library(
-        read_manifest=read_manifest, read_catalog=read_catalog, read_file=read_file,
-        release=release, read_moderated_stems=candidate.read_moderated_stems,
+        read_current_snapshot=read_current_snapshot, read_manifest=read_manifest,
+        read_catalog=read_catalog, read_file=read_file, release=release, read_moderated_stems=candidate.read_moderated_stems,
         stage_candidate=candidate.stage, upload=False,
     )

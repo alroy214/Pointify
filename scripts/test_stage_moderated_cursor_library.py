@@ -4,8 +4,10 @@ import unittest
 from unittest.mock import Mock, patch
 
 import stage_moderated_cursor_library as publisher
+import verify_public_cursor_library_workflow as proof
 from library_release_assets import LIBRARY_RELEASE, Unavailable
-from test_read_public_cursor_library import Fixture
+from test_read_public_cursor_library import Fixture, canonical
+from test_verify_public_cursor_library_workflow import Response, frame
 
 
 class FakeRelease:
@@ -58,6 +60,28 @@ class ModeratedLibraryTest(unittest.TestCase):
         self.assertEqual((self.stale,), retired)
         self.assertEqual(("docs/community-cursor-library/cursors/" + self.stale + ".md",), stale)
         self.assertEqual([], self.release.uploads)
+
+    def test_stream_capture_runs_moderated_read_only_staging_without_per_file_transfers(self):
+        wire, manifest = frame(self.fixture), canonical(self.fixture.data)
+        calls = []
+
+        def open_request(req, **_):
+            calls.append(req.full_url)
+            if req.full_url == proof._BUNDLE:
+                return Response(proof._BUNDLE, wire, "application/octet-stream")
+            return Response(proof._MANIFEST, manifest, "application/json")
+
+        with patch.object(proof, "build_opener") as opener, patch.object(proof, "_mint_job_token") as mint:
+            opener.return_value.open.side_effect = open_request
+            mint.return_value = "fixture.signed.jwt"
+            snapshot = proof.capture_library_snapshot_from_workflow(dict(proof._EXPECTED))
+            result = self.stage(read_current_snapshot=snapshot, read_manifest=None, read_catalog=None, read_file=None)
+            self.assertEqual("review candidate only", result)
+            self.assertEqual([proof._BUNDLE] + [proof._MANIFEST] * 5, calls)
+            self.assertEqual([], self.release.uploads)
+            self.sink.assert_called_once()
+            with self.assertRaises(Unavailable):
+                self.stage(read_current_snapshot=snapshot)  # ambiguous second source is not allowed
 
     def test_optional_asset_upload_is_accepted_only_after_independent_confirmation(self):
         missing = next(iter(self.release.assets))

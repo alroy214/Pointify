@@ -41,7 +41,8 @@ internal object PointerRequests {
         clip: CursorGif.Clip,
         val request: PointerRequest,
         val rollback: PointerEngine,
-        val continuous: Boolean = false
+        val continuous: Boolean = false,
+        private val privateMicroImage: Bitmap? = null
     ) {
         val width = clip.width
         val height = clip.height
@@ -58,10 +59,11 @@ internal object PointerRequests {
                 Bitmap.Config.ARGB_8888
             )
             return try {
-                PointerRenderer.render(
+                PointerRenderer.renderWithLocalMicro(
                     request.design.copy(imageId = "cursor-frame"),
                     density,
-                    image
+                    image,
+                    privateMicroImage
                 ).icon()
             } finally {
                 image.recycle()

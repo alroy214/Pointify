@@ -36,7 +36,14 @@ internal class ActiveStillPointerController(
             if (id != null && image == null) return@withContext null
             try {
                 val clip = stillImagePointerFrames(request, image)
-                PointerRequests.GifSession(clip, request, engine, continuous = true)
+                val microImage = model.images.microPointerImage(request.design)
+                PointerRequests.GifSession(
+                    clip,
+                    request,
+                    engine,
+                    continuous = true,
+                    privateMicroImage = microImage
+                )
             } finally {
                 image?.recycle()
             }

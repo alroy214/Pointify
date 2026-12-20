@@ -59,7 +59,15 @@ internal class GifTrialController(private val activity: ComponentActivity) {
         canStart: () -> Boolean
     ): Boolean {
         if (!canStart()) return false
-        val session = PointerRequests.GifSession(clip, request, SamsungEngine())
+        val microImage = withContext(Dispatchers.IO) {
+            model.images.microPointerImage(request.design)
+        }
+        val session = PointerRequests.GifSession(
+            clip,
+            request,
+            SamsungEngine(),
+            privateMicroImage = microImage
+        )
         var requested = false
         try {
             if (PointerRequests.gifRequests.begin(session)) {

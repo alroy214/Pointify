@@ -42,7 +42,7 @@ object PointerRenderer {
     fun render(design: PointerDesign, density: Float, imported: Bitmap? = null): Rendered =
         renderWithLocalMicro(design, density, imported, null)
 
-    private fun renderWithLocalMicro(
+    internal fun renderWithLocalMicro(
         design: PointerDesign,
         density: Float,
         imported: Bitmap?,

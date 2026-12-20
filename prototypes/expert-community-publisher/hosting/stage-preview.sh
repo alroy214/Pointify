@@ -26,7 +26,8 @@ cp "$root/requirements.txt" "$dest/requirements.txt"
 printf 'google-auth==2.45.0\nrequests==2.32.5\n' >> "$dest/requirements.txt"
 if [[ "$platform" == render ]]; then
   cat "$dest/requirements-render.txt" >> "$dest/requirements.txt"
-  cp "$repo/scripts"/firebase_gallery_{vector,regular_png}.py "$dest/"
+  cp "$repo/scripts"/firebase_gallery_{vector,regular_png,artifacts,attribution,catalog,projection}.py "$dest/"
+  cp "$repo/scripts"/firebase_library_{exact_top,source_snapshot,visibility_review,transport_scope}.py "$dest/"
   cp "$repo/prototypes/regular-gallery-final-artifact"/{regular_commit_prepare,regular_final_contract,regular_firestore_contract}.py "$dest/"
 fi
 mkdir "$dest/verified_assets"

@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   exact-public-top-three-fixture:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'review/408-regular-gallery-candidate-freshness'
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'review/408-protected-gallery-top-three-catalog'
     permissions:
       contents: read
     runs-on: ubuntu-latest
@@ -26,9 +26,10 @@ jobs:
       - name: Verify one trusted mixed top-three transaction with exact stored bytes
         run: |
           set -euo pipefail
-          python -m pip install Pillow==13.0.0
-          PYTHONPATH="$GITHUB_WORKSPACE/scripts:$GITHUB_WORKSPACE/prototypes/expert-community-publisher:$GITHUB_WORKSPACE/prototypes/regular-gallery-final-artifact" \
-            python -m unittest -v test_firebase_library_exact_top
+          host="$GITHUB_WORKSPACE/prototypes/expert-community-publisher"
+          python -m pip install -r "$host/requirements.txt" -r "$host/hosting/render/requirements-render.txt"
+          PYTHONPATH="$GITHUB_WORKSPACE/scripts:$host:$host/hosting:$host/hosting/render:$GITHUB_WORKSPACE/prototypes/regular-gallery-final-artifact" \
+            python -m unittest -v test_firebase_library_exact_top test_regular_gallery_github_catalog
   regular-asset-descriptor-fixture:
     if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'review/452-regular-gallery-asset-descriptor'
     permissions:

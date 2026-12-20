@@ -6,11 +6,13 @@ from preview_mount import client_env, client_path, enabled, request_shape
 DISPATCH = "/v2/community/expert/worker"
 REGULAR_PROOF = "/api/expert/v2/regular/gallery-proof"
 REGULAR_ASSETS = "/api/expert/v2/regular/gallery-assets"
+CATALOG_TOP_THREE = "/api/expert/v2/gallery/top-three-snapshot"
 
 
-def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, regular_proof=None):
+def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, regular_proof=None, catalog_snapshot=None):
     active = BoundedSemaphore(value=1)
     proof_active = BoundedSemaphore(value=1)
+    catalog_active = BoundedSemaphore(value=1)
 
     def reply(start, status, body):
         headers = [("Content-Type", "application/json"), ("Cache-Control", "no-store"),
@@ -23,6 +25,10 @@ def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, regular
     def app(environ, start_response):
         path = environ.get("PATH_INFO")
         method = environ.get("REQUEST_METHOD")
+        if path == CATALOG_TOP_THREE:
+            if catalog_snapshot is None:
+                return reply(start_response, "404 Not Found", b'{"status":"not_found"}')
+            return bounded(catalog_snapshot, environ, start_response, limit=catalog_active)
         if path in (REGULAR_PROOF, REGULAR_ASSETS):
             if regular_proof is None:
                 return reply(start_response, "404 Not Found", b'{"status":"not_found"}')
@@ -85,7 +91,7 @@ def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, regular
     return app
 
 
-def create_app():
+def create_app(*, catalog_snapshot_configured=False):
     import os
     from functools import lru_cache
     from time import monotonic
@@ -142,11 +148,34 @@ def create_app():
                   ("Cache-Control", "no-store"), ("Content-Length", str(len(payload)))])
             return [payload]
 
+    @lru_cache(maxsize=1)
+    def catalog_gateway():
+        from firestore_server import Firestore
+        from regular_gallery_github_catalog import make_github_gallery_catalog
+
+        def db_for_catalog():
+            return Firestore(
+                PROJECT, oauth_token=lambda: preview_token_supplier()(),
+                read_deadline=monotonic() + 40, catalog_snapshot=True,
+            )
+
+        return make_github_gallery_catalog(db_for_catalog, enabled=True)
+
+    def catalog(env, start):
+        try:
+            return catalog_gateway()(env, start)
+        except Exception:
+            payload = b'{"status":"unavailable"}'
+            start("503 Service Unavailable", [("Content-Type", "application/json"),
+                  ("Cache-Control", "no-store"), ("Content-Length", str(len(payload)))])
+            return [payload]
+
     preview_enabled = enabled()
     return create_render_wsgi(
         worker, client if preview_enabled else None,
         check_worker_bearer=trusted_worker_bearer if worker_enabled else None,
         regular_proof=regular_proof if preview_enabled else None,
+        catalog_snapshot=catalog if preview_enabled and catalog_snapshot_configured is True else None,
     )
 
 

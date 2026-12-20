@@ -1,6 +1,7 @@
 """Exact protected Regular Render proof client; no token acquisition, logs or writes."""
 from base64 import b64decode
 from dataclasses import dataclass
+from datetime import datetime
 from hashlib import sha256
 import json
 import re
@@ -16,7 +17,7 @@ ASSETS_ENDPOINT = ORIGIN + "/api/expert/v2/regular/gallery-assets"
 BODY_CAP = 512
 PREVIEW_BYTES_CAP = 262_144
 PROFILE_BYTES_CAP = 2_048
-ASSETS_BODY_CAP = ((PREVIEW_BYTES_CAP + 2) // 3 + (PROFILE_BYTES_CAP + 2) // 3) * 4 + 256
+ASSETS_BODY_CAP = ((PREVIEW_BYTES_CAP + 2) // 3 + (PROFILE_BYTES_CAP + 2) // 3) * 4 + 768
 _TIMEOUT_SECONDS = 4
 _ASSET_TIMEOUT_SECONDS = 10
 _STEM = re.compile(r"cursor-[a-f0-9]{64}")
@@ -123,15 +124,35 @@ def fetch_regular_render_proof(stable_id, oidc_token_for_audience):
     return _proof(_fetch_json(stable_id, oidc_token_for_audience))
 
 
+def _validate_public_descriptor(value):
+    required = {"kind", "stem", "caption", "publishedAt"}
+    if type(value) is not dict or set(value) not in (required, required | {"creatorAlias"}):
+        raise Unavailable()
+    instant = value["publishedAt"]
+    alias = value.get("creatorAlias")
+    if (value["kind"] != "vector" or value["caption"] != "Vector"
+            or type(value["stem"]) is not str or not _STEM.fullmatch(value["stem"])
+            or type(instant) is not str
+            or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{9}Z", instant)
+            or ("creatorAlias" in value and (type(alias) is not str or not re.fullmatch(r"[a-f0-9]{32}", alias)))):
+        raise Unavailable()
+    try:
+        datetime.fromisoformat(instant[:19])
+    except ValueError:
+        raise Unavailable() from None
+
+
 def fetch_regular_render_assets(stable_id, oidc_token_for_audience):
     """Read only the server's coherent exact asset/proof pair; no host or URL input."""
     value = _fetch_json(stable_id, oidc_token_for_audience, assets=True)
     if value == {"visibility": "retired"}:
         return RegularProof("retired"), None, None
-    if (type(value) is not dict or set(value) != {
-            "visibility", "pngSha256", "profileSha256", "pngBase64", "profileBase64"
-    }):
+    fields = {"visibility", "pngSha256", "profileSha256", "pngBase64", "profileBase64"}
+    if type(value) is not dict or set(value) not in (fields, fields | {"descriptor"}):
         raise Unavailable()
+    if "descriptor" in value:
+        # Validate the deployed wire shape, but this per-item preflight does not publish or rank it.
+        _validate_public_descriptor(value["descriptor"])
     proof = _proof({key: value[key] for key in ("visibility", "pngSha256", "profileSha256")})
     if proof.visibility != "current":
         raise Unavailable()

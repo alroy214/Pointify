@@ -1,0 +1,40 @@
+name: One-off Pointify 1262 native editor rehearsal
+on:
+  push:
+    branches: [review/408-hosted-1262-native-editor-rehearsal]
+permissions:
+  contents: read
+jobs:
+  rehearsal:
+    if: github.repository == 'alroy214/Pointify'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Download only the exact signed Preview APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=pointify-pr-507-50654620343-1
+          api="https://api.github.com/repos/alroy214/Pointify/releases/tags/$tag"
+          url=$(curl -fsS --max-time 30 --proto '=https' "$api" | jq -er --arg tag "$tag" '
+            select(.tag_name == $tag and .prerelease == true and .draft == false)
+            | [.assets[] | select(.name | test("^Pointify[.]0[.]2[.][0-9]+[.]Preview[.]1262[.]apk$"))]
+            | select(length == 1) | .[0].browser_download_url')
+          [[ "$url" == "https://github.com/alroy214/Pointify/releases/download/$tag/"*.apk ]]
+          curl -fLSs --max-time 180 --proto '=https' --proto-redir '=https' --max-filesize 150000000 "$url" -o "$RUNNER_TEMP/pointify-1262.apk"
+          printf '%s  %s\n' a8fff717d6e090a84e1c5fa9712c60d631bd53f3f055039767ef0f0b7adc5c84 "$RUNNER_TEMP/pointify-1262.apk" | sha256sum -c
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: python3 scripts/rehearse_preview1262_native_editor.py "$RUNNER_TEMP/pointify-1262.apk"

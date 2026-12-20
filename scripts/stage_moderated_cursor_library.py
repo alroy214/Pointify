@@ -12,22 +12,33 @@ from render_creator_github_files import (
 )
 
 
-def stage_moderated_library(*, read_manifest, read_catalog, read_file, release,
-                            read_moderated_stems, stage_candidate, upload=False):
+def stage_moderated_library(*, release, read_moderated_stems, stage_candidate, upload=False,
+                            read_current_snapshot=None, read_manifest=None, read_catalog=None, read_file=None):
     """Stage the renderer's unchanged (files, stale paths, retired stems) contract.
 
     The prior inventory must come from the already approved library destination.
     A sink may only stage that plan for normal review; retirement is not executed
-    by this function. No cross-service atomicity is offered.
+    by this function. A supplied read_current_snapshot must reauthorize the
+    exact inventory before each use; it is not an already cached result.
+    No cross-service atomicity is offered.
     """
     if (not callable(read_moderated_stems) or not callable(stage_candidate)
             or type(upload) is not bool or LIBRARY_RELEASE != RENDERER_RELEASE):
         raise Unavailable()
 
-    def snapshot():
-        return read_verified_library_snapshot(
-            read_manifest=read_manifest, read_catalog=read_catalog, read_file=read_file,
-        )
+    legacy_readers = (read_manifest, read_catalog, read_file)
+    if read_current_snapshot is not None:
+        if not callable(read_current_snapshot) or any(reader is not None for reader in legacy_readers):
+            raise Unavailable()
+        snapshot = read_current_snapshot
+    else:
+        if not all(callable(reader) for reader in legacy_readers):
+            raise Unavailable()
+
+        def snapshot():
+            return read_verified_library_snapshot(
+                read_manifest=read_manifest, read_catalog=read_catalog, read_file=read_file,
+            )
 
     def previous():
         stems = read_moderated_stems()

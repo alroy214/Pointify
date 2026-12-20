@@ -1,20 +1,28 @@
 """Dedicated workflow's exact read-only Render library client."""
+from copy import deepcopy
+from hashlib import sha256
 import json
 import os
 from time import monotonic
 from urllib.request import ProxyHandler, Request, build_opener
 
-from library_release_assets import HEX, LIMIT, NAME, Unavailable
+from library_release_assets import MAX_TOTAL, Unavailable
 from prepare_regular_gallery_workflow import REF, REPO, REPO_ID, _mint_job_token
 from read_public_cursor_library import (
-    MAX_MANIFEST_BYTES, ORIGIN, CatalogReply, FileReply, ManifestReply, read_verified_library_snapshot,
+    MAX_MANIFEST_BYTES, ORIGIN, CatalogReply, ManifestReply, _catalog, _metadata,
 )
 from regular_render_gallery_preflight import _NoRedirect, _TOKEN, _pairs
 
 AUDIENCE = "urn:pointify:render:preview:gallery-library:v1"
 WORKFLOW_REF = REPO + "/.github/workflows/community-cursor-library.yml@" + REF
 _ROOT = ORIGIN + "/api/expert/v2/gallery/"
-_MANIFEST, _CATALOG, _ASSET = (_ROOT + "library-" + suffix for suffix in ("manifest", "catalog", "asset"))
+_MANIFEST, _BUNDLE = (_ROOT + "library-" + suffix for suffix in ("manifest", "bundle"))
+_MAGIC = b"POINTIFY-LIBRARY/1\n"
+_PREFIX_BYTES = len(_MAGIC) + 8
+_MAX_BUNDLE = _PREFIX_BYTES + 2 * MAX_MANIFEST_BYTES + MAX_TOTAL
+_CHUNK = 65_536
+_VERIFY_SECONDS = 150
+_SOCKET_SECONDS = 55
 _EXPECTED = {
     "GITHUB_REPOSITORY": REPO, "GITHUB_REPOSITORY_ID": REPO_ID, "GITHUB_REF": REF,
     "GITHUB_WORKFLOW_REF": WORKFLOW_REF, "GITHUB_EVENT_NAME": "workflow_dispatch",
@@ -22,91 +30,145 @@ _EXPECTED = {
 }
 
 
-def _hex(value):
-    return type(value) is str and HEX.fullmatch(value) is not None
+def _checked_get(endpoint, token, *, bound, deadline, consume):
+    if endpoint not in (_MANIFEST, _BUNDLE):
+        raise Unavailable()
+    content = "application/octet-stream" if endpoint == _BUNDLE else "application/json"
+    if type(token) is not str or not 1 <= len(token) <= 8192 or not _TOKEN.fullmatch(token):
+        raise Unavailable()
+    remaining = deadline - monotonic()
+    if remaining <= 0:
+        raise Unavailable()
+    req = Request(endpoint, method="GET", headers={
+        "Authorization": "Bearer " + token, "Accept": content, "Cache-Control": "no-store",
+    })
+    with build_opener(ProxyHandler({}), _NoRedirect()).open(req, timeout=min(remaining, _SOCKET_SECONDS)) as reply:
+        length = reply.headers.get("Content-Length")
+        if (reply.status != 200 or reply.geturl() != endpoint
+                or reply.headers.get_content_type() != content or reply.headers.get("Content-Encoding")
+                or type(length) is not str or not length.isascii() or not length.isdecimal()
+                or len(length) > 8 or not 1 <= int(length) <= bound):
+            raise Unavailable()
+
+        def read(size):
+            if monotonic() >= deadline:
+                raise Unavailable()
+            data = reply.read1(size)
+            if monotonic() >= deadline or type(data) is not bytes or len(data) > size:
+                raise Unavailable()
+            return data
+
+        result = consume(read, int(length))
+        if read(1):
+            raise Unavailable()
+        return result
 
 
-def _fetch(endpoint, sealed_token, *, max_bytes, timeout, payload=None, binary=False):
+def _take(read, length):
+    result = bytearray()
+    while len(result) < length:
+        part = read(min(_CHUNK, length - len(result)))
+        if not part:
+            raise Unavailable()
+        result.extend(part)
+    return bytes(result)
+
+
+def _section(read):
+    length = int.from_bytes(_take(read, 4), "big")
+    if not 1 <= length <= MAX_MANIFEST_BYTES:
+        raise Unavailable()
+    return _take(read, length)
+
+
+def _bundle(read, advertised, *, capture=False):
+    if _take(read, len(_MAGIC)) != _MAGIC:
+        raise Unavailable()
+    raw_manifest = _section(read)
+    revision, expected = _metadata(ManifestReply(ORIGIN, raw_manifest))
+    raw_catalog = _section(read)
+    value = json.loads(raw_catalog, object_pairs_hook=_pairs)
+    if (type(value) is not dict or value.keys() != {"schema", "revision", "regular", "expert"}
+            or type(value["schema"]) is not int or value["schema"] != 1 or value["revision"] != revision):
+        raise Unavailable()
+    regular, expert = _catalog(CatalogReply(ORIGIN, value["regular"], value["expert"]), revision, expected)
+    if advertised != _PREFIX_BYTES + len(raw_manifest) + len(raw_catalog) + sum(n for n, _ in expected.values()):
+        raise Unavailable()
+    assets = {} if capture else None
+    for name, (length, wanted) in expected.items():
+        digest = sha256()
+        payload = bytearray() if capture else None
+        remaining = length
+        while remaining:
+            data = read(min(_CHUNK, remaining))
+            if not data:
+                raise Unavailable()
+            digest.update(data)
+            if payload is not None:
+                payload.extend(data)
+            remaining -= len(data)
+        if digest.hexdigest() != wanted:
+            raise Unavailable()
+        if assets is not None:
+            assets[name] = bytes(payload)
+    result = (len(regular["rows"]), len(expert["rows"]), len(expected)) if assets is None else (regular, expert, assets)
+    return raw_manifest, result
+
+
+def _open_verified_session(env, *, capture):
+    if any(env.get(key) != value for key, value in _EXPECTED.items()):
+        raise Unavailable()
+    deadline = monotonic() + _VERIFY_SECONDS
     try:
-        expected = {
-            _MANIFEST: ("GET", False), _CATALOG: ("POST", False), _ASSET: ("POST", True),
-        }
-        method = "GET" if payload is None else "POST"
-        bound = LIMIT if binary else MAX_MANIFEST_BYTES
-        if (expected.get(endpoint) != (method, binary) or type(max_bytes) is not int
-                or not 1 <= max_bytes <= bound or type(timeout) not in (int, float) or not 0 < timeout <= 45):
-            raise Unavailable()
-        token = sealed_token()
-        if type(token) is not str or not 1 <= len(token) <= 8192 or not _TOKEN.fullmatch(token):
-            raise Unavailable()
-        content = "application/octet-stream" if binary else "application/json"
-        headers = {"Authorization": "Bearer " + token, "Accept": content, "Cache-Control": "no-store"}
-        body = None
-        if payload is not None:
-            body = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("ascii")
-            if len(body) > 512:
-                raise Unavailable()
-            headers["Content-Type"] = "application/json"
-        req = Request(endpoint, method=method, data=body, headers=headers)
-        deadline = monotonic() + timeout
-        with build_opener(ProxyHandler({}), _NoRedirect()).open(req, timeout=min(timeout, 10)) as response:
-            length = response.headers.get("Content-Length")
-            if (response.status != 200 or response.geturl() != endpoint
-                    or response.headers.get_content_type() != content or response.headers.get("Content-Encoding")
-                    or (length is not None and (not length.isascii() or not length.isdecimal() or len(length) > 7
-                                                or not 1 <= int(length) <= max_bytes))
-                    or (binary and (length is None or int(length) != max_bytes))):
-                raise Unavailable()
-            result = bytearray()
-            while len(result) <= max_bytes:
-                if monotonic() >= deadline:
+        token = _mint_job_token(env, AUDIENCE)
+        manifest, result = _checked_get(
+            _BUNDLE, token, bound=_MAX_BUNDLE, deadline=deadline,
+            consume=lambda read, length: _bundle(read, length, capture=capture),
+        )
+
+        def assert_fresh():
+            try:
+                fresh = _checked_get(_MANIFEST, token, bound=MAX_MANIFEST_BYTES, deadline=deadline, consume=_take)
+                if manifest != fresh:
                     raise Unavailable()
-                part = response.read1(min(65_536, max_bytes + 1 - len(result)))
-                if monotonic() >= deadline:
-                    raise Unavailable()
-                if not part:
-                    break
-                result.extend(part)
-            if not 1 <= len(result) <= max_bytes or (length is not None and len(result) != int(length)):
-                raise Unavailable()
-            return bytes(result)
+            except Exception:
+                raise Unavailable() from None
+
+        assert_fresh()
+        return result, assert_fresh
     except Exception:
         raise Unavailable() from None
 
 
 def verify_from_workflow(env):
-    if any(env.get(key) != value for key, value in _EXPECTED.items()):
-        raise Unavailable()
-    token = None
+    # Ordinary read proof never retains the verified PNG or profile bytes.
+    result, _ = _open_verified_session(env, capture=False)
+    return result
 
-    def sealed_token():
-        nonlocal token
-        if token is None:
-            token = _mint_job_token(env, AUDIENCE)
-        return token
 
-    def manifest(**budget):
-        return ManifestReply(ORIGIN, _fetch(_MANIFEST, sealed_token, **budget))
+def capture_library_snapshot_from_workflow(env):
+    """Opt-in in-process #500 snapshot adapter, not called by the read-proof job.
 
-    def catalog(revision, **budget):
-        if not _hex(revision):
+    The binary stream is downloaded once. Every call revalidates its exact
+    manifest with Render, before exposing detached, bounded in-memory bytes.
+    A cached bundle alone never authorizes a current snapshot or mutation.
+    """
+    result, assert_fresh = _open_verified_session(env, capture=True)
+    regular, expert, assets = result
+    superseded = False
+
+    def trusted_snapshot():
+        nonlocal superseded
+        if superseded:
             raise Unavailable()
-        raw = _fetch(_CATALOG, sealed_token, payload={"revision": revision}, **budget)
-        value = json.loads(raw, object_pairs_hook=_pairs)
-        if (type(value) is not dict or value.keys() != {"schema", "revision", "regular", "expert"}
-                or type(value["schema"]) is not int or value["schema"] != 1 or value["revision"] != revision):
-            raise Unavailable()
-        return CatalogReply(ORIGIN, value["regular"], value["expert"])
+        try:
+            assert_fresh()
+        except Unavailable:
+            superseded = True
+            raise
+        return deepcopy(regular), deepcopy(expert), dict(assets)
 
-    def asset(revision, name, *, sha256_digest, **budget):
-        if not _hex(revision) or not _hex(sha256_digest) or type(name) is not str or NAME.fullmatch(name) is None:
-            raise Unavailable()
-        body = _fetch(_ASSET, sealed_token, payload={"revision": revision, "file": name, "sha256": sha256_digest},
-                      binary=True, **budget)
-        return FileReply(ORIGIN, revision, name, body)
-
-    regular, expert, assets = read_verified_library_snapshot(read_manifest=manifest, read_catalog=catalog, read_file=asset)
-    return len(regular["rows"]), len(expert["rows"]), len(assets)
+    return trusted_snapshot
 
 
 def main(env):

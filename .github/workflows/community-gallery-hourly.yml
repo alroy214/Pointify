@@ -1,8 +1,5 @@
 name: Check Community cursor gallery hourly
 on:
-  schedule:
-    - cron: '43 * * * *'
-      timezone: 'Etc/UTC'
   workflow_dispatch:
     inputs:
       gallery_kind:

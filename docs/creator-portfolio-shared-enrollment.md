@@ -1,6 +1,6 @@
 # Shared public creator: trusted enrollment contract (#334)
 
-This is the first writer, not an Android or public endpoint. It is called only
+This is the shared writer and an explicit, not-yet-enabled existing Render guest reader. It is called only
 after existing authenticated Expert first-publish or verified Regular first-finalize checks,
 and adds two **private** create-only writes to the canonical Firestore transaction
 when the corresponding review factory explicitly passes `creator_enrollment=True`. Ordinary host
@@ -37,3 +37,23 @@ alias, and this is not a migration of legacy rows.
 
 No new hosting, credentials, guest Rules grants, release paths, or deployment
 are part of this patch.
+
+
+### Guest wire ready for Android review
+
+* `GET /api/expert/v2/creator/<opaqueAlias>/{regular|expert}/{latest|opaquePage}`
+  returns `alias,name,kind,cursor,revision,items,next`. The common revision is
+  opaque and includes both sections, so readers can reject a mixed snapshot.
+  Up to ten rows contain only `id,kind,title,publishedAt,imageSha256`.
+* `GET .../<opaqueItem>.png` returns the original verified PNG after checking
+  the current exact inventory again. Expired alias, unknown cursor, or
+  retired item doesn't disclose owner, hidden flags or a former preview.
+* The same read-only transaction verifies enrollment, current public profile,
+  account generation, both erasure spellings and current per-item authority.
+  Inventory beyond the bounded proved owner scope and unproven eligible
+  legacy material refuse rather than silently producing a partial profile.
+  Verified undated Expert records carry null; age fences don't rank them.
+* Existing Render stages now include the module. Ordinary production factory
+  leaves it disabled; an independent reviewed bootstrap must explicitly
+  configure the trusted factory, observe a genuine positive enrollment and
+  confirm guest denial after hide/erasure before linking Android or Pages.

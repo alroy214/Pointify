@@ -114,11 +114,13 @@ def _read_installed_guest_expert(client, ident):
 
 
 def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, native_visibility=None, gallery=None,
-                       regular_proof=None, catalog_snapshot=None, library_snapshot=None, legacy_migration=None):
+                       regular_proof=None, catalog_snapshot=None, library_snapshot=None, legacy_migration=None,
+                       creator_guest=None):
     active = BoundedSemaphore(value=1)
     proof_active = BoundedSemaphore(value=1)
     catalog_active = BoundedSemaphore(value=1)
     library_active = BoundedSemaphore(value=1)
+    creator_active = BoundedSemaphore(value=1)
     legacy_migration_active = BoundedSemaphore(value=1)
 
     def reply(start, status, body):
@@ -132,6 +134,10 @@ def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, native_
     def app(environ, start_response):
         path = environ.get("PATH_INFO")
         method = environ.get("REQUEST_METHOD")
+        if type(path) is str and path.startswith("/api/expert/v2/creator/"):
+            if creator_guest is None:
+                return reply(start_response, "404 Not Found", b'{"status":"not_found"}')
+            return bounded(creator_guest, environ, start_response, limit=creator_active)
         if path == LEGACY_MIGRATION:
             if legacy_migration is None:
                 return reply(start_response, "404 Not Found", b'{"status":"not_found"}')
@@ -217,7 +223,8 @@ def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, native_
     return app
 
 
-def create_app(*, visibility_dependencies=None, regular_gallery_credential=None, catalog_snapshot_configured=False):
+def create_app(*, visibility_dependencies=None, regular_gallery_credential=None, catalog_snapshot_configured=False,
+               creator_guest_configured=False):
     import os
     from functools import lru_cache
     from time import monotonic
@@ -389,12 +396,21 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
         except Exception:
             return reply_library_unavailable(start)
 
+    creator_guest = None
+    if preview_enabled and creator_guest_configured is True:
+        from firestore_server import Firestore
+        from creator_portfolio_guest import make_creator_guest_wsgi
+        creator_guest = make_creator_guest_wsgi(
+            lambda: Firestore(PROJECT, oauth_token=lambda: preview_token_supplier()()),
+        )
+
     app = create_render_wsgi(worker, client if preview_enabled else None,
             check_worker_bearer=trusted_worker_bearer if worker_enabled else None, native_visibility=visibility,
             gallery=gallery if preview_enabled and os.getenv("POINTIFY_GALLERY_DOWNLOADS_ENABLED") == "1" else None,
             regular_proof=regular_proof if preview_enabled else None,
             catalog_snapshot=catalog if catalog_enabled else None,
             library_snapshot=library if library_enabled else None,
+            creator_guest=creator_guest,
             legacy_migration=legacy_migration if migrate_enabled else None)
     # An app inherited from the arbiter retains the arbiter's PID.
     app.pointify_app_created_pid = os.getpid()

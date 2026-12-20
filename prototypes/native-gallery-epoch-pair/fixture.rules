@@ -18,6 +18,7 @@ service cloud.firestore {
       return verifiedAccess()
         && get(/databases/$(database)/documents/fixtureConfig/community).data.writesEnabled == true
         && !existsAfter(/databases/$(database)/documents/fixtureErasure/$(request.auth.uid))
+        && !existsAfter(fixtureEraseOperation(request.auth.uid))
         && !existsAfter(/databases/$(database)/documents/fixtureHidden/$(request.auth.uid));
     }
     function vectorFirstPublicationTime(before, after) {
@@ -81,9 +82,100 @@ service cloud.firestore {
           || (action == 'hide' && before.status == 'published' && after.status == 'hidden')
           || (action == 'restore' && before.status == 'hidden' && after.status == 'published'));
     }
+    function fixtureVectorOwner(uid) {
+      return /databases/$(database)/documents/communityVectorOwnerVisibility/$(uid);
+    }
+    function fixtureExpertOwner(uid) {
+      let key = hashing.sha256(uid).toHexString();
+      return /databases/$(database)/documents/communityAccountVisibility/$(key);
+    }
+    function fixtureVectorErasure(uid) {
+      return /databases/$(database)/documents/communityVectorAccountVisibility/$(uid);
+    }
+    function fixtureEraseKey(uid) {
+      return hashing.sha256('pointify-preview-erasure:' + uid).toHexString();
+    }
+    function fixtureEraseOperation(uid) {
+      let key = fixtureEraseKey(uid);
+      return /databases/$(database)/documents/communityAccountErasureOperations/$(key);
+    }
+    function fixtureEraseReceipt(receipt) {
+      return /databases/$(database)/documents/communityAccountErasureClientReceipts/$(receipt);
+    }
+    function fixtureOwnerAccountTransition(uid, state) {
+      let vector = getAfter(fixtureVectorOwner(uid)).data;
+      let expertPath = fixtureExpertOwner(uid);
+      let expert = getAfter(expertPath).data;
+      return owner(uid) && fixtureWritesAllowed() && state in ['hidden', 'visible']
+        && get(/databases/$(database)/documents/fixtureConfig/expert).data.requireAttributedPublicMedia == true
+        && vector.keys().hasOnly(['state', 'updatedAt'])
+        && vector.state == state && vector.updatedAt == request.time
+        && expert.keys().hasOnly(['state', 'updatedAt', 'source'])
+        && expert.state == state && expert.updatedAt == request.time
+        && expert.source == 'firebase-owner-visibility'
+        && ((!exists(expertPath) && state == 'hidden')
+          || (exists(expertPath) && get(expertPath).data.state in ['visible', 'hidden']
+              && get(expertPath).data.state != state));
+    }
+    function fixtureFreshErasureOwner(uid) {
+      return request.auth != null && uid == request.auth.uid && request.auth.token.auth_time is int
+        && timestamp.value(request.auth.token.auth_time * 1000) <= request.time
+        && timestamp.value(request.auth.token.auth_time * 1000) >= request.time - duration.value(5, 'm');
+    }
+    function fixtureEraseMarker(data) {
+      return data.keys().hasOnly(['state', 'revision']) && data.state == 'erasing'
+        && data.revision is int && data.revision == 0;
+    }
+    function fixtureEraseConsented(uid) {
+      let opPath = fixtureEraseOperation(uid);
+      let op = getAfter(opPath).data;
+      let receiptPath = fixtureEraseReceipt(op.clientReceipt);
+      let receipt = getAfter(receiptPath).data;
+      return fixtureFreshErasureOwner(uid) && !exists(opPath) && !exists(receiptPath)
+        && op.keys().hasOnly(['schema', 'uid', 'createdAtMs', 'clientReceipt', 'state', 'requestedAt'])
+        && op.schema == 1 && op.uid == uid && op.createdAtMs is int && op.createdAtMs > 0
+        && op.requestedAt == request.time && op.state == 'preparing'
+        && op.clientReceipt is string && op.clientReceipt.matches('^[a-f0-9]{64}$')
+        && receipt.keys().hasOnly(['state']) && receipt.state == 'in_process'
+        && fixtureEraseMarker(getAfter(fixtureVectorErasure(uid)).data)
+        && fixtureEraseMarker(getAfter(fixtureExpertOwner(uid)).data);
+    }
+
+    // Synthetic authorities. This is deliberately not the composite deployed
+    // Rules and does not grant any access to actual accounts or gallery data.
+    match /designs/{id} {
+      // Models one existing slot of the app's bounded account-wide update.
+      allow update: if ownSlot(id) && owner(resource.data.ownerUid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && request.resource.data.updatedAt == request.time
+        && ((resource.data.status == 'published' && request.resource.data.status == 'account_hidden'
+            && fixtureOwnerAccountTransition(request.auth.uid, 'hidden'))
+          || (resource.data.status == 'account_hidden' && request.resource.data.status == 'published'
+            && fixtureOwnerAccountTransition(request.auth.uid, 'visible')));
+    }
+    match /communityVectorOwnerVisibility/{uid} {
+      allow create, update: if fixtureOwnerAccountTransition(uid, request.resource.data.state);
+    }
+    match /communityVectorAccountVisibility/{uid} {
+      allow create, update: if fixtureEraseConsented(uid);
+    }
+    match /communityAccountVisibility/{key} {
+      allow create, update: if request.auth != null && key == hashing.sha256(request.auth.uid).toHexString()
+        && ((request.resource.data.state in ['visible', 'hidden']
+            && fixtureOwnerAccountTransition(request.auth.uid, request.resource.data.state))
+          || (request.resource.data.state == 'erasing' && fixtureEraseConsented(request.auth.uid)));
+    }
+    match /communityAccountErasureOperations/{key} {
+      allow create: if request.auth != null && key == fixtureEraseKey(request.auth.uid)
+        && fixtureEraseConsented(request.auth.uid);
+    }
+    match /communityAccountErasureClientReceipts/{receipt} {
+      allow create: if request.auth != null && fixtureEraseConsented(request.auth.uid)
+        && getAfter(fixtureEraseOperation(request.auth.uid)).data.clientReceipt == receipt;
+    }
     match /publicCursorLibraryControl/nativeEpoch {
       // No epoch read, independent mutation, caller creation, or deletion.
-      allow update: if fixtureWritesAllowed()
+      allow update: if request.auth != null
         && resource.data.keys().hasAll(['schema', 'epoch', 'revision'])
         && request.resource.data.keys().hasOnly(['schema', 'epoch', 'revision', 'design', 'action', 'updatedAt'])
         && request.resource.data.keys().hasAll(['schema', 'epoch', 'revision', 'design', 'action', 'updatedAt'])
@@ -96,9 +188,15 @@ service cloud.firestore {
         && resource.data.revision is int && request.resource.data.revision is int
         && resource.data.revision >= 0 && resource.data.revision < 9223372036854775807
         && request.resource.data.revision == resource.data.revision + 1
-        && request.resource.data.design is string && ownSlot(request.resource.data.design)
-        && request.resource.data.updatedAt == request.time
-        && nativeEpochTransition(request.resource.data.design, request.resource.data.action);
+        && request.resource.data.design is string && request.resource.data.updatedAt == request.time
+        && ((fixtureWritesAllowed() && ownSlot(request.resource.data.design)
+            && nativeEpochTransition(request.resource.data.design, request.resource.data.action))
+          || (request.resource.data.design == 'account' && request.resource.data.action == 'account-hide'
+            && fixtureOwnerAccountTransition(request.auth.uid, 'hidden'))
+          || (request.resource.data.design == 'account' && request.resource.data.action == 'account-restore'
+            && fixtureOwnerAccountTransition(request.auth.uid, 'visible'))
+          || (request.resource.data.design == 'account' && request.resource.data.action == 'erase'
+            && fixtureEraseConsented(request.auth.uid)));
     }
   }
 }

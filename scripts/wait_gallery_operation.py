@@ -141,12 +141,15 @@ def _review_gallery_query(body):
             and eq == {"field": {"fieldPath": "status"}, "op": "EQUAL", "value": {"stringValue": "published"}})
 
 
-def _read_only_firestore(token, *, prepare=False):
+def _read_only_firestore(token, *, prepare=False, library_review=False):
     from firestore_server import Firestore, FirestoreError
+
+    if library_review is True:
+        from firebase_library_source_snapshot import allows_library_query
 
     class PreviewOperationReader(Firestore):
         def request(self, method, suffix, body=None):
-            allowed = (":beginTransaction", ":batchGet", ":rollback", ":runQuery") if prepare else (
+            allowed = (":beginTransaction", ":batchGet", ":rollback", ":runQuery") if prepare or library_review is True else (
                 ":beginTransaction", ":batchGet", ":rollback"
             )
             if (method != "POST" or suffix not in allowed
@@ -154,14 +157,15 @@ def _read_only_firestore(token, *, prepare=False):
                     or (suffix == ":beginTransaction" and body != {"options": {"readOnly": {}}})
                     or (suffix != ":beginTransaction" and not body.get("transaction"))):
                 raise ValueError("Preview operation transport is read only.")
-            if suffix == ":runQuery" and not _review_gallery_query(body):
+            if suffix == ":runQuery" and not (allows_library_query(body) if library_review is True
+                                               else _review_gallery_query(body)):
                 raise ValueError("Query is outside the existing public gallery preparation.")
             request = Request(self.url + suffix, data=json.dumps(body).encode(), method="POST",
                               headers={"Authorization": "Bearer " + token, "Content-Type": "application/json",
                                        "Accept": "application/json", "Cache-Control": "no-cache"})
             try:
                 with build_opener(NoRedirect()).open(request, timeout=8) as response:
-                    maximum = 1_048_576 if prepare else 131_072
+                    maximum = 1_048_576 if prepare or library_review is True else 131_072
                     raw = response.read(maximum + 1)
                     if len(raw) > maximum or response.headers.get_content_type() != "application/json":
                         raise ValueError("Invalid Preview authorization response.")

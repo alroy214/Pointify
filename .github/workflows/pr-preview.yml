@@ -10,6 +10,46 @@ concurrency:
   group: pointify-preview-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
+  regular-png-cpython314-bookworm:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'review/452-regular-cp314-bookworm'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Qualify CPython 3.14.10 and exact native Cairo inside a standalone Bookworm test container
+        run: |
+          set -euo pipefail
+          docker run --rm --platform linux/amd64 --mount "type=bind,source=$GITHUB_WORKSPACE,target=/review,readonly" \
+            python:3.14.10-bookworm@sha256:13a57226943464d23f343a209504f1c2771d497f23b3306c3eda85ec214ac9ca bash -euc '
+              apt-get update -qq
+              apt-get install -y --no-install-recommends libcairo2=1.16.0-7
+              native=$(readlink -f /usr/lib/x86_64-linux-gnu/libcairo.so.2)
+              dpkg-query -S "$native"
+              native_sha=$(sha256sum "$native" | cut -d" " -f1)
+              test "$native_sha" = 207b61c5a21fbbae4b6a33617d33df7d4fec063370e8ac0fa26ed6d437e588ba
+              export POINTIFY_RENDER_REGULAR_PNG_CAIRO_SHA256="$native_sha"
+              bundle=$(mktemp -d /tmp/pointify-regular-cp314.XXXXXX)
+              host=/review/prototypes/expert-community-publisher
+              scripts=/review/scripts
+              cp "$host/hosting/render/"{regular_png_readiness.py,regular_png_render_worker.py,regular-png-bookworm-cp314.lock} "$bundle/"
+              cp "$host/expert_media_ingest.py" "$scripts/"{firebase_gallery_vector.py,firebase_gallery_regular_png.py} "$bundle/"
+              python -VV
+              bash "$host/hosting/render/package-regular-png-bookworm.sh" "$bundle"
+              printf "%s" "{\"shape\":\"Arrow\",\"fill\":-1,\"outline\":-16777216,\"size\":24,\"stroke\":1,\"opacity\":0.9,\"x\":0.25,\"y\":0.3}" > "$bundle/vector.json"
+              CAIRO_PIN="$native_sha" python -I "$bundle/regular_png_render_worker.py" < "$bundle/vector.json" > "$bundle/golden.png"
+              test "$(sha256sum "$bundle/golden.png" | cut -d" " -f1)" = c6d9d78803f825bc2d1ce020c74661bffefd63f040576ea3e6d8bd55411330b1
+              if CAIRO_PIN=0000000000000000000000000000000000000000000000000000000000000000 \
+                   python -I "$bundle/regular_png_render_worker.py" < "$bundle/vector.json" > "$bundle/bad.png"; then
+                echo "Unexpected success for an unqualified native digest" >&2
+                exit 1
+              fi
+              test ! -s "$bundle/bad.png"
+              echo "Standalone Bookworm CPython 3.14.10 golden exact; no service qualification claimed."
+            '
   scope:
     runs-on: ubuntu-latest
     timeout-minutes: 5

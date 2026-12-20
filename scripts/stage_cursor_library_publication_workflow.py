@@ -48,9 +48,11 @@ def stage_from_workflow(env):
 
     try:
         # Separately pinned Render identity supplies only read-only bytes and fresh proof.
-        current = _captured_snapshot(*_open_verified_session(
+        captured, assert_fresh = _open_verified_session(
             env, capture=True, job_identity=WRITER_ID, audience=AUDIENCE, note=note,
-        ))
+            defer_initial_refresh=True,
+        )
+        current = _captured_snapshot(captured, assert_fresh)
         note("github-main-read")
         candidate = LibraryCandidate(GitHub(token, commit), commit, open_review=False)
         release = DraftLibraryRelease(token, commit)
@@ -65,7 +67,8 @@ def stage_from_workflow(env):
             return snapshot
 
         note("complete-source-proof")
-        initial = _manifest(fresh)
+        candidate.assert_current_main()
+        initial = _manifest(lambda: captured)
         expected_names = frozenset(initial[1])
         if not expected_names:
             raise Unavailable()
@@ -80,14 +83,15 @@ def stage_from_workflow(env):
         note("github-release-inventory")
         if release.prepare(create=len(expected_names) <= DRAFT_MAX_FILES, expected_names=expected_names):
             note("github-private-draft-files")
-            confirmed = confirm_private_draft_assets(release, same_revision)
+            confirmed = confirm_private_draft_assets(release, same_revision, captured_snapshot=lambda: captured)
             if confirmed != initial[1]:
                 raise Unavailable()
             return "draft", release.release_id(), len(confirmed)
 
         note("github-docs-candidate")
         staged = stage_moderated_library(release=release, read_moderated_stems=candidate.read_moderated_stems,
-                                         stage_candidate=candidate.stage, upload=False, read_current_snapshot=same_revision)
+                                         stage_candidate=candidate.stage, upload=False, read_current_snapshot=same_revision,
+                                         captured_snapshot=lambda: captured)
         return "candidate", staged, len(expected_names)
     except WriterUnavailable:
         raise

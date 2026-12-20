@@ -103,7 +103,7 @@ class DraftPolicyTest(unittest.TestCase):
         env = writer.WRITER_ID | {"GITHUB_SHA": COMMIT, "GH_TOKEN": "fixture_token"}
         with patch.object(writer, "_open_verified_session", return_value=((), None)), \
                 patch.object(writer, "_captured_snapshot"), patch.object(writer, "GitHub"), \
-                patch.object(writer, "LibraryCandidate"), patch.object(writer, "DraftLibraryRelease") as output, \
+                patch.object(writer, "LibraryCandidate", autospec=True), patch.object(writer, "DraftLibraryRelease") as output, \
                 patch.object(writer, "_manifest", return_value=("revision", {NAME: "digest"}, {NAME: b"fixture"})), \
                 patch.object(writer, "confirm_private_draft_assets", return_value={NAME: "digest"}) as digest, \
                 patch.object(writer, "stage_moderated_library", return_value=COMMIT) as stage:
@@ -182,6 +182,29 @@ class CompletePrivateBatchTest(unittest.TestCase):
         self.assertEqual({name: sha256(blob).hexdigest() for name, blob in approved[2].items()}, verified)
         self.assertEqual([0, 0, 6, 12, 18], [n for event, n in release.events if event == "fresh"])
         self.assertEqual([0, 18], [n for event, n in release.events if event == "list"])
+
+    def test_manual_private_stage_refreshes_once_after_all_uploads_and_verifies_exact_bytes(self):
+        approved = full_snapshot()
+        release = BatchDraft(approved[2])
+        checks = []
+
+        def trusted():
+            checks.append(len(release.assets))
+            return approved
+
+        verified = draft.confirm_private_draft_assets(release, trusted, captured_snapshot=lambda: approved)
+        self.assertEqual([18], checks)
+        self.assertEqual(18, len(verified))
+        self.assertIs(release.record[1], True)
+
+    def test_manual_private_stage_never_reports_success_for_a_revised_snapshot(self):
+        approved = full_snapshot()
+        release = BatchDraft(approved[2])
+        changed = (approved[0] | {"revision": "changed"}, approved[1] | {"revision": "changed"}, approved[2])
+        with self.assertRaises(Unavailable):
+            draft.confirm_private_draft_assets(release, lambda: changed, captured_snapshot=lambda: approved)
+        self.assertEqual(18, len(release.assets))
+        self.assertIs(release.record[1], True)
 
     def test_stale_after_first_batch_leaves_only_unpublished_partial_draft_and_no_success(self):
         approved = full_snapshot()

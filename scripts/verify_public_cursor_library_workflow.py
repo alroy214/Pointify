@@ -161,7 +161,8 @@ def _bundle(read, advertised, *, capture=False):
     return raw_manifest, result
 
 
-def _open_verified_session(env, *, capture, job_identity=_EXPECTED, audience=AUDIENCE, note=lambda _: None):
+def _open_verified_session(env, *, capture, job_identity=_EXPECTED, audience=AUDIENCE, note=lambda _: None,
+                           defer_initial_refresh=False):
     if any(env.get(key) != value for key, value in job_identity.items()):
         raise Unavailable()
     deadline = monotonic() + _VERIFY_SECONDS
@@ -193,7 +194,8 @@ def _open_verified_session(env, *, capture, job_identity=_EXPECTED, audience=AUD
                 note("render-manifest-body")
                 raise Unavailable() from None
 
-        assert_fresh()
+        if not defer_initial_refresh:
+            assert_fresh()
         return result, assert_fresh
     except Exception:
         raise Unavailable() from None

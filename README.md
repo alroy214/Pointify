@@ -36,6 +36,8 @@ Start with a preset, customize the shape and click point, then save it to your l
 
 ## Cursor gallery
 
+[Browse the complete community cursor gallery](docs/community-cursor-library/)
+
 ### Featured cursors
 
 | **Neon Edge** | **Amethyst** | **Phantom** |

@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from hashlib import sha256
 import json
 
-from firebase_library_exact_top import MAX_FILE_BYTES
+from firebase_library_exact_top import MAX_FILE_BYTES, MAX_LIBRARY_BYTES
 from firebase_library_source_snapshot import PREFIX
 from public_cursor_library_manifest_wsgi import make_library_manifest_wsgi, _manifest, _respond
 from regular_gallery_github_read import REF, REPOSITORY, REPOSITORY_ID, _FixedGithubKeys, _REQUIRED, _reply, _verify
@@ -12,6 +12,9 @@ from stage_public_cursor_library import ASSET, DIGEST, MAX_MANIFEST_BYTES
 MANIFEST_ROUTE = "/api/expert/v2/gallery/library-manifest"
 ASSET_ROUTE = "/api/expert/v2/gallery/library-asset"
 CATALOG_ROUTE = "/api/expert/v2/gallery/library-catalog"
+BUNDLE_ROUTE = "/api/expert/v2/gallery/library-bundle"
+BUNDLE_MAGIC = b"POINTIFY-LIBRARY/1\n"
+BUNDLE_MAX = len(BUNDLE_MAGIC) + 8 + 2 * MAX_MANIFEST_BYTES + MAX_LIBRARY_BYTES
 AUDIENCE = "urn:pointify:render:preview:gallery-library:v1"
 ENVIRONMENT = "pointify-preview-cursor-library-readonly"
 WORKFLOW = REPOSITORY + "/.github/workflows/community-cursor-library.yml@" + REF
@@ -50,6 +53,56 @@ def _selector_request(environ, *, catalog):
     return data
 
 
+def _catalog_bytes(staged, revision):
+    catalog = staged.catalog(revision=revision)
+    body = json.dumps({"schema": 1, "revision": revision, **catalog},
+                      sort_keys=True, separators=(",", ":")).encode("ascii")
+    if not 1 <= len(body) <= MAX_MANIFEST_BYTES:
+        raise ValueError("unavailable")
+    return body
+
+
+def _exact_asset(staged, item):
+    asset = staged.asset(item["file"], sha256_digest=item["sha256"])
+    if (type(asset) is not bytes or not 1 <= len(asset) <= MAX_FILE_BYTES
+            or len(asset) != item["bytes"] or sha256(asset).hexdigest() != item["sha256"]):
+        raise ValueError("unavailable")
+    return asset
+
+
+def _bundle(staged):
+    """Validate all claims and exact bytes before handing a body to the WSGI server."""
+    manifest_bytes = _manifest(staged)
+    proof = json.loads(manifest_bytes)
+    catalog_bytes = _catalog_bytes(staged, proof["revision"])
+    parts = [BUNDLE_MAGIC, len(manifest_bytes).to_bytes(4, "big"), manifest_bytes,
+             len(catalog_bytes).to_bytes(4, "big"), catalog_bytes]
+    payload_bytes = 0
+    # _manifest has already verified sorted unique filenames and complete pairs.
+    for item in proof["assets"]:
+        payload_bytes += item["bytes"]
+        if payload_bytes > MAX_LIBRARY_BYTES:
+            raise ValueError("unavailable")
+        parts.append(_exact_asset(staged, item))
+    size = sum(map(len, parts))
+    if size > BUNDLE_MAX:
+        raise ValueError("unavailable")
+    # Lists reuse immutable asset objects; no second 64 MB body allocation.
+    return size, parts
+
+
+def _binary(start, size, parts):
+    start("200 OK", [("Content-Type", "application/octet-stream"), ("Content-Length", str(size)),
+                     ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff")])
+    return parts
+
+
+def _bundle_request(environ):
+    return (environ.get("REQUEST_METHOD") == "GET" and environ.get("QUERY_STRING", "") == ""
+            and environ.get("CONTENT_LENGTH", "") in ("", "0") and not environ.get("HTTP_TRANSFER_ENCODING")
+            and not environ.get("HTTP_CONTENT_ENCODING"))
+
+
 def _make_library(read_complete_stage, jwks, *, enabled):
     def authorize(env):
         return _verify(env.get("HTTP_AUTHORIZATION"), jwks, audience=AUDIENCE, required=CLAIMS,
@@ -60,7 +113,7 @@ def _make_library(read_complete_stage, jwks, *, enabled):
 
     def app(env, start):
         path = env.get("PATH_INFO")
-        if enabled is not True or path not in (MANIFEST_ROUTE, ASSET_ROUTE, CATALOG_ROUTE):
+        if enabled is not True or path not in (MANIFEST_ROUTE, ASSET_ROUTE, CATALOG_ROUTE, BUNDLE_ROUTE):
             return _reply(start, "404 Not Found", {"status": "not_found"})
         if path == MANIFEST_ROUTE:
             if env.get("HTTP_CONTENT_ENCODING"):
@@ -68,6 +121,14 @@ def _make_library(read_complete_stage, jwks, *, enabled):
             return manifest(env, start)
         if not authorize(env):
             return _reply(start, "403 Forbidden", {"status": "forbidden"})
+        if path == BUNDLE_ROUTE:
+            if not _bundle_request(env):
+                return _reply(start, "400 Bad Request", {"status": "invalid_request"})
+            try:
+                size, parts = _bundle(read_complete_stage())
+            except Exception:
+                return _reply(start, "503 Service Unavailable", {"status": "unavailable"})
+            return _binary(start, size, parts)
         try:
             selector = _selector_request(env, catalog=path == CATALOG_ROUTE)
         except Exception:
@@ -78,25 +139,15 @@ def _make_library(read_complete_stage, jwks, *, enabled):
             if path == CATALOG_ROUTE:
                 if proof["revision"] != selector["revision"]:
                     raise ValueError("unavailable")
-                catalog = staged.catalog(revision=selector["revision"])
-                body = json.dumps({"schema": 1, "revision": selector["revision"], **catalog},
-                                  sort_keys=True, separators=(",", ":")).encode("ascii")
-                if not 1 <= len(body) <= MAX_MANIFEST_BYTES:
-                    raise ValueError("unavailable")
-                return _respond(start, "200 OK", body)
+                return _respond(start, "200 OK", _catalog_bytes(staged, selector["revision"]))
             matches = [item for item in proof["assets"] if item["file"] == selector["file"]]
             if (proof["revision"] != selector["revision"] or len(matches) != 1
                     or matches[0]["sha256"] != selector["sha256"]):
                 raise ValueError("unavailable")
-            asset = staged.asset(selector["file"], sha256_digest=selector["sha256"])
-            if (type(asset) is not bytes or not 1 <= len(asset) <= MAX_FILE_BYTES
-                    or len(asset) != matches[0]["bytes"] or sha256(asset).hexdigest() != selector["sha256"]):
-                raise ValueError("unavailable")
+            asset = _exact_asset(staged, matches[0])
         except Exception:
             return _reply(start, "503 Service Unavailable", {"status": "unavailable"})
-        start("200 OK", [("Content-Type", "application/octet-stream"), ("Content-Length", str(len(asset))),
-                         ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff")])
-        return [asset]
+        return _binary(start, len(asset), [asset])
 
     return app
 

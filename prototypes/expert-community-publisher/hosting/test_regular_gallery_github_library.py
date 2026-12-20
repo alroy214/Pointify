@@ -5,7 +5,7 @@ import json
 from time import time
 from types import MappingProxyType, SimpleNamespace
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import jwt
 from cryptography.hazmat.primitives.asymmetric import rsa
@@ -48,7 +48,7 @@ class LibraryRoutesTest(unittest.TestCase):
         self.selector = {"revision": self.revision, "file": self.name,
                          "sha256": sha256(self.files[self.name]).hexdigest()}
 
-    def request(self, path, data=None, *, override=None, key=None, mount=None, raw=None):
+    def request(self, path, data=None, *, override=None, key=None, mount=None, raw=None, envelope=None):
         now = int(time())
         claims = library.CLAIMS | {"iss": ISSUER, "aud": library.AUDIENCE, "iat": now,
                                    "nbf": now - 1, "exp": now + 300} | (override or {})
@@ -60,7 +60,7 @@ class LibraryRoutesTest(unittest.TestCase):
             "PATH_INFO": path, "REQUEST_METHOD": "POST" if body else "GET",
             "CONTENT_LENGTH": str(len(body)), "CONTENT_TYPE": "application/json" if body else "",
             "wsgi.input": BytesIO(body), "HTTP_AUTHORIZATION": "Bearer " + token,
-        }, lambda status, headers: response.append((status, dict(headers)))))
+        } | (envelope or {}), lambda status, headers: response.append((status, dict(headers)))))
         return response[0] + (result,)
 
     def test_receives_manifest_and_current_exact_file_with_independent_fresh_stage(self):
@@ -72,6 +72,50 @@ class LibraryRoutesTest(unittest.TestCase):
                          (state, headers["Content-Type"], headers["Cache-Control"]))
         self.assertEqual(self.files[self.name], body)
         self.assertEqual(self.stage.call_count, 2)
+
+    def test_bundle_fetches_one_stage_and_preserves_wire_order_and_current_bytes(self):
+        status, headers, body = self.request(library.BUNDLE_ROUTE)
+        self.assertEqual("200 OK", status)
+        self.assertEqual("application/octet-stream", headers["Content-Type"])
+        self.assertEqual(str(len(body)), headers["Content-Length"])
+        self.assertEqual("no-store", headers["Cache-Control"])
+        self.assertTrue(body.startswith(b"POINTIFY-LIBRARY/1\n"))
+        offset = len(library.BUNDLE_MAGIC)
+        sections = []
+        for _ in range(2):
+            length = int.from_bytes(body[offset:offset + 4], "big")
+            offset += 4
+            sections.append(body[offset:offset + length])
+            offset += length
+        manifest, catalog = sections
+        self.assertEqual(self.stage.return_value.manifest, manifest)
+        self.assertEqual(self.revision, json.loads(catalog)["revision"])
+        for row in json.loads(manifest)["assets"]:
+            self.assertEqual(self.files[row["file"]], body[offset:offset + row["bytes"]])
+            offset += row["bytes"]
+        self.assertEqual(offset, len(body))
+        self.stage.assert_called_once_with()
+
+    def test_bundle_rejects_non_bodyless_and_wrong_identity_before_any_stage(self):
+        for envelope in ({"QUERY_STRING": "x=1"}, {"HTTP_TRANSFER_ENCODING": "chunked"},
+                         {"HTTP_CONTENT_ENCODING": "gzip"}, {"CONTENT_LENGTH": "1"}):
+            self.assertEqual("400 Bad Request", self.request(library.BUNDLE_ROUTE, envelope=envelope)[0])
+        self.assertEqual("400 Bad Request", self.request(library.BUNDLE_ROUTE, {})[0])
+        self.assertEqual("403 Forbidden", self.request(
+            library.BUNDLE_ROUTE, override={"environment": "unrelated"},
+        )[0])
+        self.stage.assert_not_called()
+
+    def test_bundle_oversize_or_bad_last_file_does_not_emit_a_partial_body(self):
+        with patch.object(library, "MAX_LIBRARY_BYTES", sum(map(len, self.files.values())) - 1):
+            status, headers, body = self.request(library.BUNDLE_ROUTE)
+        self.assertEqual("503 Service Unavailable", status)
+        self.assertEqual("application/json", headers["Content-Type"])
+        self.assertNotIn(library.BUNDLE_MAGIC, body)
+        self.files[sorted(self.files)[-1]] = b"bad last file"
+        status, _, body = self.request(library.BUNDLE_ROUTE)
+        self.assertEqual("503 Service Unavailable", status)
+        self.assertNotIn(library.BUNDLE_MAGIC, body)
 
     def test_catalog_same_revision_rows_only_and_rejects_private_extra_or_stale(self):
         status, headers, body = self.request(library.CATALOG_ROUTE, {"revision": self.revision})

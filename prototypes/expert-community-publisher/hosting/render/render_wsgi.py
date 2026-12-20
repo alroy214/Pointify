@@ -7,6 +7,8 @@ DISPATCH = "/v2/community/expert/worker"
 REGULAR_PROOF = "/api/expert/v2/regular/gallery-proof"
 REGULAR_ASSETS = "/api/expert/v2/regular/gallery-assets"
 CATALOG_TOP_THREE = "/api/expert/v2/gallery/top-three-snapshot"
+LIBRARY_PATHS = ("/api/expert/v2/gallery/library-manifest", "/api/expert/v2/gallery/library-asset")
+_LIBRARY_RUNTIME = "POINTIFY_RENDER_GALLERY_LIBRARY_OIDC_V1"
 _CATALOG_RUNTIME = "POINTIFY_RENDER_GALLERY_TOP_THREE_OIDC_V1"
 _SENDER_RUNTIME = "POINTIFY_RENDER_REGULAR_GALLERY_DISPATCH_V1"
 _SENDER_SECRET = "POINTIFY_RENDER_POINTIFY_ACTIONS_DISPATCH_TOKEN_V1"
@@ -33,10 +35,11 @@ def _configured_gallery_runtime(env, preview_enabled):
 
 
 def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, native_visibility=None, gallery=None,
-                       regular_proof=None, catalog_snapshot=None):
+                       regular_proof=None, catalog_snapshot=None, library_snapshot=None):
     active = BoundedSemaphore(value=1)
     proof_active = BoundedSemaphore(value=1)
     catalog_active = BoundedSemaphore(value=1)
+    library_active = BoundedSemaphore(value=1)
 
     def reply(start, status, body):
         headers = [("Content-Type", "application/json"), ("Cache-Control", "no-store"),
@@ -49,6 +52,10 @@ def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, native_
     def app(environ, start_response):
         path = environ.get("PATH_INFO")
         method = environ.get("REQUEST_METHOD")
+        if path in LIBRARY_PATHS:
+            if library_snapshot is None:
+                return reply(start_response, "404 Not Found", b'{"status":"not_found"}')
+            return bounded(library_snapshot, environ, start_response, limit=library_active)
         if path == CATALOG_TOP_THREE:
             if catalog_snapshot is None:
                 return reply(start_response, "404 Not Found", b'{"status":"not_found"}')
@@ -137,6 +144,9 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
     if regular_gallery_credential is None:
         regular_gallery_credential = sender_runtime
     catalog_enabled = preview_enabled and (catalog_snapshot_configured is True or catalog_runtime)
+
+    library_enabled = (preview_enabled and os.getenv(_LIBRARY_RUNTIME) == "1"
+                       and all(os.environ.get(key) == value for key, value in _PREVIEW_RENDER.items()))
 
     worker_enabled = os.getenv("POINTIFY_WORKER_ENABLED") == "1"
     if worker_enabled:
@@ -236,11 +246,35 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
                   ("Cache-Control", "no-store"), ("Content-Length", str(len(payload)))])
             return [payload]
 
+    @lru_cache(maxsize=1)
+    def library_gateway():
+        from firestore_server import Firestore
+        from regular_gallery_github_library import make_github_gallery_library
+
+        def db_for_library():
+            return Firestore(
+                PROJECT, oauth_token=lambda: preview_token_supplier()(),
+                read_deadline=monotonic() + 40, catalog_snapshot=True,
+            )
+
+        return make_github_gallery_library(db_for_library, enabled=True)
+
+    def library(env, start):
+        try:
+            return library_gateway()(env, start)
+        except Exception:
+            return reply_library_unavailable(start)
+
+    def reply_library_unavailable(start):
+        from regular_gallery_github_read import _reply
+        return _reply(start, "503 Service Unavailable", {"status": "unavailable"})
+
     app = create_render_wsgi(worker, client if preview_enabled else None,
             check_worker_bearer=trusted_worker_bearer if worker_enabled else None, native_visibility=visibility,
             gallery=gallery if preview_enabled and os.getenv("POINTIFY_GALLERY_DOWNLOADS_ENABLED") == "1" else None,
             regular_proof=regular_proof if preview_enabled else None,
-            catalog_snapshot=catalog if catalog_enabled else None)
+            catalog_snapshot=catalog if catalog_enabled else None,
+            library_snapshot=library if library_enabled else None)
     # An app inherited from the arbiter retains the arbiter's PID.
     app.pointify_app_created_pid = os.getpid()
     return app

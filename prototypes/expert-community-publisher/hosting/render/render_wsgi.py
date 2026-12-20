@@ -15,6 +15,9 @@ _LIBRARY_RUNTIME = "POINTIFY_RENDER_GALLERY_LIBRARY_OIDC_V1"
 _CATALOG_RUNTIME = "POINTIFY_RENDER_GALLERY_TOP_THREE_OIDC_V1"
 _SENDER_RUNTIME = "POINTIFY_RENDER_REGULAR_GALLERY_DISPATCH_V1"
 _SENDER_SECRET = "POINTIFY_RENDER_POINTIFY_ACTIONS_DISPATCH_TOKEN_V1"
+LEGACY_MIGRATION = "/api/expert/v2/gallery/legacy-regular-migration"
+_LEGACY_MIGRATION_RUNTIME = "POINTIFY_RENDER_LEGACY_REGULAR_MIGRATION_V1"
+_LEGACY_APPROVED_DESIGNS = "POINTIFY_RENDER_LEGACY_REGULAR_APPROVED_DESIGNS"
 _PREVIEW_RENDER = {
     "RENDER": "true",
     "RENDER_SERVICE_ID": "srv-dcdmtdnlot8c73926ue0",
@@ -69,11 +72,12 @@ def _library_backend_denial(phase, reason):
 
 
 def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, native_visibility=None, gallery=None,
-                       regular_proof=None, catalog_snapshot=None, library_snapshot=None):
+                       regular_proof=None, catalog_snapshot=None, library_snapshot=None, legacy_migration=None):
     active = BoundedSemaphore(value=1)
     proof_active = BoundedSemaphore(value=1)
     catalog_active = BoundedSemaphore(value=1)
     library_active = BoundedSemaphore(value=1)
+    legacy_migration_active = BoundedSemaphore(value=1)
 
     def reply(start, status, body):
         headers = [("Content-Type", "application/json"), ("Cache-Control", "no-store"),
@@ -86,6 +90,10 @@ def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, native_
     def app(environ, start_response):
         path = environ.get("PATH_INFO")
         method = environ.get("REQUEST_METHOD")
+        if path == LEGACY_MIGRATION:
+            if legacy_migration is None:
+                return reply(start_response, "404 Not Found", b'{"status":"not_found"}')
+            return bounded(legacy_migration, environ, start_response, limit=legacy_migration_active)
         if path in LIBRARY_PATHS:
             if library_snapshot is None:
                 return reply(start_response, "404 Not Found", b'{"status":"not_found"}')
@@ -180,6 +188,10 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
     catalog_enabled = preview_enabled and (catalog_snapshot_configured is True or catalog_runtime)
 
     library_enabled = (preview_enabled and os.getenv(_LIBRARY_RUNTIME) == "1"
+                       and all(os.environ.get(key) == value for key, value in _PREVIEW_RENDER.items()))
+
+    migrate_enabled = (preview_enabled and os.getenv(_LEGACY_MIGRATION_RUNTIME) == "1"
+                       and os.getenv("POINTIFY_REGULAR_FINALIZE_ENABLED") == "1"
                        and all(os.environ.get(key) == value for key, value in _PREVIEW_RENDER.items()))
 
     worker_enabled = os.getenv("POINTIFY_WORKER_ENABLED") == "1"
@@ -295,7 +307,10 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
                 read_deadline=monotonic() + 40, catalog_snapshot=True,
             )
 
-        return make_github_gallery_library(db_for_library, enabled=True, backend_diagnostic=_library_backend_denial)
+        from firebase_library_legacy_assets import read_legacy_assets
+
+        return make_github_gallery_library(db_for_library, enabled=True, backend_diagnostic=_library_backend_denial,
+                                           read_legacy_assets=read_legacy_assets)
 
     def library(env, start):
         try:
@@ -311,12 +326,32 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
         from regular_gallery_github_read import _reply
         return _reply(start, "503 Service Unavailable", {"status": "unavailable"})
 
+    @lru_cache(maxsize=1)
+    def legacy_migration_gateway():
+        from firestore_server import Firestore
+        from regular_gallery_legacy_migration import make_legacy_migration
+
+        def writer():
+            return Firestore(PROJECT, oauth_token=lambda: preview_token_supplier()())
+
+        return make_legacy_migration(
+            writer, os.getenv(_LEGACY_APPROVED_DESIGNS), os.getenv("POINTIFY_RENDER_REGULAR_PNG_CAIRO_SHA256"),
+            enabled=True,
+        )
+
+    def legacy_migration(env, start):
+        try:
+            return legacy_migration_gateway()(env, start)
+        except Exception:
+            return reply_library_unavailable(start)
+
     app = create_render_wsgi(worker, client if preview_enabled else None,
             check_worker_bearer=trusted_worker_bearer if worker_enabled else None, native_visibility=visibility,
             gallery=gallery if preview_enabled and os.getenv("POINTIFY_GALLERY_DOWNLOADS_ENABLED") == "1" else None,
             regular_proof=regular_proof if preview_enabled else None,
             catalog_snapshot=catalog if catalog_enabled else None,
-            library_snapshot=library if library_enabled else None)
+            library_snapshot=library if library_enabled else None,
+            legacy_migration=legacy_migration if migrate_enabled else None)
     # An app inherited from the arbiter retains the arbiter's PID.
     app.pointify_app_created_pid = os.getpid()
     return app

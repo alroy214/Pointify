@@ -14,7 +14,9 @@ from firebase_library_exact_top import (
     review_exact_public_top_three_snapshot,
 )
 from firebase_library_source_snapshot import COLLECTIONS, PREFIX, allows_library_query
-from firestore_server import Document, Firestore, Timestamp, decode_fields, fields
+from firebase_library_source_snapshot import _scan
+from firebase_library_visibility_review import _current_public_row
+from firestore_server import Document, Firestore, Timestamp, decode_fields, fields, native_erasure_operation_path
 from regular_firestore_contract import (
     VerifiedRegularOwner, observe_regular_first_publication, prepare_regular_first_writes, render_observed_regular,
 )
@@ -106,6 +108,8 @@ class Store:
         collection = query["from"][0]["collectionId"]
         if collection == "expertV2TrustedJobs":
             ident = query["where"]["fieldFilter"]["value"]["stringValue"]
+            if ident not in self.jobs:
+                return [{"readTime": CUTOFF}]
             job, value = self.jobs[ident]
             return [{"readTime": CUTOFF, "document": {"name": self.path((collection, job)), "fields": fields(value)}}]
         assert allows_library_query(body)
@@ -248,6 +252,72 @@ class ExactTopTest(unittest.TestCase):
         self.assertEqual(6, len(next_payloads))
         self.assertEqual(1, len(next_expert["rows"]))
         self.assertNotEqual(regular["revision"], next_regular["revision"])
+
+    def test_undated_expert_exact_guest_twice_and_never_fake_date(self):
+        db, first, _, expected = populated()
+        row = db.rows[first]
+        fields_without_date = {k: v for k, v in row.fields.items() if k != "publishedAt"}
+        db.rows[first] = Document(row.version, fields_without_date)
+        seen = []
+        def guest(ident):
+            seen.append(ident)
+            return expected[0]
+        _, expert, payloads = review_exact_public_library(
+            db, cutoff=CUTOFF, enabled=True, clock=lambda: 0, expert_guest_read=guest,
+        )
+        entry = expert["rows"][-1]
+        self.assertIsNone(entry["row"]["publishedAt"])
+        self.assertEqual(expected[0], payloads[entry["row"]["stem"] + ".png"])
+        self.assertEqual([first[1], first[1]], seen)
+        for answers in ([expected[1]], [expected[0], expected[1]]):
+            iterator = iter(answers)
+            with self.assertRaises(Unavailable):
+                review_exact_public_library(db, cutoff=CUTOFF, enabled=True, clock=lambda: 0,
+                                            expert_guest_read=lambda _ident: next(iterator))
+        del db.jobs[first[1]]
+        _, with_attested_owner, _ = review_exact_public_library(
+            db, cutoff=CUTOFF, enabled=True, clock=lambda: 0, expert_guest_read=guest,
+        )
+        self.assertEqual(expert, with_attested_owner)
+        db.jobs[first[1]] = ("invalid-job", {"status": "published", "owner": OWNER, "publicationId": first[1]})
+        with self.assertRaises(Unavailable):
+            review_exact_public_library(db, cutoff=CUTOFF, enabled=True, clock=lambda: 0,
+                                        expert_guest_read=lambda _ident: self.fail("no fallback for invalid job"))
+        del db.jobs[first[1]]
+        db.rows[first] = Document(row.version, fields_without_date | {"ownerKey": "f" * 64})
+        with self.assertRaises(Unavailable):
+            review_exact_public_library(db, cutoff=CUTOFF, enabled=True, clock=lambda: 0,
+                                        expert_guest_read=lambda _ident: self.fail("no public read before owner proof"))
+        db.rows[first] = Document(row.version, fields_without_date | {"publicationVisibility": "hidden"})
+        _, expert, _ = review_exact_public_library(
+            db, cutoff=CUTOFF, enabled=True, clock=lambda: 0,
+            expert_guest_read=lambda _ident: self.fail("no public read for hidden rows"),
+        )
+        self.assertEqual(1, len(expert["rows"]))
+
+    def test_legacy_regular_anchor_required_to_accept_genuinely_absent_expert_generation(self):
+        db, first, _, _ = populated()
+        row = db.rows[first]
+        undated = {k: v for k, v in row.fields.items() if k != "publishedAt"}
+        db.rows[first] = Document(row.version, undated)
+        del db.jobs[first[1]]
+        db.rows.pop(("communityAccountErasureAccountGenerations", UID))
+        source = next(r for r in _scan(db, TX, first[0], lambda: None) if r.name.endswith(first[1]))
+        def eligible(regular, experts=None):
+            return _current_public_row(db, TX, first[0], source, {},
+                                       expert_owners=experts or {}, legacy_regular_owners=regular)
+        with self.assertRaises(Unavailable):
+            eligible({}, {OWNER: UID})
+        self.assertTrue(eligible({OWNER: UID}))
+        db.rows[("communityAccountVisibility", OWNER)] = Document(date(59), {"state": "hidden"})
+        self.assertFalse(eligible({OWNER: UID}))
+        del db.rows[("communityAccountVisibility", OWNER)]
+        _, fence = native_erasure_operation_path(UID)
+        db.rows[("communityAccountErasureOwnerFences", fence.upper())] = Document(date(59), {})
+        self.assertFalse(eligible({OWNER: UID}))
+        db.rows[("communityAccountErasureAccountGenerations", UID)] = Document(date(59), {})
+        with self.assertRaises(Unavailable):
+            eligible({OWNER: UID})
 
     def test_full_library_rejects_missing_older_canonical_profile(self):
         db, _, _, expected = populated()

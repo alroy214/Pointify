@@ -4,13 +4,14 @@ from hashlib import sha256
 import json
 import re
 from time import monotonic
+from urllib.request import ProxyHandler, Request, build_opener
 
 from firebase_gallery_artifacts import _expert_png, profile_artifact
 from firebase_gallery_catalog import Unavailable, timestamp
 from firebase_gallery_projection import token
 from firebase_gallery_vector import Unavailable as InvalidAsset
 from firebase_library_source_snapshot import COLLECTIONS, PREFIX, SECONDS
-from firebase_library_legacy_witness import verify_legacy_public_guest
+from firebase_library_legacy_witness import _NoRedirect, verify_legacy_public_guest
 from firebase_library_visibility_review import _review_visible_sources
 from firestore_server import FirestoreError
 from regular_firestore_contract import read_current_regular_catalog_assets
@@ -20,6 +21,46 @@ MAX_FILE_BYTES = 2_000_000
 MAX_LIBRARY_BYTES = 64_000_000
 STEM = re.compile(r"cursor-[a-f0-9]{64}")
 HEX = re.compile(r"[a-f0-9]{64}")
+LEGACY_EXPERT_MAX = 3
+LEGACY_EXPERT_GUEST = "https://pointify-expert-preview-backup.onrender.com/api/expert/v2/public/"
+
+
+def _read_public_expert_png(ident):
+    """Read from the actual anonymous distribution surface without credentials or redirects."""
+    if type(ident) is not str or HEX.fullmatch(ident) is None:
+        raise Unavailable()
+    url = LEGACY_EXPERT_GUEST + ident
+    request = Request(url, headers={"Accept": "image/png", "Cache-Control": "no-cache"}, method="GET")
+    deadline = monotonic() + 3
+    with build_opener(ProxyHandler({}), _NoRedirect()).open(request, timeout=3) as response:
+        lengths = response.headers.get_all("Content-Length", [])
+        if (response.status != 200 or response.geturl() != url
+                or response.headers.get_content_type() != "image/png"
+                or response.headers.get("Content-Encoding")
+                or len(lengths) != 1 or re.fullmatch(r"[1-9][0-9]{0,6}", lengths[0]) is None
+                or not 1 <= int(lengths[0]) <= MAX_FILE_BYTES):
+            raise Unavailable()
+        size = int(lengths[0])
+        result = bytearray()
+        while len(result) <= size:
+            if monotonic() >= deadline:
+                raise Unavailable()
+            chunk = response.read1(min(65_536, size + 1 - len(result)))
+            if monotonic() >= deadline:
+                raise Unavailable()
+            if not chunk:
+                break
+            result.extend(chunk)
+        if len(result) != size:
+            raise Unavailable()
+        return bytes(result)
+
+
+def _verify_public_expert(guest_read, ident, item_png):
+    png = (guest_read or _read_public_expert_png)(ident)
+    if type(png) is not bytes or png != item_png:
+        raise Unavailable()
+
 
 
 class LibraryCoverageUnavailable(Unavailable):
@@ -31,7 +72,7 @@ class ExactPublicGalleryItem:
     kind: str
     stem: str
     caption: str
-    published_at: str
+    published_at: str | None
     png: bytes
     profile: bytes
     png_sha256: str
@@ -130,7 +171,7 @@ def review_exact_public_top_three_snapshot(db, *, cutoff, enabled=False, clock=m
 
 
 def review_exact_public_library(db, *, cutoff, enabled=False, clock=monotonic, note=lambda *_: None,
-                                read_legacy_assets=None, guest_read=None):
+                                read_legacy_assets=None, guest_read=None, expert_guest_read=None):
     """Return complete library source evidence plus intended assets, in memory only.
 
     Release-confirmed asset digests are separate evidence; the payload map here
@@ -140,7 +181,7 @@ def review_exact_public_library(db, *, cutoff, enabled=False, clock=monotonic, n
     """
     return _review(
         db, cutoff=cutoff, enabled=enabled, clock=clock, whole=True, note=note,
-        read_legacy_assets=read_legacy_assets, guest_read=guest_read,
+        read_legacy_assets=read_legacy_assets, guest_read=guest_read, expert_guest_read=expert_guest_read,
     )
 
 
@@ -161,9 +202,10 @@ def _library_evidence(items):
     return regular, expert, payloads
 
 
-def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None, read_legacy_assets=None, guest_read=None):
+def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None, read_legacy_assets=None, guest_read=None, expert_guest_read=None):
     if (enabled is not True or getattr(db, "prefix", None) != PREFIX
-            or (read_legacy_assets is not None and (not whole or not callable(read_legacy_assets)))):
+            or (read_legacy_assets is not None and (not whole or not callable(read_legacy_assets)))
+            or (expert_guest_read is not None and (not whole or not callable(expert_guest_read)))):
         raise Unavailable()
     deadline = clock() + SECONDS
 
@@ -173,10 +215,12 @@ def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None, read_leg
 
     def read(tx):
         legacy = None if read_legacy_assets is None else {}
-        sources = _review_visible_sources(db, tx, check, note=note, legacy_witnesses=legacy, guest_read=guest_read)
+        sources = _review_visible_sources(db, tx, check, note=note, legacy_witnesses=legacy, guest_read=guest_read,
+                                          legacy_expert_full=whole)
         legacy = legacy or {}
         note("publication-date")
         eligible = []
+        legacy_expert = {}
         checkpoint = timestamp(cutoff)
         for kind, collection in (("vector", "designs"), ("expert", "expertV2PublicMedia")):
             for source in sources[collection]:
@@ -188,6 +232,14 @@ def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None, read_leg
                         raise Unavailable()
                     order_key = sha256(("pointify-legacy-order-v1\n" + ident).encode("ascii")).hexdigest()
                     eligible.append((moment, kind, order_key, ident, source))
+                    continue
+                if whole and kind == "expert" and source.published_at is None:
+                    # Eligibility and owner-generation proof already passed above.
+                    if len(legacy_expert) >= LEGACY_EXPERT_MAX:
+                        raise LibraryCoverageUnavailable("library-byte-limit")
+                    order_key = sha256(("pointify-undated-expert-v1\n" + ident).encode("ascii")).hexdigest()
+                    legacy_expert[ident] = None
+                    eligible.append((None, kind, order_key, ident, source))
                     continue
                 if whole and source.published_at is None:
                     raise LibraryCoverageUnavailable(f"{kind}-missing-published-at")
@@ -205,6 +257,9 @@ def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None, read_leg
             note("expert-exact-asset" if kind == "expert" else "regular-exact-asset")
             if kind == "expert":
                 item = _exact_expert(db, tx, source, ident, opaque, published)
+                if ident in legacy_expert:
+                    _verify_public_expert(expert_guest_read, ident, item.png)
+                    legacy_expert[ident] = item.png
             else:
                 try:
                     if ident in legacy:
@@ -238,11 +293,11 @@ def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None, read_leg
             raise Unavailable()
         value = _library_evidence(result) if whole else PrivateExactGallerySnapshot(tuple(result), tuple(revisions))
         note("transaction-close")
-        return (value, tuple(legacy.values())), []
+        return (value, tuple(legacy.values()), tuple(legacy_expert.items())), []
 
     try:
         note("transaction-open")
-        result, legacy = db.transact(read, read_only=True)
+        result, legacy, legacy_expert = db.transact(read, read_only=True)
         # No staged bytes leave the process until guest rules still attest the
         # exact same versions after the privileged transaction is closed.
         for source, witness in legacy:
@@ -250,6 +305,10 @@ def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None, read_leg
             check()
             if verify_legacy_public_guest(source, guest_read=guest_read) != witness:
                 raise Unavailable()
+        for ident, png in legacy_expert:
+            note("expert-visibility-proof")
+            check()
+            _verify_public_expert(expert_guest_read, ident, png)
         check()
         return result
     except LibraryCoverageUnavailable as error:

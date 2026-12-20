@@ -87,7 +87,7 @@ def build(db, readme, *, cutoff):
             files[file_name], files[preview_name] = profile, preview
             label = cursor_caption(kind, profile)
             headings.append(f"**{label}**")
-            images.append(f'<img src="{ASSETS}{preview_name}" alt="{label} cursor" width="78">')
+            images.append(f'<img src="{ASSETS}{preview_name}" alt="{label} cursor" width="59">')
             links.append(f"[Download]({ASSETS}{file_name})")
         if selected:
             credits = mini_creator_cells(stems)

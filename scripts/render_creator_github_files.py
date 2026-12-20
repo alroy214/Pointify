@@ -179,9 +179,6 @@ LIBRARY_UNLISTED_STEMS = frozenset({
     "cursor-ce98afabef95e5a864d82e043b95a9ad9c91e3246dbaa80f5035eb9a91d5344d",
     "cursor-29cc4072fbdccbc17404c20d8a539023b5e98138f1b9d8969d53c90775ab2a42",
     "cursor-3f6702271f285fe05ed855fdd670ca1fa192376ac5a808bad6eaffb0bd2e972f",
-    "cursor-bdc0921191fe6a5feadb94d191f0f3072dbd9026b06df6767dea1377bc3f4760",
-    "cursor-b4a7dbad0d66aeae641d28edf07fdfca6c3d1f7236a81053380816213b47b089",
-    "cursor-0caa3942eee0232a1203e34585125269fb70a16f49ee68d2cad5f9fe2400916b",
 })
 
 

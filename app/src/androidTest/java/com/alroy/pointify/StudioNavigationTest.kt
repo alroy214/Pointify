@@ -403,11 +403,11 @@ class StudioNavigationTest {
         compose.onNodeWithTag("editor-share")
             .assertIsEnabled()
             .assertTextEquals(editorMenuLabel(R.string.editor_share_design))
-        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        dismissEditorMenu("editor-share-image", "editor-export-menu")
         compose.onNodeWithTag("editor-export-menu").performScrollTo().performClick()
         compose.onNodeWithTag("editor-export-image").assertIsEnabled()
         compose.onNodeWithTag("editor-export").assertIsEnabled()
-        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        dismissEditorMenu("editor-export-image", "editor-overflow")
         compose.onNodeWithTag("editor-overflow").performScrollTo().performClick()
         compose.onNodeWithTag("editor-remove").assertIsEnabled()
         compose.onNodeWithTag("save-new-design").performClick()
@@ -427,6 +427,23 @@ class StudioNavigationTest {
         compose.onAllNodesWithText("Save").filterToOne(hasAnyAncestor(isDialog())).performClick()
         compose.waitUntil(10_000) {
             compose.onAllNodesWithText("Save your design").fetchSemanticsNodes().isEmpty()
+        }
+    }
+
+    private fun dismissEditorMenu(itemTag: String, nextTrigger: String) {
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        try {
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag(itemTag).fetchSemanticsNodes().isEmpty() &&
+                    compose.onAllNodesWithTag(nextTrigger).fetchSemanticsNodes().size == 1
+            }
+        } catch (error: ComposeTimeoutException) {
+            val tree = runCatching { compose.onRoot().printToString(maxDepth = 5) }
+                .getOrElse { it.message.orEmpty() }
+            throw AssertionError(
+                "Back did not dismiss $itemTag and reveal $nextTrigger in Customize:\n$tree",
+                error
+            )
         }
     }
 

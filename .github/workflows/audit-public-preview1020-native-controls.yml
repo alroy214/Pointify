@@ -1,0 +1,42 @@
+name: Verify public configured Preview 1020 without sign-in
+on:
+  push:
+    branches: [review/408-audit-public-1020-native-online-controls]
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.repository_id == '1485379041'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Attest only the exact public signed Preview 1020
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=https://github.com/alroy214/Pointify/releases/download/pointify-pr-254-50519725855-1
+          for entry in SHA256SUMS.txt Pointify.0.2.32.Preview.1020.apk; do
+            curl --proto '=https' --proto-redir '=https' --max-time 140 --max-filesize 150000000 -fsSL "$base/$entry" -o "$RUNNER_TEMP/$entry"
+          done
+          apk="$RUNNER_TEMP/Pointify.0.2.32.Preview.1020.apk"
+          python3 scripts/audit_public_preview1020_artifact.py "$apk" "$RUNNER_TEMP/SHA256SUMS.txt"
+          apksigner="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)"
+          test -x "$apksigner"
+          "$apksigner" verify --verbose "$apk" >/dev/null
+          echo "apk_signature_verifies=true"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: python3 scripts/smoke_public_preview1020_native_controls.py "$RUNNER_TEMP/Pointify.0.2.32.Preview.1020.apk"

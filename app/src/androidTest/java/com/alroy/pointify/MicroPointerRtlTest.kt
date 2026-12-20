@@ -50,27 +50,34 @@ class MicroPointerRtlTest {
     }
 
     @Test
-    fun pickerKeepsItsSelectionOnCancelAndOnlyRoundedTagShowsSize() {
+    fun pickerKeepsItsSelectionOnCancelAndShowsSizeForArrowAndRoundedTag() {
         val design = mutableStateOf(PointerDesign(microPointer = true))
         val original = PointerDesign(shape = Shape.LinkHand, microPointer = true)
-        val source = SavedPointer("local", "My Hand", original, createdLocally = true)
+        val source = SavedPointer("saved-vector", "My Hand", original, createdLocally = false)
+        val image = SavedPointer(
+            "saved-image",
+            "My Image",
+            original.copy(imageId = "00000000-0000-4000-8000-000000000003")
+        )
         compose.setContent {
             CompositionLocalProvider(
                 LocalLayoutDirection provides LayoutDirection.Rtl,
-                LocalMicroPointerProfiles provides listOf(source)
+                LocalMicroPointerProfiles provides listOf(source, image)
             ) {
                 MicroPointerOption(design.value) { design.value = it }
             }
         }
         val size = compose.onNodeWithContentDescription("Micro cursor size")
         val shapes = compose.onNodeWithTag("micro-pointer-shape")
-        size.assertDoesNotExist()
+        size.assertExists()
+        compose.onNodeWithTag("micro-pointer-preview").assertExists()
         shapes.performClick()
         compose.onNodeWithText("Arrow").assertIsSelected()
         compose.onNodeWithText("Dot").assertExists()
         compose.onNodeWithText("Diamond").assertExists()
         compose.onNodeWithText("Cancel", ignoreCase = true).performClick()
-        size.assertDoesNotExist()
+        size.assertExists()
+        compose.onNodeWithTag("micro-pointer-preview").assertExists()
 
         shapes.performClick()
         compose.onNodeWithText("Rounded tag").performClick()
@@ -78,13 +85,36 @@ class MicroPointerRtlTest {
         assertEquals(MicroPointerStyle.Rounded, design.value.microPointerStyle)
         shapes.performClick()
         compose.onNodeWithText("Rounded tag").assertIsSelected()
-        compose.onNodeWithText("Add from my cursors").performClick()
+        compose.onNodeWithText("Inception mode").performClick()
+        compose.onNodeWithText("My Image").performClick()
+        compose.runOnIdle {
+            assertEquals(image.design.imageId, design.value.localMicroPointerImage?.id)
+            assertEquals(null, design.value.microPointerSavedShape)
+        }
+        shapes.performClick()
+        compose.onNodeWithText("Inception mode").performClick()
         compose.onNodeWithText("My Hand").performClick()
         compose.runOnIdle {
             assertEquals(MicroPointerStyle.Saved, design.value.microPointerStyle)
             assertEquals(Shape.LinkHand, design.value.microPointerSavedShape)
             assertEquals(original, source.design)
         }
+    }
+
+    @Test
+    fun previewFollowsToggleAndInceptionIsHiddenWithNoSavedCursors() {
+        val design = mutableStateOf(PointerDesign())
+        compose.setContent { MicroPointerOption(design.value) { design.value = it } }
+        val preview = compose.onNodeWithTag("micro-pointer-preview")
+        val size = compose.onNodeWithContentDescription("Micro cursor size")
+        preview.assertDoesNotExist()
+        size.assertDoesNotExist()
+        compose.onNodeWithTag("micro-pointer-option").performClick()
+        preview.assertExists()
+        size.assertExists()
+        compose.onNodeWithTag("micro-pointer-shape").performClick()
+        compose.onNodeWithText("Inception mode").assertDoesNotExist()
+        compose.onNodeWithText("Arrow").assertIsSelected()
     }
 
     private fun assertMarkerIsInHalf(background: Color, lowerRight: Boolean) {

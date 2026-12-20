@@ -235,21 +235,12 @@ private fun PreviewGrid(i: Int, modifier: Modifier) {
 internal fun PointerPreview(d: PointerDesign, images: LocalImages, modifier: Modifier) {
     val bitmap by produceState<ImageBitmap?>(null, d, images) {
         value = withContext(Dispatchers.IO) {
-            var source: android.graphics.Bitmap? = null
-            try {
-                recoverOperation(onFailure = { error ->
-                    Log.w("Pointify", "Pointer preview rendering failed", error)
-                    null
-                }) {
-                    source = images.get(d.imageId)
-                    PointerRenderer.render(
-                        d,
-                        PointerLimits.PREVIEW_DENSITY,
-                        source
-                    ).bitmap.asImageBitmap()
-                }
-            } finally {
-                source?.recycle()
+            recoverOperation(onFailure = { error ->
+                Log.w("Pointify", "Pointer preview rendering failed", error)
+                null
+            }) {
+                PointerRenderer.renderLocal(d, PointerLimits.PREVIEW_DENSITY, images)
+                    .bitmap.asImageBitmap()
             }
         }
     }

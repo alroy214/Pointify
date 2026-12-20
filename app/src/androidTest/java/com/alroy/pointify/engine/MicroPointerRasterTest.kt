@@ -4,12 +4,16 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import androidx.test.platform.app.InstrumentationRegistry
 import com.alroy.pointify.animationKey
+import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.MicroPointer
 import com.alroy.pointify.core.MicroPointerStyle
 import com.alroy.pointify.core.PointerDesign
 import com.alroy.pointify.core.PointerRenderer
 import com.alroy.pointify.core.PointerRequest
+import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.core.StudioStore
+import com.alroy.pointify.withSavedMicroCursor
+import java.io.ByteArrayOutputStream
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -133,6 +137,83 @@ class MicroPointerRasterTest {
             larger.bitmap.recycle()
             source.recycle()
         }
+    }
+
+    @Test
+    fun defaultArrowRetainsItsLegacyExtentAndReallyResizesAroundTheSameTip() {
+        val source = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+        val arrow = PointerDesign(imageId = "arrow-test", microPointer = true)
+        val sizes = listOf(
+            arrow.copy(microPointerSize = .08f),
+            arrow,
+            arrow.copy(microPointerSize = .30f)
+        )
+        val rasters = sizes.map { PointerRenderer.render(it, 3f, source) }
+        try {
+            val (small, legacy, large) = rasters
+            val heights = rasters.map { occupiedHeight(it.bitmap) }
+            assertEquals(.22f, MicroPointer.sizeFraction(arrow), 0f)
+            assertEquals(legacy.bitmap.width * .22f, heights[1].toFloat(), 3f)
+            assertTrue(heights[0] < heights[1])
+            assertTrue(heights[1] < heights[2])
+            assertEquals(legacy.x, small.x, 0f)
+            assertEquals(legacy.y, small.y, 0f)
+            assertEquals(legacy.x, large.x, 0f)
+            assertEquals(legacy.y, large.y, 0f)
+        } finally {
+            rasters.forEach { it.bitmap.recycle() }
+            source.recycle()
+        }
+    }
+
+    @Test
+    fun savedStillArtStaysLocalAndMissingAssetFallsBackToArrow() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val images = LocalImages(context)
+        val art = Bitmap.createBitmap(32, 16, Bitmap.Config.ARGB_8888)
+        val bytes = ByteArrayOutputStream()
+        try {
+            art.eraseColor(Color.CYAN)
+            assertTrue(art.compress(Bitmap.CompressFormat.PNG, 100, bytes))
+        } finally {
+            art.recycle()
+        }
+        val id = images.importBytes(bytes.toByteArray())
+        try {
+            val saved = SavedPointer(
+                "image",
+                "Local image",
+                PointerDesign(imageId = id, hotspotX = .75f, hotspotY = .25f)
+            )
+            val cursor = PointerDesign(microPointer = true).withClickX(.4f).withClickY(.4f)
+            val selected = cursor.withSavedMicroCursor(saved)
+            val store = StudioStore(context)
+            val restored = store.decodeDraftSnapshot(store.encodeDraftSnapshot(selected))
+            assertEquals(selected, restored)
+            val local = PointerRenderer.renderLocal(restored, 3f, images)
+            val export = PointerRenderer.render(restored, 3f)
+            val normalArrow = PointerRenderer.render(cursor, 3f)
+            images.remove(id)
+            val fallback = PointerRenderer.renderLocal(restored, 3f, images)
+            try {
+                assertTrue(pixels(local.bitmap).contains(Color.CYAN))
+                assertFalse(pixels(export.bitmap).contains(Color.CYAN))
+                assertEquals(normalArrow.x, local.x, 0f)
+                assertEquals(normalArrow.y, local.y, 0f)
+                assertArrayEquals(pixels(normalArrow.bitmap), pixels(fallback.bitmap))
+            } finally {
+                listOf(local, export, normalArrow, fallback).forEach { it.bitmap.recycle() }
+            }
+        } finally {
+            images.remove(id)
+        }
+    }
+
+    private fun occupiedHeight(bitmap: Bitmap): Int {
+        val edge = bitmap.width
+        val data = pixels(bitmap)
+        val visibleRows = data.indices.filter { Color.alpha(data[it]) > 0 }.map { it / edge }
+        return visibleRows.last() - visibleRows.first() + 1
     }
 
     private fun assertMiniAtCorner(image: Bitmap, design: PointerDesign, x: Float, y: Float) {

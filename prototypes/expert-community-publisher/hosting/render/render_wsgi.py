@@ -97,7 +97,7 @@ def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, native_
     return app
 
 
-def create_app(*, visibility_dependencies=None):
+def create_app(*, visibility_dependencies=None, regular_gallery_credential=None):
     import os
     from functools import lru_cache
     from time import monotonic
@@ -114,8 +114,11 @@ def create_app(*, visibility_dependencies=None):
 
     @lru_cache(maxsize=1)
     def gateway():
+        options = {} if regular_gallery_credential is None else {
+            "regular_gallery_credential": regular_gallery_credential,
+        }
         return make_client_wsgi(supplier or adc_supplier(), "backup",
-                                worker=worker if worker_enabled else None)
+                                worker=worker if worker_enabled else None, **options)
 
     def client(env, start):
         # A missing ADC configuration doesn't break the staged health endpoint.

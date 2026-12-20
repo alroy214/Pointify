@@ -10,6 +10,26 @@ concurrency:
   group: pointify-preview-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
+  regular-gallery-typed-sender-fixture:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'review/408-typed-regular-gallery-sender'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Rehearse typed post-commit wake without network or secrets
+        run: |
+          set -euo pipefail
+          host="$GITHUB_WORKSPACE/prototypes/expert-community-publisher"
+          python -m pip install -r "$host/requirements.txt"
+          PYTHONPATH="$host:$host/hosting:$host/hosting/render:$GITHUB_WORKSPACE/prototypes/regular-gallery-final-artifact:$GITHUB_WORKSPACE/scripts" \
+            python -m unittest -v test_regular_gallery_dispatch
   quality:
     uses: ./.github/workflows/code-quality.yml
   validate:

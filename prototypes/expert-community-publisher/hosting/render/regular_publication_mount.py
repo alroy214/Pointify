@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import re
+from secrets import token_hex
 from selectors import DefaultSelector, EVENT_READ
 import subprocess
 import sys
@@ -119,7 +120,10 @@ def make_regular_wsgi(db, verify_claims, render_png):
             )
             # Render outside the transaction so a hide or erasure can win the race.
             candidate = render_observed_regular(first, render_png=render_png, enabled=True)
-            db.transact(lambda tx: (None, prepare_regular_first_writes(db, tx, actor, candidate, **inputs)))
+            stable_slot_candidate = token_hex(32)
+            db.transact(lambda tx: (None, prepare_regular_first_writes(
+                db, tx, actor, candidate, stable_slot_candidate=stable_slot_candidate, **inputs,
+            )))
         except Unavailable:
             return reply(start, "409 Conflict", "not_ready")
         except Exception:

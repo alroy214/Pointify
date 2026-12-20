@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   regular-png-bookworm-package:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'review/408-regular-render-bookworm-package'
+    if: github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'review/408-regular-render-bookworm-package' || github.head_ref == 'dot/408-private-regular-stable-slot')
     permissions:
       contents: read
     runs-on: ubuntu-latest
@@ -39,6 +39,11 @@ jobs:
               bash "$host/hosting/render/package-regular-png-bookworm.sh" "$bundle"
               python -I "$bundle/regular_png_readiness.py"
               PYTHONPATH="$bundle/regular-png-python:$bundle" python -m unittest -v test_firebase_gallery_regular_png
+              cp "$host/firestore_server.py" "$host/hosting/"{preview_mount,test_regular_publication_mount}.py "$bundle/"
+              cp "$host/hosting/render/"{render_wsgi,regular_publication_mount,regular_png_render_worker}.py "$bundle/"
+              cp /review/prototypes/regular-gallery-final-artifact/{regular_commit_prepare,regular_final_contract,regular_firestore_contract}.py "$bundle/"
+              POINTIFY_TEST_STAGED_REGULAR_PNG=1 PYTHONPATH="$bundle/regular-png-python:$bundle" \
+                python -m unittest -v test_regular_publication_mount
             '
   regular-first-publication-rules-fixture:
     # Temporary, isolated review harness; does not gate normal Android jobs.

@@ -4,6 +4,8 @@ Private candidate: regularGalleryHeads/{owner-slot} +
 regularGalleryOperations/{app-nonce}, exactly as the reviewed Android write.
 Private finalized v1: regularGalleryFinalOperations/{server-op},
 regularGalleryCurrent/{publication-key}, regularGalleryCanonicalPng/{server-op}.
+The Render first-finalization caller also creates a private source-slot binding.
+No public reader, retirement, or replacement of a bound slot is implemented here.
 Only the eventual authorized caller may commit prepared writes in the same
 transaction as the final read. Nothing here authenticates a request, opens a
 transaction, performs a commit, or adapts Expert operations.
@@ -138,16 +140,45 @@ def render_observed_regular(observed, *, render_png, enabled=False):
     return RegularPreparedRender(candidate, observed.gate_versions)
 
 
-def prepare_regular_first_writes(db, txn, actor, prepared, *, slot, candidate_nonce, enabled=False):
-    """Fresh reads and eligible write list, not a commit or positive receipt."""
-    if type(prepared) is not RegularPreparedRender or enabled is not True:
+def prepare_regular_first_writes(
+    db, txn, actor, prepared, *, slot, candidate_nonce, stable_slot_candidate, enabled=False,
+):
+    """Atomic first create, including private slot binding; never returns a public receipt."""
+    if (type(prepared) is not RegularPreparedRender or enabled is not True
+            or not _hex(stable_slot_candidate)):
         raise Unavailable()
     current = _observe(db, txn, actor, slot=slot, candidate_nonce=candidate_nonce, enabled=True)
     if current.gate_versions != prepared.gate_versions:
         raise Unavailable()
     plan = prepare_first_create(prepared.candidate, current.evidence, enabled=True)
-    if plan is None:
+    # This deterministic locator is strictly private; it is not the random stable ID.
+    design = f"{actor.uid}_{slot}"
+    path = ("regularGalleryStableSlots", _opaque("pointify-regular-private-slot-v1", design))
+    (binding,) = db.read(txn, path, require_complete=True)
+    work = current.links.work
+    expected = {
+        "schema": 1,
+        "designId": design,
+        "authGeneration": work.auth_generation,
+        "incarnation": work.incarnation,
+        "operationId": work.operation,
+        "sourceVersion": current.evidence.source.version,
+        "pngSha256": prepared.candidate.png_digest,
+    }
+    if binding is not None:
+        stable_id = binding.fields.get("stableId")
+        if (plan is not None or not _hex(stable_id) or type(binding.fields.get("schema")) is not int
+                or type(binding.fields.get("authGeneration")) is not int
+                or binding.fields != expected | {"stableId": stable_id}
+                or binding.version != current.evidence.final.version):
+            raise Unavailable()
         return []
-    return [db.write(path, data, exists=False) for path, data in (
-        (current.links.final, plan.final), (current.links.pointer, plan.pointer), (current.links.png, plan.sidecar),
+    if plan is None:
+        # Older finalized groups without the original atomic binding are not silently backfilled.
+        raise Unavailable()
+    return [db.write(target, data, exists=False) for target, data in (
+        (current.links.final, plan.final),
+        (current.links.pointer, plan.pointer),
+        (current.links.png, plan.sidecar),
+        (path, expected | {"stableId": stable_slot_candidate}),
     )]

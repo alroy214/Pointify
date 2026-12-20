@@ -208,7 +208,31 @@ class GithubRegularReadTests(unittest.TestCase):
         self.assertEqual(expected_profile, b64decode(saved.pop("profileBase64"), validate=True))
         self.assertEqual(sha256(expected_png).hexdigest(), saved["pngSha256"])
         self.assertEqual(sha256(expected_profile).hexdigest(), saved["profileSha256"])
+        desc = saved.pop("descriptor")
+        self.assertEqual(desc["publishedAt"], "2026-01-01T00:00:01.000000000Z")
+        self.assertEqual(desc["caption"], "Vector")
+        self.assertEqual(desc["kind"], "vector")
+        self.assertRegex(desc["stem"], r"^cursor-[a-f0-9]{64}$")
+        self.assertNotIn("creatorAlias", desc)
         self.assertEqual(("200 OK", saved), request(gate.ROUTE))
+
+        verified_alias = "a" * 32
+        handle = "cosmic_otter_1234"
+        items = ["9" * 32]
+        current_config = db.rows[("config", "community")]
+        db.rows[("config", "community")] = Document(initial, current_config.fields | {"publicCreatorSplitEnabled": True})
+        db.rows[("publicCreatorIndexBindings", verified_alias)] = Document(initial, {
+            "schema": 1, "uid": uid, "generation": 1_740_000_000_000,
+            "vectorMarker": False, "ownerMarker": False, "items": items,
+        })
+        db.rows[("publicCreatorProfiles", verified_alias)] = Document(initial, {
+            "alias": verified_alias, "name": "@" + handle, "items": items,
+        })
+        db.rows[("profiles", uid)] = Document(initial, {"handle": handle, "displayName": handle})
+        wsgi = render.create_render_wsgi(lambda *_: [], regular_proof=gate._make_lookup(
+            db, jwks, enabled=True, reviewed_alias_for=lambda requested: verified_alias if requested == STABLE else None,
+        ))
+        self.assertEqual(desc | {"creatorAlias": verified_alias}, request(gate.ASSETS_ROUTE)[1]["descriptor"])
         hidden = "2026-01-01T00:00:03Z"
         db.rows[design] = Document(hidden, source.fields | {
             "status": "hidden", "updatedAt": Timestamp(hidden),
@@ -216,6 +240,20 @@ class GithubRegularReadTests(unittest.TestCase):
                                 "incarnation": Timestamp(created), "hiddenAt": Timestamp(hidden)},
         })
         self.assertEqual(("200 OK", {"visibility": "retired"}), request(gate.ASSETS_ROUTE))
+
+    def test_transport_drops_invalid_or_private_descriptor_instead_of_widening_schema(self):
+        png, profile = b"fixture bytes", b"fixture profile"
+        record = {"visibility": "current", "png": png, "profile": profile,
+                  "pngSha256": sha256(png).hexdigest(), "profileSha256": sha256(profile).hexdigest()}
+        public = {"kind": "vector", "publishedAt": "2026-01-01T00:00:01.000000000Z",
+                  "caption": "Vector", "stem": "cursor-" + "d" * 64}
+        for bad in ({"uid": "do not export"}, {"caption": "private title"},
+                    {"publishedAt": "unknown"}, {"creatorAlias": "not-reviewed-format"}):
+            with self.assertRaises(ValueError):
+                gate._asset_reply(record | {"descriptor": public | bad})
+        with self.assertRaises(ValueError):
+            gate._asset_reply({"visibility": "retired", "descriptor": public})
+        self.assertEqual({"visibility": "retired"}, gate._asset_reply({"visibility": "retired"}))
 
     def test_access_scoped_transport_stops_expired_or_mutating_requests_before_credentials(self):
         def token():

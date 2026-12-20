@@ -82,19 +82,24 @@ def _current_public_row(db, tx, collection, source, owners):
     return True
 
 
-def _review_visible_sources(db, tx, check):
+def _review_visible_sources(db, tx, check, *, note=lambda *_: None):
     """Private in-transaction seam. Do not serialize the returned source rows."""
     if db.prefix != PREFIX or not _transaction(tx):
         raise Unavailable()
+    note("configuration")
     community, gallery = db.read(tx, ("config", "community"), ("config", "communityGallery"),
                                  mask=["enabled", "publicReadEnabled"], require_complete=True)
     if (community is None or gallery is None or community.fields.get("enabled") is not True
             or community.fields.get("publicReadEnabled") is not True or gallery.fields.get("enabled") is not True):
         raise Unavailable()
-    inventory = [(collection, _scan(db, tx, collection, check)) for collection in COLLECTIONS]
+    inventory = []
+    for collection in COLLECTIONS:
+        note("regular-scan" if collection == "designs" else "expert-scan")
+        inventory.append((collection, _scan(db, tx, collection, check)))
     owners = {}
     eligible = {}
     for collection, rows in inventory:
+        note("regular-visibility-proof" if collection == "designs" else "expert-visibility-proof")
         current = []
         for row in rows:
             check()

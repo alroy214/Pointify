@@ -15,7 +15,8 @@ from firebase_library_source_snapshot import _query
 from firebase_library_transport_scope import allows_catalog_operation
 from firestore_server import Document, Firestore, FirestoreError
 from regular_gallery_github_read import AUDIENCE as ITEM_AUDIENCE, ENVIRONMENT as ITEM_ENV, ISSUER, _JwksUnavailable
-from render_wsgi import REGULAR_ASSETS, REGULAR_PROOF, create_app, create_render_wsgi
+from render_wsgi import (REGULAR_ASSETS, REGULAR_PROOF, _catalog_backend_denial, _catalog_log_last,
+                         create_app, create_render_wsgi)
 from test_firebase_library_exact_top import CUTOFF, date, populated
 
 
@@ -31,12 +32,13 @@ class CatalogSnapshotAuthTest(unittest.TestCase):
         self.jwks = Mock(get_signing_key=Mock(return_value=SimpleNamespace(key=self.key.public_key())))
 
     def request(self, *, override=None, body=b"{}", key=None, enabled=True, query="", diagnostic=None,
-                header=None):
+                header=None, backend_diagnostic=None):
         issued = int(time())
         claims = catalog.CLAIMS | {"iss": ISSUER, "aud": catalog.AUDIENCE, "iat": issued,
                                    "nbf": issued - 1, "exp": issued + 300} | (override or {})
         token = jwt.encode(claims, key or self.key, algorithm="RS256", headers={"kid": "synthetic"} | (header or {}))
-        lookup = catalog._make_catalog(self.factory, self.jwks, enabled=enabled, cutoff=lambda: CUTOFF, diagnostic=diagnostic)
+        lookup = catalog._make_catalog(self.factory, self.jwks, enabled=enabled, cutoff=lambda: CUTOFF, diagnostic=diagnostic,
+                                       backend_diagnostic=backend_diagnostic)
         served = create_render_wsgi(lambda *_: [], catalog_snapshot=lookup)
         response = []
         data = b"".join(served({
@@ -183,9 +185,40 @@ class CatalogSnapshotAuthTest(unittest.TestCase):
     def test_missing_asset_is_generic_unavailable_not_empty_list(self):
         row = self.db.rows[self.first]
         self.db.rows[self.first] = Document(row.version, {k: v for k, v in row.fields.items() if k != "payload"})
-        status, body = self.request()
+        diagnostic = Mock()
+        status, body = self.request(backend_diagnostic=diagnostic)
         self.assertEqual(status[0], "503 Service Unavailable")
         self.assertEqual(body, {"status": "unavailable"})
+        diagnostic.assert_called_once_with("expert-exact-asset", "unavailable")
+
+    def test_auth_denials_do_not_emit_backend_diagnostics(self):
+        diagnostic = Mock()
+        self.assertEqual(self.request(override={"sub": "bad"}, backend_diagnostic=diagnostic)[0][0], "403 Forbidden")
+        diagnostic.assert_not_called()
+
+    def test_backend_phase_distinguishes_transport_access_and_proof(self):
+        diagnostic = Mock()
+        for fault, stage, reason in (
+            ("PERMISSION_DENIED", "transaction-open", "backend-access"),
+            ("READ_SCOPE", "transaction-open", "local-scope"),
+            ("PRIVATE_FIRESTORE_FIXTURE_ERROR", "transaction-open", "backend-error"),
+        ):
+            diagnostic.reset_mock()
+            with patch.object(self.db, "transact", side_effect=FirestoreError(fault)):
+                self.assertEqual(self.request(backend_diagnostic=diagnostic)[1], {"status": "unavailable"})
+            diagnostic.assert_called_once_with(stage, reason)
+            self.assertNotIn("PRIVATE_FIRESTORE_FIXTURE_ERROR", repr(diagnostic.call_args))
+
+    def test_backend_logs_fixed_values_only_once_per_stage_and_reason(self):
+        with patch.dict(_catalog_log_last, clear=True), self.assertLogs("gunicorn.error") as log:
+            _catalog_backend_denial("configuration", "unavailable")
+            _catalog_backend_denial("configuration", "unavailable")
+            _catalog_backend_denial("configuration", "PRIVATE_FIELD_NEVER_LOG")
+            _catalog_backend_denial("PRIVATE_FIELD_NEVER_LOG", "backend-access")
+            _catalog_backend_denial("configuration", "backend-access")
+        self.assertEqual(len(log.output), 2)
+        self.assertTrue(log.output[0].endswith("catalog-read-unavailable phase=configuration reason=unavailable"))
+        self.assertTrue(log.output[1].endswith("catalog-read-unavailable phase=configuration reason=backend-access"))
 
     def test_catalog_datastore_scope_is_distinct_read_only_and_exact(self):
         db = Firestore("pointify-community-preview", oauth_token=lambda: self.fail("no credential needed"),

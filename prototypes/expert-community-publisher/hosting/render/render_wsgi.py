@@ -1,5 +1,7 @@
 """Render Free backup-only adapter for the shared Pointify Preview worker."""
-from threading import BoundedSemaphore
+import logging
+from threading import BoundedSemaphore, Lock
+from time import monotonic as _clock
 
 from preview_mount import client_env, client_path, enabled, request_shape
 
@@ -33,6 +35,31 @@ def _configured_gallery_runtime(env, preview_enabled):
     # An explicitly provisioned secret is needed here; its authorization is enforced by GitHub,
     # not by its spelling or presence. Do not use historical/shared secrets as fallbacks.
     return catalog, lambda: token
+
+
+_CATALOG_FAILURE_PHASES = frozenset({
+    "backend-init", "transaction-open", "configuration", "regular-scan", "expert-scan",
+    "regular-visibility-proof", "expert-visibility-proof", "publication-date",
+    "regular-exact-asset", "expert-exact-asset", "transaction-close", "output-proof",
+})
+_CATALOG_FAILURE_REASONS = frozenset({
+    "unavailable", "backend-access", "local-scope", "read-limit", "read-timeout",
+    "backend-precondition", "backend-quota", "backend-error", "backend-transport",
+})
+_catalog_log_lock = Lock()
+_catalog_log_last = {}
+
+
+def _catalog_backend_denial(phase, reason):
+    if phase not in _CATALOG_FAILURE_PHASES or reason not in _CATALOG_FAILURE_REASONS:
+        return
+    with _catalog_log_lock:
+        now = _clock()
+        key = (phase, reason)
+        if now - _catalog_log_last.get(key, float("-inf")) < 60:
+            return
+        _catalog_log_last[key] = now
+    logging.getLogger("gunicorn.error").warning("catalog-read-unavailable phase=%s reason=%s", phase, reason)
 
 
 def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, native_visibility=None, gallery=None,
@@ -236,12 +263,16 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
                 read_deadline=monotonic() + 40, catalog_snapshot=True,
             )
 
-        return make_github_gallery_catalog(db_for_catalog, enabled=True)
+        return make_github_gallery_catalog(db_for_catalog, enabled=True, backend_diagnostic=_catalog_backend_denial)
 
     def catalog(env, start):
         try:
             return catalog_gateway()(env, start)
         except Exception:
+            try:
+                _catalog_backend_denial("backend-init", "unavailable")
+            except Exception:
+                pass
             payload = b'{"status":"unavailable"}'
             start("503 Service Unavailable", [("Content-Type", "application/json"),
                   ("Cache-Control", "no-store"), ("Content-Length", str(len(payload)))])

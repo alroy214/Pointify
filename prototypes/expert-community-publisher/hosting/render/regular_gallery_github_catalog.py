@@ -61,7 +61,7 @@ def _public_record(snapshot):
     return {"schema": 1, "proof": proof, "items": items}
 
 
-def _make_catalog(db_factory, jwks, *, enabled, cutoff, diagnostic=None):
+def _make_catalog(db_factory, jwks, *, enabled, cutoff, diagnostic=None, backend_diagnostic=None):
     def app(env, start):
         if (enabled is not True or env.get("PATH_INFO") != ROUTE
                 or env.get("REQUEST_METHOD") != "POST" or env.get("QUERY_STRING", "")):
@@ -76,21 +76,37 @@ def _make_catalog(db_factory, jwks, *, enabled, cutoff, diagnostic=None):
                 raise ValueError("not an empty fixed-scope request")
         except (KeyError, OSError, TypeError, ValueError):
             return _reply(start, "400 Bad Request", {"status": "invalid_request"})
+        phase, reason = "backend-init", "unavailable"
+
+        def note(stage, detail=None):
+            nonlocal phase, reason
+            if stage is not None:
+                phase = stage
+            if detail is not None:
+                reason = detail
+
         try:
             db = db_factory()
             if getattr(db, "prefix", None) != PREFIX:
                 raise ValueError("unexpected catalog transport")
-            snapshot = review_exact_public_top_three_snapshot(db, cutoff=cutoff(), enabled=True)
+            snapshot = review_exact_public_top_three_snapshot(db, cutoff=cutoff(), enabled=True, note=note)
+            phase = "output-proof"
             payload = _public_record(snapshot)
         except Exception:
+            if backend_diagnostic is not None:
+                try:
+                    backend_diagnostic(phase, reason)
+                except Exception:
+                    pass
             return _reply(start, "503 Service Unavailable", {"status": "unavailable"})
         return _reply(start, "200 OK", payload)
     return app
 
 
-def make_github_gallery_catalog(db_factory, *, enabled=False):
+def make_github_gallery_catalog(db_factory, *, enabled=False, backend_diagnostic=None):
     """Stock Gunicorn disables this route; no repository workflow/env is provisioned here."""
     def cutoff():
         return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
     return _make_catalog(db_factory, _FixedGithubKeys() if enabled is True else None,
-                         enabled=enabled, cutoff=cutoff, diagnostic=_log_catalog_denial)
+                         enabled=enabled, cutoff=cutoff, diagnostic=_log_catalog_denial,
+                         backend_diagnostic=backend_diagnostic)

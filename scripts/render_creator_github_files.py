@@ -182,7 +182,7 @@ LIBRARY_UNLISTED_STEMS = frozenset({
 })
 
 
-def _library_card_tables(rows):
+def _library_card_tables(rows, *, cursor_prefix="cursors/", creator_label=None):
     tables = []
     for offset in range(0, len(rows), 3):
         cards = rows[offset:offset + 3]
@@ -191,11 +191,11 @@ def _library_card_tables(rows):
             cells = [cell(row) for row in cards] + [" "] * (3 - len(cards))
             return "| " + " | ".join(cells) + " |"
 
-        names = table_row(lambda r: f"**[{r['caption']}](cursors/{r['stem']}.md)**")
-        images = table_row(lambda r: f'<a href="cursors/{r["stem"]}.md">'
+        names = table_row(lambda r: f"**[{r['caption']}]({cursor_prefix}{r['stem']}.md)**")
+        images = table_row(lambda r: f'<a href="{cursor_prefix}{r["stem"]}.md">'
                            + _library_image(r["stem"], r["caption"], 47, square=True) + "</a>")
         downloads = table_row(lambda r: f"[Download]({LIBRARY_RELEASE}{r['stem']}.pointify)")
-        tables.append("\n".join([names, "| :---: | :---: | :---: |", images, table_row(lambda _: LIBRARY_CREATOR_PLACEHOLDER), downloads]))
+        tables.append("\n".join([names, "| :---: | :---: | :---: |", images, table_row(creator_label or (lambda _: LIBRARY_CREATOR_PLACEHOLDER)), downloads]))
     return tables
 
 
@@ -245,3 +245,66 @@ def render_public_cursor_library(*, regular, expert, public_assets, previous_ste
     files[f"{LIBRARY_DIR}/README.md"] = "\n\n".join(body) + "\n"
     retired = tuple(sorted(previous_stems - stems))
     return files, tuple(f"{LIBRARY_DIR}/cursors/{stem}.md" for stem in retired), retired
+
+
+LIBRARY_CREATOR_HANDLE = re.compile(r"[a-z0-9_]{3,40}")
+
+
+def render_verified_library_creator_views(*, regular, expert, public_assets, creators, revision):
+    """Stage same-layout creator views from an independently verified public join.
+
+    A trusted source attests the full current publicly linked inventory for
+    each alias, and that its handle is public. This renderer does not perform
+    that join and cannot publish or authorize any profile. The existing writer
+    does not consume these review-only files.
+    """
+    if (type(creators) is not tuple or type(revision) is not str or not revision
+            or type(public_assets) is not dict):
+        raise Unavailable()
+    stems = set()
+    lists = (_library_source(regular, kind="vector", public_assets=public_assets, stems=stems),
+             _library_source(expert, kind="expert", public_assets=public_assets, stems=stems))
+    if regular["revision"] != revision or expert["revision"] != revision:
+        raise Unavailable()
+    by_stem, aliases, handles, files = {}, set(), set(), {}
+    for creator in creators:
+        if (type(creator) is not dict or creator.keys() != {"alias", "publicHandle", "complete", "stems"}
+                or creator["complete"] is not True or type(creator["stems"]) is not frozenset):
+            raise Unavailable()
+        alias, handle, owned = _alias(creator["alias"]), creator["publicHandle"], creator["stems"]
+        if (type(handle) is not str or not LIBRARY_CREATOR_HANDLE.fullmatch(handle)
+                or alias in aliases or handle in handles or not owned or not owned <= stems
+                or any(stem in by_stem for stem in owned)):
+            raise Unavailable()
+        aliases.add(alias)
+        handles.add(handle)
+        for stem in owned:
+            by_stem[stem] = alias, handle
+        profile = [f"<h1>{handle}</h1>", "[Back to the full gallery](../../README.md)"]
+        for (_, label), (dated, undated) in zip(LIBRARY_SECTIONS, lists):
+            selected = [row for row in dated + undated if row["stem"] in owned]
+            if selected:
+                profile.append(f"## {label}")
+                profile.extend(_library_card_tables(selected, cursor_prefix="../../cursors/",
+                                                   creator_label=lambda _: f"Creator: {handle}"))
+        files[f"{LIBRARY_DIR}/creators/{alias}/README.md"] = "\n\n".join(profile) + "\n"
+
+    def link(row):
+        identity = by_stem.get(row["stem"])
+        if identity is None:
+            return LIBRARY_CREATOR_PLACEHOLDER
+        alias, handle = identity
+        return f"Creator: [`{handle}`](creators/{alias}/)"
+
+    gallery = ["# Pointify Community Cursor Library", "Browse public Regular and Expert cursors.",
+               "[Back to Pointify](../../README.md)"]
+    for (_, label), (dated, undated) in zip(LIBRARY_SECTIONS, lists):
+        gallery.append(f"## {label}")
+        visible_dated = [row for row in dated if row["stem"] not in LIBRARY_UNLISTED_STEMS]
+        visible_undated = [row for row in undated if row["stem"] not in LIBRARY_UNLISTED_STEMS]
+        if not (visible_dated or visible_undated):
+            gallery.append("No cursors listed in this category yet.")
+        gallery.extend(_library_card_tables(visible_dated, creator_label=link))
+        gallery.extend(_library_card_tables(visible_undated, creator_label=link))
+    files[f"{LIBRARY_DIR}/README.md"] = "\n\n".join(gallery) + "\n"
+    return files

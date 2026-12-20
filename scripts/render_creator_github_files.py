@@ -182,6 +182,21 @@ LIBRARY_UNLISTED_STEMS = frozenset({
 })
 
 
+# Preserve display titles for exact artwork already reviewed in the public library.
+LIBRARY_DISPLAY_TITLES = {
+    "cursor-bdc0921191fe6a5feadb94d191f0f3072dbd9026b06df6767dea1377bc3f4760": "Fire",
+    "cursor-b4a7dbad0d66aeae641d28edf07fdfca6c3d1f7236a81053380816213b47b089": "Neon Alien",
+    "cursor-0caa3942eee0232a1203e34585125269fb70a16f49ee68d2cad5f9fe2400916b": "Unicorn",
+    "cursor-6865927be3fddb4d66e299dafaaf57e81a351b715f7238fe9cb5ee47beb0018c": "Ember",
+    "cursor-981043f2d1c20330554a805335e5371fb00f7debe67fcf26a4ca9b0ceaa07e15": "Golden Arrow",
+    "cursor-db92854851448cc1bad0fd02b078aecd0973de1ad55365b890732088fa92dcae": "Aqua Spark",
+}
+
+
+def _library_title(row):
+    return LIBRARY_DISPLAY_TITLES.get(row["stem"], row["caption"])
+
+
 def _library_card_tables(rows):
     tables = []
     for offset in range(0, len(rows), 3):
@@ -191,9 +206,9 @@ def _library_card_tables(rows):
             cells = [cell(row) for row in cards] + [" "] * (3 - len(cards))
             return "| " + " | ".join(cells) + " |"
 
-        names = table_row(lambda r: f"**[{r['caption']}](cursors/{r['stem']}.md)**")
+        names = table_row(lambda r: f"**[{_library_title(r)}](cursors/{r['stem']}.md)**")
         images = table_row(lambda r: f'<a href="cursors/{r["stem"]}.md">'
-                           + _library_image(r["stem"], r["caption"], 47, square=True) + "</a>")
+                           + _library_image(r["stem"], _library_title(r), 47, square=True) + "</a>")
         downloads = table_row(lambda r: f"[Download]({LIBRARY_RELEASE}{r['stem']}.pointify)")
         tables.append("\n".join([names, "| :---: | :---: | :---: |", images, table_row(lambda _: LIBRARY_CREATOR_PLACEHOLDER), downloads]))
     return tables
@@ -222,7 +237,7 @@ def render_public_cursor_library(*, regular, expert, public_assets, previous_ste
             "[Back to Pointify](../../README.md)"]
 
     def append_cursor(row, name):
-        stem, caption = row["stem"], row["caption"]
+        stem, caption = row["stem"], _library_title(row)
         href = f"cursors/{stem}.md"
         files[f"{LIBRARY_DIR}/{href}"] = "\n\n".join((
             f"# {caption}", f"Type: {name}", LIBRARY_CREATOR_PLACEHOLDER,

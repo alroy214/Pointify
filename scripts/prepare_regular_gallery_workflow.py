@@ -19,6 +19,7 @@ WORKFLOW_REF = REPO + "/.github/workflows/community-gallery-hourly.yml@" + REF
 _SELECTOR = re.compile(r"[a-f0-9]{64}")
 _TOKEN = re.compile(r"[A-Za-z0-9._~+/-]{1,8192}={0,2}")
 _ACTIONS_HOST = re.compile(r"(?:[a-z0-9-]+\.)+actions\.githubusercontent\.com")
+_ROOTED_ACTION_PATH = re.compile(r"/[A-Za-z0-9._~!$&'()*+,;=:@/-]{1,2047}")
 
 
 class OidcReadUnavailable(Unavailable):
@@ -59,13 +60,18 @@ def _mint_job_token(env, audience):
         raise OidcReadUnavailable("oidc-endpoint-missing")
     phase = "oidc-endpoint-rejected"
     try:
+        # Reject raw characters urlsplit might otherwise silently strip.
+        if any(ord(char) <= 32 or ord(char) == 127 or char == "\\" for char in endpoint):
+            raise Unavailable()
         base = urlsplit(endpoint)
         if (len(endpoint) > 4096 or base.scheme != "https" or not _ACTIONS_HOST.fullmatch(base.hostname or "")
                 or base.username is not None or base.password is not None or base.port not in (None, 443)
                 or base.fragment):
             raise Unavailable()
         phase = "oidc-path-rejected"
-        if not base.path.startswith("/") or not base.path.endswith("/oidctoken"):
+        # GitHub supplies this path opaquely; no specific service route suffix is contractual.
+        if (not _ROOTED_ACTION_PATH.fullmatch(base.path) or "//" in base.path
+                or any(segment in (".", "..") for segment in base.path.split("/")[1:])):
             raise Unavailable()
         phase = "oidc-query-rejected"
         if any(key == "audience" for key, _ in parse_qsl(base.query, max_num_fields=16)):

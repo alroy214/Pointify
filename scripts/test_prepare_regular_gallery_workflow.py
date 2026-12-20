@@ -70,6 +70,31 @@ class RegularWorkflowTests(unittest.TestCase):
             self.assertIs(pair, workflow.prepare_from_workflow(ENV))
         opener.return_value.open.assert_called_once()
 
+    def test_opaque_provider_paths_keep_exact_origin_and_query(self):
+        for path in ("/_apis/distributedtask/hubs/build/plans/id/jobs/id/token",
+                     "/_services/actions/oidc/v2/request-id/"):
+            with self.subTest(path=path), patch.object(workflow, "build_opener") as opener:
+                def reply(req, timeout):
+                    self.assertEqual("vstoken.actions.githubusercontent.com", urlsplit(req.full_url).hostname)
+                    self.assertEqual(path, urlsplit(req.full_url).path)
+                    self.assertEqual({"source": ["job"], "audience": [workflow.AUDIENCE]},
+                                     parse_qs(urlsplit(req.full_url).query))
+                    return Reply(req.full_url)
+                opener.return_value.open.side_effect = reply
+                url = "https://vstoken.actions.githubusercontent.com" + path + "?source=job"
+                self.assertEqual("synthetic.jwt.fixture",
+                                 workflow._request_token(ENV | {"ACTIONS_ID_TOKEN_REQUEST_URL": url}, workflow.AUDIENCE))
+
+    def test_hostile_and_noncanonical_provider_paths_never_send_token(self):
+        for path in ("/safe/../target", "/safe/./target", "//other.invalid/p",
+                     "/safe/%2e%2e/target", "/safe/%2Ftarget", "/safe/%5cother",
+                     "/safe\\other", "/safe\nother", "/safe/ /other", "/" + "a" * 2048):
+            with self.subTest(path=path), patch.object(workflow, "build_opener") as opener:
+                with self.assertRaises(Unavailable):
+                    url = "https://vstoken.actions.githubusercontent.com" + path
+                    workflow._request_token(ENV | {"ACTIONS_ID_TOKEN_REQUEST_URL": url}, workflow.AUDIENCE)
+                opener.assert_not_called()
+
     def test_token_endpoint_rejects_unrelated_host(self):
         with patch.object(workflow, "build_opener") as opener, self.assertRaises(Unavailable):
             workflow._request_token(

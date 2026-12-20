@@ -1,12 +1,14 @@
 """Scoped offline contract tests; the PNG adapter is a fixture, not a Render backend."""
 from dataclasses import replace
 from hashlib import sha256
+from types import SimpleNamespace
 import io
 import unittest
+from unittest.mock import patch
 
 from PIL import Image
 
-from firebase_gallery_regular_png import Unavailable, materialize, plan_create
+from firebase_gallery_regular_png import Unavailable, materialize, materialize_cairo, plan_create
 from firebase_gallery_vector import vector_profile, vector_svg
 
 REVISION = "1" * 64
@@ -89,6 +91,47 @@ class RegularGalleryPNGTests(unittest.TestCase):
         result = self.render(fixture_png())
         with self.assertRaises(Unavailable):
             self.plan(replace(result, png=b"not a png"))
+
+
+class CairoRegularGalleryPNGTests(unittest.TestCase):
+    def materialize(self, record=RECORD, *, enabled=True):
+        return materialize_cairo(record, trusted_revision=REVISION, owner_visible=True, enabled=enabled)
+
+    def test_missing_backend_or_unapproved_version_is_unavailable(self):
+        for error in (ModuleNotFoundError("cairosvg"), OSError("native cairo missing")):
+            with patch("firebase_gallery_regular_png.import_module", side_effect=error):
+                with self.assertRaisesRegex(Unavailable, "Cairo renderer unavailable"):
+                    self.materialize()
+        wrong = SimpleNamespace(__version__="unapproved", svg2png=lambda **_: self.fail("wrong version"))
+        with patch("firebase_gallery_regular_png.import_module", return_value=wrong):
+            with self.assertRaisesRegex(Unavailable, "Cairo renderer unavailable"):
+                self.materialize()
+
+    def test_default_off_and_unsafe_recipe_do_not_import_backend(self):
+        with patch("firebase_gallery_regular_png.import_module") as backend:
+            with self.assertRaises(Unavailable):
+                self.materialize(enabled=False)
+            with self.assertRaises(Unavailable):
+                self.materialize(RECORD | {"pointer": RECORD["pointer"] | {"shape": "<svg>"}})
+            backend.assert_not_called()
+
+    def test_real_arrow_pixels_and_exact_gallery_png_bytes(self):
+        from cairosvg import svg2png
+
+        result = self.materialize()
+        source = vector_svg(vector_profile(RECORD, owner_visible=True))
+        expected = svg2png(bytestring=source, output_width=100, output_height=100, unsafe=False)
+        self.assertEqual(result.png, self.materialize().png)
+        self.assertEqual(result.sha256, sha256(result.png).hexdigest())
+        self.assertNotEqual(result.png, expected)
+        with Image.open(io.BytesIO(expected)) as native:
+            original_pixels = native.convert("RGBA").tobytes()
+        with Image.open(io.BytesIO(result.png)) as image:
+            pixels = image.convert("RGBA")
+            self.assertEqual((image.format, image.size), ("PNG", (100, 100)))
+            self.assertEqual(pixels.tobytes(), original_pixels)
+            self.assertEqual(pixels.getpixel((0, 0)), (0, 0, 0, 0))
+            self.assertEqual(pixels.getpixel((22, 34)), (255, 255, 255, 230))
 
 
 if __name__ == "__main__":

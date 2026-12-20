@@ -1,6 +1,8 @@
 """Offline Regular gallery PNG contract. This module cannot authenticate, save or dispatch."""
 from dataclasses import dataclass
 from hashlib import sha256
+from importlib import import_module
+from io import BytesIO
 import json
 import re
 
@@ -8,6 +10,7 @@ from expert_media_ingest import MAX_BYTES, PNG, Reject, _verify_actual
 from firebase_gallery_vector import Unavailable, vector_profile, vector_svg
 
 REVISION = re.compile(r"[0-9a-f]{64}")
+CAIROSVG_VERSION = "2.8.2"
 
 
 @dataclass(frozen=True)
@@ -70,3 +73,37 @@ def plan_create(candidate, *, current_record, trusted_revision, owner_visible, e
     if type(existing) is not Preview or existing != candidate:
         raise Unavailable()
     return None
+
+
+def materialize_cairo(record, *, trusted_revision, owner_visible, enabled=False):
+    """Optional adapter, with no import or work unless materialize accepts the recipe.
+
+    The approved host must supply pinned CairoSVG and a verified native libcairo;
+    a Python dependency alone cannot prove byte parity on another host.
+    """
+    def render_validated_svg(svg):
+        try:
+            backend = import_module("cairosvg")
+            if backend.__version__ != CAIROSVG_VERSION:
+                raise Unavailable("Regular gallery Cairo renderer unavailable")
+            raw = backend.svg2png(bytestring=svg, output_width=100, output_height=100, unsafe=False)
+            if type(raw) is not bytes or not 1 <= len(raw) <= MAX_BYTES:
+                raise Unavailable()
+            from PIL import Image
+
+            with Image.open(BytesIO(raw), formats=("PNG",)) as decoded:
+                if decoded.size != (100, 100) or decoded.n_frames != 1:
+                    raise Unavailable()
+                rgba = decoded.convert("RGBA").tobytes()
+            # Cairo adds ancillary metadata. Re-encode unchanged pixels in a clean
+            # container accepted by our existing strict PNG validator.
+            result = BytesIO()
+            Image.frombytes("RGBA", (100, 100), rgba).save(result, format="PNG", compress_level=9)
+            return result.getvalue()
+        except (ImportError, OSError, RuntimeError, ValueError, AttributeError):
+            raise Unavailable("Regular gallery Cairo renderer unavailable") from None
+
+    return materialize(
+        record, trusted_revision=trusted_revision, owner_visible=owner_visible,
+        render_png=render_validated_svg, enabled=enabled,
+    )

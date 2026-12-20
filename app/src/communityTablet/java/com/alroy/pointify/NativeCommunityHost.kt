@@ -135,6 +135,7 @@ private fun MountNativeCommunitySession(
                         config.expertMediaEnabled
                     }.orEmpty(),
                     regularFinalizationOrigin = config.regularFinalizationOrigin,
+                    regularReceipts = config.regularReceipts,
                     onSessionInvalidated = state::clearGallery
                 )
             }.getOrNull()

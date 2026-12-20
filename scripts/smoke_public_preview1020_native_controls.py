@@ -194,16 +194,29 @@ def create_and_confirm(recipe):
         tap(("More design actions",))
         tap(("Save as New Design",))
     locate(("Save your design",))
+    print(f"Exact displayed recipe settings verified before save: {name}.", flush=True)
     tap((), node_type="EditText")
-    adb("shell", "input", "text", name.replace(" ", "%s"), )
+    adb("shell", "input", "text", name.replace(" ", "%s"))
+    locate((name,), node_type="EditText")
+    if re.search(r"(?m)^\s*mInputShown=true\b", adb("shell", "dumpsys", "input_method")):
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    locate(("Save your design",))
+    locate((name,), node_type="EditText")
     tap(("Save",))
-    locate((name,))
-    print(f"Native approved recipe saved: {name}.", flush=True)
-
+    for _ in range(5):
+        tree = nodes()
+        if tree and not any(n.get("package") == PACKAGE and "Save your design" in label(n) for n in tree):
+            break
+    else:
+        raise RuntimeError("Native Save dialog did not close after submitting the exact name.")
+    print(f"Native Save dialog completed: {name}.", flush=True)
 
     adb("shell", "am", "force-stop", PACKAGE)
     launch()
     open_full_library()
+    local_tab = find(("My Designs",))
+    if local_tab:
+        touch(*center(local_tab[-1]))
     locate((name,), directions=("down",) * 4)
     print(f"Native saved recipe visible after force-stop and reopen: {name}.", flush=True)
 

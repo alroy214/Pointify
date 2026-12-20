@@ -7,7 +7,9 @@ from library_release_assets import Unavailable, _manifest, valid_github_job_bear
 from managed_cursor_library_draft import DRAFT_MAX_FILES, DraftLibraryRelease, confirm_private_draft_assets
 from publish_github_gallery import GitHub
 from stage_moderated_cursor_library import stage_moderated_library
-from verify_public_cursor_library_workflow import _EXPECTED, _captured_snapshot, _open_verified_session
+from verify_public_cursor_library_workflow import (
+    FRESH_DIAGNOSTICS, _EXPECTED, _captured_snapshot, _open_verified_session,
+)
 
 WORKFLOW_REF = "alroy214/Pointify/.github/workflows/community-cursor-library-publish.yml@refs/heads/main"
 AUDIENCE = "urn:pointify:render:preview:gallery-library-writer:v1"
@@ -20,7 +22,7 @@ _PHASES = frozenset({
     "writer-identity", "writer-source-ref", "github-token-format", "oidc-request", "render-bundle-proof",
     "render-manifest-freshness", "github-main-read", "complete-source-proof", "github-release-inventory",
     "github-private-draft-files", "github-docs-candidate", "unexpected",
-})
+}) | FRESH_DIAGNOSTICS
 
 
 class WriterUnavailable(Unavailable):

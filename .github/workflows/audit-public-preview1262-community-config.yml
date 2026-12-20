@@ -1,0 +1,25 @@
+name: Audit exact public Preview 1262 capability
+on:
+  push:
+    branches: [review/408-audit-public-1262-apk-config]
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.repository_id == '1485379041'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify fixed public APK and presence-only capability
+        shell: bash
+        run: |
+          set -euo pipefail
+          url=https://github.com/alroy214/Pointify/releases/download/pointify-pr-507-50654620343-1/Pointify.0.2.32.Preview.1262.apk
+          apk="$RUNNER_TEMP/pointify-public-1262.apk"
+          trap 'rm -f -- "$apk"' EXIT
+          curl --proto '=https' --proto-redir '=https' --max-time 140 --max-filesize 150000000 -fsSL "$url" -o "$apk"
+          python3 scripts/audit_public_signed_preview_capability.py "$apk"

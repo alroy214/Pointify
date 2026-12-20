@@ -349,7 +349,11 @@ jobs:
               print(f"| {group} | {count / 1_000_000:.2f} |")
           print("APK signing and ZIP overhead are not included in the categories.")
           PY
+      - name: Keep this combined build internal
+        if: ${{ github.repository == 'alroy214/Pointify' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.repo.full_name == github.repository && github.event.pull_request.head.ref == 'draft/452-combined-pointify-preview' && github.event.pull_request.base.ref == 'integration/pointify-epic-followup-preview' }}
+        run: echo 'Internal combined Preview validation only. No publisher candidate or live activation.' >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
+        if: ${{ !(github.repository == 'alroy214/Pointify' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.repo.full_name == github.repository && github.event.pull_request.head.ref == 'draft/452-combined-pointify-preview' && github.event.pull_request.base.ref == 'integration/pointify-epic-followup-preview') }}
         id: upload
         with:
           name: Pointify-PR-preview-candidate-${{ github.run_attempt }}
@@ -357,6 +361,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Add download to job summary
+        if: ${{ !(github.repository == 'alroy214/Pointify' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.repo.full_name == github.repository && github.event.pull_request.head.ref == 'draft/452-combined-pointify-preview' && github.event.pull_request.base.ref == 'integration/pointify-epic-followup-preview') }}
         env:
           ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
         run: |

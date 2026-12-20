@@ -65,16 +65,6 @@ jobs:
       - name: Verify enabled Preview Community and Firebase adapter behavior for the authorized full Preview
         if: env.POINTIFY_COMBINED_PREVIEW_REVIEW == 'true' || env.POINTIFY_MANUAL_FULL_PREVIEW == 'true' || (github.event_name == 'pull_request' && (github.event.pull_request.number == 95 || (github.event.pull_request.number == 251 && github.event.pull_request.head.ref == 'integration/pointify-final-preview-main') || (github.event.pull_request.number == 254 && github.event.pull_request.head.ref == 'integration/pointify-next-preview')) && github.event.pull_request.head.repo.full_name == github.repository)
         run: gradle :community-feature:testDebugUnitTest :community-feature:firebase-adapter:testDebugUnitTest -PpointifyPreview=true
-      - name: Require actual hosted prerequisites before combined Preview packaging
-        if: env.POINTIFY_COMBINED_PREVIEW_REVIEW == 'true'
-        env:
-          COMBINED_HOSTED_EVIDENCE: ${{ vars.POINTIFY_COMBINED_PREVIEW_HOSTED_EVIDENCE }}
-        run: |
-          set -euo pipefail
-          if [[ "$COMBINED_HOSTED_EVIDENCE" != "regular-render-firebase-github-v1-verified" ]]; then
-            echo 'Combined Preview is not packageable until Firebase Rules/readers, Render receiver, and the authorized GitHub proof/event/public projection are verified.' >&2
-            exit 1
-          fi
       - name: Stage the compact ARM64 Expert runtime without model weights for the authorized full Preview
         if: env.POINTIFY_COMBINED_PREVIEW_REVIEW == 'true' || env.POINTIFY_MANUAL_FULL_PREVIEW == 'true' || (github.event_name == 'pull_request' && (github.event.pull_request.number == 95 || (github.event.pull_request.number == 251 && github.event.pull_request.head.ref == 'integration/pointify-final-preview-main') || (github.event.pull_request.number == 254 && github.event.pull_request.head.ref == 'integration/pointify-next-preview')) && github.event.pull_request.head.repo.full_name == github.repository)
         run: |

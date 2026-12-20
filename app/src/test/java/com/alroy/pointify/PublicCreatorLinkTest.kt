@@ -17,9 +17,9 @@ class PublicCreatorLinkTest {
     }
 
     @Test
-    fun legacyPreviewLinksStillResolveTheSameAlias() {
+    fun rejectsRetiredVercelCreatorLinks() {
         val legacy = "https://pointify-expert-preview.vercel.app/community/creator/$alias"
-        assertEquals(alias, PublicCreatorLink.alias(legacy))
+        assertNull(PublicCreatorLink.alias(legacy))
         assertNull(PublicCreatorLink.alias("$legacy?creator=$alias"))
     }
 

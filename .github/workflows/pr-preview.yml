@@ -10,6 +10,25 @@ concurrency:
   group: pointify-preview-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
+  exact-public-top-three-fixture:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'review/408-exact-stored-gallery-top-three'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Verify one trusted mixed top-three transaction with exact stored bytes
+        run: |
+          set -euo pipefail
+          python -m pip install Pillow==13.0.0
+          PYTHONPATH="$GITHUB_WORKSPACE/scripts:$GITHUB_WORKSPACE/prototypes/expert-community-publisher:$GITHUB_WORKSPACE/prototypes/regular-gallery-final-artifact" \
+            python -m unittest -v test_firebase_library_exact_top
   regular-asset-descriptor-fixture:
     if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'review/452-regular-gallery-asset-descriptor'
     permissions:

@@ -9,9 +9,8 @@
     <string name="micro_pointer_dot">Punto</string>
     <string name="micro_pointer_diamond">Rombo</string>
     <string name="micro_pointer_from_library">Añadir desde mis punteros</string>
-    <string name="micro_pointer_library_hint">Elige una forma vectorial guardada.</string>
+    <string name="micro_pointer_library_hint">Elige un puntero guardado.</string>
     <string name="micro_pointer_click_guide">El anillo marca el punto de clic.</string>
     <string name="micro_pointer_inception">Modo Inception</string>
     <string name="micro_pointer_preview">Vista previa del micropuntero</string>
-    <string name="micro_pointer_library_image_unavailable">Inception aún no admite punteros de imagen.</string>
 </resources>

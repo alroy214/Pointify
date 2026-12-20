@@ -10,7 +10,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -55,7 +54,11 @@ class MicroPointerRtlTest {
         val design = mutableStateOf(PointerDesign(microPointer = true))
         val original = PointerDesign(shape = Shape.LinkHand, microPointer = true)
         val source = SavedPointer("saved-vector", "My Hand", original, createdLocally = false)
-        val image = SavedPointer("saved-image", "My Image", original.copy(imageId = "image"))
+        val image = SavedPointer(
+            "saved-image",
+            "My Image",
+            original.copy(imageId = "00000000-0000-4000-8000-000000000003")
+        )
         compose.setContent {
             CompositionLocalProvider(
                 LocalLayoutDirection provides LayoutDirection.Rtl,
@@ -83,7 +86,13 @@ class MicroPointerRtlTest {
         shapes.performClick()
         compose.onNodeWithText("Rounded tag").assertIsSelected()
         compose.onNodeWithText("Inception mode").performClick()
-        compose.onNodeWithText("My Image").assertIsNotEnabled()
+        compose.onNodeWithText("My Image").performClick()
+        compose.runOnIdle {
+            assertEquals(image.design.imageId, design.value.localMicroPointerImage?.id)
+            assertEquals(null, design.value.microPointerSavedShape)
+        }
+        shapes.performClick()
+        compose.onNodeWithText("Inception mode").performClick()
         compose.onNodeWithText("My Hand").performClick()
         compose.runOnIdle {
             assertEquals(MicroPointerStyle.Saved, design.value.microPointerStyle)

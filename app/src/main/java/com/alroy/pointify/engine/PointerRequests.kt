@@ -41,7 +41,8 @@ internal object PointerRequests {
         clip: CursorGif.Clip,
         val request: PointerRequest,
         val rollback: PointerEngine,
-        val continuous: Boolean = false
+        val continuous: Boolean = false,
+        private val privateMicroImage: Bitmap? = null
     ) {
         val width = clip.width
         val height = clip.height
@@ -58,10 +59,11 @@ internal object PointerRequests {
                 Bitmap.Config.ARGB_8888
             )
             return try {
-                PointerRenderer.render(
+                PointerRenderer.renderWithLocalMicro(
                     request.design.copy(imageId = "cursor-frame"),
                     density,
-                    image
+                    image,
+                    privateMicroImage
                 ).icon()
             } finally {
                 image.recycle()
@@ -333,12 +335,7 @@ internal object PointerRequests {
 
     suspend fun renderIcon(request: PointerRequest, images: LocalImages) =
         withContext(Dispatchers.IO) {
-            val image = images.get(request.design.imageId)
-            try {
-                PointerRenderer.render(request.design, request.density, image).icon()
-            } finally {
-                image?.recycle()
-            }
+            PointerRenderer.renderLocal(request.design, request.density, images).icon()
         }
 
     private suspend fun submit(
@@ -347,12 +344,7 @@ internal object PointerRequests {
         engine: PointerEngine
     ): EngineResult {
         val rendered = withContext(Dispatchers.IO) {
-            val image = images.get(request.design.imageId)
-            try {
-                PointerRenderer.render(request.design, request.density, image)
-            } finally {
-                image?.recycle()
-            }
+            PointerRenderer.renderLocal(request.design, request.density, images)
         }
         Log.i(
             "Pointify",

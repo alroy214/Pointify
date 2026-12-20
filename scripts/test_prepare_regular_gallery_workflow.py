@@ -85,9 +85,25 @@ class RegularWorkflowTests(unittest.TestCase):
                 self.assertEqual("synthetic.jwt.fixture",
                                  workflow._request_token(ENV | {"ACTIONS_ID_TOKEN_REQUEST_URL": url}, workflow.AUDIENCE))
 
+    def test_origin_root_and_safe_encoded_provider_segments(self):
+        for supplied, expected in (
+            ("", "/"), ("/", "/"), ("/api/space%20char/key%40v2/%E2%82%AC", "/api/space%20char/key%40v2/%E2%82%AC"),
+        ):
+            with self.subTest(supplied=supplied), patch.object(workflow, "build_opener") as opener:
+                def response(req, timeout):
+                    self.assertEqual(urlsplit(req.full_url).path, expected)
+                    self.assertEqual({"source": ["job"], "audience": [workflow.AUDIENCE]},
+                                     parse_qs(urlsplit(req.full_url).query))
+                    return Reply(req.full_url)
+                opener.return_value.open.side_effect = response
+                endpoint = "https://vstoken.actions.githubusercontent.com" + supplied + "?source=job"
+                self.assertEqual("synthetic.jwt.fixture",
+                                 workflow._request_token(ENV | {"ACTIONS_ID_TOKEN_REQUEST_URL": endpoint}, workflow.AUDIENCE))
+
     def test_hostile_and_noncanonical_provider_paths_never_send_token(self):
         for path in ("/safe/../target", "/safe/./target", "//other.invalid/p",
-                     "/safe/%2e%2e/target", "/safe/%2Ftarget", "/safe/%5cother",
+                     "/safe/%2e%2e/target", "/safe/%2Ftarget", "/safe/%5cother", "/%252e%252e/", "/%3Faudience=x",
+                     "/%23fragment", "/%00token", "/%0Atoken", "/%7Ftoken", "/%C2%85", "/%EF%BC%8F", "/%FF", "/%broken",
                      "/safe\\other", "/safe\nother", "/safe/ /other", "/" + "a" * 2048):
             with self.subTest(path=path), patch.object(workflow, "build_opener") as opener:
                 with self.assertRaises(Unavailable):

@@ -1,0 +1,118 @@
+"""Offline signed-job, staged manifest, and single-file mount regression."""
+from hashlib import sha256
+from io import BytesIO
+import json
+from time import time
+from types import MappingProxyType, SimpleNamespace
+import unittest
+from unittest.mock import Mock
+
+import jwt
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+import regular_gallery_github_library as library
+from regular_gallery_github_read import ISSUER
+from render_wsgi import CATALOG_TOP_THREE, REGULAR_ASSETS, create_render_wsgi
+from stage_public_cursor_library import StagedCursorLibrary
+
+
+class LibraryRoutesTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        cls.second = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+
+    def setUp(self):
+        stem = "cursor-" + "b" * 64
+        self.name = stem + ".png"
+        self.files = {self.name: b"synthetic PNG", stem + ".pointify": b"synthetic profile"}
+        row = {"row": {"kind": "vector", "stem": stem, "caption": "Vector",
+                       "publishedAt": "2026-01-01T00:00:00.000000000Z"},
+               "pngDigest": sha256(self.files[self.name]).hexdigest(),
+               "profileDigest": sha256(self.files[stem + ".pointify"]).hexdigest()}
+        projection = {"vector": [row], "expert": []}
+        self.revision = sha256(json.dumps(projection, sort_keys=True, separators=(",", ":")).encode("ascii")).hexdigest()
+        sources = tuple({"revision": self.revision, "complete": True, "rows": projection[k]}
+                        for k in ("vector", "expert"))
+        manifest = json.dumps({"schema": 1, "revision": self.revision, "assets": [
+            {"file": name, "bytes": len(blob), "sha256": sha256(blob).hexdigest()}
+            for name, blob in sorted(self.files.items())
+        ]}, sort_keys=True, separators=(",", ":")).encode("ascii")
+        self.stage = Mock(return_value=StagedCursorLibrary(manifest, sources, MappingProxyType(self.files)))
+        self.jwks = Mock(get_signing_key=Mock(return_value=SimpleNamespace(key=self.key.public_key())))
+        self.catalog = Mock(return_value=[b"catalog"])
+        self.regular = Mock(return_value=[b"regular"])
+        self.mount = create_render_wsgi(lambda *_: [b"health"], catalog_snapshot=self.catalog,
+                                        regular_proof=self.regular,
+                                        library_snapshot=library._make_library(self.stage, self.jwks, enabled=True))
+        self.selector = {"revision": self.revision, "file": self.name,
+                         "sha256": sha256(self.files[self.name]).hexdigest()}
+
+    def request(self, path, data=None, *, override=None, key=None, mount=None, raw=None):
+        now = int(time())
+        claims = library.CLAIMS | {"iss": ISSUER, "aud": library.AUDIENCE, "iat": now,
+                                   "nbf": now - 1, "exp": now + 300} | (override or {})
+        token = jwt.encode(claims, key or self.key, algorithm="RS256",
+                           headers={"kid": "synthetic", "x5t": "A" * 27})
+        response = []
+        body = raw if raw is not None else (b"" if data is None else json.dumps(data).encode("ascii"))
+        result = b"".join((mount or self.mount)({
+            "PATH_INFO": path, "REQUEST_METHOD": "POST" if body else "GET",
+            "CONTENT_LENGTH": str(len(body)), "CONTENT_TYPE": "application/json" if body else "",
+            "wsgi.input": BytesIO(body), "HTTP_AUTHORIZATION": "Bearer " + token,
+        }, lambda status, headers: response.append((status, dict(headers)))))
+        return response[0] + (result,)
+
+    def test_receives_manifest_and_current_exact_file_with_independent_fresh_stage(self):
+        state, headers, body = self.request(library.MANIFEST_ROUTE)
+        self.assertEqual(("200 OK", "application/json"), (state, headers["Content-Type"]))
+        self.assertEqual(self.revision, json.loads(body)["revision"])
+        state, headers, body = self.request(library.ASSET_ROUTE, self.selector)
+        self.assertEqual(("200 OK", "application/octet-stream", "no-store"),
+                         (state, headers["Content-Type"], headers["Cache-Control"]))
+        self.assertEqual(self.files[self.name], body)
+        self.assertEqual(self.stage.call_count, 2)
+
+    def test_catalog_same_revision_rows_only_and_rejects_private_extra_or_stale(self):
+        status, headers, body = self.request(library.CATALOG_ROUTE, {"revision": self.revision})
+        self.assertEqual(("200 OK", "application/json"), (status, headers["Content-Type"]))
+        catalog = json.loads(body)
+        self.assertEqual({"schema", "revision", "regular", "expert"}, catalog.keys())
+        self.assertEqual(self.revision, catalog["regular"]["revision"])
+        self.assertEqual([], catalog["expert"]["rows"])
+        self.assertNotIn(b"synthetic PNG", body)
+        self.assertEqual("503 Service Unavailable",
+                         self.request(library.CATALOG_ROUTE, {"revision": "e" * 64})[0])
+        self.assertEqual("403 Forbidden", self.request(library.CATALOG_ROUTE, {"revision": self.revision},
+                                                       override={"environment": "wrong"})[0])
+        self.stage.return_value._sources[0]["rows"][0]["row"]["uid"] = "not public"
+        self.assertEqual("503 Service Unavailable",
+                         self.request(library.CATALOG_ROUTE, {"revision": self.revision})[0])
+
+    def test_wrong_identity_never_reads_manifest_or_bytes(self):
+        for override in ({"workflow_ref": library.WORKFLOW.replace("community-cursor-library", "community-gallery-hourly")},
+                         {"environment": "pointify-preview-gallery-top-three-readonly"},
+                         {"aud": "urn:pointify:render:preview:regular-gallery-read:v1"},
+                         {"sub": "repo:alroy214/Pointify:environment:" + library.ENVIRONMENT},
+                         {"ref": "refs/heads/untrusted"}):
+            self.assertEqual("403 Forbidden", self.request(library.MANIFEST_ROUTE, override=override)[0])
+            self.assertEqual("403 Forbidden", self.request(library.ASSET_ROUTE, self.selector, override=override)[0])
+        self.assertEqual("403 Forbidden", self.request(library.ASSET_ROUTE, self.selector, key=self.second)[0])
+        self.stage.assert_not_called()
+
+    def test_wrong_revision_digest_and_duplicate_keys_cannot_emit_bytes(self):
+        for delta in ({"revision": "d" * 64}, {"sha256": "e" * 64}, {"file": "cursor-" + "f" * 64 + ".png"}):
+            status, _, body = self.request(library.ASSET_ROUTE, self.selector | delta)
+            self.assertEqual("503 Service Unavailable", status)
+            self.assertNotIn(self.files[self.name], body)
+        raw = json.dumps(self.selector).replace('"revision":', '"revision": "ignored", "revision":').encode()
+        self.assertEqual("400 Bad Request", self.request(library.ASSET_ROUTE, raw=raw)[0])
+        self.assertEqual(self.stage.call_count, 3)
+
+    def test_disabled_does_not_fall_through_and_old_paths_unchanged(self):
+        disabled = create_render_wsgi(lambda *_: [b"health"], gallery=Mock(return_value=[b"legacy"]))
+        self.assertEqual("404 Not Found", self.request(library.MANIFEST_ROUTE, mount=disabled)[0])
+        self.assertEqual("404 Not Found", self.request(library.ASSET_ROUTE, self.selector, mount=disabled)[0])
+        self.assertEqual(b"catalog", b"".join(self.mount({"PATH_INFO": CATALOG_TOP_THREE}, None)))
+        self.assertEqual(b"regular", b"".join(self.mount({"PATH_INFO": REGULAR_ASSETS}, None)))
+        self.stage.assert_not_called()

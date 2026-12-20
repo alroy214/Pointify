@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       gallery_operation:
-        description: Exact opaque Preview operation (wait-only)
+        description: Exact opaque Preview operation (default-off event receiver)
         required: false
         type: string
   push:
@@ -25,6 +25,8 @@ on:
       - 'scripts/test_stage_github_gallery.py'
       - 'scripts/publish_github_gallery.py'
       - 'scripts/test_publish_github_gallery.py'
+      - 'scripts/publish_current_gallery_event.py'
+      - 'scripts/test_publish_current_gallery_event.py'
       - 'scripts/firebase_gallery_*.py'
       - 'scripts/stage_firebase_gallery.py'
       - 'prototypes/expert-community-publisher/firestore_server.py'
@@ -81,7 +83,14 @@ jobs:
       github.repository == 'alroy214/Pointify' &&
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'schedule' || github.event_name == 'push' ||
-       (github.event_name == 'workflow_dispatch' && inputs.gallery_operation == ''))
+       (github.event_name == 'workflow_dispatch' && (inputs.gallery_operation == '' ||
+        (vars.POINTIFY_GALLERY_GITHUB_PUBLISH_ENABLED == '1' &&
+         vars.POINTIFY_GALLERY_OPERATION_WAIT_ENABLED == '1' &&
+         vars.POINTIFY_GALLERY_OPERATION_PREPARE_ENABLED == '1' &&
+         vars.POINTIFY_GALLERY_OPERATION_STAGE_ENABLED == '1'))))
+    concurrency:
+      group: pointify-community-gallery-candidate-writer
+      cancel-in-progress: false
     environment: pointify-preview-gallery-readonly
     permissions:
       contents: write
@@ -106,7 +115,21 @@ jobs:
           access_token_scopes: https://www.googleapis.com/auth/datastore
           create_credentials_file: false
           export_environment_variables: false
+      - name: Prepare and stage a ready event into the ordinary moderated candidate
+        if: github.event_name == 'workflow_dispatch' && inputs.gallery_operation != ''
+        env:
+          GOOGLE_CLOUD_PROJECT: pointify-community-preview
+          GH_TOKEN: ${{ github.token }}
+          POINTIFY_GALLERY_GITHUB_PUBLISH_ENABLED: ${{ vars.POINTIFY_GALLERY_GITHUB_PUBLISH_ENABLED }}
+          POINTIFY_GALLERY_OPERATION_WAIT_ENABLED: ${{ vars.POINTIFY_GALLERY_OPERATION_WAIT_ENABLED }}
+          POINTIFY_GALLERY_OPERATION_PREPARE_ENABLED: ${{ vars.POINTIFY_GALLERY_OPERATION_PREPARE_ENABLED }}
+          POINTIFY_GALLERY_OPERATION_STAGE_ENABLED: ${{ vars.POINTIFY_GALLERY_OPERATION_STAGE_ENABLED }}
+          FIREBASE_PREVIEW_READ_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          OPERATION_ID: ${{ inputs.gallery_operation }}
+          PYTHONPATH: scripts:prototypes/expert-community-publisher:prototypes/expert-community-publisher/recipe-v2
+        run: python3 scripts/publish_current_gallery_event.py
       - name: Generate the three newest cursor files and reconcile the GitHub gallery when enabled
+        if: github.event_name != 'workflow_dispatch' || inputs.gallery_operation == ''
         env:
           GOOGLE_CLOUD_PROJECT: pointify-community-preview
           GH_TOKEN: ${{ github.token }}
@@ -197,4 +220,4 @@ jobs:
           PYTHONPATH: scripts:prototypes/expert-community-publisher:prototypes/expert-community-publisher/recipe-v2
         run: |
           python3 -m pip install -r prototypes/expert-community-publisher/requirements.txt CairoSVG==2.8.2
-          python3 -m unittest scripts/test_stage_github_gallery.py scripts/test_publish_github_gallery.py
+          python3 -m unittest scripts/test_stage_github_gallery.py scripts/test_publish_github_gallery.py scripts/test_publish_current_gallery_event.py

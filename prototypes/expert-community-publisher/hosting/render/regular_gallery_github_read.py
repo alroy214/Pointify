@@ -8,7 +8,7 @@ from time import monotonic
 import jwt
 
 from regular_firestore_contract import (
-    MAX_REGULAR_PROFILE_BYTES, PREFIX, read_trusted_regular_stable_assets,
+    MAX_REGULAR_PROFILE_BYTES, PREFIX, read_trusted_regular_stable_asset_descriptor,
     read_trusted_regular_stable_visibility,
 )
 from expert_media_ingest import MAX_BYTES
@@ -89,14 +89,29 @@ def _valid_proof(payload):
                     for field in ("pngSha256", "profileSha256")))
 
 
+def _valid_descriptor(record):
+    required = {"kind", "stem", "caption", "publishedAt"}
+    if type(record) is not dict or set(record) not in (required, required | {"creatorAlias"}):
+        return False
+    return (
+        record["kind"] == "vector" and record["caption"] == "Vector"
+        and type(record["stem"]) is str and re.fullmatch(r"cursor-[a-f0-9]{64}", record["stem"]) is not None
+        and type(record["publishedAt"]) is str
+        and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{9}Z",
+                         record["publishedAt"]) is not None
+        and ("creatorAlias" not in record or (
+            type(record["creatorAlias"]) is str and re.fullmatch(r"[a-f0-9]{32}", record["creatorAlias"]) is not None))
+    )
+
+
 def _asset_reply(result):
     if result == {"visibility": "retired"}:
         return result
-    if type(result) is not dict or set(result) != {"visibility", "pngSha256", "profileSha256", "png", "profile"}:
+    if type(result) is not dict or set(result) != {"visibility", "pngSha256", "profileSha256", "png", "profile", "descriptor"}:
         raise ValueError("invalid assets")
     proof = {key: result[key] for key in ("visibility", "pngSha256", "profileSha256")}
-    if not _valid_proof(proof):
-        raise ValueError("invalid proof")
+    if not _valid_proof(proof) or not _valid_descriptor(result["descriptor"]):
+        raise ValueError("invalid proof and descriptor")
     png, profile = result["png"], result["profile"]
     if (type(png) is not bytes or not 1 <= len(png) <= MAX_BYTES
             or type(profile) is not bytes or not 1 <= len(profile) <= MAX_REGULAR_PROFILE_BYTES
@@ -104,10 +119,11 @@ def _asset_reply(result):
             or sha256(profile).hexdigest() != proof["profileSha256"]):
         raise ValueError("invalid assets")
     return proof | {"pngBase64": b64encode(png).decode("ascii"),
-                    "profileBase64": b64encode(profile).decode("ascii")}
+                    "profileBase64": b64encode(profile).decode("ascii"),
+                    "descriptor": result["descriptor"]}
 
 
-def _make_lookup(db, jwks, *, enabled, read_db=None):
+def _make_lookup(db, jwks, *, enabled, read_db=None, reviewed_alias_for=None):
     def app(env, start):
         path = env.get("PATH_INFO")
         if (enabled is not True or getattr(db, "prefix", None) != PREFIX
@@ -135,7 +151,12 @@ def _make_lookup(db, jwks, *, enabled, read_db=None):
             if getattr(active_db, "prefix", None) != PREFIX:
                 raise ValueError("invalid reader")
             if path == ASSETS_ROUTE:
-                proof = _asset_reply(read_trusted_regular_stable_assets(active_db, payload["stableId"], enabled=True))
+                stable_id = payload["stableId"]
+                # A reviewed private selector is optional, never supplied in a request.
+                hint = reviewed_alias_for(stable_id) if reviewed_alias_for is not None else None
+                proof = _asset_reply(read_trusted_regular_stable_asset_descriptor(
+                    active_db, stable_id, creator_alias_hint=hint, enabled=True,
+                ))
             else:
                 proof = read_trusted_regular_stable_visibility(active_db, payload["stableId"], enabled=True)
                 if not _valid_proof(proof):
@@ -166,7 +187,7 @@ class _FixedGithubKeys:
         return matching[0]
 
 
-def make_github_regular_gallery_read(db, *, enabled=False, read_db=None):
+def make_github_regular_gallery_read(db, *, enabled=False, read_db=None, reviewed_alias_for=None):
     """Factory only; exporting this function does not mount or enable the gate."""
     jwks = _FixedGithubKeys() if enabled is True else None
-    return _make_lookup(db, jwks, enabled=enabled, read_db=read_db)
+    return _make_lookup(db, jwks, enabled=enabled, read_db=read_db, reviewed_alias_for=reviewed_alias_for)

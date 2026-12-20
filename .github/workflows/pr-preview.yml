@@ -10,6 +10,26 @@ concurrency:
   group: pointify-preview-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
+  regular-asset-descriptor-fixture:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'review/452-regular-gallery-asset-descriptor'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Verify protected exact asset response on local synthetic records
+        run: |
+          set -euo pipefail
+          host="$GITHUB_WORKSPACE/prototypes/expert-community-publisher"
+          python -m pip install -r "$host/requirements.txt" -r "$host/hosting/render/requirements-render.txt"
+          PYTHONPATH="$host:$host/hosting:$host/hosting/render:$GITHUB_WORKSPACE/prototypes/regular-gallery-final-artifact:$GITHUB_WORKSPACE/scripts" \
+            python -m unittest -v test_regular_gallery_github_read
   scope:
     runs-on: ubuntu-latest
     timeout-minutes: 5

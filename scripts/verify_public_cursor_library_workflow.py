@@ -115,12 +115,14 @@ def _bundle(read, advertised, *, capture=False):
     return raw_manifest, result
 
 
-def _open_verified_session(env, *, capture, job_identity=_EXPECTED, audience=AUDIENCE):
+def _open_verified_session(env, *, capture, job_identity=_EXPECTED, audience=AUDIENCE, note=lambda _: None):
     if any(env.get(key) != value for key, value in job_identity.items()):
         raise Unavailable()
     deadline = monotonic() + _VERIFY_SECONDS
     try:
+        note("oidc-request")
         token = _mint_job_token(env, audience)
+        note("render-bundle-proof")
         manifest, result = _checked_get(
             _BUNDLE, token, bound=_MAX_BUNDLE, deadline=deadline,
             consume=lambda read, length: _bundle(read, length, capture=capture),
@@ -128,6 +130,7 @@ def _open_verified_session(env, *, capture, job_identity=_EXPECTED, audience=AUD
 
         def assert_fresh():
             try:
+                note("render-manifest-freshness")
                 fresh = _checked_get(_MANIFEST, token, bound=MAX_MANIFEST_BYTES, deadline=deadline, consume=_take)
                 if manifest != fresh:
                     raise Unavailable()

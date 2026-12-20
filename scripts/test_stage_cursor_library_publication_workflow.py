@@ -62,6 +62,43 @@ class DraftPolicyTest(unittest.TestCase):
             proof.assert_not_called()
             output.assert_not_called()
 
+    def test_modern_job_token_reaches_oidc_and_scoped_release_without_exposure(self):
+        modern = "ghs_12345_fixtureHeader.fixtureClaims.fixtureSignature"
+        env = writer.WRITER_ID | {"GITHUB_SHA": COMMIT, "GH_TOKEN": modern}
+        with patch.object(writer, "_open_verified_session", side_effect=Unavailable(modern)) as open_session:
+            with self.assertRaises(SystemExit) as logged:
+                writer.main(env)
+        open_session.assert_called_once()
+        self.assertIn("(oidc-request)", str(logged.exception))
+        self.assertNotIn(modern, str(logged.exception))
+        self.assertIsInstance(draft.DraftLibraryRelease(modern, COMMIT), draft.DraftLibraryRelease)
+        self.assertIsInstance(draft.DraftLibraryRelease("ghs_legacyFixture", COMMIT), draft.DraftLibraryRelease)
+
+    def test_malformed_job_bearer_is_rejected_before_oidc_and_cannot_inject_headers(self):
+        for token in ("bad.space", "ghs_123_hdr.payload", "ghs_123_a.b.c\r\nOther: secret",
+                      "ghs_123_" + "x" * 8193 + ".p.s"):
+            env = writer.WRITER_ID | {"GITHUB_SHA": COMMIT, "GH_TOKEN": token}
+            with patch.object(writer, "_open_verified_session") as open_session:
+                with self.assertRaises(SystemExit) as raised:
+                    writer.main(env)
+            self.assertIn("(github-token-format)", str(raised.exception))
+            open_session.assert_not_called()
+            with self.assertRaises(Unavailable):
+                draft.DraftLibraryRelease(token, COMMIT)
+
+    def test_render_read_failure_has_fixed_stage_without_upstream_exception(self):
+        env = writer.WRITER_ID | {"GITHUB_SHA": COMMIT, "GH_TOKEN": "ghs_legacyFixture"}
+
+        def unavailable(*args, note, **kwargs):
+            note("render-bundle-proof")
+            raise Unavailable("sensitive upstream payload")
+
+        with patch.object(writer, "_open_verified_session", side_effect=unavailable):
+            with self.assertRaises(SystemExit) as raised:
+                writer.main(env)
+        self.assertIn("(render-bundle-proof)", str(raised.exception))
+        self.assertNotIn("sensitive", str(raised.exception))
+
     def test_draft_only_does_not_stage_docs_but_public_mode_cannot_upload(self):
         env = writer.WRITER_ID | {"GITHUB_SHA": COMMIT, "GH_TOKEN": "fixture_token"}
         with patch.object(writer, "_open_verified_session", return_value=((), None)), \

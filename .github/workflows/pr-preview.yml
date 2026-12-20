@@ -224,8 +224,8 @@ jobs:
           root="$GITHUB_WORKSPACE/prototypes/expert-community-publisher"
           work="$RUNNER_TEMP/pointify-expert-rehearsal"
           mkdir -p "$work"
-          (cd "$work"; bash "$root/hosting/vercel/fetch-provider-assets.sh")
-          bash "$root/hosting/stage-preview.sh" vercel "$work/verified_assets" "$work/worker"
+          (cd "$work"; bash "$root/hosting/fetch-rehearsal-assets.sh")
+          bash "$root/hosting/stage-preview.sh" render "$work/verified_assets" "$work/worker"
           python -m pip install -r "$root/requirements.txt"
           echo "POINTIFY_SPRITE_ASSETS=$work/worker/verified_assets" >> "$GITHUB_ENV"
           echo "POINTIFY_SPRITE_NATIVE=$work/worker/verified_assets/pointify-mp1.so" >> "$GITHUB_ENV"

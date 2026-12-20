@@ -1,0 +1,157 @@
+from hashlib import sha256
+from io import BytesIO
+import json
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from PIL import Image
+
+from firestore_server import FirestoreError
+from firebase_gallery_vector import Unavailable, vector_profile
+import firebase_library_legacy_assets as migration
+
+
+IDS = ("fake_owner_1", "fake_owner_2", "fake_owner_3")
+CREATED = "2026-01-01T10:00:01Z"
+VERSION = "2026-01-02T12:01:01Z"
+DATED = "2026-01-01T10:00:03Z"
+
+
+def png(_, *, trusted_revision):
+    assert len(trusted_revision) == 64
+    content = BytesIO()
+    img = Image.new("RGBA", (100, 100), (0, 0, 0, 0))
+    img.paste((20, 30, 40, 255), (25, 25, 75, 75))
+    img.save(content, format="PNG")
+    return content.getvalue()
+
+
+class FakeDB:
+    prefix = migration.PREFIX
+    catalog_snapshot = False
+    read_deadline = None
+
+    def __init__(self):
+        self.docs = {}
+        self.commits = []
+        self.tx = None
+
+    def transact(self, run, *, read_only=False):
+        self.tx = "read" if read_only else "write"
+        result, writes = run(self.tx)
+        assert not writes or not read_only
+        if writes:
+            self.commits.append(writes)
+            for path, fields, exists in writes:
+                assert not exists and path not in self.docs
+                self.docs[path] = SimpleNamespace(fields=fields)
+        return result
+
+    def read(self, tx, *paths, require_complete):
+        assert tx == self.tx and require_complete
+        return tuple(self.docs.get(path) for path in paths)
+
+    def write(self, path, fields, *, exists):
+        assert self.tx == "write" and exists is False
+        return path, fields, exists
+
+
+def witness(db, tx, selector):
+    assert tx == db.tx
+    profile = vector_profile({"status": "published", "version": 1, "hasImage": False,
+        "pointer": {"shape": "Arrow", "fill": -1, "outline": -16777216,
+                    "opacity": 1, "size": 32, "stroke": 1, "x": 0, "y": 0}}, owner_visible=True)
+    canonical = json.dumps(json.loads(profile), sort_keys=True, separators=(",", ":")).encode()
+    return SimpleNamespace(source_id=selector, source_version=VERSION, source_create_time=CREATED,
+                           published_at=DATED if selector == IDS[0] else None,
+                           profile=canonical, profile_sha256=sha256(canonical).hexdigest())
+
+
+class LegacyMigrationTest(unittest.TestCase):
+    def test_three_immutable_assets_and_explicit_missing_dates_retry(self):
+        db = FakeDB()
+        self.assertEqual(3, migration.persist_reviewed_legacy_regular_batch(db, IDS, read_witness=witness, render_png=png))
+        self.assertEqual([3], [len(batch) for batch in db.commits])
+        for name, fields, exists in db.commits[0]:
+            self.assertEqual(migration.COLLECTION, name[0])
+            self.assertFalse(exists)
+            self.assertEqual(VERSION, fields["sourceVersion"])
+            self.assertNotIn("sourceId", fields)
+        self.assertEqual(0, migration.persist_reviewed_legacy_regular_batch(db, IDS, read_witness=witness, render_png=png))
+        def read(tx):
+            return [migration.read_legacy_assets(db, tx, witness(db, tx, identifier)) for identifier in IDS], []
+        dated, first, second = db.transact(read, read_only=True)
+        self.assertEqual("2026-01-01T10:00:03.000000000Z", dated["descriptor"]["publishedAt"])
+        self.assertIsNone(first["descriptor"]["publishedAt"])
+        self.assertIsNone(second["descriptor"]["publishedAt"])
+        self.assertNotEqual(first["descriptor"]["stem"], second["descriptor"]["stem"])
+
+    def test_scope_and_stale_witness_abort_whole_batch(self):
+        for identifiers in (IDS[:2], (*IDS, "fake_owner_4"), (IDS[0], IDS[1], IDS[1])):
+            db = FakeDB()
+            with self.assertRaises(Unavailable):
+                migration.persist_reviewed_legacy_regular_batch(db, identifiers, read_witness=witness, render_png=png)
+            self.assertEqual([], db.commits)
+        for change in ("hidden", "version", "date"):
+            db = FakeDB()
+            def changed(db, tx, selector):
+                value = witness(db, tx, selector)
+                if tx == "write" and selector == IDS[2]:
+                    if change == "hidden":
+                        raise Unavailable()
+                    if change == "version":
+                        value.source_version = "2026-01-03T12:01:01Z"
+                    else:
+                        value.published_at = DATED
+                return value
+            with self.assertRaises(Unavailable):
+                migration.persist_reviewed_legacy_regular_batch(db, IDS, read_witness=changed, render_png=png)
+            self.assertEqual([], db.commits)
+
+    def test_changed_or_conflicting_sidecar_is_never_returned_or_overwritten(self):
+        db = FakeDB()
+        migration.persist_reviewed_legacy_regular_batch(db, IDS, read_witness=witness, render_png=png)
+        first_key = next(iter(db.docs))
+        db.docs[first_key].fields["pngSha256"] = "0" * 64
+        with self.assertRaises(Unavailable):
+            migration.persist_reviewed_legacy_regular_batch(db, IDS, read_witness=witness, render_png=png)
+        def read(tx):
+            return migration.read_legacy_assets(db, tx, witness(db, tx, IDS[0])), []
+        with self.assertRaises(Unavailable):
+            db.transact(read, read_only=True)
+        self.assertEqual(1, len(db.commits))
+
+    def test_complete_sidecars_share_one_batch_and_fall_back_to_singles_only_on_explicit_size_cap(self):
+        db = FakeDB()
+        migration.persist_reviewed_legacy_regular_batch(db, IDS, read_witness=witness, render_png=png)
+        original = db.read
+        calls = []
+
+        def batch_read(tx, *paths, require_complete):
+            calls.append((tx, len(paths), require_complete))
+            return original(tx, *paths, require_complete=require_complete)
+
+        def read(tx):
+            return migration.read_legacy_asset_batch(db, tx, tuple(witness(db, tx, key) for key in IDS)), []
+
+        with patch.object(db, "read", side_effect=batch_read):
+            result = db.transact(read, read_only=True)
+        self.assertEqual([("read", 3, True)], calls)
+        self.assertEqual([DATED.replace("Z", ".000000000Z"), None, None],
+                         [entry["descriptor"]["publishedAt"] for entry in result])
+        calls.clear()
+
+        def too_large(tx, *paths, require_complete):
+            if len(paths) > 1:
+                calls.append((tx, len(paths), require_complete))
+                raise FirestoreError("READ_CAP")
+            return batch_read(tx, *paths, require_complete=require_complete)
+
+        with patch.object(db, "read", side_effect=too_large):
+            self.assertEqual(result, db.transact(read, read_only=True))
+        self.assertEqual([("read", 3, True), ("read", 1, True), ("read", 1, True), ("read", 1, True)], calls)
+        with patch.object(db, "read", side_effect=TimeoutError("socket unavailable")) as transport:
+            with self.assertRaises(TimeoutError):
+                db.transact(read, read_only=True)
+            transport.assert_called_once()

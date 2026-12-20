@@ -32,6 +32,8 @@ on:
       - 'scripts/test_regular_render_gallery_preflight.py'
       - 'scripts/render_creator_github_files.py'
       - 'scripts/test_public_cursor_library.py'
+      - 'scripts/library_release_assets.py'
+      - 'scripts/test_library_release_assets.py'
 permissions:
   contents: read
 jobs:

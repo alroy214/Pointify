@@ -39,7 +39,11 @@ _REQUIRED = {
 }
 
 
-def _verify(raw, jwks, *, audience=AUDIENCE, required=_REQUIRED, diagnostic=None):
+# x5t is optional JOSE metadata: the canonical base64url form of 20 bytes.
+_X5T = re.compile(r"[A-Za-z0-9_-]{26}[AEIMQUYcgkosw048]")
+
+
+def _verify(raw, jwks, *, audience=AUDIENCE, required=_REQUIRED, diagnostic=None, allow_github_x5t=False):
     def denied(stage, fields=()):
         if diagnostic is not None:
             try:
@@ -57,7 +61,13 @@ def _verify(raw, jwks, *, audience=AUDIENCE, required=_REQUIRED, diagnostic=None
     try:
         header = jwt.get_unverified_header(token)
         kid = header.get("kid")
-        if (not set(header) <= {"alg", "kid", "typ"} or header.get("alg") != "RS256"
+        fields = {"alg", "kid", "typ"}
+        if allow_github_x5t is True and "x5t" in header:
+            thumbprint = header["x5t"]
+            if type(thumbprint) is not str or not _X5T.fullmatch(thumbprint):
+                return denied("header")
+            fields.add("x5t")  # Metadata only: always select the pinned issuer's JWKS key by kid.
+        if (not set(header) <= fields or header.get("alg") != "RS256"
                 or type(kid) is not str or not _KID.fullmatch(kid)):
             return denied("header")
     except Exception:

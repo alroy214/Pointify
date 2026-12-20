@@ -66,7 +66,8 @@ def _make_catalog(db_factory, jwks, *, enabled, cutoff, diagnostic=None):
         if (enabled is not True or env.get("PATH_INFO") != ROUTE
                 or env.get("REQUEST_METHOD") != "POST" or env.get("QUERY_STRING", "")):
             return _reply(start, "404 Not Found", {"status": "not_found"})
-        if not _verify(env.get("HTTP_AUTHORIZATION"), jwks, audience=AUDIENCE, required=CLAIMS, diagnostic=diagnostic):
+        if not _verify(env.get("HTTP_AUTHORIZATION"), jwks, audience=AUDIENCE, required=CLAIMS, diagnostic=diagnostic,
+                       allow_github_x5t=True):
             return _reply(start, "403 Forbidden", {"status": "forbidden"})
         try:
             if (env.get("CONTENT_LENGTH") != "2" or env.get("CONTENT_TYPE") != "application/json"

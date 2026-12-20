@@ -5,6 +5,7 @@ from preview_mount import client_env, client_path, enabled, request_shape
 
 DISPATCH = "/v2/community/expert/worker"
 REGULAR_PROOF = "/api/expert/v2/regular/gallery-proof"
+REGULAR_ASSETS = "/api/expert/v2/regular/gallery-assets"
 
 
 def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, regular_proof=None):
@@ -22,7 +23,7 @@ def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, regular
     def app(environ, start_response):
         path = environ.get("PATH_INFO")
         method = environ.get("REQUEST_METHOD")
-        if path == REGULAR_PROOF:
+        if path in (REGULAR_PROOF, REGULAR_ASSETS):
             if regular_proof is None:
                 return reply(start_response, "404 Not Found", b'{"status":"not_found"}')
             # Keep proof work separate from Expert dispatch/render capacity.
@@ -87,6 +88,7 @@ def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, regular
 def create_app():
     import os
     from functools import lru_cache
+    from time import monotonic
     from preview_mount import PROJECT, adc_supplier, make_client_wsgi, trusted_worker_bearer
 
     worker_enabled = os.getenv("POINTIFY_WORKER_ENABLED") == "1"
@@ -123,8 +125,13 @@ def create_app():
         from regular_gallery_github_read import make_github_regular_gallery_read
 
         # ADC is obtained only when the authenticated gate actually reads Firestore.
-        db = Firestore(PROJECT, oauth_token=lambda: preview_token_supplier()())
-        return make_github_regular_gallery_read(db, enabled=True)
+        def db_for_lookup():
+            return Firestore(
+                PROJECT, oauth_token=lambda: preview_token_supplier()(),
+                read_deadline=monotonic() + 8,
+            )
+
+        return make_github_regular_gallery_read(db_for_lookup(), enabled=True, read_db=db_for_lookup)
 
     def regular_proof(env, start):
         try:

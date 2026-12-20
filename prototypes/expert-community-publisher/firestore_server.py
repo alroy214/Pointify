@@ -5,6 +5,7 @@ from hashlib import sha256
 import json
 import os
 import re
+from time import monotonic
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
@@ -111,11 +112,12 @@ def decode_fields(data):
 
 
 class Firestore:
-    def __init__(self, project, *, oauth_token=None, emulator=False, quota_project=None):
+    def __init__(self, project, *, oauth_token=None, emulator=False, quota_project=None, read_deadline=None):
         require(bool(re.fullmatch(r"[a-z][a-z0-9-]{4,29}", project)), "invalid Firestore project")
         require(quota_project is None or (quota_project == project and not emulator),
                 "quota project must match the live Firestore project")
         self.quota_project = quota_project
+        self.read_deadline = read_deadline
         self.prefix = f"projects/{project}/databases/(default)/documents"
         if emulator:
             host = os.environ.get("FIRESTORE_EMULATOR_HOST", "")
@@ -129,6 +131,14 @@ class Firestore:
             self.token = oauth_token
 
     def request(self, method, suffix, body=None):
+        if self.read_deadline is not None:
+            if (method != "POST" or suffix not in (":beginTransaction", ":batchGet", ":rollback")
+                    or type(body) is not dict
+                    or (suffix == ":beginTransaction" and body != {"options": {"readOnly": {}}})
+                    or (suffix != ":beginTransaction" and not body.get("transaction"))):
+                raise FirestoreError("READ_SCOPE")
+            if monotonic() >= self.read_deadline:
+                raise FirestoreError("DEADLINE_EXCEEDED")
         token = self.token()
         require(isinstance(token, str) and token and (token != "owner" or self.url.startswith("http://127.0.0.1:")),
                 "invalid server bearer")
@@ -139,8 +149,17 @@ class Firestore:
                           headers=headers,
                           data=None if body is None else json.dumps(body, allow_nan=False).encode())
         try:
-            with urlopen(request, timeout=20) as reply:
-                return json.loads(reply.read(12_000_000))
+            timeout = 20 if self.read_deadline is None else min(4, self.read_deadline - monotonic())
+            if timeout <= 0:
+                raise FirestoreError("DEADLINE_EXCEEDED")
+            with urlopen(request, timeout=timeout) as reply:
+                data = reply.read(12_000_000 if self.read_deadline is None else 1_048_577)
+            if self.read_deadline is not None:
+                if monotonic() >= self.read_deadline:
+                    raise FirestoreError("DEADLINE_EXCEEDED")
+                if len(data) > 1_048_576:
+                    raise FirestoreError("READ_CAP")
+            return json.loads(data)
         except HTTPError as err:
             # No request content, credentials, or upstream diagnostics in user-facing errors.
             response = json.loads(err.read(8192))

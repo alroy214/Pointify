@@ -1,4 +1,6 @@
 """Synthetic real JWT signature verification plus zero-network lookup fixtures."""
+from base64 import b64decode
+from hashlib import sha256
 from io import BytesIO
 import json
 import os
@@ -12,6 +14,12 @@ import jwt
 
 import regular_gallery_github_read as gate
 import render_wsgi as render
+from firestore_server import Document, Firestore, FirestoreError, Timestamp, decode_fields
+from PIL import Image
+from regular_firestore_contract import (
+    VerifiedRegularOwner, observe_regular_first_publication,
+    prepare_regular_first_writes, render_observed_regular,
+)
 
 STABLE = "a" * 64
 
@@ -113,3 +121,109 @@ class GithubRegularReadTests(unittest.TestCase):
                 self.assertEqual(("200 OK", {"visibility": "retired"}), response(app, gate.ROUTE))
                 self.assertEqual("404 Not Found", response(app, gate.ROUTE + "/extra")[0])
             self.assertEqual(1, lookup.call_count)
+
+    def test_mounted_asset_read_returns_exact_committed_bytes_and_never_on_retired(self):
+        uid, nonce = "synthetic_owner", "d" * 64
+        initial, committed, created = (
+            "2026-01-01T00:00:01Z", "2026-01-01T00:00:02Z", "2026-01-01T00:00:00Z",
+        )
+        stamp = Timestamp(initial)
+        design = ("designs", uid + "_1")
+        head = {"schema": 1, "operationId": nonce, "committedAt": stamp}
+
+        class Fixture:
+            prefix = gate.PREFIX
+            path = Firestore.path
+            write = Firestore.write
+
+            def __init__(self):
+                self.rows = {
+                    design: Document(initial, {
+                        "ownerUid": uid, "slot": "1", "version": 1, "hasImage": False,
+                        "status": "published", "publishedAt": stamp, "updatedAt": stamp,
+                        "createdAt": Timestamp(created),
+                        "pointer": {"shape": "Arrow", "fill": -1, "outline": -16777216,
+                                    "size": 24, "stroke": 1, "opacity": .9, "x": .25, "y": .3},
+                    }),
+                    ("regularGalleryHeads", uid + "_1"): Document(initial, head),
+                    ("regularGalleryOperations", nonce): Document(initial, head | {"designId": uid + "_1", "action": "publish"}),
+                    ("communityAccountErasureAccountGenerations", uid): Document(initial, {"createdAtMs": 1_740_000_000_000}),
+                    ("config", "community"): Document(initial, {"enabled": True, "publicReadEnabled": True, "writesEnabled": True}),
+                }
+                self.transactions = 0
+
+            def read(self, tx, *paths, require_complete):
+                assert tx == "fixture" and require_complete
+                return [self.rows.get(path) for path in paths]
+
+            def transact(self, callback, *, read_only):
+                assert read_only is True
+                self.transactions += 1
+                out, writes = callback("fixture")
+                assert writes == []
+                return out
+
+        db = Fixture()
+        source = db.rows[design]
+        actor = VerifiedRegularOwner(uid, 1_760_000_000, True)
+        obs = observe_regular_first_publication(db, "fixture", actor, slot=1, candidate_nonce=nonce, enabled=True)
+        buff = BytesIO()
+        frame = Image.new("RGBA", (100, 100))
+        frame.paste("white", (15, 12, 20, 26))
+        frame.save(buff, format="PNG")
+        expected_png = buff.getvalue()
+        prepared = render_observed_regular(obs, render_png=lambda *_, **__: expected_png, enabled=True)
+        writes = prepare_regular_first_writes(db, "fixture", actor, prepared, slot=1, candidate_nonce=nonce,
+                                             stable_slot_candidate=STABLE, enabled=True)
+        self.assertEqual(6, len(writes))
+        for write in writes:
+            self.assertEqual({"exists": False}, write["currentDocument"])
+            doc = write["update"]
+            canonical = tuple(doc["name"].split("/documents/", 1)[1].split("/", 1))
+            db.rows[canonical] = Document(committed, decode_fields(doc["fields"]))
+        sidecar, = (doc for path, doc in db.rows.items() if path[0] == "regularGalleryCanonicalProfile")
+        expected_profile = sidecar.fields["profile"]
+        jwks = SimpleNamespace(get_signing_key=lambda kid: SimpleNamespace(key=self.key.public_key()))
+        gate_wsgi = gate._make_lookup(db, jwks, enabled=True)
+        self.assertEqual(gate.ASSETS_ROUTE, render.REGULAR_ASSETS)
+        wsgi = render.create_render_wsgi(lambda *_: [], regular_proof=gate_wsgi)
+
+        def request(path, jwt_key=None):
+            raw = json.dumps({"stableId": STABLE}).encode()
+            token = jwt.encode(self.get_claims(), jwt_key or self.key, algorithm="RS256", headers={"kid": "fixture"})
+            result = []
+            response = b"".join(wsgi({
+                "PATH_INFO": path, "REQUEST_METHOD": "POST", "CONTENT_TYPE": "application/json",
+                "CONTENT_LENGTH": str(len(raw)), "HTTP_AUTHORIZATION": "Bearer " + token,
+                "wsgi.input": BytesIO(raw),
+            }, lambda status, headers: result.append(status)))
+            self.assertNotIn(STABLE, response.decode())
+            return result[0], json.loads(response)
+
+        status, _ = request(gate.ASSETS_ROUTE, self.wrong)
+        self.assertEqual(("403 Forbidden", 0), (status, db.transactions))
+        status, saved = request(gate.ASSETS_ROUTE)
+        self.assertEqual(("200 OK", 1), (status, db.transactions))
+        self.assertEqual(expected_png, b64decode(saved.pop("pngBase64"), validate=True))
+        self.assertEqual(expected_profile, b64decode(saved.pop("profileBase64"), validate=True))
+        self.assertEqual(sha256(expected_png).hexdigest(), saved["pngSha256"])
+        self.assertEqual(sha256(expected_profile).hexdigest(), saved["profileSha256"])
+        self.assertEqual(("200 OK", saved), request(gate.ROUTE))
+        hidden = "2026-01-01T00:00:03Z"
+        db.rows[design] = Document(hidden, source.fields | {
+            "status": "hidden", "updatedAt": Timestamp(hidden),
+            "ownerManualHide": {"prior": "published", "generationMs": None,
+                                "incarnation": Timestamp(created), "hiddenAt": Timestamp(hidden)},
+        })
+        self.assertEqual(("200 OK", {"visibility": "retired"}), request(gate.ASSETS_ROUTE))
+
+    def test_access_scoped_transport_stops_expired_or_mutating_requests_before_credentials(self):
+        def token():
+            self.fail("no credentials expected for rejected transition")
+
+        future = Firestore("pointify-community-preview", oauth_token=token, read_deadline=time.monotonic() + 8)
+        with self.assertRaisesRegex(FirestoreError, "READ_SCOPE"):
+            future.request("POST", ":commit", {"transaction": "fixture", "writes": []})
+        expired = Firestore("pointify-community-preview", oauth_token=token, read_deadline=time.monotonic() - 1)
+        with self.assertRaisesRegex(FirestoreError, "DEADLINE_EXCEEDED"):
+            expired.request("POST", ":beginTransaction", {"options": {"readOnly": {}}})

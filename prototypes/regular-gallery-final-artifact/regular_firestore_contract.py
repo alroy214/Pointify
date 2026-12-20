@@ -13,6 +13,7 @@ transaction, performs a commit, or adapts Expert operations.
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from hashlib import sha256
+import json
 import re
 
 import time
@@ -143,6 +144,29 @@ def render_observed_regular(observed, *, render_png, enabled=False):
     return RegularPreparedRender(candidate, observed.gate_versions)
 
 
+MAX_REGULAR_PROFILE_BYTES = 2048
+
+
+def _canonical_regular_profile(record):
+    profile = vector_profile(record, owner_visible=True)
+    canonical = json.dumps(json.loads(profile), sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
+    if not 1 <= len(canonical) <= MAX_REGULAR_PROFILE_BYTES:
+        raise Unavailable()
+    return canonical
+
+
+def _profile_sidecar(work, profile):
+    return {"schema": 1, "operationId": work.operation, "mime": "application/json",
+            "profile": profile, "profileSha256": sha256(profile).hexdigest()}
+
+
+def _stored_profile(doc, version, expected):
+    if (doc is None or doc.version != version or type(doc.fields.get("schema")) is not int
+            or type(doc.fields.get("profile")) is not bytes or doc.fields != expected):
+        raise Unavailable()
+    return doc.fields["profile"]
+
+
 def prepare_regular_first_writes(
     db, txn, actor, prepared, *, slot, candidate_nonce, stable_slot_candidate, enabled=False,
 ):
@@ -177,6 +201,12 @@ def prepare_regular_first_writes(
         "sourceVersion": current.evidence.source.version,
         "pngSha256": prepared.candidate.png_digest,
     }
+    profile = _canonical_regular_profile(current.evidence.source.fields)
+    profile_path = ("regularGalleryCanonicalProfile", work.operation)
+    (saved_profile,) = db.read(txn, profile_path, require_complete=True)
+    profile_sidecar = _profile_sidecar(work, profile)
+    if profile_sidecar["profileSha256"] != prepared.candidate.vector_digest:
+        raise Unavailable()
     if binding is not None:
         stable_id = binding.fields.get("stableId")
         if (plan is not None or not _hex(stable_id) or type(binding.fields.get("schema")) is not int
@@ -189,8 +219,11 @@ def prepare_regular_first_writes(
         if (reverse is None or reverse.version != binding.version or type(reverse.fields.get("schema")) is not int
                 or reverse.fields != {"schema": 1, "bindingKey": path[1]}):
             raise Unavailable()
+        # Compatible legacy retry: never backfill a profile or claim stored bytes when none exists.
+        if saved_profile is not None:
+            _stored_profile(saved_profile, binding.version, profile_sidecar)
         return []
-    if plan is None:
+    if plan is None or saved_profile is not None:
         # Older finalized groups without the original atomic binding are not silently backfilled.
         raise Unavailable()
     reverse_path = ("regularGalleryStableReverse", stable_slot_candidate)
@@ -203,6 +236,7 @@ def prepare_regular_first_writes(
         (current.links.png, plan.sidecar),
         (path, expected | {"stableId": stable_slot_candidate}),
         (reverse_path, {"schema": 1, "bindingKey": path[1]}),
+        (profile_path, profile_sidecar),
     )]
 
 
@@ -221,7 +255,7 @@ def _canonical_instant(value):
     return delta.days * 86400 + delta.seconds, int(fraction.ljust(9, "0"))
 
 
-def _observe_regular_visibility(db, txn, uid, slot, *, hint=None, actor_auth_ms=None, binding_version=None):
+def _observe_regular_visibility(db, txn, uid, slot, *, hint=None, actor_auth_ms=None, binding_version=None, with_assets=False):
     design = f"{uid}_{slot}"
     parent, erase = native_erasure_operation_path(uid)
     owner_key = sha256(uid.encode("ascii")).hexdigest()
@@ -278,6 +312,7 @@ def _observe_regular_visibility(db, txn, uid, slot, *, hint=None, actor_auth_ms=
 
     proof = data.get("ownerManualHide")
     sanitized = {"stableId": stable}
+    assets = {}
     if data.get("status") == "hidden":
         if (type(proof) is not dict or set(proof) != {"prior", "generationMs", "incarnation", "hiddenAt"}
                 or proof["prior"] != "published" or proof["incarnation"] != created or proof["hiddenAt"] != changed
@@ -289,16 +324,20 @@ def _observe_regular_visibility(db, txn, uid, slot, *, hint=None, actor_auth_ms=
         final, pointer, png = db.read(txn, links.final, links.pointer, links.png, require_complete=True)
         if (final is None or final.version != binding.version or final.fields.get("pngSha256") != png_hash):
             raise Unavailable()
-        profile = vector_profile(data, owner_visible=True)
-        verify_original_regular_png(
+        profile = _canonical_regular_profile(data)
+        png_bytes = verify_original_regular_png(
             _row(final), _row(pointer), _row(png),
             operation=work.operation, publication_key=work.publication_key, incarnation=work.incarnation,
             generation=birth, original_version=head.version, current_profile=profile,
         )
-        sanitized.update(visibility="current", pngSha256=png_hash, profileSha256=sha256(profile).hexdigest())
+        sidecar = _profile_sidecar(work, profile)
+        sanitized.update(visibility="current", pngSha256=png_hash, profileSha256=sidecar["profileSha256"])
+        if with_assets:
+            (stored,) = db.read(txn, ("regularGalleryCanonicalProfile", work.operation), require_complete=True)
+            assets = {"png": png_bytes, "profile": _stored_profile(stored, binding.version, sidecar)}
     else:
         raise Unavailable()
-    return sanitized
+    return sanitized, assets
 
 
 def prepare_regular_reconcile(db, txn, actor, *, slot, incarnation_hint, enabled=False):
@@ -312,7 +351,7 @@ def prepare_regular_reconcile(db, txn, actor, *, slot, incarnation_hint, enabled
     hint = INCARNATION_HINT.fullmatch(incarnation_hint)
     if hint is None:
         raise Unavailable()
-    sanitized = _observe_regular_visibility(
+    sanitized, _ = _observe_regular_visibility(
         db, txn, actor.uid, slot, hint=tuple(map(int, hint.groups())),
         actor_auth_ms=actor.auth_time_seconds * 1000,
     )
@@ -339,7 +378,16 @@ def prepare_regular_reconcile(db, txn, actor, *, slot, incarnation_hint, enabled
 
 
 def read_trusted_regular_stable_visibility(db, stable_id, *, enabled=False):
-    """Internal trusted read, not an HTTP/WIF authorizer. Never trusts the cached visibility record."""
+    """Internal digest-only trusted read, not an HTTP/WIF authorizer."""
+    return _read_regular_stable_snapshot(db, stable_id, enabled=enabled, with_assets=False)
+
+
+def read_trusted_regular_stable_assets(db, stable_id, *, enabled=False):
+    """Internal trusted bytes only: exact stored assets, never fallback render or reconstruction."""
+    return _read_regular_stable_snapshot(db, stable_id, enabled=enabled, with_assets=True)
+
+
+def _read_regular_stable_snapshot(db, stable_id, *, enabled, with_assets):
     if enabled is not True or getattr(db, "prefix", None) != PREFIX or not _hex(stable_id):
         raise Unavailable()
 
@@ -357,11 +405,11 @@ def read_trusted_regular_stable_visibility(db, stable_id, *, enabled=False):
         match = DESIGN.fullmatch(design) if type(design) is str else None
         if match is None or _opaque("pointify-regular-private-slot-v1", design) != binding_key:
             raise Unavailable()
-        observed = _observe_regular_visibility(
-            db, txn, match[1], int(match[2]), binding_version=binding.version,
+        observed, assets = _observe_regular_visibility(
+            db, txn, match[1], int(match[2]), binding_version=binding.version, with_assets=with_assets,
         )
         if observed["stableId"] != stable_id:
             raise Unavailable()
-        return {k: v for k, v in observed.items() if k != "stableId"}, []
+        return {k: v for k, v in observed.items() if k != "stableId"} | assets, []
 
     return db.transact(read, read_only=True)

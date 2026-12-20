@@ -63,7 +63,7 @@ def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, native_
             if "HTTP_X_POINTIFY_EXPECTED_JOB" in environ:
                 scoped["HTTP_X_POINTIFY_EXPECTED_JOB"] = environ["HTTP_X_POINTIFY_EXPECTED_JOB"]
             return bounded(client, scoped, start_response)
-        if kind == "generation":
+        if kind in ("generation", "regular-finalize"):
             return bounded(client, scoped, start_response)
         return client(scoped, start_response)
 

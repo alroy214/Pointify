@@ -1,6 +1,7 @@
 """Small Firestore v1 server transport; local magic bearer exists only on demo loopback."""
 from base64 import b64decode, b64encode
 from dataclasses import dataclass
+from hashlib import sha256
 import json
 import os
 import re
@@ -10,6 +11,16 @@ from urllib.error import HTTPError
 from expert_media_ingest import require
 
 STAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z")
+
+_ERASURE_UID = re.compile(r"[A-Za-z0-9_-]{1,128}")
+
+
+def native_erasure_operation_path(uid):
+    """Canonical native intake key; must match the Firebase client and Rules."""
+    if type(uid) is not str or _ERASURE_UID.fullmatch(uid) is None:
+        raise ValueError("invalid native erasure subject")
+    key = sha256(("pointify-preview-erasure:" + uid).encode("ascii")).hexdigest()
+    return "communityAccountErasureOperations", key
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,7 +121,7 @@ class Firestore:
                     and s not in (".", "..") for s in segments), "invalid document identifier")
         return self.prefix + "/" + "/".join(segments)
 
-    def read(self, transaction, *documents, mask=None):
+    def read(self, transaction, *documents, mask=None, require_complete=False):
         if not documents:
             return []
         names = [self.path(path) for path in documents]
@@ -119,7 +130,20 @@ class Firestore:
             body["mask"] = {"fieldPaths": mask}
         result = self.request("POST", ":batchGet", body)
         found = {}
+        observed = set()
+        if require_complete and (type(result) is not list or len(result) != len(names)):
+            raise ValueError("incomplete Firestore batch read")
         for item in result:
+            if require_complete:
+                if type(item) is not dict or not item.get("readTime"):
+                    raise ValueError("unattested Firestore batch row")
+                has_found, has_missing = "found" in item, "missing" in item
+                if has_found == has_missing:
+                    raise ValueError("unattested Firestore batch row")
+                name = item["found"]["name"] if has_found else item["missing"]
+                if name not in names or name in observed:
+                    raise ValueError("unexpected Firestore batch row")
+                observed.add(name)
             if "found" in item:
                 doc = item["found"]
                 found[doc["name"]] = Document(doc["updateTime"], decode_fields(doc["fields"]))

@@ -58,7 +58,7 @@ class Store:
         self.read_transactions = 0
         self.terminal = set()
 
-    def insert_regular(self, slot, when, raw):
+    def insert_regular(self, slot, when, raw, *, materialized_catalog=False):
         stamp = Timestamp(when)
         nonce = str(slot) * 64
         design = UID + "_" + str(slot)
@@ -75,13 +75,18 @@ class Store:
         inputs = {"slot": slot, "candidate_nonce": nonce, "enabled": True}
         snapshot = observe_regular_first_publication(self, TX, actor, **inputs)
         rendered = render_observed_regular(snapshot, render_png=lambda *a, **k: raw, enabled=True)
-        writes = prepare_regular_first_writes(self, TX, actor, rendered, stable_slot_candidate=str(slot + 5) * 64, **inputs)
+        writes = prepare_regular_first_writes(self, TX, actor, rendered, stable_slot_candidate=str(slot + 5) * 64,
+                                               materialized_catalog=materialized_catalog, **inputs)
         for write in writes:
-            assert write["currentDocument"] == {"exists": False}
             document = write["update"]
             name = tuple(document["name"].split("/documents/", 1)[1].split("/", 1))
-            assert name not in self.rows
+            visible = self.rows.get(name)
+            assert write["currentDocument"] == ({"exists": False} if visible is None else {"updateTime": visible.version})
+        for write in writes:
+            document = write["update"]
+            name = tuple(document["name"].split("/documents/", 1)[1].split("/", 1))
             self.rows[name] = Document(date(59), decode_fields(document["fields"]))
+        return writes
 
     def insert_expert(self, index, when, raw):
         job = OWNER + "-fixture" + str(index)
@@ -291,6 +296,46 @@ class ExactTopTest(unittest.TestCase):
         with self.assertRaises(Unavailable):
             review()
         self.assertEqual([2], counts)
+
+    def test_catalog_dirty_marker_is_in_canonical_regular_first_write_set(self):
+        from materialized_gallery_catalog import HEAD, Unavailable as CatalogUnavailable, parse_generation, parse_head
+        db = Store()
+        initial = {"schema": 1, "revision": 7, "state": "ready", "change": "b" * 64,
+                   "generation": "c" * 64, "count": 0, "shardDigests": []}
+        db.rows[HEAD] = Document(date(20), initial)
+        first = db.insert_regular(1, date(30), image(100, 2))
+        self.assertEqual(6, len(first))
+        self.assertEqual(initial, db.rows[HEAD].fields)
+        self.assertEqual((), parse_generation(initial, {}))
+        writes = db.insert_regular(2, date(35), image(100, 3), materialized_catalog=True)
+        self.assertEqual(7, len(writes))
+        dirty = db.rows[HEAD].fields
+        self.assertEqual({"schema", "revision", "state", "change"}, set(dirty))
+        parsed = parse_head(dirty)
+        self.assertEqual(8, parsed.revision)
+        self.assertFalse(parsed.ready)
+        self.assertEqual({"updateTime": date(20)}, writes[-1]["currentDocument"])
+        self.assertNotIn(UID, json.dumps(dirty))
+        with self.assertRaises(CatalogUnavailable):
+            parse_generation(dirty, {})
+
+    def test_catalog_generation_rejects_stale_missing_extra_or_malformed_shards(self):
+        from materialized_gallery_catalog import SHARDS, Unavailable as CatalogUnavailable, _digest, parse_generation
+        gen = "a" * 64
+        key = SHARDS, gen + "-0"
+        marker = {"kind": "expert", "stem": "cursor-" + "1" * 64, "publishedAt": None,
+                  "pngSha256": "2" * 64, "profileSha256": "3" * 64}
+        shard = {"schema": 1, "generation": gen, "revision": 2, "index": 0, "rows": [marker]}
+        head = {"schema": 1, "generation": gen, "revision": 2, "count": 1, "state": "ready",
+                "change": "4" * 64, "shardDigests": [_digest(shard)]}
+        entry, = parse_generation(head, {key: shard})
+        self.assertEqual(marker["stem"], entry.stem)
+        self.assertIsNone(entry.published_at)
+        for shards in ({}, {key: shard | {"revision": 1}}, {key: shard | {"rows": [marker | {"owner": UID}]}},
+                       {key: shard | {"rows": [marker | {"pngSha256": "5" * 64}]}},
+                       {key: shard, ("other", "x"): shard}):
+            with self.assertRaises(CatalogUnavailable):
+                parse_generation(head, shards)
 
     def test_bracketed_full_library_rejects_changes_and_keeps_guest_outside(self):
         for outcome in ("current", "asset-changed", "version-changed", "owner-changed", "guest-denied"):

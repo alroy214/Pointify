@@ -169,6 +169,7 @@ def _stored_profile(doc, version, expected):
 
 def prepare_regular_first_writes(
     db, txn, actor, prepared, *, slot, candidate_nonce, stable_slot_candidate, enabled=False, gallery_delivery=False,
+    materialized_catalog=False,
 ):
     """Atomic first create, including private slot binding; never returns a public receipt."""
     if (type(prepared) is not RegularPreparedRender or enabled is not True
@@ -242,6 +243,10 @@ def prepare_regular_first_writes(
         writes += _pending_regular_delivery(
             db, txn, stable_slot_candidate, current.evidence.source.version, "current", require_new=True,
         )
+    if materialized_catalog is True:
+        from materialized_gallery_catalog import prepare_regular_catalog_dirty
+
+        writes.append(prepare_regular_catalog_dirty(db, txn, stable_slot_candidate))
     return writes
 
 

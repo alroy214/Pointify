@@ -292,6 +292,57 @@ class ExactTopTest(unittest.TestCase):
             review()
         self.assertEqual([2], counts)
 
+    def test_guest_barrier_runs_current_scale_in_one_bounded_wave(self):
+        from threading import Barrier
+        from firebase_library_exact_top import _guest_barrier
+        independent = Barrier(6, timeout=2)
+        regular = tuple("regular-" + str(n) for n in range(3))
+        expert = tuple("expert-" + str(n) for n in range(3))
+
+        def guest(ident):
+            independent.wait()
+            return ident.encode("ascii")
+
+        first, second = _guest_barrier(regular, expert, guest, guest, lambda: None)
+        self.assertEqual({key: key.encode("ascii") for key in regular}, first)
+        self.assertEqual({key: key.encode("ascii") for key in expert}, second)
+
+    def test_guest_barrier_diagnostics_distinguish_wall_gap_and_bad_public_evidence(self):
+        for failure, phase, reason in (
+            ("time", "guest-after", "library-wall-deadline"),
+            ("unexpected", "guest-after", "guest-worker-failed"),
+            ("missing", "expert-visibility-proof", "guest-proof-mismatch"),
+        ):
+            with self.subTest(failure=failure):
+                db, _, second, _ = populated()
+                row = db.rows[second]
+                fields_without_date = {key: val for key, val in row.fields.items() if key != "publishedAt"}
+                db.rows[second] = Document(row.version, fields_without_date)
+                elapsed = [0]
+                active = ["init"]
+                observed = []
+
+                def note(stage, detail=None):
+                    if stage is not None:
+                        active[0] = stage
+                    if detail is not None:
+                        observed.append((active[0], detail))
+
+                def guest(ident):
+                    self.assertEqual(ident, second[1])
+                    if db.read_transactions == 2:
+                        if failure == "unexpected":
+                            raise RuntimeError("synthetic private value must be ignored")
+                        if failure == "missing":
+                            raise Unavailable()
+                        elapsed[0] = 46
+                    return row.fields["payload"]
+
+                with self.assertRaises(Unavailable):
+                    review_exact_public_library(db, cutoff=CUTOFF, enabled=True, clock=lambda: elapsed[0],
+                                                expert_guest_read=guest, discovery_factory=lambda: db, note=note)
+                self.assertEqual([(phase, reason)], observed)
+
     def test_bracketed_full_library_rejects_changes_and_keeps_guest_outside(self):
         for outcome in ("current", "asset-changed", "version-changed", "owner-changed", "guest-denied"):
             with self.subTest(outcome=outcome):

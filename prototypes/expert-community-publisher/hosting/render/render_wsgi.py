@@ -52,6 +52,7 @@ _CATALOG_FAILURE_REASONS = frozenset({
     "unavailable", "backend-access", "local-scope", "read-limit", "read-timeout",
     "backend-precondition", "backend-quota", "backend-error", "backend-transport",
     "missing-publication-date", "original-unavailable",
+    "library-wall-deadline", "guest-worker-failed", "guest-proof-mismatch",
 })
 _catalog_log_lock = Lock()
 _catalog_log_last = {}

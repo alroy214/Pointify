@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   regular-gallery-typed-sender-fixture:
-    if: github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'review/408-live-render-regular-delivery-candidate' || github.head_ref == 'review/408-live-render-delivery-catalog-combined')
+    if: github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'review/408-live-render-regular-delivery-candidate' || github.head_ref == 'review/408-live-render-delivery-catalog-combined' || github.head_ref == 'review/408-configured-render-gallery-runtime')
     permissions:
       contents: read
     runs-on: ubuntu-latest
@@ -29,7 +29,7 @@ jobs:
           host="$GITHUB_WORKSPACE/prototypes/expert-community-publisher"
           python -m pip install -r "$host/requirements.txt" -r "$host/hosting/render/requirements-render.txt"
           PYTHONPATH="$host:$host/hosting:$host/hosting/render:$GITHUB_WORKSPACE/prototypes/regular-gallery-final-artifact:$GITHUB_WORKSPACE/scripts" \
-            python -m unittest -v test_regular_gallery_dispatch test_regular_gallery_delivery test_regular_gallery_github_read test_firebase_library_exact_top test_regular_gallery_github_catalog
+            python -m unittest -v test_regular_gallery_dispatch test_regular_gallery_delivery test_regular_gallery_github_read test_firebase_library_exact_top test_regular_gallery_github_catalog test_render_configured_gallery_runtime
   quality:
     uses: ./.github/workflows/code-quality.yml
   validate:

@@ -42,13 +42,14 @@ def _current_public_selection(db, tx, binding, pending):
         raise Unavailable()
 
 
-def prepare_current_operation_gallery(db, readme, *, opaque_operation, cutoff, review_enabled=False):
+def prepare_current_operation_gallery(db, readme, *, opaque_operation, cutoff, review_enabled=False, preview_builder=None, observed_version=None):
     """Trusted opt-in review callable. Never emit any artifact outside memory."""
     if (review_enabled is not True or db.prefix != PREFIX or not is_match(opaque_operation, ID)
             or type(readme) is not str):
         raise Unavailable()
     return build(
         db, readme, cutoff=cutoff,
-        operation_gate=lambda db, tx: _valid_ready(db, tx, opaque_operation),
+        operation_gate=lambda db, tx: _valid_ready(db, tx, opaque_operation, observed_version=observed_version),
         selection_gate=_current_public_selection,
+        **({"preview_builder": preview_builder} if preview_builder is not None else {}),
     )

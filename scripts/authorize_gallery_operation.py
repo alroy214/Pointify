@@ -20,7 +20,7 @@ def _one(doc):
     return doc.fields
 
 
-def _valid_ready(db, tx, operation):
+def _valid_ready(db, tx, operation, *, observed_version=None):
     receipt, authority = db.read(tx, ("communityGalleryOperations", operation),
                                  ("communityGalleryOperationAuthority", operation), require_complete=True)
     proof, ready = _one(authority), _one(receipt)
@@ -70,6 +70,8 @@ def _valid_ready(db, tx, operation):
             or canonical.version != authority.version or canonical.version != pointer.version
             or canonical.version != receipt.version):
         raise Unavailable()
+    if observed_version is not None:
+        observed_version(canonical.version)
     return action, public
 
 

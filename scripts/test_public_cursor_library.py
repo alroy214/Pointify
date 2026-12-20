@@ -68,7 +68,7 @@ class LibraryTest(unittest.TestCase):
         with self.assertRaises(Unavailable):
             render(regular=source(card(1, "vector", 1)), expert=source(card(1, "expert", 1)))
 
-    def test_explicit_unknown_regular_sorts_after_both_dated_sections_by_stem(self):
+    def test_undated_regular_is_second_table_inside_regular_section(self):
         a, b = card(17, "vector", 3), card(15, "vector", 1)
         dated, expert = card(2, "vector", 2), card(1, "expert", 4)
         for item in (a, b):
@@ -77,12 +77,14 @@ class LibraryTest(unittest.TestCase):
         rev, _, _ = render(regular=source(b, dated, a), expert=source(expert))
         self.assertEqual(files, rev)
         index = files[f"{LIBRARY_DIR}/README.md"]
-        marker = index.index("## Regular cursors with unknown publication dates")
+        marker = index.index("## Expert")
+        self.assertEqual(2, index[index.index("## Regular"):marker].count("| :---: | :---: | :---: |"))
         self.assertLess(index.index(dated["row"]["stem"]), marker)
-        self.assertLess(index.index(expert["row"]["stem"]), marker)
-        self.assertLess(marker, index.index(b["row"]["stem"]))
+        self.assertLess(marker, index.index(expert["row"]["stem"]))
+        self.assertLess(index.index(b["row"]["stem"]), marker)
+        self.assertLess(index.index(dated["row"]["stem"]), index.index(b["row"]["stem"]))
         self.assertLess(index.index(b["row"]["stem"]), index.index(a["row"]["stem"]))
-        self.assertIn("Publication date unknown.", files[f"{LIBRARY_DIR}/cursors/{a['row']['stem']}.md"])
+        self.assertNotIn("Publication date unknown", str(files))
         self.assertNotIn("2025-01-03", str(files))
 
     def test_explicit_unknown_expert_keeps_all_rows_and_opaque_order(self):
@@ -95,16 +97,32 @@ class LibraryTest(unittest.TestCase):
         self.assertEqual(files, flipped)
         self.assertEqual((5, (), ()), (len(files), stale, retired))
         index = files[f"{LIBRARY_DIR}/README.md"]
-        expert_unknown = index.index("## Expert cursors with unknown publication dates")
-        self.assertLess(index.index(dated["row"]["stem"]), expert_unknown)
+        expert = index[index.index("## Expert"):]
+        self.assertEqual(2, expert.count("| :---: | :---: | :---: |"))
+        self.assertLess(index.index(dated["row"]["stem"]), index.index(b["row"]["stem"]))
         self.assertLess(index.index(b["row"]["stem"]), index.index(a["row"]["stem"]))
         for row in (a, b):
             stem = row["row"]["stem"]
             page = files[f"{LIBRARY_DIR}/cursors/{stem}.md"]
             self.assertIn("Type: Expert", page)
-            self.assertIn("Publication date unknown.", page)
+            self.assertNotIn("Publication date unknown", page)
             self.assertIn(stem + ".png", page)
             self.assertIn(stem + ".pointify", page)
+
+    def test_backfilled_date_is_gallery_only_and_only_for_admitted_stem(self):
+        from render_creator_github_files import LIBRARY_ADDED_DATES
+        known = card(1, "vector", 1)
+        other = card(2, "vector", 1)
+        stem, date = next(iter(LIBRARY_ADDED_DATES.items()))
+        known["row"].update(stem=stem, publishedAt=None)
+        other["row"]["publishedAt"] = None
+        files, _, _ = render(regular=source(known, other), expert=source())
+        self.assertEqual(1, files[f"{LIBRARY_DIR}/README.md"].count(f"Added {date}"))
+        self.assertIn(f"Added {date}.", files[f"{LIBRARY_DIR}/cursors/{stem}.md"])
+        self.assertIsNone(known["row"]["publishedAt"])
+        known["row"]["publishedAt"] = "2025-01-04T00:00:00Z"
+        files, _, _ = render(regular=source(known, other), expert=source())
+        self.assertNotIn(f"Added {date}", str(files))
 
     def test_unknown_is_explicit_and_still_requires_exact_assets_for_both_kinds(self):
         for kind in ("vector", "expert"):

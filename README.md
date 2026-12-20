@@ -36,8 +36,6 @@ Start with a preset, customize the shape and click point, then save it to your l
 
 ## Cursor gallery
 
-[Browse the complete community cursor gallery](docs/community-cursor-library/)
-
 ### Featured cursors
 
 | **Neon Edge** | **Amethyst** | **Phantom** |
@@ -55,6 +53,8 @@ Start with a preset, customize the shape and click point, then save it to your l
 <!-- community-gallery:end -->
 
 Download a `.pointify` file and choose **Import design** in the app to add it to your library.
+
+[Browse the complete community cursor gallery](docs/community-cursor-library/)
 
 ## Getting started
 

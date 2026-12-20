@@ -235,6 +235,28 @@ class ExpertRecipePublicationClient(
         return owner to JSONObject(response.decodeToString())
     }
 
+    internal suspend fun finalizeRegular(
+        publication: CommittedRegularPublication,
+        ownerRequired: String,
+    ): RegularFinalizationResult {
+        val (owner, token) = session()
+        require(owner == ownerRequired)
+        val reply = exchange(
+            publication.finalizationPath(), token, publication.finalizationBody(),
+            "application/json", regularFinalize = true,
+        )
+        require(session().first == owner)
+        if (reply.code !in setOf(200, 503)) return RegularFinalizationResult.STOP
+        val data = JSONObject(reply.bytes.decodeToString())
+        require(data.length() == 1 && data.has("status"))
+        val status = data.getString("status")
+        return when {
+            reply.code == 200 && status == "ready" -> RegularFinalizationResult.READY
+            reply.code == 503 && status == "unavailable" -> RegularFinalizationResult.RETRY
+            else -> RegularFinalizationResult.STOP
+        }
+    }
+
     private data class WireResponse(val code: Int, val bytes: ByteArray)
 
     private suspend fun read(
@@ -254,9 +276,15 @@ class ExpertRecipePublicationClient(
         body: JSONObject?,
         mime: String,
         emptyPost: Boolean = false,
-        expectedDispatchId: String? = null
+        expectedDispatchId: String? = null,
+        regularFinalize: Boolean = false
     ): WireResponse = withContext(Dispatchers.IO) {
         require(token == null || (token.length in 16..8192 && token.none(Char::isWhitespace)))
+        if (regularFinalize) {
+            require(base.toString() == "https://pointify-expert-preview-backup.onrender.com")
+            check(path.matches(Regex("regular/slots/(10|[1-9])/finalize")))
+            check(token != null && body != null && !emptyPost)
+        }
         val conn = base.resolve(
             "/api/expert/v2/$path"
         ).toURL().openConnection() as HttpsURLConnection
@@ -287,9 +315,14 @@ class ExpertRecipePublicationClient(
             if (expectedDispatchId != null && code !in setOf(200, 202, 503)) {
                 return@withContext WireResponse(code, ByteArray(0))
             }
-            require(if (emptyPost) code in setOf(200, 202, 503) else code == 200)
+            if (regularFinalize) {
+                if (code !in setOf(200, 503)) return@withContext WireResponse(code, ByteArray(0))
+            } else {
+                require(if (emptyPost) code in setOf(200, 202, 503) else code == 200)
+            }
             require(conn.contentType?.substringBefore(';') == mime)
             val cap = when {
+                regularFinalize -> 192
                 emptyPost -> 1024
                 path == "catalog" -> 8192
                 mime == "application/json" -> 360_000

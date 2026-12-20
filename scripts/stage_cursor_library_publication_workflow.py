@@ -3,8 +3,8 @@ import os
 import re
 
 from github_cursor_library_candidate import BRANCH, LibraryCandidate
-from library_release_assets import MAX_UPLOADS, Unavailable, _manifest, confirm_library_assets
-from managed_cursor_library_draft import DraftLibraryRelease
+from library_release_assets import Unavailable, _manifest
+from managed_cursor_library_draft import DRAFT_MAX_FILES, DraftLibraryRelease, confirm_private_draft_assets
 from publish_github_gallery import GitHub
 from stage_moderated_cursor_library import stage_moderated_library
 from verify_public_cursor_library_workflow import _EXPECTED, _captured_snapshot, _open_verified_session
@@ -48,8 +48,8 @@ def stage_from_workflow(env):
 
     # Before the base tag has been explicitly made public, canonical docs links
     # cannot resolve. Do not stage them, and never promote the release in this job.
-    if release.prepare(create=len(expected_names) <= MAX_UPLOADS, expected_names=expected_names):
-        confirmed = confirm_library_assets(release, same_revision, upload=True)
+    if release.prepare(create=len(expected_names) <= DRAFT_MAX_FILES, expected_names=expected_names):
+        confirmed = confirm_private_draft_assets(release, same_revision)
         if confirmed != initial[1]:
             raise Unavailable()
         return "draft", release.release_id(), len(confirmed)

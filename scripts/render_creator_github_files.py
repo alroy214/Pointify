@@ -32,7 +32,7 @@ def _name(value):
     return escape(value, quote=True)
 
 
-def _rows(rows, confirmed_assets, *, allow_undated_regular=False):
+def _rows(rows, confirmed_assets, *, allow_undated=False):
     if type(rows) is not list or type(confirmed_assets) is not frozenset:
         raise Unavailable()
     found = set()
@@ -41,7 +41,7 @@ def _rows(rows, confirmed_assets, *, allow_undated_regular=False):
                 or row["kind"] not in ("expert", "vector") or row["caption"] not in CAPTION):
             raise Unavailable()
         stem = _stem(row["stem"])
-        if not (allow_undated_regular and row["kind"] == "vector" and row["publishedAt"] is None):
+        if not (allow_undated and row["publishedAt"] is None):
             timestamp(row["publishedAt"])
         if stem not in confirmed_assets or stem in found:
             raise Unavailable()
@@ -150,7 +150,7 @@ def _library_source(source, *, kind, public_assets, stems):
         if type(row.get("caption")) is not str:
             raise Unavailable()
         try:
-            _rows([row], frozenset({stem}), allow_undated_regular=True)
+            _rows([row], frozenset({stem}), allow_undated=True)
         except ValueError:
             raise Unavailable() from None
         for suffix, digest in (("png", entry["pngDigest"]), ("pointify", entry["profileDigest"])):
@@ -214,11 +214,11 @@ def render_public_cursor_library(*, regular, expert, public_assets, previous_ste
                      if undated else "No public cursors in this category."]
         for row in dated:
             append_cursor(row, name)
-    undated = lists[0][1]
-    if undated:
-        body += ["## Regular cursors with unknown publication dates"]
-        for row in undated:
-            append_cursor(row, "Regular")
+    for (_, name), (_, undated) in zip(LIBRARY_SECTIONS, lists):
+        if undated:
+            body += [f"## {name} cursors with unknown publication dates"]
+            for row in undated:
+                append_cursor(row, name)
     files[f"{LIBRARY_DIR}/README.md"] = "\n\n".join(body) + "\n"
     retired = tuple(sorted(previous_stems - stems))
     return files, tuple(f"{LIBRARY_DIR}/cursors/{stem}.md" for stem in retired), retired

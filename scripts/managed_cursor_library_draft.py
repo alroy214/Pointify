@@ -1,7 +1,9 @@
 """Dedicated library release draft: no publication, deletion, or replacement."""
 import re
 
-from library_release_assets import API, LIBRARY_RELEASE, REPO, TAG, LibraryRelease, Unavailable, _check_id
+from library_release_assets import (
+    API, LIBRARY_RELEASE, REPO, TAG, LibraryRelease, Unavailable, _asset, _check_id, _manifest, _matches,
+)
 
 _LOCAL_REPO = "https://github.com/" + REPO
 TITLE = "Pointify Community Cursor Library assets"
@@ -9,6 +11,8 @@ _BODY = "Verified assets for Pointify's moderated community cursor library. Not 
 _TAG_SLUG = re.compile(r"(?:community-cursor-library|untagged-[A-Fa-f0-9]{8,64})")
 PAGE_SIZE = 20
 PAGES = 20
+DRAFT_MAX_FILES = 24
+DRAFT_BATCH_FILES = 6
 
 
 class DraftLibraryRelease(LibraryRelease):
@@ -119,3 +123,40 @@ class DraftLibraryRelease(LibraryRelease):
                 or self.expected_names is None or name not in self.expected_names):
             raise Unavailable()
         return self._listing_row(super().upload_asset(release, name, payload))
+
+def confirm_private_draft_assets(release, trusted_snapshot):
+    """Confirm a complete private draft, not a reference to release-public resources.
+
+    The existing publisher's separate eight-file upload allowance is not changed.
+    Exact server proof is refreshed before each bounded batch and after final
+    independent listing. A later failure may leave private files, never a
+    success or permission to publish partial output; nothing here promotes it.
+    """
+    if not isinstance(release, DraftLibraryRelease) or not callable(trusted_snapshot):
+        raise Unavailable()
+    initial = _manifest(trusted_snapshot)  # Also verifies full pairs, lengths and aggregate bytes.
+    _, expected, assets = initial
+    if (not 1 <= len(expected) <= DRAFT_MAX_FILES or release.record is None
+            or release.record[1] is not True or release.expected_names != frozenset(expected)):
+        raise Unavailable()
+    release_id = release.release_id()
+    present = release.list_assets(release_id)
+    if present.keys() - expected.keys() or any(
+            not _matches(row, name, expected, assets) for name, row in present.items()):
+        raise Unavailable()
+    missing = sorted(expected.keys() - present.keys())
+    for offset in range(0, len(missing), DRAFT_BATCH_FILES):
+        if release.release_id() != release_id or _manifest(trusted_snapshot) != initial:
+            raise Unavailable()
+        for name in missing[offset:offset + DRAFT_BATCH_FILES]:
+            reply = release.upload_asset(release_id, name, assets[name])
+            if not _matches(reply, name, expected, assets):
+                raise Unavailable()
+    if release.release_id() != release_id:
+        raise Unavailable()
+    final = release.list_assets(release_id)
+    if (final.keys() != expected.keys()
+            or any(not _matches(row, name, expected, assets) for name, row in final.items())
+            or _manifest(trusted_snapshot) != initial or release.release_id() != release_id):
+        raise Unavailable()
+    return {name: _asset(final[name])[3] for name in expected}

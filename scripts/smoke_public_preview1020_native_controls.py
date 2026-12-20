@@ -90,6 +90,127 @@ def open_full_library():
     time.sleep(.8)
 
 
+def color(label_text, hex_value):
+    tap((label_text,), directions=("down",) * 6)
+    fields = find((), node_type="EditText")
+    if not fields:
+        adb("shell", "input", "swipe", "535", "1260", "535", "680", "460")
+        fields = find((), node_type="EditText")
+    if not fields:
+        raise RuntimeError("Exact HEX editor was not visible.")
+    # The native editor lays out HEX above its RGB row. Do not edit an R/G/B channel.
+    field = min(fields, key=lambda node: center(node)[1])
+    touch(*center(field))
+    adb("shell", "input", "keyevent", "KEYCODE_MOVE_END")
+    adb("shell", "input", "keyevent", *(["KEYCODE_DEL"] * 10))
+    adb("shell", "input", "text", hex_value)
+    if not find((hex_value,), node_type="EditText"):
+        raise RuntimeError("Expected exact native HEX input was not observed.")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    tap(("Apply color",))
+    time.sleep(.25)
+
+
+
+
+# Only the three approved native vector recipes; default names never become
+# public titles. No profile import, direct writes or hidden resource endpoints.
+RECIPES = (
+    ("Mint Frame", "Classic arrow", "222B30", "86C8AB", 34, 2.4, 18, 10),
+    ("Amber Cut", "Diamond", "DFA84C", "593616", 36, 2.6, 50, 50),
+    ("Ivory Tide", "Studio arrow", "FFF3D8", "223968", 34, 2.2, 16, 12),
+)
+
+
+
+def displayed_slider(label_value, unit):
+    for move in (None, "down", "down", "down", "down", "down"):
+        if move:
+            swipe(move)
+        discovered = nodes()
+        sliders = [n for n in discovered if n.get("package") == PACKAGE
+                   and n.get("class", "").endswith("SeekBar") and label_value in label(n)]
+        labels = [n for n in discovered if n.get("text") == label_value and n not in sliders]
+        if len(sliders) != 1 or len(labels) != 1:
+            continue
+        target = sliders[0]
+        heading_y = center(labels[0])[1]
+        val = [n.get("text","") for n in discovered if n.get("package") == PACKAGE
+               and re.fullmatch(unit, n.get("text","")) and abs(center(n)[1] - heading_y) < 16]
+        if len(val) != 1:
+            continue
+        return target, float(val[0].removesuffix("%"))
+    raise RuntimeError("Required recipe slider and displayed value were not uniquely verified: " + label_value)
+
+
+def set_recipe_slider(name, goal, unit, tolerance):
+    target, got = displayed_slider(name, unit)
+    left, _, right, _ = bounds(target)
+    y = center(target)[1]
+    lo, hi = left + 2, right - 2
+    for _ in range(12):
+        if abs(got - goal) <= tolerance:
+            return
+        if lo > hi:
+            break
+        at = (lo + hi) // 2
+        touch(at, y)
+        nxt, got = displayed_slider(name, unit)
+        if abs(center(nxt)[1] - y) > 3:
+            raise RuntimeError("Recipe slider moved while setting its value.")
+        if got < goal:
+            lo = at + 1
+        else:
+            hi = at - 1
+    raise RuntimeError("The exact approved local vector setting was not visible: " + name)
+
+
+
+def create_and_confirm(recipe):
+    name, shape, fill, outline, size, stroke, hot_x, hot_y = recipe
+    if recipe not in RECIPES:
+        raise RuntimeError("Unapproved recipe.")
+    adb("shell", "am", "force-stop", PACKAGE, )
+    launch()
+    open_full_library()
+    if find((name,)):
+        raise RuntimeError("A matching saved recipe already exists; refusing duplicate creation.")
+    tap(("Edit new cursor",), directions=("down",) * 4)
+    tap((shape,), directions=("down",) * 6)
+    color("Fill", fill)
+    color("Outline", outline)
+    set_recipe_slider("Outline width", stroke, r"[0-4]\.[0-9]", .01)
+    set_recipe_slider("Size", size, r"[0-9]{1,2}", .01)
+    set_recipe_slider("Horizontal", hot_x, r"[0-9]{1,2}%", .01)
+    set_recipe_slider("Vertical", hot_y, r"[0-9]{1,2}%", .01)
+
+    for move in ("up",) * 7:
+        if find(("Save", "More design actions")):
+            break
+        swipe(move)
+    if find(("Save",)):
+        tap(("Save",))
+    else:
+        tap(("More design actions",))
+        tap(("Save as New Design",))
+    locate(("Save your design",))
+    tap((), node_type="EditText")
+    adb("shell", "input", "text", name.replace(" ", "%s"), )
+    tap(("Save",))
+    locate((name,))
+    print(f"Native approved recipe saved: {name}.", flush=True)
+
+
+    adb("shell", "am", "force-stop", PACKAGE)
+    launch()
+    open_full_library()
+    locate((name,), directions=("down",) * 4)
+    print(f"Native saved recipe visible after force-stop and reopen: {name}.", flush=True)
+
+def launch():
+    adb("shell", "monkey", "-p", PACKAGE, "-c", "android.intent.category.LAUNCHER", "1")
+    time.sleep(2)
+
 def main(apk):
     adb("shell", "wm", "size", "1080x1920")
     adb("shell", "wm", "density", "320")
@@ -105,25 +226,10 @@ def main(apk):
     adb("shell", "monkey", "-p", PACKAGE, "-c", "android.intent.category.LAUNCHER", "1")
     time.sleep(2)
     print("Exact Preview 1020 installed and opened on the offline emulator.", flush=True)
-    account = find(("You", "Account"))
-    if not account:
-        raise RuntimeError("Protected app Account entry was not present.")
-    touch(*center(max(account, key=lambda n: center(n)[1])))
-    locate(("Email",))
-    locate(("Password",))
-    # Read an unfilled form only. No credential input, sign-in tap or recovery.
-    print("Native Account action opened its unfilled Email and Password controls; no sign-in.", flush=True)
-    adb("shell", "input", "keyevent", "KEYCODE_BACK")
-    time.sleep(.55)
-    open_full_library()
-    tap(("Edit new cursor",), directions=("down",) * 4)
-    for label in ("Classic arrow", "Diamond", "Studio arrow"):
-        locate((label,), directions=("up", "down", "down"))
-    tap(("Diamond",), directions=("up", "down", "down"))
-    tap(("Fill",), directions=("down",) * 6)
-    locate(("Apply color",))
-    print("Native Edit new cursor, exact three shape controls and Fill dialog verified. No save or publication.", flush=True)
-
+    for recipe in RECIPES:
+        print(f"Starting local recipe: {recipe[0]}.", flush=True)
+        create_and_confirm(recipe)
+    print("All three recipes saved and reopened locally with the emulator offline.", flush=True)
 
 if __name__ == "__main__":
     try:

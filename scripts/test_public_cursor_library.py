@@ -85,30 +85,57 @@ class LibraryTest(unittest.TestCase):
         self.assertIn("Publication date unknown.", files[f"{LIBRARY_DIR}/cursors/{a['row']['stem']}.md"])
         self.assertNotIn("2025-01-03", str(files))
 
-    def test_unknown_is_explicit_regular_only_and_still_requires_exact_assets(self):
-        unknown = card(1, "vector", 1)
-        unknown["row"]["publishedAt"] = None
-        with self.assertRaises(Unavailable):
-            render(regular=source(unknown), expert=source(), published={})
-        for date in ("unknown", None):
-            expert = card(1, "expert", 1)
-            expert["row"]["publishedAt"] = date
+    def test_explicit_unknown_expert_keeps_all_rows_and_opaque_order(self):
+        dated, a, b = card(3, "expert", 4), card(8, "expert", 3), card(6, "expert", 1)
+        regular = card(2, "vector", 2)
+        for row in (regular, a, b):
+            row["row"]["publishedAt"] = None
+        files, stale, retired = render(regular=source(regular), expert=source(a, dated, b))
+        flipped, _, _ = render(regular=source(regular), expert=source(b, a, dated))
+        self.assertEqual(files, flipped)
+        self.assertEqual((5, (), ()), (len(files), stale, retired))
+        index = files[f"{LIBRARY_DIR}/README.md"]
+        expert_unknown = index.index("## Expert cursors with unknown publication dates")
+        self.assertLess(index.index(dated["row"]["stem"]), expert_unknown)
+        self.assertLess(index.index(b["row"]["stem"]), index.index(a["row"]["stem"]))
+        for row in (a, b):
+            stem = row["row"]["stem"]
+            page = files[f"{LIBRARY_DIR}/cursors/{stem}.md"]
+            self.assertIn("Type: Expert", page)
+            self.assertIn("Publication date unknown.", page)
+            self.assertIn(stem + ".png", page)
+            self.assertIn(stem + ".pointify", page)
+
+    def test_unknown_is_explicit_and_still_requires_exact_assets_for_both_kinds(self):
+        for kind in ("vector", "expert"):
+            row = card(1, kind, 1)
+            for value in (False, "unknown", "2025-02-30T00:00:00Z"):
+                row["row"]["publishedAt"] = value
+                with self.assertRaises(Unavailable):
+                    render(regular=source(*([row] if kind == "vector" else [])),
+                           expert=source(*([row] if kind == "expert" else [])))
+            row["row"]["publishedAt"] = None
+            sides = {"regular": source(row) if kind == "vector" else source(),
+                     "expert": source(row) if kind == "expert" else source()}
+            for suffix in (".png", ".pointify"):
+                wrong = assets(row) | {row["row"]["stem"] + suffix: "c" * 64}
+                with self.assertRaises(Unavailable):
+                    render(**sides, published=wrong)
+            del row["row"]["publishedAt"]
             with self.assertRaises(Unavailable):
-                render(regular=source(), expert=source(expert))
-        del unknown["row"]["publishedAt"]
-        with self.assertRaises(Unavailable):
-            render(regular=source(unknown), expert=source())
+                render(**sides)
 
     def test_newest_three_and_per_creator_still_require_publication_dates(self):
         from render_creator_github_files import render_community_table, render_creator_candidate
-        row = card(1, "vector", 1)["row"]
-        row["publishedAt"] = None
-        exact = frozenset({row["stem"]})
-        with self.assertRaises(Unavailable):
-            render_community_table([row], confirmed_assets=exact, verified_live_creator_for_stem={})
-        with self.assertRaises(Unavailable):
-            render_creator_candidate(
-                [row], alias="a" * 32, public_name="Fixture", confirmed_assets=exact,
-                verified_live_creator_for_stem={}, completeness_attested=True,
-                deployed_cutover="2025-01-01T00:00:00Z", trusted_enrolled_at="2025-01-02T00:00:00Z",
-            )
+        for kind in ("vector", "expert"):
+            row = card(1, kind, 1)["row"]
+            row["publishedAt"] = None
+            exact = frozenset({row["stem"]})
+            with self.assertRaises(Unavailable):
+                render_community_table([row], confirmed_assets=exact, verified_live_creator_for_stem={})
+            with self.assertRaises(Unavailable):
+                render_creator_candidate(
+                    [row], alias="a" * 32, public_name="Fixture", confirmed_assets=exact,
+                    verified_live_creator_for_stem={}, completeness_attested=True,
+                    deployed_cutover="2025-01-01T00:00:00Z", trusted_enrolled_at="2025-01-02T00:00:00Z",
+                )

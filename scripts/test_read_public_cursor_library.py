@@ -68,6 +68,21 @@ class LibraryReaderTests(unittest.TestCase):
         self.assertEqual(fixture.assets, assets)
         self.assertEqual({row["file"]: row["sha256"] for row in fixture.data["assets"]}, digests)
 
+    def test_undated_expert_row_is_covered_by_exact_catalog_revision_and_assets(self):
+        fixture = Fixture()
+        regular, expert = fixture.sources
+        expert["rows"][0]["row"]["publishedAt"] = None
+        fixture.revision = sha256(canonical({"vector": regular["rows"], "expert": expert["rows"]})).hexdigest()
+        for side in fixture.sources:
+            side["revision"] = fixture.revision
+        fixture.data["revision"] = fixture.revision
+        _, verified_expert, files = fixture.read()
+        self.assertIsNone(verified_expert["rows"][0]["row"]["publishedAt"])
+        self.assertEqual(fixture.assets, files)
+        expert["rows"][0]["row"]["publishedAt"] = DAY  # changed metadata is not covered by the prior revision
+        with self.assertRaises(Unavailable):
+            fixture.read()
+
     def test_wrong_origin_bad_schema_or_malformed_catalog_fail_before_any_file(self):
         fixture = Fixture()
         with self.assertRaises(Unavailable):

@@ -29,6 +29,10 @@ def _path(path):
             and STEM.fullmatch(path[len(prefix):-3]) is not None)
 
 
+def _cursor_path(path):
+    return _path(path) and path != LIBRARY_DIR + "/README.md"
+
+
 class LibraryCandidate:
     """Use the existing pinned GitHub transport; caller supplies its already-approved token."""
     def __init__(self, client, main, *, open_review=True):
@@ -37,6 +41,9 @@ class LibraryCandidate:
         self.client = client
         self.main = _sha(main)
         self.open_review = open_review
+
+    def _managed_path(self, path):
+        return _path(path)
 
     def _ref(self, ref):
         row = self.client.call("GET", "/git/ref/" + ref.removeprefix("refs/"))
@@ -116,7 +123,7 @@ class LibraryCandidate:
         for item in result["files"]:
             path = item.get("filename") if type(item) is dict else None
             status = item.get("status") if type(item) is dict else None
-            if not _path(path) or path in seen:
+            if not self._managed_path(path) or path in seen:
                 raise Unavailable()
             seen.add(path)
             if path in stale_paths and status == "removed":
@@ -155,22 +162,23 @@ class LibraryCandidate:
             raise Unavailable()
         return review["number"]
 
-    def stage(self, files, stale, retired):
+    def stage(self, files, stale, retired, *, before_update=None):
         if (type(files) is not dict or not 1 <= len(files) <= MAX_FILES
                 or LIBRARY_DIR + "/README.md" not in files or type(stale) is not tuple
                 or type(retired) is not tuple or len(files) + len(stale) > MAX_FILES
+                or (before_update is not None and not callable(before_update))
                 or any(type(stem) is not str or not STEM.fullmatch(stem) for stem in retired)):
             raise Unavailable()
         prior = self.read_moderated_stems()
         desired = {path.removeprefix(LIBRARY_DIR + "/cursors/")[:-3] for path in files
-                   if _path(path) and path != LIBRARY_DIR + "/README.md"}
+                   if _cursor_path(path)}
         expected = tuple(sorted(prior - desired))
         exact_stale = tuple(f"{LIBRARY_DIR}/cursors/{stem}.md" for stem in expected)
         if retired != expected or stale != exact_stale:
             raise Unavailable()
         data = {}
         for path, text in files.items():
-            if not _path(path) or type(text) is not str or not text.endswith("\n"):
+            if not self._managed_path(path) or type(text) is not str or not text.endswith("\n"):
                 raise Unavailable()
             data[path] = text.encode("utf-8")
         if sum(map(len, data.values())) > MAX_BYTES or self._ref(MAIN) != self.main:
@@ -188,6 +196,8 @@ class LibraryCandidate:
         if self._ref(MAIN) != self.main or self._ref(REF) != tip:
             raise Unavailable()
         if next_tree == parent_tree:
+            if before_update is not None:
+                before_update()
             if parent == self.main:
                 return None
             return self._open_review() if self.open_review else tip
@@ -197,6 +207,10 @@ class LibraryCandidate:
         }).get("sha"))
         if self._ref(MAIN) != self.main or self._ref(REF) != tip:
             raise Unavailable()
+        if before_update is not None:
+            before_update()
+            if self._ref(MAIN) != self.main or self._ref(REF) != tip:
+                raise Unavailable()
         updated = self.client.call("PATCH", "/git/refs/heads/" + BRANCH, data={"sha": commit, "force": False})
         if type(updated) is not dict or updated.get("ref") != REF or self._ref(REF) != commit:
             raise Unavailable()

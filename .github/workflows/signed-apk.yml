@@ -50,6 +50,9 @@ on:
       - 'scripts/managed_cursor_library_draft.py'
       - 'scripts/stage_cursor_library_publication_workflow.py'
       - 'scripts/test_stage_cursor_library_publication_workflow.py'
+      - 'scripts/refresh_managed_public_cursor_library.py'
+      - 'scripts/test_refresh_managed_public_cursor_library.py'
+      - 'docs/community-cursor-library-refresh.md'
 permissions:
   contents: read
 jobs:

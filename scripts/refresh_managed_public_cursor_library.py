@@ -1,0 +1,324 @@
+"""Protected owner-only refresh of existing public library assets and moderated pages."""
+from base64 import b64decode
+import json
+import re
+from urllib.request import Request
+
+from github_cursor_library_candidate import LibraryCandidate, MAX_FILES, _sha
+from library_release_assets import API, NAME, STEM, LibraryRelease, Unavailable, _asset, _manifest
+from render_creator_github_files import LIBRARY_DIR, render_public_cursor_library
+
+LEDGER = f"{LIBRARY_DIR}/asset-index.json"
+HANDLE = re.compile(r"[a-z][a-z0-9_]{2,63}")
+CURSOR = re.compile(r"cursor-[a-f0-9]{64}")
+MAX_GITHUB_OPS = 8
+MAX_CREATOR_PAGES = 64
+MAX_DOC_BYTES = 100_000
+
+
+def _strict_pairs(pairs):
+    data = dict(pairs)
+    if len(data) != len(pairs):
+        raise Unavailable()
+    return data
+
+
+def _row_identity(row):
+    name, asset, size, digest = _asset(row)
+    return name, (asset, size, digest)
+
+
+def _ledger_ids(body, release_id, previously_moderated):
+    if body is None:
+        return {}
+    try:
+        data = json.loads(body, object_pairs_hook=_strict_pairs)
+    except (TypeError, ValueError):
+        raise Unavailable() from None
+    if (type(data) is not dict or set(data) != {"schema", "release", "assets"} or type(data["schema"]) is not int
+            or data["schema"] != 1 or type(data["release"]) is not int or data["release"] != release_id
+            or type(data["assets"]) is not list or len(data["assets"]) > MAX_FILES * 2):
+        raise Unavailable()
+    found, ids = {}, set()
+    for row in data["assets"]:
+        if (type(row) is not dict or set(row) != {"id", "name", "size", "sha256"} or type(row["name"]) is not str
+                or not NAME.fullmatch(row["name"]) or row["name"] in found
+                or row["name"].split(".", 1)[0] not in previously_moderated
+                or type(row["id"]) is not int or row["id"] <= 0 or row["id"] in ids
+                or type(row["size"]) is not int or not 0 < row["size"] <= 2_000_000
+                or type(row["sha256"]) is not str or re.fullmatch(r"[a-f0-9]{64}", row["sha256"]) is None):
+            raise Unavailable()
+        found[row["name"]] = row["id"], row["size"], row["sha256"]
+        ids.add(row["id"])
+    for name in found:
+        stem, suffix = name.rsplit(".", 1)
+        if stem + (".pointify" if suffix == "png" else ".png") not in found:
+            raise Unavailable()
+    return found
+
+
+def _ledger_text(release_id, current):
+    rows = [{"name": name, "id": asset, "size": size, "sha256": digest}
+            for name, (asset, size, digest) in sorted(current.items())]
+    return json.dumps({"schema": 1, "release": release_id, "assets": rows},
+                      sort_keys=True, separators=(",", ":")) + "\n"
+
+
+class ManagedPublicRelease(LibraryRelease):
+    """Fixed public prerelease only. No create, replace, bulk delete, or release edit."""
+    def retire_asset(self, release_id, name, expected):
+        if (self.release_id() != release_id or type(name) is not str or NAME.fullmatch(name) is None
+                or type(expected) is not tuple or len(expected) != 3 or type(expected[0]) is not int or expected[0] <= 0):
+            raise Unavailable()
+        current = self.list_assets(release_id).get(name)
+        if current is None or _row_identity(current) != (name, expected):
+            raise Unavailable()
+        url = API + "/releases/assets/" + str(expected[0])
+        request = Request(url, method="DELETE", headers={
+            "Authorization": "Bearer " + self._token, "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+        })
+        try:
+            with self._http.open(request, timeout=12) as response:
+                if response.status != 204 or response.geturl() != url or response.read(1):
+                    raise Unavailable()
+        except Exception:
+            raise Unavailable() from None
+
+
+def _is_blob(entry):
+    return entry.get("mode") == "100644" and entry.get("type") == "blob"
+
+
+def _is_tree(entry):
+    return entry.get("mode") == "040000" and entry.get("type") == "tree"
+
+
+class ManagedPublicCandidate(LibraryCandidate):
+    """Normal candidate branch only; existing moderated creator links remain provenance."""
+    def _managed_path(self, path):
+        return super()._managed_path(path) or path == LEDGER or path in getattr(self, "_creator_paths", ())
+
+    def _text(self, blob):
+        if not _is_blob(blob):
+            raise Unavailable()
+        ident = _sha(blob.get("sha"))
+        data = self.client.call("GET", "/git/blobs/" + ident)
+        if (type(data) is not dict or data.get("sha") != ident or type(data.get("size")) is not int
+                or not 1 <= data["size"] <= MAX_DOC_BYTES or data.get("encoding") != "base64"
+                or type(data.get("content")) is not str or len(data["content"]) > MAX_DOC_BYTES * 2):
+            raise Unavailable()
+        try:
+            decoded = b64decode(data["content"].replace("\n", ""), validate=True)
+            text = decoded.decode("utf-8")
+        except (ValueError, UnicodeError):
+            raise Unavailable() from None
+        if len(decoded) != data["size"] or not text.endswith("\n"):
+            raise Unavailable()
+        return text
+
+    def _baseline(self):
+        self.assert_current_main()
+        docs = self._subtree(self._tree_for(self.main), "docs")
+        folder = self._subtree(docs, "community-cursor-library") if docs else None
+        if not folder:
+            raise Unavailable()
+        entries = self._entries(folder)
+        if (not _is_blob(entries.get("README.md", {}))
+                or entries.keys() - {"README.md", "asset-index.json", "creators", "cursors"}):
+            raise Unavailable()
+        for name in ("creators", "cursors"):
+            if name in entries and not _is_tree(entries[name]):
+                raise Unavailable()
+        if "asset-index.json" in entries and not _is_blob(entries["asset-index.json"]):
+            raise Unavailable()
+        cursor = self._entries(entries["cursors"]["sha"]) if "cursors" in entries else {}
+        if len(cursor) > MAX_FILES or any(not key.endswith(".md") or not STEM.fullmatch(key[:-3])
+                                          or not _is_blob(value) for key, value in cursor.items()):
+            raise Unavailable()
+        creators = self._entries(entries["creators"]["sha"]) if "creators" in entries else {}
+        if len(creators) > MAX_CREATOR_PAGES or any(not HANDLE.fullmatch(k) or not _is_tree(v) for k, v in creators.items()):
+            raise Unavailable()
+        return entries, cursor, creators
+
+    def read_moderated_stems(self):
+        _, cursor, _ = self._baseline()
+        return frozenset(name[:-3] for name in cursor)
+
+    def read_context(self):
+        entries, cursor, creators = self._baseline()
+        pages = {name[:-3]: self._text(blob) for name, blob in cursor.items()}
+        actual = {}
+        for handle, creator in creators.items():
+            children = self._entries(creator["sha"])
+            if set(children) != {"README.md"}:
+                raise Unavailable()
+            actual[f"{LIBRARY_DIR}/creators/{handle}/README.md"] = self._text(children["README.md"])
+        self._creator_paths = frozenset(actual)
+        return pages, actual, self._text(entries["asset-index.json"]) if "asset-index.json" in entries else None
+
+
+def _cells(line):
+    if not line.startswith("| ") or not line.endswith(" |"):
+        raise Unavailable()
+    return line[2:-2].split(" | ")
+
+
+def _creator_projection(creator_pages, retiring):
+    """Remove only known exact generated creator cards; never guess malformed edits."""
+    patched, hosts = {}, {}
+    for path, original in creator_pages.items():
+        handle = path.split("/")[-2]
+        lines = original.splitlines()
+        result = []
+        index = 0
+        while index < len(lines):
+            line = lines[index]
+            if not line.startswith("| "):
+                if set(CURSOR.findall(line)) & retiring:
+                    raise Unavailable()
+                result.append(line)
+                index += 1
+                continue
+            block = [_cells(row) for row in lines[index:index + 5]]
+            if len(block) != 5 or not block[0] or any(len(row) != len(block[0]) for row in block):
+                raise Unavailable()
+            keep = []
+            for column, cell in enumerate(block[0]):
+                found = CURSOR.findall(cell)
+                if not found:
+                    if any(CURSOR.search(row[column]) for row in block):
+                        raise Unavailable()
+                    continue
+                if (len(found) != 1 or f"../../cursors/{found[0]}.md" not in cell
+                        or block[3][column] != "`" + handle + "`"
+                        or any(set(CURSOR.findall(row[column])) - {found[0]} for row in block)):
+                    raise Unavailable()
+                stem = found[0]
+                if stem in hosts and hosts[stem] != handle:
+                    raise Unavailable()
+                hosts[stem] = handle
+                if stem not in retiring:
+                    keep.append(column)
+            if keep:
+                result.extend("| " + " | ".join(row[column] for column in keep) + " |" for row in block)
+            else:
+                result.append("No cursors listed in this category yet.")
+            index += 5
+        # An unchanged page stays byte-for-byte unchanged (including trailing lines).
+        if set(CURSOR.findall(original)) & retiring:
+            revised = "\n".join(result).rstrip() + "\n"
+            if set(CURSOR.findall(revised)) & retiring:
+                raise Unavailable()
+            patched[path] = revised
+    return patched, hosts
+
+
+def _decorate_index(text, hosts):
+    lines = text.splitlines()
+    for i in range(len(lines) - 3):
+        if not lines[i].startswith("| **["):
+            continue
+        titles = _cells(lines[i])
+        owners = _cells(lines[i + 3])
+        if len(titles) != len(owners):
+            raise Unavailable()
+        for j, cell in enumerate(titles):
+            matched = CURSOR.findall(cell)
+            if len(matched) == 1 and matched[0] in hosts:
+                handle = hosts[matched[0]]
+                owners[j] = f"[`{handle}`](creators/{handle}/)"
+        lines[i + 3] = "| " + " | ".join(owners) + " |"
+    return "\n".join(lines) + "\n"
+
+
+def refresh_existing_public_library(bundle, *, assert_fresh, candidate, release):
+    """Execute exact scoped asset operations before staging the normal docs candidate."""
+    if type(bundle) is not tuple or len(bundle) != 3 or not callable(assert_fresh):
+        raise Unavailable()
+    _, expected, payloads = _manifest(lambda: bundle)
+    current_stems = frozenset(name.split(".", 1)[0] for name in expected)
+    pages, creators, prior_ledger = candidate.read_context()
+    prior = frozenset(pages)
+    if any(type(stem) is not str or not STEM.fullmatch(stem) for stem in prior):
+        raise Unavailable()
+    release_id = release.release_id()
+
+    def observed():
+        candidate.assert_current_main()
+        if release.release_id() != release_id:
+            raise Unavailable()
+        rows = release.list_assets(release_id)
+        current = dict(_row_identity(row) for row in rows.values())
+        if (current.keys() != rows.keys() or len({x[0] for x in current.values()}) != len(current)
+                or len(current) > MAX_FILES * 2):
+            raise Unavailable()
+        return current
+
+    prior_assets = _ledger_ids(prior_ledger, release_id, prior)
+    inventory = observed()
+    for name, details in inventory.items():
+        if name in prior_assets and prior_assets[name] != details:
+            raise Unavailable()
+        if name in expected and details[1:] != (len(payloads[name]), expected[name]):
+            raise Unavailable()
+    stale = prior - current_stems
+    retirement = {name: details for name, details in inventory.items() if name.split(".", 1)[0] in stale}
+    if any(prior_assets.get(name) != details for name, details in retirement.items()):
+        raise Unavailable()  # no historical ledger, no authorized asset deletion
+    missing = sorted(expected.keys() - inventory.keys())
+    if len(missing) + len(retirement) > MAX_GITHUB_OPS:
+        raise Unavailable()
+
+    regular, expert, _ = bundle
+    files, retire_pages, retiring = render_public_cursor_library(
+        regular=regular, expert=expert, public_assets=expected, previous_stems=prior,
+    )
+    if frozenset(retiring) != stale:
+        raise Unavailable()
+    creator_updates, hosts = _creator_projection(creators, stale)
+    files.update(creator_updates)
+    main_doc = f"{LIBRARY_DIR}/README.md"
+    files[main_doc] = _decorate_index(files[main_doc], hosts)
+    for stem in current_stems & prior:
+        page = pages[stem]
+        if set(CURSOR.findall(page)) & stale:
+            raise Unavailable()
+        files[f"{LIBRARY_DIR}/cursors/{stem}.md"] = page
+    if len(files) + len(retire_pages) + 1 > MAX_FILES:
+        raise Unavailable()
+
+    if missing or retirement:
+        assert_fresh()
+        if observed() != inventory:
+            raise Unavailable()
+    for name in missing:
+        candidate.assert_current_main()
+        if release.release_id() != release_id:
+            raise Unavailable()
+        name2, identity = _row_identity(release.upload_asset(release_id, name, payloads[name]))
+        if name2 != name or identity[1:] != (len(payloads[name]), expected[name]) or identity[0] in {
+                row[0] for row in inventory.values()}:
+            raise Unavailable()
+        inventory[name] = identity
+
+    if missing and retirement:
+        assert_fresh()
+        if observed() != inventory:
+            raise Unavailable()
+    for name, identity in sorted(retirement.items()):
+        candidate.assert_current_main()
+        release.retire_asset(release_id, name, identity)
+        del inventory[name]
+
+    final = observed()
+    if final != inventory or not expected.keys() <= final.keys():
+        raise Unavailable()
+    files[LEDGER] = _ledger_text(release_id, {name: final[name] for name in expected})
+
+    def immediately_before_pages():
+        if observed() != final:
+            raise Unavailable()
+        assert_fresh()
+
+    return candidate.stage(files, retire_pages, retiring, before_update=immediately_before_pages), len(expected)

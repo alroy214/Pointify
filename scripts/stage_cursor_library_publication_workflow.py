@@ -5,6 +5,7 @@ import re
 from github_cursor_library_candidate import BRANCH, LibraryCandidate
 from library_release_assets import Unavailable, _manifest, valid_github_job_bearer
 from managed_cursor_library_draft import DRAFT_MAX_FILES, DraftLibraryRelease, confirm_private_draft_assets
+from refresh_managed_public_cursor_library import ManagedPublicCandidate, ManagedPublicRelease, refresh_existing_public_library
 from publish_github_gallery import GitHub
 from stage_moderated_cursor_library import stage_moderated_library
 from verify_public_cursor_library_workflow import (
@@ -21,7 +22,7 @@ COMMIT = re.compile(r"[a-f0-9]{40}")
 _PHASES = frozenset({
     "writer-identity", "writer-source-ref", "github-token-format", "oidc-request", "render-bundle-proof",
     "render-manifest-freshness", "github-main-read", "complete-source-proof", "github-release-inventory",
-    "github-private-draft-files", "github-docs-candidate", "unexpected",
+    "github-private-draft-files", "github-docs-candidate", "github-public-refresh", "unexpected",
 }) | FRESH_DIAGNOSTICS
 
 
@@ -40,6 +41,12 @@ def stage_from_workflow(env):
     if not valid_github_job_bearer(token):
         raise WriterUnavailable("github-token-format")
 
+    operation = env.get("POINTIFY_LIBRARY_OPERATION") or "stage"
+    wake = env.get("POINTIFY_LIBRARY_WAKE", "")
+    if operation not in ("stage", "refresh-public") or (wake and (
+            type(wake) is not str or re.fullmatch(r"[a-f0-9]{64}", wake) is None)):
+        raise WriterUnavailable("writer-identity")
+
     phase = "oidc-request"
 
     def note(value):
@@ -52,6 +59,16 @@ def stage_from_workflow(env):
             env, capture=True, job_identity=WRITER_ID, audience=AUDIENCE, note=note,
             defer_initial_refresh=True,
         )
+        if operation == "refresh-public":
+            # A dispatch merely wakes this existing owner-protected job. All
+            # eligibility comes from the independently verified full projection.
+            note("github-public-refresh")
+            candidate = ManagedPublicCandidate(GitHub(token, commit), commit, open_review=False)
+            result, count = refresh_existing_public_library(
+                captured, assert_fresh=assert_fresh, candidate=candidate, release=ManagedPublicRelease(token),
+            )
+            return "refresh", result, count
+
         current = _captured_snapshot(captured, assert_fresh)
         note("github-main-read")
         candidate = LibraryCandidate(GitHub(token, commit), commit, open_review=False)
@@ -102,13 +119,17 @@ def stage_from_workflow(env):
 def main(env):
     try:
         mode, staged, count = stage_from_workflow(env)
-        if (type(count) is not int or count <= 0 or mode not in ("draft", "candidate")
+        if (type(count) is not int or count < 0 or mode not in ("draft", "candidate", "refresh")
+                or (mode != "refresh" and count == 0)
                 or (mode == "draft" and (type(staged) is not int or staged <= 0))
-                or (mode == "candidate" and staged is not None
+                or (mode in ("candidate", "refresh") and staged is not None
                     and (type(staged) is not str or not COMMIT.fullmatch(staged)))):
             raise Unavailable()
     except Exception as error:
         phase = error.phase if isinstance(error, WriterUnavailable) and error.phase in _PHASES else "unexpected"
+        if (env.get("POINTIFY_LIBRARY_OPERATION") or "stage") == "refresh-public":
+            raise SystemExit(f"Library refresh stopped ({phase}). Main was not modified; "
+                             "check the fixed public release for any completed scoped asset operations.") from None
         raise SystemExit(f"Library candidate unavailable ({phase}). No main update or review was submitted; "
                          "any uploaded draft asset must be checked separately.") from None
     if mode == "draft":

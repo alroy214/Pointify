@@ -1,6 +1,16 @@
 name: Stage Pointify cursor library publication review
 on:
   workflow_dispatch:
+    inputs:
+      operation:
+        description: Stage initial publication or refresh the existing protected public release
+        type: choice
+        default: stage
+        options: [stage, refresh-public]
+      wake:
+        description: Optional opaque wake selector, not publication authority
+        type: string
+        required: false
 
 permissions: {}
 concurrency:
@@ -32,6 +42,8 @@ jobs:
       - name: Stage verified draft-only assets or an ordinary docs candidate
         env:
           GH_TOKEN: ${{ github.token }}
+          POINTIFY_LIBRARY_OPERATION: ${{ inputs.operation }}
+          POINTIFY_LIBRARY_WAKE: ${{ inputs.wake }}
           PYTHONDONTWRITEBYTECODE: '1'
           PYTHONPATH: scripts:prototypes/expert-community-publisher
         run: python scripts/stage_cursor_library_publication_workflow.py

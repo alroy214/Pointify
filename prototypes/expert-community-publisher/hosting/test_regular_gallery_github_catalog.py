@@ -30,11 +30,12 @@ class CatalogSnapshotAuthTest(unittest.TestCase):
         self.factory = Mock(return_value=self.db)
         self.jwks = Mock(get_signing_key=Mock(return_value=SimpleNamespace(key=self.key.public_key())))
 
-    def request(self, *, override=None, body=b"{}", key=None, enabled=True, query="", diagnostic=None):
+    def request(self, *, override=None, body=b"{}", key=None, enabled=True, query="", diagnostic=None,
+                header=None):
         issued = int(time())
         claims = catalog.CLAIMS | {"iss": ISSUER, "aud": catalog.AUDIENCE, "iat": issued,
                                    "nbf": issued - 1, "exp": issued + 300} | (override or {})
-        token = jwt.encode(claims, key or self.key, algorithm="RS256", headers={"kid": "synthetic"})
+        token = jwt.encode(claims, key or self.key, algorithm="RS256", headers={"kid": "synthetic"} | (header or {}))
         lookup = catalog._make_catalog(self.factory, self.jwks, enabled=enabled, cutoff=lambda: CUTOFF, diagnostic=diagnostic)
         served = create_render_wsgi(lambda *_: [], catalog_snapshot=lookup)
         response = []
@@ -107,6 +108,25 @@ class CatalogSnapshotAuthTest(unittest.TestCase):
             phase, reported = recorded.call_args.args
             self.assertEqual((phase, set(reported)), (stage, fields))
             self.assertNotIn(wrong, repr(recorded.call_args))
+        self.factory.assert_not_called()
+
+    def test_documented_thumbprint_is_metadata_only(self):
+        valid = {"x5t": "A" * 27}
+        self.assertEqual(self.request(header=valid)[0][0], "200 OK")
+        self.jwks.get_signing_key.assert_called_once_with("synthetic")
+        self.factory.reset_mock()
+        self.jwks.reset_mock()
+        for header in ({"x5t": "A" * 26 + "B"}, {"x5t": "A" * 27 + "="}, {"x5t": 0},
+                       {"x5t": "A" * 26}, valid | {"jku": "https://wrong.invalid/key"},
+                       valid | {"jwk": {}}, valid | {"crit": ["x5t"]}, valid | {"x5u": "https://wrong.invalid/cert"}):
+            with self.subTest(header=tuple(header)):
+                result, payload = self.request(header=header)
+                self.assertEqual(result[0], "403 Forbidden")
+                self.assertEqual(payload, {"status": "forbidden"})
+        self.jwks.get_signing_key.assert_not_called()
+        self.assertEqual(self.request(header=valid, key=self.other)[0][0], "403 Forbidden")
+        self.assertEqual(self.request(header=valid, override={"repository_owner_id": "not-owner"})[0][0],
+                         "403 Forbidden")
         self.factory.assert_not_called()
 
     def test_key_source_distinguishes_unavailable_and_missing_key(self):

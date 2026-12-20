@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   regular-gallery-typed-sender-fixture:
-    if: github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'review/408-live-render-regular-delivery-candidate' || github.head_ref == 'review/408-live-render-delivery-catalog-combined' || github.head_ref == 'review/408-configured-render-gallery-runtime' || github.head_ref == 'fix/408-render-catalog-immutable-github-subject' || github.head_ref == 'review/408-render-catalog-redacted-auth-diagnostics')
+    if: github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'review/408-live-render-regular-delivery-candidate' || github.head_ref == 'review/408-live-render-delivery-catalog-combined' || github.head_ref == 'review/408-configured-render-gallery-runtime' || github.head_ref == 'fix/408-render-catalog-immutable-github-subject' || github.head_ref == 'review/408-render-catalog-redacted-auth-diagnostics' || github.head_ref == 'review/408-render-catalog-github-x5t')
     permissions:
       contents: read
     runs-on: ubuntu-latest

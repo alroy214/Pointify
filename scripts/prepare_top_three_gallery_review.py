@@ -121,7 +121,7 @@ def _files(readme, rows):
     for stem, title, _, png, profile in rows:
         files[stem + ".png"], files[stem + ".pointify"] = png, profile
         headings.append(f"**{title}**")
-        images.append(f'<img src="{ASSETS}{stem}.png" alt="{title} cursor" width="78">')
+        images.append(f'<img src="{ASSETS}{stem}.png" alt="{title} cursor" width="59">')
         links.append(f"[Download]({ASSETS}{stem}.pointify)")
     lines = ["", "### Latest from the Community", ""]
     if rows:

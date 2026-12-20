@@ -84,18 +84,30 @@ class LibraryCandidate:
             result.add(name[:-3])
         return frozenset(result)
 
-    def _candidate_ok(self, tip, desired_paths):
+    def _candidate_ok(self, tip, desired_paths, stale_paths):
         if self.main == tip:
-            return
+            return set()
         result = self.client.call("GET", f"/compare/{self.main}...{tip}")
         if (type(result) is not dict or result.get("status") != "ahead"
                 or result.get("merge_base_commit", {}).get("sha") != self.main
                 or result.get("behind_by") != 0 or type(result.get("files")) is not list
                 or not 1 <= len(result["files"]) <= MAX_FILES):
             raise Unavailable()
-        if any(type(item) is not dict or not _path(item.get("filename")) or item["filename"] not in desired_paths
-               or item.get("status") not in ("added", "modified") for item in result["files"]):
-            raise Unavailable()
+        removed = set()
+        seen = set()
+        for item in result["files"]:
+            path = item.get("filename") if type(item) is dict else None
+            status = item.get("status") if type(item) is dict else None
+            if not _path(path) or path in seen:
+                raise Unavailable()
+            seen.add(path)
+            if path in stale_paths and status == "removed":
+                removed.add(path)
+            elif path in stale_paths and status == "modified":
+                pass  # Previously approved path still exists; the fresh plan retires it.
+            elif path not in desired_paths or status not in ("added", "modified"):
+                raise Unavailable()
+        return removed
 
     def _existing_review(self):
         query = urlencode({"state": "open", "head": "alroy214:" + BRANCH, "base": "main", "per_page": 2})
@@ -126,9 +138,17 @@ class LibraryCandidate:
         return review["number"]
 
     def stage(self, files, stale, retired):
-        # No deletion policy exists for this sink. Do not leave a partial public plan.
         if (type(files) is not dict or not 1 <= len(files) <= MAX_FILES
-                or LIBRARY_DIR + "/README.md" not in files or stale or retired):
+                or LIBRARY_DIR + "/README.md" not in files or type(stale) is not tuple
+                or type(retired) is not tuple or len(files) + len(stale) > MAX_FILES
+                or any(type(stem) is not str or not STEM.fullmatch(stem) for stem in retired)):
+            raise Unavailable()
+        prior = self.read_moderated_stems()
+        desired = {path.removeprefix(LIBRARY_DIR + "/cursors/")[:-3] for path in files
+                   if _path(path) and path != LIBRARY_DIR + "/README.md"}
+        expected = tuple(sorted(prior - desired))
+        exact_stale = tuple(f"{LIBRARY_DIR}/cursors/{stem}.md" for stem in expected)
+        if retired != expected or stale != exact_stale:
             raise Unavailable()
         data = {}
         for path, text in files.items():
@@ -138,11 +158,14 @@ class LibraryCandidate:
         if sum(map(len, data.values())) > MAX_BYTES or self._ref(MAIN) != self.main:
             raise Unavailable()
         tip = self._ref(REF)
-        self._candidate_ok(tip, data.keys())
+        removed = self._candidate_ok(tip, data.keys(), stale)
         self._existing_review()
         parent_tree = self._tree_for(tip)
         tree = [{"path": path, "mode": "100644", "type": "blob", "content": payload.decode("utf-8")}
                 for path, payload in sorted(data.items())]
+        # A null SHA changes only the candidate tree, never the source database or a release.
+        tree += [{"path": path, "mode": "100644", "type": "blob", "sha": None}
+                 for path in stale if path not in removed]
         next_tree = _sha(self.client.call("POST", "/git/trees", data={"base_tree": parent_tree, "tree": tree}).get("sha"))
         if self._ref(MAIN) != self.main or self._ref(REF) != tip:
             raise Unavailable()

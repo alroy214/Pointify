@@ -153,15 +153,35 @@ internal suspend fun updateExpertStudioVisibility(
     val latest = readFirestoreExpertStudioStatus(context, state, reviewed.uid, reviewed.profile)
     check(latest == reviewed && state.owner === owner)
     val link = reviewed.receipt
-    val hidden = client.setHidden(
-        link.jobId,
-        link.publicId,
-        link.digest,
-        expectedHidden = reviewed.hidden,
-        hidden = !reviewed.hidden
+    val hidden = confirmExpertVisibilityChange(
+        previousHidden = reviewed.hidden,
+        stillCurrent = { state.owner === owner && owner.ownsExpertSlot(reviewed.uid) },
+        update = { desired ->
+            client.setHidden(
+                link.jobId,
+                link.publicId,
+                link.digest,
+                expectedHidden = reviewed.hidden,
+                hidden = desired
+            )
+        },
+        refreshGuest = { state.guestExpertRevision += 1 }
     )
-    check(state.owner === owner && owner.ownsExpertSlot(reviewed.uid))
     return reviewed.copy(hidden = hidden)
+}
+
+/** Only a server-confirmed action owned by the still-current session may refresh the guest list. */
+internal suspend fun confirmExpertVisibilityChange(
+    previousHidden: Boolean,
+    stillCurrent: () -> Boolean,
+    update: suspend (hidden: Boolean) -> Boolean,
+    refreshGuest: () -> Unit
+): Boolean {
+    check(stillCurrent())
+    val hidden = update(!previousHidden)
+    check(stillCurrent() && hidden != previousHidden)
+    refreshGuest()
+    return hidden
 }
 
 internal suspend fun <T> readExpertStudioUsingGate(

@@ -55,6 +55,37 @@ class ExpertStudioPublicationLinkTest {
     }
 
     @Test
+    fun hideAndRestoreRefreshGuestOnlyAfterConfirmedCurrentOwnerResult() = runBlocking {
+        var refreshes = 0
+        suspend fun transition(wasHidden: Boolean, current: () -> Boolean, write: suspend (Boolean) -> Boolean) =
+            confirmExpertVisibilityChange(wasHidden, current, write) { refreshes += 1 }
+
+        assertTrue(transition(false, { true }) { requested ->
+            assertEquals(0, refreshes)
+            assertTrue(requested)
+            requested
+        })
+        assertEquals(1, refreshes)
+        assertFalse(transition(true, { true }) { requested ->
+            assertEquals(1, refreshes)
+            assertFalse(requested)
+            requested
+        })
+        assertEquals(2, refreshes)
+        assertTrue(runCatching { transition(false, { true }) { false } }.isFailure)
+        assertTrue(runCatching { transition(false, { true }) { throw IOException("denied") } }.isFailure)
+        assertTrue(runCatching { transition(false, { false }) { error("stale request must not write") } }.isFailure)
+        var current = true
+        assertTrue(runCatching {
+            transition(false, { current }) { requested ->
+                current = false
+                requested
+            }
+        }.isFailure)
+        assertEquals(2, refreshes)
+    }
+
+    @Test
     fun absentOrDisabledGateKeepsTheExistingStatusRead() = runBlocking {
         assertFalse(firestoreExpertVisibilityRequested(JSONObject()))
         val string = JSONObject("""{"enableFirestoreExpertVisibility":"true"}""")

@@ -140,7 +140,7 @@ def review_exact_public_top_three_snapshot(db, *, cutoff, enabled=False, clock=m
 
 
 def review_exact_public_library(db, *, cutoff, enabled=False, clock=monotonic, note=lambda *_: None,
-                                read_legacy_assets=None, guest_read=None, expert_guest_read=None):
+                                read_legacy_assets=None, guest_read=None, expert_guest_read=None, read_legacy_asset_batch=None):
     """Return complete library source evidence plus intended assets, in memory only.
 
     Release-confirmed asset digests are separate evidence; the payload map here
@@ -151,6 +151,7 @@ def review_exact_public_library(db, *, cutoff, enabled=False, clock=monotonic, n
     return _review(
         db, cutoff=cutoff, enabled=enabled, clock=clock, whole=True, note=note,
         read_legacy_assets=read_legacy_assets, guest_read=guest_read, expert_guest_read=expert_guest_read,
+        read_legacy_asset_batch=read_legacy_asset_batch,
     )
 
 
@@ -171,9 +172,12 @@ def _library_evidence(items):
     return regular, expert, payloads
 
 
-def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None, read_legacy_assets=None, guest_read=None, expert_guest_read=None):
+def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None,
+            read_legacy_assets=None, guest_read=None, expert_guest_read=None, read_legacy_asset_batch=None):
     if (enabled is not True or getattr(db, "prefix", None) != PREFIX
             or (read_legacy_assets is not None and (not whole or not callable(read_legacy_assets)))
+            or (read_legacy_asset_batch is not None and (not whole or not callable(read_legacy_asset_batch)
+                                                        or read_legacy_assets is not None))
             or (expert_guest_read is not None and (not whole or not callable(expert_guest_read)))):
         raise Unavailable()
     deadline = clock() + SECONDS
@@ -183,7 +187,7 @@ def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None, read_leg
             raise Unavailable()
 
     def read(tx):
-        legacy = None if read_legacy_assets is None else {}
+        legacy = None if read_legacy_assets is None and read_legacy_asset_batch is None else {}
         sources = _review_visible_sources(db, tx, check, note=note, legacy_witnesses=legacy, guest_read=guest_read,
                                           legacy_expert_full=whole)
         legacy = legacy or {}
@@ -218,6 +222,18 @@ def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None, read_leg
                 opaque = token(kind, ident, source.published_at)
                 eligible.append((moment, kind, opaque, ident, source))
         eligible.sort(key=lambda item: (item[0] is not None, item[0] or ("", ""), item[1:3]), reverse=True)
+        batched_regular = {}
+        if legacy and read_legacy_asset_batch is not None:
+            check()
+            note("regular-legacy-sidecars")
+            try:
+                rows = read_legacy_asset_batch(db, tx, tuple(witness for _, witness in legacy.values()))
+            except InvalidAsset:
+                raise LibraryCoverageUnavailable("regular-canonical-proof-unavailable") from None
+            if type(rows) is not tuple or len(rows) != len(legacy):
+                raise Unavailable()
+            batched_regular = dict(zip(legacy, rows))
+            check()
         result, revisions = [], []
         total_bytes = 0
         for moment, kind, opaque, ident, source in (eligible if whole else eligible[:TOP]):
@@ -233,7 +249,8 @@ def _review(db, *, cutoff, enabled, clock, whole, note=lambda *_: None, read_leg
                 try:
                     if ident in legacy:
                         witness = legacy[ident][1]
-                        saved = read_legacy_assets(db, tx, witness)
+                        saved = (batched_regular[ident] if read_legacy_asset_batch is not None
+                                 else read_legacy_assets(db, tx, witness))
                         if saved["profile"] != witness.profile or saved["profileSha256"] != witness.profile_sha256:
                             raise Unavailable()
                     else:

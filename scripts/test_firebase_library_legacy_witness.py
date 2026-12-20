@@ -120,15 +120,33 @@ class LegacyWitnessTest(TestCase):
             self.stage(guest)
         guest.assert_not_called()
 
-    def test_sidecar_read_scope_accepts_only_one_opaque_document(self):
+    def test_sidecar_read_scope_accepts_only_bounded_homogeneous_opaque_documents(self):
         exact = PREFIX + "/regularGalleryLegacyDerived/" + "a" * 64
         query = {"transaction": TX, "documents": [exact]}
         self.assertTrue(allows_catalog_operation("POST", ":batchGet", query))
+        distinct = [exact[:-64] + item * 64 for item in "abcd"]
+        self.assertTrue(allows_catalog_operation("POST", ":batchGet", query | {"documents": distinct[:3]}))
+        self.assertFalse(allows_catalog_operation("POST", ":batchGet", query | {"documents": distinct}))
+        mixed = [exact, PREFIX + "/designs/" + self.undated]
+        self.assertFalse(allows_catalog_operation("POST", ":batchGet", query | {"documents": mixed}))
+        self.assertFalse(allows_catalog_operation("POST", ":commit", query))
         self.assertFalse(allows_catalog_operation("GET", ":batchGet", query))
         self.assertFalse(allows_catalog_operation("POST", ":batchGet", query | {"documents": [exact, exact]}))
         self.assertFalse(allows_catalog_operation("POST", ":batchGet", query | {"mask": {"fieldPaths": ["state"]}}))
         self.assertFalse(allows_catalog_operation("POST", ":batchGet", query | {"documents": [exact + "/x"]}))
         self.assertFalse(allows_catalog_operation("POST", ":runQuery", query))
+
+    def test_complete_library_loads_all_legacy_sidecars_once_and_keeps_guest_rechecks(self):
+        guest = Mock(side_effect=self.db.public)
+        batch = Mock(side_effect=lambda db, tx, witnesses: tuple(asset(db, tx, item) for item in witnesses))
+        staged = stage_cursor_library(self.db, cutoff=CUTOFF, enabled=True, clock=lambda: 0,
+                                      read_legacy_asset_batch=batch, guest_read=guest)
+        _, tx, witnesses = batch.call_args.args
+        self.assertEqual(TX, tx)
+        self.assertEqual({self.dated, self.undated}, {row.source_id for row in witnesses})
+        batch.assert_called_once()
+        self.assertEqual(4, guest.call_count)
+        self.assertEqual(4, len(json.loads(staged.manifest)["assets"]))
 
     def test_guest_transport_fixed_no_secret_query_or_redirect(self):
         class Response(BytesIO):

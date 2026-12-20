@@ -3,9 +3,11 @@ from io import BytesIO
 import json
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 from PIL import Image
 
+from firestore_server import FirestoreError
 from firebase_gallery_vector import Unavailable, vector_profile
 import firebase_library_legacy_assets as migration
 
@@ -119,3 +121,37 @@ class LegacyMigrationTest(unittest.TestCase):
         with self.assertRaises(Unavailable):
             db.transact(read, read_only=True)
         self.assertEqual(1, len(db.commits))
+
+    def test_complete_sidecars_share_one_batch_and_split_only_on_explicit_size_cap(self):
+        db = FakeDB()
+        migration.persist_reviewed_legacy_regular_batch(db, IDS, read_witness=witness, render_png=png)
+        original = db.read
+        calls = []
+
+        def batch_read(tx, *paths, require_complete):
+            calls.append((tx, len(paths), require_complete))
+            return original(tx, *paths, require_complete=require_complete)
+
+        def read(tx):
+            return migration.read_legacy_asset_batch(db, tx, tuple(witness(db, tx, key) for key in IDS)), []
+
+        with patch.object(db, "read", side_effect=batch_read):
+            result = db.transact(read, read_only=True)
+        self.assertEqual([("read", 3, True)], calls)
+        self.assertEqual([DATED.replace("Z", ".000000000Z"), None, None],
+                         [entry["descriptor"]["publishedAt"] for entry in result])
+        calls.clear()
+
+        def too_large(tx, *paths, require_complete):
+            if len(paths) == 3:
+                calls.append((tx, len(paths), require_complete))
+                raise FirestoreError("READ_CAP")
+            return batch_read(tx, *paths, require_complete=require_complete)
+
+        with patch.object(db, "read", side_effect=too_large):
+            self.assertEqual(result, db.transact(read, read_only=True))
+        self.assertEqual([("read", 3, True), ("read", 1, True), ("read", 2, True)], calls)
+        with patch.object(db, "read", side_effect=TimeoutError("socket unavailable")) as transport:
+            with self.assertRaises(TimeoutError):
+                db.transact(read, read_only=True)
+            transport.assert_called_once()

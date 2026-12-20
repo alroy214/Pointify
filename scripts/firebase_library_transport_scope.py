@@ -74,12 +74,13 @@ def allows_catalog_operation(method, suffix, body):
     docs = body["documents"]
     if type(docs) is not list or not 1 <= len(docs) <= 16:
         return False
-    # Private sidecar only by exact opaque ID and single-document proof read;
-    # never a query/list, selector mask, or a broadened batch purpose.
+    # Private sidecars only in one bounded homogeneous batch of exact opaque IDs;
+    # never a query/list, selector mask, duplicate, or mixed-purpose batch.
     legacy = PREFIX + "/regularGalleryLegacyDerived/"
     if any(type(doc) is str and doc.startswith(legacy) for doc in docs):
-        return (len(docs) == 1 and "mask" not in body
-                and re.fullmatch(re.escape(legacy) + HEX, docs[0]) is not None)
+        return (len(docs) <= 3 and "mask" not in body
+                and all(type(doc) is str and re.fullmatch(re.escape(legacy) + HEX, doc) is not None for doc in docs)
+                and len(set(docs)) == len(docs))
     if not all(_document(doc) for doc in docs):
         return False
     if len(set(docs)) != len(docs):

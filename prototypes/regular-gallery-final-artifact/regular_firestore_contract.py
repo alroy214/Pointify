@@ -255,7 +255,58 @@ def _canonical_instant(value):
     return delta.days * 86400 + delta.seconds, int(fraction.ljust(9, "0"))
 
 
-def _observe_regular_visibility(db, txn, uid, slot, *, hint=None, actor_auth_ms=None, binding_version=None, with_assets=False):
+PUBLIC_CREATOR_ALIAS = re.compile(r"[a-f0-9]{32}")
+PUBLIC_CREATOR_HANDLE = re.compile(
+    r"(cosmic|lunar|swift|amber|mint|nova|quiet|solar|pixel|misty|coral|cloud|glow|silver|frost|velvet)"
+    r"_(otter|fox|owl|panda|gecko|moth|comet|mouse|finch|robot|quokka|koala|rabbit|whale|lynx|frog)_[0-9]{4}"
+)
+
+
+def _reviewed_creator_alias(db, txn, alias, *, uid, birth, config, vector, owner):
+    """A reviewed private hint is only a selector; use the established creator-binding shape."""
+    if (type(alias) is not str or PUBLIC_CREATOR_ALIAS.fullmatch(alias) is None
+            or config.get("publicCreatorSplitEnabled") is not True):
+        return None
+    binding, public, profile = db.read(
+        txn, ("publicCreatorIndexBindings", alias), ("publicCreatorProfiles", alias),
+        ("profiles", uid), require_complete=True,
+    )
+    if any(row is None for row in (binding, public, profile)):
+        return None
+    fields = binding.fields
+    items = fields.get("items")
+    handle = profile.fields.get("handle")
+    if (set(fields) != {"schema", "uid", "generation", "vectorMarker", "ownerMarker", "items"}
+            or type(fields.get("schema")) is not int or fields["schema"] != 1 or fields["uid"] != uid
+            or type(fields["generation"]) is not int or fields["generation"] != birth
+            or fields["vectorMarker"] is not (vector is not None) or fields["ownerMarker"] is not (owner is not None)
+            or any(row is not None and row.fields.get("state") != "visible" for row in (vector, owner))
+            or type(items) is not list or not 1 <= len(items) <= 2
+            or any(type(item) is not str or PUBLIC_CREATOR_ALIAS.fullmatch(item) is None for item in items)
+            or len(set(items)) != len(items)
+            or type(handle) is not str or PUBLIC_CREATOR_HANDLE.fullmatch(handle) is None
+            or profile.fields.get("displayName") != handle
+            or public.fields != {"alias": alias, "name": "@" + handle, "items": items}):
+        return None
+    return alias
+
+
+def _public_descriptor(stable_id, published_at):
+    seconds, nanos = _canonical_instant(published_at)
+    date = datetime.fromtimestamp(seconds, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+    return {
+        "kind": "vector",
+        "stem": "cursor-" + _opaque("pointify-regular-descriptor-stem-v1", stable_id),
+        # This is the existing Regular caption whitelist default. Do not adopt user text or legacy curated names.
+        "caption": "Vector",
+        "publishedAt": f"{date}.{nanos:09d}Z",
+    }
+
+
+def _observe_regular_visibility(
+    db, txn, uid, slot, *, hint=None, actor_auth_ms=None, binding_version=None,
+    with_assets=False, with_descriptor=False, creator_alias_hint=None,
+):
     design = f"{uid}_{slot}"
     parent, erase = native_erasure_operation_path(uid)
     owner_key = sha256(uid.encode("ascii")).hexdigest()
@@ -335,6 +386,15 @@ def _observe_regular_visibility(db, txn, uid, slot, *, hint=None, actor_auth_ms=
         if with_assets:
             (stored,) = db.read(txn, ("regularGalleryCanonicalProfile", work.operation), require_complete=True)
             assets = {"png": png_bytes, "profile": _stored_profile(stored, binding.version, sidecar)}
+        if with_descriptor:
+            descriptor = _public_descriptor(stable, published.value)
+            alias = _reviewed_creator_alias(
+                db, txn, creator_alias_hint, uid=uid, birth=birth, config=config.fields,
+                vector=gates[4], owner=gates[5],
+            )
+            if alias is not None:
+                descriptor["creatorAlias"] = alias
+            assets["descriptor"] = descriptor
     else:
         raise Unavailable()
     return sanitized, assets
@@ -387,7 +447,17 @@ def read_trusted_regular_stable_assets(db, stable_id, *, enabled=False):
     return _read_regular_stable_snapshot(db, stable_id, enabled=enabled, with_assets=True)
 
 
-def _read_regular_stable_snapshot(db, stable_id, *, enabled, with_assets):
+def read_trusted_regular_public_descriptor(db, stable_id, *, creator_alias_hint=None, enabled=False):
+    """Internal public-safe metadata only; never discover or expose a disallowed creator alias."""
+    return _read_regular_stable_snapshot(
+        db, stable_id, enabled=enabled, with_assets=False,
+        with_descriptor=True, creator_alias_hint=creator_alias_hint,
+    )
+
+
+def _read_regular_stable_snapshot(
+    db, stable_id, *, enabled, with_assets, with_descriptor=False, creator_alias_hint=None,
+):
     if enabled is not True or getattr(db, "prefix", None) != PREFIX or not _hex(stable_id):
         raise Unavailable()
 
@@ -407,6 +477,7 @@ def _read_regular_stable_snapshot(db, stable_id, *, enabled, with_assets):
             raise Unavailable()
         observed, assets = _observe_regular_visibility(
             db, txn, match[1], int(match[2]), binding_version=binding.version, with_assets=with_assets,
+            with_descriptor=with_descriptor, creator_alias_hint=creator_alias_hint,
         )
         if observed["stableId"] != stable_id:
             raise Unavailable()

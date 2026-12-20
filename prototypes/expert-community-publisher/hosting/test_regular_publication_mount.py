@@ -17,6 +17,7 @@ from expert_media_ingest import MAX_BYTES
 from firebase_gallery_vector import Unavailable
 from firestore_server import Document, Firestore, Timestamp, decode_fields, native_erasure_operation_path
 from preview_mount import PROJECT, make_client_wsgi
+from regular_firestore_contract import read_trusted_regular_public_descriptor
 from regular_firestore_contract import read_trusted_regular_stable_assets, read_trusted_regular_stable_visibility
 from regular_publication_mount import _bounded_child, staged_renderer
 from render_wsgi import create_render_wsgi
@@ -359,6 +360,62 @@ class RegularRenderMountTests(unittest.TestCase):
         db.records[(parent, erase.upper())] = Document(hidden_at, {"state": "pending"})
         with self.assertRaises(Unavailable):
             read_trusted_regular_stable_assets(db, stable, enabled=True)
+
+    def test_descriptor_uses_first_attested_date_and_only_verified_creator_hint(self):
+        db = FixtureFirestore()
+        self.assertEqual(self.request(db), ("200 OK", b'{"status":"ready"}'))
+        reverse, = (key for key in db.records if key[0] == "regularGalleryStableReverse")
+        stable = reverse[1]
+        marker = db.records[db.design]
+        restored = "2026-12-20T00:00:03Z"
+        db.records[db.design] = Document(restored, marker.fields | {
+            "updatedAt": Timestamp(restored), "title": "private title", "description": "private description",
+        })
+        plain = read_trusted_regular_public_descriptor(db, stable, enabled=True)
+        desc = plain["descriptor"]
+        self.assertEqual(set(desc), {"kind", "stem", "publishedAt", "caption"})
+        self.assertEqual(desc["kind"], "vector")
+        self.assertEqual(desc["caption"], "Vector")
+        self.assertEqual(desc["publishedAt"], "2026-12-20T00:00:00.123000000Z")
+        self.assertRegex(desc["stem"], r"^cursor-[0-9a-f]{64}$")
+        self.assertNotIn(stable, desc["stem"])
+        self.assertNotIn("descriptor", read_trusted_regular_stable_visibility(db, stable, enabled=True))
+
+        alias = "5" * 32
+        config = db.records[("config", "community")]
+        db.records[("config", "community")] = Document(
+            restored, config.fields | {"publicCreatorSplitEnabled": True},
+        )
+        birth = db.records[("communityAccountErasureAccountGenerations", UID)].fields["createdAtMs"]
+        handle = "cosmic_otter_1234"
+        items = ["6" * 32]
+        binding = {"schema": 1, "uid": UID, "generation": birth, "vectorMarker": False,
+                   "ownerMarker": False, "items": items}
+        db.records[("publicCreatorIndexBindings", alias)] = Document(restored, binding)
+        db.records[("publicCreatorProfiles", alias)] = Document(restored, {
+            "alias": alias, "name": "@" + handle, "items": items,
+        })
+        db.records[("profiles", UID)] = Document(restored, {"handle": handle, "displayName": handle})
+        self.assertEqual(read_trusted_regular_public_descriptor(db, stable, enabled=True), plain)
+        verified = read_trusted_regular_public_descriptor(db, stable, creator_alias_hint=alias, enabled=True)
+        self.assertEqual(verified["descriptor"], desc | {"creatorAlias": alias})
+        for poison in ({"generation": birth + 1}, {"uid": "different_owner"}, {"vectorMarker": True}):
+            db.records[("publicCreatorIndexBindings", alias)] = Document(restored, binding | poison)
+            self.assertEqual(read_trusted_regular_public_descriptor(db, stable, creator_alias_hint=alias,
+                                                                    enabled=True), plain)
+
+        hidden = "2026-12-20T00:00:04Z"
+        db.records[db.design] = Document(hidden, marker.fields | {
+            "status": "hidden", "updatedAt": Timestamp(hidden),
+            "ownerManualHide": {"prior": "published", "generationMs": None,
+                                "incarnation": Timestamp(CREATED), "hiddenAt": Timestamp(hidden)},
+        })
+        self.assertEqual(read_trusted_regular_public_descriptor(db, stable, creator_alias_hint=alias, enabled=True),
+                         {"visibility": "retired"})
+        parent, erase = native_erasure_operation_path(UID)
+        db.records[(parent, erase.upper())] = Document(hidden, {"state": "pending"})
+        with self.assertRaises(Unavailable):
+            read_trusted_regular_public_descriptor(db, stable, creator_alias_hint=alias, enabled=True)
 
     def test_isolated_process_output_limit(self):
         # Controlled test program is sent to the child stdin only. No bundle or network is needed.

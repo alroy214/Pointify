@@ -25,6 +25,7 @@ class FirebaseCommunityHostSession(
     sparkAssetIds: List<String> = emptyList(),
     expertPublicationOrigin: String? = null,
     regularFinalizationOrigin: String? = null,
+    regularReceipts: PreviewRegularReceiptConfig? = null,
     private val onSessionInvalidated: () -> Unit
 ) {
     private val environment = FirebaseEnvironment.PREVIEW
@@ -33,11 +34,14 @@ class FirebaseCommunityHostSession(
     private val expertService = expertPublicationOrigin?.let { origin ->
         CanonicalExpertPublication(URI(origin), ::publicationSession)
     }
-    private val regularFinalizer = regularFinalizationOrigin?.let { origin ->
-        ExpertRecipePublicationClient(URI(origin), ::publicationSession)
-    }
-    private val session =
-        FirebaseCommunitySession(app, environment, expertCatalogSource, sparkAssetIds, regularFinalizer)
+    private val regularFinalizer = regularFinalizationOrigin
+        ?.takeIf { regularReceipts?.publicationReceiptsEnabled == true }
+        ?.let { origin ->
+            ExpertRecipePublicationClient(URI(origin), ::publicationSession)
+        }
+    private val session = FirebaseCommunitySession(
+        app, environment, expertCatalogSource, sparkAssetIds, regularFinalizer, regularReceipts,
+    )
     private val recipeQueue by lazy {
         FirebaseExpertRecipeQueue(FirebaseFirestore.getInstance(app))
     }

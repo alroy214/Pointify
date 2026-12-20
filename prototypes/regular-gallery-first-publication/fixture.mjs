@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { assertFails, assertSucceeds, initializeTestEnvironment } from "@firebase/rules-unit-testing";
 import { deleteField, doc, getDoc, serverTimestamp, setDoc, updateDoc, writeBatch } from "firebase/firestore";
@@ -10,8 +11,20 @@ assert.equal(process.env.GCLOUD_PROJECT, projectId);
 const [fixture, fragment] = await Promise.all(
   ["fixture.rules", "first-publication.rules.inc"].map(p => readFile(p, "utf8")),
 );
-const rules = fixture.replace("// FRAGMENT_MARKER", () => fragment);
+const activeSource = process.env.POINTIFY_EMULATOR_COMPOSITE;
+const rules = activeSource
+  ? await readFile(activeSource, "utf8")
+  : fixture.replace("// FRAGMENT_MARKER", () => fragment);
 assert.notEqual(rules, fixture);
+if (activeSource) {
+  const anchor = "  match /databases/{database}/documents {\n";
+  const offset = rules.indexOf(anchor) + anchor.length;
+  const inserted = "\n" + fragment.replace(/\n+$/, "") + "\n\n";
+  assert.equal(rules.slice(offset, offset + inserted.length), inserted);
+  const baseline = rules.slice(0, offset) + rules.slice(offset + inserted.length);
+  assert.equal(createHash("sha256").update(baseline).digest("hex"),
+    "caf85cd3a34736e2183e2ae43ac083f75c3aba4da40a31cfc2a52da81ba14a7f");
+}
 const env = await initializeTestEnvironment({ projectId, firestore: { rules } });
 const uid = "synthetic_owner";
 const id = uid + "_1";
@@ -23,20 +36,37 @@ const neighbor = env.authenticatedContext("synthetic_neighbor", {
 const unverified = env.authenticatedContext(uid, { email_verified: false, auth_time: authTime }).firestore();
 const guest = env.unauthenticatedContext().firestore();
 const incarnation = new Date("2026-12-01T00:00:00Z");
+let fixtureGeneration = null;
 
 async function seed({ generation = authTime * 1000 - 1000, hidden = false, erased = false } = {}) {
+  fixtureGeneration = activeSource ? generation : null;
   await env.clearFirestore();
   await env.withSecurityRulesDisabled(async (context) => {
     const store = context.firestore();
     await setDoc(doc(store, "fixtureConfig/community"), { writesEnabled: true });
+    if (activeSource) {
+      await setDoc(doc(store, "config/community"), {
+        enabled: true, writesEnabled: true, publicReadEnabled: true,
+        requireVectorPublicationTimestamp: false,
+      });
+    }
     await setDoc(doc(store, "designs", id), {
       ownerUid: uid, slot: "1", status: "draft", version: 1, hasImage: false, createdAt: incarnation,
+      title: "Synthetic pointer", description: "", category: "classic", rating: 0, updatedAt: incarnation,
+      pointer: { shape: "Arrow", fill: -1, outline: -16777216, size: 24, stroke: 1, opacity: 1, x: 0, y: 0 },
     });
     if (generation !== null) {
       await setDoc(doc(store, "communityAccountErasureAccountGenerations", uid), { createdAtMs: generation });
     }
     if (hidden) await setDoc(doc(store, "fixtureHidden", uid), { hidden });
     if (erased) await setDoc(doc(store, "fixtureErasure", uid), { erased });
+    if (activeSource && hidden) {
+      await setDoc(doc(store, "communityVectorAccountVisibility", uid), { state: "hidden" });
+    }
+    if (activeSource && erased) {
+      const key = createHash("sha256").update("pointify-preview-erasure:" + uid).digest("hex");
+      await setDoc(doc(store, "communityAccountErasureOperations", key), { state: "requested" });
+    }
   });
 }
 
@@ -60,7 +90,7 @@ function manualHide(store, prior, alter = {}) {
   const committedAt = serverTimestamp();
   return updateDoc(doc(store, "designs", id), {
     status: "hidden", updatedAt: committedAt,
-    ownerManualHide: { prior, generationMs: null, incarnation, hiddenAt: committedAt, ...alter },
+    ownerManualHide: { prior, generationMs: fixtureGeneration, incarnation, hiddenAt: committedAt, ...alter },
   });
 }
 
@@ -121,7 +151,9 @@ try {
     assert.ok(marker.createdAt.toDate().getTime() === incarnation.getTime());
     assert.equal(head.operationId, "b".repeat(64));
   });
-  console.log("Synthetic isolated Rules cases passed; no live composite Rules coverage.");
+  console.log(activeSource
+    ? "Synthetic document cases passed against the composed Rules, emulator only."
+    : "Synthetic isolated Rules cases passed; no live composite Rules coverage.");
 } finally {
   await env.cleanup();
 }

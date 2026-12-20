@@ -1,0 +1,103 @@
+"""Repository-bound, read-only full-library metadata and single-asset transport."""
+from datetime import datetime, timezone
+from hashlib import sha256
+import json
+
+from firebase_library_exact_top import MAX_FILE_BYTES
+from firebase_library_source_snapshot import PREFIX
+from public_cursor_library_manifest_wsgi import make_library_manifest_wsgi, _manifest
+from regular_gallery_github_read import REF, REPOSITORY, REPOSITORY_ID, _FixedGithubKeys, _REQUIRED, _reply, _verify
+from stage_public_cursor_library import ASSET, DIGEST
+
+MANIFEST_ROUTE = "/api/expert/v2/gallery/library-manifest"
+ASSET_ROUTE = "/api/expert/v2/gallery/library-asset"
+AUDIENCE = "urn:pointify:render:preview:gallery-library:v1"
+ENVIRONMENT = "pointify-preview-gallery-library-readonly"
+WORKFLOW = REPOSITORY + "/.github/workflows/community-cursor-library.yml@" + REF
+OWNER_ID = "31711733"
+_owner, _repo = REPOSITORY.split("/", 1)
+CLAIMS = _REQUIRED | {
+    "workflow_ref": WORKFLOW, "environment": ENVIRONMENT, "repository_owner_id": OWNER_ID,
+    "sub": f"repo:{_owner}@{OWNER_ID}/{_repo}@{REPOSITORY_ID}:environment:{ENVIRONMENT}",
+}
+REQUEST_MAX = 384
+
+
+def _pairs(items):
+    if len(items) != 3 or {name for name, _ in items} != {"revision", "file", "sha256"}:
+        raise ValueError("invalid selector")
+    return dict(items)
+
+
+def _asset_request(environ):
+    raw = environ.get("CONTENT_LENGTH")
+    if (environ.get("REQUEST_METHOD") != "POST" or environ.get("QUERY_STRING", "")
+            or environ.get("CONTENT_TYPE") != "application/json"
+            or environ.get("HTTP_TRANSFER_ENCODING") or environ.get("HTTP_CONTENT_ENCODING")
+            or type(raw) is not str or not raw.isascii() or not raw.isdecimal()
+            or len(raw) > 3 or not 1 <= int(raw) <= REQUEST_MAX):
+        raise ValueError("invalid request")
+    payload = environ["wsgi.input"].read(int(raw))
+    if type(payload) is not bytes or len(payload) != int(raw):
+        raise ValueError("invalid request")
+    data = json.loads(payload.decode("ascii"), object_pairs_hook=_pairs)
+    if (type(data) is not dict or data.keys() != {"revision", "file", "sha256"}
+            or any(type(data[key]) is not str or pattern.fullmatch(data[key]) is None
+                   for key, pattern in (("revision", DIGEST), ("file", ASSET), ("sha256", DIGEST)))):
+        raise ValueError("invalid selector")
+    return data
+
+
+def _make_library(read_complete_stage, jwks, *, enabled):
+    def authorize(env):
+        return _verify(env.get("HTTP_AUTHORIZATION"), jwks, audience=AUDIENCE, required=CLAIMS,
+                       allow_github_x5t=True)
+
+    manifest = make_library_manifest_wsgi(path=MANIFEST_ROUTE, authorize=authorize,
+                                          read_complete_stage=read_complete_stage)
+
+    def app(env, start):
+        path = env.get("PATH_INFO")
+        if enabled is not True or path not in (MANIFEST_ROUTE, ASSET_ROUTE):
+            return _reply(start, "404 Not Found", {"status": "not_found"})
+        if path == MANIFEST_ROUTE:
+            if env.get("HTTP_CONTENT_ENCODING"):
+                return _reply(start, "400 Bad Request", {"status": "invalid_request"})
+            return manifest(env, start)
+        if not authorize(env):
+            return _reply(start, "403 Forbidden", {"status": "forbidden"})
+        try:
+            selector = _asset_request(env)
+        except Exception:
+            return _reply(start, "400 Bad Request", {"status": "invalid_request"})
+        try:
+            staged = read_complete_stage()
+            proof = json.loads(_manifest(staged))
+            matches = [item for item in proof["assets"] if item["file"] == selector["file"]]
+            if (proof["revision"] != selector["revision"] or len(matches) != 1
+                    or matches[0]["sha256"] != selector["sha256"]):
+                raise ValueError("unavailable")
+            asset = staged.asset(selector["file"], sha256_digest=selector["sha256"])
+            if (type(asset) is not bytes or not 1 <= len(asset) <= MAX_FILE_BYTES
+                    or len(asset) != matches[0]["bytes"] or sha256(asset).hexdigest() != selector["sha256"]):
+                raise ValueError("unavailable")
+        except Exception:
+            return _reply(start, "503 Service Unavailable", {"status": "unavailable"})
+        start("200 OK", [("Content-Type", "application/octet-stream"), ("Content-Length", str(len(asset))),
+                         ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff")])
+        return [asset]
+
+    return app
+
+
+def make_github_gallery_library(db_factory, *, enabled=False):
+    from stage_public_cursor_library import stage_cursor_library
+
+    def stage():
+        db = db_factory()
+        if getattr(db, "prefix", None) != PREFIX:
+            raise ValueError("unexpected library transport")
+        cutoff = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        return stage_cursor_library(db, cutoff=cutoff, enabled=True)
+
+    return _make_library(stage, _FixedGithubKeys() if enabled is True else None, enabled=enabled)

@@ -108,38 +108,76 @@ def main(apk):
     account = find(("You", "Account"))
     if not account:
         raise RuntimeError("Account entry was absent.")
+    adb("shell", "settings", "put", "secure", "autofill_service", "null")
+    adb("shell", "settings", "put", "secure", "show_ime_with_hard_keyboard", "0")
     touch(*center(max(account, key=lambda n: center(n)[1])))
     locate(("Email",))
     locate(("Password",))
 
-    def show(phase):
-        current = [n for n in nodes() if n.get("package") == PACKAGE]
-        fields = [n for n in current if n.get("class", "").endswith("EditText")]
-        submits = [n for n in current if "Sign in" in label(n)]
-        print(f"{phase}: fields={len(fields)} sign_in_labels={len(submits)}", flush=True)
-        for kind, selected in (("field", fields), ("sign_in_label", submits)):
-            for n in selected:
-                print(f"{phase}: {kind} class={n.get('class')} enabled={n.get('enabled')} "
-                      f"clickable={n.get('clickable')} password={n.get('password')} bounds={bounds(n)}",
-                      flush=True)
-        buttons = [n for n in current if n.get("class", "").endswith("Button")
-                   and any(x in label(n) for x in ("Sign in", "Email", "Password"))]
-        print(f"{phase}: exact_button_labels={len(buttons)}", flush=True)
-        return fields
+    def read():
+        path = "/data/local/tmp/pointify-offline-auth-diagnostic.xml"
+        adb("shell", "uiautomator", "dump", "--compressed", path)
+        try:
+            return ET.fromstring(adb("shell", "cat", path))
+        finally:
+            adb("shell", "rm", "-f", path)
 
-    fields = show("empty")
-    if len(fields) != 2:
-        raise RuntimeError("Expected exactly two displayed empty native fields.")
-    # Entire runner is offline; only synthetic text proves enabled-state transition.
-    fields.sort(key=lambda n: center(n)[1])
-    touch(*center(fields[0]))
+    def show(phase):
+        tree = read()
+        all_nodes = list(tree.iter("node"))
+        current = [n for n in all_nodes if n.get("package") == PACKAGE]
+        parents = {child: p for p in tree.iter() for child in p}
+        fields = sorted((n for n in current if n.get("class", "").endswith("EditText")),
+                        key=lambda n: center(n)[1])
+        if len(fields) != 2:
+            raise RuntimeError("Expected exact two native fields.")
+        if not all(n.get("enabled") == "true" and n.get("clickable") == "true" for n in fields):
+            raise RuntimeError("Expected both native fields available for typing.")
+        sensitive_flags = [n.get("password") == "true" for n in fields]
+        if sensitive_flags != [False, True]:
+            raise RuntimeError("Visible masked field did not match exact account form.")
+        matches = [n for n in current if "Sign in" in label(n)]
+        below = [n for n in matches if bounds(n)[1] > bounds(fields[1])[3]]
+        if len(matches) != 2 or len(below) != 1:
+            raise RuntimeError("Expected exact heading and one below-fields action label.")
+        chain = []
+        n = below[0]
+        for _ in range(6):
+            if n is None or n.get("package") != PACKAGE:
+                break
+            chain.append((n.get("class"), n.get("enabled"), n.get("clickable"), bounds(n)))
+            n = parents.get(n)
+        print(f"{phase}: 2 exact fields, masked-second={sensitive_flags[1]}, "
+              f"field-bounds={[bounds(n) for n in fields]}, action-chain={chain}", flush=True)
+        return fields, below[0], chain
+
+    def close_keyboard():
+        state = adb("shell", "dumpsys", "input_method")
+        if re.search(r"(?m)^\s*mInputShown=true\b", state):
+            adb("shell", "input", "keyevent", "KEYCODE_BACK")
+            time.sleep(.6)
+        if re.search(r"(?m)^\s*mInputShown=true\b", adb("shell", "dumpsys", "input_method")):
+            raise RuntimeError("Keyboard remained open; fixed coordinates not authorized.")
+
+    empty, action, empty_chain = show("empty")
+    expected_field_bounds = [bounds(n) for n in empty]
+    touch(*center(empty[0]))
     adb("shell", "input", "text", "offline-probe@example.invalid")
-    touch(*center(fields[1]))
+    close_keyboard()
+    first, _, _ = show("synthetic_first_field")
+    if first[0].get("text") != "offline-probe@example.invalid" or [bounds(n) for n in first] != expected_field_bounds:
+        raise RuntimeError("First synthetic field or restored baseline bounds did not match.")
+    touch(*center(empty[1]))
     adb("shell", "input", "text", "OfflineProbeOnly11!")
-    show("synthetic_required_fields")
-    if re.search(r"(?m)^\s*mInputShown=true\b", adb("shell", "dumpsys", "input_method")):
-        adb("shell", "input", "keyevent", "KEYCODE_BACK")
-        show("synthetic_ime_closed")
+    close_keyboard()
+    final, final_action, final_chain = show("synthetic_both_fields")
+    if final[0].get("text") != "offline-probe@example.invalid" or final[1].get("text") in ("", "Password", None):
+        raise RuntimeError("Both native fields were not populated.")
+    if [bounds(n) for n in final] != expected_field_bounds or bounds(final_action) != bounds(action):
+        raise RuntimeError("Fixed baseline coordinates did not return after both keyboard dismissals.")
+    if not any(e == "true" and c == "true" for _, e, c, _ in final_chain[1:]):
+        raise RuntimeError("The below-fields label has no enabled clickable ancestor when required fields are present.")
+    print("Both synthetic input transitions and coordinate restoration verified; no submission.", flush=True)
     adb("shell", "am", "force-stop", PACKAGE)
     adb("shell", "pm", "clear", PACKAGE)
     print("No native submit action executed; offline synthetic inputs cleared.", flush=True)

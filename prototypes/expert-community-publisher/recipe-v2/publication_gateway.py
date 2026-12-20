@@ -228,7 +228,7 @@ def _acceptance_receipt(db, uid, job):
             "priorPrimaryOutcome": "lease_expired" if generation == 2 else None}
 
 
-def _publish(db, uid, job, reviewed, clock):
+def _publish(db, uid, job, reviewed, clock, *, creator_enrollment=False):
     owner, identifier = _owner_id(uid, job)
     doc_id = sha256(identifier.encode()).hexdigest()
     paths = ("config/community", "config/expertRecipeQueue", f"expertV2TrustedJobs/{identifier}",
@@ -272,11 +272,18 @@ def _publish(db, uid, job, reviewed, clock):
             if create:
                 result["currentDocument"] = {"exists": False}
             return result
+        creator_writes = []
+        if creator_enrollment is True:
+            from creator_portfolio_enrollment import capture_creator_enrollment
+            _, creator_writes = capture_creator_enrollment(
+                db.client, txn, uid=uid, verified_publication_origin=item.get("createdAt"),
+            )
         db.request("commit", {"transaction": txn, "writes": [
             write(paths[2], state | {"status": "published", "publicationId": doc_id}),
             write(paths[4], reply, True),
             write(paths[5], {"active": total + 1}),
             write(paths[6], {"ids": ([doc_id] + [x for x in recent if x != doc_id])[:20]}),
+            *creator_writes,
         ]})
         committed = True
         return doc_id
@@ -403,7 +410,7 @@ def _confirmation(env):
     return data["reviewedSha256"]
 
 
-def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezone.utc)):
+def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezone.utc), *, creator_enrollment=False):
     """verify_firebase must validate project, issuer, timestamp and signature, never decode-only."""
     def app(env, start):
         path, method = env.get("PATH_INFO", ""), env.get("REQUEST_METHOD")
@@ -430,7 +437,9 @@ def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezo
                     _withdraw(db, actor, owner[1])
                     result = {"status": "withdrawn", "jobId": owner[1]}
                 elif method == "POST":
-                    result = {"status": "published", "id": _publish(db, actor, owner[1], _confirmation(env), clock)}
+                    ident = _publish(db, actor, owner[1], _confirmation(env), clock,
+                                     creator_enrollment=creator_enrollment)
+                    result = {"status": "published", "id": ident}
                 else:
                     result = _status(db, actor, owner[1], owner[2] == "review", clock)
                 body = json.dumps(result).encode()

@@ -46,6 +46,10 @@ on:
       - 'scripts/test_stage_moderated_cursor_library.py'
       - 'scripts/github_cursor_library_candidate.py'
       - 'scripts/test_github_cursor_library_candidate.py'
+      - '.github/workflows/community-cursor-library-publish.yml'
+      - 'scripts/managed_cursor_library_draft.py'
+      - 'scripts/stage_cursor_library_publication_workflow.py'
+      - 'scripts/test_stage_cursor_library_publication_workflow.py'
 permissions:
   contents: read
 jobs:

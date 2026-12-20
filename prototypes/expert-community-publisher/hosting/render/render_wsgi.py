@@ -63,6 +63,8 @@ def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, native_
             if "HTTP_X_POINTIFY_EXPECTED_JOB" in environ:
                 scoped["HTTP_X_POINTIFY_EXPECTED_JOB"] = environ["HTTP_X_POINTIFY_EXPECTED_JOB"]
             return bounded(client, scoped, start_response)
+        if kind in ("generation", "regular-finalize"):
+            return bounded(client, scoped, start_response)
         return client(scoped, start_response)
 
     def bounded(target, scoped, start_response):
@@ -100,10 +102,22 @@ def create_app(*, visibility_dependencies=None):
         supplier = None
         worker = staged_worker()
 
+    gallery_wake = None
+    if (enabled() and os.getenv("POINTIFY_RENDER_GALLERY_EVENT_DISPATCH") == "1"
+            and os.getenv("POINTIFY_EXPERT_PUBLISH_OPERATION_BROKER") == "1"):
+        from gallery_event_dispatch import make_gallery_wake
+
+        try:
+            gallery_wake = make_gallery_wake(os.getenv("POINTIFY_GALLERY_ACTIONS_TOKEN"))
+        except ValueError:
+            import logging
+
+            logging.warning("Pointify gallery wake disabled: credential not configured")
+
     @lru_cache(maxsize=1)
     def gateway():
         return make_client_wsgi(supplier or adc_supplier(), "backup",
-                                worker=worker if worker_enabled else None)
+                                worker=worker if worker_enabled else None, gallery_wake=gallery_wake)
 
     def client(env, start):
         # A missing ADC configuration doesn't break the staged health endpoint.

@@ -10,6 +10,65 @@ concurrency:
   group: pointify-preview-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
+  regular-png-bookworm-package:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'review/408-regular-render-bookworm-package'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Qualify the optional package on a standalone Bookworm test container
+        run: |
+          set -euo pipefail
+          docker run --rm --mount "type=bind,source=$GITHUB_WORKSPACE,target=/review,readonly" \
+            python:3.12.12-bookworm bash -euc '
+              apt-get update -qq
+              apt-get install -y --no-install-recommends libcairo2=1.16.0-7
+              native=$(readlink -f /usr/lib/x86_64-linux-gnu/libcairo.so.2)
+              dpkg-query -S "$native"
+              export POINTIFY_RENDER_REGULAR_PNG_CAIRO_SHA256=$(sha256sum "$native" | cut -d" " -f1)
+              echo "Bookworm package-owned libcairo SHA-256: $POINTIFY_RENDER_REGULAR_PNG_CAIRO_SHA256"
+              bundle=$(mktemp -d /tmp/pointify-regular-bookworm.XXXXXX)
+              host=/review/prototypes/expert-community-publisher
+              scripts=/review/scripts
+              cp "$host/hosting/render/"{regular_png_readiness.py,regular-png-bookworm.lock} "$bundle/"
+              cp "$host/expert_media_ingest.py" "$scripts/"{firebase_gallery_vector.py,firebase_gallery_regular_png.py,test_firebase_gallery_regular_png.py} "$bundle/"
+              bash "$host/hosting/render/package-regular-png-bookworm.sh" "$bundle"
+              python -I "$bundle/regular_png_readiness.py"
+              PYTHONPATH="$bundle/regular-png-python:$bundle" python -m unittest -v test_firebase_gallery_regular_png
+            '
+  regular-first-publication-rules-fixture:
+    # Temporary, isolated review harness; does not gate normal Android jobs.
+    if: github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'review/408-regular-private-rules' || github.head_ref == 'dot/408-regular-hide-receipt')
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Exercise scoped Rules with the synthetic loopback Firestore emulator
+        run: |
+          set -euo pipefail
+          stage="$(mktemp -d "$RUNNER_TEMP/pointify-regular-rules.XXXXXX")"
+          trap 'rm -rf -- "$stage"' EXIT
+          cp prototypes/regular-gallery-first-publication/{fixture.rules,first-publication.rules.inc,fixture.mjs,firebase.json} "$stage"
+          cd "$stage"
+          npm install --no-audit --no-fund --ignore-scripts --no-save firebase-tools@15.0.0 @firebase/rules-unit-testing@5.0.0 firebase@12.8.0
+          GCLOUD_PROJECT=demo-pointify-regular-rules FIREBASE_CLI_DISABLE_UPDATE_CHECK=1 \
+            ./node_modules/.bin/firebase emulators:exec --only firestore --project demo-pointify-regular-rules \
+              'node fixture.mjs && curl -fsS http://127.0.0.1:8261/emulator/v1/projects/demo-pointify-regular-rules:ruleCoverage > rules-coverage.json && test -s rules-coverage.json'
   quality:
     uses: ./.github/workflows/code-quality.yml
   validate:

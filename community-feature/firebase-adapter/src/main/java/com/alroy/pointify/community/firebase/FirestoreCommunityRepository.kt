@@ -10,7 +10,10 @@ import com.google.firebase.firestore.FirebaseFirestoreSettings
 import com.google.firebase.firestore.MemoryCacheSettings
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.Source
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.tasks.await
 import java.util.Locale
@@ -21,10 +24,36 @@ class FirestoreCommunityRepository internal constructor(
     environment: FirebaseEnvironment?,
     private val db: FirebaseFirestore,
     private val expertCatalogSource: ExpertPublicCatalogSource? = null,
+    private val regularPublicationReceiptsEnabled: Boolean = false,
+    private val regularFinalizer: ExpertRecipePublicationClient? = null,
+    regularHideReceiptsEnabled: Boolean = false,
 ) : CommunityCatalogRepository, CommunitySocialRepository, CommunityReportsRepository, CommunityTransferRepository, OwnPublicationsRepository, CommunityProfileRepository {
     constructor(app: FirebaseApp, environment: FirebaseEnvironment, expertCatalogSource: ExpertPublicCatalogSource? = null) :
         this(app, environment, memoryFirestore(app, environment), expertCatalogSource)
+    internal constructor(
+        app: FirebaseApp,
+        environment: FirebaseEnvironment,
+        expertCatalogSource: ExpertPublicCatalogSource?,
+        regularFinalizer: ExpertRecipePublicationClient,
+        regularHideReceiptsEnabled: Boolean = false,
+    ) : this(
+        app,
+        environment,
+        memoryFirestore(app, environment),
+        expertCatalogSource,
+        true,
+        regularFinalizer,
+        regularHideReceiptsEnabled
+    )
+
+    private val useRegularHideReceipt = shouldUseRegularHideReceipt(
+        isPreview = environment == FirebaseEnvironment.PREVIEW,
+        publicationReceiptsEnabled = regularPublicationReceiptsEnabled,
+        hideReceiptsEnabled = regularHideReceiptsEnabled
+    )
+
     init {
+        require(regularFinalizer == null || environment == FirebaseEnvironment.PREVIEW && regularPublicationReceiptsEnabled)
         if (environment == null) CommunityBuildIsolation.requireDemo(app, db)
         else {
             requireLiveApp(app, environment)
@@ -36,7 +65,12 @@ class FirestoreCommunityRepository internal constructor(
     private val sessionVerified = auth.currentUser?.isEmailVerified == true
     @Volatile private var closed = false
     private val displayNames = DisplayNameCache()
-    fun closeSession() { closed = true; displayNames.clear() }
+    private val regularBackground = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    fun closeSession() {
+        closed = true
+        regularBackground.cancel()
+        displayNames.clear()
+    }
     private val designs get() = db.collection("designs")
     private val profiles get() = db.collection("profiles")
     private fun viewer(): String? { sameSession(sessionUid); return sessionUid }
@@ -370,8 +404,52 @@ class FirestoreCommunityRepository internal constructor(
 
     override suspend fun publishDraft(id: String) {
         val viewer = uid()
-        designs.document(pathSegment(id)).update(mapOf("status" to "published", "updatedAt" to FieldValue.serverTimestamp())).await()
+        if (regularPublicationReceiptsEnabled) {
+            val submit = if (regularFinalizer == null) null else ::tryFinalizeRegular
+            commitRegularWithFinalization(regularBackground, viewer, submit) { publishDraftWithReceipt(id, viewer) }
+        } else {
+            designs.document(pathSegment(id)).update(
+                mapOf("status" to "published", "updatedAt" to FieldValue.serverTimestamp())
+            ).await()
+        }
         sameSession(viewer)
+    }
+
+    private suspend fun tryFinalizeRegular(
+        publication: CommittedRegularPublication,
+        owner: String,
+    ): RegularFinalizationResult {
+        sameSession(owner)
+        check(auth.currentUser?.isEmailVerified == true)
+        return checkNotNull(regularFinalizer).finalizeRegular(publication, owner)
+    }
+
+    private suspend fun publishDraftWithReceipt(id: String, viewer: String): CommittedRegularPublication {
+        val marker = designs.document(pathSegment(id))
+        val head = db.collection("regularGalleryHeads").document(marker.id)
+        val operationId = newRegularPublicationOperationId()
+        val receipt = db.collection("regularGalleryOperations").document(operationId)
+        val committedSlot = db.runTransaction { tx ->
+            sameSession(viewer)
+            check(sessionVerified) { "Verified account required" }
+            val before = tx.get(marker)
+            val slot = requireNotNull(before.getString("slot"))
+            check(before.getString("ownerUid") == viewer && id == "${viewer}_$slot")
+            val slotNumber = requireNotNull(slot.toIntOrNull())
+            check(slotNumber in 1..10 && slot == slotNumber.toString())
+            check(before.getLong("version") == 1L && before.getBoolean("hasImage") == false)
+            check(before.getString("status") == "draft" && !before.contains("publishedAt"))
+            val writes = regularFirstPublicationWrites(
+                marker.id,
+                operationId,
+                FieldValue.serverTimestamp()
+            )
+            tx.update(marker, writes.marker)
+            tx.set(head, writes.head)
+            tx.set(receipt, writes.receipt)
+            slotNumber
+        }.await()
+        return CommittedRegularPublication(checkNotNull(committedSlot), operationId)
     }
 
     override suspend fun loadOwnPublications(): List<OwnPublication> {
@@ -401,8 +479,37 @@ class FirestoreCommunityRepository internal constructor(
 
     override suspend fun hideOwnDesign(id: String) {
         val viewer = uid()
-        designs.document(pathSegment(id)).update(mapOf("status" to "hidden", "updatedAt" to FieldValue.serverTimestamp())).await()
+        val marker = designs.document(pathSegment(id))
+        if (useRegularHideReceipt) {
+            hideOwnDesignWithReceipt(marker.id, viewer)
+        } else {
+            marker.update(mapOf("status" to "hidden", "updatedAt" to FieldValue.serverTimestamp())).await()
+        }
         sameSession(viewer)
+    }
+
+    private suspend fun hideOwnDesignWithReceipt(id: String, viewer: String) {
+        val marker = designs.document(id)
+        val head = db.collection("regularGalleryHeads").document(id)
+        db.runTransaction { tx ->
+            sameSession(viewer)
+            check(sessionVerified) { "Verified account required" }
+            val before = tx.get(marker)
+            val slot = requireNotNull(before.getString("slot"))
+            val number = requireNotNull(slot.toIntOrNull())
+            check(number in 1..10 && slot == number.toString())
+            check(before.getString("ownerUid") == viewer && id == "${viewer}_$slot")
+            check(before.getLong("version") == 1L && before.getBoolean("hasImage") == false)
+            check(before.getString("status") == "published")
+            val publishedAt = requireNotNull(before.getTimestamp("publishedAt"))
+            check(before.getTimestamp("updatedAt") == publishedAt)
+            val publication = tx.get(head)
+            val operationId = requireNotNull(publication.getString("operationId"))
+            check(publication.getLong("schema") == 1L && publication.getTimestamp("committedAt") == publishedAt)
+            val writes = regularHidePublicationWrites(id, operationId, publishedAt, FieldValue.serverTimestamp())
+            tx.update(marker, writes.marker)
+            tx.set(db.collection("regularGalleryHideOperations").document(operationId), writes.receipt)
+        }.await()
     }
 
     override suspend fun downloadPublished(id: String): DownloadedDesign {

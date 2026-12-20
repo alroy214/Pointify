@@ -1,0 +1,164 @@
+"""Synthetic Render mount and actual Firestore wire-shape rehearsal; no network."""
+from dataclasses import replace
+from io import BytesIO
+import json
+import os
+from pathlib import Path
+import re
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from PIL import Image
+
+from expert_media_ingest import MAX_BYTES
+from firebase_gallery_vector import Unavailable
+from firestore_server import Document, Firestore, Timestamp, decode_fields, native_erasure_operation_path
+from preview_mount import PROJECT, make_client_wsgi
+from regular_publication_mount import _bounded_child
+from render_wsgi import create_render_wsgi
+
+SOURCE = "2026-12-20T00:00:00.123Z"
+COMMIT = "2026-12-20T00:00:00.124Z"
+NONCE = "a" * 64
+UID = "synthetic_owner"
+PATH = "/api/expert/v2/regular/slots/1/finalize"
+
+
+def png_fixture(_record, *, trusted_revision):
+    assert len(trusted_revision) == 64
+    image = Image.new("RGBA", (100, 100))
+    image.paste("white", (15, 12, 20, 26))
+    stream = BytesIO()
+    image.save(stream, format="PNG")
+    return stream.getvalue()
+
+
+class FixtureFirestore:
+    prefix = f"projects/{PROJECT}/databases/(default)/documents"
+    path = Firestore.path
+    write = Firestore.write
+
+    def __init__(self):
+        stamp = Timestamp(SOURCE)
+        head = {"schema": 1, "operationId": NONCE, "committedAt": stamp}
+        self.design = ("designs", UID + "_1")
+        self.records = {
+            ("regularGalleryHeads", UID + "_1"): Document(SOURCE, head),
+            ("regularGalleryOperations", NONCE): Document(SOURCE, head | {"designId": UID + "_1", "action": "publish"}),
+            ("communityAccountErasureAccountGenerations", UID): Document(SOURCE, {"createdAtMs": 1_740_000_000_000}),
+            ("config", "community"): Document(SOURCE, {"enabled": True, "publicReadEnabled": True, "writesEnabled": True}),
+            self.design: Document(SOURCE, {
+                "ownerUid": UID, "slot": "1", "status": "published", "version": 1, "hasImage": False,
+                "publishedAt": stamp, "updatedAt": stamp,
+                "pointer": {"shape": "Arrow", "fill": -1, "outline": -16777216, "size": 24,
+                            "stroke": 1, "opacity": .9, "x": .25, "y": .3},
+            }),
+        }
+        self.transactions = []
+        self.commits = []
+
+    def read(self, tx, *paths, require_complete):
+        assert tx == self.transactions[-1] and require_complete
+        return [self.records.get(path) for path in paths]
+
+    def transact(self, callback, *, read_only=False):
+        tx = "synthetic-read" if read_only else "synthetic-write"
+        self.transactions.append(tx)
+        result, writes = callback(tx)
+        if writes:
+            assert not read_only and len(writes) == 3
+            for write in writes:
+                name = write["update"]["name"].split("/documents/", 1)[1]
+                key = tuple(name.split("/", 1))
+                assert key not in self.records and write["currentDocument"] == {"exists": False}
+                self.records[key] = Document(COMMIT, decode_fields(write["update"]["fields"]))
+            self.commits.append(writes)
+        return result
+
+
+class RegularRenderMountTests(unittest.TestCase):
+    def request(self, db, *, on=True, renderer=png_fixture, method="POST", claims=None,
+                authorization="Bearer fake-id", body=None, role="backup"):
+        fixture_claims = {"sub": UID, "auth_time": 1_760_000_000, "email_verified": True}
+        modules = {
+            "pointify_recipe_worker": SimpleNamespace(PreviewFirestore=lambda _: object(), create_wsgi=None),
+            "protected_primary": SimpleNamespace(preview_primary_bridge=None),
+            "publication_gateway": SimpleNamespace(make_publication_wsgi=lambda *args, **kw: self.expert),
+            "trusted_dispatch": SimpleNamespace(DISPATCH=re.compile(r"unused"), make_dispatch_wsgi=None),
+        }
+        env = {"POINTIFY_V2_PUBLICATION_API": "1", "GOOGLE_CLOUD_PROJECT": PROJECT,
+               "POINTIFY_REGULAR_FINALIZE_ENABLED": "1" if on else "0",
+               "FIRESTORE_EMULATOR_HOST": "", "FIREBASE_AUTH_EMULATOR_HOST": ""}
+        with (patch.dict(os.environ, env), patch.dict("sys.modules", modules),
+              patch("firestore_server.Firestore", return_value=db),
+              patch("preview_mount.preview_claims", return_value=fixture_claims if claims is None else claims),
+              patch("regular_publication_mount.staged_renderer", return_value=renderer)):
+            app = create_render_wsgi(self.expert, make_client_wsgi(lambda: "no-token", role))
+            data = json.dumps({"candidateNonce": NONCE}).encode() if body is None else body
+            headers = {}
+            wire = b"".join(app({
+                "PATH_INFO": PATH, "REQUEST_METHOD": method, "CONTENT_LENGTH": str(len(data)),
+                "CONTENT_TYPE": "application/json", "HTTP_AUTHORIZATION": authorization, "wsgi.input": BytesIO(data),
+            }, lambda status, _: headers.update(status=status)))
+            return headers["status"], wire
+
+    def expert(self, *args):
+        self.fail("Regular input was forwarded to the Expert worker")
+
+    def test_gated_default_off_wrong_role_and_unqualified_dependencies(self):
+        for options in ({"on": False}, {"role": "primary"}, {"renderer": None}):
+            db = FixtureFirestore()
+            self.assertEqual(self.request(db, **options)[0], "404 Not Found")
+            self.assertEqual(db.transactions, [])
+
+    def test_exact_first_commit_and_retry_do_not_publish_the_marker_twice(self):
+        db = FixtureFirestore()
+        marker = db.records[db.design]
+        for _ in range(2):
+            self.assertEqual(self.request(db), ("200 OK", b'{"status":"ready"}'))
+        self.assertEqual(len(db.commits), 1)
+        self.assertIs(db.records[db.design], marker)
+        self.assertTrue(all(NONCE not in w["update"]["name"] for w in db.commits[0]))
+
+    def test_rejects_unverified_owner_and_noncanonical_framing_before_reads(self):
+        for code, options in (("403", {"claims": {"sub": UID, "auth_time": 1_760_000_000,
+                                                 "email_verified": False}}),
+                              ("401", {"authorization": ""}), ("405", {"method": "GET"}),
+                              ("400", {"body": b'{"candidateNonce":"bad","candidateNonce":"bad"}'}),
+                              ("400", {"body": b"x" * 193})):
+            db = FixtureFirestore()
+            self.assertTrue(self.request(db, **options)[0].startswith(code))
+            self.assertEqual(db.transactions, [])
+
+    def test_hidden_deleted_or_erased_before_final_transaction_creates_nothing(self):
+        for state in ("hidden", "deleted", "erased"):
+            db = FixtureFirestore()
+
+            def transition(record, *, trusted_revision):
+                if state == "hidden":
+                    prior = db.records[db.design]
+                    db.records[db.design] = replace(prior, fields=prior.fields | {"status": state})
+                elif state == "deleted":
+                    db.records.pop(db.design)
+                else:
+                    parent, key = native_erasure_operation_path(UID)
+                    db.records[(parent, key.upper())] = Document(COMMIT, {"state": "pending"})
+                return png_fixture(record, trusted_revision=trusted_revision)
+
+            with self.subTest(state=state):
+                self.assertEqual(self.request(db, renderer=transition), ("409 Conflict", b'{"status":"not_ready"}'))
+                self.assertEqual(db.commits, [])
+                self.assertFalse(any(path[0] == "regularGalleryCurrent" for path in db.records))
+
+    def test_isolated_process_output_limit(self):
+        # Controlled test program is sent to the child stdin only. No bundle or network is needed.
+        interpreter_fixture = Path("/dev/stdin")
+        self.assertEqual(_bounded_child(interpreter_fixture, b'print("fixture", end="")', NONCE), b"fixture")
+        too_large = f'import sys; sys.stdout.buffer.write(b"x" * {MAX_BYTES + 1})'.encode("ascii")
+        with self.assertRaises(Unavailable):
+            _bounded_child(interpreter_fixture, too_large, NONCE)
+
+
+if __name__ == "__main__":
+    unittest.main()

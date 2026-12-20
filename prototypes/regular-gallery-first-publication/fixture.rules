@@ -1,0 +1,58 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Synthetic fixture only. These minimal predicates are NOT the deployed Rules.
+    function verifiedAccess() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+    function owner(uid) {
+      return verifiedAccess() && request.auth.uid == uid;
+    }
+    function ownSlot(id) {
+      return verifiedAccess() && id.matches('^' + request.auth.uid + '_([1-9]|10)$');
+    }
+    function nativeErasureGenerationPath(uid) {
+      return /databases/$(database)/documents/communityAccountErasureAccountGenerations/$(uid);
+    }
+    function fixtureWritesAllowed() {
+      return verifiedAccess()
+        && get(/databases/$(database)/documents/fixtureConfig/community).data.writesEnabled == true
+        && !existsAfter(/databases/$(database)/documents/fixtureErasure/$(request.auth.uid))
+        && !existsAfter(/databases/$(database)/documents/fixtureHidden/$(request.auth.uid));
+    }
+    function regularHideEnabled() {
+      return get(/databases/$(database)/documents/fixtureConfig/community).data.get('regularHideEnabled', false) == true;
+    }
+    function regularHideOwnerReadsAllowed(uid) {
+      return owner(uid)
+        && get(/databases/$(database)/documents/fixtureConfig/community).data.writesEnabled == true
+        && !exists(/databases/$(database)/documents/fixtureErasure/$(uid))
+        && !exists(/databases/$(database)/documents/fixtureHidden/$(uid));
+    }
+    function regularHideOwnerWritesAllowed(uid) {
+      return owner(uid) && fixtureWritesAllowed();
+    }
+    function vectorFirstPublicationTime(before, after) {
+      // Model compatibility only: existing owners may submit an old status-only write.
+      return !('publishedAt' in before)
+        && (!('publishedAt' in after) || after.publishedAt == request.time);
+    }
+    match /designs/{id} {
+      allow update: if fixtureWritesAllowed() && ownSlot(id) && owner(resource.data.ownerUid)
+        && resource.data.status == 'draft' && request.resource.data.status == 'published'
+        && resource.data.hasImage == false && request.resource.data.hasImage == false
+        && request.resource.data.updatedAt == request.time
+        && vectorFirstPublicationTime(resource.data, request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['status', 'updatedAt', 'publishedAt']);
+    }
+    match /designs/{id} {
+      allow get: if ownSlot(id) && owner(resource.data.ownerUid);
+      allow update: if fixtureWritesAllowed() && ownSlot(id) && owner(resource.data.ownerUid)
+        && resource.data.status == 'published' && request.resource.data.status == 'hidden'
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']);
+    }
+    // FRAGMENT_MARKER
+  }
+}

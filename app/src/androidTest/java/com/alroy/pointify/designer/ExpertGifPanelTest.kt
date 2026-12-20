@@ -6,11 +6,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.alroy.pointify.R
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerDesign
 import java.io.ByteArrayOutputStream
@@ -97,7 +99,8 @@ class ExpertGifPanelTest {
 
     @Test
     fun supportedPreviewOnlyCallsInjectedTrialOnExplicitTry() {
-        val images = LocalImages(InstrumentationRegistry.getInstrumentation().targetContext)
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val images = LocalImages(context)
         var calls = 0
         mount(
             images,
@@ -114,6 +117,11 @@ class ExpertGifPanelTest {
         waitForTag("designer-gif-preview")
         compose.runOnIdle { assertEquals(0, calls) }
         compose.onNodeWithTag("designer-gif-try").performScrollTo().performClick()
+        // Try invokes the injected callback in a coroutine; wait for its success outcome.
+        val requested = context.getString(R.string.designer_gif_requested)
+        compose.waitUntil(10_000) {
+            runCatching { compose.onNodeWithText(requested).fetchSemanticsNode() }.isSuccess
+        }
         compose.runOnIdle { assertEquals(1, calls) }
     }
 

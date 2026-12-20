@@ -2,4 +2,10 @@
     <string name="public_creator_close">Close</string>
     <string name="public_creator_unavailable">This public creator profile is unavailable.</string>
     <string name="public_creator_cursors">Public cursors</string>
+    <string name="public_creator_back">Back</string>
+    <string name="public_creator_retry">Try again</string>
+    <string name="public_creator_more">Older creations</string>
+    <string name="public_creator_regular">Regular</string>
+    <string name="public_creator_expert">Expert</string>
+    <string name="public_creator_empty_section">No public cursors in this section.</string>
 </resources>

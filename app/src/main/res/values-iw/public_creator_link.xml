@@ -2,4 +2,10 @@
     <string name="public_creator_close">סגירה</string>
     <string name="public_creator_unavailable">פרופיל היוצר הציבורי אינו זמין.</string>
     <string name="public_creator_cursors">סמנים ציבוריים</string>
+    <string name="public_creator_back">חזרה</string>
+    <string name="public_creator_retry">ניסיון נוסף</string>
+    <string name="public_creator_more">יצירות קודמות</string>
+    <string name="public_creator_regular">רגילים</string>
+    <string name="public_creator_expert">אקספרט</string>
+    <string name="public_creator_empty_section">אין סמנים ציבוריים במקטע הזה.</string>
 </resources>

@@ -1,15 +1,20 @@
 package com.alroy.pointify
 
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -20,133 +25,159 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
-import java.io.ByteArrayOutputStream
-import java.net.HttpURLConnection
-import java.net.URL
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 
 class PublicCreatorLinkActivity : ComponentActivity() {
-    private var loading by mutableStateOf(true)
-    private var profile by mutableStateOf<PublicCreatorCard?>(null)
+    private val client = PublicCreatorClient()
+    private var alias: String? = null
+    private var portfolio by mutableStateOf<PublicCreatorPortfolio?>(null)
+    private var loading by mutableStateOf(false)
+    private var selected by mutableStateOf<PublicCreatorMarker?>(null)
+    private var original by mutableStateOf<Bitmap?>(null)
+    private var pending: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val alias = intent.takeIf { it.action == Intent.ACTION_VIEW }
-            ?.dataString?.let(PublicCreatorLink::alias)
+        alias = intent.takeIf { it.action == Intent.ACTION_VIEW }?.dataString?.let(PublicCreatorLink::alias)
         setContent {
             MaterialTheme {
                 Surface(Modifier.fillMaxSize()) { CreatorContent() }
             }
         }
-        lifecycleScope.launch {
-            profile = alias?.let {
-                withContext(Dispatchers.IO) { runCatching { fetchPublicCreator(it) }.getOrNull() }
+        startProfile()
+    }
+
+    private fun startProfile() {
+        val key = alias ?: return
+        load { portfolio = withContext(Dispatchers.IO) { client.first(key) } }
+    }
+
+    private fun more(kind: PublicCreatorKind) {
+        val shown = portfolio ?: return
+        val cursor = shown.section(kind).next ?: return
+        load {
+            val page = withContext(Dispatchers.IO) { client.page(shown.regular.alias, kind, cursor) }
+            portfolio = shown.append(kind, cursor, page)
+        }
+    }
+
+    private fun preview(item: PublicCreatorMarker) {
+        val shown = portfolio ?: return
+        if (loading) return
+        selected = item
+        load {
+            original = withContext(Dispatchers.IO) {
+                decodeCreatorBitmap(client.png(shown.regular.alias, item))
             }
-            loading = false
+        }
+    }
+
+    private fun load(action: suspend () -> Unit) {
+        if (loading) return
+        loading = true
+        pending = lifecycleScope.launch {
+            try {
+                action()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                selected = null
+                original = null
+                portfolio = null
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    private fun closeOrBack() {
+        if (selected == null) {
+            finish()
+        } else {
+            pending?.cancel()
+            selected = null
+            original = null
         }
     }
 
     @Composable
     private fun CreatorContent() {
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            TextButton(onClick = { finish() }) {
-                Text(stringResource(R.string.public_creator_close))
+        val list = rememberLazyListState()
+        val viewed = selected
+        val ready = portfolio
+        BackHandler(enabled = viewed != null, onBack = ::closeOrBack)
+        Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            TextButton(onClick = ::closeOrBack) {
+                val label = if (viewed == null) R.string.public_creator_close else R.string.public_creator_back
+                Text(stringResource(label))
             }
-            if (loading) {
-                CircularProgressIndicator()
-            } else {
-                val card = profile
-                if (card == null) {
+            when {
+                viewed != null -> {
+                    Text(viewed.title, style = MaterialTheme.typography.headlineMedium)
+                    val bitmap = original
+                    if (bitmap == null) {
+                        CircularProgressIndicator()
+                    } else {
+                        Image(bitmap.asImageBitmap(), contentDescription = viewed.title)
+                    }
+                }
+                ready == null && loading -> CircularProgressIndicator()
+                ready == null -> {
                     Text(stringResource(R.string.public_creator_unavailable))
-                } else {
-                    Text(card.name, style = MaterialTheme.typography.headlineMedium)
-                    Text(stringResource(R.string.public_creator_cursors))
-                    card.designs.forEach { Text(it) }
+                    if (alias != null) {
+                        TextButton(onClick = ::startProfile) { Text(stringResource(R.string.public_creator_retry)) }
+                    }
+                }
+                else -> {
+                    Text(ready.name, style = MaterialTheme.typography.headlineMedium)
+                    LazyColumn(state = list) {
+                        listOf(ready.regular, ready.expert).forEach { section ->
+                            item(key = section.kind) { SectionHeader(section) }
+                            items(section.markers, key = { it.id }) { marker ->
+                                TextButton(onClick = { preview(marker) }, enabled = !loading) { Text(marker.title) }
+                            }
+                            if (section.next != null) {
+                                item(key = "more-" + section.kind.wire) {
+                                    TextButton(onClick = { more(section.kind) }, enabled = !loading) {
+                                        Text(stringResource(R.string.public_creator_more))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (loading) CircularProgressIndicator()
                 }
             }
         }
     }
-}
 
-private data class PublicCreatorCard(val name: String, val designs: List<String>)
-private const val MAX_CREATOR_BYTES = 16_384
-private const val MAX_PUBLIC_DESIGNS = 2
-private const val PUBLIC_CREATOR_TIMEOUT_MS = 5_000
-private const val CREATOR_READ_CHUNK = 1_024
-private const val MAX_PUBLIC_LABEL = 100
-
-private fun fetchPublicCreator(alias: String): PublicCreatorCard? {
-    val index = fetchCreatorDocument(PublicCreatorLink.publicDocument(alias))
-    require(index.keys().asSequence().toSet() == setOf("alias", "name", "items"))
-    require(index.getJSONObject("alias").firestoreString() == alias)
-    val name = requireNotNull(publicLabel(index.getJSONObject("name").firestoreString()))
-    val items = creatorItemIds(index.getJSONObject("items"))
-    val titles = items.mapNotNull { item ->
-        val path = PublicCreatorLink.publicItem(alias, item)
-        runCatching { fetchCreatorTitle(path, item) }.getOrNull()
-    }
-    return titles.takeIf { it.isNotEmpty() }?.let { PublicCreatorCard(name, it) }
-}
-
-private fun creatorItemIds(array: JSONObject): List<String> {
-    require(array.keys().asSequence().toSet() == setOf("arrayValue"))
-    val values = array.getJSONObject("arrayValue").getJSONArray("values")
-    require(values.length() in 1..MAX_PUBLIC_DESIGNS)
-    val ids = (0 until values.length()).map { values.getJSONObject(it).firestoreString() }
-    require(ids.distinct().size == ids.size && ids.all(PublicCreatorLink::validOpaqueId))
-    return ids
-}
-
-private fun fetchCreatorTitle(path: String, item: String): String {
-    val fields = fetchCreatorDocument(path)
-    require(fields.keys().asSequence().toSet() == setOf("id", "title"))
-    require(fields.getJSONObject("id").firestoreString() == item)
-    return requireNotNull(publicLabel(fields.getJSONObject("title").firestoreString()))
-}
-
-private fun fetchCreatorDocument(path: String): JSONObject {
-    val url = URL(PublicCreatorLink.firestoreUrl(path))
-    val connection = url.openConnection() as HttpURLConnection
-    try {
-        connection.instanceFollowRedirects = false
-        connection.connectTimeout = PUBLIC_CREATOR_TIMEOUT_MS
-        connection.readTimeout = PUBLIC_CREATOR_TIMEOUT_MS
-        connection.useCaches = false
-        connection.setRequestProperty("Accept", "application/json")
-        require(connection.responseCode == HttpURLConnection.HTTP_OK)
-        require(connection.contentType?.substringBefore(';')?.trim() == "application/json")
-        val body = ByteArrayOutputStream()
-        connection.inputStream.use { input ->
-            val buffer = ByteArray(CREATOR_READ_CHUNK)
-            while (true) {
-                val size = input.read(buffer)
-                if (size < 0) break
-                require(body.size() + size <= MAX_CREATOR_BYTES)
-                body.write(buffer, 0, size)
-            }
-        }
-        val document = JSONObject(body.toByteArray().toString(Charsets.UTF_8))
-        require(document.opt("name") == path)
-        return document.getJSONObject("fields")
-    } finally {
-        connection.disconnect()
+    @Composable
+    private fun SectionHeader(section: PublicCreatorPage) {
+        Text(
+            stringResource(
+                if (section.kind == PublicCreatorKind.Regular) {
+                    R.string.public_creator_regular
+                } else {
+                    R.string.public_creator_expert
+                }
+            ),
+            style = MaterialTheme.typography.titleLarge
+        )
+        if (section.markers.isEmpty()) Text(stringResource(R.string.public_creator_empty_section))
     }
 }
 
-private fun JSONObject.firestoreString(): String {
-    require(keys().asSequence().toSet() == setOf("stringValue"))
-    return opt("stringValue") as? String ?: error("Expected string")
-}
-
-private fun publicLabel(value: Any?): String? = (value as? String)?.takeIf { name ->
-    name.isNotBlank() && name.length <= MAX_PUBLIC_LABEL && name.none(Char::isISOControl)
+private fun decodeCreatorBitmap(bytes: ByteArray): Bitmap {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    require(bounds.outMimeType == "image/png" && bounds.outWidth in 1..1024 && bounds.outHeight in 1..1024)
+    return requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
 }

@@ -1,0 +1,175 @@
+package com.alroy.pointify
+
+import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.URI
+import java.security.MessageDigest
+import java.time.Instant
+import org.json.JSONArray
+import org.json.JSONObject
+
+internal enum class PublicCreatorKind(val wire: String) {
+    Regular("regular"),
+    Expert("expert")
+}
+
+internal data class PublicCreatorMarker(
+    val id: String,
+    val kind: PublicCreatorKind,
+    val title: String,
+    val imageDigest: String
+)
+
+internal data class PublicCreatorPage(
+    val alias: String,
+    val name: String,
+    val kind: PublicCreatorKind,
+    val revision: String,
+    val markers: List<PublicCreatorMarker>,
+    val next: String?,
+    val visited: Set<String> = emptySet()
+)
+
+internal data class PublicCreatorPortfolio(
+    val regular: PublicCreatorPage,
+    val expert: PublicCreatorPage
+) {
+    init {
+        require(regular.kind == PublicCreatorKind.Regular && expert.kind == PublicCreatorKind.Expert)
+        require(regular.alias == expert.alias && regular.name == expert.name && regular.revision == expert.revision)
+        require(regular.markers.isNotEmpty() || expert.markers.isNotEmpty())
+        require(regular.markers.map { it.id }.toSet().intersect(expert.markers.map { it.id }.toSet()).isEmpty())
+    }
+
+    val name: String get() = regular.name
+    fun section(kind: PublicCreatorKind): PublicCreatorPage =
+        if (kind == PublicCreatorKind.Regular) regular else expert
+
+    fun append(kind: PublicCreatorKind, cursor: String, next: PublicCreatorPage): PublicCreatorPortfolio {
+        val current = section(kind)
+        require(cursor == current.next && next.alias == current.alias && next.kind == kind &&
+            next.name == current.name && next.revision == current.revision)
+        require(cursor !in current.visited && (next.next == null || next.next !in (current.visited + cursor)))
+        val merged = current.markers + next.markers
+        require(merged.map { it.id }.distinct().size == merged.size && merged.size <= MAX_MARKERS)
+        val page = current.copy(markers = merged, next = next.next, visited = current.visited + cursor)
+        return if (kind == PublicCreatorKind.Regular) copy(regular = page) else copy(expert = page)
+    }
+}
+
+private const val ORIGIN = "https://pointify-expert-preview-backup.onrender.com"
+private const val ENDPOINT = "/api/expert/v2/creator"
+private const val PAGE_SIZE = 10
+private const val MAX_MARKERS = 24
+private const val MAX_JSON_BYTES = 32_768
+private const val MAX_PNG_BYTES = 262_144
+private const val TIMEOUT_MS = 24_000
+private val opaque = Regex("[0-9a-f]{32}")
+private val digestFormat = Regex("[0-9a-f]{64}")
+private val pngHeader = byteArrayOf(-119, 80, 78, 71, 13, 10, 26, 10)
+
+internal class PublicCreatorClient {
+    fun first(alias: String): PublicCreatorPortfolio = PublicCreatorPortfolio(
+        page(alias, PublicCreatorKind.Regular, null),
+        page(alias, PublicCreatorKind.Expert, null)
+    )
+
+    fun page(alias: String, kind: PublicCreatorKind, cursor: String?): PublicCreatorPage {
+        require(opaque.matches(alias) && (cursor == null || opaque.matches(cursor)))
+        val raw = fetch(path(alias, kind, cursor ?: "latest"), "application/json", MAX_JSON_BYTES)
+        val wire = JSONObject(raw.decodeToString(throwOnInvalidSequence = true))
+        return decodePublicCreatorPage(wire, alias, kind, cursor)
+    }
+
+    fun png(alias: String, marker: PublicCreatorMarker): ByteArray {
+        require(opaque.matches(alias) && opaque.matches(marker.id))
+        val raw = fetch(path(alias, marker.kind, marker.id + ".png"), "image/png", MAX_PNG_BYTES)
+        require(verifiedPublicCreatorPng(raw, marker.imageDigest))
+        return raw
+    }
+
+    private fun path(alias: String, kind: PublicCreatorKind, leaf: String): String =
+        "$ENDPOINT/$alias/${kind.wire}/$leaf"
+
+    private fun fetch(path: String, mime: String, cap: Int): ByteArray {
+        val connection = URI.create(ORIGIN + path).toURL().openConnection() as HttpURLConnection
+        val started = android.os.SystemClock.elapsedRealtime()
+        try {
+            connection.instanceFollowRedirects = false
+            connection.useCaches = false
+            connection.connectTimeout = TIMEOUT_MS
+            connection.readTimeout = TIMEOUT_MS
+            connection.setRequestProperty("Accept", mime)
+            connection.setRequestProperty("Accept-Encoding", "identity")
+            require(connection.responseCode == HttpURLConnection.HTTP_OK)
+            require(connection.contentType?.substringBefore(';')?.trim() == mime)
+            require(connection.contentEncoding == null)
+            val expected = connection.contentLength.takeIf { it in 1..cap } ?: error("Invalid creator content size")
+            val result = ByteArrayOutputStream(expected)
+            connection.inputStream.use { input ->
+                val buffer = ByteArray(8_192)
+                while (true) {
+                    require(android.os.SystemClock.elapsedRealtime() - started <= TIMEOUT_MS)
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    require(result.size() + count <= expected)
+                    result.write(buffer, 0, count)
+                }
+            }
+            require(result.size() == expected)
+            return result.toByteArray()
+        } finally {
+            connection.disconnect()
+        }
+    }
+}
+
+internal fun decodePublicCreatorPage(
+    root: JSONObject,
+    alias: String,
+    kind: PublicCreatorKind,
+    cursor: String?
+): PublicCreatorPage {
+    require(root.keys().asSequence().toSet() == setOf("alias", "name", "kind", "cursor", "revision", "items", "next"))
+    require(opaque.matches(alias) && root.get("alias") == alias && root.get("kind") == kind.wire)
+    require(root.nullableOpaque("cursor") == cursor)
+    val name = (root.get("name") as String).also { require(it.startsWith("@") && publicCreatorLabel(it)) }
+    val revision = requireNotNull(root.nullableOpaque("revision"))
+    val items = root.getJSONArray("items")
+    val markers = decodeMarkers(items, kind)
+    val next = root.nullableOpaque("next")
+    require(next == null || (next != cursor && markers.size == PAGE_SIZE))
+    require(cursor == null || markers.isNotEmpty())
+    return PublicCreatorPage(alias, name, kind, revision, markers, next)
+}
+
+private fun decodeMarkers(items: JSONArray, kind: PublicCreatorKind): List<PublicCreatorMarker> {
+    require(items.length() <= PAGE_SIZE)
+    return List(items.length()) { index ->
+        val entry = items.getJSONObject(index)
+        require(entry.keys().asSequence().toSet() == setOf("id", "kind", "title", "publishedAt", "imageSha256"))
+        val id = requireNotNull(entry.nullableOpaque("id"))
+        require(entry.get("kind") == kind.wire)
+        val title = (entry.get("title") as String).also { require(publicCreatorLabel(it)) }
+        if (!entry.isNull("publishedAt")) {
+            Instant.parse(entry.get("publishedAt") as String)
+        }
+        val hash = (entry.get("imageSha256") as String).also { require(digestFormat.matches(it)) }
+        PublicCreatorMarker(id, kind, title, hash)
+    }.also { require(it.map(PublicCreatorMarker::id).distinct().size == it.size) }
+}
+
+private fun JSONObject.nullableOpaque(name: String): String? =
+    get(name).let { value ->
+        if (value === JSONObject.NULL) null else (value as String).also { require(opaque.matches(it)) }
+    }
+
+private fun publicCreatorLabel(value: String): Boolean =
+    value.length in 1..80 && value == value.trim() &&
+        value.none { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() }
+
+internal fun verifiedPublicCreatorPng(bytes: ByteArray, digest: String): Boolean =
+    bytes.size in pngHeader.size..MAX_PNG_BYTES && bytes.copyOfRange(0, pngHeader.size).contentEquals(pngHeader) &&
+        digestFormat.matches(digest) &&
+        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 0xff) } ==
+        digest

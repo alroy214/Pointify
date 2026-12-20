@@ -171,6 +171,42 @@ def _library_image(stem, caption, width):
     return f'<img src="{LIBRARY_RELEASE}{stem}.png" alt="{caption} cursor" width="{width}">'
 
 
+# Curated gallery admission date for the public inventory backfill, not a
+# Firestore publication timestamp. Do not reuse it for later arrivals.
+LIBRARY_ADDED_DATES = {
+    "cursor-29cc4072fbdccbc17404c20d8a539023b5e98138f1b9d8969d53c90775ab2a42": "2026-12-20",
+    "cursor-3f6702271f285fe05ed855fdd670ca1fa192376ac5a808bad6eaffb0bd2e972f": "2026-12-20",
+    "cursor-6865927be3fddb4d66e299dafaaf57e81a351b715f7238fe9cb5ee47beb0018c": "2026-12-20",
+    "cursor-981043f2d1c20330554a805335e5371fb00f7debe67fcf26a4ca9b0ceaa07e15": "2026-12-20",
+    "cursor-db92854851448cc1bad0fd02b078aecd0973de1ad55365b890732088fa92dcae": "2026-12-20",
+}
+
+
+def _library_date_note(row):
+    if row["publishedAt"] is not None:
+        return ""
+    added = LIBRARY_ADDED_DATES.get(row["stem"])
+    return f"Added {added}" if added else ""
+
+
+def _library_card_tables(rows):
+    tables = []
+    for offset in range(0, len(rows), 3):
+        cards = rows[offset:offset + 3]
+
+        def table_row(cell):
+            cells = [cell(row) for row in cards] + [" "] * (3 - len(cards))
+            return "| " + " | ".join(cells) + " |"
+
+        names = table_row(lambda r: f"**[{r['caption']}](cursors/{r['stem']}.md)**")
+        images = table_row(lambda r: f'<a href="cursors/{r["stem"]}.md">'
+                           + _library_image(r["stem"], r["caption"], 78) + "</a>")
+        downloads = table_row(lambda r: f"[Download]({LIBRARY_RELEASE}{r['stem']}.pointify)")
+        dates = [table_row(_library_date_note)] if any(map(_library_date_note, cards)) else []
+        tables.append("\n".join([names, "| :---: | :---: | :---: |", images, *dates, downloads]))
+    return tables
+
+
 def render_public_cursor_library(*, regular, expert, public_assets, previous_stems):
     """Pure plan from a complete, same-snapshot trusted public inventory.
 
@@ -196,11 +232,9 @@ def render_public_cursor_library(*, regular, expert, public_assets, previous_ste
     def append_cursor(row, name):
         stem, caption = row["stem"], row["caption"]
         href = f"cursors/{stem}.md"
-        body.extend((f"### [{caption}]({href})",
-                     f'<a href="{href}">{_library_image(stem, caption, 78)}</a>'))
         files[f"{LIBRARY_DIR}/{href}"] = "\n\n".join((
             f"# {caption}", f"Type: {name}",
-            *(("Publication date unknown.",) if row["publishedAt"] is None else ()),
+            *((_library_date_note(row) + ".",) if _library_date_note(row) else ()),
             f'<a href="{LIBRARY_RELEASE}{stem}.png">{_library_image(stem, caption, 260)}</a>',
             (f"[**Download image**]({LIBRARY_RELEASE}{stem}.png) · "
              f"[**Download cursor profile**]({LIBRARY_RELEASE}{stem}.pointify)"),
@@ -209,16 +243,12 @@ def render_public_cursor_library(*, regular, expert, public_assets, previous_ste
 
     for (_, name), (dated, undated) in zip(LIBRARY_SECTIONS, lists):
         body += [f"## {name}"]
-        if not dated:
-            body += ["No public cursors with a known publication date in this category."
-                     if undated else "No public cursors in this category."]
-        for row in dated:
+        if not (dated or undated):
+            body += ["No public cursors in this category."]
+        body.extend(_library_card_tables(dated))
+        body.extend(_library_card_tables(undated))
+        for row in dated + undated:
             append_cursor(row, name)
-    for (_, name), (_, undated) in zip(LIBRARY_SECTIONS, lists):
-        if undated:
-            body += [f"## {name} cursors with unknown publication dates"]
-            for row in undated:
-                append_cursor(row, name)
     files[f"{LIBRARY_DIR}/README.md"] = "\n\n".join(body) + "\n"
     retired = tuple(sorted(previous_stems - stems))
     return files, tuple(f"{LIBRARY_DIR}/cursors/{stem}.md" for stem in retired), retired

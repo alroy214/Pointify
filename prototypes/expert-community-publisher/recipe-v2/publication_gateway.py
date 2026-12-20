@@ -221,7 +221,87 @@ def _acceptance_receipt(db, uid, job):
             "priorPrimaryOutcome": "lease_expired" if generation == 2 else None}
 
 
-def _publish(db, uid, job, reviewed, clock):
+def _expert_delivery_path(publication):
+    return "expertGalleryDelivery", publication
+
+
+def _expert_delivery_row(row, publication):
+    if row is None:
+        return None
+    record = row.fields
+    if (type(record) is not dict or set(record) != {"schema", "publication", "visibility", "state"}
+            or type(record["schema"]) is not int or record["schema"] != 1 or record["publication"] != publication
+            or record["visibility"] not in ("current", "retired") or record["state"] not in ("pending", "accepted")):
+        raise Unavailable()
+    return record
+
+
+def _prepare_expert_delivery(db, tx, publication, *, retired):
+    client = db.client
+    path = _expert_delivery_path(publication)
+    (before,) = client.read(tx, path, require_complete=True)
+    prior = _expert_delivery_row(before, publication)
+    if prior is not None and (not retired or prior["visibility"] != "current"):
+        raise Unavailable()
+    record = {"schema": 1, "publication": publication, "visibility": "retired" if retired else "current",
+              "state": "pending"}
+    return client.write(path, record, exists=False if before is None else None,
+                        version=before.version if before is not None else None)
+
+
+def _attempt_expert_delivery(db, uid, job, dispatch):
+    # The only request input remains the existing verified-owner job selector.
+    # This transport needs no token/uid/job/media fields in the GitHub payload.
+    if not callable(dispatch):
+        return
+    owner, identifier = _owner_id(uid, job)
+    publication = sha256(identifier.encode()).hexdigest()
+    path = _expert_delivery_path(publication)
+    try:
+        client = db.client
+
+        def observed(tx):
+            pending, state, media = client.read(
+                tx, path, ("expertV2TrustedJobs", identifier), ("expertV2PublicMedia", publication),
+                require_complete=True,
+            )
+            row = _expert_delivery_row(pending, publication)
+            if row is None:
+                return None, []  # Do not backfill an old publication on a no-op retry.
+            if (state is None or media is None or state.fields.get("owner") != owner
+                    or state.fields.get("status") != "published" or state.fields.get("publicationId") != publication
+                    or media.fields.get("ownerKey") != owner):
+                raise Unavailable()
+            if row["visibility"] == "retired":
+                if state.fields.get("publicationWithdrawn") is not True or media.fields != {
+                    "status": "withdrawn", "ownerKey": owner,
+                }:
+                    raise Unavailable()
+            elif state.fields.get("publicationWithdrawn") is True or media.fields.get("status") != "published":
+                raise Unavailable()
+            return pending, []
+
+        chosen = client.transact(observed, read_only=True)
+        if chosen is None or chosen.fields["state"] == "accepted":
+            return
+        selector = sha256(("pointify-expert-gallery-wake-v1\n" + publication).encode("ascii")).hexdigest()
+        if dispatch({"kind": "expert-event", "stableId": selector}) is not True:
+            return
+
+        def acknowledge(tx):
+            current, _ = observed(tx)
+            if current is None or current.version != chosen.version or current.fields != chosen.fields:
+                return None, []
+            return None, [client.write(path, current.fields | {"state": "accepted"}, version=chosen.version)]
+
+        client.transact(acknowledge)
+    except Exception:
+        # The existing authorized retry may attempt a still-pending wake. A
+        # network response is not proof of GitHub publication, and no details log.
+        return
+
+
+def _publish(db, uid, job, reviewed, clock, *, gallery_delivery=False):
     owner, identifier = _owner_id(uid, job)
     doc_id = sha256(identifier.encode()).hexdigest()
     paths = ("config/community", "config/expertRecipeQueue", f"expertV2TrustedJobs/{identifier}",
@@ -265,12 +345,17 @@ def _publish(db, uid, job, reviewed, clock):
             if create:
                 result["currentDocument"] = {"exists": False}
             return result
-        db.request("commit", {"transaction": txn, "writes": [
+        writes = [
             write(paths[2], state | {"status": "published", "publicationId": doc_id}),
             write(paths[4], reply, True),
             write(paths[5], {"active": total + 1}),
             write(paths[6], {"ids": ([doc_id] + [x for x in recent if x != doc_id])[:20]}),
-        ]})
+        ]
+        if gallery_delivery is True:
+            # Only a newly committed publication starts its canonical rank.
+            writes[1]["updateTransforms"] = [{"fieldPath": "publishedAt", "setToServerValue": "REQUEST_TIME"}]
+            writes.append(_prepare_expert_delivery(db, txn, doc_id, retired=False))
+        db.request("commit", {"transaction": txn, "writes": writes})
         committed = True
         return doc_id
     finally:
@@ -281,7 +366,7 @@ def _publish(db, uid, job, reviewed, clock):
                 pass
 
 
-def _withdraw(db, uid, job):
+def _withdraw(db, uid, job, *, gallery_delivery=False):
     """Remove one owned public item. Retain a private tombstone to make retries idempotent."""
     owner, identifier = _owner_id(uid, job)
     public_id = sha256(identifier.encode()).hexdigest()
@@ -318,6 +403,8 @@ def _withdraw(db, uid, job):
                   update(paths[4], count | {"active": active - 1})]
         if public_id in ids:
             writes.append(update(paths[5], feed | {"ids": [item for item in ids if item != public_id]}))
+        if gallery_delivery is True:
+            writes.append(_prepare_expert_delivery(db, txn, public_id, retired=True))
         db.request("commit", {"transaction": txn, "writes": writes})
         committed = True
     finally:
@@ -395,8 +482,11 @@ def _confirmation(env):
     return data["reviewedSha256"]
 
 
-def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezone.utc)):
+def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezone.utc), *, post_commit_dispatch=None):
     """verify_firebase must validate project, issuer, timestamp and signature, never decode-only."""
+    if post_commit_dispatch is not None and not callable(post_commit_dispatch):
+        raise ValueError("Expert wake sender unavailable")
+
     def app(env, start):
         path, method = env.get("PATH_INFO", ""), env.get("REQUEST_METHOD")
         status, mime = "200 OK", "application/json"
@@ -419,10 +509,14 @@ def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezo
                     if (env.get("CONTENT_LENGTH") not in (None, "", "0")
                             or env.get("HTTP_TRANSFER_ENCODING") or env.get("QUERY_STRING")):
                         raise ValueError()
-                    _withdraw(db, actor, owner[1])
+                    _withdraw(db, actor, owner[1], gallery_delivery=post_commit_dispatch is not None)
+                    _attempt_expert_delivery(db, actor, owner[1], post_commit_dispatch)
                     result = {"status": "withdrawn", "jobId": owner[1]}
                 elif method == "POST":
-                    result = {"status": "published", "id": _publish(db, actor, owner[1], _confirmation(env), clock)}
+                    result = {"status": "published", "id": _publish(
+                        db, actor, owner[1], _confirmation(env), clock, gallery_delivery=post_commit_dispatch is not None,
+                    )}
+                    _attempt_expert_delivery(db, actor, owner[1], post_commit_dispatch)
                 else:
                     result = _status(db, actor, owner[1], owner[2] == "review", clock)
                 body = json.dumps(result).encode()

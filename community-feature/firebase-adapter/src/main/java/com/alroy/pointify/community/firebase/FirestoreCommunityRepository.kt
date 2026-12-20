@@ -19,10 +19,12 @@ class FirestoreCommunityRepository internal constructor(
     environment: FirebaseEnvironment?,
     private val db: FirebaseFirestore,
     private val expertCatalogSource: ExpertPublicCatalogSource? = null,
+    private val stageNativeCatalogPair: Boolean = false,
 ) : CommunityCatalogRepository, CommunitySocialRepository, CommunityReportsRepository, CommunityTransferRepository, OwnPublicationsRepository, CommunityProfileRepository {
     constructor(app: FirebaseApp, environment: FirebaseEnvironment, expertCatalogSource: ExpertPublicCatalogSource? = null) :
         this(app, environment, CommunityFirebaseBootstrap.memoryFirestore(app, environment), expertCatalogSource)
     init {
+        require(!stageNativeCatalogPair || environment == FirebaseEnvironment.PREVIEW)
         if (environment == null) CommunityBuildIsolation.requireDemo(app, db)
         else {
             requireLiveApp(app, environment)
@@ -386,9 +388,27 @@ class FirestoreCommunityRepository internal constructor(
         throw UnsupportedOperationException("Community publications are vector-only")
     }
 
+    // Review-only paired epoch intent. Need the independently verified paired
+    // Preview Rules and initialized private epoch before any caller can opt in.
+    private fun prepareNativeCatalogPair(id: String, action: String): Map<String, Any> = mapOf(
+        "revision" to FieldValue.increment(1L),
+        "design" to id,
+        "action" to action,
+        "updatedAt" to FieldValue.serverTimestamp(),
+    )
+
+    private fun nativeCatalogEpoch() = db.collection("publicCursorLibraryControl").document("nativeEpoch")
+
     override suspend fun publishDraft(id: String) {
         val viewer = uid()
-        designs.document(pathSegment(id)).update(mapOf("status" to "published", "updatedAt" to FieldValue.serverTimestamp())).await()
+        val ref = designs.document(pathSegment(id))
+        val update = mapOf("status" to "published", "updatedAt" to FieldValue.serverTimestamp())
+        if (stageNativeCatalogPair) {
+            db.batch().update(ref, update)
+                .update(nativeCatalogEpoch(), prepareNativeCatalogPair(ref.id, "publish")).commit().await()
+        } else {
+            ref.update(update).await()
+        }
         sameSession(viewer)
     }
 
@@ -404,6 +424,7 @@ class FirestoreCommunityRepository internal constructor(
             check(draftPublishRevision(draft) != null && draft.communityPointer() == expected)
             val created = checkNotNull(publicationIncarnation(draft))
             tx.update(ref, mapOf("status" to "published", "updatedAt" to FieldValue.serverTimestamp()))
+            if (stageNativeCatalogPair) tx.update(nativeCatalogEpoch(), prepareNativeCatalogPair(ref.id, "publish"))
             created
         }.await()
         sameSession(viewer)
@@ -461,6 +482,7 @@ class FirestoreCommunityRepository internal constructor(
             check(current.id == viewer + "_" + slot && current.getString("ownerUid") == viewer)
             check(draftPublishRevision(current) == revision)
             tx.update(ref, mapOf("status" to "published", "updatedAt" to FieldValue.serverTimestamp()))
+            if (stageNativeCatalogPair) tx.update(nativeCatalogEpoch(), prepareNativeCatalogPair(ref.id, "publish"))
         }.await()
         sameSession(viewer)
     }
@@ -507,6 +529,11 @@ class FirestoreCommunityRepository internal constructor(
                     mapOf("status" to "hidden", "ownerManualHide" to proof)
                 }
                 tx.update(ref, change + ("updatedAt" to updatedAt))
+                val publicBefore = current.getString("status") == "published"
+                val publicAfter = change["status"] == "published"
+                if (stageNativeCatalogPair && publicBefore != publicAfter) {
+                    tx.update(nativeCatalogEpoch(), prepareNativeCatalogPair(ref.id, if (restore) "restore" else "hide"))
+                }
             }.await()
         }
         try {

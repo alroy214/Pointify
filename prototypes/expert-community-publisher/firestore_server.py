@@ -1,15 +1,53 @@
 """Small Firestore v1 server transport; local magic bearer exists only on demo loopback."""
 from base64 import b64decode, b64encode
 from dataclasses import dataclass
+from hashlib import sha256
 import json
 import os
 import re
+from time import monotonic
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
 from expert_media_ingest import require
 
 STAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z")
+
+
+_ERASURE_UID = re.compile(r"[A-Za-z0-9_-]{1,128}")
+
+
+def native_erasure_operation_path(uid):
+    """Canonical native intake key; must match the Firebase client and Rules."""
+    if type(uid) is not str or _ERASURE_UID.fullmatch(uid) is None:
+        raise ValueError("invalid native erasure subject")
+    key = sha256(("pointify-preview-erasure:" + uid).encode("ascii")).hexdigest()
+    return "communityAccountErasureOperations", key
+
+
+def native_erasure_row_is_absent(rows, name):
+    """Only an explicit Firestore missing row opens the writer.
+
+    Present (including an incomplete/unknown receipt), omitted, duplicate or
+    malformed observations all fail closed. The containing transaction must
+    read this row before committing any owner-affiliated write.
+    """
+    if type(rows) is not list:
+        return False
+    missing, found = 0, 0
+    for row in rows:
+        if type(row) is not dict:
+            return False
+        doc, absent = row.get("found"), row.get("missing")
+        if doc is not None:
+            if type(doc) is not dict or type(doc.get("name")) is not str or absent is not None:
+                return False
+            found += doc["name"] == name
+        elif type(absent) is str:
+            missing += absent == name
+        else:
+            return False
+    return missing == 1 and found == 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,8 +114,12 @@ def decode_fields(data):
 
 
 class Firestore:
-    def __init__(self, project, *, oauth_token=None, emulator=False):
+    def __init__(self, project, *, oauth_token=None, emulator=False, quota_project=None, read_deadline=None):
         require(bool(re.fullmatch(r"[a-z][a-z0-9-]{4,29}", project)), "invalid Firestore project")
+        require(quota_project is None or (quota_project == project and not emulator),
+                "quota project must match the live Firestore project")
+        self.quota_project = quota_project
+        self.read_deadline = read_deadline
         self.prefix = f"projects/{project}/databases/(default)/documents"
         if emulator:
             host = os.environ.get("FIRESTORE_EMULATOR_HOST", "")
@@ -91,15 +133,35 @@ class Firestore:
             self.token = oauth_token
 
     def request(self, method, suffix, body=None):
+        if self.read_deadline is not None:
+            if (method != "POST" or suffix not in (":beginTransaction", ":batchGet", ":rollback")
+                    or type(body) is not dict
+                    or (suffix == ":beginTransaction" and body != {"options": {"readOnly": {}}})
+                    or (suffix != ":beginTransaction" and not body.get("transaction"))):
+                raise FirestoreError("READ_SCOPE")
+            if monotonic() >= self.read_deadline:
+                raise FirestoreError("DEADLINE_EXCEEDED")
         token = self.token()
         require(isinstance(token, str) and token and (token != "owner" or self.url.startswith("http://127.0.0.1:")),
                 "invalid server bearer")
+        headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json"}
+        if self.quota_project is not None:
+            headers["x-goog-user-project"] = self.quota_project
         request = Request(self.url + suffix, method=method,
-                          headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"},
+                          headers=headers,
                           data=None if body is None else json.dumps(body, allow_nan=False).encode())
         try:
-            with urlopen(request, timeout=20) as reply:
-                return json.loads(reply.read(12_000_000))
+            timeout = 20 if self.read_deadline is None else min(4, self.read_deadline - monotonic())
+            if timeout <= 0:
+                raise FirestoreError("DEADLINE_EXCEEDED")
+            with urlopen(request, timeout=timeout) as reply:
+                data = reply.read(12_000_000 if self.read_deadline is None else 1_048_577)
+            if self.read_deadline is not None:
+                if monotonic() >= self.read_deadline:
+                    raise FirestoreError("DEADLINE_EXCEEDED")
+                if len(data) > 1_048_576:
+                    raise FirestoreError("READ_CAP")
+            return json.loads(data)
         except HTTPError as err:
             # No request content, credentials, or upstream diagnostics in user-facing errors.
             response = json.loads(err.read(8192))
@@ -110,7 +172,7 @@ class Firestore:
                     and s not in (".", "..") for s in segments), "invalid document identifier")
         return self.prefix + "/" + "/".join(segments)
 
-    def read(self, transaction, *documents, mask=None):
+    def read(self, transaction, *documents, mask=None, require_complete=False):
         if not documents:
             return []
         names = [self.path(path) for path in documents]
@@ -119,11 +181,31 @@ class Firestore:
             body["mask"] = {"fieldPaths": mask}
         result = self.request("POST", ":batchGet", body)
         found = {}
+        observed = set()
+        if require_complete and (type(result) is not list or len(result) != len(names)):
+            raise ValueError("incomplete Firestore batch read")
         for item in result:
+            if require_complete:
+                if type(item) is not dict or not item.get("readTime"):
+                    raise ValueError("unattested Firestore batch row")
+                has_found, has_missing = "found" in item, "missing" in item
+                if has_found == has_missing:
+                    raise ValueError("unattested Firestore batch row")
+                name = item["found"]["name"] if has_found else item["missing"]
+                if name not in names or name in observed:
+                    raise ValueError("unexpected Firestore batch row")
+                observed.add(name)
             if "found" in item:
                 doc = item["found"]
                 found[doc["name"]] = Document(doc["updateTime"], decode_fields(doc["fields"]))
         return [found.get(name) for name in names]
+
+    def native_writer_open(self, transaction, uid):
+        if not transaction:
+            raise ValueError("native erasure writer fence must be read in the write transaction")
+        name = self.path(native_erasure_operation_path(uid))
+        rows = self.request("POST", ":batchGet", {"documents": [name], "transaction": transaction})
+        return native_erasure_row_is_absent(rows, name)
 
     def newest_expert(self, transaction, limit, after_at=None, after_id=None):
         direction = "DESCENDING"

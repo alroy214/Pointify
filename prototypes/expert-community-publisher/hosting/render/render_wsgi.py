@@ -4,10 +4,14 @@ from threading import BoundedSemaphore
 from preview_mount import client_env, client_path, enabled, request_shape
 
 DISPATCH = "/v2/community/expert/worker"
+REGULAR_PROOF = "/api/expert/v2/regular/gallery-proof"
+REGULAR_ASSETS = "/api/expert/v2/regular/gallery-assets"
 
 
-def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, native_visibility=None, gallery=None):
+def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, native_visibility=None, gallery=None,
+                       regular_proof=None):
     active = BoundedSemaphore(value=1)
+    proof_active = BoundedSemaphore(value=1)
 
     def reply(start, status, body):
         headers = [("Content-Type", "application/json"), ("Cache-Control", "no-store"),
@@ -20,6 +24,11 @@ def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, native_
     def app(environ, start_response):
         path = environ.get("PATH_INFO")
         method = environ.get("REQUEST_METHOD")
+        if path in (REGULAR_PROOF, REGULAR_ASSETS):
+            if regular_proof is None:
+                return reply(start_response, "404 Not Found", b'{"status":"not_found"}')
+            # Keep proof work separate from Expert dispatch/render capacity.
+            return bounded(regular_proof, environ, start_response, limit=proof_active)
         if native_visibility is not None:
             from preview_visibility_host import VISIBILITY_PATHS
             if type(path) is str and path in VISIBILITY_PATHS:
@@ -63,13 +72,13 @@ def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, native_
             if "HTTP_X_POINTIFY_EXPECTED_JOB" in environ:
                 scoped["HTTP_X_POINTIFY_EXPECTED_JOB"] = environ["HTTP_X_POINTIFY_EXPECTED_JOB"]
             return bounded(client, scoped, start_response)
-        if kind == "generation":
+        if kind in ("generation", "regular-finalize"):
             return bounded(client, scoped, start_response)
         return client(scoped, start_response)
 
-    def bounded(target, scoped, start_response):
+    def bounded(target, scoped, start_response, *, limit=active):
         def dispatch():
-            if not active.acquire(blocking=False):
+            if not limit.acquire(blocking=False):
                 yield from reply(start_response, "503 Service Unavailable", b'{"error":"busy"}')
                 return
             body = None
@@ -81,7 +90,7 @@ def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, native_
                     if body is not None and hasattr(body, "close"):
                         body.close()
                 finally:
-                    active.release()
+                    limit.release()
 
         return dispatch()
 
@@ -91,7 +100,8 @@ def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, native_
 def create_app(*, visibility_dependencies=None):
     import os
     from functools import lru_cache
-    from preview_mount import adc_supplier, make_client_wsgi, trusted_worker_bearer
+    from time import monotonic
+    from preview_mount import PROJECT, adc_supplier, make_client_wsgi, trusted_worker_bearer
 
     worker_enabled = os.getenv("POINTIFY_WORKER_ENABLED") == "1"
     if worker_enabled:
@@ -139,9 +149,37 @@ def create_app(*, visibility_dependencies=None):
                   ("Cache-Control", "no-store"), ("Content-Length", str(len(payload)))])
             return [payload]
 
+    @lru_cache(maxsize=1)
+    def preview_token_supplier():
+        return supplier or adc_supplier()
+
+    @lru_cache(maxsize=1)
+    def regular_proof_gateway():
+        from firestore_server import Firestore
+        from regular_gallery_github_read import make_github_regular_gallery_read
+
+        # ADC is obtained only when the authenticated gate actually reads Firestore.
+        def db_for_lookup():
+            return Firestore(
+                PROJECT, oauth_token=lambda: preview_token_supplier()(),
+                read_deadline=monotonic() + 8,
+            )
+
+        return make_github_regular_gallery_read(db_for_lookup(), enabled=True, read_db=db_for_lookup)
+
+    def regular_proof(env, start):
+        try:
+            return regular_proof_gateway()(env, start)
+        except Exception:
+            payload = b'{"status":"unavailable"}'
+            start("503 Service Unavailable", [("Content-Type", "application/json"),
+                  ("Cache-Control", "no-store"), ("Content-Length", str(len(payload)))])
+            return [payload]
+
     app = create_render_wsgi(worker, client if enabled() else None,
             check_worker_bearer=trusted_worker_bearer if worker_enabled else None, native_visibility=visibility,
-            gallery=gallery if enabled() and os.getenv("POINTIFY_GALLERY_DOWNLOADS_ENABLED") == "1" else None)
+            gallery=gallery if enabled() and os.getenv("POINTIFY_GALLERY_DOWNLOADS_ENABLED") == "1" else None,
+            regular_proof=regular_proof if enabled() else None)
     # An app inherited from the arbiter retains the arbiter's PID.
     app.pointify_app_created_pid = os.getpid()
     return app

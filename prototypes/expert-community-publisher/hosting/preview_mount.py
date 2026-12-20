@@ -16,6 +16,7 @@ MAX_REPLY = 360_000
 ROUTES = (
     ("dispatch", "POST", re.compile(r"slots/(?:10|[1-9])/(?:dispatch|dispatch-exact-v1)")),
     ("generation", "POST", re.compile(r"account/generation")),
+    ("regular-finalize", "POST", re.compile(r"regular/slots/(?:10|[1-9])/(?:finalize|reconcile)")),
     ("confirm", "POST", re.compile(r"jobs/[0-9a-f]{64}/publish")),
     ("withdraw", "POST", re.compile(r"jobs/[0-9a-f]{64}/withdraw")),
     ("get", "GET", re.compile(r"(?:catalog|slots/(?:10|[1-9])|jobs/[0-9a-f]{64}(?:/(?:review|acceptance-receipt))?|public/[0-9a-f]{64})")),
@@ -87,7 +88,7 @@ def request_shape(path, method, lengths, types, *, transfer=False, encoding=Fals
         return kind, 405, 0
     if transfer or encoding:
         return kind, 400, 0
-    if kind != "confirm":
+    if kind not in ("confirm", "regular-finalize"):
         return kind, 0 if lengths in ([], ["0"]) else 400, 0
     if (len(lengths) != 1 or re.fullmatch(r"[0-9]{1,3}", lengths[0]) is None
             or not 1 <= int(lengths[0]) <= MAX_CONFIRM or types != ["application/json"]):
@@ -119,6 +120,13 @@ def make_client_wsgi(oauth_token, role, *, worker=None):
             pass  # Misconfiguration leaves only this route off.
         else:
             generation = make_enrollment(db, preview_claims, lookup)
+    regular = None
+    if role == "backup" and enabled() and os.getenv("POINTIFY_REGULAR_FINALIZE_ENABLED") == "1":
+        from firestore_server import Firestore
+        from regular_publication_mount import make_regular_wsgi, staged_renderer
+        renderer = staged_renderer(os.getenv("POINTIFY_RENDER_REGULAR_PNG_CAIRO_SHA256"))
+        if renderer is not None:
+            regular = make_regular_wsgi(Firestore(PROJECT, oauth_token=oauth_token), preview_claims, renderer)
     worker_enabled = os.getenv("POINTIFY_WORKER_ENABLED") == "1"
 
     @lru_cache(maxsize=1)
@@ -140,6 +148,11 @@ def make_client_wsgi(oauth_token, role, *, worker=None):
                 start("404 Not Found", [("Cache-Control", "no-store"), ("Content-Length", "0")])
                 return [b""]
             return generation(env, start)
+        if re.fullmatch(BASE + r"regular/slots/(?:10|[1-9])/(?:finalize|reconcile)", env.get("PATH_INFO", "")):
+            if regular is None:
+                start("404 Not Found", [("Cache-Control", "no-store"), ("Content-Length", "0")])
+                return [b""]
+            return regular(env, start)
         if DISPATCH.fullmatch(env.get("PATH_INFO", "")):
             if not worker_enabled:
                 body = b'{"status":"worker_disabled"}'

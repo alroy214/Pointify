@@ -16,6 +16,7 @@ _CATALOG_RUNTIME = "POINTIFY_RENDER_GALLERY_TOP_THREE_OIDC_V1"
 _SENDER_RUNTIME = "POINTIFY_RENDER_REGULAR_GALLERY_DISPATCH_V1"
 _SENDER_SECRET = "POINTIFY_RENDER_POINTIFY_ACTIONS_DISPATCH_TOKEN_V1"
 LEGACY_MIGRATION = "/api/expert/v2/gallery/legacy-regular-migration"
+_LIBRARY_WRITER_RUNTIME = "POINTIFY_RENDER_GALLERY_LIBRARY_WRITER_OIDC_V1"
 _LEGACY_MIGRATION_RUNTIME = "POINTIFY_RENDER_LEGACY_REGULAR_MIGRATION_V1"
 _LEGACY_APPROVED_DESIGNS = "POINTIFY_RENDER_LEGACY_REGULAR_APPROVED_DESIGNS"
 _PREVIEW_RENDER = {
@@ -190,6 +191,7 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
     library_enabled = (preview_enabled and os.getenv(_LIBRARY_RUNTIME) == "1"
                        and all(os.environ.get(key) == value for key, value in _PREVIEW_RENDER.items()))
 
+    library_writer_enabled = library_enabled and os.getenv(_LIBRARY_WRITER_RUNTIME) == "1"
     migrate_enabled = (preview_enabled and os.getenv(_LEGACY_MIGRATION_RUNTIME) == "1"
                        and all(os.environ.get(key) == value for key, value in _PREVIEW_RENDER.items()))
 
@@ -309,7 +311,7 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
         from firebase_library_legacy_assets import read_legacy_assets
 
         return make_github_gallery_library(db_for_library, enabled=True, backend_diagnostic=_library_backend_denial,
-                                           read_legacy_assets=read_legacy_assets)
+                                           read_legacy_assets=read_legacy_assets, writer_enabled=library_writer_enabled)
 
     def library(env, start):
         try:

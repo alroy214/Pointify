@@ -39,6 +39,10 @@ on:
       - 'scripts/test_read_public_cursor_library.py'
       - 'scripts/verify_public_cursor_library_workflow.py'
       - 'scripts/test_verify_public_cursor_library_workflow.py'
+      - 'scripts/stage_moderated_cursor_library.py'
+      - 'scripts/test_stage_moderated_cursor_library.py'
+      - 'scripts/github_cursor_library_candidate.py'
+      - 'scripts/test_github_cursor_library_candidate.py'
 permissions:
   contents: read
 jobs:

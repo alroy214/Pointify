@@ -440,11 +440,11 @@ class StudioNavigationTest {
         compose.onNodeWithTag("editor-share")
             .assertIsEnabled()
             .assertTextEquals(editorMenuLabel(R.string.editor_share_design))
-        dismissTransferMenu("editor-share-image")
+        dismissTransferMenu("editor-share-menu", "editor-share-image")
         compose.onNodeWithTag("editor-export-menu").performScrollTo().performClick()
         compose.onNodeWithTag("editor-export-image").assertIsEnabled()
         compose.onNodeWithTag("editor-export").assertIsEnabled()
-        dismissTransferMenu("editor-export-image")
+        dismissTransferMenu("editor-export-menu", "editor-export-image")
         compose.onNodeWithTag("editor-overflow").performScrollTo().performClick()
         compose.onNodeWithTag("editor-remove").assertIsEnabled()
         compose.onNodeWithTag("save-new-design").performClick()
@@ -467,14 +467,11 @@ class StudioNavigationTest {
         }
     }
 
-    private fun dismissTransferMenu(itemTag: String) {
-        // The title is outside the popup and cannot navigate away on a touch-through.
-        val title = hasText(editorMenuLabel(R.string.ui_customize)) and !hasClickAction()
-        compose.onNode(title).assertIsDisplayed().performTouchInput { click() }
+    private fun dismissTransferMenu(menuTag: String, itemTag: String) {
+        compose.onNodeWithTag("$menuTag-popup").performSemanticsAction(SemanticsActions.Dismiss)
         compose.waitUntil(10_000) {
             compose.onAllNodesWithTag(itemTag).fetchSemanticsNodes().isEmpty()
         }
-        // Save may be absent for a clean design immediately after saving.
         compose.onNodeWithTag("editor-share-menu").assertExists()
     }
 

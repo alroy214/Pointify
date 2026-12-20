@@ -191,7 +191,6 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
                        and all(os.environ.get(key) == value for key, value in _PREVIEW_RENDER.items()))
 
     migrate_enabled = (preview_enabled and os.getenv(_LEGACY_MIGRATION_RUNTIME) == "1"
-                       and os.getenv("POINTIFY_REGULAR_FINALIZE_ENABLED") == "1"
                        and all(os.environ.get(key) == value for key, value in _PREVIEW_RENDER.items()))
 
     worker_enabled = os.getenv("POINTIFY_WORKER_ENABLED") == "1"

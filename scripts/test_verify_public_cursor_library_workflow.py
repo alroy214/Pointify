@@ -44,7 +44,8 @@ class Response(BytesIO):
 
 
 class WorkflowBundleTests(unittest.TestCase):
-    def run_with(self, bundle, fresh, *, bundle_length=None, bundle_url=proof._BUNDLE, encoding=None):
+    def run_with(self, bundle, fresh, *, bundle_length=None, bundle_url=proof._BUNDLE, encoding=None,
+                 fresh_length=None, transfer_encoding=None):
         calls = []
 
         def open_request(request, *, timeout):
@@ -54,7 +55,10 @@ class WorkflowBundleTests(unittest.TestCase):
             calls.append(request.full_url)
             if request.full_url == proof._BUNDLE:
                 return Response(bundle_url, bundle, "application/octet-stream", length=bundle_length, encoding=encoding)
-            return Response(proof._MANIFEST, fresh, "application/json")
+            reply = Response(proof._MANIFEST, fresh, "application/json", length=fresh_length)
+            if transfer_encoding is not None:
+                reply.headers["Transfer-Encoding"] = transfer_encoding
+            return reply
 
         with patch.object(proof, "build_opener") as opener, patch.object(proof, "_mint_job_token") as mint:
             opener.return_value.open.side_effect = open_request
@@ -69,6 +73,37 @@ class WorkflowBundleTests(unittest.TestCase):
         fixture = Fixture()
         self.assertEqual(64_700_027, proof._MAX_BUNDLE)
         self.assertEqual((1, 1, 4), self.run_with(frame(fixture), canonical(fixture.data)))
+
+    def test_accepts_exact_manifest_without_length_with_or_without_chunked_framing(self):
+        fixture = Fixture()
+        wire, fresh = frame(fixture), canonical(fixture.data)
+        for framing in (None, "chunked"):
+            with self.subTest(framing=framing):
+                self.assertEqual((1, 1, 4), self.run_with(wire, fresh, fresh_length="", transfer_encoding=framing))
+
+    def test_absent_length_is_still_bounded_and_requires_exact_manifest(self):
+        fixture = Fixture()
+        wire = frame(fixture)
+        variants = (
+            (b"", "short-body"),
+            (b"x" * (proof.MAX_MANIFEST_BYTES + 1), "content-length"),
+            (b"{}", "invalid"),
+            (canonical(fixture.data | {"revision": "a" * 64}), "revision-changed"),
+            (canonical(fixture.data | {"assets": [row | {"bytes": row["bytes"] + 1}
+                                                  for row in fixture.data["assets"]]}),
+             "same-revision-different-bytes"),
+        )
+        for body, reason in variants:
+            with self.subTest(reason=reason):
+                notes = []
+                responses = [Response(proof._BUNDLE, wire, "application/octet-stream"),
+                             Response(proof._MANIFEST, body, "application/json", length="")]
+                with patch.object(proof, "build_opener") as opener, patch.object(proof, "_mint_job_token") as mint:
+                    opener.return_value.open.side_effect = responses
+                    mint.return_value = "fixture.signed.jwt"
+                    with self.assertRaises(Unavailable):
+                        proof._open_verified_session(dict(proof._EXPECTED), capture=True, note=notes.append)
+                self.assertEqual("render-manifest-" + reason, notes[-1])
 
     def test_optional_snapshot_reuses_one_stream_but_requires_fresh_proof_every_time(self):
         fixture = Fixture()
@@ -139,8 +174,18 @@ class WorkflowBundleTests(unittest.TestCase):
         changed = canonical(fixture.data | {"revision": "a" * 64})
         altered_assets = [item | {"bytes": item["bytes"] + 1} for item in fixture.data["assets"]]
         same_rev = canonical(fixture.data | {"assets": altered_assets})
+        duplicate = Response(proof._MANIFEST, good, "application/json")
+        duplicate.headers["Content-Length"] = str(len(good))
+        conflicting = Response(proof._MANIFEST, good, "application/json")
+        conflicting.headers["Transfer-Encoding"] = "chunked"
+        unsupported = Response(proof._MANIFEST, good, "application/json", length="")
+        unsupported.headers["Transfer-Encoding"] = "gzip, chunked"
         cases = [
-            ("content-length", Response(proof._MANIFEST, good, "application/json", length="")),
+            ("content-length", duplicate),
+            ("content-length", conflicting),
+            ("content-length", unsupported),
+            ("content-length", Response(proof._MANIFEST, good, "application/json", length="17, 17")),
+            ("content-length", Response(proof._MANIFEST, good, "application/json", length=0)),
             ("content-encoding", Response(proof._MANIFEST, good, "application/json", encoding="gzip")),
             ("content-type", Response(proof._MANIFEST, good, "application/octet-stream")),
             ("url", Response("https://different.invalid", good, "application/json")),

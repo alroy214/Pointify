@@ -5,13 +5,20 @@ from datetime import datetime, timezone
 from firebase_library_exact_top import TOP, _public_proof, review_exact_public_top_three_snapshot
 from firebase_library_source_snapshot import PREFIX
 from expert_media_ingest import MAX_BYTES
-from regular_gallery_github_read import REPOSITORY, _FixedGithubKeys, _REQUIRED, _reply, _verify
+from regular_gallery_github_read import REPOSITORY, REPOSITORY_ID, _FixedGithubKeys, _REQUIRED, _reply, _verify
 
 ROUTE = "/api/expert/v2/gallery/top-three-snapshot"
 AUDIENCE = "urn:pointify:render:preview:gallery-top-three:v1"
 # Reserved source contract only. Existing per-item protected environment is NOT this authority.
 ENVIRONMENT = "pointify-preview-gallery-top-three-readonly"
-CLAIMS = _REQUIRED | {"environment": ENVIRONMENT, "sub": f"repo:{REPOSITORY}:environment:{ENVIRONMENT}"}
+REPOSITORY_OWNER_ID = "31711733"
+_owner, _repo = REPOSITORY.split("/", 1)
+# GitHub's immutable default subject for repositories created after July 15, 2026.
+CLAIMS = _REQUIRED | {
+    "environment": ENVIRONMENT,
+    "repository_owner_id": REPOSITORY_OWNER_ID,
+    "sub": f"repo:{_owner}@{REPOSITORY_OWNER_ID}/{_repo}@{REPOSITORY_ID}:environment:{ENVIRONMENT}",
+}
 MAX_EXACT_PROFILE = 360_000
 
 

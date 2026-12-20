@@ -67,6 +67,29 @@ class CatalogSnapshotAuthTest(unittest.TestCase):
         self.assertEqual(proof.call_count, 2)
         self.assertEqual(legacy.call_count, 1)
 
+    def test_immutable_subject_requires_both_exact_ids_and_environment(self):
+        valid_subject = (
+            "repo:alroy214@31711733/Pointify@1485379041:"
+            "environment:pointify-preview-gallery-top-three-readonly"
+        )
+        self.assertEqual(catalog.CLAIMS["sub"], valid_subject)
+        self.assertEqual(catalog.CLAIMS["repository_owner_id"], "31711733")
+        self.assertEqual(self.request(override={"sub": valid_subject, "repository_owner_id": "31711733"})[0][0],
+                         "200 OK")
+        self.factory.reset_mock()
+        for override in (
+            {"sub": "repo:alroy214/Pointify:environment:pointify-preview-gallery-top-three-readonly"},
+            {"sub": valid_subject.replace("@31711733", "@31711734")},
+            {"sub": valid_subject.replace("@1485379041", "@1485379042")},
+            {"sub": valid_subject.replace(catalog.ENVIRONMENT, ITEM_ENV)},
+            {"repository_owner_id": "31711734"},
+            {"repository_owner_id": None},
+            {"repository_owner_id": 31711733},  # GitHub's documented numeric IDs are string-valued.
+        ):
+            with self.subTest(override=override):
+                self.assertEqual(self.request(override=override)[0][0], "403 Forbidden")
+        self.factory.assert_not_called()
+
     def test_fixed_authority_rejects_per_item_scope_wrong_identity_and_bad_body_before_reader(self):
         rejected = ({"aud": ITEM_AUDIENCE}, {"environment": ITEM_ENV}, {"sub": "not-protected"},
                     {"ref": "refs/pull/7/merge"}, {"repository_id": "0"},

@@ -468,12 +468,14 @@ class StudioNavigationTest {
     }
 
     private fun dismissTransferMenu(itemTag: String) {
-        // Tap outside the popup rather than injecting a key during window focus handoff.
-        compose.onNodeWithTag("studio-back").assertIsDisplayed().performTouchInput { click() }
+        // The title is outside the popup and cannot navigate away on a touch-through.
+        val title = hasText(editorMenuLabel(R.string.ui_customize)) and !hasClickAction()
+        compose.onNode(title).assertIsDisplayed().performTouchInput { click() }
         compose.waitUntil(10_000) {
             compose.onAllNodesWithTag(itemTag).fetchSemanticsNodes().isEmpty()
         }
-        compose.onNodeWithTag("save-design").assertExists()
+        // Save may be absent for a clean design immediately after saving.
+        compose.onNodeWithTag("editor-share-menu").assertExists()
     }
 
     private fun assertSavedDesignActions() {

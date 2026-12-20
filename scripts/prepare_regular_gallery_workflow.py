@@ -5,8 +5,7 @@ import os
 from pathlib import Path
 import re
 import tempfile
-from unicodedata import category, normalize
-from urllib.parse import parse_qsl, quote, unquote_to_bytes, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, quote, urlsplit, urlunsplit
 from urllib.request import ProxyHandler, Request, build_opener
 
 from firebase_gallery_catalog import Unavailable
@@ -20,7 +19,6 @@ WORKFLOW_REF = REPO + "/.github/workflows/community-gallery-hourly.yml@" + REF
 _SELECTOR = re.compile(r"[a-f0-9]{64}")
 _TOKEN = re.compile(r"[A-Za-z0-9._~+/-]{1,8192}={0,2}")
 _ACTIONS_HOST = re.compile(r"(?:[a-z0-9-]+\.)+actions\.githubusercontent\.com")
-_ACTION_PATH_SEGMENT = re.compile(r"(?:[A-Za-z0-9._~!$&'()*+,;=:@-]|%[0-9A-Fa-f]{2})+")
 
 
 class OidcReadUnavailable(Unavailable):
@@ -54,27 +52,6 @@ def _request_token(env, audience):
     return _mint_job_token(env, audience)
 
 
-def _action_path_is_safe(path):
-    # Route is provider-issued and opaque. Validate its shape without rewriting encoded segments.
-    if not path.startswith("/") or len(path) > 2048 or "//" in path:
-        return False
-    for segment in path[1:].removesuffix("/").split("/"):
-        if not segment:  # The exact root is a valid route.
-            continue
-        if not _ACTION_PATH_SEGMENT.fullmatch(segment):
-            return False
-        try:
-            decoded = unquote_to_bytes(segment).decode("utf-8", errors="strict")
-        except UnicodeDecodeError:
-            return False
-        canonical = normalize("NFKC", decoded)
-        # No double decoding, percent-encoded separators, query delimiters, or traversal.
-        if canonical in (".", "..") or any(category(char).startswith("C") or char in "/\\%?#"
-                                               for char in canonical):
-            return False
-    return True
-
-
 def _mint_job_token(env, audience):
     # Callers must perform their own exact workflow and audience checks before minting.
     endpoint = env.get("ACTIONS_ID_TOKEN_REQUEST_URL")
@@ -87,13 +64,14 @@ def _mint_job_token(env, audience):
             raise Unavailable()
         base = urlsplit(endpoint)
         if (len(endpoint) > 4096 or base.scheme != "https" or not _ACTIONS_HOST.fullmatch(base.hostname or "")
-                or base.username is not None or base.password is not None or base.port not in (None, 443)
-                or base.fragment):
+                or base.username is not None or base.password is not None or base.port is not None
+                or "#" in endpoint):
             raise Unavailable()
         phase = "oidc-path-rejected"
-        # GitHub supplies this path opaquely; no specific service route suffix is contractual.
-        path = base.path or "/"  # HTTP origin-form uses "/" for an empty HTTPS path.
-        if not _action_path_is_safe(path):
+        # GitHub supplies an opaque route. Reject a network-path reference at the start
+        # but do not normalize or interpret any segment of an origin-form path.
+        path = base.path or "/"
+        if not path.startswith("/") or path.startswith("//"):
             raise Unavailable()
         phase = "oidc-query-rejected"
         if any(key == "audience" for key, _ in parse_qsl(base.query, max_num_fields=16)):
@@ -108,6 +86,8 @@ def _mint_job_token(env, audience):
         url = urlunsplit((base.scheme, base.netloc, path, query, ""))
         req = Request(url, method="GET", headers={"Authorization": "Bearer " + credential,
                                                   "Accept": "application/json", "Cache-Control": "no-store"})
+        if req.type != "https" or req.host != base.netloc or req.selector != f"{path}?{query}":
+            raise OidcReadUnavailable("oidc-path-rejected")
         phase = "oidc-transport"
         with build_opener(ProxyHandler({}), _NoRedirect()).open(req, timeout=4) as reply:
             phase = "oidc-response"

@@ -39,7 +39,7 @@ _REQUIRED = {
 }
 
 
-def _verify(raw, jwks):
+def _verify(raw, jwks, *, audience=AUDIENCE, required=_REQUIRED):
     if type(raw) is not str or len(raw) > 8192:
         return False
     match = _BEARER.fullmatch(raw)
@@ -54,10 +54,10 @@ def _verify(raw, jwks):
             return False
         key = jwks.get_signing_key(kid).key
         claims = jwt.decode(
-            token, key, algorithms=["RS256"], audience=AUDIENCE, issuer=ISSUER,
+            token, key, algorithms=["RS256"], audience=audience, issuer=ISSUER,
             options={"require": ["exp", "iat", "nbf", "iss", "aud"], "strict_aud": True},
         )
-        return (all(claims.get(field) == value for field, value in _REQUIRED.items())
+        return (all(claims.get(field) == value for field, value in required.items())
                 and all(type(claims[field]) is int for field in ("exp", "iat", "nbf"))
                 and 0 < claims["exp"] - claims["iat"] <= 900)
     except Exception:

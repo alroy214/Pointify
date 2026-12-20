@@ -80,7 +80,9 @@ def _scope(alias, owner, reverse, uid, generation, name):
     return PrivateCreatorScope(alias, uid, generation, name, cursor_key)
 
 
-def capture_creator_enrollment(db, tx, *, uid, verified_publication_origin, new_alias=token_hex, new_key=token_bytes):
+def capture_creator_enrollment(
+    db, tx, *, uid, verified_publication_origin, expected_generation=None, new_alias=token_hex, new_key=token_bytes,
+):
     """Called only by a verified publishing transaction, before its canonical commit.
 
     Origin is the existing authoritative timestamp of the reviewed request (Expert)
@@ -89,7 +91,9 @@ def capture_creator_enrollment(db, tx, *, uid, verified_publication_origin, new_
     Return internal scope and create-only private writes for that same transaction.
     """
     generation, name = _owner(db, tx, uid)
-    if type(verified_publication_origin) is not Timestamp:
+    if (type(verified_publication_origin) is not Timestamp
+            or (expected_generation is not None and (type(expected_generation) is not int
+                                                     or expected_generation != generation))):
         raise CreatorEnrollmentUnavailable()
     now = datetime.fromisoformat(verified_publication_origin.value.replace("Z", "+00:00"))
     if now.tzinfo is None or now.utcoffset() != timezone.utc.utcoffset(now):

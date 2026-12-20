@@ -1,12 +1,17 @@
 """Synthetic real Regular mount + transactional pending revision replay; no network."""
+from datetime import datetime, timezone
+from hashlib import sha256
 from io import BytesIO
 import json
 import unittest
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 from PIL import Image
 
-from firestore_server import Document, Firestore, Timestamp, decode_fields, native_erasure_operation_path
+from creator_portfolio_enrollment import resolve_creator_enrollment
+from firestore_server import Document, Firestore, Timestamp, decode_fields, fields, native_erasure_operation_path
+from publication_gateway import _publish
 from preview_mount import BASE, PROJECT
 from regular_firestore_contract import VerifiedRegularOwner, prepare_regular_reconcile_delivery
 from regular_publication_mount import make_regular_wsgi
@@ -52,9 +57,14 @@ class FirestoreFixture:
         self.commits = []
         self.reject_writes = False
 
-    def read(self, tx, *paths, require_complete):
+    def read(self, tx, *paths, require_complete, mask=None):
         assert tx == "fixture" and require_complete
-        return [self.rows.get(key) for key in paths]
+        rows = [self.rows.get(key) for key in paths]
+        if mask is None:
+            return rows
+        return [None if row is None else Document(
+            row.version, {key: value for key, value in row.fields.items() if key in mask},
+        ) for row in rows]
 
     def transact(self, callback, *, read_only=False):
         value, writes = callback("fixture")
@@ -85,9 +95,10 @@ class FirestoreFixture:
         })
 
 
-def invoke(db, dispatch, action, *, claims=None, receipt=True):
+def invoke(db, dispatch, action, *, claims=None, receipt=True, creator_enrollment=False, render=fixture_render):
     default = {"sub": UID, "auth_time": ACTOR.auth_time_seconds, "email_verified": True}
-    app = make_regular_wsgi(db, lambda _: claims or default, fixture_render, post_commit_dispatch=dispatch)
+    app = make_regular_wsgi(db, lambda _: claims or default, render, post_commit_dispatch=dispatch,
+                            creator_enrollment=creator_enrollment)
     data = {"candidateNonce": NONCE} if action == "finalize" else {"incarnation": INCARNATION}
     if action == "reconcile" and receipt:
         data["deliveryReceipt"] = 1
@@ -156,3 +167,97 @@ class DurableRegularDeliveryTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SharedCreatorPublicationTest(unittest.TestCase):
+    def new_fixture(self):
+        db = FirestoreFixture()
+        db.rows[("profiles", UID)] = Document(AT, {"handle": "lunar_otter_1234", "displayName": "lunar_otter_1234"})
+        return db
+
+    def run_expert(self, db):
+        key, job = sha256(UID.encode("ascii")).hexdigest(), "c" * 64
+        png = fixture_render()
+        digest = sha256(png).hexdigest()
+        db.rows.update({
+            ("config", "expertRecipeQueue"): Document(AT, {"enabled": True, "verifiedUsersEnabled": True}),
+            ("expertV2TrustedJobs", key + "-" + job): Document(AT, {
+                "status": "ready", "owner": key, "reviewSha256": digest,
+            }),
+            ("expertV2PrivateReviews", key + "-" + job): Document(AT, {
+                "ownerUid": UID, "createdAt": Timestamp(CREATED), "payload": png, "sha256": digest,
+                "mime": "image/png", "hotspotX": .5, "hotspotY": .5,
+            }),
+        })
+        def request(action, body):
+            if action == "beginTransaction":
+                return {"transaction": "fixture"}
+            assert body["transaction"] == "fixture"
+            if action == "rollback":
+                return {}
+            if action == "commit":
+                def write_set(_tx):
+                    writes = []
+                    for write in body["writes"]:
+                        if "currentDocument" not in write:
+                            name = write["update"]["name"]
+                            path = tuple(name.split("/documents/", 1)[1].split("/", 1))
+                            current = db.rows.get(path)
+                            expected = {"exists": False} if current is None else {"updateTime": current.version}
+                            write = write | {"currentDocument": expected}
+                        writes.append(write)
+                    return None, writes
+                db.transact(write_set)
+                return {}
+            assert action == "batchGet"
+            result = []
+            for name in body["documents"]:
+                path = tuple(name.split("/documents/", 1)[1].split("/", 1))
+                value = db.rows.get(path)
+                result.append({"missing": name} if value is None else
+                              {"found": {"name": name, "fields": fields(value.fields)}})
+            return result
+        wrapper = SimpleNamespace(client=db, request=request, path=lambda name: db.path(name.split("/")))
+        _publish(wrapper, UID, job, digest, lambda: datetime(2026, 12, 20, 0, 0, 2, tzinfo=timezone.utc),
+                 creator_enrollment=True)
+
+    def test_real_regular_and_expert_transactions_share_one_alias_in_either_order(self):
+        for expert_first in (True, False):
+            with self.subTest(expert_first=expert_first):
+                db = self.new_fixture()
+                if expert_first:
+                    self.run_expert(db)
+                self.assertEqual(("200 OK", {"status": "ready"}),
+                                 invoke(db, None, "finalize", creator_enrollment=True))
+                if not expert_first:
+                    self.run_expert(db)
+                aliases = [key for collection, key in db.rows if collection == "creatorPortfolioAliasEnrollments"]
+                owners = [key for collection, key in db.rows if collection == "creatorPortfolioOwnerEnrollments"]
+                self.assertEqual(1, len(aliases))
+                self.assertEqual(1, len(owners))
+                self.assertEqual(2, len(db.commits))
+                self.assertIn(("creatorPortfolioAliasEnrollments", aliases[0]), db.commits[0])
+                self.assertNotIn(("creatorPortfolioAliasEnrollments", aliases[0]), db.commits[1])
+                scope = resolve_creator_enrollment(db, "fixture", aliases[0])
+                self.assertEqual(UID, scope.uid)
+                self.assertEqual(1740000000000, scope.generation)
+                self.assertEqual(("200 OK", {"status": "ready"}),
+                                 invoke(db, None, "finalize", creator_enrollment=True))
+                self.assertEqual(2, len(db.commits))
+
+    def test_erase_race_after_render_and_bad_claims_commit_nothing(self):
+        db = self.new_fixture()
+        _, erasure = native_erasure_operation_path(UID)
+
+        def erasing_render(*args, **kwargs):
+            db.rows[("communityAccountErasureOwnerFences", erasure.upper())] = Document(AT, {})
+            return fixture_render(*args, **kwargs)
+
+        response = invoke(db, None, "finalize", creator_enrollment=True, render=erasing_render)
+        self.assertEqual("409 Conflict", response[0])
+        self.assertEqual([], db.commits)
+        del db.rows[("communityAccountErasureOwnerFences", erasure.upper())]
+        wrong = {"sub": "wrong_user", "email_verified": True, "auth_time": ACTOR.auth_time_seconds}
+        self.assertEqual("409 Conflict",
+                         invoke(db, None, "finalize", claims=wrong, creator_enrollment=True)[0])
+        self.assertEqual([], db.commits)

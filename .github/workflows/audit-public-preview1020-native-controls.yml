@@ -1,7 +1,7 @@
-name: Verify public configured Preview 1020 without sign-in
+name: Verify three Preview 1020 native recipes offline
 on:
   push:
-    branches: [review/408-audit-public-1020-native-online-controls]
+    branches: [review/408-audit-1020-offline-native-recipes]
 permissions:
   contents: read
 jobs:

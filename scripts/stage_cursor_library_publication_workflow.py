@@ -90,7 +90,8 @@ def stage_from_workflow(env):
 
         note("github-docs-candidate")
         staged = stage_moderated_library(release=release, read_moderated_stems=candidate.read_moderated_stems,
-                                         stage_candidate=candidate.stage, upload=False, read_current_snapshot=same_revision)
+                                         stage_candidate=candidate.stage, upload=False, read_current_snapshot=same_revision,
+                                         captured_snapshot=lambda: captured)
         return "candidate", staged, len(expected_names)
     except WriterUnavailable:
         raise

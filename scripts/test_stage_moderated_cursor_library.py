@@ -83,6 +83,40 @@ class ModeratedLibraryTest(unittest.TestCase):
             with self.assertRaises(Unavailable):
                 self.stage(read_current_snapshot=snapshot)  # ambiguous second source is not allowed
 
+    def test_manual_read_only_capture_needs_just_one_fresh_proof_before_branch_write(self):
+        wire, manifest = frame(self.fixture), canonical(self.fixture.data)
+        for revised in (False, True):
+            calls = []
+            self.sink.reset_mock()
+            changed = canonical(self.fixture.data | {"revision": "0" * 64})
+
+            def open_request(req, **_):
+                calls.append(req.full_url)
+                if req.full_url == proof._BUNDLE:
+                    return Response(proof._BUNDLE, wire, "application/octet-stream")
+                return Response(proof._MANIFEST, changed if revised else manifest, "application/json")
+
+            with patch.object(proof, "build_opener") as opener, patch.object(proof, "_mint_job_token") as mint:
+                opener.return_value.open.side_effect = open_request
+                mint.return_value = "fixture.signed.jwt"
+                captured, refresh = proof._open_verified_session(
+                    dict(proof._EXPECTED), capture=True, defer_initial_refresh=True,
+                )
+                snapshot = proof._captured_snapshot(captured, refresh)
+                args = dict(read_current_snapshot=snapshot, read_manifest=None, read_catalog=None,
+                            read_file=None, captured_snapshot=lambda: captured)
+                if revised:
+                    with self.assertRaises(Unavailable):
+                        self.stage(**args)
+                    self.sink.assert_not_called()
+                else:
+                    self.assertEqual("review candidate only", self.stage(**args))
+                    self.sink.assert_called_once()
+                self.assertEqual([proof._BUNDLE, proof._MANIFEST], calls)
+                self.assertEqual([], self.release.uploads)
+                with self.assertRaises(Unavailable):
+                    self.stage(upload=True, **args)
+
     def test_optional_asset_upload_is_accepted_only_after_independent_confirmation(self):
         missing = next(iter(self.release.assets))
         del self.release.assets[missing]

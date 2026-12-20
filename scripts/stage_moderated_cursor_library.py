@@ -13,7 +13,8 @@ from render_creator_github_files import (
 
 
 def stage_moderated_library(*, release, read_moderated_stems, stage_candidate, upload=False,
-                            read_current_snapshot=None, read_manifest=None, read_catalog=None, read_file=None):
+                            read_current_snapshot=None, read_manifest=None, read_catalog=None, read_file=None,
+                            captured_snapshot=None):
     """Stage the renderer's unchanged (files, stale paths, retired stems) contract.
 
     The prior inventory must come from the already approved library destination.
@@ -24,6 +25,10 @@ def stage_moderated_library(*, release, read_moderated_stems, stage_candidate, u
     """
     if (not callable(read_moderated_stems) or not callable(stage_candidate)
             or type(upload) is not bool or LIBRARY_RELEASE != RENDERER_RELEASE):
+        raise Unavailable()
+
+    if captured_snapshot is not None and (upload or not callable(captured_snapshot)
+                                          or not callable(read_current_snapshot)):
         raise Unavailable()
 
     legacy_readers = (read_manifest, read_catalog, read_file)
@@ -47,7 +52,7 @@ def stage_moderated_library(*, release, read_moderated_stems, stage_candidate, u
         return stems
 
     try:
-        original = deepcopy(snapshot())
+        original = deepcopy(snapshot() if captured_snapshot is None else captured_snapshot())
         previous_stems = previous()
 
         def current_snapshot():
@@ -64,7 +69,10 @@ def stage_moderated_library(*, release, read_moderated_stems, stage_candidate, u
         render_public_cursor_library(regular=regular, expert=expert, public_assets=expected,
                                      previous_stems=previous_stems)
 
-        confirmed = confirm_library_assets(release, current_snapshot, upload=upload)
+        # The public release path is read-only; plan locally, but re-authorize the
+        # exact current inventory directly before the sole candidate-branch write.
+        confirm_input = current_snapshot if captured_snapshot is None else lambda: deepcopy(original)
+        confirmed = confirm_library_assets(release, confirm_input, upload=upload)
         if confirmed != expected:
             raise Unavailable()
         plan = render_public_cursor_library(regular=regular, expert=expert, public_assets=confirmed,

@@ -132,3 +132,34 @@ class WorkflowBundleTests(unittest.TestCase):
                 with self.assertRaises(Unavailable):
                     proof.verify_from_workflow(dict(proof._EXPECTED) | {name: invalid})
             mint.assert_not_called()
+
+    def test_fresh_manifest_distinguishes_origin_headers_transport_and_byte_validation(self):
+        fixture = Fixture()
+        wire, good = frame(fixture), canonical(fixture.data)
+        changed = canonical(fixture.data | {"revision": "a" * 64})
+        altered_assets = [item | {"bytes": item["bytes"] + 1} for item in fixture.data["assets"]]
+        same_rev = canonical(fixture.data | {"assets": altered_assets})
+        cases = [
+            ("content-length", Response(proof._MANIFEST, good, "application/json", length="")),
+            ("content-encoding", Response(proof._MANIFEST, good, "application/json", encoding="gzip")),
+            ("content-type", Response(proof._MANIFEST, good, "application/octet-stream")),
+            ("url", Response("https://different.invalid", good, "application/json")),
+            ("short-body", Response(proof._MANIFEST, good[:-1], "application/json", length=len(good))),
+            ("trailing-body", Response(proof._MANIFEST, good + b"x", "application/json", length=len(good))),
+            ("invalid", Response(proof._MANIFEST, b"{}", "application/json")),
+            ("revision-changed", Response(proof._MANIFEST, changed, "application/json")),
+            ("same-revision-different-bytes", Response(proof._MANIFEST, same_rev, "application/json")),
+            ("timeout", TimeoutError("fake sensitive upstream detail")),
+            ("transport", OSError("fake sensitive upstream detail")),
+        ]
+        for reason, fresh in cases:
+            with self.subTest(reason=reason):
+                notes = []
+                responses = [Response(proof._BUNDLE, wire, "application/octet-stream"), fresh]
+                with patch.object(proof, "build_opener") as opener, patch.object(proof, "_mint_job_token") as mint:
+                    opener.return_value.open.side_effect = responses
+                    mint.return_value = "fixture.signed.jwt"
+                    with self.assertRaises(Unavailable) as raised:
+                        proof._open_verified_session(dict(proof._EXPECTED), capture=True, note=notes.append)
+                self.assertEqual("render-manifest-" + reason, notes[-1])
+                self.assertNotIn("sensitive", str(raised.exception))

@@ -4,6 +4,7 @@ from hashlib import sha256
 import json
 import os
 from time import monotonic
+from urllib.error import HTTPError, URLError
 from urllib.request import ProxyHandler, Request, build_opener
 
 from library_release_assets import MAX_TOTAL, Unavailable
@@ -30,38 +31,83 @@ _EXPECTED = {
 }
 
 
+FRESH_DIAGNOSTICS = frozenset({
+    "render-manifest-deadline", "render-manifest-http", "render-manifest-url",
+    "render-manifest-content-type", "render-manifest-content-encoding", "render-manifest-content-length",
+    "render-manifest-short-body", "render-manifest-trailing-body", "render-manifest-body",
+    "render-manifest-timeout", "render-manifest-transport", "render-manifest-invalid",
+    "render-manifest-revision-changed", "render-manifest-same-revision-different-bytes",
+})
+
+
+class _FreshUnavailable(Unavailable):
+    def __init__(self, reason):
+        self.reason = reason if reason in FRESH_DIAGNOSTICS else "render-manifest-body"
+        super().__init__(self.reason)
+
+
 def _checked_get(endpoint, token, *, bound, deadline, consume):
     if endpoint not in (_MANIFEST, _BUNDLE):
         raise Unavailable()
-    content = "application/octet-stream" if endpoint == _BUNDLE else "application/json"
+    is_manifest = endpoint == _MANIFEST
+    content = "application/json" if is_manifest else "application/octet-stream"
+
+    def fail(reason):
+        if is_manifest:
+            raise _FreshUnavailable("render-manifest-" + reason)
+        raise Unavailable()
+
     if type(token) is not str or not 1 <= len(token) <= 8192 or not _TOKEN.fullmatch(token):
         raise Unavailable()
     remaining = deadline - monotonic()
     if remaining <= 0:
-        raise Unavailable()
+        fail("deadline")
     req = Request(endpoint, method="GET", headers={
         "Authorization": "Bearer " + token, "Accept": content, "Cache-Control": "no-store",
     })
-    with build_opener(ProxyHandler({}), _NoRedirect()).open(req, timeout=min(remaining, _SOCKET_SECONDS)) as reply:
-        length = reply.headers.get("Content-Length")
-        if (reply.status != 200 or reply.geturl() != endpoint
-                or reply.headers.get_content_type() != content or reply.headers.get("Content-Encoding")
-                or type(length) is not str or not length.isascii() or not length.isdecimal()
-                or len(length) > 8 or not 1 <= int(length) <= bound):
-            raise Unavailable()
+    try:
+        with build_opener(ProxyHandler({}), _NoRedirect()).open(req, timeout=min(remaining, _SOCKET_SECONDS)) as reply:
+            if reply.status != 200:
+                fail("http")
+            if reply.geturl() != endpoint:
+                fail("url")
+            if reply.headers.get_content_type() != content:
+                fail("content-type")
+            if reply.headers.get("Content-Encoding"):
+                fail("content-encoding")
+            length = reply.headers.get("Content-Length")
+            if (type(length) is not str or not length.isascii() or not length.isdecimal()
+                    or len(length) > 8 or not 1 <= int(length) <= bound):
+                fail("content-length")
+            advertised = int(length)
+            received = 0
 
-        def read(size):
-            if monotonic() >= deadline:
-                raise Unavailable()
-            data = reply.read1(size)
-            if monotonic() >= deadline or type(data) is not bytes or len(data) > size:
-                raise Unavailable()
-            return data
+            def read(size):
+                nonlocal received
+                if monotonic() >= deadline:
+                    fail("deadline")
+                data = reply.read1(size)
+                if monotonic() >= deadline:
+                    fail("deadline")
+                if type(data) is not bytes or len(data) > size:
+                    fail("body")
+                received += len(data)
+                if is_manifest and not data and received < advertised:
+                    fail("short-body")
+                return data
 
-        result = consume(read, int(length))
-        if read(1):
-            raise Unavailable()
-        return result
+            result = consume(read, advertised)
+            if read(1):
+                fail("trailing-body")
+            return result
+    except HTTPError:
+        fail("http")
+    except TimeoutError:
+        fail("timeout")
+    except URLError as error:
+        fail("timeout" if isinstance(error.reason, TimeoutError) else "transport")
+    except OSError:
+        fail("transport")
 
 
 def _take(read, length):
@@ -133,8 +179,18 @@ def _open_verified_session(env, *, capture, job_identity=_EXPECTED, audience=AUD
                 note("render-manifest-freshness")
                 fresh = _checked_get(_MANIFEST, token, bound=MAX_MANIFEST_BYTES, deadline=deadline, consume=_take)
                 if manifest != fresh:
-                    raise Unavailable()
+                    try:
+                        actual, _ = _metadata(ManifestReply(ORIGIN, fresh))
+                    except Exception:
+                        raise _FreshUnavailable("render-manifest-invalid") from None
+                    expected, _ = _metadata(ManifestReply(ORIGIN, manifest))
+                    raise _FreshUnavailable("render-manifest-revision-changed" if actual != expected
+                                            else "render-manifest-same-revision-different-bytes")
+            except _FreshUnavailable as error:
+                note(error.reason)
+                raise Unavailable() from None
             except Exception:
+                note("render-manifest-body")
                 raise Unavailable() from None
 
         assert_fresh()

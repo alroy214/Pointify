@@ -39,30 +39,65 @@ _REQUIRED = {
 }
 
 
-def _verify(raw, jwks, *, audience=AUDIENCE, required=_REQUIRED):
-    if type(raw) is not str or len(raw) > 8192:
+def _verify(raw, jwks, *, audience=AUDIENCE, required=_REQUIRED, diagnostic=None):
+    def denied(stage, fields=()):
+        if diagnostic is not None:
+            try:
+                diagnostic(stage, fields)
+            except Exception:
+                pass  # Diagnostics must never alter authorization or public responses.
         return False
+
+    if type(raw) is not str or len(raw) > 8192:
+        return denied("header")
     match = _BEARER.fullmatch(raw)
     if match is None:
-        return False
+        return denied("header")
     token = match[1]
     try:
         header = jwt.get_unverified_header(token)
         kid = header.get("kid")
         if (not set(header) <= {"alg", "kid", "typ"} or header.get("alg") != "RS256"
                 or type(kid) is not str or not _KID.fullmatch(kid)):
-            return False
+            return denied("header")
+    except Exception:
+        return denied("header")
+    try:
         key = jwks.get_signing_key(kid).key
+    except _JwksUnavailable:
+        return denied("jwks")
+    except Exception:
+        return denied("key")
+    try:
         claims = jwt.decode(
             token, key, algorithms=["RS256"], audience=audience, issuer=ISSUER,
             options={"require": ["exp", "iat", "nbf", "iss", "aud"], "strict_aud": True},
         )
-        return (all(claims.get(field) == value for field, value in required.items())
-                and all(type(claims[field]) is int for field in ("exp", "iat", "nbf"))
-                and 0 < claims["exp"] - claims["iat"] <= 900)
+    except jwt.InvalidSignatureError:
+        return denied("signature")
+    except jwt.InvalidKeyError:
+        return denied("key")
+    except jwt.InvalidIssuerError:
+        return denied("issuer")
+    except jwt.InvalidAudienceError:
+        return denied("audience")
+    except (jwt.ExpiredSignatureError, jwt.ImmatureSignatureError, jwt.InvalidIssuedAtError):
+        return denied("time")
+    except jwt.MissingRequiredClaimError as error:
+        # These are the verifier's fixed required keys, not token field names from input.
+        return denied({"iss": "issuer", "aud": "audience", "iat": "time", "exp": "time",
+                       "nbf": "time"}.get(error.claim, "payload"))
     except Exception:
-        # Deliberately do not expose JWKS, verification or token details.
-        return False
+        return denied("payload")
+    if (not all(type(claims[field]) is int for field in ("exp", "iat", "nbf"))
+            or not 0 < claims["exp"] - claims["iat"] <= 900):
+        return denied("time")
+    mismatch = tuple(field for field, expected in required.items() if claims.get(field) != expected)
+    if mismatch:
+        if (diagnostic is not None and claims.get("job_workflow_ref") != required.get("workflow_ref")):
+            mismatch += ("job_workflow_ref",)  # Observation only; does not participate in authorization.
+        return denied("claims", mismatch)
+    return True
 
 
 def _pairs(rows):
@@ -167,6 +202,10 @@ def _make_lookup(db, jwks, *, enabled, read_db=None, reviewed_alias_for=None):
     return app
 
 
+class _JwksUnavailable(ValueError):
+    pass
+
+
 class _FixedGithubKeys:
     """Pin a bounded cached issuer key-set; unknown kid must not force a fetch."""
     def __init__(self):
@@ -175,12 +214,12 @@ class _FixedGithubKeys:
 
     def get_signing_key(self, kid):
         if monotonic() < self.retry_at:
-            raise ValueError("key set unavailable")
+            raise _JwksUnavailable()
         try:
             keys = self.client.get_signing_keys()
         except Exception:
             self.retry_at = monotonic() + 15
-            raise
+            raise _JwksUnavailable() from None
         matching = [key for key in keys if key.key_id == kid]
         if len(matching) != 1:
             raise ValueError("key not available")

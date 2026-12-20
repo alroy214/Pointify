@@ -73,13 +73,24 @@ def _checked_get(endpoint, token, *, bound, deadline, consume):
                 fail("url")
             if reply.headers.get_content_type() != content:
                 fail("content-type")
-            if reply.headers.get("Content-Encoding"):
+            if reply.headers.get_all("Content-Encoding"):
                 fail("content-encoding")
-            length = reply.headers.get("Content-Length")
-            if (type(length) is not str or not length.isascii() or not length.isdecimal()
-                    or len(length) > 8 or not 1 <= int(length) <= bound):
+            lengths = reply.headers.get_all("Content-Length", [])
+            encodings = reply.headers.get_all("Transfer-Encoding", [])
+            if (len(lengths) > 1 or (lengths and encodings)
+                    or (encodings and (not is_manifest or len(encodings) != 1
+                                       or encodings[0].strip().lower() != "chunked"))):
                 fail("content-length")
-            advertised = int(length)
+            if not lengths:
+                if not is_manifest:
+                    fail("content-length")
+                advertised = None
+            else:
+                length = lengths[0]
+                if (type(length) is not str or not length.isascii() or not length.isdecimal()
+                        or len(length) > 8 or not 1 <= int(length) <= bound):
+                    fail("content-length")
+                advertised = int(length)
             received = 0
 
             def read(size):
@@ -92,10 +103,23 @@ def _checked_get(endpoint, token, *, bound, deadline, consume):
                 if type(data) is not bytes or len(data) > size:
                     fail("body")
                 received += len(data)
-                if is_manifest and not data and received < advertised:
+                if is_manifest and advertised is not None and not data and received < advertised:
                     fail("short-body")
                 return data
 
+            if advertised is None:
+                # Only the small JSON manifest may be delivered without a
+                # length by a proxy. urllib decodes HTTP chunking; read to
+                # EOF within the existing cap and original request deadline.
+                body = bytearray()
+                while len(body) <= bound:
+                    part = read(min(_CHUNK, bound + 1 - len(body)))
+                    if not part:
+                        if not body:
+                            fail("short-body")
+                        return bytes(body)
+                    body.extend(part)
+                fail("content-length")
             result = consume(read, advertised)
             if read(1):
                 fail("trailing-body")

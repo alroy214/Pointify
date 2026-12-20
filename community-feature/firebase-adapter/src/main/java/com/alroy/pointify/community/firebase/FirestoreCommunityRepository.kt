@@ -21,6 +21,7 @@ class FirestoreCommunityRepository internal constructor(
     environment: FirebaseEnvironment?,
     private val db: FirebaseFirestore,
     private val expertCatalogSource: ExpertPublicCatalogSource? = null,
+    private val regularPublicationReceiptsEnabled: Boolean = false,
 ) : CommunityCatalogRepository, CommunitySocialRepository, CommunityReportsRepository, CommunityTransferRepository, OwnPublicationsRepository, CommunityProfileRepository {
     constructor(app: FirebaseApp, environment: FirebaseEnvironment, expertCatalogSource: ExpertPublicCatalogSource? = null) :
         this(app, environment, memoryFirestore(app, environment), expertCatalogSource)
@@ -370,8 +371,40 @@ class FirestoreCommunityRepository internal constructor(
 
     override suspend fun publishDraft(id: String) {
         val viewer = uid()
-        designs.document(pathSegment(id)).update(mapOf("status" to "published", "updatedAt" to FieldValue.serverTimestamp())).await()
+        if (regularPublicationReceiptsEnabled) {
+            publishDraftWithReceipt(id, viewer)
+        } else {
+            designs.document(pathSegment(id)).update(
+                mapOf("status" to "published", "updatedAt" to FieldValue.serverTimestamp())
+            ).await()
+        }
         sameSession(viewer)
+    }
+
+    private suspend fun publishDraftWithReceipt(id: String, viewer: String) {
+        val marker = designs.document(pathSegment(id))
+        val head = db.collection("regularGalleryHeads").document(marker.id)
+        val operationId = newRegularPublicationOperationId()
+        val receipt = db.collection("regularGalleryOperations").document(operationId)
+        db.runTransaction { tx ->
+            sameSession(viewer)
+            check(sessionVerified) { "Verified account required" }
+            val before = tx.get(marker)
+            val slot = requireNotNull(before.getString("slot"))
+            check(before.getString("ownerUid") == viewer && id == "${viewer}_$slot")
+            val slotNumber = requireNotNull(slot.toIntOrNull())
+            check(slotNumber in 1..10 && slot == slotNumber.toString())
+            check(before.getLong("version") == 1L && before.getBoolean("hasImage") == false)
+            check(before.getString("status") == "draft" && !before.contains("publishedAt"))
+            val writes = regularFirstPublicationWrites(
+                marker.id,
+                operationId,
+                FieldValue.serverTimestamp()
+            )
+            tx.update(marker, writes.marker)
+            tx.set(head, writes.head)
+            tx.set(receipt, writes.receipt)
+        }.await()
     }
 
     override suspend fun loadOwnPublications(): List<OwnPublication> {

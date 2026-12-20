@@ -55,11 +55,11 @@ def prepare_current_operation_gallery(db, readme, *, opaque_operation, cutoff, r
     )
 
 
-def prepare_current_regular_gallery_event(stable_id, oidc_token_for_audience, *, load_verified_assets=None):
+def prepare_current_regular_gallery_event(stable_id, oidc_token_for_audience):
     """Separate Regular review route; the existing Expert preparation is unchanged.
 
-    The actual gallery candidate remains unavailable until a protected reader
-    supplies both exact saved bytes. A retired proof yields invalidation only.
+    Read only both exact saved Render assets under checked authority before a
+    Regular result is eligible for review. Retirement is only an invalidation.
     """
     from regular_render_gallery_preflight import prepare_regular_event
-    return prepare_regular_event(stable_id, oidc_token_for_audience, load_verified_assets)
+    return prepare_regular_event(stable_id, oidc_token_for_audience)

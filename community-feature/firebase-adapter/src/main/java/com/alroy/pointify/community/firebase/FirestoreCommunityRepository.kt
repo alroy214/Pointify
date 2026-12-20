@@ -26,6 +26,7 @@ class FirestoreCommunityRepository internal constructor(
     private val expertCatalogSource: ExpertPublicCatalogSource? = null,
     private val regularPublicationReceiptsEnabled: Boolean = false,
     private val regularFinalizer: ExpertRecipePublicationClient? = null,
+    regularHideReceiptsEnabled: Boolean = false,
 ) : CommunityCatalogRepository, CommunitySocialRepository, CommunityReportsRepository, CommunityTransferRepository, OwnPublicationsRepository, CommunityProfileRepository {
     constructor(app: FirebaseApp, environment: FirebaseEnvironment, expertCatalogSource: ExpertPublicCatalogSource? = null) :
         this(app, environment, memoryFirestore(app, environment), expertCatalogSource)
@@ -34,7 +35,22 @@ class FirestoreCommunityRepository internal constructor(
         environment: FirebaseEnvironment,
         expertCatalogSource: ExpertPublicCatalogSource?,
         regularFinalizer: ExpertRecipePublicationClient,
-    ) : this(app, environment, memoryFirestore(app, environment), expertCatalogSource, true, regularFinalizer)
+        regularHideReceiptsEnabled: Boolean = false,
+    ) : this(
+        app,
+        environment,
+        memoryFirestore(app, environment),
+        expertCatalogSource,
+        true,
+        regularFinalizer,
+        regularHideReceiptsEnabled
+    )
+
+    private val useRegularHideReceipt = shouldUseRegularHideReceipt(
+        isPreview = environment == FirebaseEnvironment.PREVIEW,
+        publicationReceiptsEnabled = regularPublicationReceiptsEnabled,
+        hideReceiptsEnabled = regularHideReceiptsEnabled
+    )
 
     init {
         require(regularFinalizer == null || environment == FirebaseEnvironment.PREVIEW && regularPublicationReceiptsEnabled)
@@ -464,7 +480,7 @@ class FirestoreCommunityRepository internal constructor(
     override suspend fun hideOwnDesign(id: String) {
         val viewer = uid()
         val marker = designs.document(pathSegment(id))
-        if (regularPublicationReceiptsEnabled) {
+        if (useRegularHideReceipt) {
             hideOwnDesignWithReceipt(marker.id, viewer)
         } else {
             marker.update(mapOf("status" to "hidden", "updatedAt" to FieldValue.serverTimestamp())).await()

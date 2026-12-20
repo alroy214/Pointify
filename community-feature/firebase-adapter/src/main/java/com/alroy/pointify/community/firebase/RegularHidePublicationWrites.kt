@@ -1,5 +1,11 @@
 package com.alroy.pointify.community.firebase
 
+internal fun shouldUseRegularHideReceipt(
+    isPreview: Boolean,
+    publicationReceiptsEnabled: Boolean,
+    hideReceiptsEnabled: Boolean = false
+): Boolean = isPreview && publicationReceiptsEnabled && hideReceiptsEnabled
+
 internal data class RegularHidePublicationWrites(
     val marker: Map<String, Any>,
     val receipt: Map<String, Any>

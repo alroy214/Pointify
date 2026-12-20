@@ -1,10 +1,25 @@
 package com.alroy.pointify.community.firebase
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RegularHidePublicationWritesTest {
+    @Test
+    fun firstPublicationReceiptsDoNotChangeLegacyHideByDefault() {
+        assertFalse(shouldUseRegularHideReceipt(isPreview = true, publicationReceiptsEnabled = true))
+        assertFalse(shouldUseRegularHideReceipt(true, true, false))
+    }
+
+    @Test
+    fun explicitHideOptInRequiresPreviewAndPublicationReceipts() {
+        assertFalse(shouldUseRegularHideReceipt(true, false, true))
+        assertFalse(shouldUseRegularHideReceipt(false, true, true))
+        assertTrue(shouldUseRegularHideReceipt(true, true, true))
+    }
+
     @Test
     fun exactHideWriteRetainsOriginalRevisionAndUsesNewServerTime() {
         val publishedAt = Any()

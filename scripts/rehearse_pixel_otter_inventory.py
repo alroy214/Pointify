@@ -32,13 +32,16 @@ class Incomplete(Exception):
     """Only static recoverable flow status, never raw provider or subprocess output."""
 
 
-def take_access(env):
+def verify_workflow(env):
     if any(env.get(k) != v for k, v in SCOPE.items()):
         raise Incomplete("Protected owner-initiated workflow identity did not match.")
-    reviewed = env.pop(EXPECTED_SHA, "")
+    reviewed = env.get(EXPECTED_SHA, "")
     if (not re.fullmatch(r"[0-9a-f]{40}", reviewed)
             or env.get("GITHUB_SHA") != reviewed or env.get("GITHUB_WORKFLOW_SHA") != reviewed):
         raise Incomplete("Protected exact reviewed workflow and app-control source did not match.")
+
+
+def take_access(env):
     email, password, handle = (env.pop(k, "") for k in (SECRET_EMAIL, SECRET_PASSWORD, EXPECTED_HANDLE))
     if (not re.fullmatch(r"[A-Za-z0-9_.+@-]{4,128}", email) or email.count("@") != 1
             or not re.fullmatch(r"[\x21-\x7e]{8,128}", password) or "%" in password
@@ -49,7 +52,9 @@ def take_access(env):
 
 def adb(*args, data=None, timeout=25, phase="emulator command"):
     result = subprocess.run(("adb", *args), input=data, stdout=subprocess.PIPE,
-                            stderr=subprocess.DEVNULL, timeout=timeout, check=False)
+                            stderr=subprocess.DEVNULL, timeout=timeout, check=False,
+                            env={k: v for k, v in os.environ.items()
+                                 if k not in (SECRET_EMAIL, SECRET_PASSWORD)})
     if result.returncode:
         raise Incomplete(f"Protected emulator step failed: {phase}.")
     return result.stdout
@@ -113,7 +118,7 @@ def you(tree, *, hold=False):
     time.sleep(.8)
 
 
-def secure_submit(tree, email, password):
+def secure_form(tree):
     # Last XML operation takes place before any secret enters the UI. The
     # launcher forces a restart after the fixed submit to destroy form state
     # before ANY subsequent XML, even on failed login.
@@ -124,7 +129,11 @@ def secure_submit(tree, email, password):
     submit = [n for n in locate(tree, "Sign in") if n.get("clickable") == "true"]
     if len(inputs) != 2 or len(submit) != 1:
         raise Incomplete("Expected unfilled email/password form was not independently identified.")
-    (ex, ey), (px, py), (sx, sy) = map(center, (*inputs, submit[0]))
+    return tuple(map(center, (*inputs, submit[0])))
+
+
+def secure_submit(coordinates, email, password):
+    (ex, ey), (px, py), (sx, sy) = coordinates
     # No secret argv or host files. Device's transient input command is fed via
     # private ADB stdin, on the isolated runner, with no command tracing/error output.
     commands = (
@@ -248,7 +257,7 @@ def color(label_text, hex_value):
         fields = editor_find((), node_type="EditText")
     if not fields:
         raise RuntimeError("Exact HEX editor was not visible.")
-    # Preview 1262 lays out HEX above its RGB row. Do not edit an R/G/B channel.
+    # The native editor lays out HEX above its RGB row. Do not edit an R/G/B channel.
     field = min(fields, key=lambda node: center(node)[1])
     touch(*center(field))
     adb("shell", "input", "keyevent", "KEYCODE_MOVE_END")
@@ -393,7 +402,7 @@ def create_and_publish(recipe):
     print(f"Native published status observed: {name}.", flush=True)
 
 def run(apk, env):
-    email, password, expected = take_access(env)
+    verify_workflow(env)
     try:
         adb("shell", "wm", "size", "1080x1920")
         adb("shell", "wm", "density", "320")
@@ -401,13 +410,14 @@ def run(apk, env):
         adb("shell", "settings", "put", "secure", "autofill_service", "null")
         adb("shell", "settings", "put", "secure", "show_ime_with_hard_keyboard", "0")
         adb("install", apk, timeout=60, phase="signed APK installation")
-        if not re.search(rb"(?m)^\s*versionName=.*1262(?:\s|$)", adb("shell", "dumpsys", "package", PACKAGE)):
+        if not re.search(rb"(?m)^\s*versionName=.*1020(?:\s|$)", adb("shell", "dumpsys", "package", PACKAGE)):
             raise Incomplete("Installed package did not attest the exact Preview version.")
         launch()
         you(body())
-        unfilled = body()
-        secure_submit(unfilled, email, password)
-        del email, password, unfilled
+        coordinates = secure_form(body())
+        email, password, expected = take_access(env)
+        secure_submit(coordinates, email, password)
+        del email, password, coordinates
         launch()
         you(body(), hold=True)
         verified = False

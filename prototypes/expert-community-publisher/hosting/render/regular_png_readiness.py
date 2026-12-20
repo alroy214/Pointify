@@ -40,7 +40,7 @@ def _loaded_cairo():
         return file_digest(handle, "sha256").hexdigest()
 
 
-def _probe(expected_native_file):
+def _probe(expected_native_file, *, native_version=NATIVE_VERSION):
     if not expected_native_file or HEX.fullmatch(expected_native_file) is None:
         return False
     if any(version(name) != expected for name, expected in PACKAGE_VERSIONS.items()):
@@ -48,7 +48,7 @@ def _probe(expected_native_file):
     from cairocffi import cairo_version_string
     from firebase_gallery_regular_png import materialize_cairo
 
-    if cairo_version_string() != NATIVE_VERSION or _loaded_cairo() != expected_native_file:
+    if cairo_version_string() != native_version or _loaded_cairo() != expected_native_file:
         return False
     vector = {"version": 1, "status": "published", "hasImage": False,
               "pointer": {"shape": "Arrow", "fill": -1, "outline": -16777216,
@@ -59,9 +59,17 @@ def _probe(expected_native_file):
 
 def main():
     # A staged script's directory is intentionally the only added project import root.
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    root = Path(__file__).resolve().parent
+    sys.path.insert(0, str(root))
+    bookworm = root / "regular-png-python"
+    native = NATIVE_VERSION
+    if bookworm.is_dir():
+        sys.path.insert(0, str(bookworm))
+        native = "1.16.0"
     try:
-        return 0 if _probe(os.environ.get("POINTIFY_RENDER_REGULAR_PNG_CAIRO_SHA256")) else 1
+        pin = ((root / "regular-png-native-bookworm.sha256").read_text(encoding="ascii").strip()
+               if bookworm.is_dir() else os.environ.get("POINTIFY_RENDER_REGULAR_PNG_CAIRO_SHA256"))
+        return 0 if _probe(pin, native_version=native) else 1
     except Exception:
         # No paths, local dependency errors, or values are printed from this probe.
         return 1

@@ -44,6 +44,21 @@ class LibraryTest(unittest.TestCase):
             self.assertIn(f"{stem}.pointify", files[f"{LIBRARY_DIR}/cursors/{stem}.md"])
         self.assertNotIn("private-snapshot-revision", str(files))
 
+    def test_public_name_does_not_change_kind_or_allow_an_editor_title(self):
+        known, exact = card(890, "vector", 1), card(891, "expert", 2)
+        known["row"]["caption"] = "Pointer 2"
+        files, _, _ = render(regular=source(known), expert=source(exact))
+        idx = files[f"{LIBRARY_DIR}/README.md"]
+        self.assertIn("**[Pointer 2]", idx)
+        self.assertIn("**[Expert]", idx)
+        detail = files[f"{LIBRARY_DIR}/cursors/{exact['row']['stem']}.md"]
+        self.assertIn("# Expert", detail)
+        self.assertIn("Type: Expert", detail)
+        for disallowed in ("my private design", "<img src=x>", "Pointer 00", "Pointer 11", "Pointer ２"):
+            known["row"]["caption"] = disallowed
+            with self.assertRaises(Unavailable):
+                render(regular=source(known), expert=source(exact))
+
     def test_incomplete_empty_and_mixed_revisions_refuse(self):
         for regular, expert in ((source(complete=False), source()), (source(), source(revision="later"))):
             with self.assertRaises(Unavailable):

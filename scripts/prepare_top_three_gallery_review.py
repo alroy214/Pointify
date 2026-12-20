@@ -17,7 +17,7 @@ from prepare_regular_gallery_workflow import (
 )
 from publish_github_gallery import publish, validate_bundle
 from regular_render_gallery_preflight import ORIGIN, _NoRedirect, _TOKEN, _hex, _pairs
-from stage_firebase_gallery import ASSETS, BEGIN, END, mini_creator_cells, stage
+from stage_firebase_gallery import ASSETS, BEGIN, END, approved_public_catalog_title, mini_creator_cells, stage
 
 ENDPOINT = ORIGIN + "/api/expert/v2/gallery/top-three-snapshot"
 AUDIENCE = "urn:pointify:render:preview:gallery-top-three:v1"
@@ -97,7 +97,7 @@ def _snapshot(value):
             raise Unavailable()
         kind, stem, caption, published = (item[key] for key in ("kind", "stem", "caption", "publishedAt"))
         date = STAMP.fullmatch(published) if type(published) is str else None
-        if ((kind, caption) not in (("vector", "Vector"), ("expert", "Expert"))
+        if (not approved_public_catalog_title(kind, caption)
                 or type(stem) is not str or not STEM.fullmatch(stem) or stem in names or date is None):
             raise Unavailable()
         datetime.fromisoformat(date[1] + "+00:00")

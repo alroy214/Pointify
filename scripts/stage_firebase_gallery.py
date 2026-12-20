@@ -1,4 +1,5 @@
 """Stage the Preview README gallery privately; no publication or Firebase writes."""
+import re
 BEGIN = "<!-- community-gallery:begin -->"
 END = "<!-- community-gallery:end -->"
 FEATURED = ("Neon Edge", "Amethyst", "Phantom")
@@ -18,6 +19,17 @@ MINI_CREATOR_STEMS = frozenset({
 
 def mini_creator_cells(stems):
     return [MINI_CREATOR if stem in MINI_CREATOR_STEMS else "" for stem in stems]
+
+
+CANONICAL_PUBLIC_TITLE = re.compile(r"Pointer (?:[1-9]|10)", re.ASCII)
+
+
+def approved_public_catalog_title(kind, title):
+    if kind not in ("vector", "expert") or type(title) is not str:
+        return False
+    return title == {"vector": "Vector", "expert": "Expert"}[kind] or (
+        kind == "vector" and bool(CANONICAL_PUBLIC_TITLE.fullmatch(title))
+    )
 
 
 def stage(readme, latest):

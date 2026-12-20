@@ -5,6 +5,7 @@ from unicodedata import category
 
 from firebase_gallery_catalog import Unavailable, timestamp
 from stage_github_gallery import ASSETS, CAPTIONS
+from stage_firebase_gallery import approved_public_catalog_title
 
 PAGE_BASE = "https://alroy214.github.io/Pointify/creator/?creator="
 STEM = re.compile(r"cursor-[a-f0-9]{64}")
@@ -32,13 +33,18 @@ def _name(value):
     return escape(value, quote=True)
 
 
+def _approved_caption(kind, caption):
+    return type(caption) is str and (caption in CAPTION or approved_public_catalog_title(kind, caption))
+
+
 def _rows(rows, confirmed_assets, *, allow_undated=False):
     if type(rows) is not list or type(confirmed_assets) is not frozenset:
         raise Unavailable()
     found = set()
     for row in rows:
         if (type(row) is not dict or row.keys() != ROW_KEYS
-                or row["kind"] not in ("expert", "vector") or row["caption"] not in CAPTION):
+                or row["kind"] not in ("expert", "vector")
+                or not _approved_caption(row["kind"], row["caption"])):
             raise Unavailable()
         stem = _stem(row["stem"])
         if not (allow_undated and row["publishedAt"] is None):
@@ -61,7 +67,7 @@ def _downloads(stem):
 def render_cursor_page(row, *, verified_live_alias=None):
     stem = _stem(row["stem"])
     caption = row["caption"]
-    if caption not in CAPTION:
+    if not _approved_caption(row["kind"], caption):
         raise Unavailable()
     text = [f"# {caption}", _image(stem, caption, 260)]
     if verified_live_alias is not None:

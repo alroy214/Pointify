@@ -15,7 +15,7 @@ def is_match(value, pattern):
     return type(value) is str and pattern.fullmatch(value) is not None
 
 
-def resolve_expert_owner(db, tx, publication, owner_key):
+def resolve_expert_owner(db, tx, publication, owner_key, *, require_complete=False):
     """Join against precisely one authoritative job and its private review.
 
     No lookup against the users collection and no reversal of owner hashes.
@@ -39,6 +39,8 @@ def resolve_expert_owner(db, tx, publication, owner_key):
         if type(row) is not dict:
             raise Unavailable()
         if "document" in row:
+            if require_complete and not row.get("readTime"):
+                raise Unavailable()
             documents.append(row["document"])
         elif i != len(rows) - 1 or not (row.get("readTime") or row.get("done") is True):
             raise Unavailable()
@@ -58,7 +60,8 @@ def resolve_expert_owner(db, tx, publication, owner_key):
             or sha256(job.encode("ascii")).hexdigest() != publication
             or data != {"status": "published", "owner": owner_key, "publicationId": publication}):
         return None
-    review, = db.read(tx, ("expertV2PrivateReviews", job), mask=["ownerUid"])
+    options = {"require_complete": True} if require_complete else {}
+    review, = db.read(tx, ("expertV2PrivateReviews", job), mask=["ownerUid"], **options)
     uid = review.fields.get("ownerUid") if review else None
     if not is_match(uid, UID) or sha256(uid.encode("ascii")).hexdigest() != owner_key:
         return None

@@ -48,3 +48,23 @@ superseded pointer or missing evidence yields no publication. The job and
 command require the existing explicit default-off variable. An operation
 input cannot enter the no-input legacy publisher, even on success. The
 existing cron and no-input recovery behavior are unchanged.
+
+## In-memory event gallery preparation (separate opt-in)
+
+After the wait and exact authority pass, an additional independently
+default-off flag can exercise the existing newest-three package and preview
+stage in memory. A second read-only consistent snapshot rechecks current
+exact operation and canonical/selection state before building any package.
+It refuses a hidden wake target even if a stale candidate lists it, and
+checks every selected owner's current generation, erasure operations,
+fences, visibility and published time. Unsupported/incomplete/invalid
+input does not produce a partial bundle. A restore uses the existing
+snapshot packager; no previously captured image is replayed.
+
+The read-only Preview transport permits the existing scoped public latest
+Vector/Expert queries and exact trusted-job join only while the extra flag
+is on. No collection query outside that reviewed stage shape, Firestore
+commit, GitHub artifact/output, GitHub code/release write, checkout change,
+or publication. The build result is discarded. Creator alias/inventory and
+actual asset retirement are independent. Existing no-input publisher and
+cron remain unchanged.

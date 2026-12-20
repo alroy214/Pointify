@@ -193,13 +193,15 @@ def with_preview_page_links(block):
     )
 
 
-def publish(client, block, desired, featured=None):
+def publish(client, block, desired, featured=None, *, require_current=None):
     # Validate the current README before altering any GitHub assets.
     existing, readme_sha = client.readme()
     _, old_block, _ = split(existing)
     featured = featured or {}
     if not featured.keys() <= FEATURED_BLOBS.keys() or desired.keys() & featured.keys():
         raise Halt("unexpected featured assets")
+    if require_current is not None:
+        require_current()
     release_id = client.release(create=bool(desired or featured))
     old = client.assets(release_id) if release_id is not None else {}
     for name, payload in (desired | featured).items():
@@ -208,6 +210,8 @@ def publish(client, block, desired, featured=None):
             row = client.put_asset(release_id, name, payload)
         if not match(row, name, payload):
             raise Halt("asset integrity check failed; README not changed")
+    if require_current is not None:
+        require_current()
     # Refresh even an unchanged public snapshot so a consumer cannot apply a stale candidate.
     client.stage_candidate(block)
     if old_block not in (block, with_preview_page_links(block)):
@@ -216,6 +220,8 @@ def publish(client, block, desired, featured=None):
     retired = {name for name in old.keys() - desired.keys() if ASSET.fullmatch(name)}
     if retired and client.readme()[1] != readme_sha:
         raise Halt("README changed before asset retirement")
+    if retired and require_current is not None:
+        require_current()
     for name in sorted(retired):
         client.delete_asset(old[name]["id"])
     return len(desired) // 2, len(retired), False

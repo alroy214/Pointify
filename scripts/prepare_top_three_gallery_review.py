@@ -14,7 +14,7 @@ from firebase_gallery_catalog import Unavailable
 from prepare_regular_gallery_workflow import (
     REPO, REPO_ID, REF, WORKFLOW_REF, _mint_job_token, _open_private,
 )
-from publish_github_gallery import validate_bundle
+from publish_github_gallery import publish, validate_bundle
 from regular_render_gallery_preflight import ORIGIN, _NoRedirect, _TOKEN, _hex, _pairs
 from stage_firebase_gallery import ASSETS, BEGIN, END, stage
 
@@ -151,3 +151,17 @@ def stage_current_catalog(readme, env, review):
     """Use the bundle only inside a trusted review callback."""
     _stage_current_catalog(readme, env, lambda folder, proof, _guard: review(folder, proof))
 
+
+def publish_current_catalog(readme, env, client):
+    """Trusted caller must serialize runs and supply a scoped, authorized writer.
+
+    Each write phase rechecks the authoritative snapshot. This is not an atomic
+    transaction across Firestore and GitHub. An already-uploaded asset is not
+    deleted to compensate for a later mismatch: a separate fresh, protected
+    reconciliation must validate which assets are still referenced.
+    """
+    def apply(folder, _proof, require_current):
+        block, assets = validate_bundle(folder)
+        publish(client, block, assets, require_current=require_current)
+
+    _stage_current_catalog(readme, env, apply)

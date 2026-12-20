@@ -11,7 +11,7 @@ jobs:
   stage:
     if: >-
       github.ref == 'refs/heads/main' && github.repository == 'alroy214/Pointify' &&
-      github.actor_id == '31711733'
+      github.actor_id == '31711733' && github.triggering_actor == 'alroy214'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: pointify-preview-cursor-library-writer

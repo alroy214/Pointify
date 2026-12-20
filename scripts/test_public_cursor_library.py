@@ -67,3 +67,48 @@ class LibraryTest(unittest.TestCase):
     def test_cross_type_duplicate_refuses(self):
         with self.assertRaises(Unavailable):
             render(regular=source(card(1, "vector", 1)), expert=source(card(1, "expert", 1)))
+
+    def test_explicit_unknown_regular_sorts_after_both_dated_sections_by_stem(self):
+        a, b = card(17, "vector", 3), card(15, "vector", 1)
+        dated, expert = card(2, "vector", 2), card(1, "expert", 4)
+        for item in (a, b):
+            item["row"]["publishedAt"] = None
+        files, _, _ = render(regular=source(a, dated, b), expert=source(expert))
+        rev, _, _ = render(regular=source(b, dated, a), expert=source(expert))
+        self.assertEqual(files, rev)
+        index = files[f"{LIBRARY_DIR}/README.md"]
+        marker = index.index("## Regular cursors with unknown publication dates")
+        self.assertLess(index.index(dated["row"]["stem"]), marker)
+        self.assertLess(index.index(expert["row"]["stem"]), marker)
+        self.assertLess(marker, index.index(b["row"]["stem"]))
+        self.assertLess(index.index(b["row"]["stem"]), index.index(a["row"]["stem"]))
+        self.assertIn("Publication date unknown.", files[f"{LIBRARY_DIR}/cursors/{a['row']['stem']}.md"])
+        self.assertNotIn("2025-01-03", str(files))
+
+    def test_unknown_is_explicit_regular_only_and_still_requires_exact_assets(self):
+        unknown = card(1, "vector", 1)
+        unknown["row"]["publishedAt"] = None
+        with self.assertRaises(Unavailable):
+            render(regular=source(unknown), expert=source(), published={})
+        for date in ("unknown", None):
+            expert = card(1, "expert", 1)
+            expert["row"]["publishedAt"] = date
+            with self.assertRaises(Unavailable):
+                render(regular=source(), expert=source(expert))
+        del unknown["row"]["publishedAt"]
+        with self.assertRaises(Unavailable):
+            render(regular=source(unknown), expert=source())
+
+    def test_newest_three_and_per_creator_still_require_publication_dates(self):
+        from render_creator_github_files import render_community_table, render_creator_candidate
+        row = card(1, "vector", 1)["row"]
+        row["publishedAt"] = None
+        exact = frozenset({row["stem"]})
+        with self.assertRaises(Unavailable):
+            render_community_table([row], confirmed_assets=exact, verified_live_creator_for_stem={})
+        with self.assertRaises(Unavailable):
+            render_creator_candidate(
+                [row], alias="a" * 32, public_name="Fixture", confirmed_assets=exact,
+                verified_live_creator_for_stem={}, completeness_attested=True,
+                deployed_cutover="2025-01-01T00:00:00Z", trusted_enrolled_at="2025-01-02T00:00:00Z",
+            )

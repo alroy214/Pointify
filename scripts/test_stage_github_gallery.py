@@ -83,7 +83,7 @@ class GitHubGallery(unittest.TestCase):
         text = files["README.md"].decode()
         self.assertIn("| **Vector** | **Expert** | **Vector** |", text)
         self.assertIn("| :---: | :---: | :---: |", text)
-        self.assertEqual(text.count('width="78"'), 3)
+        self.assertEqual(text.count('width="59"'), 3)
         self.assertEqual(sum("| [Download]" in line for line in text.splitlines()), 1)
         self.assertIn("| **Neon Edge** | **Amethyst** | **Phantom** |", text)
         self.assertTrue(text.endswith("footer\n"))

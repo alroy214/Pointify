@@ -82,6 +82,7 @@ class LibraryRelease:
             # The fixed endpoint is never allowed to point at another host or release.
             next_page = _has_next(link, release, page)
             for row in rows:
+                row = self._listing_row(row)
                 name, number, _, _ = _asset(row)
                 if name in records or number in ids:
                     raise Unavailable()
@@ -93,6 +94,9 @@ class LibraryRelease:
                 return records
             # Even without a next link, a full page needs an additional terminal page.
         raise Unavailable()
+
+    def _listing_row(self, row):
+        return row
 
     def upload_asset(self, release, name, payload):
         _check_id(release)

@@ -74,6 +74,14 @@ class CursorLibraryCandidateTest(unittest.TestCase):
         self.assertEqual(("main", candidate.BRANCH, True),
                          tuple(writes[3][2][key] for key in ("base", "head", "draft")))
 
+    def test_writer_stages_candidate_without_posting_a_review(self):
+        gh = GitHubFixture()
+        sink = candidate.LibraryCandidate(gh, MAIN, open_review=False)
+        self.assertEqual(COMMIT, sink.stage(FILES, (), ()))
+        writes = [path for method, path, _ in gh.calls if method != "GET"]
+        self.assertEqual(["/git/trees", "/git/commits", "/git/refs/heads/" + candidate.BRANCH], writes)
+        self.assertNotIn("/pulls", writes)
+
     def test_main_drift_and_delete_or_outside_path_never_update_ref(self):
         for files, stale, drift in (({"README.md": "x\n"}, (), False),
                                     (FILES, ("obsolete",), False), (FILES, (), True)):

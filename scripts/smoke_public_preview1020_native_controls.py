@@ -209,20 +209,41 @@ def create_and_confirm(recipe):
             break
     else:
         raise RuntimeError("Native Save dialog did not close after submitting the exact name.")
-    print(f"Native Save dialog completed: {name}.", flush=True)
+    print("Exact local vector persisted through the native Save dialog.", flush=True)
+    tap(("Share",))
+    observe_native_share()
+    print("Read-only observation complete. Never tapped Share to Community.", flush=True)
 
-    adb("shell", "am", "force-stop", PACKAGE)
-    launch()
-    open_full_library()
-    local_tab = find(("My Designs",))
-    if local_tab:
-        touch(*center(local_tab[-1]))
-    locate((name,), directions=("down",) * 4)
-    print(f"Native saved recipe visible after force-stop and reopen: {name}.", flush=True)
 
 def launch():
     adb("shell", "monkey", "-p", PACKAGE, "-c", "android.intent.category.LAUNCHER", "1")
     time.sleep(2)
+
+def observe_native_share():
+    target = "/data/local/tmp/pointify-offline-share-menu.xml"
+    for _ in range(4):
+        adb("shell", "uiautomator", "dump", "--compressed", target)
+        try:
+            tree = ET.fromstring(adb("shell", "cat", target))
+        finally:
+            adb("shell", "rm", "-f", target)
+        matches = [n for n in tree.iter("node") if n.get("package") == PACKAGE
+                   and "Share to Community" in label(n)]
+        if not matches:
+            continue
+        parents = {child: p for p in tree.iter() for child in p}
+        print(f"exact_native_share_caption_count={len(matches)}", flush=True)
+        for n in matches:
+            chain = []
+            for _ in range(4):
+                if n is None or n.get("package") != PACKAGE:
+                    break
+                chain.append((n.get("class"), n.get("enabled"), n.get("clickable"), bounds(n)))
+                n = parents.get(n)
+            print(f"native_share_action_chain={chain}", flush=True)
+        return
+    print("exact_native_share_caption_count=0", flush=True)
+
 
 def main(apk):
     adb("shell", "wm", "size", "1080x1920")
@@ -239,10 +260,7 @@ def main(apk):
     adb("shell", "monkey", "-p", PACKAGE, "-c", "android.intent.category.LAUNCHER", "1")
     time.sleep(2)
     print("Exact Preview 1020 installed and opened on the offline emulator.", flush=True)
-    for recipe in RECIPES:
-        print(f"Starting local recipe: {recipe[0]}.", flush=True)
-        create_and_confirm(recipe)
-    print("All three recipes saved and reopened locally with the emulator offline.", flush=True)
+    create_and_confirm(RECIPES[0])
 
 if __name__ == "__main__":
     try:

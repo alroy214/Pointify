@@ -184,15 +184,25 @@ def prepare_regular_first_writes(
                 or binding.fields != expected | {"stableId": stable_id}
                 or binding.version != current.evidence.final.version):
             raise Unavailable()
+        reverse_path = ("regularGalleryStableReverse", stable_id)
+        (reverse,) = db.read(txn, reverse_path, require_complete=True)
+        if (reverse is None or reverse.version != binding.version or type(reverse.fields.get("schema")) is not int
+                or reverse.fields != {"schema": 1, "bindingKey": path[1]}):
+            raise Unavailable()
         return []
     if plan is None:
         # Older finalized groups without the original atomic binding are not silently backfilled.
+        raise Unavailable()
+    reverse_path = ("regularGalleryStableReverse", stable_slot_candidate)
+    (reverse,) = db.read(txn, reverse_path, require_complete=True)
+    if reverse is not None:
         raise Unavailable()
     return [db.write(target, data, exists=False) for target, data in (
         (current.links.final, plan.final),
         (current.links.pointer, plan.pointer),
         (current.links.png, plan.sidecar),
         (path, expected | {"stableId": stable_slot_candidate}),
+        (reverse_path, {"schema": 1, "bindingKey": path[1]}),
     )]
 
 
@@ -211,18 +221,8 @@ def _canonical_instant(value):
     return delta.days * 86400 + delta.seconds, int(fraction.ljust(9, "0"))
 
 
-def prepare_regular_reconcile(db, txn, actor, *, slot, incarnation_hint, enabled=False):
-    """Owner wake reconciles current authority, never an exact client event. No public output."""
-    if (enabled is not True or getattr(db, "prefix", None) != PREFIX
-            or type(txn) is not str or not txn or type(actor) is not VerifiedRegularOwner
-            or actor.email_verified is not True or type(actor.uid) is not str or not UID.fullmatch(actor.uid)
-            or type(actor.auth_time_seconds) is not int or not 0 < actor.auth_time_seconds <= int(time.time())
-            or type(slot) is not int or not 1 <= slot <= 10 or type(incarnation_hint) is not str):
-        raise Unavailable()
-    hint = INCARNATION_HINT.fullmatch(incarnation_hint)
-    if hint is None:
-        raise Unavailable()
-    uid, design = actor.uid, f"{actor.uid}_{slot}"
+def _observe_regular_visibility(db, txn, uid, slot, *, hint=None, actor_auth_ms=None, binding_version=None):
+    design = f"{uid}_{slot}"
     parent, erase = native_erasure_operation_path(uid)
     owner_key = sha256(uid.encode("ascii")).hexdigest()
     binding_path = ("regularGalleryStableSlots", _opaque("pointify-regular-private-slot-v1", design))
@@ -242,13 +242,14 @@ def prepare_regular_reconcile(db, txn, actor, *, slot, incarnation_hint, enabled
     birth = generation.fields.get("createdAtMs")
     nonce, published = head.fields.get("operationId"), head.fields.get("committedAt")
     created, changed = (source.fields.get(key) for key in ("createdAt", "updatedAt"))
-    if (type(birth) is not int or not 0 < birth <= actor.auth_time_seconds * 1000
+    if (type(birth) is not int or not 0 < birth < 10**15
+            or (actor_auth_ms is not None and birth > actor_auth_ms)
             or type(published) is not Timestamp or type(created) is not Timestamp or type(changed) is not Timestamp
             or not _hex(nonce) or type(head.fields.get("schema")) is not int
             or head.fields != {"schema": 1, "operationId": nonce, "committedAt": published}
             or _canonical_instant(published.value) != _canonical_instant(head.version)
             or _canonical_instant(changed.value) != _canonical_instant(source.version)
-            or _canonical_instant(created.value) != tuple(map(int, hint.groups()))
+            or (hint is not None and _canonical_instant(created.value) != hint)
             or _canonical_instant(created.value) > _canonical_instant(head.version)
             or _canonical_instant(head.version) > _canonical_instant(source.version)):
         raise Unavailable()
@@ -265,6 +266,7 @@ def prepare_regular_reconcile(db, txn, actor, *, slot, incarnation_hint, enabled
     stable, png_hash = fields.get("stableId"), fields.get("pngSha256")
     if (not _hex(stable) or not _hex(png_hash) or type(fields.get("schema")) is not int
             or type(fields.get("authGeneration")) is not int or not _version(binding.version)
+            or (binding_version is not None and binding.version != binding_version)
             or fields != {"schema": 1, "designId": design, "authGeneration": birth, "incarnation": work.incarnation,
                           "operationId": work.operation, "sourceVersion": head.version, "pngSha256": png_hash,
                           "stableId": stable}):
@@ -296,8 +298,27 @@ def prepare_regular_reconcile(db, txn, actor, *, slot, incarnation_hint, enabled
         sanitized.update(visibility="current", pngSha256=png_hash, profileSha256=sha256(profile).hexdigest())
     else:
         raise Unavailable()
+    return sanitized
+
+
+def prepare_regular_reconcile(db, txn, actor, *, slot, incarnation_hint, enabled=False):
+    """Owner wake reconciles current authority, never an exact client event. No public output."""
+    if (enabled is not True or getattr(db, "prefix", None) != PREFIX
+            or type(txn) is not str or not txn or type(actor) is not VerifiedRegularOwner
+            or actor.email_verified is not True or type(actor.uid) is not str or not UID.fullmatch(actor.uid)
+            or type(actor.auth_time_seconds) is not int or not 0 < actor.auth_time_seconds <= int(time.time())
+            or type(slot) is not int or not 1 <= slot <= 10 or type(incarnation_hint) is not str):
+        raise Unavailable()
+    hint = INCARNATION_HINT.fullmatch(incarnation_hint)
+    if hint is None:
+        raise Unavailable()
+    sanitized = _observe_regular_visibility(
+        db, txn, actor.uid, slot, hint=tuple(map(int, hint.groups())),
+        actor_auth_ms=actor.auth_time_seconds * 1000,
+    )
 
     # Private until an independently reviewed consumer is enabled. Reconciliation never returns these fields.
+    stable = sanitized["stableId"]
     path = ("regularGalleryStableVisibility", stable)
     (before,) = db.read(txn, path, require_complete=True)
     if before is None:
@@ -315,3 +336,32 @@ def prepare_regular_reconcile(db, txn, actor, *, slot, incarnation_hint, enabled
     if prior == sanitized | {"revision": revision}:
         return []
     return [db.write(path, sanitized | {"revision": revision + 1}, version=before.version)]
+
+
+def read_trusted_regular_stable_visibility(db, stable_id, *, enabled=False):
+    """Internal trusted read, not an HTTP/WIF authorizer. Never trusts the cached visibility record."""
+    if enabled is not True or getattr(db, "prefix", None) != PREFIX or not _hex(stable_id):
+        raise Unavailable()
+
+    def read(txn):
+        (reverse,) = db.read(txn, ("regularGalleryStableReverse", stable_id), require_complete=True)
+        if (reverse is None or not _version(reverse.version) or type(reverse.fields.get("schema")) is not int
+                or set(reverse.fields) != {"schema", "bindingKey"} or reverse.fields["schema"] != 1
+                or not _hex(reverse.fields["bindingKey"])):
+            raise Unavailable()
+        binding_key = reverse.fields["bindingKey"]
+        (binding,) = db.read(txn, ("regularGalleryStableSlots", binding_key), require_complete=True)
+        if binding is None or binding.version != reverse.version or binding.fields.get("stableId") != stable_id:
+            raise Unavailable()
+        design = binding.fields.get("designId")
+        match = DESIGN.fullmatch(design) if type(design) is str else None
+        if match is None or _opaque("pointify-regular-private-slot-v1", design) != binding_key:
+            raise Unavailable()
+        observed = _observe_regular_visibility(
+            db, txn, match[1], int(match[2]), binding_version=binding.version,
+        )
+        if observed["stableId"] != stable_id:
+            raise Unavailable()
+        return {k: v for k, v in observed.items() if k != "stableId"}, []
+
+    return db.transact(read, read_only=True)

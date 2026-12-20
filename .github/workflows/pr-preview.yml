@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   regular-png-bookworm-package:
-    if: github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'review/408-regular-render-bookworm-package' || github.head_ref == 'dot/408-regular-reconcile-current')
+    if: github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'review/408-regular-render-bookworm-package' || github.head_ref == 'dot/408-regular-trusted-stable-read')
     permissions:
       contents: read
     runs-on: ubuntu-latest

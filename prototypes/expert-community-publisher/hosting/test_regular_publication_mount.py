@@ -17,6 +17,7 @@ from expert_media_ingest import MAX_BYTES
 from firebase_gallery_vector import Unavailable
 from firestore_server import Document, Firestore, Timestamp, decode_fields, native_erasure_operation_path
 from preview_mount import PROJECT, make_client_wsgi
+from regular_firestore_contract import read_trusted_regular_stable_visibility
 from regular_publication_mount import _bounded_child, staged_renderer
 from render_wsgi import create_render_wsgi
 
@@ -73,14 +74,14 @@ class FixtureFirestore:
         self.transactions.append(tx)
         result, writes = callback(tx)
         if writes:
-            assert not read_only and len(writes) in (1, 4)
+            assert not read_only and len(writes) in (1, 5)
             for write in writes:
                 name = write["update"]["name"].split("/documents/", 1)[1]
                 key = tuple(name.split("/", 1))
                 existing = self.records.get(key)
                 expected = {"exists": False} if existing is None else {"updateTime": existing.version}
                 assert write["currentDocument"] == expected
-                commit = COMMIT if len(writes) == 4 else f"2026-12-20T00:00:01.{len(self.commits):03}Z"
+                commit = COMMIT if len(writes) == 5 else f"2026-12-20T00:00:01.{len(self.commits):03}Z"
                 self.records[key] = Document(commit, decode_fields(write["update"]["fields"]))
             self.commits.append(writes)
         return result
@@ -268,6 +269,49 @@ class RegularRenderMountTests(unittest.TestCase):
         db.records[(parent, erasure.upper())] = Document(restore, {"state": "pending"})
         self.assertEqual(call()[0], "409 Conflict")
         self.assertEqual(len(db.commits), 4)
+
+    def test_internal_stable_reader_ignores_stale_cached_current_and_rejects_bad_reverse_and_erasure(self):
+        db = FixtureFirestore()
+        self.assertEqual(self.request(db), ("200 OK", b'{"status":"ready"}'))
+        reverse, = (k for k in db.records if k[0] == "regularGalleryStableReverse")
+        stable_id = reverse[1]
+        binding = db.records[reverse]
+        path = PATH.replace("/finalize", "/reconcile")
+        payload = json.dumps({"incarnation": INCARNATION}).encode()
+        self.assertEqual(self.request(db, path=path, body=payload)[0], "200 OK")
+        cached, = (v for k, v in db.records.items() if k[0] == "regularGalleryStableVisibility")
+        self.assertEqual(cached.fields["visibility"], "current")
+        with self.assertRaises(Unavailable):
+            read_trusted_regular_stable_visibility(db, stable_id)
+        observed = read_trusted_regular_stable_visibility(db, stable_id, enabled=True)
+        self.assertEqual(set(observed), {"visibility", "pngSha256", "profileSha256"})
+        self.assertEqual(observed["visibility"], "current")
+        self.assertEqual(observed["pngSha256"], cached.fields["pngSha256"])
+        self.assertEqual(observed["profileSha256"], cached.fields["profileSha256"])
+
+        marker = db.records[db.design]
+        hidden_at = "2026-12-20T00:00:02Z"
+        db.records[db.design] = Document(hidden_at, marker.fields | {
+            "status": "hidden", "updatedAt": Timestamp(hidden_at),
+            "ownerManualHide": {"prior": "published", "generationMs": None,
+                                "incarnation": Timestamp(CREATED), "hiddenAt": Timestamp(hidden_at)},
+        })
+        self.assertEqual(read_trusted_regular_stable_visibility(db, stable_id, enabled=True),
+                         {"visibility": "retired"})
+        current, = (v for k, v in db.records.items() if k[0] == "regularGalleryStableVisibility")
+        self.assertIs(current, cached)
+        self.assertEqual(len(db.commits), 2)
+
+        db.records[reverse] = Document(hidden_at, binding.fields)
+        with self.assertRaises(Unavailable):
+            read_trusted_regular_stable_visibility(db, stable_id, enabled=True)
+        db.records[reverse] = binding
+        with self.assertRaises(Unavailable):
+            read_trusted_regular_stable_visibility(db, "0" * 64, enabled=True)
+        parent, erase = native_erasure_operation_path(UID)
+        db.records[(parent, erase.upper())] = Document(hidden_at, {"state": "pending"})
+        with self.assertRaises(Unavailable):
+            read_trusted_regular_stable_visibility(db, stable_id, enabled=True)
 
     def test_isolated_process_output_limit(self):
         # Controlled test program is sent to the child stdin only. No bundle or network is needed.

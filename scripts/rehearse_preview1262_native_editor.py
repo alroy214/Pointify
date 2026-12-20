@@ -50,7 +50,8 @@ def find(values, *, node_type=None):
         if (node.get("package") != PACKAGE or node.get("enabled") != "true"
                 or (node_type is not None and not node.get("class", "").endswith(node_type))):
             continue
-        if values and not any(w.lower() in tuple(a.lower() for a in label(node)) for w in values):
+        if values and not any(a.lower() == w.lower() or a.lower().startswith(w.lower() + ",")
+                              for w in values for a in label(node)):
             continue
         if center(node) != (0, 0):
             choices.append(node)
@@ -79,11 +80,21 @@ def tap(values, **kw):
 
 def color(label_text, hex_value):
     tap((label_text,), directions=("down",) * 6)
-    field = locate((), node_type="EditText")
+    fields = find((), node_type="EditText")
+    if not fields:
+        adb("shell", "input", "swipe", "535", "1260", "535", "680", "460")
+        fields = find((), node_type="EditText")
+    if not fields:
+        raise RuntimeError("Exact HEX editor was not visible.")
+    # Preview 1262 lays out HEX above its RGB row. Do not edit an R/G/B channel.
+    field = min(fields, key=lambda node: center(node)[1])
     touch(*center(field))
     adb("shell", "input", "keyevent", "KEYCODE_MOVE_END")
     adb("shell", "input", "keyevent", *(["KEYCODE_DEL"] * 10))
     adb("shell", "input", "text", hex_value)
+    if not find((hex_value,), node_type="EditText"):
+        raise RuntimeError("Expected exact native HEX input was not observed.")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
     tap(("Apply color",))
     time.sleep(.25)
 
@@ -103,7 +114,7 @@ def main(apk):
     adb("shell", "monkey", "-p", PACKAGE, "-c", "android.intent.category.LAUNCHER", "1")
     time.sleep(2)
     print("Pinned Preview 1262 installed and opened; emulator network disabled.", flush=True)
-    tap(("Library", "My designs"), directions=("down",) * 3)
+    tap(("Pointers", "Library", "My designs"), directions=("down",) * 3)
     tap(("Edit new cursor",), directions=("down",) * 4)
     tap(("Diamond",), directions=("down",) * 6)
     print("Native Edit new cursor opened and Diamond selected (no import).", flush=True)
@@ -129,7 +140,7 @@ def main(apk):
     adb("shell", "am", "force-stop", PACKAGE)
     adb("shell", "monkey", "-p", PACKAGE, "-c", "android.intent.category.LAUNCHER", "1")
     time.sleep(1)
-    tap(("Library", "My designs"), directions=("down",) * 3)
+    tap(("Pointers", "Library", "My designs"), directions=("down",) * 3)
     locate(("Amber Cut",), directions=("down",) * 5)
     print("Verified Amber Cut named local design remains in Library after force-stop/relaunch. No account or publication action.", flush=True)
 

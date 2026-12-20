@@ -34,14 +34,15 @@ class FirestoreCommunityRepository internal constructor(
         app: FirebaseApp,
         environment: FirebaseEnvironment,
         expertCatalogSource: ExpertPublicCatalogSource?,
-        regularFinalizer: ExpertRecipePublicationClient,
-        regularHideReceiptsEnabled: Boolean = false,
+        regularPublicationReceiptsEnabled: Boolean,
+        regularFinalizer: ExpertRecipePublicationClient?,
+        regularHideReceiptsEnabled: Boolean,
     ) : this(
         app,
         environment,
         memoryFirestore(app, environment),
         expertCatalogSource,
-        true,
+        regularPublicationReceiptsEnabled,
         regularFinalizer,
         regularHideReceiptsEnabled
     )

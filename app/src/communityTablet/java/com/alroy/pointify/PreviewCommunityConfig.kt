@@ -3,6 +3,7 @@ package com.alroy.pointify
 import android.content.Context
 import com.alroy.pointify.community.firebase.CommunityFirebaseConfig
 import com.alroy.pointify.community.firebase.FirebaseEnvironment
+import com.alroy.pointify.community.firebase.PreviewRegularReceiptConfig
 import com.alroy.pointify.community.firebase.accepts
 import org.json.JSONObject
 
@@ -15,7 +16,8 @@ internal class PreviewCommunityConfig(
     val expertPublicationOrigin: String?,
     val sparkExpertAssetIds: List<String>,
     val expertRecipeQueueEnabled: Boolean,
-    val regularFinalizationOrigin: String?
+    val regularFinalizationOrigin: String?,
+    val regularReceipts: PreviewRegularReceiptConfig
 )
 
 /** Only the opt-in Preview ships client configuration. Missing or mismatched configuration fails closed. */
@@ -36,6 +38,10 @@ internal fun loadPreviewCommunityConfig(context: Context): PreviewCommunityConfi
             require(it.distinct() == it && it.all { id -> id.matches(Regex("[0-9a-f]{64}")) })
         }
     }.orEmpty()
+    val regularReceipts = PreviewRegularReceiptConfig.fromPackagedOptions(
+        FirebaseEnvironment.PREVIEW,
+        json
+    )
     PreviewCommunityConfig(
         config,
         json.optString("webClientId").takeIf { it.isNotBlank() },
@@ -49,8 +55,9 @@ internal fun loadPreviewCommunityConfig(context: Context): PreviewCommunityConfi
         approved,
         json.opt("enableExpertMedia") == true && json.opt("enableExpertRecipeQueue") == true,
         json.optString("expertPublicationOrigin").takeIf {
-            it.isNotBlank() && json.opt("enableRegularPublicationReceipts") == true &&
+            it.isNotBlank() && regularReceipts.publicationReceiptsEnabled &&
                 json.opt("enableRegularFinalization") == true
-        }
+        },
+        regularReceipts
     )
 }.getOrNull()

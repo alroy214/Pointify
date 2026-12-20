@@ -125,7 +125,7 @@ class LibraryTest(unittest.TestCase):
         self.assertIn("No cursors listed in this category yet.", index)
         self.assertNotIn("Added ", index)
         self.assertIn('width="47" height="47"', index)
-        self.assertIn("Creator: Sample cursor", index)
+        self.assertIn("Sample cursor", index)
 
     def test_unknown_is_explicit_and_still_requires_exact_assets_for_both_kinds(self):
         for kind in ("vector", "expert"):

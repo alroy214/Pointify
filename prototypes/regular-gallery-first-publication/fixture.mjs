@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { assertFails, assertSucceeds, initializeTestEnvironment } from "@firebase/rules-unit-testing";
-import { doc, getDoc, serverTimestamp, setDoc, updateDoc, writeBatch } from "firebase/firestore";
+import { collection, doc, getDoc, getDocs, runTransaction, serverTimestamp, setDoc, updateDoc, writeBatch } from "firebase/firestore";
 
 const projectId = "demo-pointify-regular-rules";
 const host = process.env.FIRESTORE_EMULATOR_HOST;
@@ -23,11 +23,11 @@ const neighbor = env.authenticatedContext("synthetic_neighbor", {
 const unverified = env.authenticatedContext(uid, { email_verified: false, auth_time: authTime }).firestore();
 const guest = env.unauthenticatedContext().firestore();
 
-async function seed({ generation = authTime * 1000 - 1000, hidden = false, erased = false } = {}) {
+async function seed({ generation = authTime * 1000 - 1000, hidden = false, erased = false, hideEnabled = false } = {}) {
   await env.clearFirestore();
   await env.withSecurityRulesDisabled(async (context) => {
     const store = context.firestore();
-    await setDoc(doc(store, "fixtureConfig/community"), { writesEnabled: true });
+    await setDoc(doc(store, "fixtureConfig/community"), { writesEnabled: true, regularHideEnabled: hideEnabled });
     await setDoc(doc(store, "designs", id), {
       ownerUid: uid, slot: "1", status: "draft", version: 1, hasImage: false,
     });
@@ -55,6 +55,24 @@ function publish(store, { head = true, receipt = true, marker = true, duplicate 
   return batch.commit();
 }
 
+const publicationId = "b".repeat(64);
+const headRef = store => doc(store, "regularGalleryHeads", id);
+const hideRef = (store, key = publicationId) => doc(store, "regularGalleryHideOperations", key);
+
+async function hide(store, { paired = true, writeId = publicationId, alter = {} } = {}) {
+  return runTransaction(store, async tx => {
+    const markerRef = doc(store, "designs", id);
+    const marker = await tx.get(markerRef);
+    const head = await tx.get(headRef(store));
+    const committedAt = serverTimestamp();
+    if (paired) tx.update(markerRef, { status: "hidden", updatedAt: committedAt });
+    tx.set(hideRef(store, writeId), {
+      schema: 1, designId: id, publicationOperationId: head.data().operationId,
+      publishedAt: marker.data().publishedAt, action: "hide", committedAt, ...alter,
+    });
+  });
+}
+
 try {
   await seed();
   await assertSucceeds(publish(owner));
@@ -78,6 +96,48 @@ try {
   }
   await seed();
   await assertSucceeds(updateDoc(doc(owner, "designs", id), { status: "published", updatedAt: serverTimestamp() }));
+
+  await seed({ hideEnabled: true });
+  await assertSucceeds(publish(owner));
+  await assertSucceeds(getDoc(headRef(owner)));
+  for (const store of [neighbor, unverified, guest]) await assertFails(getDoc(headRef(store)));
+  await assertFails(getDocs(collection(owner, "regularGalleryHeads")));
+  await assertFails(getDoc(doc(owner, "regularGalleryOperations", publicationId)));
+
+  for (const attempt of [
+    { paired: false },
+    { writeId: "c".repeat(64) },
+    { alter: { designId: uid + "_2" } },
+    { alter: { publishedAt: new Date(0) } },
+    { alter: { other: true } },
+  ]) await assertFails(hide(owner, attempt));
+
+  for (const path of ["fixtureErasure", "fixtureHidden", "communityAccountErasureAccountGenerations"]) {
+    await seed({ hideEnabled: true });
+    await assertSucceeds(publish(owner));
+    await env.withSecurityRulesDisabled(async ctx => {
+      await setDoc(doc(ctx.firestore(), path, uid), { createdAtMs: Date.now() + 10000 });
+    });
+    await assertFails(getDoc(headRef(owner)));
+    await assertFails(hide(owner));
+  }
+
+  await seed({ hideEnabled: true });
+  await assertSucceeds(publish(owner));
+  await env.withSecurityRulesDisabled(async ctx => {
+    await updateDoc(doc(ctx.firestore(), "designs", id), { updatedAt: new Date(0) });
+  });
+  await assertFails(hide(owner));
+
+  await seed({ hideEnabled: true });
+  await assertSucceeds(publish(owner));
+  await assertSucceeds(hide(owner));
+  await assertFails(getDoc(hideRef(owner)));
+  await assertFails(hide(owner));
+  await seed();
+  await assertSucceeds(publish(owner));
+  await assertFails(hide(owner));
+  await assertSucceeds(updateDoc(doc(owner, "designs", id), { status: "hidden", updatedAt: serverTimestamp() }));
   console.log("Synthetic isolated Rules cases passed; no live composite Rules coverage.");
 } finally {
   await env.cleanup();

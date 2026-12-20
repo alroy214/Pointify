@@ -66,7 +66,8 @@ match /regularGalleryHeads/{id} {
   allow create: if verifiedAccess() && ownSlot(id)
     && regularFirstHeadShape(request.resource.data)
     && regularFirstHeadLinksReceipt(id, request.resource.data);
-  allow get, list, update, delete: if false;
+  allow get: if regularHideEnabled() && ownSlot(id) && regularHideCanReadHead(id, resource.data);
+  allow list, update, delete: if false;
 }
 
 match /regularGalleryOperations/{nonce} {
@@ -76,5 +77,64 @@ match /regularGalleryOperations/{nonce} {
     && regularFirstReceiptLinksHead(nonce, request.resource.data.designId)
     && regularFirstMarkerTransition(request.resource.data.designId)
     && regularFirstCurrentGeneration(request.auth.uid);
+  allow get, list, update, delete: if false;
+}
+
+// Review-only addition: integration requires default-off regularHideEnabled(),
+// regularHideOwnerReadsAllowed(uid) and regularHideOwnerWritesAllowed(uid).
+// Bind each to existing verified access, ordinary account/erasure/config fences.
+// Neither helper nor this fragment grants a canonical designs mutation.
+function regularHideOwnedPublishedMarker(id, before) {
+  return owner(before.ownerUid)
+    && before.slot is string && id == before.ownerUid + '_' + before.slot
+    && before.status == 'published' && before.version == 1 && before.hasImage == false
+    && before.publishedAt is timestamp && before.updatedAt == before.publishedAt;
+}
+
+function regularHideCanReadHead(id, head) {
+  let marker = get(/databases/$(database)/documents/designs/$(id)).data;
+  let generation = get(nativeErasureGenerationPath(request.auth.uid)).data.createdAtMs;
+  let signedIn = request.auth.token.auth_time;
+  return regularHideOwnerReadsAllowed(request.auth.uid) && regularHideOwnedPublishedMarker(id, marker)
+    && generation is int && generation > 0 && signedIn is int && signedIn > 0
+    && signedIn * 1000 >= generation && signedIn * 1000 <= request.time.toMillis()
+    && head.schema == 1 && regularFirstOperationId(head.operationId)
+    && head.committedAt == marker.publishedAt && head.committedAt.toMillis() >= generation;
+}
+
+function regularHideShape(d, publicationId) {
+  return d.keys().hasOnly(['schema', 'designId', 'publicationOperationId', 'publishedAt', 'committedAt', 'action'])
+    && d.schema is int && d.schema == 1 && regularFirstOperationId(publicationId)
+    && d.publicationOperationId == publicationId && d.designId is string
+    && d.publishedAt is timestamp && d.committedAt == request.time && d.action == 'hide';
+}
+
+function regularHideExactOriginal(d, publicationId) {
+  let head = get(/databases/$(database)/documents/regularGalleryHeads/$(d.designId)).data;
+  let first = get(/databases/$(database)/documents/regularGalleryOperations/$(publicationId)).data;
+  let generation = get(nativeErasureGenerationPath(request.auth.uid)).data.createdAtMs;
+  return d.publishedAt.toMillis() >= generation
+    && head.schema == 1 && head.operationId == publicationId && head.committedAt == d.publishedAt
+    && first.schema == 1 && first.operationId == publicationId && first.designId == d.designId
+    && first.action == 'publish' && first.committedAt == d.publishedAt;
+}
+
+function regularHideExactMutation(d) {
+  let marker = /databases/$(database)/documents/designs/$(d.designId);
+  let before = get(marker).data;
+  let after = getAfter(marker).data;
+  return regularHideOwnedPublishedMarker(d.designId, before) && before.publishedAt == d.publishedAt
+    && after.status == 'hidden' && after.updatedAt == request.time
+    && after.diff(before).affectedKeys().hasOnly(['status', 'updatedAt']);
+}
+
+match /regularGalleryHideOperations/{publicationId} {
+  allow create: if verifiedAccess() && regularHideEnabled()
+    && regularHideShape(request.resource.data, publicationId)
+    && ownSlot(request.resource.data.designId)
+    && regularHideOwnerWritesAllowed(request.auth.uid)
+    && regularFirstCurrentGeneration(request.auth.uid)
+    && regularHideExactMutation(request.resource.data)
+    && regularHideExactOriginal(request.resource.data, publicationId);
   allow get, list, update, delete: if false;
 }

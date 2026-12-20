@@ -26,6 +26,7 @@ class FirestoreCommunityRepository internal constructor(
     private val expertCatalogSource: ExpertPublicCatalogSource? = null,
     private val regularPublicationReceiptsEnabled: Boolean = false,
     private val regularFinalizer: ExpertRecipePublicationClient? = null,
+    regularHideReceiptsEnabled: Boolean = false,
 ) : CommunityCatalogRepository, CommunitySocialRepository, CommunityReportsRepository, CommunityTransferRepository, OwnPublicationsRepository, CommunityProfileRepository {
     constructor(app: FirebaseApp, environment: FirebaseEnvironment, expertCatalogSource: ExpertPublicCatalogSource? = null) :
         this(app, environment, memoryFirestore(app, environment), expertCatalogSource)
@@ -34,7 +35,22 @@ class FirestoreCommunityRepository internal constructor(
         environment: FirebaseEnvironment,
         expertCatalogSource: ExpertPublicCatalogSource?,
         regularFinalizer: ExpertRecipePublicationClient,
-    ) : this(app, environment, memoryFirestore(app, environment), expertCatalogSource, true, regularFinalizer)
+        regularHideReceiptsEnabled: Boolean = false,
+    ) : this(
+        app,
+        environment,
+        memoryFirestore(app, environment),
+        expertCatalogSource,
+        true,
+        regularFinalizer,
+        regularHideReceiptsEnabled
+    )
+
+    private val useRegularHideReceipt = shouldUseRegularHideReceipt(
+        isPreview = environment == FirebaseEnvironment.PREVIEW,
+        publicationReceiptsEnabled = regularPublicationReceiptsEnabled,
+        hideReceiptsEnabled = regularHideReceiptsEnabled
+    )
 
     init {
         require(regularFinalizer == null || environment == FirebaseEnvironment.PREVIEW && regularPublicationReceiptsEnabled)
@@ -463,8 +479,37 @@ class FirestoreCommunityRepository internal constructor(
 
     override suspend fun hideOwnDesign(id: String) {
         val viewer = uid()
-        designs.document(pathSegment(id)).update(mapOf("status" to "hidden", "updatedAt" to FieldValue.serverTimestamp())).await()
+        val marker = designs.document(pathSegment(id))
+        if (useRegularHideReceipt) {
+            hideOwnDesignWithReceipt(marker.id, viewer)
+        } else {
+            marker.update(mapOf("status" to "hidden", "updatedAt" to FieldValue.serverTimestamp())).await()
+        }
         sameSession(viewer)
+    }
+
+    private suspend fun hideOwnDesignWithReceipt(id: String, viewer: String) {
+        val marker = designs.document(id)
+        val head = db.collection("regularGalleryHeads").document(id)
+        db.runTransaction { tx ->
+            sameSession(viewer)
+            check(sessionVerified) { "Verified account required" }
+            val before = tx.get(marker)
+            val slot = requireNotNull(before.getString("slot"))
+            val number = requireNotNull(slot.toIntOrNull())
+            check(number in 1..10 && slot == number.toString())
+            check(before.getString("ownerUid") == viewer && id == "${viewer}_$slot")
+            check(before.getLong("version") == 1L && before.getBoolean("hasImage") == false)
+            check(before.getString("status") == "published")
+            val publishedAt = requireNotNull(before.getTimestamp("publishedAt"))
+            check(before.getTimestamp("updatedAt") == publishedAt)
+            val publication = tx.get(head)
+            val operationId = requireNotNull(publication.getString("operationId"))
+            check(publication.getLong("schema") == 1L && publication.getTimestamp("committedAt") == publishedAt)
+            val writes = regularHidePublicationWrites(id, operationId, publishedAt, FieldValue.serverTimestamp())
+            tx.update(marker, writes.marker)
+            tx.set(db.collection("regularGalleryHideOperations").document(operationId), writes.receipt)
+        }.await()
     }
 
     override suspend fun downloadPublished(id: String): DownloadedDesign {

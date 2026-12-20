@@ -42,7 +42,7 @@ jobs:
             '
   regular-first-publication-rules-fixture:
     # Temporary, isolated review harness; does not gate normal Android jobs.
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'review/408-regular-private-rules'
+    if: github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'review/408-regular-private-rules' || github.head_ref == 'dot/408-regular-hide-receipt')
     permissions:
       contents: read
     runs-on: ubuntu-latest

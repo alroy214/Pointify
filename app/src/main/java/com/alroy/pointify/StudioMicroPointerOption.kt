@@ -1,5 +1,6 @@
 package com.alroy.pointify
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,6 +25,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -34,18 +37,23 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.alroy.pointify.core.LocalImages
+import com.alroy.pointify.core.LocalMicroPointerImage
 import com.alroy.pointify.core.MICRO_POINTER_SIZE_RANGE
 import com.alroy.pointify.core.MicroPointer
 import com.alroy.pointify.core.MicroPointerStyle
 import com.alroy.pointify.core.PointerDesign
 import com.alroy.pointify.core.PointerLimits
 import com.alroy.pointify.core.SavedPointer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private val microClickGuideColor = Color(0xffd23b57)
 
@@ -149,16 +157,17 @@ private fun MicroPointerShapeDialog(
         text = {
             if (showSaved) {
                 SavedMicroShapes(saved) {
-                    choose(
-                        design.copy(
-                            microPointerStyle = MicroPointerStyle.Saved,
-                            microPointerSavedShape = it.design.shape
-                        )
-                    )
+                    choose(design.withSavedMicroCursor(it))
                 }
             } else {
                 StarterMicroShapes(design) {
-                    choose(design.copy(microPointerStyle = it, microPointerSavedShape = null))
+                    choose(
+                        design.copy(
+                            microPointerStyle = it,
+                            microPointerSavedShape = null,
+                            localMicroPointerImage = null
+                        )
+                    )
                 }
             }
         },
@@ -221,30 +230,12 @@ private fun SavedMicroShapes(profiles: List<SavedPointer>, choose: (SavedPointer
         )
         LazyColumn(Modifier.heightIn(max = 240.dp)) {
             items(profiles, key = { it.id }) { profile ->
-                val canUseSilhouette = profile.design.imageId == null
-                OutlinedButton(
-                    onClick = { choose(profile) },
-                    enabled = canUseSilhouette,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    if (canUseSilhouette) {
-                        MicroPointerMarker(
-                            Modifier.size(48.dp),
-                            PointerDesign(
-                                microPointerStyle = MicroPointerStyle.Saved,
-                                microPointerSavedShape = profile.design.shape
-                            ).shapeSample()
-                        )
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text(profile.name)
-                        if (!canUseSilhouette) {
-                            Text(
-                                stringResource(R.string.micro_pointer_library_image_unavailable),
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
-                    }
+                OutlinedButton(onClick = { choose(profile) }, modifier = Modifier.fillMaxWidth()) {
+                    MicroPointerMarker(
+                        Modifier.size(48.dp),
+                        PointerDesign().withSavedMicroCursor(profile).shapeSample()
+                    )
+                    Text(profile.name, Modifier.weight(1f))
                 }
             }
         }
@@ -292,6 +283,17 @@ private fun MicroPointerShapeTile(
     }
 }
 
+internal fun PointerDesign.withSavedMicroCursor(profile: SavedPointer): PointerDesign {
+    val source = profile.design
+    return copy(
+        microPointerStyle = MicroPointerStyle.Saved,
+        microPointerSavedShape = source.shape.takeIf { source.imageId == null },
+        localMicroPointerImage = source.imageId?.let {
+            LocalMicroPointerImage(it, source.hotspotX, source.hotspotY, source.opacity)
+        }
+    ).validated()
+}
+
 private fun PointerDesign.shapeSample(): PointerDesign = copy(
     microPointerX = .43f,
     microPointerY = .43f,
@@ -301,6 +303,15 @@ private fun PointerDesign.shapeSample(): PointerDesign = copy(
 /** Outside the animated layer; the native Canvas origin is physical top-left in either locale. */
 @Composable
 internal fun MicroPointerMarker(modifier: Modifier, design: PointerDesign) {
+    val id = design.localMicroPointerImage?.id
+    val context = LocalContext.current
+    val images = remember(context) { LocalImages(context) }
+    val loaded by produceState<Pair<String, Bitmap?>?>(null, images, id) {
+        value = if (id == null) null else {
+            id to withContext(Dispatchers.IO) { images.microPointerImage(design) }
+        }
+    }
+    val privateImage = loaded?.takeIf { it.first == id }?.second
     Canvas(modifier) {
         drawIntoCanvas {
             val edge = size.minDimension
@@ -309,7 +320,8 @@ internal fun MicroPointerMarker(modifier: Modifier, design: PointerDesign) {
                 edge,
                 design,
                 MicroPointer.pixelTip(edge, design.microPointerX),
-                MicroPointer.pixelTip(edge, design.microPointerY)
+                MicroPointer.pixelTip(edge, design.microPointerY),
+                privateImage
             )
         }
     }

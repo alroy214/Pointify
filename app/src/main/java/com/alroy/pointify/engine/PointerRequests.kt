@@ -333,12 +333,7 @@ internal object PointerRequests {
 
     suspend fun renderIcon(request: PointerRequest, images: LocalImages) =
         withContext(Dispatchers.IO) {
-            val image = images.get(request.design.imageId)
-            try {
-                PointerRenderer.render(request.design, request.density, image).icon()
-            } finally {
-                image?.recycle()
-            }
+            PointerRenderer.renderLocal(request.design, request.density, images).icon()
         }
 
     private suspend fun submit(
@@ -347,12 +342,7 @@ internal object PointerRequests {
         engine: PointerEngine
     ): EngineResult {
         val rendered = withContext(Dispatchers.IO) {
-            val image = images.get(request.design.imageId)
-            try {
-                PointerRenderer.render(request.design, request.density, image)
-            } finally {
-                image?.recycle()
-            }
+            PointerRenderer.renderLocal(request.design, request.density, images)
         }
         Log.i(
             "Pointify",

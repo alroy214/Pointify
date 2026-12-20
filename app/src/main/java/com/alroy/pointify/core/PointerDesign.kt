@@ -25,6 +25,31 @@ enum class Shape(val label: String, val tipX: Float = .5f, val tipY: Float = .5f
 }
 enum class MicroPointerStyle { Arrow, Rounded, Dot, Diamond, Saved }
 
+/** App-private reference to existing normalized still art, never a public profile field. */
+data class LocalMicroPointerImage(
+    val id: String,
+    val hotspotX: Float,
+    val hotspotY: Float,
+    val opacity: Float
+) {
+    internal fun validated(): LocalMicroPointerImage? {
+        if (!id.matches(privateImageId) || !hotspotX.isFinite() ||
+            !hotspotY.isFinite() || !opacity.isFinite()
+        ) {
+            return null
+        }
+        return copy(
+            hotspotX = hotspotX.coerceIn(0f, 1f),
+            hotspotY = hotspotY.coerceIn(0f, 1f),
+            opacity = opacity.coerceIn(0f, 1f)
+        )
+    }
+
+    private companion object {
+        val privateImageId = Regex("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
+    }
+}
+
 data class PointerDesign(
     val shape: Shape = Shape.Arrow,
     val fill: Int = 0xff4169e1.toInt(),
@@ -42,7 +67,8 @@ data class PointerDesign(
     val microPointerY: Float? = null,
     val microPointerStyle: MicroPointerStyle = MicroPointerStyle.Arrow,
     val microPointerSavedShape: Shape? = null,
-    val microPointerSize: Float = DEFAULT_MICRO_POINTER_SIZE
+    val microPointerSize: Float = DEFAULT_MICRO_POINTER_SIZE,
+    val localMicroPointerImage: LocalMicroPointerImage? = null
 ) {
     val externalScale: Float get() = externalScaleOverride ?: defaultScale
     internal val baseSizeDp: Float get() = sizeDp * defaultScale
@@ -73,7 +99,7 @@ data class PointerDesign(
 
     fun validated() = copy(
         microPointerStyle = if (microPointerStyle == MicroPointerStyle.Saved &&
-            microPointerSavedShape == null
+            microPointerSavedShape == null && localMicroPointerImage?.validated() == null
         ) {
             MicroPointerStyle.Arrow
         } else {
@@ -82,6 +108,8 @@ data class PointerDesign(
         microPointerSavedShape = microPointerSavedShape.takeIf {
             microPointerStyle == MicroPointerStyle.Saved
         },
+        localMicroPointerImage = localMicroPointerImage
+            ?.takeIf { microPointerStyle == MicroPointerStyle.Saved }?.validated(),
         microPointerSize = microPointerSize.finiteOr(DEFAULT_MICRO_POINTER_SIZE)
             .coerceIn(MICRO_POINTER_SIZE_RANGE),
         defaultScale = defaultScale.finiteOr(PointerLimits.DEFAULT_DISPLAY_SCALE)

@@ -132,7 +132,7 @@ def _owner_key(record):
     return key if type(key) is str and re.fullmatch(ID, key) else None
 
 
-def _guest_visible(expert, record, visible):
+def _owner_publication_visible(expert, record, visible):
     if not record or record.get("status") != "published":
         return False
     owner = _owner_key(record)
@@ -141,6 +141,13 @@ def _guest_visible(expert, record, visible):
     # Preserve genuinely old rows in compatibility mode. A malformed owner
     # key is not legacy. Strict attribution is only a verified rollout gate.
     return "ownerKey" not in record and expert.get("requireAttributedPublicMedia") is not True
+
+
+def _guest_visible(expert, record, visible):
+    # Native individual Hide leaves the canonical publication and receipt intact.
+    # A genuinely omitted marker is legacy visible; null/unknown values deny.
+    return (_owner_publication_visible(expert, record, visible)
+            and record.get("publicationVisibility", "visible") == "visible")
 
 
 def _read_snapshot(db, inspect):
@@ -237,7 +244,7 @@ def _publish(db, uid, job, reviewed, clock):
         if not state or state.get("owner") != owner:
             raise Unavailable()
         if state.get("status") == "published" and public:
-            if not _guest_visible(e, public, {owner}):
+            if not _owner_publication_visible(e, public, {owner}):
                 raise Conflict()
             if not compare_digest(public.get("sha256", ""), reviewed):
                 raise Conflict()
@@ -355,7 +362,8 @@ def _feed(db):
             return {"items": []}
         # Bounded metadata only; ownerKey is never serialized into the feed.
         metadata = _read(db, tuple(f"expertV2PublicMedia/{identifier}" for identifier in ids), txn,
-                         mask=["status", "mime", "sha256", "hotspotX", "hotspotY", "ownerKey"])
+                         mask=["status", "mime", "sha256", "hotspotX", "hotspotY", "ownerKey",
+                               "publicationVisibility"])
         keys = sorted({key for record in metadata if record and (key := _owner_key(record)) is not None})
         visible = _marker_visible(db, keys, txn)
         return {"items": [{"id": identifier} | _public_image_metadata(record)

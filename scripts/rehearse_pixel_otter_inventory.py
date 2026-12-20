@@ -119,29 +119,65 @@ def you(tree, *, hold=False):
 
 
 def secure_form(tree):
-    # Last XML operation takes place before any secret enters the UI. The
-    # launcher forces a restart after the fixed submit to destroy form state
-    # before ANY subsequent XML, even on failed login.
+    # The empty Compose modal exports two nonclickable Sign in TextViews.
+    # Only the below-fields text belongs to the clickable but disabled action.
     locate(tree, "Email")
     locate(tree, "Password")
     inputs = sorted((n for n in tree.iter("node") if n.get("package") == PACKAGE
-                     and n.get("class", "").endswith("EditText")), key=lambda n: center(n)[1])
-    submit = [n for n in locate(tree, "Sign in") if n.get("clickable") == "true"]
-    if len(inputs) != 2 or len(submit) != 1:
-        raise Incomplete("Expected unfilled email/password form was not independently identified.")
-    return tuple(map(center, (*inputs, submit[0])))
+                     and n.get("class") == "android.widget.EditText"
+                     and n.get("enabled") == "true" and n.get("clickable") == "true"),
+                    key=lambda n: center(n)[1])
+    labels = [n for n in locate(tree, "Sign in")
+              if n.get("class") == "android.widget.TextView" and n.get("clickable") == "false"]
+    if (len(inputs) != 2 or [n.get("password") == "true" for n in inputs] != [False, True]
+            or len(labels) != 2):
+        raise Incomplete("Expected exact two-field native account form was not independently identified.")
+    above = [n for n in labels if bounds(n)[3] < bounds(inputs[0])[1]]
+    below = [n for n in labels if bounds(n)[1] > bounds(inputs[1])[3]]
+    parents = {child: p for p in tree.iter() for child in p}
+    action = parents.get(below[0]) if len(below) == 1 else None
+    container = parents.get(action) if action is not None else None
+    if (len(above) != 1 or action is None or action.get("package") != PACKAGE
+            or action.get("class") != "android.view.View"
+            or action.get("clickable") != "true" or action.get("enabled") != "false"
+            or container is None or container.get("package") != PACKAGE
+            or container.get("class") != "android.widget.ScrollView"
+            or bounds(action)[1] <= bounds(inputs[1])[3]):
+        raise Incomplete("Expected native account action did not match the verified empty form.")
+    for node in (*inputs, action):
+        x1, y1, x2, y2 = bounds(node)
+        if not (0 <= x1 < x2 <= 1080 and 0 <= y1 < y2 <= 1920):
+            raise Incomplete("Expected native account control bounds were not valid.")
+    return tuple(map(center, (*inputs, action)))
+
+
+def ime_is_shown():
+    # Read only the system keyboard visibility flag; no populated hierarchy or output.
+    return bool(re.search(rb"(?m)^\s*mInputShown=true\b",
+                          adb("shell", "dumpsys", "input_method", phase="keyboard state")))
+
+
+def restore_empty_form_geometry():
+    if ime_is_shown():
+        adb("shell", "input", "keyevent", "KEYCODE_BACK", phase="dismiss keyboard only")
+        time.sleep(.6)
+    if ime_is_shown():
+        raise Incomplete("Native keyboard stayed visible; account submission stopped.")
 
 
 def secure_submit(coordinates, email, password):
+    # The only XML observation was taken when empty. Field focus shifts the
+    # modal while IME is visible; restore the measured baseline between taps.
     (ex, ey), (px, py), (sx, sy) = coordinates
-    # No secret argv or host files. Device's transient input command is fed via
-    # private ADB stdin, on the isolated runner, with no command tracing/error output.
-    commands = (
-        f"input tap {ex} {ey}\ninput text {shlex.quote(email)}\n"
-        f"input tap {px} {py}\ninput text {shlex.quote(password)}\n"
-        f"input tap {sx} {sy}\n"
-    ).encode("ascii")
-    adb("shell", "sh", "-s", data=commands, phase="one native credential submission")
+
+    def enter(x, y, value):
+        commands = f"input tap {x} {y}\ninput text {shlex.quote(value)}\n".encode("ascii")
+        adb("shell", "sh", "-s", data=commands, phase="one private native field entry")
+        restore_empty_form_geometry()
+
+    enter(ex, ey, email)
+    enter(px, py, password)
+    adb("shell", "input", "tap", str(sx), str(sy), phase="one native credential submission")
     time.sleep(10)
     adb("shell", "am", "force-stop", PACKAGE, phase="private process restart")
 
@@ -425,6 +461,8 @@ def run(apk, env):
             raise Incomplete("Installed package did not attest the exact Preview version.")
         launch()
         you(body())
+        if ime_is_shown():
+            raise Incomplete("Expected the empty form with keyboard closed before credentials.")
         coordinates = secure_form(body())
         email, password, expected = take_access(env)
         secure_submit(coordinates, email, password)

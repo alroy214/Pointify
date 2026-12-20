@@ -31,10 +31,11 @@ def _right_transport(db, demo):
 class _TrustedPreviewProofs(DurableVisibilityProofDemo):
     """Same atomic backend as #186, bound to explicitly configured Preview evidence."""
 
-    def __init__(self, db, *, demo, admission, require_ready, **providers):
+    def __init__(self, db, *, demo, admission, require_ready, materialized_catalog=False, **providers):
         self._demo = demo
         self._admission = admission
         self._require_ready = require_ready
+        self._materialized_catalog = materialized_catalog is True and demo is False
         super().__init__(db, **providers)
 
     def _loopback(self):
@@ -50,6 +51,16 @@ class _TrustedPreviewProofs(DurableVisibilityProofDemo):
 
     def _owner_key(self, uid):
         return sha256(uid.encode("ascii")).hexdigest()
+
+    def _prepare_account_catalog_invalidation(self, tx, ident, action):
+        if not self._materialized_catalog:
+            return []
+        from materialized_gallery_catalog import prepare_account_visibility_catalog_dirty
+
+        try:
+            return [prepare_account_visibility_catalog_dirty(self._db, tx, self._owner_key(ident.owner), action)]
+        except Exception:
+            raise RuntimeError("catalog invalidation unavailable") from None
 
     def _before_standalone_take(self, tx, ident):
         if self._require_ready(self._db, tx, ident.owner) is not True:
@@ -80,7 +91,7 @@ class PreviewNativeVisibilityFunction:
 
     def __init__(self, db=None, *, enabled=False, demo=False, verify_firebase_revoked_checked=None,
                  verify_registered_app=None, registered_cert_sha256=None, clock=None,
-                 admit_proof=None, prove_attribution=None, prove_receipt_storage_ready=None):
+                 admit_proof=None, prove_attribution=None, prove_receipt_storage_ready=None, materialized_catalog=False):
         self._db, self._demo = db, demo
         self._proofs = None
         self._prove_attribution = prove_attribution
@@ -92,6 +103,7 @@ class PreviewNativeVisibilityFunction:
         try:
             self._proofs = _TrustedPreviewProofs(
                 db, demo=demo, admission=admit_proof, require_ready=self._ready, clock=clock,
+                materialized_catalog=materialized_catalog,
                 verify_firebase_revoked_checked=verify_firebase_revoked_checked,
                 verify_registered_app=verify_registered_app, registered_cert_sha256=registered_cert_sha256,
             )

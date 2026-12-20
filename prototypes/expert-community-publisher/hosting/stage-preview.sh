@@ -27,6 +27,7 @@ cp "$root/requirements.txt" "$dest/requirements.txt"
 printf 'google-auth==2.45.0\nrequests==2.32.5\n' >> "$dest/requirements.txt"
 if [[ "$platform" == render ]]; then
   cp "$repo/scripts"/firebase_gallery_{catalog,projection,sources,attribution,vector,artifacts,render_guest,regular_png}.py "$dest/"
+  cp "$repo/prototypes/regular-gallery-final-artifact"/{regular_commit_prepare,regular_final_contract,regular_firestore_contract}.py "$dest/"
   cat "$dest/requirements-render.txt" >> "$dest/requirements.txt"
   # Optional import surface only; existing start command passes no visibility dependencies.
   cp "$root/http_gateway.py" "$dest/"

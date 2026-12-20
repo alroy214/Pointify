@@ -124,17 +124,21 @@ class DraftLibraryRelease(LibraryRelease):
             raise Unavailable()
         return self._listing_row(super().upload_asset(release, name, payload))
 
-def confirm_private_draft_assets(release, trusted_snapshot):
+def confirm_private_draft_assets(release, trusted_snapshot, *, captured_snapshot=None):
     """Confirm a complete private draft, not a reference to release-public resources.
 
     The existing publisher's separate eight-file upload allowance is not changed.
-    Exact server proof is refreshed before each bounded batch and after final
-    independent listing. A later failure may leave private files, never a
+    By default exact server proof is refreshed before each batch. The manual
+    writer may stage from one captured bundle in a draft that is verified private
+    before each upload. Both paths require fresh proof after independent listing. A later failure may leave private files, never a
     success or permission to publish partial output; nothing here promotes it.
     """
     if not isinstance(release, DraftLibraryRelease) or not callable(trusted_snapshot):
         raise Unavailable()
-    initial = _manifest(trusted_snapshot)  # Also verifies full pairs, lengths and aggregate bytes.
+    if captured_snapshot is not None and not callable(captured_snapshot):
+        raise Unavailable()
+    # Only private staging can use detached, already validated bundle bytes.
+    initial = _manifest(trusted_snapshot if captured_snapshot is None else captured_snapshot)
     _, expected, assets = initial
     if (not 1 <= len(expected) <= DRAFT_MAX_FILES or release.record is None
             or release.record[1] is not True or release.expected_names != frozenset(expected)):
@@ -146,7 +150,8 @@ def confirm_private_draft_assets(release, trusted_snapshot):
         raise Unavailable()
     missing = sorted(expected.keys() - present.keys())
     for offset in range(0, len(missing), DRAFT_BATCH_FILES):
-        if release.release_id() != release_id or _manifest(trusted_snapshot) != initial:
+        if (release.release_id() != release_id
+                or (captured_snapshot is None and _manifest(trusted_snapshot) != initial)):
             raise Unavailable()
         for name in missing[offset:offset + DRAFT_BATCH_FILES]:
             reply = release.upload_asset(release_id, name, assets[name])

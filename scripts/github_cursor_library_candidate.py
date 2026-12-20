@@ -30,9 +30,12 @@ def _path(path):
 
 class LibraryCandidate:
     """Use the existing pinned GitHub transport; caller supplies its already-approved token."""
-    def __init__(self, client, main):
+    def __init__(self, client, main, *, open_review=True):
+        if type(open_review) is not bool:
+            raise Unavailable()
         self.client = client
         self.main = _sha(main)
+        self.open_review = open_review
 
     def _ref(self, ref):
         row = self.client.call("GET", "/git/ref/" + ref.removeprefix("refs/"))
@@ -65,9 +68,12 @@ class LibraryCandidate:
             raise Unavailable()
         return entry["sha"]
 
-    def read_moderated_stems(self):
+    def assert_current_main(self):
         if self._ref(MAIN) != self.main:
             raise Unavailable()
+
+    def read_moderated_stems(self):
+        self.assert_current_main()
         docs = self._subtree(self._tree_for(self.main), "docs")
         managed = self._subtree(docs, "community-cursor-library") if docs else None
         cursors = self._subtree(managed, "cursors") if managed else None
@@ -170,7 +176,9 @@ class LibraryCandidate:
         if self._ref(MAIN) != self.main or self._ref(REF) != tip:
             raise Unavailable()
         if next_tree == parent_tree:
-            return self._open_review() if tip != self.main else None
+            if tip == self.main:
+                return None
+            return self._open_review() if self.open_review else tip
         commit = _sha(self.client.call("POST", "/git/commits", data={
             "message": "Stage a complete Pointify community cursor library for review",
             "tree": next_tree, "parents": [tip],
@@ -180,7 +188,8 @@ class LibraryCandidate:
         updated = self.client.call("PATCH", "/git/refs/heads/" + BRANCH, data={"sha": commit, "force": False})
         if type(updated) is not dict or updated.get("ref") != REF or self._ref(REF) != commit:
             raise Unavailable()
-        return self._open_review()
+        return self._open_review() if self.open_review else commit
+
 
 def prepare_library_review(*, github, release, main, read_current_snapshot=None,
                            read_manifest=None, read_catalog=None, read_file=None):

@@ -20,6 +20,13 @@
                 <data android:scheme="https" android:host="pointify-expert-preview.vercel.app"
                     android:pathPrefix="/community/creator/"/>
             </intent-filter>
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https" android:host="alroy214.github.io"
+                    android:path="/pointify-creator/"/>
+            </intent-filter>
         </activity>
         <!-- The Preview Application supplies WorkManager configuration on demand. -->
         <provider

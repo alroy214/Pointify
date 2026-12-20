@@ -14,12 +14,9 @@ import jwt
 
 import regular_gallery_github_read as gate
 import render_wsgi as render
+from regular_publication_mount import make_regular_wsgi
 from firestore_server import Document, Firestore, FirestoreError, Timestamp, decode_fields
 from PIL import Image
-from regular_firestore_contract import (
-    VerifiedRegularOwner, observe_regular_first_publication,
-    prepare_regular_first_writes, render_observed_regular,
-)
 
 STABLE = "a" * 64
 
@@ -122,7 +119,7 @@ class GithubRegularReadTests(unittest.TestCase):
                 self.assertEqual("404 Not Found", response(app, gate.ROUTE + "/extra")[0])
             self.assertEqual(1, lookup.call_count)
 
-    def test_mounted_asset_read_returns_exact_committed_bytes_and_never_on_retired(self):
+    def test_mounted_assets_preserve_exact_bytes_and_commit_only_regular_wakes(self):
         uid, nonce = "synthetic_owner", "d" * 64
         initial, committed, created = (
             "2026-01-01T00:00:01Z", "2026-01-01T00:00:02Z", "2026-01-01T00:00:00Z",
@@ -151,36 +148,65 @@ class GithubRegularReadTests(unittest.TestCase):
                     ("config", "community"): Document(initial, {"enabled": True, "publicReadEnabled": True, "writesEnabled": True}),
                 }
                 self.transactions = 0
+                self.commits = []
 
             def read(self, tx, *paths, require_complete):
                 assert tx == "fixture" and require_complete
                 return [self.rows.get(path) for path in paths]
 
-            def transact(self, callback, *, read_only):
-                assert read_only is True
+            def transact(self, callback, *, read_only=False):
                 self.transactions += 1
                 out, writes = callback("fixture")
-                assert writes == []
+                if writes:
+                    assert read_only is False
+                    for write in writes:
+                        doc = write["update"]
+                        path = tuple(doc["name"].split("/documents/", 1)[1].split("/", 1))
+                        previous = self.rows.get(path)
+                        condition = {"updateTime": previous.version} if previous else {"exists": False}
+                        assert write["currentDocument"] == condition
+                        stamp = committed if len(writes) == 6 else f"2026-01-01T00:00:04.{len(self.commits):03}Z"
+                        self.rows[path] = Document(stamp, decode_fields(doc["fields"]))
+                    self.commits.append(writes)
                 return out
 
         db = Fixture()
         source = db.rows[design]
-        actor = VerifiedRegularOwner(uid, 1_760_000_000, True)
-        obs = observe_regular_first_publication(db, "fixture", actor, slot=1, candidate_nonce=nonce, enabled=True)
         buff = BytesIO()
         frame = Image.new("RGBA", (100, 100))
         frame.paste("white", (15, 12, 20, 26))
         frame.save(buff, format="PNG")
         expected_png = buff.getvalue()
-        prepared = render_observed_regular(obs, render_png=lambda *_, **__: expected_png, enabled=True)
-        writes = prepare_regular_first_writes(db, "fixture", actor, prepared, slot=1, candidate_nonce=nonce,
-                                             stable_slot_candidate=STABLE, enabled=True)
-        self.assertEqual(6, len(writes))
-        for write in writes:
-            self.assertEqual({"exists": False}, write["currentDocument"])
-            doc = write["update"]
-            canonical = tuple(doc["name"].split("/documents/", 1)[1].split("/", 1))
-            db.rows[canonical] = Document(committed, decode_fields(doc["fields"]))
+        wakes = []
+        dispatch_fault = []
+
+        def dispatch(event):
+            if dispatch_fault:
+                raise RuntimeError("synthetic dispatch failure")
+            wakes.append((event, len(db.commits)))
+
+        regular = make_regular_wsgi(
+            db, lambda _: {"sub": uid, "auth_time": 1_760_000_000, "email_verified": True},
+            lambda *_, **__: expected_png,
+            post_commit_dispatch=dispatch,
+        )
+
+        def owner_request(action, payload):
+            raw = json.dumps(payload).encode()
+            result = []
+            list(regular({
+                "PATH_INFO": "/v2/community/expert/regular/slots/1/" + action, "REQUEST_METHOD": "POST",
+                "CONTENT_TYPE": "application/json", "CONTENT_LENGTH": str(len(raw)),
+                "HTTP_AUTHORIZATION": "Bearer synthetic-id", "wsgi.input": BytesIO(raw),
+            }, lambda status, _: result.append(status)))
+            return result[0]
+
+        with patch("regular_publication_mount.token_hex", return_value=STABLE):
+            self.assertEqual("200 OK", owner_request("finalize", {"candidateNonce": nonce}))
+            self.assertEqual("200 OK", owner_request("finalize", {"candidateNonce": nonce}))
+        expected_hint = {"kind": "regular", "stableId": STABLE}
+        self.assertEqual([(expected_hint, 1)], wakes)
+        self.assertEqual(6, len(db.commits[0]))
         sidecar, = (doc for path, doc in db.rows.items() if path[0] == "regularGalleryCanonicalProfile")
         expected_profile = sidecar.fields["profile"]
         jwks = SimpleNamespace(get_signing_key=lambda kid: SimpleNamespace(key=self.key.public_key()))
@@ -200,10 +226,11 @@ class GithubRegularReadTests(unittest.TestCase):
             self.assertNotIn(STABLE, response.decode())
             return result[0], json.loads(response)
 
+        baseline = db.transactions
         status, _ = request(gate.ASSETS_ROUTE, self.wrong)
-        self.assertEqual(("403 Forbidden", 0), (status, db.transactions))
+        self.assertEqual(("403 Forbidden", baseline), (status, db.transactions))
         status, saved = request(gate.ASSETS_ROUTE)
-        self.assertEqual(("200 OK", 1), (status, db.transactions))
+        self.assertEqual(("200 OK", baseline + 1), (status, db.transactions))
         self.assertEqual(expected_png, b64decode(saved.pop("pngBase64"), validate=True))
         self.assertEqual(expected_profile, b64decode(saved.pop("profileBase64"), validate=True))
         self.assertEqual(sha256(expected_png).hexdigest(), saved["pngSha256"])
@@ -216,6 +243,26 @@ class GithubRegularReadTests(unittest.TestCase):
                                 "incarnation": Timestamp(created), "hiddenAt": Timestamp(hidden)},
         })
         self.assertEqual(("200 OK", {"visibility": "retired"}), request(gate.ASSETS_ROUTE))
+        self.assertEqual("200 OK", owner_request("reconcile", {"incarnation": "1767225600:0"}))
+        self.assertEqual("200 OK", owner_request("reconcile", {"incarnation": "1767225600:0"}))
+        self.assertEqual([(expected_hint, 1), (expected_hint, 2)], wakes)
+        restored = "2026-01-01T00:00:05Z"
+        db.rows[design] = Document(restored, source.fields | {"updatedAt": Timestamp(restored)})
+        self.assertEqual("200 OK", owner_request("reconcile", {"incarnation": "1767225600:0"}))
+        self.assertEqual([(expected_hint, 1), (expected_hint, 2), (expected_hint, 3)], wakes)
+        stale = "2026-01-01T00:00:06Z"
+        db.rows[design] = Document(stale, source.fields | {"updatedAt": Timestamp(stale), "status": "deleted"})
+        self.assertEqual("409 Conflict", owner_request("reconcile", {"incarnation": "1767225600:0"}))
+        self.assertEqual(3, len(wakes))
+        dispatch_fault.append(True)
+        hidden_again = "2026-01-01T00:00:07Z"
+        db.rows[design] = Document(hidden_again, source.fields | {
+            "status": "hidden", "updatedAt": Timestamp(hidden_again),
+            "ownerManualHide": {"prior": "published", "generationMs": None,
+                                "incarnation": Timestamp(created), "hiddenAt": Timestamp(hidden_again)},
+        })
+        self.assertEqual("200 OK", owner_request("reconcile", {"incarnation": "1767225600:0"}))
+        self.assertEqual((4, 3), (len(db.commits), len(wakes)))
 
     def test_access_scoped_transport_stops_expired_or_mutating_requests_before_credentials(self):
         def token():

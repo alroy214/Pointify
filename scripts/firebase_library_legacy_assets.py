@@ -99,14 +99,14 @@ def read_legacy_asset_batch(db, tx, witnesses):
     except FirestoreError as error:
         if error.code != "READ_CAP" or len(paths) == 1:
             raise
-        # Only explicit oversized transport may split once; partial responses
-        # were discarded by the client. Still the exact same transaction.
-        split = len(paths) // 2
-        left = db.read(tx, *paths[:split], require_complete=True)
-        right = db.read(tx, *paths[split:], require_complete=True)
-        if len(left) != split or len(right) != len(paths) - split:
-            raise Unavailable()
-        rows = [*left, *right]
+        # The oversized response was discarded. Recover only with the former
+        # one-document read shape, still in the same exact transaction.
+        rows = []
+        for path in paths:
+            single = db.read(tx, path, require_complete=True)
+            if len(single) != 1:
+                raise Unavailable()
+            rows.extend(single)
     if len(rows) != len(paths):
         raise Unavailable()
     return tuple(_asset_from_record(item, row) for item, row in zip(observed, rows))

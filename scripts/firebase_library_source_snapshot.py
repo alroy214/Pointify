@@ -25,6 +25,7 @@ SECONDS = 45
 class PrivateCatalogRow:
     name: str
     version: str
+    created_at: str | None
     published_at: str | None
     fields: dict
 
@@ -107,6 +108,8 @@ def _page(reply, collection, after):
                 or type(doc["fields"]) is not dict or not doc["fields"].keys() <= set(COLLECTIONS[collection][1])):
             raise Unavailable()
         timestamp(doc["updateTime"])
+        if "createTime" in doc:
+            timestamp(doc["createTime"])
         raw_fields = doc["fields"]
         if (any(type(value) is not dict or len(value) != 1 for value in raw_fields.values())
                 or raw_fields.get("status") != {"stringValue": "published"}):
@@ -120,7 +123,8 @@ def _page(reply, collection, after):
                 raise Unavailable()
             timestamp(published.value)
         after = doc["name"]
-        rows.append(PrivateCatalogRow(after, doc["updateTime"], published.value if published else None, fields))
+        rows.append(PrivateCatalogRow(after, doc["updateTime"], doc.get("createTime"),
+                                      published.value if published else None, fields))
     if len(rows) > PAGE_SIZE:
         raise Unavailable()
     return rows

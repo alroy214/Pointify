@@ -1,5 +1,6 @@
 """Render Free backup-only adapter for the shared Pointify Preview worker."""
 import logging
+import re
 from threading import BoundedSemaphore, Lock
 from time import monotonic as _clock
 
@@ -70,6 +71,44 @@ def _catalog_backend_denial(phase, reason, *, flow="catalog"):
 
 def _library_backend_denial(phase, reason):
     _catalog_backend_denial(phase, reason, flow="library")
+
+
+def _read_installed_guest_expert(client, ident):
+    """Call the identical public client and policy without a self-request to Gunicorn."""
+    from firebase_gallery_catalog import Unavailable
+    from firebase_library_exact_top import MAX_FILE_BYTES
+
+    if type(ident) is not str or re.fullmatch(r"[a-f0-9]{64}", ident) is None:
+        raise Unavailable()
+    route = client_path("/api/expert/v2/public/" + ident)
+    if request_shape(route, "GET", [], []) != ("get", 0, 0):
+        raise Unavailable()
+    reply = {}
+
+    def start(status, headers):
+        if reply or type(status) is not str:
+            raise Unavailable()
+        reply["status"] = status
+        reply["headers"] = tuple((key.lower(), value) for key, value in headers)
+
+    # Never forward the incoming writer/reviewer token or a caller identity.
+    response = client(client_env("GET", route, b"", ""), start)
+    try:
+        # Exact mounted Expert gateway returns one bounded PNG. Reject any
+        # widened or nonbinary response instead of reading arbitrary content.
+        if reply.get("status") != "200 OK" or type(response) is not list or len(response) != 1:
+            raise Unavailable()
+        mime = [value for key, value in reply["headers"] if key == "content-type"]
+        lengths = [value for key, value in reply["headers"] if key == "content-length"]
+        png = response[0]
+        if (mime != ["image/png"] or any(key == "content-encoding" for key, _ in reply["headers"])
+                or type(png) is not bytes or not 1 <= len(png) <= MAX_FILE_BYTES
+                or lengths != [str(len(png))]):
+            raise Unavailable()
+        return png
+    finally:
+        if callable(getattr(response, "close", None)):
+            response.close()
 
 
 def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, native_visibility=None, gallery=None,
@@ -311,7 +350,8 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
         from firebase_library_legacy_assets import read_legacy_assets
 
         return make_github_gallery_library(db_for_library, enabled=True, backend_diagnostic=_library_backend_denial,
-                                           read_legacy_assets=read_legacy_assets, writer_enabled=library_writer_enabled)
+                                           read_legacy_assets=read_legacy_assets, writer_enabled=library_writer_enabled,
+                                           expert_guest_read=lambda ident: _read_installed_guest_expert(client, ident))
 
     def library(env, start):
         try:

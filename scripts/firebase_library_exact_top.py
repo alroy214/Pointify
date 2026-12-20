@@ -4,14 +4,13 @@ from hashlib import sha256
 import json
 import re
 from time import monotonic
-from urllib.request import ProxyHandler, Request, build_opener
 
 from firebase_gallery_artifacts import _expert_png, profile_artifact
 from firebase_gallery_catalog import Unavailable, timestamp
 from firebase_gallery_projection import token
 from firebase_gallery_vector import Unavailable as InvalidAsset
 from firebase_library_source_snapshot import COLLECTIONS, PREFIX, SECONDS
-from firebase_library_legacy_witness import _NoRedirect, verify_legacy_public_guest
+from firebase_library_legacy_witness import verify_legacy_public_guest
 from firebase_library_visibility_review import _review_visible_sources
 from firestore_server import FirestoreError
 from regular_firestore_contract import read_current_regular_catalog_assets
@@ -22,42 +21,12 @@ MAX_LIBRARY_BYTES = 64_000_000
 STEM = re.compile(r"cursor-[a-f0-9]{64}")
 HEX = re.compile(r"[a-f0-9]{64}")
 LEGACY_EXPERT_MAX = 3
-LEGACY_EXPERT_GUEST = "https://pointify-expert-preview-backup.onrender.com/api/expert/v2/public/"
-
-
-def _read_public_expert_png(ident):
-    """Read from the actual anonymous distribution surface without credentials or redirects."""
-    if type(ident) is not str or HEX.fullmatch(ident) is None:
-        raise Unavailable()
-    url = LEGACY_EXPERT_GUEST + ident
-    request = Request(url, headers={"Accept": "image/png", "Cache-Control": "no-cache"}, method="GET")
-    deadline = monotonic() + 3
-    with build_opener(ProxyHandler({}), _NoRedirect()).open(request, timeout=3) as response:
-        lengths = response.headers.get_all("Content-Length", [])
-        if (response.status != 200 or response.geturl() != url
-                or response.headers.get_content_type() != "image/png"
-                or response.headers.get("Content-Encoding")
-                or len(lengths) != 1 or re.fullmatch(r"[1-9][0-9]{0,6}", lengths[0]) is None
-                or not 1 <= int(lengths[0]) <= MAX_FILE_BYTES):
-            raise Unavailable()
-        size = int(lengths[0])
-        result = bytearray()
-        while len(result) <= size:
-            if monotonic() >= deadline:
-                raise Unavailable()
-            chunk = response.read1(min(65_536, size + 1 - len(result)))
-            if monotonic() >= deadline:
-                raise Unavailable()
-            if not chunk:
-                break
-            result.extend(chunk)
-        if len(result) != size:
-            raise Unavailable()
-        return bytes(result)
 
 
 def _verify_public_expert(guest_read, ident, item_png):
-    png = (guest_read or _read_public_expert_png)(ident)
+    if not callable(guest_read):
+        raise Unavailable()
+    png = guest_read(ident)
     if type(png) is not bytes or png != item_png:
         raise Unavailable()
 

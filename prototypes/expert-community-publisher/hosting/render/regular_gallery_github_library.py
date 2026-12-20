@@ -193,7 +193,7 @@ def _make_library(read_complete_stage, jwks, *, enabled, backend_diagnostic=None
 
 
 def make_github_gallery_library(db_factory, *, enabled=False, backend_diagnostic=None, read_legacy_assets=None,
-                                 writer_enabled=False):
+                                 writer_enabled=False, expert_guest_read=None):
     from stage_public_cursor_library import stage_cursor_library
 
     def stage(*, note=lambda *_: None):
@@ -203,6 +203,7 @@ def make_github_gallery_library(db_factory, *, enabled=False, backend_diagnostic
         cutoff = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
         return stage_cursor_library(
             db, cutoff=cutoff, enabled=True, note=note, read_legacy_assets=read_legacy_assets,
+            expert_guest_read=expert_guest_read,
         )
 
     return _make_library(stage, _FixedGithubKeys() if enabled is True else None, enabled=enabled,

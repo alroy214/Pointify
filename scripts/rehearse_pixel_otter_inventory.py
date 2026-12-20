@@ -371,11 +371,22 @@ def create_and_publish(recipe):
         editor_tap(("More design actions",))
         editor_tap(("Save as New Design",))
     editor_locate(("Save your design",))
+    print(f"Exact displayed recipe settings verified before save: {name}.", flush=True)
     editor_tap((), node_type="EditText")
-    adb("shell", "input", "text", name.replace(" ", "%s"), phase="enter approved local design name")
+    adb("shell", "input", "text", name.replace(" ", "%s"))
+    editor_locate((name,), node_type="EditText")
+    if re.search(r"(?m)^\s*mInputShown=true\b", adb("shell", "dumpsys", "input_method")):
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    editor_locate(("Save your design",))
+    editor_locate((name,), node_type="EditText")
     editor_tap(("Save",))
-    editor_locate((name,))
-    print(f"Native approved recipe saved: {name}.", flush=True)
+    for _ in range(5):
+        tree = nodes()
+        if tree and not any(n.get("package") == PACKAGE and "Save your design" in label(n) for n in tree):
+            break
+    else:
+        raise Incomplete("Native Save dialog did not close after submitting the exact name.")
+    print(f"Native Save dialog completed: {name}.", flush=True)
 
     editor_tap(("Share",))
     tree = same_screen(lambda t: bool(find(t, "Share to Community")))

@@ -8,9 +8,9 @@ from firebase_gallery_attribution import is_match
 from firebase_gallery_catalog import Unavailable, timestamp
 from firebase_gallery_projection import token
 from firebase_gallery_sources import PREFIX, _visible, package_selected_profile
-from firestore_server import native_erasure_operation_path
-from plan_creator_github_files import _expert_bindings, _vector_bindings
-from plan_native_creator_inventory import OPAQUE, _enrollment
+from firestore_server import Timestamp, native_erasure_operation_path
+from plan_creator_github_files import _expert_bindings, _generation, _vector_bindings
+from plan_native_creator_inventory import HANDLE, OPAQUE, _enrollment
 from render_creator_github_files import CAPTION, STEM, _name
 from stage_github_gallery import cursor_caption, preview_png
 
@@ -118,7 +118,43 @@ def _confirmed_revoked(db, tx, permit):
             or any(row is not None and row.fields.get("state") == "hidden" for row in markers[4:]))
 
 
-def prepare_creator_github_bundle(db, *, reviewed_permit, deployed_cutover, previous=None):
+def _review_creator_alias(db, tx, alias, *, allow_expert_enrollment):
+    """Read the existing alias authority; the private empty pilot state stays unpublished."""
+    if allow_expert_enrollment is not True:
+        return (*_enrollment(db, tx, alias), False)
+    config, index, legacy = db.read(
+        tx, ("config", "community"), ("publicCreatorIndexBindings", alias),
+        ("publicCreatorProfiles", alias), require_complete=True,
+    )
+    if index is None or index.fields.get("items") != []:
+        return (*_enrollment(db, tx, alias), False)
+    from firebase_gallery_attribution import UID
+
+    saved = index.fields
+    uid, generation = saved.get("uid"), saved.get("generation")
+    if (legacy is not None or config is None or config.fields.get("enabled") is not True
+            or config.fields.get("publicReadEnabled") is not True
+            or saved.keys() != {"schema", "uid", "generation", "vectorMarker", "ownerMarker", "items"}
+            or type(saved["schema"]) is not int or saved["schema"] != 1
+            or not is_match(uid, UID) or type(generation) is not int or generation <= 0
+            or type(saved["vectorMarker"]) is not bool or type(saved["ownerMarker"]) is not bool):
+        raise Unavailable()
+    _generation(db, tx, uid, generation)
+    profile, vector, owner = db.read(
+        tx, ("profiles", uid), ("communityVectorAccountVisibility", uid),
+        ("communityVectorOwnerVisibility", uid), require_complete=True,
+    )
+    handle = profile.fields.get("handle") if profile else None
+    if (not is_match(handle, HANDLE) or profile.fields.get("displayName") != handle
+            or (vector is not None) != saved["vectorMarker"]
+            or (owner is not None) != saved["ownerMarker"] or not _visible(db, tx, uid)):
+        raise Unavailable()
+    return uid, generation, "@" + handle, True
+
+
+def prepare_creator_github_bundle(
+        db, *, reviewed_permit, deployed_cutover, previous=None, allow_expert_enrollment=False):
+
     """Plan a current complete review tree for one previously approved creator permit.
 
     The private permit is supplied only by the trusted operator following checked
@@ -142,10 +178,14 @@ def prepare_creator_github_bundle(db, *, reviewed_permit, deployed_cutover, prev
             raise Unavailable()
         if previous is not None and _confirmed_revoked(db, tx, permit):
             return _render(alias, "", [], previous), []
-        uid, generation, name = _enrollment(db, tx, alias)
+        uid, generation, name, expert_first = _review_creator_alias(
+            db, tx, alias, allow_expert_enrollment=allow_expert_enrollment,
+        )
         if uid != expected_uid or generation != expected_generation:
             raise Unavailable()
-        rows = _current_rows(db, tx, uid, generation)
+        first_inventory = previous is None or not previous["stems"]
+        attested_expert_time = permit["enrolledAt"] if expert_first and first_inventory else None
+        rows = _current_rows(db, tx, uid, generation, attested_expert_time=attested_expert_time)
         return _render(alias, name, rows, previous), []
 
     return db.transact(read, read_only=True)
@@ -165,7 +205,7 @@ def _vector_caption(db, tx, binding, uid, fallback):
     return title if is_match(title, VECTOR_CAPTION) and row.fields.get("title") == title else fallback
 
 
-def _current_rows(db, tx, uid, generation):
+def _current_rows(db, tx, uid, generation, *, attested_expert_time=None):
     from datetime import datetime, timedelta, timezone
     min_time = (datetime(1970, 1, 1, tzinfo=timezone.utc)
                 + timedelta(milliseconds=generation)).isoformat().replace("+00:00", "Z")
@@ -175,6 +215,8 @@ def _current_rows(db, tx, uid, generation):
         "expert": list(_expert_bindings(db, tx, uid, owner_key)) if _visible(db, tx, uid, owner_key) else [],
     }
     rows = []
+    required_at = timestamp(attested_expert_time) if attested_expert_time is not None else None
+    found_attested_expert = False
     for section, bindings in by_section.items():
         ordered = sorted(bindings, reverse=True, key=lambda row: (timestamp(row["publishedAt"]), row["sourceId"]))
         for binding in ordered:
@@ -183,6 +225,17 @@ def _current_rows(db, tx, uid, generation):
             kind = binding["kind"]
             profile = package_selected_profile(db, tx, binding)
             png = preview_png(kind, profile)
+            if kind == "expert" and timestamp(binding["publishedAt"]) == required_at:
+                # Re-read the explicit field: the gallery's legacy create-time inference
+                # remains useful for display, but cannot enroll a new creator.
+                at, = db.read(
+                    tx, ("expertV2PublicMedia", binding["sourceId"]),
+                    mask=["publishedAt"], require_complete=True,
+                )
+                saved_time = at.fields.get("publishedAt") if at else None
+                found_attested_expert |= (
+                    type(saved_time) is Timestamp and timestamp(saved_time.value) == required_at
+                )
             ident = token(kind, binding["sourceId"], binding["publishedAt"])
             stem = "cursor-" + sha256(ident.encode("ascii") + sha256(profile).digest()
                                      + sha256(png).digest()).hexdigest()
@@ -190,6 +243,8 @@ def _current_rows(db, tx, uid, generation):
             if section == "regular":
                 label = _vector_caption(db, tx, binding, uid, label)
             rows.append((section, label, stem, png, profile))
+    if required_at is not None and not found_attested_expert:
+        raise Unavailable()
     return rows
 
 

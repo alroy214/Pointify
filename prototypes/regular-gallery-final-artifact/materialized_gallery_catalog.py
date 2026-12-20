@@ -120,6 +120,16 @@ def parse_generation(head_record, shards):
 
 
 def prepare_regular_catalog_dirty(db, transaction, stable_id):
+    return _prepare_catalog_dirty(db, transaction, stable_id, "regular-final")
+
+
+def prepare_expert_catalog_dirty(db, transaction, publication_id, action):
+    if action not in ("expert-publish", "expert-withdraw"):
+        raise Unavailable()
+    return _prepare_catalog_dirty(db, transaction, publication_id, action)
+
+
+def _prepare_catalog_dirty(db, transaction, stable_id, action):
     """Prepare an exact head CAS write in the caller's same canonical transaction.
 
     The current marker is a wake selector, not authority. Never write ready from
@@ -138,5 +148,5 @@ def prepare_regular_catalog_dirty(db, transaction, stable_id):
             raise Unavailable()
         revision = existing.revision + 1
         options = {"version": before.version}
-    marker = _digest({"domain": "pointify-cursor-library-regular-final-v1", "revision": revision, "stable": stable_id})
+    marker = _digest({"domain": "pointify-cursor-library-" + action + "-v1", "revision": revision, "stable": stable_id})
     return db.write(HEAD, {"schema": 1, "revision": revision, "state": "dirty", "change": marker}, **options)

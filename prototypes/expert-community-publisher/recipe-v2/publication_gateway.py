@@ -221,7 +221,19 @@ def _acceptance_receipt(db, uid, job):
             "priorPrimaryOutcome": "lease_expired" if generation == 2 else None}
 
 
-def _publish(db, uid, job, reviewed, clock):
+def _expert_catalog_write(db, txn, publication_id, action):
+    # The mounted PreviewFirestore wrapper and its existing client share the
+    # exact same project, authentication and transaction. No second commit.
+    from materialized_gallery_catalog import prepare_expert_catalog_dirty
+
+    try:
+        return prepare_expert_catalog_dirty(db.client, txn, publication_id, action)
+    except Exception:
+        # An unavailable or malformed private head is not a caller-input error.
+        raise RuntimeError("catalog invalidation unavailable") from None
+
+
+def _publish(db, uid, job, reviewed, clock, *, materialized_catalog=False):
     owner, identifier = _owner_id(uid, job)
     doc_id = sha256(identifier.encode()).hexdigest()
     paths = ("config/community", "config/expertRecipeQueue", f"expertV2TrustedJobs/{identifier}",
@@ -265,12 +277,15 @@ def _publish(db, uid, job, reviewed, clock):
             if create:
                 result["currentDocument"] = {"exists": False}
             return result
-        db.request("commit", {"transaction": txn, "writes": [
+        catalog = ([_expert_catalog_write(db, txn, doc_id, "expert-publish")]
+                   if materialized_catalog is True else [])
+        writes = [
             write(paths[2], state | {"status": "published", "publicationId": doc_id}),
             write(paths[4], reply, True),
             write(paths[5], {"active": total + 1}),
             write(paths[6], {"ids": ([doc_id] + [x for x in recent if x != doc_id])[:20]}),
-        ]})
+        ]
+        db.request("commit", {"transaction": txn, "writes": writes + catalog})
         committed = True
         return doc_id
     finally:
@@ -281,7 +296,7 @@ def _publish(db, uid, job, reviewed, clock):
                 pass
 
 
-def _withdraw(db, uid, job):
+def _withdraw(db, uid, job, *, materialized_catalog=False):
     """Remove one owned public item. Retain a private tombstone to make retries idempotent."""
     owner, identifier = _owner_id(uid, job)
     public_id = sha256(identifier.encode()).hexdigest()
@@ -318,7 +333,9 @@ def _withdraw(db, uid, job):
                   update(paths[4], count | {"active": active - 1})]
         if public_id in ids:
             writes.append(update(paths[5], feed | {"ids": [item for item in ids if item != public_id]}))
-        db.request("commit", {"transaction": txn, "writes": writes})
+        catalog = ([_expert_catalog_write(db, txn, public_id, "expert-withdraw")]
+                   if materialized_catalog is True else [])
+        db.request("commit", {"transaction": txn, "writes": writes + catalog})
         committed = True
     finally:
         if not committed:
@@ -395,7 +412,7 @@ def _confirmation(env):
     return data["reviewedSha256"]
 
 
-def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezone.utc)):
+def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezone.utc), *, materialized_catalog=False):
     """verify_firebase must validate project, issuer, timestamp and signature, never decode-only."""
     def app(env, start):
         path, method = env.get("PATH_INFO", ""), env.get("REQUEST_METHOD")
@@ -419,10 +436,12 @@ def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezo
                     if (env.get("CONTENT_LENGTH") not in (None, "", "0")
                             or env.get("HTTP_TRANSFER_ENCODING") or env.get("QUERY_STRING")):
                         raise ValueError()
-                    _withdraw(db, actor, owner[1])
+                    _withdraw(db, actor, owner[1], materialized_catalog=materialized_catalog)
                     result = {"status": "withdrawn", "jobId": owner[1]}
                 elif method == "POST":
-                    result = {"status": "published", "id": _publish(db, actor, owner[1], _confirmation(env), clock)}
+                    result = {"status": "published", "id": _publish(
+                        db, actor, owner[1], _confirmation(env), clock, materialized_catalog=materialized_catalog,
+                    )}
                 else:
                     result = _status(db, actor, owner[1], owner[2] == "review", clock)
                 body = json.dumps(result).encode()

@@ -1,0 +1,153 @@
+"""Non-activated Regular canonical Firestore schema and write preparation.
+
+Private candidate: regularGalleryHeads/{owner-slot} +
+regularGalleryOperations/{app-nonce}, exactly as the reviewed Android write.
+Private finalized v1: regularGalleryFinalOperations/{server-op},
+regularGalleryCurrent/{publication-key}, regularGalleryCanonicalPng/{server-op}.
+Only the eventual authorized caller may commit prepared writes in the same
+transaction as the final read. Nothing here authenticates a request, opens a
+transaction, performs a commit, or adapts Expert operations.
+"""
+from dataclasses import dataclass
+from hashlib import sha256
+import re
+
+from firebase_gallery_vector import Unavailable
+from firestore_server import Timestamp, native_erasure_operation_path
+from regular_commit_prepare import Candidate, ReadEvidence, TrustedRegularWork, prepare_first_create, render_candidate
+from regular_final_contract import Versioned, _hex, _version
+
+PREFIX = "projects/pointify-community-preview/databases/(default)/documents"
+DESIGN = re.compile(r"^([A-Za-z0-9_-]{1,128})_(10|[1-9])$")
+UID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+
+
+@dataclass(frozen=True)
+class RegularLinks:
+    work: TrustedRegularWork
+    final: tuple
+    pointer: tuple
+    png: tuple
+
+
+@dataclass(frozen=True)
+class VerifiedRegularOwner:
+    """Construct server-side from a verified, unexpired Preview Firebase identity only."""
+    uid: str
+    auth_time_seconds: int
+    email_verified: bool
+
+
+@dataclass(frozen=True)
+class _Observed:
+    links: RegularLinks
+    evidence: ReadEvidence
+    gate_versions: tuple
+
+
+@dataclass(frozen=True)
+class RegularPreparedRender:
+    candidate: Candidate
+    gate_versions: tuple
+
+
+def _opaque(domain, *values):
+    return sha256("\n".join((domain, *values)).encode("ascii")).hexdigest()
+
+
+def resolve_regular_links(design, generation, candidate_nonce, source_version):
+    """Derive private lookup paths. Inputs already require separate authority proof."""
+    if (type(design) is not str or DESIGN.fullmatch(design) is None
+            or type(generation) is not int or not 0 < generation < 10**15
+            or not _hex(candidate_nonce) or not _version(source_version)):
+        raise Unavailable()
+    incarnation = _opaque("pointify-regular-incarnation-v1", design, str(generation), candidate_nonce)
+    public_key = _opaque("pointify-regular-publication-key-v1", incarnation)
+    operation = _opaque("pointify-regular-server-operation-v1", incarnation, source_version)
+    return RegularLinks(
+        TrustedRegularWork(operation, public_key, incarnation, generation),
+        ("regularGalleryFinalOperations", operation),
+        ("regularGalleryCurrent", public_key),
+        ("regularGalleryCanonicalPng", operation),
+    )
+
+
+def _row(doc):
+    return None if doc is None else Versioned(doc.fields, doc.version)
+
+
+def _observe(db, txn, actor, *, slot, candidate_nonce, enabled):
+    if (enabled is not True or getattr(db, "prefix", None) != PREFIX
+            or type(txn) is not str or not txn or type(actor) is not VerifiedRegularOwner
+            or actor.email_verified is not True or type(actor.uid) is not str or not UID.fullmatch(actor.uid)
+            or type(actor.auth_time_seconds) is not int or actor.auth_time_seconds <= 0
+            or type(slot) is not int or not 1 <= slot <= 10 or not _hex(candidate_nonce)):
+        raise Unavailable()
+    uid, design = actor.uid, f"{actor.uid}_{slot}"
+    parent, erasure = native_erasure_operation_path(uid)
+    owner_key = sha256(uid.encode("ascii")).hexdigest()
+    head, receipt, source, generation, config, *gates = db.read(
+        txn, ("regularGalleryHeads", design), ("regularGalleryOperations", candidate_nonce),
+        ("designs", design), ("communityAccountErasureAccountGenerations", uid), ("config", "community"),
+        (parent, erasure), (parent, erasure.upper()),
+        ("communityAccountErasureOwnerFences", erasure), ("communityAccountErasureOwnerFences", erasure.upper()),
+        ("communityVectorAccountVisibility", uid), ("communityVectorOwnerVisibility", uid),
+        ("communityAccountVisibility", owner_key), require_complete=True,
+    )
+    if any(doc is None for doc in (head, receipt, source, generation, config)):
+        raise Unavailable()
+    if any(doc is not None for doc in gates[:4]):
+        raise Unavailable()
+    if any(doc is not None and doc.fields.get("state") != "visible" for doc in gates[4:]):
+        raise Unavailable()
+    if any(config.fields.get(key) is not True for key in ("enabled", "publicReadEnabled", "writesEnabled")):
+        raise Unavailable()
+    birth = generation.fields.get("createdAtMs")
+    if type(birth) is not int or not 0 < birth <= actor.auth_time_seconds * 1000:
+        raise Unavailable()
+    stamp = head.fields.get("committedAt")
+    head_shape = {"schema": 1, "operationId": candidate_nonce, "committedAt": stamp}
+    data = source.fields
+    if (type(stamp) is not Timestamp or type(head.fields.get("schema")) is not int
+            or type(receipt.fields.get("schema")) is not int
+            or head.fields != head_shape
+            or receipt.fields != head_shape | {"designId": design, "action": "publish"}
+            or not head.version == receipt.version == source.version
+            or data.get("ownerUid") != uid or data.get("slot") != str(slot) or data.get("status") != "published"
+            or data.get("updatedAt") != stamp or data.get("publishedAt") != stamp):
+        raise Unavailable()
+    links = resolve_regular_links(design, birth, candidate_nonce, source.version)
+    final, pointer, png = db.read(txn, links.final, links.pointer, links.png, require_complete=True)
+    gate_versions = tuple(None if doc is None else doc.version for doc in (generation, config, *gates))
+    if any(v is not None and not _version(v) for v in gate_versions):
+        raise Unavailable()
+    return _Observed(links, ReadEvidence(links.work, _row(source), True, True,
+                                         _row(final), _row(pointer), _row(png)), gate_versions)
+
+
+def observe_regular_first_publication(db, txn, actor, *, slot, candidate_nonce, enabled=False):
+    """Read one snapshot; caller must not expose the private candidate or diagnostics."""
+    return _observe(db, txn, actor, slot=slot, candidate_nonce=candidate_nonce, enabled=enabled)
+
+
+def render_observed_regular(observed, *, render_png, enabled=False):
+    """Outside transactions only; use the reviewed normalized PNG adapter."""
+    if type(observed) is not _Observed or enabled is not True:
+        raise Unavailable()
+    candidate = render_candidate(observed.evidence, render_png=render_png, enabled=True)
+    return RegularPreparedRender(candidate, observed.gate_versions)
+
+
+def prepare_regular_first_writes(db, txn, actor, prepared, *, slot, candidate_nonce, enabled=False):
+    """Fresh reads and eligible write list, not a commit or positive receipt."""
+    if type(prepared) is not RegularPreparedRender or enabled is not True:
+        raise Unavailable()
+    current = _observe(db, txn, actor, slot=slot, candidate_nonce=candidate_nonce, enabled=True)
+    if current.gate_versions != prepared.gate_versions:
+        raise Unavailable()
+    plan = prepare_first_create(prepared.candidate, current.evidence, enabled=True)
+    if plan is None:
+        return []
+    return [db.write(path, data, exists=False) for path, data in (
+        (current.links.final, plan.final), (current.links.pointer, plan.pointer), (current.links.png, plan.sidecar),
+    )]

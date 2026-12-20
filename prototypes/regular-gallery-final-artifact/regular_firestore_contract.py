@@ -305,7 +305,7 @@ def _public_descriptor(stable_id, published_at):
 
 def _observe_regular_visibility(
     db, txn, uid, slot, *, hint=None, actor_auth_ms=None, binding_version=None,
-    with_assets=False, with_descriptor=False, creator_alias_hint=None,
+    with_assets=False, with_descriptor=False, creator_alias_hint=None, expected_source_version=None,
 ):
     design = f"{uid}_{slot}"
     parent, erase = native_erasure_operation_path(uid)
@@ -320,6 +320,7 @@ def _observe_regular_visibility(
         ("communityAccountVisibility", owner_key), require_complete=True,
     )
     if (any(row is None for row in (head, source, generation, config, binding))
+            or (expected_source_version is not None and source.version != expected_source_version)
             or any(row is not None for row in gates[:4])
             or any(row is not None and row.fields.get("state") != "visible" for row in gates[4:])
             or any(config.fields.get(key) is not True for key in ("enabled", "publicReadEnabled", "writesEnabled"))):
@@ -463,6 +464,60 @@ def read_trusted_regular_stable_asset_descriptor(db, stable_id, *, creator_alias
     )
 
 
+def _read_regular_stable_in_transaction(
+    db, txn, stable_id, *, with_assets, with_descriptor, creator_alias_hint=None,
+    expected_source_version=None, expected_binding_key=None,
+):
+    (reverse,) = db.read(txn, ("regularGalleryStableReverse", stable_id), require_complete=True)
+    if (reverse is None or not _version(reverse.version) or type(reverse.fields.get("schema")) is not int
+            or set(reverse.fields) != {"schema", "bindingKey"} or reverse.fields["schema"] != 1
+            or not _hex(reverse.fields["bindingKey"])):
+        raise Unavailable()
+    binding_key = reverse.fields["bindingKey"]
+    if expected_binding_key is not None and binding_key != expected_binding_key:
+        raise Unavailable()
+    (binding,) = db.read(txn, ("regularGalleryStableSlots", binding_key), require_complete=True)
+    if binding is None or binding.version != reverse.version or binding.fields.get("stableId") != stable_id:
+        raise Unavailable()
+    design = binding.fields.get("designId")
+    match = DESIGN.fullmatch(design) if type(design) is str else None
+    if match is None or _opaque("pointify-regular-private-slot-v1", design) != binding_key:
+        raise Unavailable()
+    observed, assets = _observe_regular_visibility(
+        db, txn, match[1], int(match[2]), binding_version=binding.version, with_assets=with_assets,
+        with_descriptor=with_descriptor, creator_alias_hint=creator_alias_hint,
+        expected_source_version=expected_source_version,
+    )
+    if observed["stableId"] != stable_id:
+        raise Unavailable()
+    return {k: v for k, v in observed.items() if k != "stableId"} | assets
+
+
+def read_current_regular_catalog_assets(db, txn, design, *, source_version, published_at):
+    """Resolve an already reviewed catalog item without starting a second transaction.
+
+    Private server seam only: neither a catalog enumeration nor a grant to
+    publish. A missing legacy artifact or version/date mismatch stops output.
+    """
+    if (getattr(db, "prefix", None) != PREFIX or type(design) is not str
+            or DESIGN.fullmatch(design) is None or not _version(source_version)):
+        raise Unavailable()
+    stamp = _canonical_instant(published_at)
+    key = _opaque("pointify-regular-private-slot-v1", design)
+    (binding,) = db.read(txn, ("regularGalleryStableSlots", key), require_complete=True)
+    stable_id = binding.fields.get("stableId") if binding else None
+    if not _hex(stable_id):
+        raise Unavailable()
+    record = _read_regular_stable_in_transaction(
+        db, txn, stable_id, with_assets=True, with_descriptor=True, expected_source_version=source_version,
+        expected_binding_key=key,
+    )
+    if (record["visibility"] != "current"
+            or _canonical_instant(record["descriptor"]["publishedAt"]) != stamp):
+        raise Unavailable()
+    return record
+
+
 def _read_regular_stable_snapshot(
     db, stable_id, *, enabled, with_assets, with_descriptor=False, creator_alias_hint=None,
 ):
@@ -470,25 +525,9 @@ def _read_regular_stable_snapshot(
         raise Unavailable()
 
     def read(txn):
-        (reverse,) = db.read(txn, ("regularGalleryStableReverse", stable_id), require_complete=True)
-        if (reverse is None or not _version(reverse.version) or type(reverse.fields.get("schema")) is not int
-                or set(reverse.fields) != {"schema", "bindingKey"} or reverse.fields["schema"] != 1
-                or not _hex(reverse.fields["bindingKey"])):
-            raise Unavailable()
-        binding_key = reverse.fields["bindingKey"]
-        (binding,) = db.read(txn, ("regularGalleryStableSlots", binding_key), require_complete=True)
-        if binding is None or binding.version != reverse.version or binding.fields.get("stableId") != stable_id:
-            raise Unavailable()
-        design = binding.fields.get("designId")
-        match = DESIGN.fullmatch(design) if type(design) is str else None
-        if match is None or _opaque("pointify-regular-private-slot-v1", design) != binding_key:
-            raise Unavailable()
-        observed, assets = _observe_regular_visibility(
-            db, txn, match[1], int(match[2]), binding_version=binding.version, with_assets=with_assets,
-            with_descriptor=with_descriptor, creator_alias_hint=creator_alias_hint,
-        )
-        if observed["stableId"] != stable_id:
-            raise Unavailable()
-        return {k: v for k, v in observed.items() if k != "stableId"} | assets, []
+        return _read_regular_stable_in_transaction(
+            db, txn, stable_id, with_assets=with_assets, with_descriptor=with_descriptor,
+            creator_alias_hint=creator_alias_hint,
+        ), []
 
     return db.transact(read, read_only=True)

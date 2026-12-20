@@ -18,7 +18,7 @@ from firestore_server import Document, Firestore, FirestoreError, Timestamp, dec
 from PIL import Image
 from regular_firestore_contract import (
     VerifiedRegularOwner, observe_regular_first_publication,
-    prepare_regular_first_writes, render_observed_regular,
+    prepare_regular_first_writes, read_current_regular_catalog_assets, render_observed_regular, Unavailable,
 )
 
 STABLE = "a" * 64
@@ -165,6 +165,17 @@ class GithubRegularReadTests(unittest.TestCase):
 
         db = Fixture()
         source = db.rows[design]
+
+        def catalog(version=initial, published_at=initial):
+            return read_current_regular_catalog_assets(
+                db, "fixture", design[1], source_version=version, published_at=published_at,
+            )
+
+        with self.assertRaises(Unavailable):
+            catalog()  # A public legacy row without a canonical binding cannot project.
+        with self.assertRaises(Unavailable):
+            catalog(published_at=None)
+
         actor = VerifiedRegularOwner(uid, 1_760_000_000, True)
         obs = observe_regular_first_publication(db, "fixture", actor, slot=1, candidate_nonce=nonce, enabled=True)
         buff = BytesIO()
@@ -183,6 +194,20 @@ class GithubRegularReadTests(unittest.TestCase):
             db.rows[canonical] = Document(committed, decode_fields(doc["fields"]))
         sidecar, = (doc for path, doc in db.rows.items() if path[0] == "regularGalleryCanonicalProfile")
         expected_profile = sidecar.fields["profile"]
+        snapshot = catalog()
+        self.assertEqual((expected_png, expected_profile), (snapshot["png"], snapshot["profile"]))
+        self.assertNotIn("stableId", snapshot)
+        self.assertEqual(0, db.transactions)
+        for version, published in ((committed, initial), (initial, committed)):
+            with self.assertRaises(Unavailable):
+                catalog(version, published)
+
+        sidecar_path = next(path for path in db.rows if path[0] == "regularGalleryCanonicalProfile")
+        del db.rows[sidecar_path]
+        with self.assertRaises(Unavailable):
+            catalog()
+        db.rows[sidecar_path] = sidecar
+
         jwks = SimpleNamespace(get_signing_key=lambda kid: SimpleNamespace(key=self.key.public_key()))
         gate_wsgi = gate._make_lookup(db, jwks, enabled=True)
         self.assertEqual(gate.ASSETS_ROUTE, render.REGULAR_ASSETS)
@@ -240,6 +265,13 @@ class GithubRegularReadTests(unittest.TestCase):
                                 "incarnation": Timestamp(created), "hiddenAt": Timestamp(hidden)},
         })
         self.assertEqual(("200 OK", {"visibility": "retired"}), request(gate.ASSETS_ROUTE))
+        with self.assertRaises(Unavailable):
+            catalog(hidden)
+        restored = "2026-01-01T00:00:04Z"
+        db.rows[design] = Document(restored, source.fields | {"updatedAt": Timestamp(restored)})
+        self.assertEqual(snapshot, catalog(restored))
+        with self.assertRaises(Unavailable):
+            catalog()
 
     def test_transport_drops_invalid_or_private_descriptor_instead_of_widening_schema(self):
         png, profile = b"fixture bytes", b"fixture profile"

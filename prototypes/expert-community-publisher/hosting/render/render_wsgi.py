@@ -45,21 +45,27 @@ _CATALOG_FAILURE_PHASES = frozenset({
 _CATALOG_FAILURE_REASONS = frozenset({
     "unavailable", "backend-access", "local-scope", "read-limit", "read-timeout",
     "backend-precondition", "backend-quota", "backend-error", "backend-transport",
+    "missing-publication-date", "original-unavailable",
 })
 _catalog_log_lock = Lock()
 _catalog_log_last = {}
 
 
-def _catalog_backend_denial(phase, reason):
-    if phase not in _CATALOG_FAILURE_PHASES or reason not in _CATALOG_FAILURE_REASONS:
+def _catalog_backend_denial(phase, reason, *, flow="catalog"):
+    if (flow not in ("catalog", "library") or phase not in _CATALOG_FAILURE_PHASES
+            or reason not in _CATALOG_FAILURE_REASONS):
         return
     with _catalog_log_lock:
         now = _clock()
-        key = (phase, reason)
+        key = (flow, phase, reason)
         if now - _catalog_log_last.get(key, float("-inf")) < 60:
             return
         _catalog_log_last[key] = now
-    logging.getLogger("gunicorn.error").warning("catalog-read-unavailable phase=%s reason=%s", phase, reason)
+    logging.getLogger("gunicorn.error").warning("%s-read-unavailable phase=%s reason=%s", flow, phase, reason)
+
+
+def _library_backend_denial(phase, reason):
+    _catalog_backend_denial(phase, reason, flow="library")
 
 
 def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, native_visibility=None, gallery=None,
@@ -289,12 +295,16 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
                 read_deadline=monotonic() + 40, catalog_snapshot=True,
             )
 
-        return make_github_gallery_library(db_for_library, enabled=True)
+        return make_github_gallery_library(db_for_library, enabled=True, backend_diagnostic=_library_backend_denial)
 
     def library(env, start):
         try:
             return library_gateway()(env, start)
         except Exception:
+            try:
+                _library_backend_denial("backend-init", "unavailable")
+            except Exception:
+                pass
             return reply_library_unavailable(start)
 
     def reply_library_unavailable(start):

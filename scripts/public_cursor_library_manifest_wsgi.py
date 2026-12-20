@@ -60,7 +60,13 @@ def _unavailable(start_response, error):
     return _respond(start_response, "503 Service Unavailable", body)
 
 
-def make_library_manifest_wsgi(*, path, authorize, read_complete_stage):
+def library_stage_error(error):
+    if isinstance(error, LibraryCoverageUnavailable) and error.args == ("regular-canonical-proof-unavailable",):
+        return LibraryFailure.ORIGINAL_UNAVAILABLE
+    return LibraryFailure.CATALOG_UNAVAILABLE
+
+
+def make_library_manifest_wsgi(*, path, authorize, read_complete_stage, on_failed_stage=lambda: None):
     """Provide only a metadata response for one exact, bodyless endpoint.
 
     The future host chooses a protected path and binds its verified job check.
@@ -85,13 +91,9 @@ def make_library_manifest_wsgi(*, path, authorize, read_complete_stage):
             return _respond(start_response, "403 Forbidden", b'{"error":"forbidden"}')
         try:
             body = _manifest(read_complete_stage())
-        except LibraryCoverageUnavailable as error:
-            reason = (LibraryFailure.ORIGINAL_UNAVAILABLE
-                      if error.args == ("regular-canonical-proof-unavailable",)
-                      else LibraryFailure.CATALOG_UNAVAILABLE)
-            return _unavailable(start_response, reason)
-        except Exception:
-            return _unavailable(start_response, LibraryFailure.CATALOG_UNAVAILABLE)
+        except Exception as error:
+            on_failed_stage()
+            return _unavailable(start_response, library_stage_error(error))
         return _respond(start_response, "200 OK", body)
 
     return app

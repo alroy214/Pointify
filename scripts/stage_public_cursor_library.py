@@ -89,13 +89,16 @@ class StagedCursorLibrary:
         )
 
 
-def stage_cursor_library(db, *, cutoff, enabled=False, clock=monotonic):
+def stage_cursor_library(db, *, cutoff, enabled=False, clock=monotonic, note=lambda *_: None):
     """Use the already-authorized complete snapshot reader, without adding authority.
 
     The manifest is metadata-only. Binary assets are consumed one at a time,
     and the publisher must later obtain independent release-side digests.
     """
-    regular, expert, payloads = review_exact_public_library(db, cutoff=cutoff, enabled=enabled, clock=clock)
+    regular, expert, payloads = review_exact_public_library(
+        db, cutoff=cutoff, enabled=enabled, clock=clock, note=note,
+    )
+    note("output-proof")
     assets = {}
     for source in (regular, expert):
         for entry in source["rows"]:

@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from time import monotonic
 
-from firebase_gallery_attribution import UID, is_match, resolve_expert_owner
+from firebase_gallery_attribution import NO_TRUSTED_JOB, UID, is_match, resolve_expert_owner
 from firebase_gallery_catalog import ID, Unavailable, timestamp
 from firebase_gallery_vector import Unavailable as InvalidVector, vector_profile
 from firebase_library_source_snapshot import COLLECTIONS, PREFIX, SECONDS, _name, _scan, _transaction
@@ -11,7 +11,7 @@ from firebase_library_legacy_witness import MAX_LEGACY_CURRENT, read_legacy_publ
 from firestore_server import FirestoreError, native_erasure_operation_path
 
 
-def _owner_allowed(db, tx, uid, owner_key):
+def _owner_allowed(db, tx, uid, owner_key, *, allow_absent_generation=False):
     operations, key = native_erasure_operation_path(uid)
     # Explicit, fully attested absence of an optional hide marker is the
     # existing gallery convention. Omitted/incomplete reads are not absence.
@@ -25,7 +25,7 @@ def _owner_allowed(db, tx, uid, owner_key):
         *paths, mask=["createdAtMs", "state"], require_complete=True,
     )
     gen = generation.fields.get("createdAtMs") if generation else None
-    if type(gen) is not int or gen <= 0:
+    if (generation is not None or not allow_absent_generation) and (type(gen) is not int or gen <= 0):
         raise Unavailable()
     states = {row.fields.get("state") for row in visibility if row is not None}
     if not states <= {"visible", "hidden"}:
@@ -34,7 +34,7 @@ def _owner_allowed(db, tx, uid, owner_key):
     return gen, not excluded
 
 
-def _current_public_row(db, tx, collection, source, owners):
+def _current_public_row(db, tx, collection, source, owners, *, expert_owners=None, legacy_regular_owners=None):
     if not _name(collection, source.name):
         raise Unavailable()
     ident = source.name.rsplit("/", 1)[-1]
@@ -63,27 +63,39 @@ def _current_public_row(db, tx, collection, source, owners):
         owner_key = fields.get("ownerKey")
         if not is_match(owner_key, ID):
             raise Unavailable()
-        uid = resolve_expert_owner(db, tx, ident, owner_key, require_complete=True)
+        use_legacy = expert_owners is not None and source.published_at is None
+        uid = resolve_expert_owner(db, tx, ident, owner_key, require_complete=True, distinguish_absent=use_legacy)
+        if uid is NO_TRUSTED_JOB:
+            uid = expert_owners.get(owner_key)
+            if uid is None:
+                uid = legacy_regular_owners.get(owner_key)
         if not is_match(uid, UID):
             raise Unavailable()
-    key = uid, owner_key
+    allow_absent = (collection == "expertV2PublicMedia" and source.published_at is None
+                    and legacy_regular_owners is not None and legacy_regular_owners.get(owner_key) == uid)
+    key = uid, owner_key, allow_absent
     if key not in owners:
-        owners[key] = _owner_allowed(db, tx, uid, owner_key)
+        owners[key] = _owner_allowed(db, tx, uid, owner_key, allow_absent_generation=allow_absent)
     generation, allowed = owners[key]
     if not allowed:
         return False
     # Document createTime proves incarnation age, not a publication date.
     # It can prove that an unstamped design is not from a prior generation.
-    bound = datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(milliseconds=generation)
-    minimum = timestamp(bound.isoformat().replace("+00:00", "Z"))
-    if timestamp(source.created_at) < minimum:
-        raise Unavailable()
-    if source.published_at is not None and timestamp(source.published_at) < minimum:
-        raise Unavailable()
+    if generation is not None:
+        bound = datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(milliseconds=generation)
+        minimum = timestamp(bound.isoformat().replace("+00:00", "Z"))
+        if timestamp(source.created_at) < minimum:
+            raise Unavailable()
+        if source.published_at is not None and timestamp(source.published_at) < minimum:
+            raise Unavailable()
+    if collection == "expertV2PublicMedia" and expert_owners is not None and source.published_at is not None:
+        if expert_owners.setdefault(owner_key, uid) != uid:
+            raise Unavailable()
     return True
 
 
-def _review_visible_sources(db, tx, check, *, note=lambda *_: None, legacy_witnesses=None, guest_read=None):
+def _review_visible_sources(db, tx, check, *, note=lambda *_: None, legacy_witnesses=None, guest_read=None,
+                            legacy_expert_full=False):
     """Private in-transaction seam. Do not serialize the returned source rows."""
     if db.prefix != PREFIX or not _transaction(tx):
         raise Unavailable()
@@ -99,9 +111,13 @@ def _review_visible_sources(db, tx, check, *, note=lambda *_: None, legacy_witne
         inventory.append((collection, _scan(db, tx, collection, check)))
     owners = {}
     eligible = {}
+    expert_owners = {} if legacy_expert_full else None
+    regular_owners = {}
     for collection, rows in inventory:
         note("regular-visibility-proof" if collection == "designs" else "expert-visibility-proof")
         current = []
+        if collection == "expertV2PublicMedia" and legacy_expert_full:
+            rows = sorted(rows, key=lambda row: row.published_at is None)
         for row in rows:
             check()
             if collection == "designs" and legacy_witnesses is not None:
@@ -113,10 +129,14 @@ def _review_visible_sources(db, tx, check, *, note=lambda *_: None, legacy_witne
                         if len(legacy_witnesses) >= MAX_LEGACY_CURRENT:
                             raise Unavailable()
                         legacy_witnesses[ident] = (row, witness)
+                        uid = row.fields.get("ownerUid")
+                        if regular_owners.setdefault(sha256(uid.encode("ascii")).hexdigest(), uid) != uid:
+                            raise Unavailable()
                         current.append(row)
                     check()
                     continue
-            if _current_public_row(db, tx, collection, row, owners):
+            if _current_public_row(db, tx, collection, row, owners, expert_owners=expert_owners,
+                                   legacy_regular_owners=regular_owners if legacy_expert_full else None):
                 current.append(row)
             check()
         eligible[collection] = tuple(current)

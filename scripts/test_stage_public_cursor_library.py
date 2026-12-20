@@ -4,6 +4,7 @@ import json
 import unittest
 
 from firebase_gallery_catalog import Unavailable
+from firestore_server import Document
 from stage_public_cursor_library import stage_cursor_library
 from test_firebase_library_exact_top import CUTOFF, TX, UID, populated
 
@@ -58,6 +59,20 @@ class LibraryStageTests(unittest.TestCase):
         with self.assertRaises(Unavailable):
             render()
         self.assertEqual(1, len(calls))
+
+    def test_committed_catalog_keeps_undated_expert_pair(self):
+        db, first, _, expected = populated()
+        row = db.rows[first]
+        db.rows[first] = Document(row.version, {k: v for k, v in row.fields.items() if k != "publishedAt"})
+        staged = stage_cursor_library(db, cutoff=CUTOFF, enabled=True, clock=lambda: 0,
+                                      expert_guest_read=lambda _ident: expected[0])
+        revision = json.loads(staged.manifest)["revision"]
+        expert = staged.catalog(revision=revision)["expert"]
+        self.assertEqual(2, len(expert["rows"]))
+        undated = expert["rows"][-1]
+        self.assertIsNone(undated["row"]["publishedAt"])
+        self.assertEqual(expected[0], staged.asset(undated["row"]["stem"] + ".png",
+                                                   sha256_digest=undated["pngDigest"]))
 
     def test_missing_older_regular_stages_nothing(self):
         db, _, _, expected = populated()

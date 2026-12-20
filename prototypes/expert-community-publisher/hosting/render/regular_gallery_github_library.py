@@ -26,6 +26,13 @@ CLAIMS = _REQUIRED | {
     "workflow_ref": WORKFLOW, "environment": ENVIRONMENT, "repository_owner_id": OWNER_ID,
     "sub": f"repo:{_owner}@{OWNER_ID}/{_repo}@{REPOSITORY_ID}:environment:{ENVIRONMENT}",
 }
+WRITER_AUDIENCE = "urn:pointify:render:preview:gallery-library-writer:v1"
+WRITER_ENVIRONMENT = "pointify-preview-cursor-library-writer"
+WRITER_WORKFLOW = REPOSITORY + "/.github/workflows/community-cursor-library-publish.yml@" + REF
+WRITER_CLAIMS = CLAIMS | {
+    "workflow_ref": WRITER_WORKFLOW, "environment": WRITER_ENVIRONMENT, "actor_id": OWNER_ID,
+    "sub": f"repo:{_owner}@{OWNER_ID}/{_repo}@{REPOSITORY_ID}:environment:{WRITER_ENVIRONMENT}",
+}
 REQUEST_MAX = 384
 
 
@@ -105,10 +112,16 @@ def _bundle_request(environ):
             and not environ.get("HTTP_CONTENT_ENCODING"))
 
 
-def _make_library(read_complete_stage, jwks, *, enabled, backend_diagnostic=None):
+def _make_library(read_complete_stage, jwks, *, enabled, backend_diagnostic=None, writer_enabled=False):
     def authorize(env):
-        return _verify(env.get("HTTP_AUTHORIZATION"), jwks, audience=AUDIENCE, required=CLAIMS,
-                       allow_github_x5t=True)
+        auth = env.get("HTTP_AUTHORIZATION")
+        # The writer job can read the complete bundle and independently refresh
+        # its manifest. It gains neither this service's item routes nor any write.
+        if (writer_enabled is True and env.get("REQUEST_METHOD") == "GET"
+                and env.get("PATH_INFO") in (MANIFEST_ROUTE, BUNDLE_ROUTE)
+                and _verify(auth, jwks, audience=WRITER_AUDIENCE, required=WRITER_CLAIMS, allow_github_x5t=True)):
+            return True
+        return _verify(auth, jwks, audience=AUDIENCE, required=CLAIMS, allow_github_x5t=True)
 
     def app(env, start):
         path = env.get("PATH_INFO")
@@ -179,7 +192,8 @@ def _make_library(read_complete_stage, jwks, *, enabled, backend_diagnostic=None
     return app
 
 
-def make_github_gallery_library(db_factory, *, enabled=False, backend_diagnostic=None, read_legacy_assets=None):
+def make_github_gallery_library(db_factory, *, enabled=False, backend_diagnostic=None, read_legacy_assets=None,
+                                 writer_enabled=False):
     from stage_public_cursor_library import stage_cursor_library
 
     def stage(*, note=lambda *_: None):
@@ -192,4 +206,4 @@ def make_github_gallery_library(db_factory, *, enabled=False, backend_diagnostic
         )
 
     return _make_library(stage, _FixedGithubKeys() if enabled is True else None, enabled=enabled,
-                         backend_diagnostic=backend_diagnostic)
+                         backend_diagnostic=backend_diagnostic, writer_enabled=writer_enabled)

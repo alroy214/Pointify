@@ -75,6 +75,26 @@ class LibraryRoutesTest(unittest.TestCase):
         self.assertEqual(self.files[self.name], body)
         self.assertEqual(self.stage.call_count, 2)
 
+    def test_writer_can_read_only_exact_bundle_and_fresh_manifest_with_own_flag(self):
+        claims = library.WRITER_CLAIMS | {"aud": library.WRITER_AUDIENCE}
+        self.assertEqual("403 Forbidden", self.request(library.BUNDLE_ROUTE, override=claims)[0])
+        self.stage.assert_not_called()
+        mount = create_render_wsgi(lambda *_: [], library_snapshot=library._make_library(
+            self.stage, self.jwks, enabled=True, writer_enabled=True,
+        ))
+        for path, data in ((library.ASSET_ROUTE, self.selector),
+                           (library.CATALOG_ROUTE, {"revision": self.revision})):
+            self.assertEqual("403 Forbidden", self.request(path, data, mount=mount, override=claims)[0])
+        for changed in ({"actor_id": "1"}, {"workflow_ref": library.WORKFLOW}, {"environment": library.ENVIRONMENT},
+                        {"aud": library.AUDIENCE}, {"sub": library.CLAIMS["sub"]}, {"ref": "refs/heads/other"}):
+            self.assertEqual("403 Forbidden", self.request(library.BUNDLE_ROUTE, mount=mount,
+                                                            override=claims | changed)[0])
+        self.stage.assert_not_called()
+        self.assertEqual("200 OK", self.request(library.BUNDLE_ROUTE, mount=mount, override=claims)[0])
+        self.assertEqual("200 OK", self.request(library.MANIFEST_ROUTE, mount=mount, override=claims)[0])
+        self.assertEqual("200 OK", self.request(library.ASSET_ROUTE, self.selector, mount=mount)[0])
+        self.assertEqual(3, self.stage.call_count)
+
     def test_bundle_fetches_one_stage_and_preserves_wire_order_and_current_bytes(self):
         status, headers, body = self.request(library.BUNDLE_ROUTE)
         self.assertEqual("200 OK", status)

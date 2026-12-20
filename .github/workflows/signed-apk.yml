@@ -23,6 +23,10 @@ on:
       - 'scripts/test_publish_github_gallery.py'
       - 'scripts/firebase_gallery_sources.py'
       - 'scripts/test_stage_github_gallery.py'
+      - 'scripts/prepare_regular_gallery_workflow.py'
+      - 'scripts/regular_render_gallery_preflight.py'
+      - 'scripts/test_prepare_regular_gallery_workflow.py'
+      - 'scripts/test_regular_render_gallery_preflight.py'
 permissions:
   contents: read
 jobs:

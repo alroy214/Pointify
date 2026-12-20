@@ -23,15 +23,22 @@ class LibraryRoutesTest(unittest.TestCase):
         cls.second = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 
     def setUp(self):
-        self.revision = "a" * 64
         stem = "cursor-" + "b" * 64
         self.name = stem + ".png"
         self.files = {self.name: b"synthetic PNG", stem + ".pointify": b"synthetic profile"}
+        row = {"row": {"kind": "vector", "stem": stem, "caption": "Vector",
+                       "publishedAt": "2026-01-01T00:00:00.000000000Z"},
+               "pngDigest": sha256(self.files[self.name]).hexdigest(),
+               "profileDigest": sha256(self.files[stem + ".pointify"]).hexdigest()}
+        projection = {"vector": [row], "expert": []}
+        self.revision = sha256(json.dumps(projection, sort_keys=True, separators=(",", ":")).encode("ascii")).hexdigest()
+        sources = tuple({"revision": self.revision, "complete": True, "rows": projection[k]}
+                        for k in ("vector", "expert"))
         manifest = json.dumps({"schema": 1, "revision": self.revision, "assets": [
             {"file": name, "bytes": len(blob), "sha256": sha256(blob).hexdigest()}
             for name, blob in sorted(self.files.items())
         ]}, sort_keys=True, separators=(",", ":")).encode("ascii")
-        self.stage = Mock(return_value=StagedCursorLibrary(manifest, (), MappingProxyType(self.files)))
+        self.stage = Mock(return_value=StagedCursorLibrary(manifest, sources, MappingProxyType(self.files)))
         self.jwks = Mock(get_signing_key=Mock(return_value=SimpleNamespace(key=self.key.public_key())))
         self.catalog = Mock(return_value=[b"catalog"])
         self.regular = Mock(return_value=[b"regular"])
@@ -65,6 +72,22 @@ class LibraryRoutesTest(unittest.TestCase):
                          (state, headers["Content-Type"], headers["Cache-Control"]))
         self.assertEqual(self.files[self.name], body)
         self.assertEqual(self.stage.call_count, 2)
+
+    def test_catalog_same_revision_rows_only_and_rejects_private_extra_or_stale(self):
+        status, headers, body = self.request(library.CATALOG_ROUTE, {"revision": self.revision})
+        self.assertEqual(("200 OK", "application/json"), (status, headers["Content-Type"]))
+        catalog = json.loads(body)
+        self.assertEqual({"schema", "revision", "regular", "expert"}, catalog.keys())
+        self.assertEqual(self.revision, catalog["regular"]["revision"])
+        self.assertEqual([], catalog["expert"]["rows"])
+        self.assertNotIn(b"synthetic PNG", body)
+        self.assertEqual("503 Service Unavailable",
+                         self.request(library.CATALOG_ROUTE, {"revision": "e" * 64})[0])
+        self.assertEqual("403 Forbidden", self.request(library.CATALOG_ROUTE, {"revision": self.revision},
+                                                       override={"environment": "wrong"})[0])
+        self.stage.return_value._sources[0]["rows"][0]["row"]["uid"] = "not public"
+        self.assertEqual("503 Service Unavailable",
+                         self.request(library.CATALOG_ROUTE, {"revision": self.revision})[0])
 
     def test_wrong_identity_never_reads_manifest_or_bytes(self):
         for override in ({"workflow_ref": library.WORKFLOW.replace("community-cursor-library", "community-gallery-hourly")},

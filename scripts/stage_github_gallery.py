@@ -14,7 +14,7 @@ from firebase_gallery_projection import plan
 from firebase_gallery_sources import PREFIX, package_selected_profile, read_verified_sources
 from firebase_gallery_vector import vector_svg
 from firestore_server import FirestoreError
-from stage_firebase_gallery import ASSETS, BEGIN, END, FEATURED, stage
+from stage_firebase_gallery import ASSETS, BEGIN, END, FEATURED, mini_creator_cells, stage
 
 PROJECT = "pointify-community-preview"
 # Curated captions for exact reviewed demo artwork, never user-supplied Markdown.
@@ -76,12 +76,13 @@ def build(db, readme, *, cutoff):
                                      vector_complete=complete_vector, expert_complete=complete_expert)
         files, lines = {}, ["", "### Latest from the Community", ""]
         selected = index["ids"][:3]
-        headings, images, links = [], [], []
+        headings, images, links, stems = [], [], [], []
         for identifier in selected:
             kind = meta[identifier]["kind"]
             profile = package_selected_profile(db, tx, bindings[identifier])
             preview = preview_png(kind, profile)
             stem = "cursor-" + sha256(identifier.encode("ascii") + sha256(profile).digest() + sha256(preview).digest()).hexdigest()
+            stems.append(stem)
             file_name, preview_name = stem + ".pointify", stem + ".png"
             files[file_name], files[preview_name] = profile, preview
             label = cursor_caption(kind, profile)
@@ -89,7 +90,11 @@ def build(db, readme, *, cutoff):
             images.append(f'<img src="{ASSETS}{preview_name}" alt="{label} cursor" width="78">')
             links.append(f"[Download]({ASSETS}{file_name})")
         if selected:
-            lines.extend("| " + " | ".join(row) + " |" for row in (headings, [":---:"] * len(headings), images, links))
+            credits = mini_creator_cells(stems)
+            rows = [headings, [":---:"] * len(headings), images]
+            if any(credits):
+                rows.append(credits)
+            lines.extend("| " + " | ".join(row) + " |" for row in (*rows, links))
         else:
             lines.append("No public Community cursors are available right now.")
         prefix, remainder = readme.split(BEGIN, 1)

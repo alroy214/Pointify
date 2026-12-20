@@ -10,6 +10,43 @@ concurrency:
   group: pointify-preview-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
+  regular-publication-wire-demo:
+    # Branch-scoped synthetic proof only; no default-branch or release dependency.
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'review/408-regular-firestore-wire-demo'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Verify the atomic synthetic Regular PNG wire bridge on loopback
+        run: |
+          set -euo pipefail
+          proto="$GITHUB_WORKSPACE/prototypes/regular-gallery-final-artifact"
+          transport="$GITHUB_WORKSPACE/prototypes/expert-community-publisher"
+          export PYTHONPATH="$proto:$transport:$GITHUB_WORKSPACE/scripts"
+          stage="$(mktemp -d "$RUNNER_TEMP/pointify-regular-wire.XXXXXX")"
+          trap 'rm -rf -- "$stage"' EXIT
+          cd "$stage"
+          printf '%s\n' "rules_version = '2'; service cloud.firestore { match /databases/{db}/documents { match /{doc=**} { allow read, write: if false; } } }" > firestore.rules
+          printf '%s\n' '{"firestore":{"rules":"firestore.rules"},"emulators":{"firestore":{"host":"127.0.0.1","port":8262},"ui":{"enabled":false}}}' > firebase.json
+          python -m pip install --disable-pip-version-check Pillow==13.0.0
+          npm install --no-audit --no-fund --ignore-scripts --no-save firebase-tools@15.0.0
+          GCLOUD_PROJECT=demo-pointify-regular-wire FIREBASE_CLI_DISABLE_UPDATE_CHECK=1 \
+            ./node_modules/.bin/firebase emulators:exec --only firestore --project demo-pointify-regular-wire \
+              'python -m unittest -v test_regular_firestore_wire_demo'
   scope:
     runs-on: ubuntu-latest
     timeout-minutes: 5

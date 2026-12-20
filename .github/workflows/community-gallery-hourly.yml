@@ -88,7 +88,7 @@ jobs:
           python3 -S - <<'PY'
           import os
           from pathlib import Path
-          from prepare_top_three_gallery_review import Unavailable, stage_current_catalog
+          from prepare_top_three_gallery_review import OidcReadUnavailable, Unavailable, stage_current_catalog
           from publish_github_gallery import validate_bundle
 
           def check(folder, _):
@@ -96,6 +96,8 @@ jobs:
               print(f"Verified {len(files) // 2} current public cursor asset pairs. Nothing was published.")
           try:
               stage_current_catalog(Path("README.md").read_text(encoding="utf-8"), os.environ, check)
+          except OidcReadUnavailable as error:
+              raise SystemExit(f"Catalog proof stopped ({error.stage}). Nothing was published.") from None
           except Unavailable:
               raise SystemExit("The live catalog did not return a complete verified bundle.") from None
           PY

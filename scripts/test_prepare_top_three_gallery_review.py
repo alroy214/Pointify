@@ -148,3 +148,30 @@ class CatalogReviewTest(TestCase):
         self.assertTrue(any(action == "stage" for action, _ in gh.calls))
         self.assertFalse(any(action == "delete" for action, _ in gh.calls))
         self.assertIn(OLD + ".svg", gh.current)
+
+    def test_diagnostics_never_echo_endpoint_or_credential(self):
+        sentinel = "credential_never_log_fixture"
+        addr = "https://unsafe.invalid/path?opaque=" + sentinel
+        for env, stage in (
+            (ENV | {"GITHUB_REF": "private-ref-never-log"}, "job-scope"),
+            (ENV, "oidc-endpoint-missing"),
+            (ENV | {"ACTIONS_ID_TOKEN_REQUEST_URL": addr}, "oidc-endpoint-rejected"),
+            (ENV | {"ACTIONS_ID_TOKEN_REQUEST_URL":
+                    "https://fixture.actions.githubusercontent.com/foo/oidctoken?opaque=" + sentinel},
+             "oidc-credential-missing"),
+        ):
+            with self.subTest(stage=stage), patch.object(client, "build_opener") as opener:
+                with self.assertRaises(client.OidcReadUnavailable) as caught:
+                    client._fetch(env)
+                opener.assert_not_called()
+            self.assertEqual(caught.exception.stage, stage)
+            self.assertNotIn(sentinel, str(caught.exception))
+            self.assertNotIn("private-ref-never-log", str(caught.exception))
+            self.assertNotIn("unsafe.invalid", str(caught.exception))
+
+    def test_stale_proof_has_fixed_non_data_stage(self):
+        callback = Mock()
+        with self.assertRaises(client.OidcReadUnavailable) as caught:
+            self.run_review([WIRE, dict(WIRE, proof="4" * 64)], callback)
+        self.assertEqual(caught.exception.stage, "snapshot-changed")
+        callback.assert_not_called()

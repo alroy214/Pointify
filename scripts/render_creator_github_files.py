@@ -174,7 +174,7 @@ def _library_image(stem, caption, width, *, square=False):
 
 # Public browse presentation only. Keep normal inventory and existing direct
 # pages intact; this is not a visibility or ownership change in Firebase.
-LIBRARY_CREATOR_PLACEHOLDER = "Creator: —"
+LIBRARY_CREATOR_PLACEHOLDER = "Creator: Sample cursor"
 LIBRARY_UNLISTED_STEMS = frozenset({
     "cursor-ce98afabef95e5a864d82e043b95a9ad9c91e3246dbaa80f5035eb9a91d5344d",
     "cursor-29cc4072fbdccbc17404c20d8a539023b5e98138f1b9d8969d53c90775ab2a42",

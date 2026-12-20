@@ -92,6 +92,27 @@ class CursorLibraryCandidateTest(unittest.TestCase):
                 candidate.LibraryCandidate(gh, MAIN).stage(FILES, (), ())
             self.assertTrue(all(method == "GET" for method, _, _ in gh.calls))
 
+    def test_only_previously_moderated_exact_retirement_can_stage_a_candidate_deletion(self):
+        stem = "cursor-" + "9" * 64
+        exact = "docs/community-cursor-library/cursors/" + stem + ".md"
+        for path, should_stage in ((exact, True), ("README.md", False),
+                                   (exact.replace("9", "8"), False)):
+            gh = GitHubFixture()
+            sink = candidate.LibraryCandidate(gh, MAIN)
+            with patch.object(sink, "read_moderated_stems", return_value=frozenset({stem})):
+                if not should_stage:
+                    with self.assertRaises(Unavailable):
+                        sink.stage(FILES, (path,), (stem,))
+                    self.assertEqual([], gh.calls)
+                    continue
+                self.assertEqual(81, sink.stage(FILES, (path,), (stem,)))
+            writes = [call for call in gh.calls if call[0] != "GET"]
+            deletion = writes[0][2]["tree"][-1]
+            self.assertEqual({"path": exact, "mode": "100644", "type": "blob", "sha": None}, deletion)
+            self.assertTrue(all(call[0] != "DELETE" and "releases" not in call[1] for call in writes))
+            self.assertEqual(("/git/refs/heads/" + candidate.BRANCH, False),
+                             (writes[2][1], writes[2][2]["force"]))
+
     def test_composition_never_opts_into_asset_write(self):
         gh = GitHubFixture()
         release = Mock()

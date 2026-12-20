@@ -11,6 +11,7 @@ MAIN = "refs/heads/main"
 REPO = "alroy214/Pointify"
 SHA = re.compile(r"[a-f0-9]{40}")
 MAX_FILES = 250
+MAX_BEHIND = 32
 MAX_BYTES = 1_000_000
 
 
@@ -92,8 +93,19 @@ class LibraryCandidate:
 
     def _candidate_ok(self, tip, desired_paths, stale_paths):
         if self.main == tip:
-            return set()
+            return tip, set()
         result = self.client.call("GET", f"/compare/{self.main}...{tip}")
+        if type(result) is dict and result.get("status") == "behind":
+            behind = result.get("behind_by")
+            base, merger = result.get("base_commit"), result.get("merge_base_commit")
+            if (type(base) is not dict or base.get("sha") != self.main
+                    or type(merger) is not dict or merger.get("sha") != tip
+                    or type(result.get("ahead_by")) is not int or result["ahead_by"] != 0
+                    or type(behind) is not int or not 1 <= behind <= MAX_BEHIND):
+                raise Unavailable()
+            # The preseed tip is a strict ancestor of this exact main. Base
+            # generated docs on main so the candidate update remains fast-forward.
+            return self.main, set()
         if (type(result) is not dict or result.get("status") != "ahead"
                 or result.get("merge_base_commit", {}).get("sha") != self.main
                 or result.get("behind_by") != 0 or type(result.get("files")) is not list
@@ -113,7 +125,7 @@ class LibraryCandidate:
                 pass  # Previously approved path still exists; the fresh plan retires it.
             elif path not in desired_paths or status not in ("added", "modified"):
                 raise Unavailable()
-        return removed
+        return tip, removed
 
     def _existing_review(self):
         query = urlencode({"state": "open", "head": "alroy214:" + BRANCH, "base": "main", "per_page": 2})
@@ -164,9 +176,9 @@ class LibraryCandidate:
         if sum(map(len, data.values())) > MAX_BYTES or self._ref(MAIN) != self.main:
             raise Unavailable()
         tip = self._ref(REF)
-        removed = self._candidate_ok(tip, data.keys(), stale)
+        parent, removed = self._candidate_ok(tip, data.keys(), stale)
         self._existing_review()
-        parent_tree = self._tree_for(tip)
+        parent_tree = self._tree_for(parent)
         tree = [{"path": path, "mode": "100644", "type": "blob", "content": payload.decode("utf-8")}
                 for path, payload in sorted(data.items())]
         # A null SHA changes only the candidate tree, never the source database or a release.
@@ -176,12 +188,12 @@ class LibraryCandidate:
         if self._ref(MAIN) != self.main or self._ref(REF) != tip:
             raise Unavailable()
         if next_tree == parent_tree:
-            if tip == self.main:
+            if parent == self.main:
                 return None
             return self._open_review() if self.open_review else tip
         commit = _sha(self.client.call("POST", "/git/commits", data={
             "message": "Stage a complete Pointify community cursor library for review",
-            "tree": next_tree, "parents": [tip],
+            "tree": next_tree, "parents": [parent],
         }).get("sha"))
         if self._ref(MAIN) != self.main or self._ref(REF) != tip:
             raise Unavailable()

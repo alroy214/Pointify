@@ -69,13 +69,13 @@ class RegularGalleryDispatchTest(unittest.TestCase):
             "trusted_dispatch": SimpleNamespace(DISPATCH=re.compile("unused"), make_dispatch_wsgi=None),
         }
 
-        def proof(*_args, **_kwargs):
+        def delivery(_db, stable, dispatch):
             self.assertEqual("committed", markers[-1])
             markers.append("attested")
-            return {"visibility": "retired"}
+            return "accepted" if dispatch({"kind": "regular", "stableId": stable}) else "pending"
 
         def invoke(app):
-            data = json.dumps({"incarnation": "1797724800:1"}).encode()
+            data = json.dumps({"incarnation": "1797724800:1", "deliveryReceipt": 1}).encode()
             result = b"".join(app({
                 "PATH_INFO": BASE + "regular/slots/1/reconcile", "REQUEST_METHOD": "POST",
                 "CONTENT_LENGTH": str(len(data)), "CONTENT_TYPE": "application/json",
@@ -92,9 +92,9 @@ class RegularGalleryDispatchTest(unittest.TestCase):
               patch("preview_mount.preview_claims",
                     return_value={"sub": "synthetic_owner", "auth_time": 1760000000, "email_verified": True}),
               patch("regular_publication_mount.staged_renderer", return_value=object()),
-              patch("regular_publication_mount.prepare_regular_reconcile",
-                    return_value=[selector_write]) as prepare,
-              patch("regular_publication_mount.read_trusted_regular_stable_visibility", side_effect=proof) as check,
+              patch("regular_publication_mount.prepare_regular_reconcile_delivery",
+                    return_value=(STABLE, [selector_write])) as prepare,
+              patch("regular_publication_mount.attempt_regular_delivery", side_effect=delivery) as check,
               patch("regular_gallery_dispatch.make_regular_gallery_dispatch", return_value=send) as make):
             self.assertEqual("404 Not Found", invoke(make_client_wsgi(None, "primary",
                                                                      regular_gallery_credential=token))[0])
@@ -107,15 +107,12 @@ class RegularGalleryDispatchTest(unittest.TestCase):
             token.assert_not_called()
             check.assert_not_called()
             db.failed = False
-            self.assertEqual(("200 OK", {"status": "reconciled"}), invoke(app))
+            self.assertEqual(("200 OK", {"status": "reconciled", "delivery": "accepted"}), invoke(app))
             self.assertEqual(["committed", "attested"], markers)
             self.assertEqual(event["stableId"], json.loads(sender.call_args.args[0].data)["inputs"]["gallery_operation"])
-            prepare.return_value = []
-            self.assertEqual("200 OK", invoke(app)[0])
-            self.assertEqual(1, sender.call_count)
-            prepare.return_value = [selector_write]
+            prepare.return_value = (STABLE, [])
             sender.side_effect = TimeoutError()
-            self.assertEqual(("200 OK", {"status": "reconciled"}), invoke(app))
+            self.assertEqual(("200 OK", {"status": "reconciled", "delivery": "pending"}), invoke(app))
             self.assertEqual(2, sender.call_count)
 
 

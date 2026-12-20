@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   regular-gallery-typed-sender-fixture:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'review/408-typed-regular-gallery-sender'
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'review/408-regular-durable-gallery-pending'
     permissions:
       contents: read
     runs-on: ubuntu-latest
@@ -29,7 +29,7 @@ jobs:
           host="$GITHUB_WORKSPACE/prototypes/expert-community-publisher"
           python -m pip install -r "$host/requirements.txt"
           PYTHONPATH="$host:$host/hosting:$host/hosting/render:$GITHUB_WORKSPACE/prototypes/regular-gallery-final-artifact:$GITHUB_WORKSPACE/scripts" \
-            python -m unittest -v test_regular_gallery_dispatch
+            python -m unittest -v test_regular_gallery_dispatch test_regular_gallery_delivery
   quality:
     uses: ./.github/workflows/code-quality.yml
   validate:

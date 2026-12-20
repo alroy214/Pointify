@@ -7,6 +7,7 @@ from firebase_gallery_attribution import UID, is_match, resolve_expert_owner
 from firebase_gallery_catalog import ID, Unavailable, timestamp
 from firebase_gallery_vector import Unavailable as InvalidVector, vector_profile
 from firebase_library_source_snapshot import COLLECTIONS, PREFIX, SECONDS, _name, _scan, _transaction
+from firebase_library_legacy_witness import MAX_LEGACY_CURRENT, read_legacy_public_regular_witness
 from firestore_server import FirestoreError, native_erasure_operation_path
 
 
@@ -82,7 +83,7 @@ def _current_public_row(db, tx, collection, source, owners):
     return True
 
 
-def _review_visible_sources(db, tx, check, *, note=lambda *_: None):
+def _review_visible_sources(db, tx, check, *, note=lambda *_: None, legacy_witnesses=None, guest_read=None):
     """Private in-transaction seam. Do not serialize the returned source rows."""
     if db.prefix != PREFIX or not _transaction(tx):
         raise Unavailable()
@@ -103,6 +104,18 @@ def _review_visible_sources(db, tx, check, *, note=lambda *_: None):
         current = []
         for row in rows:
             check()
+            if collection == "designs" and legacy_witnesses is not None:
+                ident = row.name.rsplit("/", 1)[-1]
+                (head,) = db.read(tx, ("regularGalleryHeads", ident), require_complete=True)
+                if head is None:
+                    witness = read_legacy_public_regular_witness(db, tx, row, guest_read=guest_read)
+                    if witness is not None:
+                        if len(legacy_witnesses) >= MAX_LEGACY_CURRENT:
+                            raise Unavailable()
+                        legacy_witnesses[ident] = (row, witness)
+                        current.append(row)
+                    check()
+                    continue
             if _current_public_row(db, tx, collection, row, owners):
                 current.append(row)
             check()

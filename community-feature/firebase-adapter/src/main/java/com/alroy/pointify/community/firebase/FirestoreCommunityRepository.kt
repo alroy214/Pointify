@@ -8,7 +8,11 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.Source
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.tasks.await
 import java.util.Locale
@@ -19,10 +23,22 @@ class FirestoreCommunityRepository internal constructor(
     environment: FirebaseEnvironment?,
     private val db: FirebaseFirestore,
     private val expertCatalogSource: ExpertPublicCatalogSource? = null,
+    private val regularFinalizer: ExpertRecipePublicationClient? = null,
 ) : CommunityCatalogRepository, CommunitySocialRepository, CommunityReportsRepository, CommunityTransferRepository, OwnPublicationsRepository, CommunityProfileRepository {
     constructor(app: FirebaseApp, environment: FirebaseEnvironment, expertCatalogSource: ExpertPublicCatalogSource? = null) :
         this(app, environment, CommunityFirebaseBootstrap.memoryFirestore(app, environment), expertCatalogSource)
+    internal constructor(
+        app: FirebaseApp,
+        environment: FirebaseEnvironment,
+        expertCatalogSource: ExpertPublicCatalogSource?,
+        regularFinalizer: ExpertRecipePublicationClient,
+    ) : this(
+        app, environment, CommunityFirebaseBootstrap.memoryFirestore(app, environment),
+        expertCatalogSource, regularFinalizer,
+    )
+
     init {
+        require(regularFinalizer == null || environment == FirebaseEnvironment.PREVIEW)
         if (environment == null) CommunityBuildIsolation.requireDemo(app, db)
         else {
             requireLiveApp(app, environment)
@@ -34,7 +50,12 @@ class FirestoreCommunityRepository internal constructor(
     private val sessionVerified = auth.currentUser?.isEmailVerified == true
     @Volatile private var closed = false
     private val displayNames = DisplayNameCache()
-    fun closeSession() { closed = true; displayNames.clear() }
+    private val regularBackground = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    fun closeSession() {
+        closed = true
+        regularBackground.cancel()
+        displayNames.clear()
+    }
     private val designs get() = db.collection("designs")
     private val profiles get() = db.collection("profiles")
     private fun viewer(): String? { sameSession(sessionUid); return sessionUid }
@@ -387,26 +408,70 @@ class FirestoreCommunityRepository internal constructor(
     }
 
     override suspend fun publishDraft(id: String) {
-        val viewer = uid()
-        designs.document(pathSegment(id)).update(firstVectorPublication()).await()
-        sameSession(viewer)
+        if (regularFinalizer != null) {
+            publishReviewedDraft(id)
+        } else {
+            val viewer = uid()
+            designs.document(pathSegment(id)).update(firstVectorPublication()).await()
+            sameSession(viewer)
+        }
     }
 
-    override suspend fun publishDraftWithIncarnation(id: String, expected: CommunityPointer): String {
+    override suspend fun publishDraftWithIncarnation(
+        id: String, expected: CommunityPointer,
+    ): String = publishReviewedDraft(id, expected = expected)
+
+    private suspend fun publishReviewedDraft(
+        id: String,
+        expected: CommunityPointer? = null,
+        revision: String? = null,
+    ): String {
         val viewer = uid()
-        val ref = designs.document(pathSegment(id))
-        val incarnation = db.runTransaction { tx ->
+        val marker = designs.document(pathSegment(id))
+        val operationId = regularFinalizer?.let { newRegularPublicationOperationId() }
+        val (incarnation, slotNumber) = db.runTransaction { transaction ->
             sameSession(viewer)
-            val draft = tx.get(ref)
+            val draft = transaction.get(marker)
             val slot = checkNotNull(draft.getString("slot"))
-            check(slot.toIntOrNull()?.let { it in 1..10 } == true)
+            val number = checkNotNull(slot.toIntOrNull())
+            check(number in 1..10 && slot == number.toString())
             check(draft.id == viewer + "_" + slot && draft.getString("ownerUid") == viewer)
-            check(draftPublishRevision(draft) != null && draft.communityPointer() == expected)
+            val currentRevision = checkNotNull(draftPublishRevision(draft))
+            check(revision == null || revision == currentRevision)
+            check(expected == null || draft.communityPointer() == expected)
             val created = checkNotNull(publicationIncarnation(draft))
-            tx.update(ref, firstVectorPublication())
-            created
+            if (operationId == null) {
+                transaction.update(marker, firstVectorPublication())
+            } else {
+                check(sessionVerified && auth.currentUser?.isEmailVerified == true)
+                check(!draft.contains("publishedAt"))
+                val writes = regularFirstPublicationWrites(
+                    marker.id, operationId, FieldValue.serverTimestamp(),
+                )
+                transaction.update(marker, writes.marker)
+                val head = db.collection("regularGalleryHeads").document(marker.id)
+                transaction.set(head, writes.head)
+                transaction.set(
+                    db.collection("regularGalleryOperations").document(operationId),
+                    writes.receipt,
+                )
+            }
+            created to number
         }.await()
         sameSession(viewer)
+        val finalize = regularFinalizer
+        if (operationId != null && finalize != null) {
+            val committed = CommittedRegularPublication(slotNumber, operationId)
+            regularBackground.launch {
+                finalizeRegularAfterCommit(
+                    committed, viewer,
+                    submit = { publication, owner ->
+                        sameSession(owner)
+                        finalize.finalizeRegular(publication, owner)
+                    },
+                )
+            }
+        }
         return incarnation
     }
 
@@ -458,18 +523,7 @@ class FirestoreCommunityRepository internal constructor(
 
     // Existing owned draft → published transition, only after an explicit detail action.
     override suspend fun publishOwnDraft(id: String, revision: String) {
-        val viewer = uid()
-        val ref = designs.document(pathSegment(id))
-        db.runTransaction { tx ->
-            sameSession(viewer)
-            val current = tx.get(ref)
-            val slot = current.getString("slot")
-            check(slot?.toIntOrNull()?.let { it in 1..10 } == true)
-            check(current.id == viewer + "_" + slot && current.getString("ownerUid") == viewer)
-            check(draftPublishRevision(current) == revision)
-            tx.update(ref, firstVectorPublication())
-        }.await()
-        sameSession(viewer)
+        publishReviewedDraft(id, revision = revision)
     }
 
     private fun draftPublishRevision(doc: com.google.firebase.firestore.DocumentSnapshot): String? {
@@ -489,7 +543,7 @@ class FirestoreCommunityRepository internal constructor(
         val viewer = uid()
         val generation = auth.currentUser?.metadata?.creationTimestamp?.takeIf { it > 0 }
         val ref = designs.document(pathSegment(id))
-        suspend fun attempt(proofGeneration: Long?) {
+        suspend fun attempt(proofGeneration: Long?): CommittedRegularVisibility? =
             db.runTransaction { tx ->
                 sameSession(viewer)
                 check(auth.currentUser?.metadata?.creationTimestamp?.takeIf { it > 0 } == generation)
@@ -498,16 +552,23 @@ class FirestoreCommunityRepository internal constructor(
                 check(slot?.toIntOrNull()?.let { it in 1..10 } == true)
                 check(current.id == viewer + "_" + slot && current.getString("ownerUid") == viewer)
                 val snapshot = manualVisibilitySnapshot(current, generation)
-                tx.update(
-                    ref,
-                    ownerVisibilityWrite(
-                        snapshot, restore, proofGeneration,
-                        FieldValue.serverTimestamp(), FieldValue.delete(),
-                    )
+                val mutation = ownerVisibilityWrite(
+                    snapshot, restore, proofGeneration,
+                    FieldValue.serverTimestamp(), FieldValue.delete(),
                 )
+                tx.update(ref, mutation)
+                if (regularFinalizer != null && sessionVerified &&
+                    current.getLong("version") == 1L && current.getBoolean("hasImage") == false
+                ) {
+                    regularVisibilityReconcileHint(
+                        slot, snapshot.status, mutation["status"],
+                        publicationIncarnation(current),
+                    )
+                } else {
+                    null
+                }
             }.await()
-        }
-        try {
+        val committed = try {
             attempt(null)
         } catch (e: com.google.firebase.firestore.FirebaseFirestoreException) {
             if (restore || generation == null ||
@@ -517,6 +578,16 @@ class FirestoreCommunityRepository internal constructor(
             attempt(generation)
         }
         sameSession(viewer)
+        val finalize = regularFinalizer
+        if (committed != null && finalize != null) {
+            regularBackground.launch {
+                settleRegularMutation {
+                    sameSession(viewer)
+                    check(auth.currentUser?.metadata?.creationTimestamp?.takeIf { it > 0 } == generation)
+                    finalize.reconcileRegularVisibility(committed, viewer)
+                }
+            }
+        }
     }
 
     private fun manualHidePrior(current: DocumentSnapshot, generation: Long?): String? =

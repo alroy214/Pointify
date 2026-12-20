@@ -20,15 +20,23 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          tag=pointify-pr-507-50654620343-1
+          tag=pointify-pr-254-50519725855-1
           api="https://api.github.com/repos/alroy214/Pointify/releases/tags/$tag"
           url=$(curl -fsS --max-time 30 --proto '=https' "$api" | jq -er --arg tag "$tag" '
             select(.tag_name == $tag and .prerelease == true and .draft == false)
-            | [.assets[] | select(.name | test("^Pointify[.]0[.]2[.][0-9]+[.]Preview[.]1262[.]apk$"))]
+            | [.assets[] | select(.name | . == "Pointify.0.2.32.Preview.1020.apk")]
             | select(length == 1) | .[0].browser_download_url')
           [[ "$url" == "https://github.com/alroy214/Pointify/releases/download/$tag/"*.apk ]]
-          curl -fLSs --max-time 180 --proto '=https' --proto-redir '=https' --max-filesize 150000000 "$url" -o "$RUNNER_TEMP/pointify-1262.apk"
-          printf '%s  %s\n' a8fff717d6e090a84e1c5fa9712c60d631bd53f3f055039767ef0f0b7adc5c84 "$RUNNER_TEMP/pointify-1262.apk" | sha256sum -c
+          curl -fLSs --max-time 180 --proto '=https' --proto-redir '=https' --max-filesize 150000000 "$url" -o "$RUNNER_TEMP/pointify-1020.apk"
+          printf '%s  %s\n' 39a68fa7342e85e2c4f027ea5de86f0feb673e37b8a3c6fdd09bb13f48a0ba1e "$RUNNER_TEMP/pointify-1020.apk" | sha256sum -c
+          python3 - "$RUNNER_TEMP/pointify-1020.apk" <<'PYAPK'
+          import sys
+          import zipfile
+
+          with zipfile.ZipFile(sys.argv[1]) as apk:
+              if apk.namelist().count("assets/pointify-community-preview.json") != 1:
+                  raise SystemExit("Exact signed APK lacks native Community configuration.")
+          PYAPK
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
@@ -45,4 +53,4 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: python3 scripts/rehearse_pixel_otter_inventory.py "$RUNNER_TEMP/pointify-1262.apk"
+          script: python3 scripts/rehearse_pixel_otter_inventory.py "$RUNNER_TEMP/pointify-1020.apk"

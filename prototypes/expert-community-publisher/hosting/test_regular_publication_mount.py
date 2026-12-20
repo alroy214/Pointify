@@ -17,7 +17,7 @@ from expert_media_ingest import MAX_BYTES
 from firebase_gallery_vector import Unavailable
 from firestore_server import Document, Firestore, Timestamp, decode_fields, native_erasure_operation_path
 from preview_mount import PROJECT, make_client_wsgi
-from regular_firestore_contract import read_trusted_regular_stable_visibility
+from regular_firestore_contract import read_trusted_regular_stable_assets, read_trusted_regular_stable_visibility
 from regular_publication_mount import _bounded_child, staged_renderer
 from render_wsgi import create_render_wsgi
 
@@ -74,14 +74,14 @@ class FixtureFirestore:
         self.transactions.append(tx)
         result, writes = callback(tx)
         if writes:
-            assert not read_only and len(writes) in (1, 5)
+            assert not read_only and len(writes) in (1, 6)
             for write in writes:
                 name = write["update"]["name"].split("/documents/", 1)[1]
                 key = tuple(name.split("/", 1))
                 existing = self.records.get(key)
                 expected = {"exists": False} if existing is None else {"updateTime": existing.version}
                 assert write["currentDocument"] == expected
-                commit = COMMIT if len(writes) == 5 else f"2026-12-20T00:00:01.{len(self.commits):03}Z"
+                commit = COMMIT if len(writes) == 6 else f"2026-12-20T00:00:01.{len(self.commits):03}Z"
                 self.records[key] = Document(commit, decode_fields(write["update"]["fields"]))
             self.commits.append(writes)
         return result
@@ -312,6 +312,53 @@ class RegularRenderMountTests(unittest.TestCase):
         db.records[(parent, erase.upper())] = Document(hidden_at, {"state": "pending"})
         with self.assertRaises(Unavailable):
             read_trusted_regular_stable_visibility(db, stable_id, enabled=True)
+
+    def test_authoritative_assets_are_exact_saved_bytes_and_legacy_proof_is_unchanged(self):
+        db = FixtureFirestore()
+        self.assertEqual(self.request(db), ("200 OK", b'{"status":"ready"}'))
+        reverse, = (key for key in db.records if key[0] == "regularGalleryStableReverse")
+        stable = reverse[1]
+        png, = (row for key, row in db.records.items() if key[0] == "regularGalleryCanonicalPng")
+        key, = (key for key in db.records if key[0] == "regularGalleryCanonicalProfile")
+        profile = db.records[key]
+        self.assertEqual(png.version, profile.version)
+        assets = read_trusted_regular_stable_assets(db, stable, enabled=True)
+        self.assertEqual(set(assets), {"visibility", "pngSha256", "profileSha256", "png", "profile"})
+        self.assertIs(assets["png"], png.fields["png"])
+        self.assertIs(assets["profile"], profile.fields["profile"])
+        self.assertEqual(sha256(assets["png"]).hexdigest(), assets["pngSha256"])
+        self.assertEqual(sha256(assets["profile"]).hexdigest(), assets["profileSha256"])
+        self.assertEqual(json.loads(assets["profile"])["format"], "pointify-profile")
+
+        # Firestore map order is not provenance; identical vector values produce the same exact sidecar.
+        marker = db.records[db.design]
+        reversed_pointer = dict(reversed(list(marker.fields["pointer"].items())))
+        db.records[db.design] = Document(marker.version, marker.fields | {"pointer": reversed_pointer})
+        self.assertEqual(read_trusted_regular_stable_assets(db, stable, enabled=True), assets)
+
+        db.records[key] = Document(profile.version, profile.fields | {"profile": b"new bytes"})
+        with self.assertRaises(Unavailable):
+            read_trusted_regular_stable_assets(db, stable, enabled=True)
+        db.records.pop(key)
+        with self.assertRaises(Unavailable):
+            read_trusted_regular_stable_assets(db, stable, enabled=True)
+        proof = read_trusted_regular_stable_visibility(db, stable, enabled=True)
+        self.assertEqual(proof, {k: v for k, v in assets.items() if k not in ("png", "profile")})
+        self.assertEqual(self.request(db), ("200 OK", b'{"status":"ready"}'))
+        self.assertNotIn(key, db.records)
+        self.assertEqual(len(db.commits), 1)
+
+        hidden_at = "2026-12-20T00:00:02Z"
+        db.records[db.design] = Document(hidden_at, marker.fields | {
+            "status": "hidden", "updatedAt": Timestamp(hidden_at),
+            "ownerManualHide": {"prior": "published", "generationMs": None,
+                                "incarnation": Timestamp(CREATED), "hiddenAt": Timestamp(hidden_at)},
+        })
+        self.assertEqual(read_trusted_regular_stable_assets(db, stable, enabled=True), {"visibility": "retired"})
+        parent, erase = native_erasure_operation_path(UID)
+        db.records[(parent, erase.upper())] = Document(hidden_at, {"state": "pending"})
+        with self.assertRaises(Unavailable):
+            read_trusted_regular_stable_assets(db, stable, enabled=True)
 
     def test_isolated_process_output_limit(self):
         # Controlled test program is sent to the child stdin only. No bundle or network is needed.

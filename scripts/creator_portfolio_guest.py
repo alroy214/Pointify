@@ -1,0 +1,215 @@
+"""Existing Render guest projection for one enrolled, current creator generation."""
+from datetime import datetime, timezone
+from hashlib import sha256
+from hmac import digest
+import json
+import re
+from time import monotonic
+from unicodedata import category
+
+from creator_portfolio_enrollment import ALIAS, CreatorEnrollmentUnavailable, resolve_creator_enrollment
+from firebase_gallery_artifacts import _expert_png, profile_artifact
+from firebase_gallery_attribution import resolve_expert_owner
+from firebase_gallery_catalog import Unavailable, timestamp
+from firestore_server import Timestamp, decode_fields
+from regular_firestore_contract import read_current_regular_catalog_assets
+
+ITEM_LIMIT = 24
+PAGE = 10
+HEX = re.compile(r"[a-f0-9]{64}")
+ROUTE_PREFIX = "/api/expert/v2/creator/"
+ROUTE = re.compile(ROUTE_PREFIX + r"([a-f0-9]{32})/(regular|expert)/(latest|[a-f0-9]{32})(\.png)?")
+EXPERT_FIELDS = ("ownerKey", "status", "publicationVisibility", "publishedAt")
+
+
+def _born(scope):
+    seconds, milli = divmod(scope.generation, 1000)
+    value = datetime.fromtimestamp(seconds, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+    return timestamp(f"{value}.{milli:03d}Z")
+
+
+def _regular(db, tx, scope, check):
+    paths = [("designs", scope.uid + "_" + str(slot)) for slot in range(1, 11)]
+    rows = db.read(
+        tx, *paths, mask=["ownerUid", "slot", "status", "publishedAt", "createdAt"], require_complete=True,
+    )
+    for slot, ((_, ident), row) in enumerate(zip(paths, rows, strict=True), 1):
+        check()
+        if row is None or row.fields.get("status") == "hidden":
+            continue
+        data = row.fields
+        if data.get("ownerUid") != scope.uid or data.get("slot") != str(slot):
+            raise Unavailable()
+        if data.get("status") in {"draft", "withdrawn", "deleted"}:
+            continue
+        created, date = data.get("createdAt"), data.get("publishedAt")
+        if (data.get("status") != "published" or type(created) is not Timestamp or type(date) is not Timestamp
+                or timestamp(created.value) < _born(scope) or timestamp(date.value) < timestamp(created.value)):
+            raise Unavailable()
+        asset = read_current_regular_catalog_assets(db, tx, ident, source_version=row.version, published_at=date.value)
+        descriptor = asset["descriptor"]
+        if (descriptor["kind"] != "vector" or type(descriptor["caption"]) is not str
+                or not 1 <= len(descriptor["caption"]) <= 80):
+            raise Unavailable()
+        yield ident, descriptor["caption"], date.value, asset["pngSha256"], asset["png"]
+
+
+def _scan_expert(db, tx, owner_key):
+    query = {
+        "from": [{"collectionId": "expertV2PublicMedia"}],
+        "select": {"fields": [{"fieldPath": key} for key in EXPERT_FIELDS]},
+        "where": {"fieldFilter": {"field": {"fieldPath": "ownerKey"}, "op": "EQUAL",
+                                  "value": {"stringValue": owner_key}}},
+        "limit": ITEM_LIMIT + 1,
+    }
+    rows = db.request("POST", ":runQuery", {"transaction": tx, "structuredQuery": query})
+    if type(rows) is not list or not rows or len(rows) > ITEM_LIMIT + 2:
+        raise Unavailable()
+    seen = set()
+    result = []
+    for i, row in enumerate(rows):
+        if type(row) is not dict or type(row.get("readTime")) is not str:
+            raise Unavailable()
+        if "document" not in row:
+            if i != len(rows) - 1:
+                raise Unavailable()
+            continue
+        doc = row["document"]
+        ident = doc["name"].rsplit("/", 1)[-1]
+        data = decode_fields(doc["fields"])
+        if (HEX.fullmatch(ident) is None or doc["name"] != db.path(("expertV2PublicMedia", ident))
+                or ident in seen or data.get("ownerKey") != owner_key or not data.keys() <= set(EXPERT_FIELDS)):
+            raise Unavailable()
+        seen.add(ident)
+        result.append((ident, doc["createTime"], doc["updateTime"], data))
+    if len(result) > ITEM_LIMIT:
+        raise Unavailable()
+    return result
+
+
+def _experts(db, tx, scope, check):
+    policy, = db.read(tx, ("config", "expertRecipeQueue"), mask=["enabled"], require_complete=True)
+    if policy is None or policy.fields.get("enabled") is not True:
+        raise Unavailable()
+    owner_key = sha256(scope.uid.encode("ascii")).hexdigest()
+    for ident, created, version, data in _scan_expert(db, tx, owner_key):
+        check()
+        status, visibility = data.get("status"), data.get("publicationVisibility", "visible")
+        if status in ("hidden", "withdrawn", "deleted") or visibility == "hidden":
+            continue
+        if (status != "published" or visibility != "visible" or timestamp(created) < _born(scope)
+                or timestamp(version) < timestamp(created)):
+            raise Unavailable()
+        if resolve_expert_owner(db, tx, ident, owner_key, require_complete=True) != scope.uid:
+            raise Unavailable()
+        date = data.get("publishedAt")
+        if "publishedAt" in data and (type(date) is not Timestamp
+                                      or timestamp(date.value) < _born(scope)
+                                      or timestamp(date.value) > timestamp(version)):
+            raise Unavailable()
+        (row,) = db.read(tx, ("expertV2PublicMedia", ident),
+                         mask=[*EXPERT_FIELDS, "mime", "payload", "sha256", "hotspotX", "hotspotY"],
+                         require_complete=True)
+        if (row is None or row.version != version
+                or {key: row.fields[key] for key in EXPERT_FIELDS if key in row.fields} != data):
+            raise Unavailable()
+        png = _expert_png(row.fields)
+        profile_artifact("expert", row.fields, owner_visible=True)
+        yield ident, "Expert", date.value if date else None, sha256(png).hexdigest(), png
+
+
+def _opaque(scope, *parts):
+    data = ("pointify-creator-read-v1\n" + scope.alias + "\n" + "\n".join(parts)).encode("ascii")
+    return digest(scope.cursor_key, data, "sha256").hex()[:32]
+
+
+def _safe_row(scope, kind, proof):
+    source, title, date, image, png = proof
+    if (type(title) is not str or not 1 <= len(title) <= 80 or any(category(c).startswith("C") for c in title)
+            or type(image) is not str or HEX.fullmatch(image) is None
+            or type(png) is not bytes or not 0 < len(png) <= 262_144 or sha256(png).hexdigest() != image):
+        raise Unavailable()
+    ident = _opaque(scope, kind, source)
+    return {"id": ident, "kind": kind, "title": title, "publishedAt": date, "imageSha256": image}, png
+
+
+def read_creator_page(db, alias, kind, cursor, *, image=False, clock=monotonic):
+    """Always one exact read-only snapshot; no public state or caller owner IDs."""
+    if (type(alias) is not str or ALIAS.fullmatch(alias) is None or kind not in ("regular", "expert")
+            or (cursor is not None and (type(cursor) is not str or ALIAS.fullmatch(cursor) is None))
+            or (image and cursor is None)):
+        raise Unavailable()
+    deadline = clock() + 20
+
+    def check():
+        if clock() >= deadline:
+            raise TimeoutError()
+
+    def read(tx):
+        scope = resolve_creator_enrollment(db, tx, alias)
+        sections, payloads = {}, {}
+        for label, loader in (("regular", _regular), ("expert", _experts)):
+            pairs = [_safe_row(scope, label, proof) for proof in loader(db, tx, scope, check)]
+            section = [row for row, _ in pairs]
+            payloads[label] = {row["id"]: png for row, png in pairs}
+            if len({row["id"] for row in section}) != len(section):
+                raise Unavailable()
+            section.sort(key=lambda row: (
+                row["publishedAt"] is not None,
+                timestamp(row["publishedAt"]) if row["publishedAt"] is not None else ("", ""),
+                row["id"],
+            ), reverse=True)
+            sections[label] = section
+        if not any(sections.values()):
+            raise Unavailable()  # An alias alone never grants a public identity.
+        if image:
+            payload = payloads[kind].get(cursor)
+            if payload is None:
+                raise Unavailable()
+            check()
+            return payload, []
+        rows = sections[kind]
+        proof = sha256(json.dumps(sections, sort_keys=True, separators=(",", ":")).encode("ascii")).hexdigest()
+        boundaries = [None] + [_opaque(scope, "page", kind, proof, str(i)) for i in range(PAGE, len(rows), PAGE)]
+        if cursor not in boundaries:
+            raise Unavailable()
+        index = boundaries.index(cursor)
+        check()
+        return {
+            "alias": scope.alias, "name": scope.public_name, "kind": kind, "cursor": cursor,
+            "revision": _opaque(scope, "revision", proof),
+            "items": rows[index * PAGE:(index + 1) * PAGE],
+            "next": boundaries[index + 1] if index + 1 < len(boundaries) else None,
+        }, []
+
+    result = db.transact(read, read_only=True)
+    check()
+    return result
+
+
+def make_creator_guest_wsgi(db_factory):
+    def respond(start, status, data):
+        body = json.dumps(data, ensure_ascii=True, separators=(",", ":")).encode("ascii")
+        start(status, [("Content-Type", "application/json"), ("Cache-Control", "no-store"),
+                       ("Content-Length", str(len(body))), ("X-Content-Type-Options", "nosniff")])
+        return [body]
+
+    def app(env, start):
+        match = ROUTE.fullmatch(env.get("PATH_INFO", ""))
+        if (match is None or env.get("REQUEST_METHOD") != "GET" or env.get("QUERY_STRING")
+                or env.get("CONTENT_LENGTH") not in (None, "", "0") or env.get("HTTP_TRANSFER_ENCODING")):
+            return respond(start, "404 Not Found", {"status": "not_found"})
+        alias, kind, cursor, image = match.groups()
+        try:
+            data = read_creator_page(db_factory(), alias, kind, None if cursor == "latest" else cursor,
+                                     image=image is not None)
+        except (Unavailable, CreatorEnrollmentUnavailable):
+            return respond(start, "404 Not Found", {"status": "not_found"})
+        except Exception:
+            return respond(start, "503 Service Unavailable", {"status": "unavailable"})
+        if image:
+            start("200 OK", [("Content-Type", "image/png"), ("Cache-Control", "no-store"),
+                             ("Content-Length", str(len(data))), ("X-Content-Type-Options", "nosniff")])
+            return [data]
+        return respond(start, "200 OK", data)
+    return app

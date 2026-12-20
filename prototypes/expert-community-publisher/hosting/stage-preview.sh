@@ -27,7 +27,7 @@ cp "$root/requirements.txt" "$dest/requirements.txt"
 printf 'google-auth==2.45.0\nrequests==2.32.5\n' >> "$dest/requirements.txt"
 if [[ "$platform" == render ]]; then
   cp "$repo/scripts"/firebase_gallery_{catalog,projection,sources,attribution,vector,artifacts,render_guest}.py "$dest/"
-  cp "$repo/scripts/firebase_gallery_regular_png.py" "$dest/"
+  cp "$repo/scripts"/{firebase_gallery_regular_png,creator_portfolio_guest}.py "$dest/"
   cp "$repo/scripts/firebase_library_legacy_assets.py" "$dest/"
   cp "$repo/scripts"/firebase_library_{exact_top,source_snapshot,visibility_review,transport_scope,legacy_witness}.py "$dest/"
   # Private manifest delegate only; existing Render start does not mount it.

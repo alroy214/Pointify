@@ -167,8 +167,12 @@ class StudioNavigationTest {
         compose.onNodeWithTag("studio-back").assertIsDisplayed()
         compose.onNodeWithTag("studio-main-scroll").assertDoesNotExist()
 
-        select("Library")
-        mainList().assertIsDisplayed()
+        try {
+            select("Library")
+            mainList().assertIsDisplayed()
+        } catch (failure: ComposeTimeoutException) {
+            throw AssertionError("Settings detail to Library timed out: ${settingsExitEvidence()}", failure)
+        }
         assertEquals(pointers, scrollPosition("studio-main-scroll"), 2f)
 
         if (COMMUNITY_TABLET_ENABLED) {
@@ -181,6 +185,19 @@ class StudioNavigationTest {
             compose.onNodeWithTag("studio-back").assertIsDisplayed()
             compose.onNodeWithTag("studio-main-scroll").assertDoesNotExist()
         }
+    }
+
+    private fun settingsExitEvidence(): String {
+        fun count(tag: String) =
+            compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().size
+
+        fun selected(tag: String) =
+            compose.onAllNodes(hasTestTag(tag) and isSelected()).fetchSemanticsNodes().isNotEmpty()
+
+        return "librarySelected=${selected("nav-Library")}, " +
+            "settingsSelected=${selected("nav-Settings")}, backCount=${count("studio-back")}, " +
+            "homeCount=${count("studio-main-scroll")}, " +
+            "positioningCount=${count("studio-home-positioning")}"
     }
 
     @Test fun settingsNavigationReachesNaturalContentEnd() {

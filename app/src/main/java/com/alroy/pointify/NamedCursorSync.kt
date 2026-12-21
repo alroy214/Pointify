@@ -85,42 +85,49 @@ internal class NamedCursorSync(
             val (revision, list) = repository.read()
             if (!active()) return@recoverOperation
             profiles = list
-            requiresEnrollment = revision == null && list.isEmpty() && pending == 0
-            val current = choice.get()
-            if (current != null &&
-                list.any { it.id == current.scope.profileId }
-            ) {
-                awaitOutbox(current)
+            requiresEnrollment = revision == null && list.isEmpty() && remembered == null
+            if (requiresEnrollment) {
+                initializeNewBank()
+            } else {
+                resumeKnownProfile(list)
             }
             failed = false
         }
     }
 
-    suspend fun start() = serial.withLock {
-        recoverOperation(onFailure = { failed = true }) {
-            check(requiresEnrollment && networkAllowed() && active())
-            val (before, existing) = repository.read()
-            if (before != null) {
-                profiles = existing
-                requiresEnrollment = false
-                failed = false
-                return@recoverOperation
-            }
-            check(existing.isEmpty())
-            val id =
-                withContext(Dispatchers.IO) {
-                    installed.defaultProfile(bound.account).profileId
-                }
-            val name = recoverOperation(onFailure = { "Device" }) {
-                validateProfileName(Build.MODEL.trim().take(PointerLimits.MAX_NAME_LENGTH))
-            }
-            val legacy = gateway.review(bound.session)?.bytes
-            val initial =
-                withContext(Dispatchers.IO) { legacy?.let(::encodeNamedLegacyMigration) }
-            // The Firestore transaction and rules enforce generation, fences and create-only revision.
+    suspend fun start() = load()
+
+    /** Create the private account bank once; never turn an existing bank into a migration target. */
+    private suspend fun initializeNewBank() {
+        check(requiresEnrollment && networkAllowed() && active())
+        val id = withContext(Dispatchers.IO) { installed.defaultProfile(bound.account).profileId }
+        val name = recoverOperation(onFailure = { "Device" }) {
+            validateProfileName(Build.MODEL.trim().take(PointerLimits.MAX_NAME_LENGTH))
+        }
+        val legacy = gateway.review(bound.session)?.bytes
+        val initial = withContext(Dispatchers.IO) { legacy?.let(::encodeNamedLegacyMigration) }
+        try {
+            // The transaction and rules enforce a create-only revision and current account.
             createFrom(null, emptyList(), id, name, initial)
-            requiresEnrollment = false
-            failed = false
+        } catch (_: NamedCursorRevisionConflict) {
+            val (revision, concurrent) = repository.read()
+            check(revision != null)
+            profiles = concurrent
+            resumeKnownProfile(concurrent)
+        }
+        requiresEnrollment = false
+    }
+
+    /** A lost setup response can leave our device ID in the bank before selection was recorded. */
+    private suspend fun resumeKnownProfile(list: List<NamedCursorProfile>) {
+        val current = choice.get()
+        if (current != null) {
+            if (list.any { it.id == current.scope.profileId }) awaitOutbox(current)
+            return
+        }
+        val known = withContext(Dispatchers.IO) { installed.rememberedDefaultScope(bound.account) }
+        if (known != null && list.any { it.id == known.profileId }) {
+            persistSelection(known.profileId, list)
         }
     }
 

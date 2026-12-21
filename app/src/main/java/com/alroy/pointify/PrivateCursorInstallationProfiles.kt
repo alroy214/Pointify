@@ -29,6 +29,15 @@ internal class PrivateCursorInstallationProfiles(private val directory: File) {
         PrivateCursorScope(account.uid, account.createdAtMillis, id)
     }
 
+    /** Read the previously generated default ID without creating one for an existing bank. */
+    internal fun rememberedDefaultScope(account: PrivateCursorAccount): PrivateCursorScope? =
+        synchronized(lock) {
+            val file = profileFile(account)
+            if (!file.existsWithBackup()) null else {
+                PrivateCursorScope(account.uid, account.createdAtMillis, file.readId())
+            }
+        }
+
     /** The verified list must be for this exact account incarnation, not a cached previous sign-in. */
     fun rememberSelection(
         account: PrivateCursorAccount,

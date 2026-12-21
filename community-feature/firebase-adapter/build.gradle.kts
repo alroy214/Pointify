@@ -1,8 +1,15 @@
 plugins {
     id("com.android.library")
 }
+val ownerMintDiagnostic = providers.gradleProperty("pointifyOwnerMintDiagnostic").orNull == "true"
+require(!ownerMintDiagnostic || rootProject.name == "Pointify") {
+    "Owner reconciliation cannot be built as a standalone adapter."
+}
 android {
     namespace = "com.alroy.pointify.community.firebase"
+    if (ownerMintDiagnostic) {
+        sourceSets.getByName("debug").kotlin.directories += "src/ownerMintDiagnostic/kotlin"
+    }
     compileSdk {
         version = release(37) { minorApiLevel = 0 }
     }

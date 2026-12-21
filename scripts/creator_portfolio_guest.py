@@ -14,7 +14,8 @@ from firebase_gallery_catalog import Unavailable, timestamp
 from firestore_server import Timestamp, decode_fields
 from regular_firestore_contract import read_current_regular_catalog_assets
 
-ITEM_LIMIT = 24
+EXPERT_SCAN_PAGE = 16
+EXPERT_SCAN_MAX_PAGES = 8
 PAGE = 10
 HEX = re.compile(r"[a-f0-9]{64}")
 ROUTE_PREFIX = "/api/expert/v2/creator/"
@@ -54,37 +55,47 @@ def _regular(db, tx, scope, check):
         yield ident, descriptor["caption"], date.value, asset["pngSha256"], asset["png"]
 
 
-def _scan_expert(db, tx, owner_key):
+def _scan_expert(db, tx, owner_key, check):
     query = {
         "from": [{"collectionId": "expertV2PublicMedia"}],
         "select": {"fields": [{"fieldPath": key} for key in EXPERT_FIELDS]},
         "where": {"fieldFilter": {"field": {"fieldPath": "ownerKey"}, "op": "EQUAL",
                                   "value": {"stringValue": owner_key}}},
-        "limit": ITEM_LIMIT + 1,
+        "orderBy": [{"field": {"fieldPath": "__name__"}, "direction": "ASCENDING"}],
+        "limit": EXPERT_SCAN_PAGE,
     }
-    rows = db.request("POST", ":runQuery", {"transaction": tx, "structuredQuery": query})
-    if type(rows) is not list or not rows or len(rows) > ITEM_LIMIT + 2:
-        raise Unavailable()
-    seen = set()
+    previous = None
     result = []
-    for i, row in enumerate(rows):
-        if type(row) is not dict or type(row.get("readTime")) is not str:
+    for _ in range(EXPERT_SCAN_MAX_PAGES):
+        check()
+        rows = db.request("POST", ":runQuery", {"transaction": tx, "structuredQuery": query})
+        if type(rows) is not list or not rows or len(rows) > EXPERT_SCAN_PAGE + 1:
             raise Unavailable()
-        if "document" not in row:
-            if i != len(rows) - 1:
+        count = 0
+        for i, row in enumerate(rows):
+            if type(row) is not dict or type(row.get("readTime")) is not str:
                 raise Unavailable()
-            continue
-        doc = row["document"]
-        ident = doc["name"].rsplit("/", 1)[-1]
-        data = decode_fields(doc["fields"])
-        if (HEX.fullmatch(ident) is None or doc["name"] != db.path(("expertV2PublicMedia", ident))
-                or ident in seen or data.get("ownerKey") != owner_key or not data.keys() <= set(EXPERT_FIELDS)):
+            if "document" not in row:
+                if i != len(rows) - 1:
+                    raise Unavailable()
+                continue
+            doc = row["document"]
+            name = doc["name"]
+            ident = name.rsplit("/", 1)[-1]
+            data = decode_fields(doc["fields"])
+            if (HEX.fullmatch(ident) is None or name != db.path(("expertV2PublicMedia", ident))
+                    or (previous is not None and name <= previous)
+                    or data.get("ownerKey") != owner_key or not data.keys() <= set(EXPERT_FIELDS)):
+                raise Unavailable()
+            previous = name
+            count += 1
+            result.append((ident, doc["createTime"], doc["updateTime"], data))
+        if count > EXPERT_SCAN_PAGE:
             raise Unavailable()
-        seen.add(ident)
-        result.append((ident, doc["createTime"], doc["updateTime"], data))
-    if len(result) > ITEM_LIMIT:
-        raise Unavailable()
-    return result
+        if count < EXPERT_SCAN_PAGE:
+            return result
+        query["startAt"] = {"values": [{"referenceValue": previous}], "before": False}
+    raise Unavailable()  # Never turn a bounded partial scan into a complete creator revision.
 
 
 def _experts(db, tx, scope, check):
@@ -92,7 +103,7 @@ def _experts(db, tx, scope, check):
     if policy is None or policy.fields.get("enabled") is not True:
         raise Unavailable()
     owner_key = sha256(scope.uid.encode("ascii")).hexdigest()
-    for ident, created, version, data in _scan_expert(db, tx, owner_key):
+    for ident, created, version, data in _scan_expert(db, tx, owner_key, check):
         check()
         status, visibility = data.get("status"), data.get("publicationVisibility", "visible")
         if status in ("hidden", "withdrawn", "deleted") or visibility == "hidden":

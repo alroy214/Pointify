@@ -30,6 +30,13 @@ class GuestCreatorReaderTest(unittest.TestCase):
                 }), "createTime": CREATED, "updateTime": row.version}}
                 for path, row in db.rows.items() if path[0] == collection and row.fields.get(field) == value
             ]
+            assert query["orderBy"] == [{"field": {"fieldPath": "__name__"}, "direction": "ASCENDING"}]
+            result.sort(key=lambda row: row["document"]["name"])
+            if "startAt" in query:
+                cursor = query["startAt"]
+                assert cursor["before"] is False
+                last = cursor["values"][0]["referenceValue"]
+                result = [row for row in result if row["document"]["name"] > last]
             return result[:query["limit"]] or [{"readTime": AT}]
 
         db.request = request
@@ -83,7 +90,7 @@ class GuestCreatorReaderTest(unittest.TestCase):
         db, alias, app = self.fixture()
         owner = sha256(UID.encode("ascii")).hexdigest()
         payload = fixture_render()
-        for index in range(12):
+        for index in range(27):
             job = f'{index + 10:064x}'
             private_id = owner + "-" + job
             public_id = sha256(private_id.encode("ascii")).hexdigest()
@@ -97,25 +104,31 @@ class GuestCreatorReaderTest(unittest.TestCase):
                 "hotspotX": .5, "hotspotY": .5,
             })
         db.rows[("expertV2PublicMedia", "f" * 64)] = Document(AT, {"ownerKey": "f" * 64, "status": "published"})
+        for index in range(12):
+            hidden_id = f"{index + 100:064x}"
+            db.rows[("expertV2PublicMedia", hidden_id)] = Document(AT, {"ownerKey": owner, "status": "hidden"})
         code, head = self.json(app, alias, "expert/latest")
         self.assertEqual(code, "200 OK")
         self.assertEqual(10, len(head["items"]))
         code, page = self.json(app, alias, "expert/" + head["next"])
         self.assertEqual(code, "200 OK")
-        self.assertEqual(3, len(page["items"]))
+        self.assertEqual(10, len(page["items"]))
+        _, final = self.json(app, alias, "expert/" + page["next"])
+        self.assertEqual(8, len(final["items"]))
         self.assertEqual(head["revision"], page["revision"])
-        self.assertIsNone(page["next"])
+        self.assertIsNone(final["next"])
         self.assertFalse({r["id"] for r in head["items"]} & {r["id"] for r in page["items"]})
         # Retire exactly one mapped row: old page token is invalid, other items survive.
         oid, row = next((key, row) for key, row in db.rows.items() if key[0] == "expertV2PublicMedia"
-                        and row.fields.get("ownerKey") == owner)
+                        and row.fields.get("ownerKey") == owner and row.fields.get("status") == "published")
         db.rows[oid] = Document(AT, row.fields | {"publicationVisibility": "hidden"})
         self.assertEqual(self.json(app, alias, "expert/" + head["next"])[0], "404 Not Found")
         db.rows[oid] = Document(AT, row.fields | {"status": "deleted"})
         _, reduced = self.json(app, alias, "expert/latest")
         _, rest = self.json(app, alias, "expert/" + reduced["next"])
-        old_ids = {item["id"] for item in head["items"] + page["items"]}
-        current_ids = {item["id"] for item in reduced["items"] + rest["items"]}
+        _, end = self.json(app, alias, "expert/" + rest["next"])
+        old_ids = {item["id"] for item in head["items"] + page["items"] + final["items"]}
+        current_ids = {item["id"] for item in reduced["items"] + rest["items"] + end["items"]}
         (retired,) = old_ids - current_ids
         self.assertEqual(self.get(app, alias, "expert/" + retired + ".png")[0], "404 Not Found")
         self.assertEqual(self.json(app, alias, "regular/latest")[0], "200 OK")

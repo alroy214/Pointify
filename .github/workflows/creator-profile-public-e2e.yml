@@ -13,7 +13,7 @@ env:
   APK: Pointify.0.2.34.Preview.1385.apk
 jobs:
   browser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
       - name: Follow the public HTTPS link and verify actual images and detail navigation
@@ -92,29 +92,55 @@ jobs:
           }
           echo "PUBLIC_CREATOR_ANDROID_APP_LINK_PASS"
           python - <<'PY'
-          import os, subprocess, time, xml.etree.ElementTree as ET
-          title = os.environ["VERIFIED_EXPERT_TITLES"].split("|")[0]
-          titles = set(os.environ["VERIFIED_EXPERT_TITLES"].split("|"))
-          seen = set()
-          for _ in range(12):
-              subprocess.run(["adb", "shell", "uiautomator", "dump", "/sdcard/creator-profile.xml"], capture_output=True, check=False, timeout=12)
-              xml = subprocess.run(["adb", "shell", "cat", "/sdcard/creator-profile.xml"], capture_output=True, timeout=6)
+          import json, os, re, subprocess, time, urllib.parse, urllib.request, xml.etree.ElementTree as ET
+          from collections import Counter
+          
+          app = "com.alroy.pointify.preview"
+          alias = urllib.parse.parse_qs(urllib.parse.urlsplit(os.environ["PUBLIC_LINK"]).query)["creator"][0]
+          root = "https://pointify-expert-preview-backup.onrender.com/api/expert/v2/creator/" + alias
+          pages = {}
+          for kind, expected_count in (("regular", 1), ("expert", 5)):
+              request = urllib.request.Request(f"{root}/{kind}/latest", headers={"Accept": "application/json"})
+              with urllib.request.urlopen(request, timeout=24) as response:
+                  page = json.loads(response.read(32769))
+              assert page["alias"] == alias and page["name"] == "@" + os.environ["PROFILE_NAME"]
+              assert page["kind"] == kind and len(page["items"]) == expected_count
+              assert all(x["kind"] == kind and re.fullmatch("[a-f0-9]{64}", x["imageSha256"]) for x in page["items"])
+              pages[kind] = page
+          assert pages["regular"]["revision"] == pages["expert"]["revision"]
+          print("PUBLIC_CREATOR_LIVE_SNAPSHOT_REGULAR_1_EXPERT_5")
+          
+          def ui():
+              subprocess.run(["adb", "shell", "uiautomator", "dump", "/sdcard/creator-profile.xml"],
+                             capture_output=True, check=False, timeout=12)
+              result = subprocess.run(["adb", "shell", "cat", "/sdcard/creator-profile.xml"],
+                                      capture_output=True, timeout=6)
               try:
-                  nodes = ET.fromstring(xml.stdout).iter("node")
-                  seen.update(n.get("text", "") for n in nodes if n.get("package") == "com.alroy.pointify.preview")
+                  return [n for n in ET.fromstring(result.stdout).iter("node") if n.get("package") == app]
               except ET.ParseError:
-                  pass
-              if titles <= seen:
-                  print("PUBLIC_CREATOR_ANDROID_OBSERVED_ALL_THREE_EXPERT_TITLES")
-                  break
-              if any("browser" in s.lower() for s in seen):
-                  print("PUBLIC_CREATOR_ANDROID_BROWSER_FALLBACK_VISIBLE")
-                  break
-              time.sleep(2)
-          else:
-              print("PUBLIC_CREATOR_ANDROID_EXPERT_TITLES_NOT_OBSERVED")
-          if titles - seen:
-              raise SystemExit("Pointify did not render the three known public Expert entries.")
+                  return []
+          
+          def observe(matches, message):
+              end = time.monotonic() + 75
+              while time.monotonic() < end:
+                  nodes = ui()
+                  if matches(nodes):
+                      return nodes
+                  time.sleep(2)
+              raise SystemExit(message)
+          
+          required_text = Counter(["@" + os.environ["PROFILE_NAME"], "Regular", "Expert"])
+          required_text.update(item["title"] for page in pages.values() for item in page["items"])
+          nodes = observe(lambda ns: not (required_text - Counter(n.get("text") for n in ns)),
+                          "The native profile did not show the full verified public inventory.")
+          print("PUBLIC_CREATOR_NATIVE_REGULAR_AND_EXPERT_LIST_PASS")
+          title = pages["regular"]["items"][0]["title"]
+          marker = next(n for n in nodes if n.get("text") == title)
+          left, top, right, bottom = map(int, re.findall(r"\d+", marker.get("bounds", "")))
+          subprocess.run(["adb", "shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2)], check=True)
+          observe(lambda ns: any(n.get("content-desc") == title for n in ns),
+                  "The native creator item did not display its verified PNG.")
+          print("PUBLIC_CREATOR_NATIVE_VERIFIED_IMAGE_PASS")
           PY
           SH
           bash -n "$RUNNER_TEMP/creator-android.sh"

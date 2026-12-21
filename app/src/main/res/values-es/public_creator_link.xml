@@ -2,4 +2,11 @@
     <string name="public_creator_close">Cerrar</string>
     <string name="public_creator_unavailable">Este perfil público no está disponible.</string>
     <string name="public_creator_cursors">Cursores públicos</string>
+    <string name="public_creator_back">Volver</string>
+    <string name="public_creator_retry">Reintentar</string>
+    <string name="public_creator_more">Creaciones anteriores</string>
+    <string name="public_creator_regular">Regulares</string>
+    <string name="public_creator_expert">Expertos</string>
+    <string name="public_creator_empty_section">No hay cursores públicos en esta sección.</string>
+    <string name="public_creator_open_github">Abrir en GitHub</string>
 </resources>

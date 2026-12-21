@@ -7,4 +7,6 @@
     <string name="studio_community_not_published">Not published</string>
     <string name="studio_community_status_unavailable">Could not verify. Tap to try again.</string>
     <string name="studio_share_local_error">Could not save this design. It was not published.</string>
+    <string name="studio_community_published_local_edits">Published · edits are only on this device</string>
+    <string name="studio_community_hidden_local_edits">Hidden · edits are only on this device</string>
 </resources>

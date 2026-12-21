@@ -21,7 +21,7 @@ jobs:
       shared_apk_artifact_id: ${{ steps.upload_shared_apks.outputs.artifact-id }}
     env:
       POINTIFY_COMBINED_PREVIEW_REVIEW: >-
-        ${{ github.event_name == 'pull_request' && github.repository == 'alroy214/Pointify' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.repo.full_name == github.repository && github.event.pull_request.base.ref == 'integration/pointify-epic-followup-preview' && (github.event.pull_request.head.ref == 'draft/452-combined-pointify-preview' || (github.event.pull_request.number == 587 && github.event.pull_request.head.ref == 'integration/pointify-expert-creator-gallery-preview')) }}
+        ${{ github.event_name == 'pull_request' && github.repository == 'alroy214/Pointify' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.repo.full_name == github.repository && github.event.pull_request.base.ref == 'integration/pointify-epic-followup-preview' && (github.event.pull_request.head.ref == 'draft/452-combined-pointify-preview' || (github.event.pull_request.number == 587 && github.event.pull_request.head.ref == 'integration/pointify-expert-creator-gallery-preview') || (github.event.pull_request.number == 613 && github.event.pull_request.head.ref == 'review/408-tablet-preview-native-regular-receipt-delivery')) }}
       POINTIFY_MANUAL_FULL_PREVIEW: ${{ github.event_name == 'workflow_dispatch' && inputs.full_preview && github.repository == 'alroy214/Pointify' && github.ref == 'refs/heads/integration/pointify-next-preview' }}
     steps:
       - name: Reject full Preview on unrelated refs
@@ -83,7 +83,8 @@ jobs:
           POINTIFY_PREVIEW_SPARK_EXPERT_ASSET_IDS: ${{ vars.POINTIFY_PREVIEW_SPARK_EXPERT_ASSET_IDS }}
           POINTIFY_PREVIEW_EXPERT_PUBLISH_ORIGIN: ${{ vars.POINTIFY_PREVIEW_EXPERT_PUBLISH_ORIGIN }}
           POINTIFY_PREVIEW_EXPERT_RECIPE_QUEUE: ${{ env.POINTIFY_COMBINED_PREVIEW_REVIEW == 'true' && 'true' || vars.POINTIFY_PREVIEW_EXPERT_RECIPE_QUEUE }}
-          POINTIFY_PREVIEW_REGULAR_FINALIZE: ${{ vars.POINTIFY_PREVIEW_REGULAR_FINALIZE }}
+          POINTIFY_PREVIEW_REGULAR_FINALIZE: ${{ env.POINTIFY_COMBINED_PREVIEW_REVIEW == 'true' && (github.event.pull_request.number == 613 && github.event.pull_request.head.ref == 'review/408-tablet-preview-native-regular-receipt-delivery') && 'true' || vars.POINTIFY_PREVIEW_REGULAR_FINALIZE }}
+          POINTIFY_REQUIRE_REGULAR_DURABLE_WAKE: ${{ env.POINTIFY_COMBINED_PREVIEW_REVIEW == 'true' && (github.event.pull_request.number == 613 && github.event.pull_request.head.ref == 'review/408-tablet-preview-native-regular-receipt-delivery') }}
           POINTIFY_PREVIEW_REGULAR_PUBLICATION: ${{ env.POINTIFY_COMBINED_PREVIEW_REVIEW == 'true' && 'required' || '' }}
           POINTIFY_PREVIEW_FIRESTORE_EXPERT_IMAGE_PAGING: ${{ env.POINTIFY_COMBINED_PREVIEW_REVIEW == 'true' && 'true' || 'false' }}
           POINTIFY_PREVIEW_NAMED_CURSOR_PROFILES: ${{ (env.POINTIFY_COMBINED_PREVIEW_REVIEW == 'true' || env.POINTIFY_MANUAL_FULL_PREVIEW == 'true' || (github.event_name == 'pull_request' && github.event.pull_request.number == 254 && github.event.pull_request.head.ref == 'integration/pointify-next-preview' && github.event.pull_request.head.repo.full_name == github.repository)) && 'true' || 'false' }}
@@ -102,7 +103,7 @@ jobs:
           config_dir="$RUNNER_TEMP/pointify-preview-firebase"
           python3 prototypes/expert-repro/preview-firebase-config.py "$config_dir"
           if [[ "$POINTIFY_COMBINED_PREVIEW_REVIEW" == true ]]; then
-            python3 - "$config_dir/pointify-community-preview.json" <<'PY'
+            python3 - "$config_dir/pointify-community-preview.json" "$POINTIFY_REQUIRE_REGULAR_DURABLE_WAKE" <<'PY'
           import json
           import sys
 
@@ -116,6 +117,11 @@ jobs:
           )
           if any(config.get(name) is not True for name in required):
               raise SystemExit("Required packaged combined Preview capability missing")
+          if sys.argv[2] == "true" and (
+              config.get("enableRegularDurableWakeReceipt") is not True or
+              config.get("regularFinalizationOrigin") != "https://pointify-expert-preview-backup.onrender.com"
+          ):
+              raise SystemExit("Required durable Regular wake or pinned Preview Render origin missing")
           PY
           fi
           printf 'POINTIFY_PREVIEW_FIREBASE_DIR=%s\n' "$config_dir" >> "$GITHUB_ENV"

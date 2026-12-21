@@ -398,6 +398,7 @@
     <string name="backup_named_pending_unstored">העיצוב שמור במכשיר, אבל לא הצלחנו להוסיף אותו לסנכרון.</string>
     <string name="backup_named_pending_conflict">אחד העיצובים השתנה גם בחשבון שלך. העותק במכשיר לא הוחלף.</string>
     <string name="backup_named_start">הפעל סנכרון פרופילים</string>
+    <string name="backup_named_retry">נסה שוב לסנכרן פרופילים</string>
     <string name="ui_generated_size_summary">תמונה שנוצרה ב־AI · גודל %1$d</string>
     <string name="ui_image_size_summary">תמונה · גודל %1$d</string>
     <string name="editor_community_imported_unavailable">אי אפשר לפרסם תמונות מיובאות בקהילה</string>

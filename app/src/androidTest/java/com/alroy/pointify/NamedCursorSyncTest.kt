@@ -18,6 +18,8 @@ import com.alroy.pointify.core.StudioStore
 import java.io.File
 import java.io.IOException
 import java.util.UUID
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -124,7 +126,9 @@ class NamedCursorSyncTest {
         service.backup = CloudBackupSnapshot(
             object : CloudBackupRevision {},
             NamedCursorBank.write(
-                ids.mapIndexed { index, id -> NamedCursorProfile(id, "Profile ${index + 1}", archive) },
+                ids.mapIndexed { index, id ->
+                    NamedCursorProfile(id, "Profile ${index + 1}", archive)
+                },
                 service.account
             )
         )
@@ -133,15 +137,24 @@ class NamedCursorSyncTest {
         compose.waitUntil(8_000) { mounted?.profiles?.size == 2 }
         val sync = compose.runOnIdle { checkNotNull(mounted) }
         val instrumentation = InstrumentationRegistry.getInstrumentation()
-        for (id in ids) {
+        assertEquals(0, service.writes)
+        ids.forEachIndexed { index, id ->
             instrumentation.runOnMainSync {
-                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
-                    sync.select(id)
-                }
+                CoroutineScope(Dispatchers.Main).launch { sync.select(id) }
             }
             compose.waitUntil(8_000) { sync.selected == id }
+            val save = compose.runOnIdle { checkNotNull(sync.captureSave()) }
+            val cursor =
+                SavedPointer(UUID.randomUUID().toString(), "Saved $index", StudioState().draft)
+            runBlocking { save(cursor) }
+            compose.waitUntil(8_000) { service.writes == index + 1 && sync.pending == 0 }
         }
-        assertEquals(0, service.writes)
+        val profiles = NamedCursorBank.read(checkNotNull(service.backup).bytes, service.account)
+        assertEquals(ids, profiles.map { it.id })
+        assertEquals(
+            listOf("Saved 0", "Saved 1"),
+            profiles.map { it.archive().metadata.saved.single().name }
+        )
     }
 
     private fun mount(

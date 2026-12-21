@@ -393,6 +393,7 @@
     <string name="backup_named_pending_unstored">This save is on your device, but it could not be queued for sync.</string>
     <string name="backup_named_pending_conflict">A design was also changed in your account. Your device copy has not been replaced.</string>
     <string name="backup_named_start">Turn on profile sync</string>
+    <string name="backup_named_retry">Retry profile sync</string>
     <string name="ui_generated_size_summary">AI-generated image · Size %1$d</string>
     <string name="ui_image_size_summary">Image · Size %1$d</string>
     <string name="editor_community_imported_unavailable">Imported images can\'t be published to Community.</string>

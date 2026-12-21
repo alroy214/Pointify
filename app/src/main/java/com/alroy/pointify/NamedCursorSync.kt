@@ -86,16 +86,21 @@ internal class NamedCursorSync(
             if (!active()) return@recoverOperation
             profiles = list
             requiresEnrollment = revision == null && list.isEmpty() && remembered == null
-            if (requiresEnrollment) {
-                initializeNewBank()
-            } else {
-                resumeKnownProfile(list)
+            if (requiresEnrollment) initializeNewBank()
+            val verified = checkNotNull(profiles)
+            val current = choice.get()
+            if (current != null && verified.any { it.id == current.scope.profileId }) {
+                awaitOutbox(current)
+            } else if (current == null) {
+                val known =
+                    withContext(Dispatchers.IO) { installed.rememberedDefaultScope(bound.account) }
+                if (known != null && verified.any { it.id == known.profileId }) {
+                    persistSelection(known.profileId, verified)
+                }
             }
             failed = false
         }
     }
-
-    suspend fun start() = load()
 
     /** Create the private account bank once; never turn an existing bank into a migration target. */
     private suspend fun initializeNewBank() {
@@ -113,22 +118,8 @@ internal class NamedCursorSync(
             val (revision, concurrent) = repository.read()
             check(revision != null)
             profiles = concurrent
-            resumeKnownProfile(concurrent)
         }
         requiresEnrollment = false
-    }
-
-    /** A lost setup response can leave our device ID in the bank before selection was recorded. */
-    private suspend fun resumeKnownProfile(list: List<NamedCursorProfile>) {
-        val current = choice.get()
-        if (current != null) {
-            if (list.any { it.id == current.scope.profileId }) awaitOutbox(current)
-            return
-        }
-        val known = withContext(Dispatchers.IO) { installed.rememberedDefaultScope(bound.account) }
-        if (known != null && list.any { it.id == known.profileId }) {
-            persistSelection(known.profileId, list)
-        }
     }
 
     suspend fun select(id: UUID) = serial.withLock {

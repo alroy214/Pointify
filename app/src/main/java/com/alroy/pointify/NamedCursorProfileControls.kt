@@ -45,17 +45,19 @@ internal fun NamedCursorProfileControls(
     NamedCursorQueueStatus(sync)
     if (active != null) Text(stringResource(R.string.backup_named_active, active.name))
     if (sync.requiresEnrollment) {
-        OutlinedButton(
-            modifier = Modifier.testTag("named-cursor-sync-start"),
-            enabled = enabled,
-            onClick = {
-                executor.run(R.string.backup_named_sync_failed) {
-                    sync.start()
-                    if (!sync.requiresEnrollment) clearLegacy()
+        if (sync.failed) {
+            OutlinedButton(
+                modifier = Modifier.testTag("named-cursor-sync-start"),
+                enabled = enabled,
+                onClick = {
+                    executor.run(R.string.backup_named_sync_failed) {
+                        sync.load()
+                        if (!sync.requiresEnrollment) clearLegacy()
+                    }
                 }
+            ) {
+                Text(stringResource(R.string.backup_named_retry))
             }
-        ) {
-            Text(stringResource(R.string.backup_named_start))
         }
     } else {
         OutlinedButton(enabled = enabled, onClick = {

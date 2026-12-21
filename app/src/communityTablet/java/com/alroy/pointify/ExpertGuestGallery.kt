@@ -258,7 +258,7 @@ private fun LazyGridScope.expertGalleryResults(
         }
         else -> {
             val records = recent.getOrThrow().filter {
-                motion.acceptsTrustedArt(it.mime) && it.id !in feed.invalidAnimations
+                motion.acceptsTrustedArt(it.mime) && it.id !in invalidAnimations
             }
             guestRecipeCards(records, motion, thumbnails, favorites, stars, share) {
                 onSelect(it)

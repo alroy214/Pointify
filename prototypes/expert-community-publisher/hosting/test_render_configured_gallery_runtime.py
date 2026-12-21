@@ -85,7 +85,7 @@ class ConfiguredRenderGalleryTest(TestCase):
                 app = runtime.create_app()
                 self.assertEqual(self.request(app, "/healthz", "GET"), "200 OK")
                 sender.assert_not_called()
-                self.assertEqual(self.request(app, "/api/expert/v2/jobs/" + "1" * 64 + "/withdraw"), "200 OK")
+                self.assertEqual(self.request(app, "/api/expert/v2/jobs/" + "1" * 64, "GET"), "200 OK")
                 for kind in ("regular", "expert"):
                     callback = mount.call_args.kwargs.get(kind + "_gallery_event_sender")
                     self.assertIs(callback, sender.return_value if expected else None)

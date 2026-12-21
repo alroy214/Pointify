@@ -11,7 +11,7 @@ from firebase_gallery_catalog import Unavailable, timestamp
 from firebase_gallery_projection import token
 from firebase_gallery_vector import Unavailable as InvalidAsset
 from firebase_library_source_snapshot import COLLECTIONS, PREFIX, SECONDS, _scan
-from firebase_library_legacy_witness import MAX_LEGACY_CURRENT, read_public_legacy_vector, verify_legacy_public_guest
+from firebase_library_legacy_witness import read_public_legacy_vector, verify_legacy_public_guest
 from firebase_library_visibility_review import _catalog_regular_links, _review_visible_sources
 from firestore_server import FirestoreError
 from regular_firestore_contract import read_current_regular_catalog_assets
@@ -25,6 +25,7 @@ MAX_LIBRARY_BYTES = 64_000_000
 STEM = re.compile(r"cursor-[a-f0-9]{64}")
 HEX = re.compile(r"[a-f0-9]{64}")
 LEGACY_EXPERT_MAX = 3
+LEGACY_REGULAR_GUEST_MAX = 6  # Preserve the already deployed discovery / network ceiling.
 GUEST_PROOF_WORKERS = 6
 REGULAR_NUMBERED_CAPTION = re.compile(r"Pointer (?:[1-9]|10)")
 
@@ -280,7 +281,7 @@ def _discover_guest_scope(db, check, *, include_regular):
         }
         # Discovery is a bounded candidate set, not authority. Explicitly
         # excluded candidates can be denied by guest without leaking output.
-        if len(regular) > 2 * MAX_LEGACY_CURRENT or len(expert) > 2 * LEGACY_EXPERT_MAX:
+        if len(regular) > LEGACY_REGULAR_GUEST_MAX or len(expert) > 2 * LEGACY_EXPERT_MAX:
             raise LibraryCoverageUnavailable("library-byte-limit")
         return (regular, expert), []
 

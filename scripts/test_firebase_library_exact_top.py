@@ -14,7 +14,10 @@ from firebase_library_exact_top import (
     review_exact_public_top_three_snapshot,
 )
 from firebase_library_source_snapshot import COLLECTIONS, PREFIX, allows_library_query
-from firebase_library_source_snapshot import _scan
+from firebase_library_source_snapshot import PrivateCatalogRow, _scan
+from firebase_library_legacy_witness import verify_legacy_public_guest
+from firebase_library_transport_scope import allows_catalog_operation
+import firebase_library_legacy_assets as legacy
 from firebase_library_visibility_review import _current_public_row
 from firestore_server import Document, Firestore, Timestamp, decode_fields, fields, native_erasure_operation_path
 from regular_firestore_contract import (
@@ -476,6 +479,67 @@ class ExactTopTest(unittest.TestCase):
                     self.assertEqual(0 if action == "canonical-retirement" else 2, len(fn()[0]["rows"]))
                 self.assertEqual([1] if action == "canonical-retirement" else [1, 2], gesture)
                 self.assertEqual([(1, 4), (2, 4)], legacy_link_reads)
+
+    def test_bounded_legacy_library_requires_all_immutable_sidecars_and_guest_barriers(self):
+        for total, fault in ((4, None), (6, None), (7, None), (6, "missing-sidecar"),
+                             (6, "changed-guest"), (6, "deadline")):
+            with self.subTest(total=total, fault=fault):
+                db = Store()
+                originals, guests, batches, calls = {}, {}, [], []
+                for index in range(1, total + 1):
+                    ident = f"{UID}_{index}"
+                    when = date(index)
+                    source = {"ownerUid": UID, "status": "published", "version": 1, "hasImage": False,
+                              "publishedAt": Timestamp(when),
+                              "pointer": {"shape": "Arrow", "fill": -1, "outline": -16777216, "size": 24 + index,
+                                          "stroke": 1, "opacity": .9, "x": .25, "y": .3}}
+                    key = "designs", ident
+                    db.rows[key] = Document(when, source)
+                    guests[ident] = {"name": db.path(key), "fields": fields(source),
+                                     "createTime": CREATED, "updateTime": when}
+                    record = PrivateCatalogRow(db.path(key), when, CREATED, source["publishedAt"].value, source)
+                    witness = verify_legacy_public_guest(record, guest_read=guests.get)
+                    png = image(100, index)
+                    originals[sha256(png).hexdigest()] = png
+                    if not (fault == "missing-sidecar" and index == total):
+                        db.rows[legacy._path(witness)] = Document(date(59), legacy._record(witness, png))
+
+                def guest(ident):
+                    calls.append((db.read_transactions, ident))
+                    value = guests[ident]
+                    if fault == "changed-guest" and db.read_transactions == 2 and ident == f"{UID}_{total}":
+                        return value | {"updateTime": date(59)}
+                    return value
+
+                def read(tx, *paths, mask=None, require_complete):
+                    if paths and paths[0][0] == legacy.COLLECTION:
+                        batches.append(len(paths))
+                        wire = {"transaction": tx, "documents": [db.path(p) for p in paths]}
+                        self.assertTrue(allows_catalog_operation("POST", ":batchGet", wire))
+                    return original_read(tx, *paths, mask=mask, require_complete=require_complete)
+
+                original_read = db.read
+                db.read = read
+                clock = lambda: 45 if fault == "deadline" and db.read_transactions == 2 else 0
+                def run_review():
+                    return review_exact_public_library(
+                        db, cutoff=CUTOFF, enabled=True, clock=clock, guest_read=guest,
+                        read_legacy_asset_batch=legacy.read_legacy_asset_batch, discovery_factory=lambda: db,
+                    )
+
+                if fault or total == 7:
+                    with self.assertRaises((Unavailable, legacy.Unavailable)):
+                        run_review()
+                    if total == 7:
+                        self.assertEqual(([], []), (batches, calls))
+                    continue
+                regular, expert, outputs = run_review()
+                self.assertEqual([3, total - 3], batches)
+                self.assertEqual(len(regular["rows"]), total)
+                self.assertEqual([], expert["rows"])
+                self.assertEqual(set(originals.values()), {v for k, v in outputs.items() if k.endswith(".png")})
+                self.assertEqual({(phase, ident) for phase in (1, 2) for ident in guests}, set(calls))
+                self.assertEqual(2 * total, len(calls))
 
     def test_undated_expert_exact_guest_twice_and_never_fake_date(self):
         db, first, _, expected = populated()

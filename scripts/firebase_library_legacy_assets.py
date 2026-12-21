@@ -11,6 +11,7 @@ import json
 from firebase_gallery_regular_png import _check_png
 from firestore_server import FirestoreError
 from firebase_gallery_vector import KEYS as POINTER_FIELDS, Unavailable, vector_profile
+from firebase_library_legacy_witness import MAX_LEGACY_CURRENT
 from regular_firestore_contract import DESIGN, MAX_REGULAR_PROFILE_BYTES, PREFIX, _canonical_instant
 
 BATCH_SIZE = 3
@@ -86,30 +87,34 @@ def read_legacy_assets(db, tx, witness):
 
 
 def read_legacy_asset_batch(db, tx, witnesses):
-    """One complete read of up to three exact witnessed sidecars, never a query."""
+    """At most six exact sidecars, in homogeneous batches of up to three, one transaction."""
     if (getattr(db, "prefix", None) != PREFIX or type(witnesses) is not tuple
-            or not 1 <= len(witnesses) <= BATCH_SIZE):
+            or not 1 <= len(witnesses) <= MAX_LEGACY_CURRENT):
         raise Unavailable()
     observed = tuple(_witness(witness, witness.source_id) for witness in witnesses)
     paths = tuple(_path(item) for item in observed)
     if len(set(paths)) != len(paths):
         raise Unavailable()
-    try:
-        rows = db.read(tx, *paths, require_complete=True)
-    except FirestoreError as error:
-        if error.code != "READ_CAP" or len(paths) == 1:
-            raise
-        # The oversized response was discarded. Recover only with the former
-        # one-document read shape, still in the same exact transaction.
-        rows = []
-        for path in paths:
-            single = db.read(tx, path, require_complete=True)
-            if len(single) != 1:
-                raise Unavailable()
-            rows.extend(single)
-    if len(rows) != len(paths):
-        raise Unavailable()
-    return tuple(_asset_from_record(item, row) for item, row in zip(observed, rows))
+    assets = []
+    for offset in range(0, len(paths), BATCH_SIZE):
+        batch = paths[offset:offset + BATCH_SIZE]
+        try:
+            rows = db.read(tx, *batch, require_complete=True)
+        except FirestoreError as error:
+            if error.code != "READ_CAP" or len(batch) == 1:
+                raise
+            # Discard only the oversized batch, then retain the existing narrow fallback.
+            rows = []
+            for path in batch:
+                single = db.read(tx, path, require_complete=True)
+                if len(single) != 1:
+                    raise Unavailable()
+                rows.extend(single)
+        if len(rows) != len(batch):
+            raise Unavailable()
+        assets.extend(_asset_from_record(item, row) for item, row in
+                      zip(observed[offset:offset + BATCH_SIZE], rows))
+    return tuple(assets)
 
 
 def _asset_from_record(observed, stored):

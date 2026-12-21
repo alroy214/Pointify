@@ -1,9 +1,15 @@
 """One protected, read-only native Mint Frame reconciliation. No publication controls."""
 import os
+import struct
+import urllib.error
+import urllib.parse
+import urllib.request
 import re
 import json
 import subprocess
 import sys
+import time
+import xml.etree.ElementTree as ET
 
 PACKAGE = "com.alroy.pointify.preview"
 REF = "refs/heads/review/408-pixel-otter-once-auth-read"
@@ -53,49 +59,505 @@ def adb(*args, data=None, timeout=25, phase="emulator command"):
     return result.stdout
 
 
+BOUNDS = re.compile(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]")
+XML_PATH = "/data/local/tmp/pointify-test-allowlisted-ui.xml"
+
+def body():
+    # Retry only a read-only screen observation, never login or a tap.
+    for attempt in range(3):
+        try:
+            adb("shell", "uiautomator", "dump", "--compressed", XML_PATH, phase="native screen observation")
+            raw = adb("shell", "cat", XML_PATH, phase="private screen read")
+            if len(raw) > 256_000:
+                raise Incomplete("Protected screen observation exceeded its bounded size.")
+            return ET.fromstring(raw)
+        except ET.ParseError:
+            if attempt == 2:
+                raise Incomplete("Protected emulator returned incomplete native screen data.") from None
+        except Incomplete:
+            if attempt == 2:
+                raise
+        finally:
+            # A cleanup failure stops the protected runner.
+            adb("shell", "rm", "-f", XML_PATH, phase="private screen cleanup")
+        time.sleep(.9)
+
+
+def tags(node):
+    # Exact native accessibility labels only; never output a raw tree.
+    return {value.strip() for attribute in ("text", "content-desc")
+            for value in re.split(r"\n|, ", node.get(attribute, "")) if value.strip()}
+
+
+def center(node):
+    match = BOUNDS.fullmatch(node.get("bounds", ""))
+    if not match:
+        raise Incomplete("Expected Android control did not have visible bounds.")
+    a, b, c, d = map(int, match.groups())
+    if a >= c or b >= d:
+        raise Incomplete("Expected Android control did not have visible bounds.")
+    return (a + c) // 2, (b + d) // 2
+
+
+def locate(root, label):
+    candidates = [n for n in root.iter("node") if n.get("package") == PACKAGE and label in tags(n)]
+    if not candidates:
+        raise Incomplete("Required protected native account control was not visible.")
+    return candidates
+
+
+def find(tree, label):
+    return [n for n in tree.iter("node") if n.get("package") == PACKAGE and label in tags(n)]
+
+
+def you(tree, *, hold=False):
+    item = max(locate(tree, "You"), key=lambda n: center(n)[1])
+    x, y = map(str, center(item))
+    if hold:
+        adb("shell", "input", "swipe", x, y, x, y, "760")
+    else:
+        adb("shell", "input", "tap", x, y)
+    time.sleep(.8)
+
+
+def ime_is_shown():
+    # Read only the system keyboard visibility flag; no populated hierarchy or output.
+    return bool(re.search(rb"(?m)^\s*mInputShown=true\b",
+                          adb("shell", "dumpsys", "input_method", phase="keyboard state")))
+
+
+def restore_empty_form_geometry():
+    if ime_is_shown():
+        adb("shell", "input", "keyevent", "KEYCODE_BACK", phase="dismiss keyboard only")
+        time.sleep(.6)
+    if ime_is_shown():
+        raise Incomplete("Native keyboard stayed visible; stopped before the next native action.")
+
+
+def exact_handle_visible(tree, expected):
+    return {tag for node in tree.iter("node") if node.get("package") == PACKAGE
+            for tag in tags(node) if re.fullmatch(r"@[a-z_]+_[0-9]{4}", tag)} == {expected}
+
+
+def touch(x, y):
+    adb("shell", "input", "tap", str(x), str(y))
+    time.sleep(.35)
+
+
+def nodes():
+    return list(body().iter("node"))
+
+
+def label(node):
+    return tuple(node.get(key, "") for key in ("text", "content-desc", "resource-id"))
+
+
+def bounds(node):
+    m = BOUNDS.fullmatch(node.get("bounds", ""))
+    return tuple(map(int, m.groups())) if m else (0, 0, 0, 0)
+
+
+def center(node):
+    x1, y1, x2, y2 = bounds(node)
+    return (x1 + x2) // 2, (y1 + y2) // 2
+
+
+def editor_find(values, *, node_type=None):
+    choices = []
+    for node in nodes():
+        if (node.get("package") != PACKAGE or node.get("enabled") != "true"
+                or (node_type is not None and not node.get("class", "").endswith(node_type))):
+            continue
+        if values and not any(a.lower() == w.lower() or a.lower().startswith(w.lower() + ",")
+                              for w in values for a in label(node)):
+            continue
+        if center(node) != (0, 0):
+            choices.append(node)
+    return choices
+
+
+def swipe(direction, *, x=530):
+    a, b = (1550, 540) if direction == "down" else (500, 1530)
+    adb("shell", "input", "swipe", str(x), str(a), str(x), str(b), "540")
+    time.sleep(.25)
+
+
+def editor_locate(values, *, node_type=None, directions=()):
+    for move in (None, *directions):
+        if move:
+            swipe(move)
+        options = editor_find(values, node_type=node_type)
+        if options:
+            return options[-1]
+    raise RuntimeError("Expected local UI control unavailable: " + ", ".join(values or (node_type,)))
+
+
+def editor_tap(values, **kw):
+    touch(*center(editor_locate(values, **kw)))
+
+
+def open_full_library():
+    # A single Pointers tap only selects the matching Home section. The app
+    # opens full Library on an intentional hold/double-click of its nav tab.
+    options = editor_find(("Pointers",))
+    if not options:
+        raise RuntimeError("Pointers navigation tab unavailable.")
+    target = max(options, key=lambda node: center(node)[1])
+    x, y = center(target)
+    adb("shell", "input", "swipe", str(x), str(y), str(x), str(y), "760")
+    time.sleep(.8)
+
+
+def color(label_text, hex_value):
+    editor_tap((label_text,), directions=("down",) * 6)
+    fields = editor_find((), node_type="EditText")
+    if not fields:
+        adb("shell", "input", "swipe", "535", "1260", "535", "680", "460")
+        fields = editor_find((), node_type="EditText")
+    if not fields:
+        raise RuntimeError("Exact HEX editor was not visible.")
+    # The native editor lays out HEX above its RGB row. Do not edit an R/G/B channel.
+    field = min(fields, key=lambda node: center(node)[1])
+    touch(*center(field))
+    adb("shell", "input", "keyevent", "KEYCODE_MOVE_END")
+    adb("shell", "input", "keyevent", *(["KEYCODE_DEL"] * 10))
+    adb("shell", "input", "text", hex_value)
+    if not editor_find((hex_value,), node_type="EditText"):
+        raise RuntimeError("Expected exact native HEX input was not observed.")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    editor_tap(("Apply color",))
+    time.sleep(.25)
+
+
+
+
+# Only the three approved native vector recipes; default names never become
+# public titles. No profile import, direct writes or hidden resource endpoints.
+RECIPES = (
+    ("Mint Frame", "Classic arrow", "222B30", "86C8AB", 34, 2.4, 18, 10),
+    ("Amber Cut", "Diamond", "DFA84C", "593616", 36, 2.6, 50, 50),
+    ("Ivory Tide", "Studio arrow", "FFF3D8", "223968", 34, 2.2, 16, 12),
+)
+CONSENT = "I want to share this design and its category with anyone browsing the community."
+
+
+def displayed_slider(label_value, unit):
+    for move in (None, "down", "down", "down", "down", "down"):
+        if move:
+            swipe(move)
+        discovered = nodes()
+        sliders = [n for n in discovered if n.get("package") == PACKAGE
+                   and n.get("class", "").endswith("SeekBar") and label_value in label(n)]
+        labels = [n for n in discovered if n.get("text") == label_value and n not in sliders]
+        if len(sliders) != 1 or len(labels) != 1:
+            continue
+        target = sliders[0]
+        heading_y = center(labels[0])[1]
+        val = [n.get("text","") for n in discovered if n.get("package") == PACKAGE
+               and re.fullmatch(unit, n.get("text","")) and abs(center(n)[1] - heading_y) < 16]
+        if len(val) != 1:
+            continue
+        return target, float(val[0].removesuffix("%"))
+    raise Incomplete("Required recipe slider and displayed value were not uniquely verified.")
+
+
+def set_recipe_slider(name, goal, unit, tolerance):
+    target, got = displayed_slider(name, unit)
+    left, _, right, _ = bounds(target)
+    y = center(target)[1]
+    lo, hi = left + 2, right - 2
+    for _ in range(12):
+        if abs(got - goal) <= tolerance:
+            return
+        if lo > hi:
+            break
+        at = (lo + hi) // 2
+        touch(at, y)
+        nxt, got = displayed_slider(name, unit)
+        if abs(center(nxt)[1] - y) > 3:
+            raise Incomplete("Recipe slider moved while setting its value.")
+        if got < goal:
+            lo = at + 1
+        else:
+            hi = at - 1
+    raise Incomplete("The exact approved vector setting was not visible; no publish was requested.")
+
+
+def same_screen(check, attempts=8):
+    for _ in range(attempts):
+        tree = body()
+        if check(tree):
+            return tree
+        time.sleep(.55)
+    raise Incomplete("Expected native publication control or status did not appear.")
+
+
+def inside(inner, outer):
+    a, b, c, d = bounds(inner)
+    x, y, z, w = bounds(outer)
+    return 0 <= x <= a < c <= z <= 1080 and 0 <= y <= b < d <= w <= 1920
+
+
+def nearest_action(tree, text, phase):
+    # Source-derived Compose action shapes: direct semantics or a Text child
+    # of its action, including the nested menu Text/Column. Never climb into
+    # a scroll container or select a coordinate detached from its exact label.
+    parents = {child: p for p in tree.iter() for child in p}
+    actions = set()
+    for caption in find(tree, text):
+        node = caption
+        for _ in range(3):
+            if (node is None or node.get("package") != PACKAGE
+                    or node.get("class") not in {"android.view.View", "android.widget.Button",
+                                                 "android.widget.TextView"}
+                    or not inside(caption, node)):
+                break
+            if node.get("clickable") == "true":
+                actions.add(node)
+                break
+            node = parents.get(node)
+    if len(actions) != 1:
+        raise Incomplete(f"Exact {phase} control was absent or ambiguous.")
+    action = next(iter(actions))
+    if action.get("enabled") != "true":
+        raise Incomplete(f"Exact {phase} control is disabled in the native app.")
+    return action
+
+
+def tap_action(node, phase):
+    adb("shell", "input", "tap", *map(str, center(node)), phase=phase)
+
+
+def create_and_publish(recipe):
+    name, shape, fill, outline, size, stroke, hot_x, hot_y = recipe
+    if recipe not in RECIPES:
+        raise Incomplete("Unapproved recipe.")
+    adb("shell", "am", "start", "-W", "--activity-clear-task", "--activity-new-task",
+        "-a", "android.intent.action.MAIN", "-n", PACKAGE + "/com.alroy.pointify.MainActivity",
+        phase="open ordinary native Preview UI while keeping instrumentation active")
+    you(body(), hold=True)
+    if not exact_handle_visible(body(), "@pixel_otter_0260"):
+        raise Incomplete("The native UI no longer shows the fixed verified account.")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK", phase="leave account panel without changes")
+    open_full_library()
+    if editor_find((name,)):
+        raise Incomplete("A matching saved recipe already exists; refusing duplicate publication.")
+    editor_tap(("Edit new cursor",), directions=("down",) * 4)
+    editor_tap((shape,), directions=("down",) * 6)
+    color("Fill", fill)
+    color("Outline", outline)
+    set_recipe_slider("Outline width", stroke, r"[0-4]\.[0-9]", .01)
+    set_recipe_slider("Size", size, r"[0-9]{1,2}", .01)
+    set_recipe_slider("Horizontal", hot_x, r"[0-9]{1,2}%", .01)
+    set_recipe_slider("Vertical", hot_y, r"[0-9]{1,2}%", .01)
+
+    for move in ("up",) * 7:
+        if editor_find(("Save", "More design actions")):
+            break
+        swipe(move)
+    if editor_find(("Save",)):
+        editor_tap(("Save",))
+    else:
+        editor_tap(("More design actions",))
+        editor_tap(("Save as New Design",))
+    editor_locate(("Save your design",))
+    print(f"Exact displayed recipe settings verified before save: {name}.", flush=True)
+    editor_tap((), node_type="EditText")
+    adb("shell", "input", "text", name.replace(" ", "%s"))
+    editor_locate((name,), node_type="EditText")
+    print("Exact approved name entered; verifying the keyboard before Save.", flush=True)
+    restore_empty_form_geometry()
+    editor_locate(("Save your design",))
+    editor_locate((name,), node_type="EditText")
+    print("Keyboard closed and exact approved name rechecked; submitting one local Save.", flush=True)
+    editor_tap(("Save",))
+    for _ in range(5):
+        tree = nodes()
+        if tree and not any(n.get("package") == PACKAGE and "Save your design" in label(n) for n in tree):
+            break
+    else:
+        raise Incomplete("Native Save dialog did not close after submitting the exact name.")
+    print(f"Native Save dialog completed: {name}.", flush=True)
+
+    editor_tap(("Share",))
+    print("Native Share menu requested.", flush=True)
+    tree = same_screen(lambda t: bool(find(t, "Share to Community")))
+    action = nearest_action(tree, "Share to Community", "Share to Community menu action")
+    # Preview 1020's approved exact menu action calls
+    # publishExplicitOwnedShape in the background. Do not expect or simulate
+    # a second consent dialog, tap Retry, or resubmit after an uncertain result.
+    print(f"Submitting the single native Community action: {name}.", flush=True)
+    tap_action(action, "one approved native publication submission")
+
+
+def classify_reply(payload, recipe):
+    if len(payload) > 128:
+        raise Incomplete("Native owner evidence exceeded its bound.")
+    outcome = payload.decode("ascii").strip()
+    if outcome == "not_observed":
+        return outcome
+    pattern = r"found\|(?:[1-9]|10)\|published\|[0-9]{1,12}\|[0-9]{1,9}\|[0-9]{1,12}\|[0-9]{1,9}"
+    if not re.fullmatch(pattern, outcome):
+        raise Incomplete(recipe + ": live exact public evidence unavailable; stopped before the next action.")
+    return outcome
+
+
+
+def github_bytes(url, maximum, *, asset=False, missing_ok=False):
+    allowed_assets = {"release-assets.githubusercontent.com", "objects.githubusercontent.com"}
+
+    class AssetRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, request, fp, status, message, headers, target):
+            dest = urllib.parse.urlsplit(target)
+            if (asset and status in {301, 302, 303, 307, 308} and dest.scheme == "https"
+                    and dest.hostname in allowed_assets and not dest.username and not dest.password and dest.port is None):
+                return super().redirect_request(request, fp, status, message, headers, target)
+            return None
+
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), AssetRedirect())
+    request = urllib.request.Request(url, headers={"Accept": "*/*", "Cache-Control": "no-cache",
+                                                   "User-Agent": "Pointify-protected-native-read"})
+    try:
+        with opener.open(request, timeout=12) as reply:
+            final = urllib.parse.urlsplit(reply.geturl())
+            if (reply.status != 200 or (reply.geturl() != url and (not asset or final.hostname not in allowed_assets))
+                    or reply.headers.get("Content-Encoding")):
+                raise Incomplete("GitHub public gallery returned unexpected response framing.")
+            body = reply.read(maximum + 1)
+            if not 0 < len(body) <= maximum:
+                raise Incomplete("GitHub public gallery response exceeded the fixed verification bound.")
+            return body
+    except urllib.error.HTTPError as error:
+        if missing_ok and error.code == 404:
+            return None
+        raise Incomplete("GitHub public gallery read failed; no next publication attempted.") from None
+
+
+def inspect_github(recipe):
+    # Public creator index at an exact main commit, then its true linked cursor page and download pair.
+    # Name is a UX label; match the approved vector itself and creator, never public title alone.
+    name, _, fill, outline, size, stroke, x, y = recipe
+    shape = {"Mint Frame": "ClassicArrow", "Amber Cut": "Diamond", "Ivory Tide": "Arrow"}[name]
+    def f32(value):
+        return struct.unpack("!f", struct.pack("!f", value))[0]
+    colors = [int("ff" + value, 16) - (1 << 32) for value in (fill, outline)]
+    def matches(profile):
+        if not isinstance(profile, dict):
+            return False
+        if not (profile.get("format") == "pointify-profile" and profile.get("version") == 1 and
+                profile.get("shape") == shape and
+                [profile.get("fill"), profile.get("outline")] == colors and
+                "image" in profile and profile["image"] is None):
+            return False
+        values = [profile.get(k) for k in ("size", "stroke", "opacity", "x", "y")]
+        return all(type(v) in (int, float) and abs(v) <= 100 for v in values) and (
+            list(map(f32, values)) == list(map(f32, (size, stroke, 1, x / 100, y / 100))))
+    ref = json.loads(github_bytes("https://api.github.com/repos/alroy214/Pointify/git/ref/heads/main", 8192))
+    commit = ref["object"]["sha"]
+    if ref.get("ref") != "refs/heads/main" or not re.fullmatch("[0-9a-f]{40}", commit):
+        raise Incomplete("GitHub main gallery revision did not verify.")
+    docs = "https://raw.githubusercontent.com/alroy214/Pointify/" + commit + "/docs/community-cursor-library/"
+    creator = github_bytes(docs + "creators/pixel_otter_0260/README.md", 65536).decode()
+    if not creator.startswith("# pixel_otter_0260\n"):
+        raise Incomplete("GitHub creator identity did not verify.")
+    regular = re.search(r"(?ms)^## Regular\s*\n(.*?)(?=^## |\Z)", creator)
+    stems = sorted(set(re.findall(r"\.\./\.\./cursors/(cursor-[0-9a-f]{64})\.md", regular[1] if regular else "")))
+    if len(stems) > 25:
+        raise Incomplete("GitHub creator gallery exceeded the exact reviewed inventory bound.")
+    releases = "https://github.com/alroy214/Pointify/releases/download/community-cursor-library/"
+    matched = []
+    for stem in stems:
+        profile = json.loads(github_bytes(releases + stem + ".pointify", 200000, asset=True))
+        if not matches(profile):
+            continue
+        page = github_bytes(docs + "cursors/" + stem + ".md", 12000).decode()
+        if not ("Type: Regular\n" in page and "[\x60pixel_otter_0260\x60](../creators/pixel_otter_0260/)" in page and
+                releases + stem + ".pointify" in page and releases + stem + ".png" in page):
+            raise Incomplete("GitHub matched artwork lacked its exact Regular creator page and links.")
+        image = github_bytes(releases + stem + ".png", 512000, asset=True)
+        if not image.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise Incomplete("GitHub matched artwork did not have a public PNG asset.")
+        matched.append(stem)
+    if len(matched) > 1:
+        raise Incomplete("GitHub matched more than one public cursor for this exact creator vector.")
+    return (commit, matched[0]) if matched else None
+
+
 def run(app, instrument, env):
     verify_workflow(env)
     email, password, _ = take_access(env)
+    adb("shell", "wm", "size", "1080x1920")
+    adb("shell", "wm", "density", "320")
+    adb("shell", "settings", "put", "secure", "show_ime_with_hard_keyboard", "0")
     adb("install", app, timeout=60, phase="reviewed debug target installation")
     adb("install", instrument, timeout=60, phase="reviewed instrumentation installation")
     if not re.search(rb"(?m)^\s*versionName=.*1020(?:\s|$)", adb("shell", "dumpsys", "package", PACKAGE)):
         raise Incomplete("Installed diagnostic target is not the expected Preview 1020 source variant.")
+    native = "run-as " + PACKAGE
     private_input = "files/pointify-mint-read-once.json"
-    create = ("run-as " + PACKAGE + " sh -c 'umask 077; set -C; mkdir -p files; cat > " + private_input + "'")
-    clear = "run-as " + PACKAGE + " rm -f " + private_input
-    requested = json.dumps({"email": email, "password": password}, separators=(",", ":")).encode("ascii")
-    del email, password
+    queue = "files/pointify-live-owner-command"
+    replies = "files/pointify-live-owner-proof"
+    opts = {k: v for k, v in os.environ.items() if k not in (SECRET_EMAIL, SECRET_PASSWORD)}
+    instrumentation = None
     try:
-        # Own debuggable package only, on this fresh emulator; no credential appears in argv.
-        adb("shell", "-T", create, data=requested, phase="one private same-app input transfer")
-        del requested
-        # No Activity, app routing or lifecycle side effects. Only first-party SDK sign-in then owner reads.
-        reply = adb("shell", "am", "instrument", "-w", "-r", "-e", "class",
-                    "'com.alroy.pointify.PreviewMintFrameOwnerDiagnosticTest#observeMintAfterOneFreshSdkSignIn'",
-                    "com.alroy.pointify.preview.test/androidx.test.runner.AndroidJUnitRunner",
-                    timeout=90, phase="exact single native sign-in and owner read")
-    finally:
-        adb("shell", "-T", clear, phase="private same-app input cleanup")
-    if len(reply) > 32768 or not re.search(rb"(?m)^INSTRUMENTATION_CODE: -1\r?$", reply):
-        raise Incomplete("Native owner reader did not complete cleanly; state remains unproven.")
-    entries = re.findall(rb"(?m)^INSTRUMENTATION_STATUS: pointifyMintObservation=(.{1,128})\r?$", reply)
-    if len(entries) != 1:
-        raise Incomplete("Native owner reader did not return one bounded observation.")
-    outcome = entries[0].decode("ascii").rstrip("\r")
-    shape = r"found\|(?:[1-9]|10)\|(?:published|draft|hidden|account_hidden)\|[0-9]{1,12}\|[0-9]{1,9}\|(?:[0-9]{1,12}\|[0-9]{1,9}|-\|-)"
-    if outcome not in ("not_observed", "unproven") and not re.fullmatch(shape, outcome):
-        raise Incomplete("Native owner reader result was not in the fixed output schema.")
-    print(f"Mint Frame native observation: {outcome}", flush=True)
+        create = (native + " sh -c 'umask 077; set -C; mkdir -p files; mkfifo " + queue + " " + replies +
+                  "; cat > " + private_input + "'")
+        adb("shell", "-T", create, data=json.dumps({"email": email, "password": password}).encode("ascii"),
+            phase="one private same-app sign-in input transfer")
+        del email, password
+        instrumentation = subprocess.Popen((
+            "adb", "shell", "am", "instrument", "-w", "-r", "-e", "class",
+            "'com.alroy.pointify.PreviewMintFrameOwnerDiagnosticTest#verifySequentialOwnerPublicationsInOneProcess'",
+            "com.alroy.pointify.preview.test/androidx.test.runner.AndroidJUnitRunner",
+        ), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=opts)
 
+        def request(command):
+            if command not in {"MINT", "AMBER", "IVORY", "FINISH"}:
+                raise Incomplete("Unexpected internal observation command.")
+            adb("shell", "-T", native + " sh -c 'cat > " + queue + "'",
+                data=(command + "\n").encode("ascii"), timeout=65, phase="one protected owner read request")
+            if command != "FINISH":
+                return adb("shell", "-T", native + " cat " + replies, timeout=65, phase="one bounded live owner/public result")
+
+        for code, recipe in zip(("MINT", "AMBER", "IVORY"), RECIPES):
+            name = recipe[0]
+            prior = classify_reply(request(code), name)
+            gallery_before = inspect_github(recipe)
+            if prior == "not_observed":
+                if gallery_before is not None:
+                    raise Incomplete(name + ": GitHub and live owner state disagree; refused duplicate.")
+                create_and_publish(recipe)
+                # This is one independent server observation, not a retry loop or rendered image substitute.
+                result = classify_reply(request(code), name)
+                if result == "not_observed":
+                    raise Incomplete(name + ": one native action not independently proven; no retry or next cursor.")
+                gallery_after = inspect_github(recipe)
+                if gallery_after is None:
+                    raise Incomplete(name + ": Firebase verified; actual GitHub artwork not live; RED.")
+                print(f"{name}: exact native owner/public and GitHub artwork verified at {gallery_after[0]}: {result}", flush=True)
+            else:
+                if gallery_before is None:
+                    raise Incomplete(name + ": already public in Firebase, not verified in GitHub; RED without duplicate.")
+                print(f"{name}: pre-existing exact native/GitHub artwork verified; skipped duplicate: {prior}", flush=True)
+        request("FINISH")
+        result, _ = instrumentation.communicate(timeout=30)
+        if len(result) > 32768 or not re.search(rb"(?m)^INSTRUMENTATION_CODE: -1\r?$", result):
+            raise Incomplete("The single instrumentation session did not finish cleanly.")
+    finally:
+        if instrumentation is not None and instrumentation.poll() is None:
+            instrumentation.kill()
+            instrumentation.communicate(timeout=10)
+        adb("shell", "-T", native + " rm -f " + private_input + " " + queue + " " + replies,
+            phase="remove own ephemeral diagnostic input")
 
 if __name__ == "__main__":
     try:
         if len(sys.argv) != 3:
-            raise Incomplete("Exactly one reviewed target and one instrumentation APK are required.")
+            raise Incomplete("Expected one reviewed target and one instrumentation APK.")
         run(sys.argv[1], sys.argv[2], os.environ)
     except Incomplete as error:
         if error.args and re.fullmatch(r"[A-Za-z0-9 .;,-]{1,130}", str(error)):
             raise SystemExit(str(error)) from None
-        raise SystemExit("Protected native read stopped; no write or retry was attempted.") from None
+        raise SystemExit("Stopped: live native/public evidence unavailable; no retry or next cursor.") from None
     except Exception:
-        raise SystemExit("Protected native read stopped; no write or retry was attempted.") from None
+        raise SystemExit("Stopped: live native/public evidence unavailable; no retry or next cursor.") from None

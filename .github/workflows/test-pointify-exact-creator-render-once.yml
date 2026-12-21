@@ -1,0 +1,45 @@
+name: Verify exact Pointify creator Render runtime
+on:
+  push:
+    branches: [check/334-creator-startup-config]
+permissions:
+  contents: read
+jobs:
+  exact-render-stage:
+    if: github.repository == 'alroy214/Pointify' && github.ref == 'refs/heads/check/334-creator-startup-config'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 6df8bddb0afe2183676d785d1de5387ceeb5ab13
+          persist-credentials: false
+      - uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548
+        with:
+          python-version: '3.14.10'
+      - name: Verify pinned source, stage the hosted worker, and run focused tests
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '6df8bddb0afe2183676d785d1de5387ceeb5ab13'
+          host="$GITHUB_WORKSPACE/prototypes/expert-community-publisher"
+          inputs="$(mktemp -d)"
+          worker="$RUNNER_TEMP/pointify-creator-render-stage"
+          (cd "$inputs"; bash "$host/hosting/vercel/fetch-provider-assets.sh")
+          bash "$host/hosting/stage-preview.sh" render "$inputs/verified_assets" "$worker"
+          python -m pip install --disable-pip-version-check -r "$worker/requirements.txt"
+          (
+            cd "$worker"
+            python - <<'PY'
+          from pathlib import Path
+          import creator_portfolio_guest
+          import creator_portfolio_enrollment
+          import preview_mount
+          import render_wsgi
+          for module in (creator_portfolio_guest, creator_portfolio_enrollment, preview_mount, render_wsgi):
+              assert Path(module.__file__).resolve().parent == Path.cwd()
+          assert callable(render_wsgi.create_render_wsgi)
+          print("Exact Render-staged creator runtime imported")
+          PY
+          )
+          PYTHONPATH="$worker:$host/hosting:$host/recipe-v2" python -m unittest -v \
+            test_creator_portfolio_guest test_creator_portfolio_enrollment test_regular_gallery_delivery

@@ -101,42 +101,49 @@ internal class ActivePointerAnimationService : Service() {
         var staticIcon: android.view.PointerIcon? = null
         val images = LocalImages(applicationContext)
         while (PointerRequests.gifRequests.state.value === session) {
-            val now = SystemClock.elapsedRealtime()
-            val motionAllowed = session.motionMode == CursorMotionMode.AlsoAtRest ||
-                (session.motionMode == CursorMotionMode.WhileMoving &&
-                    StudioMouseMotion.moving(now))
-            when (motionPlaybackStep(motionAllowed, animatedFrameVisible)) {
+            when (motionPlaybackStep(canAnimate(session.motionMode), animatedFrameVisible)) {
                 MotionPlaybackStep.Wait -> Unit
                 MotionPlaybackStep.RestoreStatic -> {
                     val icon = staticIcon ?: PointerRequests.renderIcon(session.request, images)
                         .also { staticIcon = it }
-                    if (PointerRequests.gifRequests.submit(session, icon, session.rollback)) {
-                        animatedFrameVisible = false
-                    }
+                    animatedFrameVisible = !PointerRequests.gifRequests.submit(
+                        session, icon, session.rollback
+                    )
                 }
                 MotionPlaybackStep.Animate -> {
-                    val index = session.timeline.next(now, size)
-                    if (index != null) {
-                        val icon = withContext(Dispatchers.Default) {
-                            session.renderFrame(index, density)
-                        }
-                        val canAnimate = session.motionMode == CursorMotionMode.AlsoAtRest ||
-                            StudioMouseMotion.moving(SystemClock.elapsedRealtime())
-                        if (canAnimate &&
-                            PointerRequests.gifRequests.submit(session, icon, session.rollback)
-                        ) {
-                            animatedFrameVisible = true
-                            session.timeline.submitted(SystemClock.elapsedRealtime(), index, size)
-                            if (!announced) {
-                                announceActiveFrame(offerOwner?.get())
-                                announced = true
-                            }
-                        }
+                    if (submitAnimatedFrame(session, density, size)) {
+                        animatedFrameVisible = true
+                        announced = announceOnce(announced, offerOwner?.get())
                     }
                 }
             }
             delay(POLL_MS)
         }
+    }
+
+    private fun canAnimate(mode: CursorMotionMode): Boolean = when (mode) {
+        CursorMotionMode.Off -> false
+        CursorMotionMode.WhileMoving -> StudioMouseMotion.moving(SystemClock.elapsedRealtime())
+        CursorMotionMode.AlsoAtRest -> true
+    }
+
+    private fun announceOnce(announced: Boolean, activity: ComponentActivity?): Boolean {
+        if (!announced) announceActiveFrame(activity)
+        return true
+    }
+
+    private suspend fun submitAnimatedFrame(
+        session: PointerRequests.GifSession,
+        density: Float,
+        size: Int
+    ): Boolean {
+        val index = session.timeline.next(SystemClock.elapsedRealtime(), size) ?: return false
+        val icon = withContext(Dispatchers.Default) { session.renderFrame(index, density) }
+        val submitted = canAnimate(session.motionMode) && PointerRequests.gifRequests.submit(
+            session, icon, session.rollback
+        )
+        if (submitted) session.timeline.submitted(SystemClock.elapsedRealtime(), index, size)
+        return submitted
     }
 
     private fun announceActiveFrame(activity: ComponentActivity?) {

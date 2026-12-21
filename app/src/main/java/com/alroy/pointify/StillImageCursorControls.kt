@@ -11,13 +11,13 @@ import com.alroy.pointify.core.PointerDesign
 import com.alroy.pointify.core.PointerRequest
 import com.alroy.pointify.core.legacyCursorMotionMode
 
-private typealias MotionStarter = suspend (PointerRequest, CursorMotionMode, () -> Boolean) -> Boolean
+private typealias ModeStart = suspend (PointerRequest, CursorMotionMode, () -> Boolean) -> Boolean
 
 internal class StillImageCursorControls(
     private val startCursor: suspend (PointerRequest, () -> Boolean) -> Boolean,
     private val stop: (Any) -> Unit,
     private val onSelected: (Any) -> Unit = {},
-    private val startMode: MotionStarter? = null
+    private val startMode: ModeStart? = null
 ) {
     private var selections by mutableStateOf(emptyMap<Any, CursorMotionMode>())
 
@@ -33,9 +33,13 @@ internal class StillImageCursorControls(
         if (desired == CursorMotionMode.Off) return false
         val stillSelected = { mode(request.design) == desired }
         val runner = startMode
-        return if (runner != null) runner(request, desired, stillSelected)
-        else if (desired == CursorMotionMode.AlsoAtRest) startCursor(request, stillSelected)
-        else false
+        return if (runner != null) {
+            runner(request, desired, stillSelected)
+        } else if (desired == CursorMotionMode.AlsoAtRest) {
+            startCursor(request, stillSelected)
+        } else {
+            false
+        }
     }
 
     fun setSelected(image: String, selected: Boolean) =

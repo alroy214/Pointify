@@ -4,7 +4,7 @@ package com.alroy.pointify.core
 internal enum class CursorMotionMode {
     Off,
     WhileMoving,
-    AlsoAtRest,
+    AlsoAtRest
 }
 
 internal fun legacyCursorMotionMode(enabled: Boolean): CursorMotionMode =
@@ -37,9 +37,8 @@ internal enum class MotionPlaybackStep { Animate, RestoreStatic, Wait }
 internal fun motionPlaybackStep(
     motionAllowed: Boolean,
     animatedFrameVisible: Boolean
-): MotionPlaybackStep =
-    when {
-        motionAllowed -> MotionPlaybackStep.Animate
-        animatedFrameVisible -> MotionPlaybackStep.RestoreStatic
-        else -> MotionPlaybackStep.Wait
-    }
+): MotionPlaybackStep = when {
+    motionAllowed -> MotionPlaybackStep.Animate
+    animatedFrameVisible -> MotionPlaybackStep.RestoreStatic
+    else -> MotionPlaybackStep.Wait
+}

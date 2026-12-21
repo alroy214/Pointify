@@ -27,11 +27,10 @@ internal class ActiveStillPointerController(
     suspend fun start(
         request: PointerRequest,
         motionMode: CursorMotionMode,
-        selected: () -> Boolean,
+        selected: () -> Boolean
     ): Boolean {
-        if (motionMode == CursorMotionMode.Off) return false
         val engine = model.engine
-        fun canStart() = selected() &&
+        fun canStart() = motionMode != CursorMotionMode.Off && selected() &&
             activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
         if (!engine.canStartActiveAnimation(::canStart)) return false
         val session = buildSession(request, engine, motionMode)
@@ -41,27 +40,26 @@ internal class ActiveStillPointerController(
     private suspend fun buildSession(
         request: PointerRequest,
         engine: PointerEngine,
-        motionMode: CursorMotionMode,
-    ) =
-        withContext(Dispatchers.Default) {
-            val id = request.design.imageId
-            val image = model.images.get(id)
-            if (id != null && image == null) return@withContext null
-            try {
-                val clip = stillImagePointerFrames(request, image)
-                val microImage = model.images.microPointerImage(request.design)
-                PointerRequests.GifSession(
-                    clip,
-                    request,
-                    engine,
-                    continuous = true,
-                    privateMicroImage = microImage,
-                    motionMode = motionMode
-                )
-            } finally {
-                image?.recycle()
-            }
+        motionMode: CursorMotionMode
+    ) = withContext(Dispatchers.Default) {
+        val id = request.design.imageId
+        val image = model.images.get(id)
+        if (id != null && image == null) return@withContext null
+        try {
+            val clip = stillImagePointerFrames(request, image)
+            val microImage = model.images.microPointerImage(request.design)
+            PointerRequests.GifSession(
+                clip,
+                request,
+                engine,
+                continuous = true,
+                privateMicroImage = microImage,
+                motionMode = motionMode
+            )
+        } finally {
+            image?.recycle()
         }
+    }
 
     private suspend fun requestPlayback(
         session: PointerRequests.GifSession,
@@ -88,11 +86,13 @@ internal class ActiveStillPointerController(
         if (animationKey(request.design) != key) return
         val desired = selected(request)
         val current = PointerRequests.gifRequests.state.value
-        if (current?.continuous == true && animationKey(current.request.design) == key) {
-            if (current.motionMode == desired) return
-            PointerRequests.gifRequests.end(current, model.store, model.images)
+        val matching = current?.takeIf { it.continuous && animationKey(it.request.design) == key }
+        if (matching?.motionMode != desired) {
+            if (matching != null) {
+                PointerRequests.gifRequests.end(matching, model.store, model.images)
+            }
+            start(request, desired) { selected(request) == desired }
         }
-        start(request, desired) { selected(request) == desired }
     }
 
     suspend fun stop(key: Any) {

@@ -44,7 +44,7 @@ internal object PointerRequests {
         val rollback: PointerEngine,
         val continuous: Boolean = false,
         private val privateMicroImage: Bitmap? = null,
-        val motionMode: CursorMotionMode = CursorMotionMode.AlsoAtRest,
+        val motionMode: CursorMotionMode = CursorMotionMode.AlsoAtRest
     ) {
         val width = clip.width
         val height = clip.height

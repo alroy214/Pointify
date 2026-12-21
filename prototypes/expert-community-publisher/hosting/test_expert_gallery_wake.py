@@ -71,8 +71,10 @@ class InMemoryFirestore(Firestore):
                 assert name not in self.records
             elif current is not None:
                 assert current == {"updateTime": self.records[name][0]}
-            version = "2026-12-20T00:00:0" + str(len(self.commits) + 1) + "Z"
+            version = f"2026-12-20T00:00:{len(self.commits) + 1:02d}Z"
             saved = decode_fields(doc["fields"])
+            if "updateMask" in write:
+                saved = self.records.get(name, (VERSION, {}))[1] | saved
             if "updateTransforms" in write:
                 assert write["updateTransforms"] == [{"fieldPath": "publishedAt", "setToServerValue": "REQUEST_TIME"}]
                 saved["publishedAt"] = Timestamp(version)
@@ -105,7 +107,11 @@ class ExpertGalleryWakeTest(unittest.TestCase):
     def send(self, event):
         state = self.store.records[self.media][1]["status"]
         row = self.store.records[self.name][1]
-        self.assertEqual(("pending", "retired" if state == "withdrawn" else "current"),
+        public = self.store.records[self.media][1]
+        expected = "retired" if state == "withdrawn" else (
+            "hidden" if public.get("publicationVisibility") == "hidden" else "current"
+        )
+        self.assertEqual(("pending", expected),
                          (row["state"], row["visibility"]))
         selector = sha256(("pointify-expert-gallery-wake-v1\n" + PUBLIC).encode()).hexdigest()
         self.assertEqual({"kind": "expert-event", "stableId": selector}, event)
@@ -162,3 +168,32 @@ class ExpertGalleryWakeTest(unittest.TestCase):
         self.assertEqual("retired", self.store.records[self.name][1]["visibility"])
         self.assertEqual(200, self.mutation("withdraw")[0])
         self.assertEqual(["published", "withdrawn"], self.wakes)
+
+    def test_hide_restore_keeps_same_original_and_latest_commit_wakes(self):
+        from firestore_server import native_erasure_operation_path
+        self.assertEqual(200, self.mutation("publish")[0])
+        original = self.store.records[self.media][1].copy()
+        self.assertEqual(404, self.mutation("hide")[0])
+        config = self.db.path("config/expertRecipeQueue")
+        self.store.records[config][1]["individualVisibilityEnabled"] = True
+        sibling = self.db.path("expertV2PublicMedia/" + "a" * 64)
+        self.store.records[sibling] = (VERSION, original.copy())
+        self.assertEqual(404, self.mutation("hide", actor="OtherOwner")[0])
+        self.assertEqual((200, {"status": "hidden", "id": PUBLIC}), self.mutation("hide"))
+        self.assertEqual(original | {"publicationVisibility": "hidden"}, self.store.records[self.media][1])
+        self.assertEqual("hidden", self.store.records[self.name][1]["visibility"])
+        self.assertEqual(2, len(self.wakes))
+        self.assertEqual(200, self.mutation("hide")[0])
+        self.assertEqual(2, len(self.wakes))
+        erasure = self.store.path(native_erasure_operation_path(UID))
+        self.store.records[erasure] = (VERSION, {"phase": "pending"})
+        self.assertEqual(403, self.mutation("republish")[0])
+        del self.store.records[erasure]
+        self.assertEqual((200, {"status": "published", "id": PUBLIC}), self.mutation("republish"))
+        self.assertEqual(original | {"publicationVisibility": "visible"}, self.store.records[self.media][1])
+        self.assertEqual(original, self.store.records[sibling][1])
+        self.assertEqual("current", self.store.records[self.name][1]["visibility"])
+        self.assertEqual(3, len(self.wakes))
+        self.assertEqual(200, self.mutation("hide")[0])
+        self.assertEqual(200, self.mutation("withdraw")[0])
+        self.assertEqual("retired", self.store.records[self.name][1]["visibility"])

@@ -63,3 +63,28 @@ class GuardedPromotionTest(TestCase):
         self.comparison["changes"][INDEX] = b"not the protected renderer result"
         with self.assertRaises(Unavailable):
             verify_guarded_handoff(**self.reads)
+
+    def test_hide_and_delete_require_both_previous_public_assets_retired(self):
+        keep = lambda n: not n.startswith(self.stem + ".")
+        regular, expert, assets = self.bundle
+        filtered = lambda snapshot: snapshot | {
+            "rows": [r for r in snapshot["rows"] if r["row"]["stem"] != self.stem]}
+        bundle = (filtered(regular), filtered(expert), {n: data for n, data in assets.items() if keep(n)})
+        current = [r for r in self.rows if keep(r["name"])]
+        plan = {INDEX: b"# exact retired public index\n", LEDGER: _ledger_text(17, self.old).encode(),
+                self.target: None}
+        prior = (self.before, 17, _ledger_text(17, self.inventory),
+                 frozenset(n.rsplit(".", 1)[0] for n in self.inventory))
+        for op in ("hide", "delete"):
+            with self.subTest(op=op):
+                reads = self.reads | {
+                    "read_authentic_event": lambda: self.event | {"operation": op},
+                    "read_canonical_bundle": lambda: bundle,
+                    "read_prior_context": lambda _: prior,
+                    "read_release": lambda: (17, current),
+                    "read_complete_transition": lambda *_: self.comparison | {"changes": plan},
+                    "render_verified_changes": lambda *_: plan,
+                }
+                self.assertEqual(3, verify_guarded_handoff(**reads)["checked_docs"])
+                with self.assertRaises(Unavailable):
+                    verify_guarded_handoff(**(reads | {"read_release": lambda: (17, self.rows)}))

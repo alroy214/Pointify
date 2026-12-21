@@ -26,12 +26,19 @@ class PublicCreatorClientTest {
         val fixedBody = readBoundedCreatorBody(ByteArrayInputStream(bytes), fixed, 4) { true }
         assertTrue(chunkedBody.contentEquals(bytes))
         assertTrue(fixedBody.contentEquals(bytes))
-        val ambiguous = mapOf("Transfer-Encoding" to listOf("chunked"), "Content-Length" to listOf("3"))
+        val ambiguous = mapOf(
+            "Transfer-Encoding" to listOf("chunked"),
+            "Content-Length" to listOf("3")
+        )
         val duplicate = mapOf("Content-Length" to listOf("3", "3"))
         val inConflict = runCatching { creatorContentLength(ambiguous, 4) }
         val repeated = runCatching { creatorContentLength(duplicate, 4) }
-        val oversized = runCatching { readBoundedCreatorBody(ByteArrayInputStream(ByteArray(5)), null, 4) { true } }
-        val truncated = runCatching { readBoundedCreatorBody(ByteArrayInputStream(bytes), 4, 4) { true } }
+        val oversized =
+            runCatching {
+                readBoundedCreatorBody(ByteArrayInputStream(ByteArray(5)), null, 4) { true }
+            }
+        val truncated =
+            runCatching { readBoundedCreatorBody(ByteArrayInputStream(bytes), 4, 4) { true } }
         assertTrue(inConflict.isFailure)
         assertTrue(repeated.isFailure)
         assertTrue(oversized.isFailure)

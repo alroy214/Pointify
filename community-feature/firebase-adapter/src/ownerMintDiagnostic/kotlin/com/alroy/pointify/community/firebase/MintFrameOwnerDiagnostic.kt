@@ -24,7 +24,7 @@ object MintFrameOwnerDiagnostic {
         check(email.length in 4..128 && email.count { it == '@' } == 1 &&
             password.length in 8..128)
         // Same first-party SDK path as the standard Preview email sign-in. No Activity, no profile bootstrap.
-        check(auth.signInWithEmail(email, password).verified)
+        check(auth.signInWithEmail(email, password).emailVerified)
     }
 
     suspend fun readFromPersistedPreviewSession(target: Context, config: CommunityFirebaseConfig): String {

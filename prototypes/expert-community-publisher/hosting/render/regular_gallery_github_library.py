@@ -2,6 +2,7 @@
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
+import re
 
 from firebase_library_exact_top import MAX_FILE_BYTES, MAX_LIBRARY_BYTES
 from firebase_library_source_snapshot import PREFIX
@@ -34,6 +35,25 @@ WRITER_CLAIMS = CLAIMS | {
     "sub": f"repo:{_owner}@{OWNER_ID}/{_repo}@{REPOSITORY_ID}:environment:{WRITER_ENVIRONMENT}",
 }
 REQUEST_MAX = 384
+EVENT_WRITER_AUDIENCE = "urn:pointify:render:preview:gallery-library-event-writer:v1"
+EVENT_WRITER_ENVIRONMENT = "pointify-preview-cursor-library-event-writer"
+EVENT_WRITER_WORKFLOW = REPOSITORY + "/.github/workflows/community-cursor-library-event.yml@" + REF
+_EVENT_BOT_ACTOR_ID = re.compile(r"[1-9][0-9]{0,18}")
+
+
+def verify_library_event_writer(raw, jwks, *, trusted_app_actor_id=None):
+    """Unwired verifier; the expected App actor ID must come from trusted config, never a wake."""
+    if (type(trusted_app_actor_id) is not str or not _EVENT_BOT_ACTOR_ID.fullmatch(trusted_app_actor_id)
+            or trusted_app_actor_id == OWNER_ID):
+        return False
+    required = CLAIMS | {
+        "workflow_ref": EVENT_WRITER_WORKFLOW,
+        "job_workflow_ref": EVENT_WRITER_WORKFLOW,
+        "environment": EVENT_WRITER_ENVIRONMENT,
+        "actor_id": trusted_app_actor_id,
+        "sub": f"repo:{_owner}@{OWNER_ID}/{_repo}@{REPOSITORY_ID}:environment:{EVENT_WRITER_ENVIRONMENT}",
+    }
+    return _verify(raw, jwks, audience=EVENT_WRITER_AUDIENCE, required=required, allow_github_x5t=True)
 
 
 def _selector_request(environ, *, catalog):

@@ -96,6 +96,31 @@ class LibraryRoutesTest(unittest.TestCase):
         } | (envelope or {}), lambda status, headers: response.append((status, dict(headers)))))
         return response[0] + (result,)
 
+    def test_unwired_event_writer_is_separate_and_requires_trusted_bot_actor(self):
+        fixture_app = "9999"
+        now = int(time())
+        claims = library.CLAIMS | {
+            "iss": ISSUER, "aud": library.EVENT_WRITER_AUDIENCE, "iat": now,
+            "nbf": now - 1, "exp": now + 300, "sub": library.CLAIMS["sub"].replace(
+                library.ENVIRONMENT, library.EVENT_WRITER_ENVIRONMENT),
+            "workflow_ref": library.EVENT_WRITER_WORKFLOW, "job_workflow_ref": library.EVENT_WRITER_WORKFLOW,
+            "environment": library.EVENT_WRITER_ENVIRONMENT, "actor_id": fixture_app,
+        }
+        def bearer(overrides=None):
+            return "Bearer " + jwt.encode(claims | (overrides or {}), self.key, algorithm="RS256",
+                                          headers={"kid": "synthetic"})
+
+        verify = lambda token, actor=fixture_app: library.verify_library_event_writer(
+            token, self.jwks, trusted_app_actor_id=actor)
+        self.assertTrue(verify(bearer()))
+        for name, wrong in (("actor_id", library.OWNER_ID), ("aud", library.WRITER_AUDIENCE),
+                            ("job_workflow_ref", library.WRITER_WORKFLOW), ("ref", "refs/heads/review"),
+                            ("repository_id", "999"), ("event_name", "pull_request")):
+            with self.subTest(name=name):
+                self.assertFalse(verify(bearer({name: wrong})))
+        self.assertFalse(verify(bearer(), None))
+        self.assertFalse(verify(bearer(), library.OWNER_ID))
+
     def test_receives_manifest_and_current_exact_file_with_independent_fresh_stage(self):
         state, headers, body = self.request(library.MANIFEST_ROUTE)
         self.assertEqual(("200 OK", "application/json"), (state, headers["Content-Type"]))

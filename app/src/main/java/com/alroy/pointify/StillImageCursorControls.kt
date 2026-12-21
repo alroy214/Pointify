@@ -4,35 +4,57 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import com.alroy.pointify.core.CursorMotionMode
 import com.alroy.pointify.core.DEFAULT_MICRO_POINTER_SIZE
 import com.alroy.pointify.core.MicroPointerStyle
 import com.alroy.pointify.core.PointerDesign
 import com.alroy.pointify.core.PointerRequest
+import com.alroy.pointify.core.legacyCursorMotionMode
+
+private typealias MotionStarter = suspend (PointerRequest, CursorMotionMode, () -> Boolean) -> Boolean
 
 internal class StillImageCursorControls(
     private val startCursor: suspend (PointerRequest, () -> Boolean) -> Boolean,
     private val stop: (Any) -> Unit,
-    private val onSelected: (Any) -> Unit = {}
+    private val onSelected: (Any) -> Unit = {},
+    private val startMode: MotionStarter? = null
 ) {
-    private var selections by mutableStateOf(emptySet<Any>())
+    private var selections by mutableStateOf(emptyMap<Any, CursorMotionMode>())
 
-    fun selected(design: PointerDesign): Boolean = animationKey(design) in selections
+    fun mode(design: PointerDesign): CursorMotionMode =
+        selections[animationKey(design)] ?: CursorMotionMode.Off
 
-    suspend fun start(request: PointerRequest): Boolean =
-        startCursor(request) { selected(request.design) }
+    fun isOff(key: Any): Boolean = key !in selections
 
-    fun setSelected(image: String, selected: Boolean) = updateSelection(image, selected)
+    fun selected(design: PointerDesign): Boolean = mode(design) != CursorMotionMode.Off
+
+    suspend fun start(request: PointerRequest): Boolean {
+        val desired = mode(request.design)
+        if (desired == CursorMotionMode.Off) return false
+        val stillSelected = { mode(request.design) == desired }
+        val runner = startMode
+        return if (runner != null) runner(request, desired, stillSelected)
+        else if (desired == CursorMotionMode.AlsoAtRest) startCursor(request, stillSelected)
+        else false
+    }
+
+    fun setSelected(image: String, selected: Boolean) =
+        updateSelection(image, legacyCursorMotionMode(selected))
 
     fun setSelected(design: PointerDesign, selected: Boolean) =
-        updateSelection(animationKey(design), selected)
+        setMode(design, legacyCursorMotionMode(selected))
 
-    private fun updateSelection(key: Any, selected: Boolean) {
-        if (selected && key !in selections) {
-            selections = selections + key
-            onSelected(key)
-        } else if (!selected && key in selections) {
+    fun setMode(design: PointerDesign, mode: CursorMotionMode) =
+        updateSelection(animationKey(design), mode)
+
+    private fun updateSelection(key: Any, mode: CursorMotionMode) {
+        if ((selections[key] ?: CursorMotionMode.Off) == mode) return
+        if (mode == CursorMotionMode.Off) {
             selections = selections - key
             stop(key)
+        } else {
+            selections = selections + (key to mode)
+            onSelected(key)
         }
     }
 }

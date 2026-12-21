@@ -13,9 +13,12 @@ import androidx.activity.ComponentActivity
 import androidx.lifecycle.Lifecycle
 import com.alroy.pointify.MainActivity
 import com.alroy.pointify.R
+import com.alroy.pointify.core.CursorMotionMode
 import com.alroy.pointify.core.LocalImages
+import com.alroy.pointify.core.MotionPlaybackStep
 import com.alroy.pointify.core.PointerRenderer
 import com.alroy.pointify.core.StudioStore
+import com.alroy.pointify.core.motionPlaybackStep
 import com.alroy.pointify.core.recoverOperation
 import com.alroy.pointify.notifications.BackgroundWorkKind
 import com.alroy.pointify.notifications.BackgroundWorkNotifications
@@ -94,15 +97,41 @@ internal class ActivePointerAnimationService : Service() {
         val density = session.request.density
         val size = PointerRenderer.pixelSize(session.request.design, density)
         var announced = false
+        var animatedFrameVisible = false
+        var staticIcon: android.view.PointerIcon? = null
+        val images = LocalImages(applicationContext)
         while (PointerRequests.gifRequests.state.value === session) {
-            val index = session.timeline.next(SystemClock.elapsedRealtime(), size)
-            if (index != null) {
-                val icon = withContext(Dispatchers.Default) { session.renderFrame(index, density) }
-                if (PointerRequests.gifRequests.submit(session, icon, session.rollback)) {
-                    session.timeline.submitted(SystemClock.elapsedRealtime(), index, size)
-                    if (!announced) {
-                        announceActiveFrame(offerOwner?.get())
-                        announced = true
+            val now = SystemClock.elapsedRealtime()
+            val motionAllowed = session.motionMode == CursorMotionMode.AlsoAtRest ||
+                (session.motionMode == CursorMotionMode.WhileMoving &&
+                    StudioMouseMotion.moving(now))
+            when (motionPlaybackStep(motionAllowed, animatedFrameVisible)) {
+                MotionPlaybackStep.Wait -> Unit
+                MotionPlaybackStep.RestoreStatic -> {
+                    val icon = staticIcon ?: PointerRequests.renderIcon(session.request, images)
+                        .also { staticIcon = it }
+                    if (PointerRequests.gifRequests.submit(session, icon, session.rollback)) {
+                        animatedFrameVisible = false
+                    }
+                }
+                MotionPlaybackStep.Animate -> {
+                    val index = session.timeline.next(now, size)
+                    if (index != null) {
+                        val icon = withContext(Dispatchers.Default) {
+                            session.renderFrame(index, density)
+                        }
+                        val canAnimate = session.motionMode == CursorMotionMode.AlsoAtRest ||
+                            StudioMouseMotion.moving(SystemClock.elapsedRealtime())
+                        if (canAnimate &&
+                            PointerRequests.gifRequests.submit(session, icon, session.rollback)
+                        ) {
+                            animatedFrameVisible = true
+                            session.timeline.submitted(SystemClock.elapsedRealtime(), index, size)
+                            if (!announced) {
+                                announceActiveFrame(offerOwner?.get())
+                                announced = true
+                            }
+                        }
                     }
                 }
             }

@@ -5,6 +5,8 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -44,6 +46,7 @@ import com.alroy.pointify.core.recoverOperation
 import com.alroy.pointify.designer.LocalExpertGifActions
 import com.alroy.pointify.designer.PointifyExpertMount
 import com.alroy.pointify.engine.AdaptiveScalingService
+import com.alroy.pointify.engine.StudioMouseMotion
 import com.alroy.pointify.engine.CursorGif
 import com.alroy.pointify.notifications.BackupRestoreNotice
 import kotlinx.coroutines.flow.combine
@@ -70,6 +73,39 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         if (intent.action == BackupRestoreNotice.OPEN_BACKUP) backupRequested = true
         profileFromIntent(intent)?.let { incomingProfile = it }
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        observeMouseMovement(event)
+        return super.dispatchGenericMotionEvent(event)
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        observeMouseMovement(event)
+        return super.dispatchTouchEvent(event)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) StudioMouseMotion.clear()
+    }
+
+    override fun onPause() {
+        StudioMouseMotion.clear()
+        super.onPause()
+    }
+
+    private fun observeMouseMovement(event: MotionEvent) {
+        if (!event.isFromSource(InputDevice.SOURCE_MOUSE) || !hasWindowFocus() ||
+            !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        ) return
+        when (event.actionMasked) {
+            MotionEvent.ACTION_HOVER_EXIT, MotionEvent.ACTION_CANCEL -> StudioMouseMotion.clear()
+            MotionEvent.ACTION_HOVER_MOVE, MotionEvent.ACTION_MOVE -> {
+                if (event.pointerCount > 0) StudioMouseMotion.moved(event.rawX, event.rawY)
+            }
+            else -> Unit
+        }
     }
 
     private val gifTrial = GifTrialController(this)
@@ -183,6 +219,7 @@ class MainActivity : ComponentActivity() {
             lateinit var controls: StillImageCursorControls
             controls = StillImageCursorControls(
                 startCursor = controller::start,
+                startMode = controller::start,
                 stop = { key ->
                     lifecycleScope.launch {
                         recoverOperation<Unit>(onFailure = {
@@ -191,7 +228,7 @@ class MainActivity : ComponentActivity() {
                                 R.string.error_rollback_pointer,
                                 Toast.LENGTH_LONG
                             ).show()
-                        }) { controller.stop(key) }
+                        }) { if (controls.isOff(key)) controller.stop(key) }
                     }
                 },
                 onSelected = { key ->
@@ -203,7 +240,7 @@ class MainActivity : ComponentActivity() {
                                 Toast.LENGTH_LONG
                             ).show()
                         }) {
-                            controller.startIfApplied(key) { controls.selected(it.design) }
+                            controller.startIfApplied(key) { controls.mode(it.design) }
                         }
                     }
                 }

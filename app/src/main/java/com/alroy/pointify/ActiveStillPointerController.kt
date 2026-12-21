@@ -2,6 +2,7 @@ package com.alroy.pointify
 
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.Lifecycle
+import com.alroy.pointify.core.CursorMotionMode
 import com.alroy.pointify.core.PointerRequest
 import com.alroy.pointify.engine.ActivePointerAnimationService
 import com.alroy.pointify.engine.PointerEngine
@@ -20,16 +21,28 @@ internal class ActiveStillPointerController(
     private val activity: ComponentActivity,
     private val model: StudioViewModel
 ) {
-    suspend fun start(request: PointerRequest, selected: () -> Boolean): Boolean {
+    suspend fun start(request: PointerRequest, selected: () -> Boolean): Boolean =
+        start(request, CursorMotionMode.AlsoAtRest, selected)
+
+    suspend fun start(
+        request: PointerRequest,
+        motionMode: CursorMotionMode,
+        selected: () -> Boolean,
+    ): Boolean {
+        if (motionMode == CursorMotionMode.Off) return false
         val engine = model.engine
         fun canStart() = selected() &&
             activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
         if (!engine.canStartActiveAnimation(::canStart)) return false
-        val session = buildSession(request, engine)
+        val session = buildSession(request, engine, motionMode)
         return session != null && requestPlayback(session, ::canStart)
     }
 
-    private suspend fun buildSession(request: PointerRequest, engine: PointerEngine) =
+    private suspend fun buildSession(
+        request: PointerRequest,
+        engine: PointerEngine,
+        motionMode: CursorMotionMode,
+    ) =
         withContext(Dispatchers.Default) {
             val id = request.design.imageId
             val image = model.images.get(id)
@@ -42,7 +55,8 @@ internal class ActiveStillPointerController(
                     request,
                     engine,
                     continuous = true,
-                    privateMicroImage = microImage
+                    privateMicroImage = microImage,
+                    motionMode = motionMode
                 )
             } finally {
                 image?.recycle()
@@ -69,9 +83,16 @@ internal class ActiveStillPointerController(
         }
     }
 
-    suspend fun startIfApplied(key: Any, selected: (PointerRequest) -> Boolean) {
+    suspend fun startIfApplied(key: Any, selected: (PointerRequest) -> CursorMotionMode) {
         val request = model.store.states.first().lastPointerRequest ?: return
-        if (animationKey(request.design) == key) start(request) { selected(request) }
+        if (animationKey(request.design) != key) return
+        val desired = selected(request)
+        val current = PointerRequests.gifRequests.state.value
+        if (current?.continuous == true && animationKey(current.request.design) == key) {
+            if (current.motionMode == desired) return
+            PointerRequests.gifRequests.end(current, model.store, model.images)
+        }
+        start(request, desired) { selected(request) == desired }
     }
 
     suspend fun stop(key: Any) {

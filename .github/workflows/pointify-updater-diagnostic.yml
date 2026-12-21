@@ -1,0 +1,92 @@
+name: Compile Pointify 1403 diagnostics or replay immutable originals
+on:
+  push:
+    branches: [review/1403-updater-diagnostic-compile]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: No-signing/non-publishing lane
+        type: choice
+        options:
+          - compile-only
+          - immutable-official-replay
+        required: true
+permissions:
+  contents: read
+jobs:
+  compile:
+    if: github.event_name == 'push' || inputs.mode == 'compile-only'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '9.3.1'
+      - uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+      - name: Compile and test diagnostics with the ordinary temporary CI signer only
+        run: |
+          gradle :app:testDebugUnitTest --tests com.alroy.pointify.UpdateApkPolicyTest -PpointifyPreview=true
+          gradle :app:assembleRelease -PpointifyPreview=true -PpointifyVersion=0.2.34 -PpointifyVersionCode=101403
+          echo "Compiled diagnostics only; no APK uploaded and no upgrade verified." >> "$GITHUB_STEP_SUMMARY"
+
+  replay:
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'immutable-official-replay'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - name: Pin and verify untouched, published 1403 and 1476
+        run: |
+          set -euo pipefail
+          base=https://github.com/alroy214/Pointify/releases/download
+          prior_url="$base/pointify-pr-587-50811752281-2/Pointify.0.2.34.Preview.1403.apk"
+          target_url="$base/pointify-pr-613-50865829635-2/Pointify.0.2.34.Preview.1476.apk"
+          prior_sha=b5c4f71edbb5ebbd0cd9d77239432adf0c197145c79b710f714b6667338f5e8f
+          target_sha=0f5b8a0ae8195a105a635052fffb69b6ff1d8da907af896d8f6080805a50fc14
+          curl -fsSL --retry 1 --max-time 35 "$prior_url" -o "$RUNNER_TEMP/official-1403.apk"
+          curl -fsSL --retry 1 --max-time 35 "$target_url" -o "$RUNNER_TEMP/official-1476.apk"
+          printf '%s  %s\n%s  %s\n' "$prior_sha" "$RUNNER_TEMP/official-1403.apk" "$target_sha" "$RUNNER_TEMP/official-1476.apk" |
+            sha256sum --strict -c
+          test "$(wc -c <"$RUNNER_TEMP/official-1476.apk")" -eq 6306545
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          certificate=5ed9ec9592fec30042bae9b576120d7052b0acdf487f5d33d40b97830fe440fa
+          pin() {
+            "$tools/apksigner" verify --print-certs "$1" |
+              sed -nE 's/.*Signer( #1)?: certificate SHA-256 digest: ([[:xdigit:]]{64})$/\2/p' |
+              sort -u
+          }
+          [[ "$(pin "$RUNNER_TEMP/official-1403.apk")" == "$certificate" ]]
+          [[ "$(pin "$RUNNER_TEMP/official-1476.apk")" == "$certificate" ]]
+          curl -fsSL --max-time 20 https://raw.githubusercontent.com/alroy214/Pointify/preview-release-feed/preview.json |
+            jq -e --arg sha "$target_sha" --arg url "$target_url"               '.packageName=="com.alroy.pointify.preview" and
+              .releases[0].versionCode==101476 and .releases[0].bytes==6306545 and
+              .releases[0].sha256==$sha and .releases[0].downloadUrl==$url' >/dev/null
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@1dcd0090116d15e7c562f8db72807de5e036a4ed
+        with:
+          api-level: '35'
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          force-avd-creation: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: python3 scripts/rehearse_pointify_updater_diagnostic.py "$RUNNER_TEMP/official-1403.apk"

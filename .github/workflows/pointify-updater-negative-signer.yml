@@ -1,0 +1,81 @@
+name: Pointify real Settings updater negative signature control
+on:
+  push:
+    branches: [review/1403-updater-hidden-download-permission]
+permissions:
+  contents: read
+jobs:
+  settings-negative-control:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '9.3.1'
+      - uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+      - name: Build test-only 1403; pin legitimate official 1476 and assert different certificates
+        run: |
+          set -euo pipefail
+          gradle :app:testDebugUnitTest --tests com.alroy.pointify.UpdateApkPolicyTest -PpointifyPreview=true
+          gradle :app:assembleRelease -PpointifyPreview=true -PpointifyVersion=0.2.34 -PpointifyVersionCode=101403
+          apk=app/build/outputs/apk/release/app-release.apk
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          target_url=https://github.com/alroy214/Pointify/releases/download/pointify-pr-613-50865829635-2/Pointify.0.2.34.Preview.1476.apk
+          target_sha=0f5b8a0ae8195a105a635052fffb69b6ff1d8da907af896d8f6080805a50fc14
+          target_cert=5ed9ec9592fec30042bae9b576120d7052b0acdf487f5d33d40b97830fe440fa
+          curl -fsSL --max-time 25 https://raw.githubusercontent.com/alroy214/Pointify/preview-release-feed/preview.json |
+            jq -e --arg sha "$target_sha" --arg url "$target_url"               '.packageName=="com.alroy.pointify.preview" and .releases[0].versionCode==101476 and
+              .releases[0].bytes==6306545 and .releases[0].sha256==$sha and .releases[0].downloadUrl==$url' >/dev/null
+          curl -fsSL --max-time 35 "$target_url" -o "$RUNNER_TEMP/official-target.apk"
+          printf '%s  %s\n' "$target_sha" "$RUNNER_TEMP/official-target.apk" | sha256sum --strict -c
+          pin() {
+            "$tools/apksigner" verify --print-certs "$1" |
+              sed -nE 's/.*Signer( #1)?: certificate SHA-256 digest: ([[:xdigit:]]{64})$/\2/p' |
+              sort -u
+          }
+          [[ "$(pin "$RUNNER_TEMP/official-target.apk")" == "$target_cert" ]]
+          test_pin=$(pin "$apk")
+          [[ "$test_pin" =~ ^[a-f0-9]{64}$ && "$test_pin" != "$target_cert" ]]
+          # Never install the official target in this negative control.
+          rm "$RUNNER_TEMP/official-target.apk"
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/pointify-1403-test-badging"
+          grep -Eq "^package: name='com\.alroy\.pointify\.preview' versionCode='101403' versionName='0\.2\.34-preview-1403'" "$RUNNER_TEMP/pointify-1403-test-badging"
+      - name: Require the hidden-download permission in the actual minified Preview APK
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/build-tools/37.0.0/aapt" dump permissions app/build/outputs/apk/release/app-release.apk > "$RUNNER_TEMP/pointify-preview-permissions"
+          grep -Fqx "uses-permission: name='android.permission.DOWNLOAD_WITHOUT_NOTIFICATION'" "$RUNNER_TEMP/pointify-preview-permissions"
+      - name: Verify retained tap and failure logger in the exact minified DEX
+        run: |
+          set -euo pipefail
+          analyzer=$(command -v apkanalyzer || find "$ANDROID_HOME/cmdline-tools" -type f -name apkanalyzer -print -quit)
+          "$analyzer" dex code --class com.alroy.pointify.UpdateDiagnosticLog             app/build/outputs/apk/release/app-release.apk > "$RUNNER_TEMP/pointify-updater-logger-smali"
+          grep -Fq 'settings_download_tap_v2' "$RUNNER_TEMP/pointify-updater-logger-smali"
+          grep -Fq 'stage=' "$RUNNER_TEMP/pointify-updater-logger-smali"
+          grep -Fq 'Landroid/util/Log;->println' "$RUNNER_TEMP/pointify-updater-logger-smali"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@1dcd0090116d15e7c562f8db72807de5e036a4ed
+        with:
+          api-level: '35'
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          force-avd-creation: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: >-
+            python3 scripts/rehearse_pointify_updater_diagnostic.py
+            app/build/outputs/apk/release/app-release.apk --expect-signer-rejection

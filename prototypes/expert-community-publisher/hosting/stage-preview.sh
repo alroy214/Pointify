@@ -20,7 +20,7 @@ PINS
 mkdir -m 700 "$dest"
 cp -r "$root/hosting/$platform/." "$dest/"
 cp "$root"/{firestore_server,pointify_sprite_renderer,expert_staging,expert_media_ingest,expert_recipe}.py "$dest/"
-cp "$root/recipe-v2"/{pointify_recipe_worker,read_recipe_slot,firestore_claim,backup_routing,publication_limits,render_lease,recipe_noise,validate_recipe,render_recipe,publication_gateway,creator_portfolio_enrollment,trusted_dispatch,bridge_receipt,protected_primary}.py "$dest/"
+cp "$root/recipe-v2"/{pointify_recipe_worker,read_recipe_slot,firestore_claim,backup_routing,publication_limits,render_lease,recipe_noise,validate_recipe,render_recipe,publication_gateway,creator_portfolio_enrollment,legacy_creator_migration,trusted_dispatch,bridge_receipt,protected_primary}.py "$dest/"
 cp "$root/hosting/preview_mount.py" "$dest/"
 cp "$root/hosting/generation_enrollment.py" "$dest/"
 cp "$root/requirements.txt" "$dest/requirements.txt"

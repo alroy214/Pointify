@@ -17,6 +17,22 @@ require(embeddedSprite == null || downloadedSprite == null)
 val spritePreview = embeddedSprite ?: downloadedSprite
 val spriteLocalLab = providers.gradleProperty("pointifyEmbeddedSpriteLocalLab").orNull == "true"
 val prPreview = providers.gradleProperty("pointifyPreview").orNull == "true"
+val ownerMintDiagnostic = providers.gradleProperty("pointifyOwnerMintDiagnostic").orNull == "true"
+require(
+    !ownerMintDiagnostic || (
+        prPreview && !galaxyStore && expertLab == null && previewExpert == null &&
+            previewFirebase != null &&
+            providers.gradleProperty("pointifyCommunityOnline").orNull != "true" &&
+            System.getenv("POINTIFY_KEYSTORE_PATH") == null &&
+            gradle.startParameter.taskNames.isNotEmpty() &&
+            gradle.startParameter.taskNames.all {
+                it in
+                    setOf(":app:assembleDebug", ":app:assembleDebugAndroidTest")
+            }
+        )
+) {
+    "Owner reconciliation is only for explicit, isolated Preview debug APK and instrumentation APK assembly."
+}
 val pointifyVersion = providers.gradleProperty("pointifyVersion").orElse("0.2.0").get()
 val pointifyVersionCode = providers.gradleProperty("pointifyVersionCode").orElse("2").get().toInt()
 val previewVersionSuffix = if (pointifyVersionCode > 100_000) {
@@ -174,6 +190,10 @@ android {
     }
     sourceSets.getByName("main").kotlin.directories +=
         if (prPreview) "src/communityTablet/java" else "src/communityDisabled/java"
+    if (ownerMintDiagnostic) {
+        sourceSets.getByName("androidTest").kotlin.directories +=
+            "src/ownerMintDiagnosticTest/kotlin"
+    }
     if (prPreview) {
         sourceSets.getByName("androidTest").kotlin.directories += "src/communityTablet/androidTest"
         sourceSets.getByName("main").assets.srcDir("src/previewFreeText/assets")

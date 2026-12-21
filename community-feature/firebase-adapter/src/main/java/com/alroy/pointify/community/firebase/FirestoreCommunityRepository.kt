@@ -48,6 +48,7 @@ class FirestoreCommunityRepository internal constructor(
             requireLiveFirestore(db)
         }
     }
+    private val reconciliationProjectId = app.options.projectId
     private val auth = FirebaseAuth.getInstance(app)
     private val sessionUid = auth.currentUser?.uid
     private val sessionVerified = auth.currentUser?.isEmailVerified == true
@@ -506,6 +507,73 @@ class FirestoreCommunityRepository internal constructor(
 
     private fun publicationIncarnation(doc: com.google.firebase.firestore.DocumentSnapshot): String? =
         doc.getTimestamp("createdAt")?.let { "${it.seconds}:${it.nanoseconds}" }
+
+    /** Review-only native diagnostic. Not exposed by any production route, screen, or test workflow. */
+    internal suspend fun reconcileApprovedMintFrame(
+        recipe: ApprovedOwnerRecipe = ApprovedOwnerRecipe.MINT,
+        guestProof: (suspend (String, MintFrameSlot, ApprovedOwnerRecipe) -> Boolean)? = null,
+        diagnosticStage: (OwnerProofStage) -> Unit = {},
+    ): MintFrameObservation {
+        diagnosticStage(OwnerProofStage.SESSION)
+        val viewer = uid()
+        check(sessionVerified && auth.currentUser?.isEmailVerified == true)
+        check(reconciliationProjectId == "pointify-community-preview")
+        val generation = checkNotNull(auth.currentUser?.metadata?.creationTimestamp).also { check(it > 0) }
+        fun sameVerifiedOwner() {
+            sameSession(viewer)
+            check(auth.currentUser?.isEmailVerified == true &&
+                auth.currentUser?.metadata?.creationTimestamp == generation)
+        }
+        suspend fun assertExactProfile() {
+            sameVerifiedOwner()
+            val profile = profiles.document(viewer).get(Source.SERVER).await()
+            sameVerifiedOwner()
+            check(!profile.metadata.isFromCache && !profile.metadata.hasPendingWrites() &&
+                profile.exists() && profile.id == viewer && profile.getString("handle") == "pixel_otter_0260" &&
+                profile.getString("displayName") == "pixel_otter_0260")
+        }
+        suspend fun readSlot(slot: Int): MintFrameSlot? {
+            sameVerifiedOwner()
+            val exactId = "${viewer}_$slot"
+            val snap = designs.document(exactId).get(Source.SERVER).await()
+            sameVerifiedOwner()
+            check(!snap.metadata.isFromCache && !snap.metadata.hasPendingWrites() && snap.id == exactId)
+            if (!snap.exists()) return null
+            check(snap.getString("ownerUid") == viewer && snap.getString("slot") == slot.toString())
+            val created = checkNotNull(snap.getTimestamp("createdAt"))
+            check(snap.getLong("version") == 1L && snap.getBoolean("hasImage") == false)
+            return MintFrameSlot(
+                slot, checkNotNull(snap.getString("status")), snap.communityPointer(),
+                created.seconds, created.nanoseconds, snap.getTimestamp("publishedAt")?.seconds,
+                snap.getTimestamp("publishedAt")?.nanoseconds,
+            )
+        }
+        diagnosticStage(OwnerProofStage.PROFILE_INITIAL)
+        assertExactProfile()
+        diagnosticStage(OwnerProofStage.INVENTORY)
+        val snapshot = (1..10).mapNotNull { readSlot(it) }
+        diagnosticStage(OwnerProofStage.CLASSIFICATION)
+        val observation = classifyApprovedMintFrame(snapshot, recipe)
+        if (guestProof != null && snapshot.any { recipe.suspicious(it.pointer) && !recipe.matches(it.pointer) }) {
+            diagnosticStage(OwnerProofStage.NEAR_VECTOR)
+            return MintFrameObservation.Unproven
+        }
+        if (observation is MintFrameObservation.Found) {
+            val expected = snapshot.single { it.slot == observation.slot }
+            diagnosticStage(OwnerProofStage.ANONYMOUS_WITNESS)
+            if (guestProof != null && expected.status == "published" &&
+                !guestProof(viewer, expected, recipe)
+            ) return MintFrameObservation.Unproven
+            diagnosticStage(OwnerProofStage.ROW_REREAD)
+            if (readSlot(observation.slot) != expected) return MintFrameObservation.Unproven
+        }
+        // Retain CLASSIFICATION for an invalid/ambiguous observation, still perform the final profile check.
+        val finalStage = if (observation == MintFrameObservation.Unproven) OwnerProofStage.CLASSIFICATION else OwnerProofStage.PROFILE_FINAL
+        diagnosticStage(OwnerProofStage.PROFILE_FINAL)
+        assertExactProfile()
+        diagnosticStage(finalStage)
+        return observation
+    }
 
     override suspend fun loadOwnPublications(): List<OwnPublication> {
         val viewer = uid()

@@ -21,7 +21,7 @@ class EditorSliderSelectionTest {
         assertEquals(2.4f.toBits(), edited.strokeDp.toBits())
         assertEquals(0.18f.toBits(), edited.clickX.toBits())
         assertEquals(0.10f.toBits(), edited.clickY.toBits())
-        assertEquals(PointerLimits.DEFAULT_STROKE_DP, original.strokeDp)
+        assertEquals(PointerLimits.DEFAULT_STROKE_DP.toBits(), original.strokeDp.toBits())
     }
 
     @Test
@@ -33,8 +33,8 @@ class EditorSliderSelectionTest {
 
         assertTrue(low in range)
         assertTrue(high in range)
-        assertEquals(5f, low)
-        assertEquals(17f, high)
+        assertEquals(5f.toBits(), low.toBits())
+        assertEquals(17f.toBits(), high.toBits())
     }
 
     @Test
@@ -45,10 +45,11 @@ class EditorSliderSelectionTest {
             SliderValueFormat.Percent
         )
         assertEquals(13f.toBits(), transparency.toBits())
-        assertEquals(99f.toBits(), editorSliderSelection(
+        val hotspot = editorSliderSelection(
             100f,
             PointerLimits.HOTSPOT_PERCENT,
             SliderValueFormat.Percent
-        ).toBits())
+        )
+        assertEquals(99f.toBits(), hotspot.toBits())
     }
 }

@@ -45,6 +45,7 @@ import com.alroy.pointify.community.firebase.readExpertGuestCredit
 import com.alroy.pointify.community.firebase.readExpertGuestImagePage
 import com.alroy.pointify.community.firebase.readExpertGuestPng
 import com.alroy.pointify.community.firebase.readExpertGuestRecipe
+import com.alroy.pointify.community.firebase.resolveExpertGuestPageAssets
 import com.alroy.pointify.engine.CursorGif
 import java.io.IOException
 import java.net.URI
@@ -110,12 +111,7 @@ internal class FirestoreExpertGuestSource : ExpertGuestSource {
         coroutineScope {
             val page = readExpertGuestImagePage(cursor)
             require(page.next?.let(acceptNext) != false)
-            val records = page.ids.chunked(4).flatMap { group ->
-                group.map { opaqueId ->
-                    async { readExpertGuestRecipe(opaqueId)?.let { it to opaqueId } }
-                }.awaitAll().filterNotNull()
-            }
-            require(records.distinctBy { it.first.id }.size == records.size)
+            val records = resolveExpertGuestPageAssets(page.ids)
             if (cursor == null) active = emptyMap()
             require(records.none { (recipe, _) -> active.keys.any { it.id == recipe.id } })
             active = active + records

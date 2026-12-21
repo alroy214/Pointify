@@ -32,6 +32,8 @@ class ExactImagePagesTest(TestCase):
         self.put(("expertV2PublicMedia", self.source), {
             "ownerKey": self.key, "status": "published", "publishedAt": self.stamp,
             "mime": "image/png", "sha256": self.digest, "payload": self.data, "hotspotX": 0, "hotspotY": 0,
+            "publicArtworkTitle": "Fixture artwork", "publicCreatorHandle": "@pixel_otter_0260",
+            "publicCreditGeneration": 1,
         })
         self.db = SimpleNamespace(prefix=pages.PREFIX, read=self.read, write=self.write, transact=self.transact)
 
@@ -72,6 +74,10 @@ class ExactImagePagesTest(TestCase):
         self.assertEqual(len(by_path[(pages.PAGES, latest["next"])]["fixtureFields"]["ids"]), 1)
         self.assertEqual(by_path[(pages.ASSETS, self.opaque)]["fixtureFields"]["payload"], self.data)
         self.assertFalse(by_path[(pages.ASSETS, self.opaque)]["exists"])
+        credit = by_path[("communityGalleryExpertCredits", self.opaque)]
+        self.assertEqual(credit["fixtureFields"]["title"], "Fixture artwork")
+        self.assertEqual(credit["fixtureFields"]["sha256"], self.digest)
+        self.assertFalse(credit["exists"])
         config = by_path[pages.CURRENT]
         self.assertEqual(config["version"], "fixed-version")
         self.assertEqual(config["updateMask"], {"fieldPaths": ["expertImagePageRevision"]})

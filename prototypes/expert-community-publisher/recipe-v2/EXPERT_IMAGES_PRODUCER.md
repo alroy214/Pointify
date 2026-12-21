@@ -16,9 +16,19 @@ Previously supported entries remain in place; no historical assets or attributio
 are rewritten. A 10-page operational ceiling intentionally fails closed rather
 than producing a truncated index; raise it only with a tested workload bound.
 
-The callable is intentionally not registered with the queue worker or exposed as
-an HTTP route until the exact live event owner, release baseline, and repeatable
-guest checks are verified. This initial bounded slice handles new Expert PNG
-publication only; hiding/deletion continue to be blocked at read time by Rules
-and are not claimed to rebuild stored page membership. Do not release a client
-requiring this draft by itself.
+The post-commit hook is wired only on the existing Render Preview backup queue.
+It is not exposed as an HTTP route. With the existing Preview project,
+trusted event sender and creator enrollment configured, an explicit operator
+mode `POINTIFY_PREVIEW_EXPERT_IMAGE_PAGES=review` executes the same preflight
+without writes; only `apply` permits the exact transaction. Unset mode leaves
+the deployed behavior unchanged. The hook runs after the exact owner/digest
+commit and before the GitHub wake; a failed projection is retried by the same
+idempotent confirmation, without duplicating the canonical publication.
+Optional verified artwork credit is committed in the same image/page batch.
+
+Hiding/erasure/withdrawal remain live visibility decisions at the existing
+per-asset Rules guard. A page is only an opaque membership list: a missing,
+hidden or erased asset (403/404) is dropped individually, with neighboring
+cards still available and the next pointer unchanged. Restore of the same
+eligible original can become visible on reload without re-uploading.
+This slice does not claim physical pruning of retired opaque IDs from pages.

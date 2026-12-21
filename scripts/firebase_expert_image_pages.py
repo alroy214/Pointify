@@ -2,6 +2,7 @@
 from datetime import datetime, timezone
 from hashlib import sha256
 import re
+from unicodedata import category, normalize
 
 from firebase_gallery_attribution import UID, resolve_expert_owner
 from firebase_gallery_catalog import ID, Unavailable, timestamp
@@ -98,6 +99,18 @@ def _owner_visibility(db, tx, uid, owner_key, published_at):
     return current, dict(zip(("vector", "owner", "expert"), (item is not None for item in markers), strict=True))
 
 
+def _public_credit(s, source_id, expected_sha, generation):
+    value = s.get("publicArtworkTitle")
+    creator = s.get("publicCreatorHandle")
+    if (type(value) is not str or not 1 <= len(value) <= 60 or value != value.strip()
+            or normalize("NFC", value) != value or any(category(char).startswith("C") for char in value)
+            or type(creator) is not str or re.fullmatch(r"@[a-z]{3,12}_[a-z]{3,12}_[0-9]{4}", creator) is None
+            or type(s.get("publicCreditGeneration")) is not int or s["publicCreditGeneration"] != generation):
+        return None
+    return {"schema": 1, "publicationId": source_id, "sha256": expected_sha,
+            "title": value, "creator": creator}
+
+
 def _proven_asset(db, tx, source_id, expected_sha):
     source, = _complete(db, tx, ("expertV2PublicMedia", source_id))
     s = _fields(source)
@@ -120,7 +133,7 @@ def _proven_asset(db, tx, source_id, expected_sha):
              ("mime", "sha256", "hotspotX", "hotspotY", "payload")}}
     binding = {"schema": 1, "ownerUid": uid, "generation": generation, "sourceId": source_id,
                "publishedAt": published_at, "visibility": visibility, "guestAssetReadEnabled": True}
-    return opaque, asset, binding
+    return opaque, asset, binding, _public_credit(s, source_id, expected_sha, generation)
 
 
 def add_verified_expert_png(db, source_id, expected_sha, *, apply=False):
@@ -136,7 +149,7 @@ def add_verified_expert_png(db, source_id, expected_sha, *, apply=False):
         if fields.get("enabled") is not True or not _hex(ID, revision):
             raise Unavailable()
         ids = _ordered_pages(db, tx, revision)
-        opaque, asset, binding = _proven_asset(db, tx, source_id, expected_sha)
+        opaque, asset, binding, credit = _proven_asset(db, tx, source_id, expected_sha)
         old_asset, old_binding = _complete(db, tx, (ASSETS, opaque), (BINDINGS, opaque))
         if opaque in ids:
             if _fields(old_asset) != asset or _fields(old_binding) != binding:
@@ -155,6 +168,8 @@ def add_verified_expert_png(db, source_id, expected_sha, *, apply=False):
         if not apply:
             return result, []
         writes = [db.write((ASSETS, opaque), asset, exists=False), db.write((BINDINGS, opaque), binding, exists=False)]
+        if credit is not None:
+            writes.append(db.write(("communityGalleryExpertCredits", opaque), credit, exists=False))
         for key, page in pages.items():
             writes.extend((db.write((PAGES, key), page),
                            db.write((RECEIPTS, key), {"revision": new_revision, "page": page})))

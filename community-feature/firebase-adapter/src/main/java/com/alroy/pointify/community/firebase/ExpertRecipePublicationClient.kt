@@ -142,11 +142,25 @@ class ExpertRecipePublicationClient(
                     "expired"
                 )
         )
-        val published = if (status in setOf("published", "hidden")) receipt(data.getString("id")) else null
-        return ExpertRecipeJob(job, status, published, published != null && data.opt("individualVisibilityEnabled") == true)
+        val published = if (status in
+            setOf("published", "hidden")
+        ) {
+            receipt(data.getString("id"))
+        } else {
+            null
+        }
+        return ExpertRecipeJob(
+            job,
+            status,
+            published,
+            published != null && data.opt("individualVisibilityEnabled") == true
+        )
     }
 
-    suspend fun changePublicationVisibility(job: ExpertRecipeJob, expectedOwner: String): ExpertRecipeJob {
+    suspend fun changePublicationVisibility(
+        job: ExpertRecipeJob,
+        expectedOwner: String
+    ): ExpertRecipeJob {
         require(job.canChangeVisibility)
         require(base.toString() == "https://pointify-expert-preview-backup.onrender.com")
         val id = receipt(job.id)
@@ -158,7 +172,8 @@ class ExpertRecipePublicationClient(
         }
         val (owner, token) = session()
         require(owner == expectedOwner)
-        val response = exchange("jobs/$id/$action", token, null, "application/json", emptyPost = true)
+        val response =
+            exchange("jobs/$id/$action", token, null, "application/json", emptyPost = true)
         require(response.code == 200 && session().first == owner)
         val body = JSONObject(response.bytes.decodeToString())
         require(body.length() == 2 && body.getString("status") == expected)
@@ -264,24 +279,29 @@ class ExpertRecipePublicationClient(
 
     internal suspend fun finalizeRegular(
         publication: CommittedRegularPublication,
-        ownerRequired: String,
+        ownerRequired: String
     ): RegularFinalizationResult = submitRegularMutation(
-        publication.finalizationPath(), publication.finalizationBody(), ownerRequired, "ready",
+        publication.finalizationPath(),
+        publication.finalizationBody(),
+        ownerRequired,
+        "ready"
     )
 
     internal suspend fun reconcileRegularVisibility(
         visibility: CommittedRegularVisibility,
-        ownerRequired: String,
+        ownerRequired: String
     ): RegularFinalizationResult = submitRegularMutation(
-        visibility.path, JSONObject().put("incarnation", visibility.incarnation),
-        ownerRequired, "reconciled",
+        visibility.path,
+        JSONObject().put("incarnation", visibility.incarnation),
+        ownerRequired,
+        "reconciled"
     )
 
     private suspend fun submitRegularMutation(
         path: String,
         body: JSONObject,
         ownerRequired: String,
-        successStatus: String,
+        successStatus: String
     ): RegularFinalizationResult {
         val (owner, token) = session()
         require(owner == ownerRequired)

@@ -1,17 +1,31 @@
 package com.alroy.pointify
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.alroy.pointify.community.LocalPublicationLink
+import com.alroy.pointify.community.OwnPublication
+import com.alroy.pointify.community.PublicationOutcome
+import com.alroy.pointify.community.PublicationStatus
 import com.alroy.pointify.community.firebase.FirebaseCommunityHostSession
+import com.alroy.pointify.community.firebase.RegularReplacementResponse
 import com.alroy.pointify.core.SavedPointer
+import java.security.MessageDigest
+import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -48,38 +62,183 @@ private fun editableVectorCommunityState(
     var reload by remember(owner, uid, profile.id) { mutableIntStateOf(0) }
     val phase = state.studioShares.phase(uid, profile)
     val linkRevision = state.libraryLinkRevision
-    val label by produceState<Int?>(
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, uid) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) reload++
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    val loaded by produceState<EditorVectorServerState?>(
         null, owner, uid, own, profile, exactSavedDesign, online, reload, linkRevision, phase
     ) {
         value = null
         if (!online || own == null) {
-            value = R.string.studio_community_status_unavailable
+            value = EditorVectorServerState(R.string.studio_community_status_unavailable)
             return@produceState
         }
         value = try {
-            val stored = withContext(Dispatchers.IO) {
-                readStoredPublicationLink(context, uid, profile.id)
-            }
-            val found = (stored as? StoredPublicationLink.Known)?.let {
-                own.readForLocalLink(it.link.id)
-            }
+            val stored =
+                withContext(Dispatchers.IO) { readStoredPublicationLink(context, uid, profile.id) }
+            val known = (stored as? StoredPublicationLink.Known)?.link
+            val found = known?.let { own.readForLocalLink(it.id) }
             check(state.owner === owner && owner.ownsExpertSlot(uid))
             val source = state.bridge.reviewStudioVector(profile)
-            vectorEditorPublication(stored, found, source?.id.orEmpty(), exactSavedDesign).label()
+            val current =
+                vectorEditorPublication(stored, found, source?.id.orEmpty(), exactSavedDesign)
+            val approvedLink = known?.takeIf { exactSavedDesign }
+            val target = if (approvedLink != null && found != null && source != null) {
+                updateTarget(owner, uid, approvedLink, found, current, source.id)
+            } else {
+                null
+            }
+            EditorVectorServerState(current.label(), target)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            R.string.studio_community_status_unavailable
+            EditorVectorServerState(R.string.studio_community_status_unavailable)
         }
     }
-    val current = label
+    return editorVectorButton(state, profile, owner, uid, phase, loaded) { reload++ }
+}
+
+private data class EditorReplacementTarget(
+    val slot: Int,
+    val link: LocalPublicationLink,
+    val revision: String,
+    val localSource: String
+)
+
+private data class EditorVectorServerState(
+    val label: Int,
+    val update: EditorReplacementTarget? = null
+)
+
+private suspend fun updateTarget(
+    owner: FirebaseCommunityHostSession,
+    uid: String,
+    link: LocalPublicationLink,
+    row: OwnPublication,
+    status: VectorEditorPublication,
+    source: String
+): EditorReplacementTarget? {
+    val previous = row.sourceRevision?.takeIf {
+        status == VectorEditorPublication.PublishedWithLocalEdits &&
+            row.status == PublicationStatus.PUBLISHED
+    } ?: return null
+    val checked = owner.regularReplacementClient(
+        uid
+    )?.regularReplacementRevision(row.slot, link.incarnation, uid)
+    return if (checked != null && Instant.parse(checked) == Instant.parse(previous)) {
+        EditorReplacementTarget(row.slot, link, checked, source)
+    } else {
+        null
+    }
+}
+
+@Composable
+private fun editorVectorButton(
+    state: NativeHostState,
+    profile: SavedPointer,
+    owner: FirebaseCommunityHostSession,
+    uid: String,
+    phase: StudioSharePhase?,
+    loaded: EditorVectorServerState?,
+    refresh: () -> Unit
+): StudioEditorCommunityState {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val target = loaded?.update
+    var busy by remember(owner, uid, profile.id) { mutableStateOf(false) }
+    var feedback by remember(owner, uid, profile) { mutableStateOf<Int?>(null) }
+    val current = feedback ?: loaded?.label
+    val send: () -> Unit = {
+        if (target != null && !busy) {
+            busy = true
+            scope.launch {
+                try {
+                    val status = replaceEditorVector(context, state, profile, owner, uid, target)
+                    feedback = status
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    feedback = R.string.studio_community_status_unavailable
+                } finally {
+                    busy = false
+                }
+            }
+        }
+    }
     return when {
-        phase == StudioSharePhase.Publishing ->
+        busy || phase == StudioSharePhase.Publishing ->
             StudioEditorCommunityState(R.string.library_community_publishing)
         current == null -> StudioEditorCommunityState(R.string.studio_community_checking)
         current == R.string.studio_community_not_published ->
             StudioEditorCommunityState(current, allowNew = true)
-        else -> StudioEditorCommunityState(current, action = { reload++ })
+        target != null &&
+            (feedback == null || feedback == R.string.studio_community_status_unavailable) ->
+            StudioEditorCommunityState(
+                current,
+                action = send,
+                actionLabel = R.string.studio_community_update_action
+            )
+        else -> StudioEditorCommunityState(current, action = {
+            feedback = null
+            refresh()
+        })
+    }
+}
+
+private suspend fun replaceEditorVector(
+    context: android.content.Context,
+    state: NativeHostState,
+    profile: SavedPointer,
+    owner: FirebaseCommunityHostSession,
+    uid: String,
+    target: EditorReplacementTarget
+): Int {
+    check(state.owner === owner && owner.ownsExpertSlot(uid))
+    val source = checkNotNull(state.bridge.reviewStudioVector(profile))
+    check(source.id == target.localSource)
+    val vector = state.bridge.resolveReviewedSource(source.id)
+    check(!vector.hasCustomImage && vector.expertMedia == null)
+    val request = MessageDigest.getInstance("SHA-256")
+        .digest(
+            (
+                "pointify-editor-regular-update-v1\\n" + target.link.id + "\\n" + target.revision +
+                    "\\n" + source.id
+                ).encodeToByteArray()
+        ).joinToString("") { "%02x".format(it) }
+    val status = checkNotNull(owner.regularReplacementClient(uid)).replaceRegularPointer(
+        target.slot,
+        target.link.incarnation,
+        target.revision,
+        request,
+        vector.pointer,
+        uid
+    )
+    check(state.owner === owner && owner.ownsExpertSlot(uid))
+    if (status in
+        setOf(RegularReplacementResponse.Updated, RegularReplacementResponse.GalleryPending)
+    ) {
+        savePublishedLibraryLink(
+            context,
+            uid,
+            profile.id,
+            source.id,
+            PublicationOutcome.Published(target.link.id, target.link.incarnation)
+        )
+        state.libraryLinkRevision++
+        state.controllers?.ownPublications?.publicationsChanged()
+        state.controllers?.gallery?.refresh()
+    }
+    return when (status) {
+        RegularReplacementResponse.Updated -> R.string.library_community_published
+        RegularReplacementResponse.GalleryPending -> R.string.studio_community_update_pending
+        RegularReplacementResponse.Conflict -> R.string.studio_community_update_conflict
+        RegularReplacementResponse.Retry, RegularReplacementResponse.Unavailable ->
+            R.string.studio_community_status_unavailable
     }
 }
 

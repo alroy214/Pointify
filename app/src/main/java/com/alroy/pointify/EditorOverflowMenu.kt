@@ -119,7 +119,8 @@ internal fun EditorShareMenu(
     shareImage: () -> Unit,
     shareToCommunity: (() -> Unit)? = null,
     @StringRes communityBlocker: Int? = null,
-    @StringRes communityStatus: Int? = null
+    @StringRes communityStatus: Int? = null,
+    @StringRes communityActionLabel: Int? = null
 ) {
     EditorTransferMenu(
         R.string.ui_share,
@@ -150,7 +151,11 @@ internal fun EditorShareMenu(
             DropdownMenuItem(
                 text = {
                     Column {
-                        Text(stringResource(R.string.editor_share_to_community))
+                        Text(
+                            stringResource(
+                                communityActionLabel ?: R.string.editor_share_to_community
+                            )
+                        )
                         (communityStatus ?: communityBlocker)?.let {
                             Text(stringResource(it), style = MaterialTheme.typography.labelSmall)
                         }

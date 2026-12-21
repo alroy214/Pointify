@@ -9,4 +9,7 @@
     <string name="studio_share_local_error">לא הצלחנו לשמור את העיצוב. הוא לא פורסם.</string>
     <string name="studio_community_published_local_edits">פורסם · השינויים רק במכשיר הזה</string>
     <string name="studio_community_hidden_local_edits">מוסתר · השינויים רק במכשיר הזה</string>
+    <string name="studio_community_update_action">עדכון בקהילה</string>
+    <string name="studio_community_update_pending">עודכן · הגלריה עדיין בסנכרון</string>
+    <string name="studio_community_update_conflict">הסמן הציבורי השתנה. בדוק שוב.</string>
 </resources>

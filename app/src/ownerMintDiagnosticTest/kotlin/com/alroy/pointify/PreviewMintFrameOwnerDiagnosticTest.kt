@@ -33,6 +33,8 @@ class PreviewMintFrameOwnerDiagnosticTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val target = instrumentation.targetContext
         check(target.packageName == "com.alroy.pointify.preview")
+        val readiness = target.filesDir.resolve("pointify-live-owner-ready")
+        readiness.writeText("STARTED\n")
         check(instrumentation.context.packageName == "com.alroy.pointify.preview.test")
         val preview = checkNotNull(loadPreviewCommunityConfig(target))
         check(preview.regularDurableWakeEnabled)
@@ -41,14 +43,16 @@ class PreviewMintFrameOwnerDiagnosticTest {
         val proof = target.filesDir.resolve("pointify-live-owner-proof")
         runBlocking {
             withTimeout(12 * 60_000L) {
+                readiness.writeText("AUTH\n")
                 try {
-                    MintFrameOwnerDiagnostic.signInOnceFromAppPrivateInput(
-                        target,
-                        preview.firebase
-                    )
+                    withTimeout(30_000L) {
+                        MintFrameOwnerDiagnostic.signInOnceFromAppPrivateInput(target, preview.firebase)
+                    }
                 } catch (_: Exception) {
+                    readiness.writeText("AUTH_UNAVAILABLE\n")
                     error("Protected native sign-in unavailable; no publication attempted.")
                 }
+                readiness.writeText("READY\n")
                 var next = 0
                 val recipes = listOf("MINT", "AMBER", "IVORY")
                 repeat(22) {

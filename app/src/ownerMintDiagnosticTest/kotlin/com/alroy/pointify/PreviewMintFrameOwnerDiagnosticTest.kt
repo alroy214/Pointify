@@ -2,6 +2,7 @@ package com.alroy.pointify
 
 import android.os.Bundle
 import com.alroy.pointify.core.StudioStore
+import com.alroy.pointify.core.LocalImages
 import kotlinx.coroutines.flow.first
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -71,10 +72,11 @@ class PreviewMintFrameOwnerDiagnosticTest {
                     check(next < recipes.size && code == recipes[next])
                     instrumentation.waitForIdleSync()
                     val outcome = try {
-                        if (field.isNotEmpty()) {
-                            check(field == "INVENTORY")
-                            val saved = StudioStore(target).states.first().saved
-                            val results = listOf("Mint Frame", "Amber Cut", "Ivory Tide").map { title ->
+                        val names = listOf("Mint Frame", "Amber Cut", "Ivory Tide")
+                        val store = StudioStore(target)
+                        val saved = store.states.first().saved
+                        if (field == "INVENTORY") {
+                            val results = names.map { title ->
                                 val matches = saved.filter { it.name == title }
                                 when {
                                     matches.isEmpty() -> "missing"
@@ -83,23 +85,24 @@ class PreviewMintFrameOwnerDiagnosticTest {
                                     else -> "eligible"
                                 }
                             }
-                            withContext(Dispatchers.IO) {
-                                proof.writeText("inventory|" + results.joinToString(",") + "\n")
-                            }
-                            return@repeat
+                            "inventory|" + results.joinToString(",")
+                        } else {
+                            check(field == "BEFORE" || field == "AFTER")
+                            val local = saved.single { it.name == names[next] }
+                            check(local.createdLocally && local.design.imageId == null)
+                            val bridge = NativeCommunityStudioBridge(store, LocalImages(target), null) {}
+                            val revision = "studio:" + bridge.sourceRevision(local)
+                            val result = MintFrameOwnerDiagnostic.exactSavedPublicationReceipt(
+                                target, preview.firebase, local.id, revision,
+                            )
+                            if (field == "AFTER" && result == "published") next++
+                            "receipt|" + result
                         }
-                        MintFrameOwnerDiagnostic.readFromPersistedPreviewSession(
-                            target,
-                            preview.firebase,
-                            command,
-                            true
-                        )
                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
                         "unproven|TRANSPORT"
                     }
-                    if (outcome.startsWith("found|") && outcome.split('|')[2] == "published") next++
                     withContext(Dispatchers.IO) {
                         proof.outputStream().use { stream ->
                             stream.write((outcome + "\n").encodeToByteArray())

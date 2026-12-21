@@ -2,6 +2,8 @@ package com.alroy.pointify.community.firebase
 
 import android.content.Context
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Source
+import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
 import org.json.JSONObject
@@ -28,6 +30,45 @@ object MintFrameOwnerDiagnostic {
             password.length in 8..128)
         // Same first-party SDK path as the standard Preview email sign-in. No Activity, no profile bootstrap.
         check(auth.signInWithEmail(email, password).emailVerified)
+    }
+
+    suspend fun exactSavedPublicationReceipt(
+        target: Context, config: CommunityFirebaseConfig, localId: String, revision: String,
+    ): String {
+        val environment = FirebaseEnvironment.PREVIEW
+        check(target.packageName == environment.packageName)
+        val app = CommunityFirebaseBootstrap.initialize(target, environment, config)
+        check(app.options.projectId == "pointify-community-preview")
+        val auth = FirebaseAuth.getInstance(app)
+        val owner = checkNotNull(auth.currentUser)
+        check(owner.isEmailVerified)
+        val uid = owner.uid
+        val generation = checkNotNull(owner.metadata).creationTimestamp
+        check(generation > 0)
+        val db = FirebaseFirestore.getInstance(app)
+        val profile = db.collection("profiles").document(uid).get(Source.SERVER).await()
+        check(profile.exists() && !profile.metadata.isFromCache && !profile.metadata.hasPendingWrites())
+        check(profile.getString("handle") == "pixel_otter_0260" &&
+            profile.getString("displayName") == "pixel_otter_0260")
+        val raw = target.getSharedPreferences("owned_publication_links", Context.MODE_PRIVATE)
+            .getString("$uid:$localId", null) ?: return "missing"
+        check(raw.length in 1..1024)
+        val link = JSONObject(raw)
+        check(link.keys().asSequence().toSet() == setOf("id", "incarnation", "revision"))
+        if (link.getString("revision") != revision) return "conflict"
+        val id = link.getString("id")
+        val slot = id.removePrefix(uid + "_").toIntOrNull() ?: return "conflict"
+        if (slot !in 1..10 || id != "${uid}_$slot") return "conflict"
+        val snap = db.collection("designs").document(id).get(Source.SERVER).await()
+        if (!snap.exists() || snap.metadata.isFromCache || snap.metadata.hasPendingWrites()) return "conflict"
+        val created = snap.getTimestamp("createdAt") ?: return "conflict"
+        if (snap.getString("ownerUid") != uid || snap.getString("slot") != slot.toString() ||
+            link.getString("incarnation") != "${created.seconds}:${created.nanoseconds}" ||
+            snap.getString("status") != "published" || snap.getBoolean("hasImage") != false ||
+            snap.getTimestamp("publishedAt") == null || auth.currentUser?.uid != uid ||
+            auth.currentUser?.metadata?.creationTimestamp != generation || auth.currentUser?.isEmailVerified != true
+        ) return "conflict"
+        return "published"
     }
 
     suspend fun readFromPersistedPreviewSession(

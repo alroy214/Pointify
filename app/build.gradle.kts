@@ -21,10 +21,15 @@ val ownerMintDiagnostic = providers.gradleProperty("pointifyOwnerMintDiagnostic"
 require(
     !ownerMintDiagnostic || (
         prPreview && !galaxyStore && expertLab == null && previewExpert == null &&
-            previewFirebase != null && providers.gradleProperty("pointifyCommunityOnline").orNull != "true" &&
-            System.getenv("POINTIFY_KEYSTORE_PATH") == null && gradle.startParameter.taskNames.isNotEmpty() &&
-            gradle.startParameter.taskNames.all { it in setOf(":app:assembleDebug", ":app:assembleDebugAndroidTest") }
-    )
+            previewFirebase != null &&
+            providers.gradleProperty("pointifyCommunityOnline").orNull != "true" &&
+            System.getenv("POINTIFY_KEYSTORE_PATH") == null &&
+            gradle.startParameter.taskNames.isNotEmpty() &&
+            gradle.startParameter.taskNames.all {
+                it in
+                    setOf(":app:assembleDebug", ":app:assembleDebugAndroidTest")
+            }
+        )
 ) {
     "Owner reconciliation is only for explicit, isolated Preview debug APK and instrumentation APK assembly."
 }
@@ -186,7 +191,8 @@ android {
     sourceSets.getByName("main").kotlin.directories +=
         if (prPreview) "src/communityTablet/java" else "src/communityDisabled/java"
     if (ownerMintDiagnostic) {
-        sourceSets.getByName("androidTest").kotlin.directories += "src/ownerMintDiagnosticTest/kotlin"
+        sourceSets.getByName("androidTest").kotlin.directories +=
+            "src/ownerMintDiagnosticTest/kotlin"
     }
     if (prPreview) {
         sourceSets.getByName("androidTest").kotlin.directories += "src/communityTablet/androidTest"

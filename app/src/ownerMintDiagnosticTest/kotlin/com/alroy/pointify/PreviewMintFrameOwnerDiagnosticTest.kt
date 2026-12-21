@@ -26,7 +26,7 @@ class PreviewMintFrameOwnerDiagnosticTest {
                 try {
                     MintFrameOwnerDiagnostic.readFromPersistedPreviewSession(
                         target,
-                        preview.firebase,
+                        preview.firebase
                     )
                 } catch (_: Exception) {
                     error("Native owner evidence unavailable; no change attempted.")

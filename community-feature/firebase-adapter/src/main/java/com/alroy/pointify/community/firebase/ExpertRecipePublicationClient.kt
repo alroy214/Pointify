@@ -42,9 +42,9 @@ internal suspend fun refreshPinnedExpertReceipt(
     return read().also { require(it.id == pinnedId) }
 }
 
-@ConsistentCopyVisibility
 enum class RegularReplacementResponse { Updated, GalleryPending, Conflict, Retry, Unavailable }
 
+@ConsistentCopyVisibility
 data class ExpertGuestRecipe internal constructor(
     val id: String,
     val mime: String,

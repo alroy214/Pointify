@@ -94,13 +94,14 @@ class ProtectedLedgerReviewOptInTest(TestCase):
                 session.assert_not_called()
 
     def test_exact_owner_review_returns_only_counts(self):
-        marker = object()
+        marker = ({"rows": [{"row": {"caption": title}}
+                            for title in ("Mint Frame", "Mint Frame", "mint frame", "Vector")]}, None, None)
         future = {"eligible_pairs": 6, "current_unmatched_pairs": 3, "existing_unadopted_pairs": 3,
                   "browse_without_exact_pair": 0, "unlinked_exact_current_pairs": 3,
                   "unlinked_current_mismatched_pairs": 0, "unlinked_no_current_pair": 0,
                   "proposed_ledger": "never returned"}
         with patch.object(verifier, "_open_verified_session", return_value=(marker, None)) as session, \
                 patch("review_public_ledger_bootstrap.inspect_bootstrap", return_value=future) as inspect:
-            self.assertEqual((6, 3, 3, 0, 3, 0, 0), verifier.review_bootstrap_from_workflow(self.env))
+            self.assertEqual((6, 3, 3, 0, 3, 0, 0, 1, 1), verifier.review_bootstrap_from_workflow(self.env))
             session.assert_called_once_with(self.env, capture=True, defer_initial_refresh=True)
             self.assertIs(inspect.call_args.args[0], marker)

@@ -275,24 +275,33 @@ def review_bootstrap_from_workflow(env):
     bundle, fresh = _open_verified_session(env, capture=True, defer_initial_refresh=True)
     report = inspect_bootstrap(bundle, assert_fresh=fresh,
                                read_public_context=lambda: read_live_public_context(expected_main=reviewed))
-    # The hypothetical ledger has no external sink and never appears in logs.
+    # Known user-approved sample titles only. Generic public captions are
+    # inconclusive. The projected catalog does not carry creator identity.
+    captions = [entry["row"]["caption"] for entry in bundle[0]["rows"]]
+    requested = frozenset({"Mint Frame", "Amber Cut", "Ivory Tide"})
+    present = len(requested.intersection(captions))
+    opaque = captions.count("Vector")
+    # The hypothetical ledger and public rows have no external sink.
     return (report["eligible_pairs"], report["current_unmatched_pairs"],
             report["existing_unadopted_pairs"], report["browse_without_exact_pair"],
             report["unlinked_exact_current_pairs"], report["unlinked_current_mismatched_pairs"],
-            report["unlinked_no_current_pair"])
+            report["unlinked_no_current_pair"], present, opaque)
 
 
 def main(env):
     mode = env.get("POINTIFY_LIBRARY_REVIEW_BOOTSTRAP", "false")
     if mode == "true":
         try:
-            match, missing, unadopted, incomplete, exact, mismatched, unknown = review_bootstrap_from_workflow(env)
+            match, missing, unadopted, incomplete, exact, mismatched, unknown, samples, opaque = (
+                review_bootstrap_from_workflow(env))
         except (Unavailable, KeyError, TypeError, ValueError, OSError):
             raise SystemExit("Authenticated ledger review unavailable. No files, assets, or settings changed.") from None
         print(f"Authenticated ledger review: {match} eligible linked pairs, {missing} canonical pairs not eligible, "
               f"{unadopted} existing pairs not adopted, {incomplete} browsed entries without exact links.")
         print(f"Unlinked pairs: {exact} exact current bytes, {mismatched} current-name mismatches, "
               f"{unknown} with no current canonical pair. None admitted.")
+        print(f"Requested Regular sample titles already present: {samples} of 3; "
+              f"{opaque} Regular rows have generic captions and cannot settle a duplicate check.")
         print("Review only: zero pairs adopted. No files, assets, or settings changed.")
         return
     if mode != "false" or env.get("POINTIFY_LIBRARY_BOOTSTRAP_REVIEWED_SHA"):

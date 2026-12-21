@@ -1,0 +1,7 @@
+# Preview Expert Images exact page authorization (review only)
+
+Refs #371. Preview 1403 first GET is anonymous and requires the document `communityGalleryImagePages/latest` with exactly `schema: 1`, at most 25 distinct 64-hex projection IDs, and a null or opaque `next`. No Firestore collection query, Render route, Regular source or mixed latest-three index is used.
+
+Deploy **only after** comparing against the exact active Preview Rules and reviewing a dedicated trusted producer. At present the client has reported permission denial; that denial does not prove whether a page exists. This fragment alone intentionally cannot make a page public: a trusted server must build the exact current public Expert-only inventory using current visibility, checked real immutable PNGs and attested ordering, then set the private `config/communityGallery.expertImagePageRevision` and publish matching page receipts in the same authorized generation. Each private receipt is exactly `{revision, page}` and the public page must match it byte-for-byte in Firestore value terms. Scope rollout to existing Preview tooling only. No unauthenticated collection list, writes or access to receipts, owner identifiers, private rows or source documents. Keep current per-asset visibility gates. A stale or malformed page must remain denied, not become an empty result or unofficial fallback.
+
+This is not a producer, a deploy overlay, an active Rules export, or proof of a live page. The test fixture writes only disposable loopback emulator records to prove the Rule.

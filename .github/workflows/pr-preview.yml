@@ -289,7 +289,9 @@ jobs:
           cmdline-tools-version: '15859902'
           packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
       - name: Require the Community configuration in the combined Preview APK
-        if: github.repository == 'alroy214/Pointify' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.number == 254 && github.event.pull_request.head.ref == 'integration/pointify-next-preview')
+        if: >-
+          (github.repository == 'alroy214/Pointify' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.number == 254 && github.event.pull_request.head.ref == 'integration/pointify-next-preview')) ||
+          (github.repository == 'alroy214/Pointify' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.repo.full_name == github.repository && github.event.pull_request.head.ref == 'draft/452-combined-pointify-preview' && github.event.pull_request.base.ref == 'integration/pointify-epic-followup-preview' && github.event.pull_request.number == 453)
         run: |
           python3 - <<'PY'
           from zipfile import ZipFile
@@ -350,10 +352,10 @@ jobs:
           print("APK signing and ZIP overhead are not included in the categories.")
           PY
       - name: Keep this combined build internal
-        if: ${{ github.repository == 'alroy214/Pointify' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.repo.full_name == github.repository && github.event.pull_request.head.ref == 'draft/452-combined-pointify-preview' && github.event.pull_request.base.ref == 'integration/pointify-epic-followup-preview' }}
+        if: ${{ github.repository == 'alroy214/Pointify' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.repo.full_name == github.repository && github.event.pull_request.head.ref == 'draft/452-combined-pointify-preview' && github.event.pull_request.base.ref == 'integration/pointify-epic-followup-preview' && github.event.pull_request.number != 453 }}
         run: echo 'Internal combined Preview validation only. No publisher candidate or live activation.' >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
-        if: ${{ !(github.repository == 'alroy214/Pointify' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.repo.full_name == github.repository && github.event.pull_request.head.ref == 'draft/452-combined-pointify-preview' && github.event.pull_request.base.ref == 'integration/pointify-epic-followup-preview') }}
+        if: ${{ !(github.repository == 'alroy214/Pointify' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.repo.full_name == github.repository && github.event.pull_request.head.ref == 'draft/452-combined-pointify-preview' && github.event.pull_request.base.ref == 'integration/pointify-epic-followup-preview' && github.event.pull_request.number != 453) }}
         id: upload
         with:
           name: Pointify-PR-preview-candidate-${{ github.run_attempt }}
@@ -361,7 +363,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Add download to job summary
-        if: ${{ !(github.repository == 'alroy214/Pointify' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.repo.full_name == github.repository && github.event.pull_request.head.ref == 'draft/452-combined-pointify-preview' && github.event.pull_request.base.ref == 'integration/pointify-epic-followup-preview') }}
+        if: ${{ !(github.repository == 'alroy214/Pointify' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.repo.full_name == github.repository && github.event.pull_request.head.ref == 'draft/452-combined-pointify-preview' && github.event.pull_request.base.ref == 'integration/pointify-epic-followup-preview' && github.event.pull_request.number != 453) }}
         env:
           ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
         run: |

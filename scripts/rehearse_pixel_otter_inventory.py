@@ -423,8 +423,10 @@ def exact_published_card(tree, name):
             labels = set().union(*(tags(member) for member in members if member.get("package") == PACKAGE))
             if labels & ({recipe[0] for recipe in RECIPES} - {name}):
                 break
-            if labels & APPROVED_STATES:
-                if labels & APPROVED_STATES == {"Published"}:
+            # A containing grid is not a card. Its status could belong to
+            # another cursor. Confirm only the first actionable design host.
+            if card.get("clickable") == "true":
+                if card.get("enabled") == "true" and labels & APPROVED_STATES == {"Published"}:
                     cards.add(card)
                 break
     return len(cards) == 1
@@ -487,6 +489,9 @@ def create_and_publish(recipe):
     if find(body(), CONSENT):
         raise Incomplete("Unexpected review after the native submission; stopped without a second action.")
     open_full_library()
+    library = same_screen(lambda tree: bool(find(tree, "My designs") or find(tree, "My Designs")))
+    tab = "My designs" if find(library, "My designs") else "My Designs"
+    tap_action(nearest_action(library, tab, "My Designs tab"), "show only the local owner library")
     same_screen(lambda tree: exact_published_card(tree, name), attempts=12)
     print(f"Published status observed on the exact native design card: {name}.", flush=True)
 

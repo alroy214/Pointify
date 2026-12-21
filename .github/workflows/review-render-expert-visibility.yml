@@ -21,6 +21,6 @@ jobs:
       - name: Exercise dark deploy, owner boundary, erasure and live-host compatibility with fixtures only
         working-directory: prototypes/expert-community-publisher
         env:
-          PYTHONPATH: '.:recipe-v2:hosting:hosting/render:hosting/vercel:../../scripts'
+          PYTHONPATH: '.:recipe-v2:hosting:hosting/render:hosting/vercel:../../scripts:../regular-gallery-final-artifact'
           PYTHONDONTWRITEBYTECODE: '1'
         run: python -m unittest -v test_expert_gallery_wake test_preview_mount test_native_erasure_writer_fence test_expert_account_visibility test_creator_portfolio_guest

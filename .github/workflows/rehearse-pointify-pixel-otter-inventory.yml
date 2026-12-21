@@ -1,4 +1,4 @@
-name: Pixel Otter native serial publish with live Firebase and GitHub verification
+name: Pixel Otter protected read-only existing named backup inventory
 on:
   push:
     branches: [review/408-pixel-otter-once-auth-read]
@@ -10,10 +10,10 @@ jobs:
     if: >-
       github.repository_id == '1485379041' && github.actor_id == '31711733' &&
       github.ref == 'refs/heads/review/408-pixel-otter-once-auth-read' &&
-      github.event.before == '41f64225ffdfc41f140b145f724bceadcc01daa7' &&
+      github.event.before == '063554edde5f966e97f5ccca7332b0ddd0eb5a1c' &&
       github.event.forced == false && github.run_attempt == '1'
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -27,7 +27,7 @@ jobs:
           set -euo pipefail
           [[ "$REVIEWED" =~ ^[a-f0-9]{40}$ && "$GITHUB_SHA" == "$REVIEWED" &&
             "$GITHUB_WORKFLOW_SHA" == "$REVIEWED" && "$(git rev-parse HEAD)" == "$REVIEWED" ]]
-          [[ "$(git rev-parse HEAD^)" == '41f64225ffdfc41f140b145f724bceadcc01daa7' ]]
+          [[ "$(git rev-parse HEAD^)" == '063554edde5f966e97f5ccca7332b0ddd0eb5a1c' ]]
           python3 - <<'PY'
           import json, os
           with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as handle:
@@ -40,7 +40,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-          ref: 541af09ca239a355c328cb5fd6b7a2a7ea9f8ce8
+          ref: 36459f2e13efadd4b2f725b456cd45f5b18db27a
           path: reviewed-mint-diagnostic
       - uses: actions/setup-java@v5
         with:
@@ -59,14 +59,14 @@ jobs:
         env:
           POINTIFY_PREVIEW_FIREBASE_CLIENT_CONFIG: ${{ vars.POINTIFY_PREVIEW_FIREBASE_CLIENT_CONFIG }}
           POINTIFY_PREVIEW_EXPERT_PUBLISH_ORIGIN: ${{ vars.POINTIFY_PREVIEW_EXPERT_PUBLISH_ORIGIN }}
-          POINTIFY_PREVIEW_REGULAR_PUBLICATION: ${{ vars.POINTIFY_PREVIEW_REGULAR_PUBLICATION }}
-          POINTIFY_PREVIEW_REGULAR_FINALIZE: ${{ vars.POINTIFY_PREVIEW_REGULAR_FINALIZE }}
+          POINTIFY_PREVIEW_REGULAR_PUBLICATION: ''
+          POINTIFY_PREVIEW_REGULAR_FINALIZE: 'false'
         run: |
           set -euo pipefail
-          [[ "$(git rev-parse HEAD)" == 541af09ca239a355c328cb5fd6b7a2a7ea9f8ce8 ]]
+          [[ "$(git rev-parse HEAD)" == 36459f2e13efadd4b2f725b456cd45f5b18db27a ]]
           [[ ! -v POINTIFY_KEYSTORE_PATH ]]
           [[ "$POINTIFY_PREVIEW_EXPERT_PUBLISH_ORIGIN" == 'https://pointify-expert-preview-backup.onrender.com' ]]
-          [[ "$POINTIFY_PREVIEW_REGULAR_PUBLICATION" == 'required' && "$POINTIFY_PREVIEW_REGULAR_FINALIZE" == 'true' ]]
+          [[ -z "$POINTIFY_PREVIEW_REGULAR_PUBLICATION" && "$POINTIFY_PREVIEW_REGULAR_FINALIZE" == 'false' ]]
           work="$RUNNER_TEMP/mint-owner-read"
           umask 077
           mkdir "$work"
@@ -75,8 +75,8 @@ jobs:
           trap 'rm -rf -- "$work/client-config" "$ANDROID_USER_HOME"' EXIT
           python3 prototypes/expert-repro/preview-firebase-config.py "$work/client-config"
           unset POINTIFY_PREVIEW_FIREBASE_CLIENT_CONFIG
+          python3 "$GITHUB_WORKSPACE/scripts/read_pixel_otter_mint_aggregate.py" --self-test
           gradle :community-feature:firebase-adapter:testDebugUnitTest --tests com.alroy.pointify.community.firebase.OwnerMintAggregateTest -PpointifyPreview=true
-          gradle :app:testDebugUnitTest --tests com.alroy.pointify.EditorSliderSelectionTest -PpointifyPreview=true
           gradle :app:assembleDebug :app:assembleDebugAndroidTest \
             -PpointifyPreview=true -PpointifyOwnerMintDiagnostic=true \
             -PpointifyVersion=0.2.32 -PpointifyVersionCode=106130 \
@@ -120,17 +120,20 @@ jobs:
               assert app.read(cfg) == (root / "client-config/pointify-community-preview.json").read_bytes()
               config = json.loads(app.read(cfg))
               assert all(config.get(key) is True for key in (
+                  "enableAccountBackup",))
+              assert not any(config.get(key) is True for key in (
                   "enableRegularPublicationReceipts", "enableRegularFinalization", "enableRegularDurableWakeReceipt"))
-              assert config.get("regularFinalizationOrigin") == "https://pointify-expert-preview-backup.onrender.com"
+              assert "regularFinalizationOrigin" not in config
               assert any(b"MintFrameOwnerDiagnostic;" in app.read(n) for n in app.namelist()
                          if re.fullmatch(r"classes\d*\.dex", n))
           with zipfile.ZipFile(root / "instrument.apk") as test:
-              assert any(b"PreviewMintFrameOwnerDiagnosticTest;" in test.read(n) for n in test.namelist()
-                         if re.fullmatch(r"classes\d*\.dex", n))
+              dex = [test.read(n) for n in test.namelist() if re.fullmatch(r"classes\d*\.dex", n)]
+              assert any(b"PreviewMintFrameOwnerDiagnosticTest;" in data for data in dex)
+              assert any(b"observeExistingNamedBackupTitlesWithoutRestoreOrPublication" in data for data in dex)
           print("Verified exact temporary debug pair and unexported diagnostic before native account access.")
           PY
           rm -f "$work/fresh-debug-cert.der" "$work/target.pem" "$work/instrument.pem"
-      - name: Enable KVM for one protected serial native publication session
+      - name: Enable KVM for the protected read-only diagnostic
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
           sudo udevadm control --reload-rules
@@ -146,7 +149,7 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: python3 scripts/rehearse_pixel_otter_inventory.py "$RUNNER_TEMP/mint-owner-read/target.apk" "$RUNNER_TEMP/mint-owner-read/instrument.apk"
+          script: python3 scripts/read_pixel_otter_mint_aggregate.py "$RUNNER_TEMP/mint-owner-read/target.apk" "$RUNNER_TEMP/mint-owner-read/instrument.apk"
       - name: Remove temporary diagnostic APKs
         if: always()
         run: rm -rf -- "$RUNNER_TEMP/mint-owner-read"

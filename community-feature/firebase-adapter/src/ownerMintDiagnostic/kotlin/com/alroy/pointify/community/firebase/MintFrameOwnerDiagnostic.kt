@@ -2,6 +2,7 @@ package com.alroy.pointify.community.firebase
 
 import android.content.Context
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
 import org.json.JSONObject
 
@@ -33,27 +34,39 @@ object MintFrameOwnerDiagnostic {
         target: Context, config: CommunityFirebaseConfig,
         requestedRecipe: String = "MINT", verifyGuest: Boolean = false,
     ): String {
-        val environment = FirebaseEnvironment.PREVIEW
-        check(target.packageName == environment.packageName)
-        // The normal signed-in Preview uses this named bootstrap. Recreate only that SDK
-        // instance after instrumentation restarts the process, without changing the account.
-        // The repository fails closed if the existing, SDK-managed verified session is absent.
-        val app = CommunityFirebaseBootstrap.initialize(target, environment, config)
-        if (verifyGuest) FirebaseFirestore.getInstance(app).waitForPendingWrites().await()
-        val repository = FirestoreCommunityRepository(app, environment)
+        var stage = OwnerProofStage.BOOTSTRAP
         try {
-            val recipe = ApprovedOwnerRecipe.valueOf(requestedRecipe)
-            val guest = if (verifyGuest) ::readExactAnonymousRegular else null
-            return when (val result = repository.reconcileApprovedMintFrame(recipe, guest)) {
-                MintFrameObservation.NotObserved -> "not_observed"
-                MintFrameObservation.Unproven -> "unproven"
-                is MintFrameObservation.Found -> listOf(
-                    "found", result.slot, result.status, result.createdSeconds, result.createdNanos,
-                    result.publishedSeconds ?: "-", result.publishedNanos ?: "-",
-                ).joinToString("|")
+            val environment = FirebaseEnvironment.PREVIEW
+            check(target.packageName == environment.packageName)
+            // The normal signed-in Preview uses this named bootstrap. Recreate only that SDK
+            // instance after instrumentation restarts the process, without changing the account.
+            // The repository fails closed if the existing, SDK-managed verified session is absent.
+            val app = CommunityFirebaseBootstrap.initialize(target, environment, config)
+            if (verifyGuest) {
+                stage = OwnerProofStage.PENDING_WRITES
+                FirebaseFirestore.getInstance(app).waitForPendingWrites().await()
             }
-        } finally {
-            repository.closeSession()
+            stage = OwnerProofStage.SESSION
+            val repository = FirestoreCommunityRepository(app, environment)
+            try {
+                val recipe = ApprovedOwnerRecipe.valueOf(requestedRecipe)
+                val guest = if (verifyGuest) ::readExactAnonymousRegular else null
+                return when (val result = repository.reconcileApprovedMintFrame(recipe, guest) { stage = it }) {
+                    MintFrameObservation.NotObserved -> "not_observed"
+                    MintFrameObservation.Unproven -> if (verifyGuest) "unproven|${stage.name}" else "unproven"
+                    is MintFrameObservation.Found -> listOf(
+                        "found", result.slot, result.status, result.createdSeconds, result.createdNanos,
+                        result.publishedSeconds ?: "-", result.publishedNanos ?: "-",
+                    ).joinToString("|")
+                }
+            } finally {
+                repository.closeSession()
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            if (!verifyGuest) throw IllegalStateException("Native owner evidence unavailable")
+            return "unproven|${stage.name}"
         }
     }
 }

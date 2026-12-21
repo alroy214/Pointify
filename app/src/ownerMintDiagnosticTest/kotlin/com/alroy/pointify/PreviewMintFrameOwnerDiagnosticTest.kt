@@ -67,8 +67,10 @@ class PreviewMintFrameOwnerDiagnosticTest {
                             command,
                             true
                         )
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
                     } catch (_: Exception) {
-                        "unproven"
+                        "unproven|TRANSPORT"
                     }
                     if (outcome.startsWith("found|") && outcome.split('|')[2] == "published") next++
                     withContext(Dispatchers.IO) {

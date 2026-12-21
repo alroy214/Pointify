@@ -2,6 +2,12 @@ package com.alroy.pointify.community.firebase
 
 import com.alroy.pointify.community.CommunityPointer
 
+// Closed labels for the authenticated review-only owner diagnostic; no identifiers or provider detail.
+internal enum class OwnerProofStage {
+    BOOTSTRAP, PENDING_WRITES, SESSION, PROFILE_INITIAL, INVENTORY,
+    CLASSIFICATION, NEAR_VECTOR, ANONYMOUS_WITNESS, ROW_REREAD, PROFILE_FINAL,
+}
+
 internal data class MintFrameSlot(
     val slot: Int, val status: String, val pointer: CommunityPointer,
     val createdSeconds: Long, val createdNanos: Int,

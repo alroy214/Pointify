@@ -425,7 +425,9 @@ class FirestoreCommunityRepository internal constructor(
     internal suspend fun reconcileApprovedMintFrame(
         recipe: ApprovedOwnerRecipe = ApprovedOwnerRecipe.MINT,
         guestProof: (suspend (String, MintFrameSlot, ApprovedOwnerRecipe) -> Boolean)? = null,
+        diagnosticStage: (OwnerProofStage) -> Unit = {},
     ): MintFrameObservation {
+        diagnosticStage(OwnerProofStage.SESSION)
         val viewer = uid()
         check(sessionVerified && auth.currentUser?.isEmailVerified == true)
         check(reconciliationProjectId == "pointify-community-preview")
@@ -459,20 +461,30 @@ class FirestoreCommunityRepository internal constructor(
                 snap.getTimestamp("publishedAt")?.nanoseconds,
             )
         }
+        diagnosticStage(OwnerProofStage.PROFILE_INITIAL)
         assertExactProfile()
+        diagnosticStage(OwnerProofStage.INVENTORY)
         val snapshot = (1..10).mapNotNull { readSlot(it) }
+        diagnosticStage(OwnerProofStage.CLASSIFICATION)
         val observation = classifyApprovedMintFrame(snapshot, recipe)
         if (guestProof != null && snapshot.any { recipe.suspicious(it.pointer) && !recipe.matches(it.pointer) }) {
+            diagnosticStage(OwnerProofStage.NEAR_VECTOR)
             return MintFrameObservation.Unproven
         }
         if (observation is MintFrameObservation.Found) {
             val expected = snapshot.single { it.slot == observation.slot }
+            diagnosticStage(OwnerProofStage.ANONYMOUS_WITNESS)
             if (guestProof != null && expected.status == "published" &&
                 !guestProof(viewer, expected, recipe)
             ) return MintFrameObservation.Unproven
+            diagnosticStage(OwnerProofStage.ROW_REREAD)
             if (readSlot(observation.slot) != expected) return MintFrameObservation.Unproven
         }
+        // Retain CLASSIFICATION for an invalid/ambiguous observation, still perform the final profile check.
+        val finalStage = if (observation == MintFrameObservation.Unproven) OwnerProofStage.CLASSIFICATION else OwnerProofStage.PROFILE_FINAL
+        diagnosticStage(OwnerProofStage.PROFILE_FINAL)
         assertExactProfile()
+        diagnosticStage(finalStage)
         return observation
     }
 

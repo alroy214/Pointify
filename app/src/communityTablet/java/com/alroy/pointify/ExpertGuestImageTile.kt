@@ -104,14 +104,18 @@ internal fun ExpertGuestImageTile(
                         ) { favorite.run() }
                     }
                 },
-                share = {
-                    CommunityShareButton(
-                        label,
-                        share != null && thumbnail?.isSuccess == true,
-                        "expert-image-share"
-                    ) {
-                        share?.invoke()
+                share = if (share != null) {
+                    {
+                        CommunityShareButton(
+                            label,
+                            thumbnail?.isSuccess == true,
+                            "expert-image-share"
+                        ) {
+                            share()
+                        }
                     }
+                } else {
+                    null
                 }
             ) { star?.invoke() }
         }

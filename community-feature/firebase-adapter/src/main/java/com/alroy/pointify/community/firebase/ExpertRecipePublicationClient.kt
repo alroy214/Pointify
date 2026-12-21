@@ -211,11 +211,13 @@ class ExpertRecipePublicationClient(
         return ExpertRecipeReview(job, owner, mime, digest, x, y, bytes)
     }
 
-    suspend fun confirm(item: ExpertRecipeReview): String {
+    suspend fun confirm(item: ExpertRecipeReview, publicArtworkTitle: String? = null): String {
         require(item.mime == "image/png")
+        val body = JSONObject().put("confirmed", true).put("reviewedSha256", item.digest)
+        if (publicArtworkTitle != null) body.put("publicArtworkTitle", publicArtworkTitle)
         val (owner, data) = authenticated(
             "jobs/${receipt(item.jobId)}/publish",
-            JSONObject().put("confirmed", true).put("reviewedSha256", item.digest),
+            body,
             ownerRequired = item.owner
         )
         require(owner == item.owner && data.getString("status") == "published")

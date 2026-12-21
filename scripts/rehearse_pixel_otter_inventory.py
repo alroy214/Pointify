@@ -405,21 +405,29 @@ def tap_action(node, phase):
     adb("shell", "input", "tap", *map(str, center(node)), phase=phase)
 
 
-def only_consent_checkbox(tree, checked):
-    checkboxes = [n for n in tree.iter("node") if n.get("package") == PACKAGE
-                  and n.get("class") == "android.widget.CheckBox"
-                  and n.get("enabled") == "true" and n.get("clickable") == "true"
-                  and n.get("checked") == checked and inside(n, n)]
-    labels = find(tree, CONSENT)
-    if len(checkboxes) != 1 or len(labels) != 1:
-        raise Incomplete("Exact native consent text and checkbox state were not uniquely verified.")
-    # They belong to the same source Row; the two visual bounds must overlap vertically.
-    _, top, _, bottom = bounds(checkboxes[0])
-    _, label_top, _, label_bottom = bounds(labels[0])
-    if max(top, label_top) >= min(bottom, label_bottom):
-        raise Incomplete("Native checkbox did not align with the exact publication consent.")
-    return checkboxes[0]
-
+def exact_published_card(tree, name):
+    # A status anywhere on screen is not proof. Bind the exact local recipe
+    # name to its own small card; stop before reaching any list container.
+    parents = {child: p for p in tree.iter() for child in p}
+    cards = set()
+    for title in find(tree, name):
+        card = title
+        for _ in range(4):
+            card = parents.get(card)
+            if card is None or card.get("package") != PACKAGE or not inside(title, card):
+                break
+            members = list(card.iter("node"))
+            if len(members) > 26 or any(
+                    "ScrollView" in (member.get("class") or "") for member in members):
+                break
+            labels = set().union(*(tags(member) for member in members if member.get("package") == PACKAGE))
+            if labels & ({recipe[0] for recipe in RECIPES} - {name}):
+                break
+            if labels & APPROVED_STATES:
+                if labels & APPROVED_STATES == {"Published"}:
+                    cards.add(card)
+                break
+    return len(cards) == 1
 
 def create_and_publish(recipe):
     name, shape, fill, outline, size, stroke, hot_x, hot_y = recipe
@@ -471,31 +479,16 @@ def create_and_publish(recipe):
     print("Native Share menu requested.", flush=True)
     tree = same_screen(lambda t: bool(find(t, "Share to Community")))
     action = nearest_action(tree, "Share to Community", "Share to Community menu action")
-    print("Exact native Share to Community action verified; opening review.", flush=True)
-    tap_action(action, "open publication review")
-    review = same_screen(lambda t: bool(find(t, CONSENT)))
-    if not find(review, "Publish design") or not find(review, name):
-        raise Incomplete("The native public review did not show the exact saved recipe; stopped before approval.")
-    print("Exact saved design and consent text verified in native publication review.", flush=True)
-    if find(review, "Creative"):
-        action = nearest_action(review, "Creative", "Creative category")
-        tap_action(action, "choose Creative category once")
-        print("Native Creative category action submitted once.", flush=True)
-        review = body()
-    checkbox = only_consent_checkbox(review, "false")
-    if not find(review, name):
-        raise Incomplete("Native consent review no longer shows the exact approved design.")
-    tap_action(checkbox, "approve exact public review once")
-    review = body()
-    only_consent_checkbox(review, "true")
-    if not find(review, name):
-        raise Incomplete("The checked consent review no longer matches the approved recipe.")
-    action = nearest_action(review, "Publish design", "Publish design button")
-    print("Exact checked consent and enabled final Publish action verified.", flush=True)
-    tap_action(action, "one final native publication submission")
-    print(f"One publication request submitted for the exact recipe: {name}; not yet verified.", flush=True)
-    same_screen(lambda t: bool(find(t, "Published")) and not find(t, CONSENT), attempts=12)
-    print(f"Native published status observed: {name}.", flush=True)
+    # Preview 1020's approved exact menu action calls
+    # publishExplicitOwnedShape in the background. Do not expect or simulate
+    # a second consent dialog, tap Retry, or resubmit after an uncertain result.
+    print(f"Submitting the single native Community action: {name}.", flush=True)
+    tap_action(action, "one approved native publication submission")
+    if find(body(), CONSENT):
+        raise Incomplete("Unexpected review after the native submission; stopped without a second action.")
+    open_full_library()
+    same_screen(lambda tree: exact_published_card(tree, name), attempts=12)
+    print(f"Published status observed on the exact native design card: {name}.", flush=True)
 
 def run(apk, env):
     verify_workflow(env)

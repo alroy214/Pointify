@@ -29,6 +29,26 @@ class OwnerMintAggregateTest {
         assertFalse(requiresOwnerRecipeConflict(MintFrameObservation.NotObserved, hasNearMatch = false))
     }
 
+    @Test fun allThreeOrdinaryEditorValuesRoundTripExactlyAndRoundedNearValuesDoNot() {
+        val samples = listOf(
+            Triple(ApprovedOwnerRecipe.MINT, 18f, 10f),
+            Triple(ApprovedOwnerRecipe.AMBER, 50f, 50f),
+            Triple(ApprovedOwnerRecipe.IVORY, 16f, 12f),
+        )
+        for ((recipe, xPercent, yPercent) in samples) {
+            val saved = CommunityPointer(recipe.shape, recipe.fill, recipe.outline,
+                recipe.size.toDouble(), recipe.stroke.toDouble(), 1.0,
+                (xPercent / 100f).toDouble(), (yPercent / 100f).toDouble())
+            assertTrue(recipe.matches(saved))
+            val roundedLikeExact = saved.copy(stroke = saved.stroke + 0.004)
+            assertFalse(recipe.matches(roundedLikeExact))
+            assertTrue(recipe.suspicious(roundedLikeExact))
+            assertEquals("exact=0,1,0,0;near=1,0,0,0;mask=4", summarizeApprovedMintFrame(listOf(
+                row(1, "published", saved), row(2, "draft", roundedLikeExact),
+            ), recipe))
+        }
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun rejectsUnknownStatus() {
         summarizeApprovedMintFrame(listOf(row(1, "unexpected")))

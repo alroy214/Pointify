@@ -1,6 +1,9 @@
 package com.alroy.pointify
 
 import android.os.Bundle
+import android.view.accessibility.AccessibilityNodeInfo
+import com.alroy.pointify.core.StudioStore
+import kotlinx.coroutines.flow.first
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.alroy.pointify.community.firebase.MintFrameOwnerDiagnostic
@@ -48,11 +51,11 @@ class PreviewMintFrameOwnerDiagnosticTest {
                 }
                 var next = 0
                 val recipes = listOf("MINT", "AMBER", "IVORY")
-                repeat(7) {
+                repeat(22) {
                     val command = withContext(Dispatchers.IO) {
                         FileInputStream(cmd).use { stream ->
-                            val bytes = stream.readNBytes(16)
-                            check(bytes.size in 2..15)
+                            val bytes = stream.readNBytes(32)
+                            check(bytes.size in 2..31)
                             bytes.decodeToString(throwOnInvalidSequence = true).trim()
                         }
                     }
@@ -60,9 +63,36 @@ class PreviewMintFrameOwnerDiagnosticTest {
                         check(next == recipes.size)
                         return@withTimeout
                     }
-                    check(next < recipes.size && command == recipes[next])
+                    val code = command.substringBefore('_')
+                    val field = command.substringAfter('_', "")
+                    check(next < recipes.size && code == recipes[next])
                     instrumentation.waitForIdleSync()
                     val outcome = try {
+                        if (field.isNotEmpty()) {
+                            val recipe = recipesForEditor.getValue(code)
+                            if (field == "LOCAL") {
+                                val profile = StudioStore(target).states.first().saved.single { it.name == recipe.name }
+                                val d = profile.design
+                                check(profile.createdLocally && d.imageId == null && !d.microPointer &&
+                                    d.defaultScale == 1f && d.shape.name == recipe.shape && d.fill == recipe.fill &&
+                                    d.outline == recipe.outline && d.sizeDp == recipe.size && d.strokeDp == recipe.stroke &&
+                                    d.opacity == 1f && d.hotspotX == recipe.xPercent / 100f &&
+                                    d.hotspotY == recipe.yPercent / 100f)
+                            } else {
+                                val (label, value) = when (field) {
+                                    "SIZE" -> "Size" to recipe.size
+                                    "STROKE" -> "Outline width" to recipe.stroke
+                                    "X" -> "Horizontal" to recipe.xPercent
+                                    "Y" -> "Vertical" to recipe.yPercent
+                                    else -> error("Unapproved exact control.")
+                                }
+                                setExactNativeProgress(label, value)
+                            }
+                            withContext(Dispatchers.IO) {
+                                proof.writeText("exact-editor-ok\n")
+                            }
+                            return@repeat
+                        }
                         MintFrameOwnerDiagnostic.readFromPersistedPreviewSession(
                             target,
                             preview.firebase,
@@ -84,6 +114,48 @@ class PreviewMintFrameOwnerDiagnosticTest {
                 error("Protected sequence did not finish after its fixed bound.")
             }
         }
+    }
+
+    private data class EditorRecipe(
+        val name: String, val shape: String, val fill: Int, val outline: Int,
+        val size: Float, val stroke: Float, val xPercent: Float, val yPercent: Float,
+    )
+
+    private val recipesForEditor = mapOf(
+        "MINT" to EditorRecipe("Mint Frame", "ClassicArrow", 0xff222b30.toInt(), 0xff86c8ab.toInt(), 34f, 2.4f, 18f, 10f),
+        "AMBER" to EditorRecipe("Amber Cut", "Diamond", 0xffdfa84c.toInt(), 0xff593616.toInt(), 36f, 2.6f, 50f, 50f),
+        "IVORY" to EditorRecipe("Ivory Tide", "Arrow", 0xfffff3d8.toInt(), 0xff223968.toInt(), 34f, 2.2f, 16f, 12f),
+    )
+
+    private fun setExactNativeProgress(label: String, value: Float) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val automation = instrumentation.uiAutomation
+        val action = AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS
+        fun exactSlider(): AccessibilityNodeInfo {
+            val candidates = mutableListOf<AccessibilityNodeInfo>()
+            var visited = 0
+            fun visit(node: AccessibilityNodeInfo) {
+                check(++visited <= 1500)
+                if (node.packageName == "com.alroy.pointify.preview" && node.isVisibleToUser &&
+                    node.isEnabled && node.className == "android.widget.SeekBar" &&
+                    node.contentDescription?.toString() == label && node.actionList.any { it.id == action.id }
+                ) candidates += node
+                for (i in 0 until node.childCount) node.getChild(i)?.let(::visit)
+            }
+            visit(checkNotNull(automation.rootInActiveWindow))
+            return candidates.single()
+        }
+        val control = exactSlider()
+        val range = checkNotNull(control.rangeInfo)
+        check(value in range.min..range.max)
+        if (range.current != value) {
+            check(control.performAction(action.id, Bundle().apply {
+                putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, value)
+            }))
+        }
+        instrumentation.waitForIdleSync()
+        // Compose applies the ordinary UI action; only raw accessibility progress is accepted.
+        check(exactSlider().rangeInfo?.current == value)
     }
 
     private fun observe(signIn: Boolean) {

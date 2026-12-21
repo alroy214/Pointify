@@ -1,0 +1,37 @@
+name: Pointify 1476 Preview permission packaging proof
+on:
+  push:
+    branches: [review/1476-preview-hidden-download-permission]
+permissions:
+  contents: read
+jobs:
+  verify-packaged-permission:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '9.3.1'
+      - uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+      - name: Verify packaged Preview manifest without protected signing or publication
+        run: |
+          set -euo pipefail
+          gradle :app:assembleRelease -PpointifyPreview=true -PpointifyVersion=0.2.34 -PpointifyVersionCode=101476
+          apk=app/build/outputs/apk/release/app-release.apk
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/pointify-preview-badging"
+          grep -Fq "package: name='com.alroy.pointify.preview' versionCode='101476' versionName='0.2.34-preview-1476'" "$RUNNER_TEMP/pointify-preview-badging"
+          "$tools/aapt" dump permissions "$apk" > "$RUNNER_TEMP/pointify-preview-permissions"
+          grep -Fqx "uses-permission: name='android.permission.DOWNLOAD_WITHOUT_NOTIFICATION'" "$RUNNER_TEMP/pointify-preview-permissions"
+          grep -Fqx "uses-permission: name='android.permission.REQUEST_INSTALL_PACKAGES'" "$RUNNER_TEMP/pointify-preview-permissions"
+          echo "Pointify 1476 Preview test package contains the required hidden-download permission. No APK published."

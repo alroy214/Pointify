@@ -30,7 +30,16 @@ package=com.alroy.pointify.preview
 "$build_tools/aapt" dump badging "$apk" >"$tmp/manifest.out" || fail manifest
 head -1 "$tmp/manifest.out"
 grep -E "^package: name='$package' versionCode='101403' " "$tmp/manifest.out" >/dev/null || fail package-version
+launcher=$(sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p" "$tmp/manifest.out")
+[[ "$launcher" == com.alroy.pointify.MainActivity ]] || fail manifest-launcher-missing-or-unexpected
+printf 'Verified manifest launcher: %s\n' "$launcher"
+user=$(adb shell am get-current-user | tr -d '\r')
+[[ "$user" =~ ^[0-9]+$ ]] || fail current-user
+adb shell cmd user is-user-unlocked "$user" | tr -d '\r' | grep -Fxq true || fail user-not-unlocked
 echo 'Phase: install official signed APK on fresh stock emulator'
-adb install "$apk" || fail install
-adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p "$package" || fail launch
+adb install --user "$user" "$apk" || fail install
+adb shell pm path --user "$user" "$package" | grep "^package:" >/dev/null || fail package-not-installed-for-current-user
+adb shell am start --user "$user" -W -n "$package/$launcher" -a android.intent.action.MAIN -c android.intent.category.LAUNCHER >"$tmp/launch.out" || { cat "$tmp/launch.out"; fail launch; }
+cat "$tmp/launch.out"
+tr -d '\r' <"$tmp/launch.out" | grep -Fxq 'Status: ok' || fail launch-status
 python3 scripts/smoke-signed-preview-1403-images.py

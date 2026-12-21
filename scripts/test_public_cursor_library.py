@@ -132,7 +132,7 @@ class LibraryTest(unittest.TestCase):
         regular = [card(n, "vector", 1) for n in range(1, 4)]
         for candidate, stem in zip(regular, reviewed):
             candidate["row"]["stem"] = stem
-            candidate["row"]["caption"] = "Do not replace the established sample label"
+            candidate["row"]["caption"] = "Neon"
         other = card(4, "expert", 1)
         files, stale, retired = render(regular=source(*regular), expert=source(other),
                                        previous=[*reviewed, other["row"]["stem"]])
@@ -144,7 +144,7 @@ class LibraryTest(unittest.TestCase):
             self.assertIn(f"{stem}.pointify", index)
         self.assertIn(other["row"]["stem"], index)
         self.assertEqual(((), ()), (stale, retired))
-        self.assertNotIn("Do not replace", index)
+        self.assertNotIn("**[Neon]", index)
         self.assertNotIn("No cursors listed in this category yet.", index)
         self.assertIn('width="47" height="47"', index)
         self.assertIn("Sample cursor", index)

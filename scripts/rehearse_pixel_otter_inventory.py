@@ -555,12 +555,13 @@ def run(app, instrument, env):
         del email, password
         mark("instrument_start")
         signed_in = adb("shell", "am", "instrument", "-w", "-r", "-e", "class",
-                        "'com.alroy.pointify.PreviewMintFrameOwnerDiagnosticTest#signInOnlyForNativeExistingPublication'",
-                        "com.alroy.pointify.preview.test/androidx.test.runner.AndroidJUnitRunner", timeout=48)
+                        "'com.alroy.pointify.PreviewMintFrameOwnerDiagnosticTest#signInAndCreateThreeApprovedNativeCursorDesigns'",
+                        "com.alroy.pointify.preview.test/androidx.test.runner.AndroidJUnitRunner", timeout=55)
         if len(signed_in) > 32768 or not re.search(rb"(?m)^INSTRUMENTATION_CODE: -1\r?$", signed_in) or not re.search(
             rb"(?m)^OK \(1 test\)\r?$", signed_in
         ):
             raise StageStop("instrument_auth_unavailable")
+        print("pointify-native-three-approved-designs-created", flush=True)
         statuses = []
         for code, name in (("MINT", "Mint Frame"), ("AMBER", "Amber Cut"), ("IVORY", "Ivory Tide")):
             mark("native_ui_submit", code)

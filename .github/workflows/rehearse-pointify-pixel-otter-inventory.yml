@@ -1,4 +1,4 @@
-name: Publish the three existing Pointify cursors from the app
+name: Create and publish the three approved Pointify cursors from the app
 on:
   push:
     branches: [review/408-pixel-otter-once-auth-read]
@@ -10,7 +10,7 @@ jobs:
     if: >-
       github.repository_id == '1485379041' && github.actor_id == '31711733' &&
       github.ref == 'refs/heads/review/408-pixel-otter-once-auth-read' &&
-      github.event.before == '234ad51ffd074b16212a17da0071594592c68785' &&
+      github.event.before == '60cf284a68911793e66c0c571db2675c1ea65bc5' &&
       github.event.forced == false && github.run_attempt == '1'
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -27,7 +27,7 @@ jobs:
           set -euo pipefail
           [[ "$REVIEWED" =~ ^[a-f0-9]{40}$ && "$GITHUB_SHA" == "$REVIEWED" &&
             "$GITHUB_WORKFLOW_SHA" == "$REVIEWED" && "$(git rev-parse HEAD)" == "$REVIEWED" ]]
-          [[ "$(git rev-parse HEAD^)" == '234ad51ffd074b16212a17da0071594592c68785' ]]
+          [[ "$(git rev-parse HEAD^)" == '60cf284a68911793e66c0c571db2675c1ea65bc5' ]]
           python3 - <<'PY'
           import json, os
           with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as handle:
@@ -40,7 +40,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-          ref: a340f239671ed69a9a369e8b6d0ba7445c42e0eb
+          ref: 3a16fa488cf6ad5085dfa66e70db53c090fc5997
           path: reviewed-mint-diagnostic
       - uses: actions/setup-java@v5
         with:
@@ -63,7 +63,7 @@ jobs:
           POINTIFY_PREVIEW_REGULAR_FINALIZE: ${{ vars.POINTIFY_PREVIEW_REGULAR_FINALIZE }}
         run: |
           set -euo pipefail
-          [[ "$(git rev-parse HEAD)" == a340f239671ed69a9a369e8b6d0ba7445c42e0eb ]]
+          [[ "$(git rev-parse HEAD)" == 3a16fa488cf6ad5085dfa66e70db53c090fc5997 ]]
           [[ ! -v POINTIFY_KEYSTORE_PATH ]]
           [[ "$POINTIFY_PREVIEW_EXPERT_PUBLISH_ORIGIN" == 'https://pointify-expert-preview-backup.onrender.com' ]]
           [[ "$POINTIFY_PREVIEW_REGULAR_PUBLICATION" == 'required' && "$POINTIFY_PREVIEW_REGULAR_FINALIZE" == 'true' ]]

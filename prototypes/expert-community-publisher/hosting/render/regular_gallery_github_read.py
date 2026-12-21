@@ -1,0 +1,140 @@
+"""Default-off, currently unmounted repository-bound Regular gallery proof read."""
+import json
+import re
+from time import monotonic
+
+import jwt
+
+from regular_firestore_contract import PREFIX, read_trusted_regular_stable_visibility
+
+ISSUER = "https://token.actions.githubusercontent.com"
+JWKS = ISSUER + "/.well-known/jwks"
+AUDIENCE = "urn:pointify:render:preview:regular-gallery-read:v1"
+REPOSITORY = "alroy214/Pointify"
+REPOSITORY_ID = "1485379041"
+REF = "refs/heads/main"
+WORKFLOW = REPOSITORY + "/.github/workflows/community-gallery-hourly.yml@" + REF
+ENVIRONMENT = "pointify-preview-gallery-readonly"
+ROUTE = "/api/expert/v2/regular/gallery-proof"
+
+_BEARER = re.compile(r"Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)")
+_HEX = re.compile(r"[a-f0-9]{64}")
+_KID = re.compile(r"[A-Za-z0-9_+=/-]{1,160}")
+_REQUIRED = {
+    "repository": REPOSITORY,
+    "repository_id": REPOSITORY_ID,
+    "ref": REF,
+    "ref_type": "branch",
+    "workflow_ref": WORKFLOW,
+    "event_name": "workflow_dispatch",
+    "environment": ENVIRONMENT,
+    "runner_environment": "github-hosted",
+}
+
+
+def _verify(raw, jwks):
+    if type(raw) is not str or len(raw) > 8192:
+        return False
+    match = _BEARER.fullmatch(raw)
+    if match is None:
+        return False
+    token = match[1]
+    try:
+        header = jwt.get_unverified_header(token)
+        kid = header.get("kid")
+        if (not set(header) <= {"alg", "kid", "typ"} or header.get("alg") != "RS256"
+                or type(kid) is not str or not _KID.fullmatch(kid)):
+            return False
+        key = jwks.get_signing_key(kid).key
+        claims = jwt.decode(
+            token, key, algorithms=["RS256"], audience=AUDIENCE, issuer=ISSUER,
+            options={"require": ["exp", "iat", "nbf", "iss", "aud"], "strict_aud": True},
+        )
+        return (all(claims.get(field) == value for field, value in _REQUIRED.items())
+                and all(type(claims[field]) is int for field in ("exp", "iat", "nbf"))
+                and 0 < claims["exp"] - claims["iat"] <= 900)
+    except Exception:
+        # Deliberately do not expose JWKS, verification or token details.
+        return False
+
+
+def _pairs(rows):
+    if len(rows) != 1 or rows[0][0] != "stableId":
+        raise ValueError("invalid request")
+    return dict(rows)
+
+
+def _reply(start, status, payload):
+    body = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("ascii")
+    start(status, [("Content-Type", "application/json"), ("Cache-Control", "no-store"),
+                   ("X-Content-Type-Options", "nosniff"), ("Content-Length", str(len(body)))])
+    return [body]
+
+
+def _valid_proof(payload):
+    if type(payload) is not dict:
+        return False
+    if payload == {"visibility": "retired"}:
+        return True
+    return (set(payload) == {"visibility", "pngSha256", "profileSha256"}
+            and payload["visibility"] == "current"
+            and all(type(payload[field]) is str and _HEX.fullmatch(payload[field])
+                    for field in ("pngSha256", "profileSha256")))
+
+
+def _make_lookup(db, jwks, *, enabled):
+    def app(env, start):
+        if (enabled is not True or getattr(db, "prefix", None) != PREFIX
+                or env.get("PATH_INFO") != ROUTE or env.get("REQUEST_METHOD") != "POST"
+                or env.get("QUERY_STRING", "")):
+            return _reply(start, "404 Not Found", {"status": "not_found"})
+        if not _verify(env.get("HTTP_AUTHORIZATION"), jwks):
+            return _reply(start, "403 Forbidden", {"status": "forbidden"})
+        try:
+            length = env.get("CONTENT_LENGTH", "")
+            if (type(length) is not str or not re.fullmatch(r"[1-9][0-9]?", length)
+                    or int(length) > 96 or env.get("CONTENT_TYPE") != "application/json"
+                    or env.get("HTTP_TRANSFER_ENCODING") or env.get("HTTP_CONTENT_ENCODING")):
+                raise ValueError("invalid request")
+            frame = env["wsgi.input"].read(int(length))
+            if len(frame) != int(length):
+                raise ValueError("invalid request")
+            payload = json.loads(frame, object_pairs_hook=_pairs)
+            if type(payload) is not dict or type(payload["stableId"]) is not str or not _HEX.fullmatch(payload["stableId"]):
+                raise ValueError("invalid request")
+        except (KeyError, OSError, TypeError, ValueError):
+            return _reply(start, "400 Bad Request", {"status": "invalid_request"})
+        try:
+            proof = read_trusted_regular_stable_visibility(db, payload["stableId"], enabled=True)
+            if not _valid_proof(proof):
+                raise ValueError("invalid proof")
+        except Exception:
+            return _reply(start, "503 Service Unavailable", {"status": "unavailable"})
+        return _reply(start, "200 OK", proof)
+    return app
+
+
+class _FixedGithubKeys:
+    """Pin a bounded cached issuer key-set; unknown kid must not force a fetch."""
+    def __init__(self):
+        self.client = jwt.PyJWKClient(JWKS, cache_jwk_set=True, lifespan=60, timeout=4)
+        self.retry_at = 0
+
+    def get_signing_key(self, kid):
+        if monotonic() < self.retry_at:
+            raise ValueError("key set unavailable")
+        try:
+            keys = self.client.get_signing_keys()
+        except Exception:
+            self.retry_at = monotonic() + 15
+            raise
+        matching = [key for key in keys if key.key_id == kid]
+        if len(matching) != 1:
+            raise ValueError("key not available")
+        return matching[0]
+
+
+def make_github_regular_gallery_read(db, *, enabled=False):
+    """Factory only; exporting this function does not mount or enable the gate."""
+    jwks = _FixedGithubKeys() if enabled is True else None
+    return _make_lookup(db, jwks, enabled=enabled)

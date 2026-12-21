@@ -4,10 +4,12 @@ from threading import BoundedSemaphore
 from preview_mount import client_env, client_path, enabled, request_shape
 
 DISPATCH = "/v2/community/expert/worker"
+REGULAR_PROOF = "/api/expert/v2/regular/gallery-proof"
 
 
-def create_render_wsgi(worker, client=None, *, check_worker_bearer=None):
+def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, regular_proof=None):
     active = BoundedSemaphore(value=1)
+    proof_active = BoundedSemaphore(value=1)
 
     def reply(start, status, body):
         headers = [("Content-Type", "application/json"), ("Cache-Control", "no-store"),
@@ -20,6 +22,11 @@ def create_render_wsgi(worker, client=None, *, check_worker_bearer=None):
     def app(environ, start_response):
         path = environ.get("PATH_INFO")
         method = environ.get("REQUEST_METHOD")
+        if path == REGULAR_PROOF:
+            if regular_proof is None:
+                return reply(start_response, "404 Not Found", b'{"status":"not_found"}')
+            # Keep proof work separate from Expert dispatch/render capacity.
+            return bounded(regular_proof, environ, start_response, limit=proof_active)
         if type(path) is str and path.startswith("/api/expert/v2/"):
             if client is None:
                 return reply(start_response, "404 Not Found", b'{"status":"not_found"}')
@@ -56,9 +63,9 @@ def create_render_wsgi(worker, client=None, *, check_worker_bearer=None):
             return bounded(client, scoped, start_response)
         return client(scoped, start_response)
 
-    def bounded(target, scoped, start_response):
+    def bounded(target, scoped, start_response, *, limit=active):
         def dispatch():
-            if not active.acquire(blocking=False):
+            if not limit.acquire(blocking=False):
                 yield from reply(start_response, "503 Service Unavailable", b'{"error":"busy"}')
                 return
             body = None
@@ -70,7 +77,7 @@ def create_render_wsgi(worker, client=None, *, check_worker_bearer=None):
                     if body is not None and hasattr(body, "close"):
                         body.close()
                 finally:
-                    active.release()
+                    limit.release()
 
         return dispatch()
 
@@ -80,7 +87,7 @@ def create_render_wsgi(worker, client=None, *, check_worker_bearer=None):
 def create_app():
     import os
     from functools import lru_cache
-    from preview_mount import adc_supplier, make_client_wsgi, trusted_worker_bearer
+    from preview_mount import PROJECT, adc_supplier, make_client_wsgi, trusted_worker_bearer
 
     worker_enabled = os.getenv("POINTIFY_WORKER_ENABLED") == "1"
     if worker_enabled:
@@ -106,8 +113,34 @@ def create_app():
                   ("Cache-Control", "no-store"), ("Content-Length", str(len(payload)))])
             return [payload]
 
-    return create_render_wsgi(worker, client if enabled() else None,
-            check_worker_bearer=trusted_worker_bearer if worker_enabled else None)
+    @lru_cache(maxsize=1)
+    def preview_token_supplier():
+        return supplier or adc_supplier()
+
+    @lru_cache(maxsize=1)
+    def regular_proof_gateway():
+        from firestore_server import Firestore
+        from regular_gallery_github_read import make_github_regular_gallery_read
+
+        # ADC is obtained only when the authenticated gate actually reads Firestore.
+        db = Firestore(PROJECT, oauth_token=lambda: preview_token_supplier()())
+        return make_github_regular_gallery_read(db, enabled=True)
+
+    def regular_proof(env, start):
+        try:
+            return regular_proof_gateway()(env, start)
+        except Exception:
+            payload = b'{"status":"unavailable"}'
+            start("503 Service Unavailable", [("Content-Type", "application/json"),
+                  ("Cache-Control", "no-store"), ("Content-Length", str(len(payload)))])
+            return [payload]
+
+    preview_enabled = enabled()
+    return create_render_wsgi(
+        worker, client if preview_enabled else None,
+        check_worker_bearer=trusted_worker_bearer if worker_enabled else None,
+        regular_proof=regular_proof if preview_enabled else None,
+    )
 
 
 def staged_worker():

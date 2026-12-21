@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="expert_recipe_community_hide">הסתר מהקהילה</string>
+    <string name="expert_recipe_community_restore">פרסם מחדש</string>
+    <string name="expert_recipe_community_hidden">מוסתר מהקהילה</string>
+    <string name="expert_recipe_community_withdrawn">הוסר מהקהילה</string>
+</resources>

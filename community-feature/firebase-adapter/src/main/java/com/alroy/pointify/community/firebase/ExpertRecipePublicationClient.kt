@@ -14,7 +14,12 @@ import org.json.JSONObject
 
 private val expertReceipt = Regex("[0-9a-f]{64}")
 
-data class ExpertRecipeJob(val id: String, val status: String, val publicId: String?)
+data class ExpertRecipeJob(
+    val id: String,
+    val status: String,
+    val publicId: String?,
+    val canChangeVisibility: Boolean = false
+)
 
 private val awaitingExpertReceipt = setOf("submitted", "queued", "rendering", "waiting_for_retry")
 
@@ -131,12 +136,34 @@ class ExpertRecipePublicationClient(
                     "rendering",
                     "ready_for_review",
                     "published",
+                    "hidden",
+                    "withdrawn",
                     "waiting_for_retry",
                     "expired"
                 )
         )
-        val published = if (status == "published") receipt(data.getString("id")) else null
-        return ExpertRecipeJob(job, status, published)
+        val published = if (status in setOf("published", "hidden")) receipt(data.getString("id")) else null
+        return ExpertRecipeJob(job, status, published, published != null && data.opt("individualVisibilityEnabled") == true)
+    }
+
+    suspend fun changePublicationVisibility(job: ExpertRecipeJob, expectedOwner: String): ExpertRecipeJob {
+        require(job.canChangeVisibility)
+        require(base.toString() == "https://pointify-expert-preview-backup.onrender.com")
+        val id = receipt(job.id)
+        val publicId = receipt(requireNotNull(job.publicId))
+        val (action, expected) = when (job.status) {
+            "published" -> "hide" to "hidden"
+            "hidden" -> "republish" to "published"
+            else -> error("Expert publication is not eligible for a visibility change")
+        }
+        val (owner, token) = session()
+        require(owner == expectedOwner)
+        val response = exchange("jobs/$id/$action", token, null, "application/json", emptyPost = true)
+        require(response.code == 200 && session().first == owner)
+        val body = JSONObject(response.bytes.decodeToString())
+        require(body.length() == 2 && body.getString("status") == expected)
+        require(receipt(body.getString("id")) == publicId)
+        return ExpertRecipeJob(id, expected, publicId, canChangeVisibility = true)
     }
 
     /** Follow one immutable job without dispatching again after the explicit check. */

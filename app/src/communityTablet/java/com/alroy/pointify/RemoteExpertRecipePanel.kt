@@ -29,7 +29,7 @@ import kotlinx.coroutines.launch
 
 private const val PUBLIC_CANDIDATE_EDGE = 18
 
-private enum class RecipeReviewStage { CLOSED, PENDING, READY, ERROR, DONE }
+private enum class RecipeReviewStage { CLOSED, PENDING, READY, ERROR, DONE, HIDDEN, WITHDRAWN }
 
 @Composable
 internal fun RemoteExpertRecipePanel(
@@ -54,14 +54,18 @@ internal fun RemoteExpertRecipePanel(
         }
     }
     var pending by remember(client, submission) { mutableStateOf<ExpertRecipeJob?>(null) }
+    var publication by remember(client, submission) { mutableStateOf<ExpertRecipeJob?>(null) }
     var refreshGeneration by remember(client, submission) { mutableStateOf(0) }
     suspend fun show(state: ExpertRecipeJob) {
+        publication = state.takeIf { it.status in setOf("published", "hidden") }
         stage = when (state.status) {
             "ready_for_review" -> {
                 review = client.review(state.id, slot.ownerUid)
                 RecipeReviewStage.READY
             }
             "published" -> RecipeReviewStage.DONE
+            "hidden" -> RecipeReviewStage.HIDDEN
+            "withdrawn" -> RecipeReviewStage.WITHDRAWN
             "expired" -> RecipeReviewStage.ERROR
             else -> RecipeReviewStage.PENDING
         }
@@ -86,18 +90,34 @@ internal fun RemoteExpertRecipePanel(
         Text(stringResource(R.string.expert_recipe_check))
     }
     if (stage != RecipeReviewStage.CLOSED) {
-        RecipeReviewDialog(stage, review, busy, refresh = ::refresh, publish = { approved ->
-            action {
-                client.confirm(approved)
-                onPublished()
-                stage = RecipeReviewStage.DONE
+        RecipeReviewDialog(
+            stage,
+            review,
+            busy,
+            refresh = ::refresh,
+            publish = { approved ->
+                action {
+                    client.confirm(approved)
+                    onPublished()
+                    stage = RecipeReviewStage.DONE
+                    review = null
+                }
+            },
+            changeVisibility = publication?.takeIf { it.canChangeVisibility }?.let { current ->
+                {
+                    action {
+                        show(client.changePublicationVisibility(current, slot.ownerUid))
+                        onPublished()
+                    }
+                }
+            },
+            close = {
+                pending = null
+                stage = RecipeReviewStage.CLOSED
                 review = null
+                publication = null
             }
-        }, close = {
-            pending = null
-            stage = RecipeReviewStage.CLOSED
-            review = null
-        })
+        )
     }
 }
 
@@ -118,6 +138,7 @@ private fun RecipeReviewDialog(
     busy: Boolean,
     refresh: () -> Unit,
     publish: (ExpertRecipeReview) -> Unit,
+    changeVisibility: (() -> Unit)?,
     close: () -> Unit
 ) {
     val drawable = remember(review) { review?.let(::decodeExpertRecipeReview) }
@@ -130,9 +151,9 @@ private fun RecipeReviewDialog(
                 stage == RecipeReviewStage.PENDING -> Text(
                     stringResource(R.string.expert_recipe_queued)
                 )
-                stage == RecipeReviewStage.DONE -> Text(
-                    stringResource(R.string.pointify_expert_publish_done)
-                )
+                stage == RecipeReviewStage.DONE -> Text(stringResource(R.string.pointify_expert_publish_done))
+                stage == RecipeReviewStage.HIDDEN -> Text(stringResource(R.string.expert_recipe_community_hidden))
+                stage == RecipeReviewStage.WITHDRAWN -> Text(stringResource(R.string.expert_recipe_community_withdrawn))
                 stage == RecipeReviewStage.READY && drawable != null -> RecipeDrawable(
                     drawable,
                     stringResource(R.string.designer_candidate)
@@ -144,6 +165,15 @@ private fun RecipeReviewDialog(
             if (stage == RecipeReviewStage.READY && review != null && drawable != null) {
                 TextButton(enabled = !busy, onClick = { publish(review) }) {
                     Text(stringResource(R.string.pointify_expert_publish_confirm))
+                }
+            } else if (changeVisibility != null && stage in setOf(RecipeReviewStage.DONE, RecipeReviewStage.HIDDEN)) {
+                TextButton(enabled = !busy, onClick = changeVisibility) {
+                    val label = if (stage == RecipeReviewStage.HIDDEN) {
+                        R.string.expert_recipe_community_restore
+                    } else {
+                        R.string.expert_recipe_community_hide
+                    }
+                    Text(stringResource(label))
                 }
             } else if (stage == RecipeReviewStage.PENDING) {
                 TextButton(enabled = !busy, onClick = refresh) {

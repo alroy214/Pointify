@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="expert_recipe_community_hide">Ocultar de la comunidad</string>
+    <string name="expert_recipe_community_restore">Volver a publicar</string>
+    <string name="expert_recipe_community_hidden">Oculto de la comunidad</string>
+    <string name="expert_recipe_community_withdrawn">Retirado de la comunidad</string>
+</resources>

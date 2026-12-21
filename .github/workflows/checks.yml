@@ -134,6 +134,113 @@ jobs:
           path: ci-apks/
           if-no-files-found: error
           retention-days: 3
+  mint-owner-diagnostic-compile:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.repository == 'alroy214/Pointify' &&
+      github.repository_id == '1485379041' &&
+      github.event.pull_request.number == 603 &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.base.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'review/408-native-mint-diagnostic-harness' &&
+      github.event.pull_request.base.ref == 'review/408-native-mint-owner-reconciliation'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '9.3.1'
+          cache-read-only: true
+      - uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platforms;android-37.0 build-tools;37.0.0'
+      - name: Assemble and inspect an expendable dummy-only diagnostic APK pair
+        env:
+          EXPECTED_SOURCE: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_SOURCE" =~ ^[a-f0-9]{40}$ && "$(git rev-parse HEAD)" == "$EXPECTED_SOURCE" ]]
+          [[ ! -v POINTIFY_KEYSTORE_PATH ]]
+          work="$(mktemp -d "$RUNNER_TEMP/mint-owner-compile.XXXXXXXX")"
+          trap 'rm -rf -- "$work" app/build/outputs/apk/debug app/build/outputs/apk/androidTest/debug' EXIT
+          export ANDROID_USER_HOME="$work/android-home"
+          mkdir -p "$ANDROID_USER_HOME" "$work/fixtures"
+          # Does not match the runtime Preview registration. Never install this APK.
+          printf '%s\n' '{"projectId":"offline-pointify-fixture","appId":"1:000000000001:android:0000000000000000000000","senderId":"000000000001","apiKey":"OFFLINE_FIXTURE_DO_NOT_USE"}' \
+            > "$work/fixtures/pointify-community-preview.json"
+          gradle :app:assembleDebug :app:assembleDebugAndroidTest \
+            -PpointifyPreview=true -PpointifyOwnerMintDiagnostic=true \
+            "-PpointifyPreviewFirebasePath=$work/fixtures"
+          target=app/build/outputs/apk/debug/app-debug.apk
+          test_apk=app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          apksigner="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          apkanalyzer="$(command -v apkanalyzer || true)"
+          if [[ -z "$apkanalyzer" ]]; then
+            apkanalyzer="$(find "$ANDROID_HOME/cmdline-tools" -name apkanalyzer -type f -print -quit)"
+          fi
+          [[ -x "$apkanalyzer" && -f "$target" && -f "$test_apk" ]]
+          for apk in "$target" "$test_apk"; do
+            out="$work/$(basename "$apk")"
+            "$apksigner" verify --print-certs "$apk" > "$out.cert"
+            "$apkanalyzer" manifest print "$apk" > "$out.xml"
+          done
+          [[ -f "$ANDROID_USER_HOME/debug.keystore" ]]
+          keytool -exportcert -keystore "$ANDROID_USER_HOME/debug.keystore" \
+            -storepass android -alias androiddebugkey | sha256sum > "$work/debug-key.sha256"
+          python3 - "$work" "$target" "$test_apk" <<'PY'
+          import pathlib, re, sys, xml.etree.ElementTree as ET, zipfile
+
+          work, target, test = map(pathlib.Path, sys.argv[1:])
+          android = "{http://schemas.android.com/apk/res/android}"
+          cert = r"^Signer #\d+ certificate SHA-256 digest: ([a-fA-F0-9]{64})$"
+          def evidence(path):
+              prefix = work / path.name
+              report = prefix.with_suffix(prefix.suffix + ".cert").read_text()
+              signers = re.findall(cert, report, re.M)
+              assert len(signers) == 1, "expected a single debug signer"
+              assert re.search(r"^Signer #1 certificate DN: .*CN=Android Debug(?:,|$)", report, re.M)
+              return signers[0], ET.parse(prefix.with_suffix(prefix.suffix + ".xml")).getroot()
+
+          target_cert, target_manifest = evidence(target)
+          test_cert, test_manifest = evidence(test)
+          disposable_cert = (work / "debug-key.sha256").read_text().split()[0]
+          assert target_cert.lower() == test_cert.lower() == disposable_cert, (
+              "instrumentation and target must use the fresh local disposable cert"
+          )
+          assert target_manifest.get("package") == "com.alroy.pointify.preview"
+          assert target_manifest.find("application").get(android + "debuggable") == "true"
+          assert not target_manifest.findall("instrumentation")
+          assert test_manifest.get("package") == "com.alroy.pointify.preview.test"
+          bindings = test_manifest.findall("instrumentation")
+          assert len(bindings) == 1
+          assert bindings[0].get(android + "name") == "androidx.test.runner.AndroidJUnitRunner"
+          assert bindings[0].get(android + "targetPackage") == "com.alroy.pointify.preview"
+          for manifest in (target_manifest, test_manifest):
+              for component in ("activity", "activity-alias", "service", "receiver", "provider"):
+                  for element in manifest.findall(f"./application/{component}"):
+                      assert "MintFrame" not in element.get(android + "name", "")
+          with zipfile.ZipFile(target) as z:
+              marker = "assets/pointify-community-preview.json"
+              assert z.namelist().count(marker) == 1
+              assert z.read(marker) == (work / "fixtures/pointify-community-preview.json").read_bytes()
+              assert any(b"MintFrameOwnerDiagnostic;" in z.read(n) for n in z.namelist()
+                         if re.fullmatch(r"classes\d*\.dex", n))
+          with zipfile.ZipFile(test) as z:
+              assert any(b"PreviewMintFrameOwnerDiagnosticTest;" in z.read(n) for n in z.namelist()
+                         if re.fullmatch(r"classes\d*\.dex", n))
+          print("Dummy-only Preview/debug pair assembled: correct manifests, inert fixture, and same disposable signer.")
+          PY
   emulator:
     needs: checks
     timeout-minutes: 25

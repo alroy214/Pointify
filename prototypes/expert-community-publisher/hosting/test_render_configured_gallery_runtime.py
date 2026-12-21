@@ -65,3 +65,29 @@ class ConfiguredRenderGalleryTest(TestCase):
                 self.assertEqual(supplier is not None, expected)
                 if supplier:
                     self.assertEqual(supplier(), V1_SECRET)
+
+    def test_exact_gallery_app_is_mounted_on_both_committed_paths(self):
+        from gallery_event_app_sender import FLAG
+
+        def worker(_, start):
+            start("200 OK", [])
+            return [b"ok"]
+
+        for config, expected in (
+            ({}, False),
+            ({FLAG: "1", "RENDER_SERVICE_ID": "srv-other"}, False),
+            ({FLAG: "1"}, True),
+        ):
+            with self.subTest(enabled=expected), patch.dict(os.environ, SERVICE | config, clear=True), \
+                    patch("render_wsgi.staged_worker", return_value=worker), patch("preview_mount.adc_supplier"), \
+                    patch("preview_mount.make_client_wsgi", return_value=worker) as mount, \
+                    patch("gallery_event_app_sender.make_gallery_event_sender") as sender:
+                app = runtime.create_app()
+                self.assertEqual(self.request(app, "/healthz", "GET"), "200 OK")
+                sender.assert_not_called()
+                self.assertEqual(self.request(app, "/api/expert/v2/jobs/" + "1" * 64 + "/withdraw"), "200 OK")
+                for kind in ("regular", "expert"):
+                    callback = mount.call_args.kwargs.get(kind + "_gallery_event_sender")
+                    self.assertIs(callback, sender.return_value if expected else None)
+                self.assertEqual(sender.call_count, int(expected))
+                sender.return_value.assert_not_called()

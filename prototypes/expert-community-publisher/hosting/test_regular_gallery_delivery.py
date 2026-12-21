@@ -95,12 +95,12 @@ class FirestoreFixture:
         })
 
 
-def invoke(db, dispatch, action, *, claims=None, receipt=True, creator_enrollment=False, render=fixture_render):
+def invoke(db, dispatch, action, *, claims=None, receipt=True, creator_enrollment=False, render=fixture_render, finalize_receipt=False):
     default = {"sub": UID, "auth_time": ACTOR.auth_time_seconds, "email_verified": True}
     app = make_regular_wsgi(db, lambda _: claims or default, render, post_commit_dispatch=dispatch,
                             creator_enrollment=creator_enrollment)
     data = {"candidateNonce": NONCE} if action == "finalize" else {"incarnation": INCARNATION}
-    if action == "reconcile" and receipt:
+    if (action == "reconcile" and receipt) or (action == "finalize" and finalize_receipt):
         data["deliveryReceipt"] = 1
     raw = json.dumps(data).encode()
     status = []
@@ -163,6 +163,17 @@ class DurableRegularDeliveryTest(unittest.TestCase):
         # After acknowledgement, neither PNG nor wake nor database commit repeats.
         self.assertEqual(invoke(db, sender, "finalize", render=render), ("200 OK", {"status": "ready"}))
         self.assertEqual((1, 2, 2), (render.call_count, sender.call_count, len(db.commits)))
+
+    def test_explicit_finalize_receipt_reports_only_wake_state(self):
+        db = FirestoreFixture()
+        sender = Mock(return_value=False)
+        self.assertEqual(invoke(db, sender, "finalize", finalize_receipt=True),
+                         ("200 OK", {"status": "ready", "delivery": "pending"}))
+        sender.return_value = True
+        self.assertEqual(invoke(db, sender, "finalize", finalize_receipt=True),
+                         ("200 OK", {"status": "ready", "delivery": "accepted"}))
+        self.assertEqual(invoke(db, sender, "finalize"), ("200 OK", {"status": "ready"}))
+        self.assertEqual(sender.call_count, 2)
 
     def test_partial_original_never_rerenders_or_replays_delivery(self):
         for collection in ("regularGalleryCanonicalPng", "regularGalleryCanonicalProfile", "regularGalleryStableSlots"):

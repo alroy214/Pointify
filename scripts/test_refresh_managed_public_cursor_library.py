@@ -5,7 +5,7 @@ from unittest.mock import Mock, patch
 
 from library_release_assets import LIBRARY_RELEASE, Unavailable
 from refresh_managed_public_cursor_library import (
-    LEDGER, ManagedPublicRelease, _creator_projection, _ledger_text, refresh_existing_public_library,
+    LEDGER, ManagedPublicCandidate, ManagedPublicRelease, _creator_projection, _ledger_text, refresh_existing_public_library,
 )
 from render_creator_github_files import LIBRARY_DIR
 from test_read_public_cursor_library import Fixture
@@ -51,6 +51,9 @@ class Candidate:
 
     def read_context(self):
         return self.context
+
+    def preflight(self, files, stale):
+        pass
 
     def stage(self, files, stale, retired, *, before_update):
         before_update()
@@ -100,6 +103,28 @@ class FullPublicRefreshTest(TestCase):
                                                     candidate=candidate, release=release)
                 self.assertFalse(self.trace)
                 self.assertEqual(self.old_files, release.assets)
+
+    def test_refresh_candidate_preflight_failure_is_before_asset_writes(self):
+        release = Release({}, self.trace)
+        candidate = Candidate(({}, {}, None), self.trace)
+        candidate.preflight = Mock(side_effect=Unavailable())
+        phases = []
+        with self.assertRaises(Unavailable):
+            refresh_existing_public_library(self.bundle, assert_fresh=self.fresh,
+                                            candidate=candidate, release=release, note=phases.append)
+        self.assertEqual("github-refresh-candidate-preflight", phases[-1])
+        self.assertFalse(self.trace)
+
+    def test_refresh_targets_only_exact_main_scoped_ref(self):
+        gh = Mock()
+        main, commit = "a" * 40, "b" * 40
+        target = "refs/heads/automation/community-cursor-library-refresh-" + main
+        sink = ManagedPublicCandidate(gh, main)
+        gh.call.side_effect = [[], {"ref": target}, {"ref": target, "object": {"type": "commit", "sha": commit}}]
+        self.assertIsNone(sink._staging_tip())
+        sink._publish_candidate(None, commit)
+        self.assertEqual(("POST", "/git/refs"), gh.call.call_args_list[1].args)
+        self.assertEqual({"ref": target, "sha": commit}, gh.call.call_args_list[1].kwargs["data"])
 
     def test_after_source_drift_no_docs_or_retirement(self):
         release = Release(self.old_files, self.trace)

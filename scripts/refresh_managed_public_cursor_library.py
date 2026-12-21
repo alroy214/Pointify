@@ -96,6 +96,43 @@ def _is_tree(entry):
 
 class ManagedPublicCandidate(LibraryCandidate):
     """Normal candidate branch only; existing moderated creator links remain provenance."""
+    def __init__(self, client, main, *, open_review=False):
+        if open_review is not False:
+            raise Unavailable()
+        super().__init__(client, main, open_review=False)
+        self.branch = "automation/community-cursor-library-refresh-" + self.main
+        self.ref = "refs/heads/" + self.branch
+
+    def _staging_tip(self):
+        refs = self.client.call("GET", "/git/matching-refs/heads/" + self.branch)
+        if type(refs) is not list or len(refs) > 1:
+            raise Unavailable()
+        if not refs:
+            return None
+        entry = refs[0]
+        if (type(entry) is not dict or entry.get("ref") != self.ref
+                or type(entry.get("object")) is not dict or entry["object"].get("type") != "commit"):
+            raise Unavailable()
+        return _sha(entry["object"].get("sha"))
+
+    def _check_staging_review(self):
+        # Refresh does not create or mutate a pull request.
+        pass
+
+    def _publish_candidate(self, tip, commit):
+        if tip is None:
+            row = self.client.call("POST", "/git/refs", data={"ref": self.ref, "sha": commit})
+        else:
+            row = self.client.call("PATCH", "/git/refs/heads/" + self.branch,
+                                   data={"sha": commit, "force": False})
+        if type(row) is not dict or row.get("ref") != self.ref or self._ref(self.ref) != commit:
+            raise Unavailable()
+
+    def preflight(self, files, stale):
+        self.assert_current_main()
+        tip = self._staging_tip()
+        self._candidate_ok(tip or self.main, files, stale)
+
     def _managed_path(self, path):
         return super()._managed_path(path) or path == LEDGER or path in getattr(self, "_creator_paths", ())
 
@@ -232,12 +269,14 @@ def _decorate_index(text, hosts):
     return "\n".join(lines) + "\n"
 
 
-def refresh_existing_public_library(bundle, *, assert_fresh, candidate, release):
+def refresh_existing_public_library(bundle, *, assert_fresh, candidate, release, note=lambda _: None):
     """Execute exact scoped asset operations before staging the normal docs candidate."""
+    note("github-refresh-bundle")
     if type(bundle) is not tuple or len(bundle) != 3 or not callable(assert_fresh):
         raise Unavailable()
     _, expected, payloads = _manifest(lambda: bundle)
     current_stems = frozenset(name.split(".", 1)[0] for name in expected)
+    note("github-refresh-baseline")
     pages, creators, prior_ledger = candidate.read_context()
     prior = frozenset(pages)
     if any(type(stem) is not str or not STEM.fullmatch(stem) for stem in prior):
@@ -255,6 +294,7 @@ def refresh_existing_public_library(bundle, *, assert_fresh, candidate, release)
             raise Unavailable()
         return current
 
+    note("github-refresh-release-inventory")
     prior_assets = _ledger_ids(prior_ledger, release_id, prior)
     inventory = observed()
     for name, details in inventory.items():
@@ -264,8 +304,10 @@ def refresh_existing_public_library(bundle, *, assert_fresh, candidate, release)
             raise Unavailable()
     stale = prior - current_stems
     retirement = {name: details for name, details in inventory.items() if name.split(".", 1)[0] in stale}
+    note("github-refresh-stale-unledgered")
     if any(prior_assets.get(name) != details for name, details in retirement.items()):
         raise Unavailable()  # no historical ledger, no authorized asset deletion
+    note("github-refresh-eligibility")
     missing = sorted(expected.keys() - inventory.keys())
     if len(missing) + len(retirement) > MAX_GITHUB_OPS:
         raise Unavailable()
@@ -288,6 +330,9 @@ def refresh_existing_public_library(bundle, *, assert_fresh, candidate, release)
     if len(files) + len(retire_pages) + 1 > MAX_FILES:
         raise Unavailable()
 
+    note("github-refresh-candidate-preflight")
+    candidate.preflight(set(files) | {LEDGER}, retire_pages)
+    note("github-refresh-public-assets")
     if missing or retirement:
         assert_fresh()
         if observed() != inventory:
@@ -321,4 +366,5 @@ def refresh_existing_public_library(bundle, *, assert_fresh, candidate, release)
             raise Unavailable()
         assert_fresh()
 
+    note("github-refresh-candidate-stage")
     return candidate.stage(files, retire_pages, retiring, before_update=immediately_before_pages), len(expected)

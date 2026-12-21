@@ -11,7 +11,7 @@ import time
 
 from expert_media_ingest import MAX_BYTES
 from firebase_gallery_vector import Unavailable, vector_profile
-from regular_firestore_contract import VerifiedRegularOwner, observe_regular_first_publication
+from regular_firestore_contract import VerifiedRegularOwner, inspect_regular_finalize_receipt
 from regular_firestore_contract import (
     attempt_regular_delivery, prepare_regular_first_writes, prepare_regular_reconcile,
     prepare_regular_reconcile_delivery, render_observed_regular,
@@ -149,25 +149,34 @@ def make_regular_wsgi(db, verify_claims, render_png, *, post_commit_dispatch=Non
             return reply(start, "200 OK", "reconciled", delivery if want_delivery else None)
         inputs = {"slot": slot, "candidate_nonce": value, "enabled": True}
         try:
-            first = db.transact(
-                lambda tx: (observe_regular_first_publication(db, tx, actor, **inputs), []), read_only=True,
+            first, committed = db.transact(
+                lambda tx: (inspect_regular_finalize_receipt(db, tx, actor, **inputs), []), read_only=True,
             )
-            # Render outside the transaction so a hide or erasure can win the race.
-            candidate = render_observed_regular(first, render_png=render_png, enabled=True)
-            stable_slot_candidate = token_hex(32)
-            def finalize(tx):
-                writes = prepare_regular_first_writes(
-                    db, tx, actor, candidate, stable_slot_candidate=stable_slot_candidate,
-                    gallery_delivery=post_commit_dispatch is not None, creator_enrollment=creator_enrollment, **inputs,
-                )
-                return stable_slot_candidate if writes and post_commit_dispatch is not None else None, writes
+            if committed is None:
+                # Render only a new operation, outside the transaction so hide/erasure can win.
+                candidate = render_observed_regular(first, render_png=render_png, enabled=True)
+                stable_slot_candidate = token_hex(32)
 
-            committed = db.transact(finalize)
+                def finalize(tx):
+                    _, already_done = inspect_regular_finalize_receipt(db, tx, actor, **inputs)
+                    if already_done is not None:
+                        # Another request won after our read. Use its original; no second create.
+                        return already_done, []
+                    writes = prepare_regular_first_writes(
+                        db, tx, actor, candidate, stable_slot_candidate=stable_slot_candidate,
+                        gallery_delivery=post_commit_dispatch is not None, creator_enrollment=creator_enrollment, **inputs,
+                    )
+                    if not writes:
+                        raise Unavailable()
+                    return stable_slot_candidate, writes
+
+                committed = db.transact(finalize)
         except Unavailable:
             return reply(start, "409 Conflict", "not_ready")
         except Exception:
             return reply(start, "503 Service Unavailable", "unavailable")
-        if committed is not None:
+        if post_commit_dispatch is not None:
+            # Exact same-nonce replay can drain an existing pending revision. No outbox backfill.
             attempt_regular_delivery(db, committed, post_commit_dispatch)
         # No nonce, identity, sidecar, digest or renderer diagnostic is returned.
         return reply(start, "200 OK", "ready")

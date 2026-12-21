@@ -136,6 +136,38 @@ def observe_regular_first_publication(db, txn, actor, *, slot, candidate_nonce, 
     return _observe(db, txn, actor, slot=slot, candidate_nonce=candidate_nonce, enabled=enabled)
 
 
+def inspect_regular_finalize_receipt(db, txn, actor, *, slot, candidate_nonce, enabled=False):
+    """Resolve one authenticated first-publish receipt without rendering or writing.
+
+    Only a genuinely new canonical group can render. A partial/legacy group is not
+    completed or backfilled here. Replays verify the exact stored originals and
+    return only the private stable selector to the existing delivery mechanism.
+    """
+    current = _observe(db, txn, actor, slot=slot, candidate_nonce=candidate_nonce, enabled=enabled)
+    design = f"{actor.uid}_{slot}"
+    key = _opaque("pointify-regular-private-slot-v1", design)
+    binding, profile = db.read(
+        txn, ("regularGalleryStableSlots", key),
+        ("regularGalleryCanonicalProfile", current.links.work.operation), require_complete=True,
+    )
+    originals = (current.evidence.final, current.evidence.pointer, current.evidence.sidecar)
+    if binding is None:
+        if profile is not None or any(row is not None for row in originals):
+            raise Unavailable()
+        return current, None
+    stable = binding.fields.get("stableId")
+    if profile is None or any(row is None for row in originals) or not _hex(stable):
+        raise Unavailable()
+    checked, _, source_version = _observe_regular_stable(
+        db, txn, stable, with_assets=True, expected_binding_key=key,
+    )
+    if (checked["visibility"] != "current"
+            or _canonical_instant(source_version) != _canonical_instant(current.evidence.source.version)
+            or binding.fields.get("operationId") != current.links.work.operation):
+        raise Unavailable()
+    return current, stable
+
+
 def render_observed_regular(observed, *, render_png, enabled=False):
     """Outside transactions only; use the reviewed normalized PNG adapter."""
     if type(observed) is not _Observed or enabled is not True:

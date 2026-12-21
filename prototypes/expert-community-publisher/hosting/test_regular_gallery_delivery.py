@@ -140,6 +140,45 @@ class DurableRegularDeliveryTest(unittest.TestCase):
         self.assertEqual(invoke(db, sender, "reconcile", receipt=False), ("200 OK", {"status": "reconciled"}))
         self.assertEqual(sender.call_count, 2)
 
+    def test_same_finalize_nonce_reuses_original_and_only_replays_pending_delivery(self):
+        db = FirestoreFixture()
+        render = Mock(side_effect=fixture_render)
+        sender = Mock(return_value=False)
+        self.assertEqual(invoke(db, sender, "finalize", render=render), ("200 OK", {"status": "ready"}))
+        initial = dict(db.commits[0])
+        sender.assert_called_once()
+        render.assert_called_once()
+        sender.return_value = True
+
+        # A fresh mount using the identical committed receipt sees the original and resumes pending delivery.
+        self.assertEqual(invoke(db, sender, "finalize", render=render), ("200 OK", {"status": "ready"}))
+        self.assertEqual(2, len(db.commits))
+        self.assertEqual(["regularGalleryDelivery"], [key[0] for key in db.commits[-1]])
+        self.assertEqual(2, sender.call_count)
+        render.assert_called_once()
+        for key, row in initial.items():
+            if key[0] != "regularGalleryDelivery":
+                self.assertEqual(row, db.rows[key])
+
+        # After acknowledgement, neither PNG nor wake nor database commit repeats.
+        self.assertEqual(invoke(db, sender, "finalize", render=render), ("200 OK", {"status": "ready"}))
+        self.assertEqual((1, 2, 2), (render.call_count, sender.call_count, len(db.commits)))
+
+    def test_partial_original_never_rerenders_or_replays_delivery(self):
+        for collection in ("regularGalleryCanonicalPng", "regularGalleryCanonicalProfile", "regularGalleryStableSlots"):
+            with self.subTest(collection=collection):
+                db = FirestoreFixture()
+                sender = Mock(return_value=False)
+                self.assertEqual(invoke(db, sender, "finalize")[0], "200 OK")
+                key, = [key for key in db.rows if key[0] == collection]
+                del db.rows[key]
+                sender.reset_mock()
+                render = Mock(side_effect=AssertionError("must not recreate a missing original"))
+                self.assertEqual(invoke(db, sender, "finalize", render=render)[0], "409 Conflict")
+                self.assertEqual(len(db.commits), 1)
+                render.assert_not_called()
+                sender.assert_not_called()
+
     def test_old_acceptance_does_not_ack_new_retirement_or_erase(self):
         db = FirestoreFixture()
 

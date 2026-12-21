@@ -1,0 +1,111 @@
+"""Exact Preview GitHub App wake sender. Not wired into a live callback."""
+import json
+import os
+from pathlib import Path
+from time import time
+from urllib.request import ProxyHandler, Request, build_opener
+
+import jwt
+
+from regular_gallery_dispatch import STABLE, TOKEN, _NoRedirect
+
+APP_ID = "6319485"
+INSTALLATION_ID = "195435981"
+ACTOR_ID = "371642217"
+REPO_ID = 1485379041
+REPOSITORY = "alroy214/Pointify"
+KEY = Path("/etc/secrets/pointify-gallery-events.pem")
+FLAG = "POINTIFY_RENDER_GALLERY_EVENT_APP_SENDER_V1"
+SCOPE = {
+    "RENDER": "true",
+    "RENDER_SERVICE_ID": "srv-dcdmtdnlot8c73926ue0",
+    "RENDER_EXTERNAL_URL": "https://pointify-expert-preview-backup.onrender.com",
+}
+API = "https://api.github.com"
+INSTALL = API + "/app/installations/" + INSTALLATION_ID + "/access_tokens"
+DISPATCH = API + "/repos/" + REPOSITORY + "/actions/workflows/community-cursor-library-event.yml/dispatches"
+
+
+def configured_gallery_event_sender(env=None, *, preview_enabled=False):
+    env = os.environ if env is None else env
+    if (preview_enabled is not True or env.get(FLAG) != "1"
+            or any(env.get(key) != value for key, value in SCOPE.items())):
+        return None
+    return make_gallery_event_sender()
+
+
+def make_gallery_event_sender(*, open_request=None, load_key=None, clock=time):
+    transport = open_request or build_opener(ProxyHandler({}), _NoRedirect()).open
+
+    def post(url, bearer, data):
+        return transport(Request(url, data=json.dumps(data, separators=(",", ":")).encode("ascii"),
+                                 method="POST", headers={
+                                     "Authorization": "Bearer " + bearer,
+                                     "Accept": "application/vnd.github+json",
+                                     "Content-Type": "application/json",
+                                     "X-GitHub-Api-Version": "2026-03-10",
+                                     "User-Agent": "Pointify-Preview-Gallery-Event",
+                                 }), timeout=4)
+
+    def read_key():
+        with KEY.open("rb") as file:
+            return file.read(8193)
+
+    def send(event):
+        if (type(event) is not dict or set(event) != {"kind", "stableId"}
+                or event["kind"] != "regular" or type(event["stableId"]) is not str
+                or not STABLE.fullmatch(event["stableId"])):
+            return False
+        try:
+            key = (load_key or read_key)()
+            if type(key) is not bytes or not 1 <= len(key) <= 8192:
+                return False
+            now = int(clock())
+            assertion = jwt.encode({"iss": APP_ID, "iat": now - 30, "exp": now + 300}, key, algorithm="RS256")
+            with post(INSTALL, assertion, {"repository_ids": [REPO_ID], "permissions": {"actions": "write"}}) as response:
+                if response.status != 201 or response.geturl() != INSTALL:
+                    return False
+                body = response.read(16385)
+            if not 1 <= len(body) <= 16384:
+                return False
+            decoded = json.loads(body)
+            repos = decoded["repositories"]
+            if (decoded["permissions"] not in ({"actions": "write"}, {"actions": "write", "metadata": "read"})
+                    or type(repos) is not list or len(repos) != 1 or repos[0].get("id") != REPO_ID
+                    or repos[0].get("full_name") != REPOSITORY
+                    or type(decoded["token"]) is not str or TOKEN.fullmatch(decoded["token"]) is None):
+                return False
+            with post(DISPATCH, decoded["token"], {"ref": "main", "inputs": {"wake": event["stableId"]}}) as response:
+                return response.geturl() == DISPATCH and response.status in (200, 204)
+        except Exception:
+            # Never retry an ambiguous provider result or log credentials / wake selectors.
+            return False
+
+    return send
+
+
+def _operator_proof(env, now):
+    """No customer event, database access, public endpoint, or gallery write."""
+    import hashlib
+    import re
+
+    if env.get("POINTIFY_RENDER_GALLERY_APP_PROOF_ONCE") != "1":
+        return None
+    revision = env.get("RENDER_GIT_COMMIT", "")
+    deadline = env.get("POINTIFY_RENDER_GALLERY_APP_PROOF_UNTIL", "")
+    if (not re.fullmatch(r"[a-f0-9]{40}", revision)
+            or revision != env.get("POINTIFY_RENDER_GALLERY_APP_PROOF_COMMIT")
+            or not re.fullmatch(r"[0-9]{10}", deadline)
+            or not now <= int(deadline) <= now + 900
+            or env.get("GOOGLE_CLOUD_PROJECT") != "pointify-community-preview"
+            or env.get("FIRESTORE_EMULATOR_HOST") or env.get("FIREBASE_AUTH_EMULATOR_HOST")
+            or any(env.get(name) != value for name, value in SCOPE.items())):
+        return None
+    wake = hashlib.sha256(("pointify-gallery-app-transport-proof:" + revision).encode("ascii")).hexdigest()
+    return make_gallery_event_sender()({"kind": "regular", "stableId": wake})
+
+
+if __name__ == "__main__":
+    result = _operator_proof(os.environ, int(time()))
+    if result is not None:
+        print("pointify-gallery-app-transport-proof " + ("accepted" if result else "unavailable"), flush=True)

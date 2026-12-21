@@ -1,9 +1,32 @@
 package com.alroy.pointify.community.firebase
 
 import android.content.Context
+import org.json.JSONObject
 
-/** Present only in the owner-diagnostic debug variant. No receiver, service, route, or account input. */
+/** Present only in the owner-diagnostic debug variant. No receiver, service, or product route. */
 object MintFrameOwnerDiagnostic {
+    suspend fun signInOnceFromAppPrivateInput(target: Context, config: CommunityFirebaseConfig) {
+        val environment = FirebaseEnvironment.PREVIEW
+        check(target.packageName == environment.packageName)
+        val app = CommunityFirebaseBootstrap.initialize(target, environment, config)
+        val auth = CommunityAuth(app, environment)
+        check(auth.currentIdentity() == null)
+        val request = target.filesDir.resolve("pointify-mint-read-once.json")
+        val pair = try {
+            check(request.isFile && request.length() in 1..4096)
+            JSONObject(request.readText(Charsets.UTF_8))
+        } finally {
+            if (request.exists()) check(request.delete())
+        }
+        check(pair.keys().asSequence().toSet() == setOf("email", "password"))
+        val email = pair.getString("email")
+        val password = pair.getString("password")
+        check(email.length in 4..128 && email.count { it == '@' } == 1 &&
+            password.length in 8..128)
+        // Same first-party SDK path as the standard Preview email sign-in. No Activity, no profile bootstrap.
+        check(auth.signInWithEmail(email, password).verified)
+    }
+
     suspend fun readFromPersistedPreviewSession(target: Context, config: CommunityFirebaseConfig): String {
         val environment = FirebaseEnvironment.PREVIEW
         check(target.packageName == environment.packageName)

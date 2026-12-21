@@ -35,6 +35,20 @@ class PublicLedgerBootstrapTest(TestCase):
         self.assertEqual({r["id"] for r in entries},
                          {r["id"] for r in self.files if r["name"].startswith(self.current)})
 
+    def test_unlinked_exact_mismatch_and_noncanonical_remain_separate(self):
+        unlinked = self.public[:2] + ("# Empty browse\n",) + self.public[3:]
+        result = self.inspect(lambda: unlinked)
+        self.assertIsNone(result["proposed_ledger"])
+        self.assertGreater(result["unlinked_exact_current_pairs"], 0)
+        self.assertEqual(result["unlinked_no_current_pair"], 1)
+        exact = result["unlinked_exact_current_pairs"]
+        name = self.current + ".png"
+        self.files[:] = [row(r["id"], name, b"substituted") if r["name"] == name else r for r in self.files]
+        result = self.inspect(lambda: unlinked)
+        self.assertEqual(result["unlinked_exact_current_pairs"], exact - 1)
+        self.assertEqual(result["unlinked_current_mismatched_pairs"], 1)
+        self.assertIsNone(result["proposed_ledger"])
+
     def test_mismatched_digest_never_adopts_one_member_of_pair(self):
         name = self.current + ".png"
         self.files[:] = [row(r["id"], name, b"substituted") if r["name"] == name else r for r in self.files]
@@ -82,9 +96,11 @@ class ProtectedLedgerReviewOptInTest(TestCase):
     def test_exact_owner_review_returns_only_counts(self):
         marker = object()
         future = {"eligible_pairs": 6, "current_unmatched_pairs": 3, "existing_unadopted_pairs": 3,
-                  "browse_without_exact_pair": 0, "proposed_ledger": "never returned"}
+                  "browse_without_exact_pair": 0, "unlinked_exact_current_pairs": 3,
+                  "unlinked_current_mismatched_pairs": 0, "unlinked_no_current_pair": 0,
+                  "proposed_ledger": "never returned"}
         with patch.object(verifier, "_open_verified_session", return_value=(marker, None)) as session, \
                 patch("review_public_ledger_bootstrap.inspect_bootstrap", return_value=future) as inspect:
-            self.assertEqual((6, 3, 3, 0), verifier.review_bootstrap_from_workflow(self.env))
+            self.assertEqual((6, 3, 3, 0, 3, 0, 0), verifier.review_bootstrap_from_workflow(self.env))
             session.assert_called_once_with(self.env, capture=True, defer_initial_refresh=True)
             self.assertIs(inspect.call_args.args[0], marker)

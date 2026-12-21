@@ -277,18 +277,22 @@ def review_bootstrap_from_workflow(env):
                                read_public_context=lambda: read_live_public_context(expected_main=reviewed))
     # The hypothetical ledger has no external sink and never appears in logs.
     return (report["eligible_pairs"], report["current_unmatched_pairs"],
-            report["existing_unadopted_pairs"], report["browse_without_exact_pair"])
+            report["existing_unadopted_pairs"], report["browse_without_exact_pair"],
+            report["unlinked_exact_current_pairs"], report["unlinked_current_mismatched_pairs"],
+            report["unlinked_no_current_pair"])
 
 
 def main(env):
     mode = env.get("POINTIFY_LIBRARY_REVIEW_BOOTSTRAP", "false")
     if mode == "true":
         try:
-            match, missing, unadopted, incomplete = review_bootstrap_from_workflow(env)
+            match, missing, unadopted, incomplete, exact, mismatched, unknown = review_bootstrap_from_workflow(env)
         except (Unavailable, KeyError, TypeError, ValueError, OSError):
             raise SystemExit("Authenticated ledger review unavailable. No files, assets, or settings changed.") from None
         print(f"Authenticated ledger review: {match} eligible linked pairs, {missing} canonical pairs not eligible, "
               f"{unadopted} existing pairs not adopted, {incomplete} browsed entries without exact links.")
+        print(f"Unlinked pairs: {exact} exact current bytes, {mismatched} current-name mismatches, "
+              f"{unknown} with no current canonical pair. None admitted.")
         print("Review only: zero pairs adopted. No files, assets, or settings changed.")
         return
     if mode != "false" or env.get("POINTIFY_LIBRARY_BOOTSTRAP_REVIEWED_SHA"):

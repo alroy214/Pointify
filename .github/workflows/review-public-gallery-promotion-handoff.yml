@@ -1,0 +1,27 @@
+name: Review guarded gallery promotion evidence
+on:
+  push:
+    branches: [review/315-guard-public-gallery-promotion-handoff]
+permissions:
+  contents: read
+jobs:
+  source-only-promotion-guard:
+    if: github.repository == 'alroy214/Pointify'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check 'Pillow==13.0.0'
+      - name: Verify receipt, direct parent, exact paths and no-write boundaries
+        env:
+          PYTHONPATH: scripts:prototypes/expert-community-publisher
+        run: python -m unittest test_review_public_gallery_promotion_handoff test_review_public_ledger_bootstrap test_verify_public_cursor_library_workflow
+      - name: Inspect anonymous main inventory without adopting any pairs
+        env:
+          PYTHONPATH: scripts:prototypes/expert-community-publisher
+        run: python scripts/review_public_ledger_bootstrap.py

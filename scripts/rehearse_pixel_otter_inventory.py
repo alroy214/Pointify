@@ -37,13 +37,13 @@ STAGES = frozenset({
     "workflow_identity", "account_inputs", "emulator_settings", "target_install",
     "instrument_install", "package_fence", "private_pipe_setup", "instrument_start",
     "owner_preflight_command", "owner_preflight_result", "preexisting_github",
-    "native_ui_submit", "owner_after_submit_command", "owner_after_submit_result",
+    "native_ui_submit", "native_launcher_resolve", "native_launcher_start", "native_account_check", "owner_after_submit_command", "owner_after_submit_result",
     "github_after_submit", "session_finished", "private_input_cleanup",
 })
 REASONS = frozenset({
     "unavailable", "adb_exit", "adb_deadline", "owner_state_unproven",
     "instrument_start_unproven", "instrument_bootstrap_unavailable", "instrument_auth_unavailable",
-    "command_transport_unavailable",
+    "command_transport_unavailable", "launcher_identity_unproven", "launcher_start_unavailable",
     "live_owner_github_disagree", "new_native_not_verified", "github_not_live",
     "owner_exact_nonpublic_needs_bound_ui", "owner_ambiguous_similar_recipe",
 })
@@ -353,9 +353,26 @@ def create_and_publish(recipe, editor_proof):
     name, shape, fill, outline, size, stroke, hot_x, hot_y = recipe
     if recipe not in RECIPES:
         raise Incomplete("Unapproved recipe.")
-    adb("shell", "am", "start", "-W", "--activity-clear-task", "--activity-new-task",
-        "-a", "android.intent.action.MAIN", "-n", PACKAGE + "/com.alroy.pointify.MainActivity",
-        phase="open ordinary native Preview UI while keeping instrumentation active")
+    component = PACKAGE + "/com.alroy.pointify.MainActivity"
+    mark("native_launcher_resolve")
+    resolved = adb("shell", "cmd", "package", "resolve-activity", "--brief", "--user", "current",
+                   "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", "-p", PACKAGE,
+                   phase="resolve installed Preview launcher")
+    lines = resolved.splitlines()
+    if len(resolved) > 8192 or not lines or lines[-1].strip() != component.encode("ascii"):
+        raise StageStop("launcher_identity_unproven")
+    mark("native_launcher_start")
+    # First recipe starts a fresh task. Later recipes restore its normal Home screen
+    # without stopping the installed package or the authenticated instrumentation.
+    flags = "0x10000000" if name == "Mint Frame" else "0x10008000"
+    result = adb("shell", "am", "start", "-W", "--user", "current", "-f", flags,
+                 "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", "-n", component,
+                 phase="open ordinary native Preview launcher")
+    if len(result) > 8192 or re.search(rb"(?mi)^\s*(?:Error|Exception)", result) or not re.search(
+        rb"(?mi)^\s*Status:\s*ok\s*$", result
+    ):
+        raise StageStop("launcher_start_unavailable")
+    mark("native_account_check")
     you(body(), hold=True)
     if not exact_handle_visible(body(), "@pixel_otter_0260"):
         raise Incomplete("The native UI no longer shows the fixed verified account.")

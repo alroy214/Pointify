@@ -10,7 +10,7 @@ jobs:
     if: >-
       github.repository_id == '1485379041' && github.actor_id == '31711733' &&
       github.ref == 'refs/heads/review/408-pixel-otter-once-auth-read' &&
-      github.event.before == 'c80d8372f4cdc9e7b779088db125b780ce67536f' &&
+      github.event.before == '6e07d83958c51f3e7ab9fd92ad16a403df3f9223' &&
       github.event.forced == false && github.run_attempt == '1'
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -27,7 +27,7 @@ jobs:
           set -euo pipefail
           [[ "$REVIEWED" =~ ^[a-f0-9]{40}$ && "$GITHUB_SHA" == "$REVIEWED" &&
             "$GITHUB_WORKFLOW_SHA" == "$REVIEWED" && "$(git rev-parse HEAD)" == "$REVIEWED" ]]
-          [[ "$(git rev-parse HEAD^)" == 'c80d8372f4cdc9e7b779088db125b780ce67536f' ]]
+          [[ "$(git rev-parse HEAD^)" == '6e07d83958c51f3e7ab9fd92ad16a403df3f9223' ]]
           python3 - <<'PY'
           import json, os
           with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as handle:

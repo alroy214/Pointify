@@ -160,6 +160,7 @@ private fun MountNativeCommunitySession(
                     }.orEmpty(),
                     nativeSparkApplication = previewApplication?.nativeSparkErasure,
                     enableRegularPublicationReceipts = config.regularPublicationReceiptsEnabled,
+                    regularFinalizerOrigin = config.regularFinalizerOrigin,
                     onSessionInvalidated = state::clearGallery
                 )
             }.getOrNull()

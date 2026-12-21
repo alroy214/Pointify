@@ -45,20 +45,7 @@ internal fun NamedCursorProfileControls(
     NamedCursorQueueStatus(sync)
     if (active != null) Text(stringResource(R.string.backup_named_active, active.name))
     if (sync.requiresEnrollment) {
-        if (sync.failed) {
-            OutlinedButton(
-                modifier = Modifier.testTag("named-cursor-sync-start"),
-                enabled = enabled,
-                onClick = {
-                    executor.run(R.string.backup_named_sync_failed) {
-                        sync.load()
-                        if (!sync.requiresEnrollment) clearLegacy()
-                    }
-                }
-            ) {
-                Text(stringResource(R.string.backup_named_retry))
-            }
-        }
+        if (sync.failed) NamedCursorSyncRetry(sync, executor, enabled, clearLegacy)
     } else {
         OutlinedButton(enabled = enabled, onClick = {
             executor.run(R.string.backup_named_sync_failed) {
@@ -95,6 +82,27 @@ internal fun NamedCursorProfileControls(
         }
     }
     NamedAccountLibrary(sync, active, operations, executor, canStart, feedback)
+}
+
+@Composable
+private fun NamedCursorSyncRetry(
+    sync: NamedCursorSync,
+    executor: BackupActionRunner,
+    enabled: Boolean,
+    clearLegacy: () -> Unit
+) {
+    OutlinedButton(
+        modifier = Modifier.testTag("named-cursor-sync-start"),
+        enabled = enabled,
+        onClick = {
+            executor.run(R.string.backup_named_sync_failed) {
+                sync.load()
+                if (!sync.requiresEnrollment) clearLegacy()
+            }
+        }
+    ) {
+        Text(stringResource(R.string.backup_named_retry))
+    }
 }
 
 private fun pickerVisible(choosing: Boolean, creating: Boolean): Boolean = choosing && !creating

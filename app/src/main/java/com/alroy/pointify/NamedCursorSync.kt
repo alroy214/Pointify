@@ -78,7 +78,10 @@ internal class NamedCursorSync(
             val remembered =
                 withContext(Dispatchers.IO) { installed.rememberedScope(bound.account) }
             if (!active()) return@recoverOperation
-            if (choice.get() == null && remembered != null) activate(remembered)
+            if (choice.get() == null && remembered != null) {
+                choice.set(PrivateCursorSelection(remembered))
+                selected = remembered.profileId
+            }
             pending =
                 withContext(Dispatchers.IO) { remembered?.let { outbox.pending(it).size } ?: 0 }
             if (!networkAllowed()) return@recoverOperation
@@ -87,17 +90,7 @@ internal class NamedCursorSync(
             profiles = list
             requiresEnrollment = revision == null && list.isEmpty() && remembered == null
             if (requiresEnrollment) initializeNewBank()
-            val verified = checkNotNull(profiles)
-            val current = choice.get()
-            if (current != null && verified.any { it.id == current.scope.profileId }) {
-                awaitOutbox(current)
-            } else if (current == null) {
-                val known =
-                    withContext(Dispatchers.IO) { installed.rememberedDefaultScope(bound.account) }
-                if (known != null && verified.any { it.id == known.profileId }) {
-                    persistSelection(known.profileId, verified)
-                }
-            }
+            resumeKnownProfile(checkNotNull(profiles))
             failed = false
         }
     }
@@ -120,6 +113,19 @@ internal class NamedCursorSync(
             profiles = concurrent
         }
         requiresEnrollment = false
+    }
+
+    /** Resume a verified selection, including an initialized profile after a lost response. */
+    private suspend fun resumeKnownProfile(list: List<NamedCursorProfile>) {
+        val current = choice.get()
+        if (current != null) {
+            if (list.any { it.id == current.scope.profileId }) awaitOutbox(current)
+            return
+        }
+        val known = withContext(Dispatchers.IO) { installed.rememberedDefaultScope(bound.account) }
+        if (known != null && list.any { it.id == known.profileId }) {
+            persistSelection(known.profileId, list)
+        }
     }
 
     suspend fun select(id: UUID) = serial.withLock {
@@ -196,17 +202,13 @@ internal class NamedCursorSync(
         }
         if (saved && active()) {
             profiles = list
-            activate(target)
+            choice.set(PrivateCursorSelection(target))
+            selected = target.profileId
             pendingConflict = false
             pending = withContext(Dispatchers.IO) { outbox.pending(target).size }
             if (networkAllowed() && pending > 0) choice.get()?.let { awaitOutbox(it) }
             failed = false
         }
-    }
-
-    private fun activate(current: PrivateCursorScope?) {
-        choice.set(current?.let(::PrivateCursorSelection))
-        selected = current?.profileId
     }
 }
 

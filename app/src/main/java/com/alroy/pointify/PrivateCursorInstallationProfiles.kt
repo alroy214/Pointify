@@ -33,7 +33,9 @@ internal class PrivateCursorInstallationProfiles(private val directory: File) {
     internal fun rememberedDefaultScope(account: PrivateCursorAccount): PrivateCursorScope? =
         synchronized(lock) {
             val file = profileFile(account)
-            if (!file.existsWithBackup()) null else {
+            if (!file.existsWithBackup()) {
+                null
+            } else {
                 PrivateCursorScope(account.uid, account.createdAtMillis, file.readId())
             }
         }

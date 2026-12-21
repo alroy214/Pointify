@@ -353,6 +353,9 @@ def tap_action(node, phase):
 def prove_native_account():
     entered = False
     app_seen = False
+    you_caption_seen = False
+    profile_caption_seen = False
+    you_action_seen = False
     for _ in range(5):
         try:
             adb("shell", "uiautomator", "dump", "--compressed", XML_PATH, timeout=9)
@@ -372,8 +375,25 @@ def prove_native_account():
             raise StageStop("account_login_visible")
         if not entered:
             profile = find(tree, "My profile")
-            targets = [n for n in find(tree, "You") if n.get("long-clickable") == "true"
-                       and n.get("enabled") == "true" and center(n) != (0, 0)]
+            you_captions = find(tree, "You")
+            you_caption_seen |= bool(you_captions)
+            profile_caption_seen |= bool(profile)
+            parents = {child: parent for parent in tree.iter() for child in parent}
+            targets = set()
+            for caption in you_captions:
+                node = caption
+                # Compose puts combinedClickable on the tab Column, not its Text child.
+                for _ in range(4):
+                    if (node is None or node.get("package") != PACKAGE or
+                            not inside(caption, node)):
+                        break
+                    if (node.get("long-clickable") == "true" and node.get("enabled") == "true"
+                            and node.get("class") in {"android.view.View", "android.widget.Button",
+                                                      "android.widget.TextView"} and center(node) != (0, 0)):
+                        targets.add(node)
+                        break
+                    node = parents.get(node)
+            you_action_seen |= bool(targets)
             if profile:
                 try:
                     tile = nearest_action(tree, "My profile", "native profile")
@@ -383,10 +403,13 @@ def prove_native_account():
                     tap_action(tile, "open native My profile")
                     entered = True
             if not entered and len(targets) == 1:
-                x, y = map(str, center(targets[0]))
+                x, y = map(str, center(next(iter(targets))))
                 adb("shell", "input", "swipe", x, y, x, y, "760", phase="expand unique native You")
                 entered = True
         time.sleep(.7)
+    print("pointify-account-affordance=you-caption:" + str(int(you_caption_seen))
+          + ";you-action:" + str(int(you_action_seen)) + ";profile-caption:" + str(int(profile_caption_seen)),
+          flush=True)
     raise StageStop("account_identity_unconfirmed" if entered else
                     "account_route_unavailable" if app_seen else "account_tree_unavailable")
 

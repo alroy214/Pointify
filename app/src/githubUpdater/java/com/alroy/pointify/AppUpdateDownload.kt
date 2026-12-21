@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.net.Uri
+import android.os.SystemClock
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -40,7 +41,14 @@ internal data class UpdateDownloadTarget(
 
 internal enum class UpdateTransfer { IDLE, WAITING, RUNNING, PAUSED, READY, FAILED }
 
-internal data class UpdateProgress(val stage: UpdateTransfer, val bytes: Long = 0L)
+internal data class UpdateProgress(
+    val stage: UpdateTransfer,
+    val bytes: Long = 0L,
+    val failure: UpdateFailure? = null
+)
+
+private fun failed(failure: UpdateFailure) =
+    UpdateProgress(UpdateTransfer.FAILED, failure = failure)
 
 /**
  * Android owns transfer retries across UI recreation. Only the verified private file goes
@@ -53,6 +61,7 @@ internal class AppUpdateDownload(private val context: Context) {
     private val files = UpdateApkFiles(context)
     private val ready get() = files.ready
     private var runningNoticePosted = false
+    private var diagnosticProviderState: String? = null
 
     suspend fun start(target: UpdateDownloadTarget, title: String) = serialized {
         validate(context, target)
@@ -69,46 +78,72 @@ internal class AppUpdateDownload(private val context: Context) {
                 .setMimeType("application/octet-stream")
                 .setDestinationInExternalFilesDir(context, null, stage.name)
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_HIDDEN)
-            val id = downloads.enqueue(request)
+            val id = updateStep(UpdateFailure.ENQUEUE) { downloads.enqueue(request) }
             if (!prefs.edit().putString(KEY, target.key).putString(REVISION, target.revision)
                     .putLong(INSTALLED_VERSION, installedVersion(context)).putLong(ID, id)
+                    .putLong(ENQUEUED_AT, SystemClock.elapsedRealtime())
                     .putBoolean(OWN_NOTICE, true).commit()
             ) {
                 downloads.remove(id)
                 throw IOException("Cannot save update transfer")
             }
+            diagnosticProviderState = null
+            UpdateDiagnosticLog.enqueued()
         }
     }
 
     suspend fun progress(target: UpdateDownloadTarget): UpdateProgress = serialized {
-        validate(context, target)
-        clearStale(target)
-        val id = prefs.getLong(ID, NONE)
+        val id = updateStep(UpdateFailure.TRANSFER_STATE) {
+            validate(context, target)
+            clearStale(target)
+            prefs.getLong(ID, NONE)
+        }
         if (ready.isFile) {
             if (ready.length() != target.release.bytes) {
-                clear()
-                return@serialized UpdateProgress(UpdateTransfer.FAILED)
+                updateStep(UpdateFailure.CLEANUP) { clear() }
+                return@serialized failed(UpdateFailure.SIZE_MISMATCH)
             }
-            if (id != NONE) removeTransfer(id)
+            if (id != NONE) updateStep(UpdateFailure.CLEANUP) { removeTransfer(id) }
             return@serialized UpdateProgress(UpdateTransfer.READY, ready.length())
         }
         if (id == NONE) return@serialized UpdateProgress(UpdateTransfer.IDLE)
-        val observed = downloads.observeUpdate(id)
-        updateRunningNotice(observed, target.release.bytes)
+        val observed = updateStep(UpdateFailure.DOWNLOAD_REJECTED) { downloads.observeUpdate(id) }
+        val providerState = if (observed.failure == UpdateFailure.DOWNLOAD_ROW_MISSING) {
+            "ROW_MISSING"
+        } else {
+            observed.stage.name
+        }
+        if (providerState != diagnosticProviderState) {
+            diagnosticProviderState = providerState
+            UpdateDiagnosticLog.provider(providerState)
+        }
+        if (observed.failure == UpdateFailure.DOWNLOAD_ROW_MISSING &&
+            UpdateMissingRowPolicy.shouldWait(prefs.getLong(ENQUEUED_AT, NONE), SystemClock.elapsedRealtime())
+        ) {
+            return@serialized UpdateProgress(UpdateTransfer.WAITING)
+        }
+        updateStep(UpdateFailure.TRANSFER_NOTICE) { updateRunningNotice(observed, target.release.bytes) }
         when {
             observed.bytes > target.release.bytes || observed.stage == UpdateTransfer.FAILED -> {
-                clear()
-                UpdateProgress(UpdateTransfer.FAILED)
+                updateStep(UpdateFailure.CLEANUP) { clear() }
+                failed(observed.failure ?: UpdateFailure.SIZE_MISMATCH)
             }
             observed.stage == UpdateTransfer.READY -> {
                 try {
                     files.verifyTransfer({
                         downloads.openDownloadedFile(id)
                     }, target) { validate(context, target) }
-                    UpdateProgress(UpdateTransfer.READY, target.release.bytes)
-                } finally {
-                    removeTransfer(id)
+                } catch (failure: UpdateFailed) {
+                    // Best-effort cleanup must not replace the first actionable failure.
+                    try {
+                        updateStep(UpdateFailure.CLEANUP) { removeTransfer(id) }
+                    } catch (_: UpdateFailed) {
+                        // Keep the original failure.
+                    }
+                    throw failure
                 }
+                updateStep(UpdateFailure.CLEANUP) { removeTransfer(id) }
+                UpdateProgress(UpdateTransfer.READY, target.release.bytes)
             }
             else -> observed
         }
@@ -173,7 +208,7 @@ internal class AppUpdateDownload(private val context: Context) {
         runningNoticePosted = false
         UpdateDownloadNotifications.clear(context)
         downloads.remove(id)
-        prefs.edit().remove(ID).commit()
+        prefs.edit().remove(ID).remove(ENQUEUED_AT).commit()
     }
 
     private fun clear() {
@@ -191,6 +226,7 @@ internal class AppUpdateDownload(private val context: Context) {
 
     private companion object {
         const val ID = "id"
+        const val ENQUEUED_AT = "enqueued-at-elapsed"
         const val KEY = "key"
         const val REVISION = "revision"
         const val OWN_NOTICE = "app-download-channel"
@@ -216,7 +252,7 @@ private fun validate(context: Context, target: UpdateDownloadTarget) {
     val validPreview = context.packageName != PREVIEW_UPDATE_PACKAGE || newerPinned
     val supported = AppUpdates.canUpdate(context, target.channel) && validPreview
     if (!supported || !currentSelection || !validAsset) {
-        throw IOException("Update source is no longer valid")
+        throw UpdateFailed(UpdateFailure.TARGET_CHANGED)
     }
 }
 
@@ -226,7 +262,7 @@ private fun installedVersion(context: Context) =
 
 private fun DownloadManager.observeUpdate(id: Long): UpdateProgress =
     query(DownloadManager.Query().setFilterById(id))?.use { row ->
-        if (!row.moveToFirst()) return@use UpdateProgress(UpdateTransfer.FAILED)
+        if (!row.moveToFirst()) return@use failed(UpdateFailure.DOWNLOAD_ROW_MISSING)
         val state = row.getInt(row.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
         val bytes = row.getLong(
             row.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
@@ -238,5 +274,10 @@ private fun DownloadManager.observeUpdate(id: Long): UpdateProgress =
             DownloadManager.STATUS_PAUSED -> UpdateTransfer.PAUSED
             else -> UpdateTransfer.FAILED
         }
-        UpdateProgress(stage, bytes.coerceAtLeast(0))
-    } ?: UpdateProgress(UpdateTransfer.FAILED)
+        if (stage == UpdateTransfer.FAILED) {
+            val reason = row.getInt(row.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
+            failed(if (reason == 429) UpdateFailure.DOWNLOAD_RATE_LIMITED else UpdateFailure.DOWNLOAD_REJECTED)
+        } else {
+            UpdateProgress(stage, bytes.coerceAtLeast(0))
+        }
+    } ?: failed(UpdateFailure.DOWNLOAD_ROW_MISSING)

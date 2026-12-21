@@ -45,3 +45,6 @@
 # not the entire Firebase/ML Kit dependency graph. Runtime gate must verify this.
 -keep class * implements com.google.firebase.components.ComponentRegistrar { void <init>(); }
 -keep,allowshrinking interface com.google.firebase.components.ComponentRegistrar
+
+# Isolated updater proof: pin only the diagnostic marker class for APK inspection.
+-keep class com.alroy.pointify.UpdateDiagnosticLog { *; }

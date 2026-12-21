@@ -256,9 +256,14 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
 
     @lru_cache(maxsize=1)
     def gateway():
+        from gallery_event_app_sender import configured_gallery_event_sender
+
+        app_sender = configured_gallery_event_sender(os.environ, preview_enabled=preview_enabled)
         options = {} if regular_gallery_credential is None else {
             "regular_gallery_credential": regular_gallery_credential,
         }
+        if app_sender is not None:
+            options = {"regular_gallery_event_sender": app_sender}
         return make_client_wsgi(supplier or adc_supplier(), "backup",
                                 worker=worker if worker_enabled else None, **options)
 

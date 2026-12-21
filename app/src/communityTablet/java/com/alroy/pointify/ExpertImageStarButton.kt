@@ -1,5 +1,8 @@
 package com.alroy.pointify
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -9,7 +12,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -44,7 +50,10 @@ internal fun ExpertImageStarButton(item: ExpertGuestRecipe, stars: FirebaseExper
     }
     TextButton(
         enabled = shown != null && stars != null && !busy,
-        modifier = Modifier.semantics { selected = shown?.starred == true },
+        modifier = Modifier.semantics {
+            selected = shown?.starred == true
+            contentDescription = label
+        },
         onClick = {
             if (shown != null && stars != null && !busy) {
                 busy = true
@@ -62,6 +71,15 @@ internal fun ExpertImageStarButton(item: ExpertGuestRecipe, stars: FirebaseExper
             }
         }
     ) {
-        Text(label)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                StarGlyph(shown?.starred == true, busy, shown != null && stars != null)
+                if (shown != null) Text(shown.count.toString())
+            }
+            CommunityActionCaption(R.string.community_card_star_label)
+        }
     }
 }

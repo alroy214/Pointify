@@ -97,6 +97,6 @@ internal fun ExpertOlderImages(pager: ExpertImagePager) {
                 Text(stringResource(R.string.expert_v2_older_images))
             }
         }
-        else -> Text(stringResource(R.string.expert_v2_images_end))
+        else -> Unit
     }
 }

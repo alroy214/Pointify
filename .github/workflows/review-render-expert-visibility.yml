@@ -1,7 +1,7 @@
 name: Pointify Expert visibility server overlay
 on:
   push:
-    branches: [review/315-render-expert-visibility-dark, review/315-expert-visibility-operation-receipt]
+    branches: [review/315-render-expert-visibility-dark, review/315-expert-visibility-operation-receipt, review/315-expert-visibility-receipt-reader]
 permissions:
   contents: read
 jobs:
@@ -16,8 +16,8 @@ jobs:
       - uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548 # v6.1.0
         with:
           python-version: '3.12'
-      - name: Install existing pinned image dependency
-        run: python -m pip install --disable-pip-version-check 'Pillow==13.0.0'
+      - name: Install existing pinned image and OIDC dependencies
+        run: python -m pip install --disable-pip-version-check 'Pillow==13.0.0' 'PyJWT==2.13.0' 'cryptography==50.0.0'
       - name: Exercise dark deploy, owner boundary, erasure and live-host compatibility with fixtures only
         working-directory: prototypes/expert-community-publisher
         env:

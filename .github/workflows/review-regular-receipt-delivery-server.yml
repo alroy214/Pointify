@@ -1,0 +1,29 @@
+name: Verify exact Regular receipt replay and acknowledgement
+on:
+  push:
+    branches: [review/ci-exact-regular-receipt-delivery-server]
+permissions:
+  contents: read
+jobs:
+  exact-receipt:
+    if: github.repository == 'alroy214/Pointify'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: ["7ab7301be3896240c15ab586c88ae5efd69812f7", "429615c2c57c4b7aed341138faa5c9f6ff8923aa"]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+      - uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check 'Pillow==13.0.0'
+      - name: Run server-only local Firestore and dispatch fixtures
+        run: |
+          P=prototypes/expert-community-publisher
+          PYTHONPATH="scripts:$P:$P/recipe-v2:$P/hosting:$P/hosting/render:prototypes/regular-gallery-final-artifact" \
+            python -m unittest discover -s "$P/hosting" -p test_regular_gallery_delivery.py

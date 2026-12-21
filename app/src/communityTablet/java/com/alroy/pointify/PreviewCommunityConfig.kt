@@ -19,7 +19,8 @@ internal class PreviewCommunityConfig(
     val namedCursorProfilesEnabled: Boolean = false,
     val firestoreExpertVisibilityEnabled: Boolean = false,
     val firestoreExpertImagePagingEnabled: Boolean = false,
-    val regularPublicationOrigin: String? = null
+    val regularPublicationOrigin: String? = null,
+    val regularDurableWakeEnabled: Boolean = false
 )
 
 /** Only the opt-in Preview ships client configuration. Missing or mismatched configuration fails closed. */
@@ -62,7 +63,9 @@ internal fun loadPreviewCommunityConfig(context: Context): PreviewCommunityConfi
         json.opt("enableAccountBackup") == true && json.opt("enableNamedCursorProfiles") == true,
         firestoreExpertVisibilityEnabled = firestoreExpertVisibilityRequested(json),
         firestoreExpertImagePagingEnabled = json.opt("enableFirestoreExpertImagePaging") == true,
-        regularPublicationOrigin = previewRegularPublicationOrigin(json)
+        regularPublicationOrigin = previewRegularPublicationOrigin(json),
+        regularDurableWakeEnabled = json.opt("enableRegularDurableWakeReceipt") == true &&
+            previewRegularPublicationOrigin(json) != null
     )
 }.getOrNull()
 

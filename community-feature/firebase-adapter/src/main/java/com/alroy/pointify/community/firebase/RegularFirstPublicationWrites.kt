@@ -34,3 +34,14 @@ internal fun regularFirstPublicationWrites(
         receipt = head + mapOf("designId" to designId, "action" to "publish")
     )
 }
+
+/** Exact private current-owner Regular draft; hidden/legacy-published rows never get a new receipt. */
+internal fun isFirstRegularPublicationDraft(
+    designId: String, viewer: String, ownerUid: String?, slot: String?, version: Long?,
+    hasImage: Boolean?, status: String?, hasPublishedAt: Boolean,
+): Boolean {
+    val number = slot?.toIntOrNull() ?: return false
+    return number in 1..10 && slot == number.toString() && ownerUid == viewer &&
+        designId == "${viewer}_$slot" && version == 1L && hasImage == false &&
+        status == "draft" && !hasPublishedAt
+}

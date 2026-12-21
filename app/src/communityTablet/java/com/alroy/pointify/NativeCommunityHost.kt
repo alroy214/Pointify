@@ -180,6 +180,7 @@ private fun MountNativeCommunitySession(
                     }.orEmpty(),
                     nativeSparkApplication = previewApplication?.nativeSparkErasure,
                     regularPublicationOrigin = config.regularPublicationOrigin,
+                    enableRegularDurableWake = config.regularDurableWakeEnabled,
                     onSessionInvalidated = state::clearGallery
                 )
             }.getOrNull()

@@ -21,7 +21,7 @@ def make_client_config(
     value, spark_presets=None, publication_origin=None, recipe_queue=None,
     native_visibility_origin=None, named_cursor_profiles=None,
     firestore_expert_visibility=None, firestore_expert_image_paging=None,
-    regular_publication=None,
+    regular_publication=None, regular_finalize=None,
 ):
     if not value or len(value) > 4096:
         raise ValueError("Missing or oversized Preview Android client configuration")
@@ -96,6 +96,12 @@ def make_client_config(
             enableRegularFinalization=True,
             regularFinalizationOrigin=NATIVE_VISIBILITY_ORIGIN,
         )
+    if regular_finalize not in (None, "", "false", "true"):
+        raise ValueError("Expected a boolean Preview Regular finalize flag")
+    if regular_finalize == "true":
+        if regular_publication != "required" or publication_origin != NATIVE_VISIBILITY_ORIGIN:
+            raise ValueError("Durable Regular wake requires the exact authorized combined Preview path")
+        result["enableRegularDurableWakeReceipt"] = True
     return result
 
 
@@ -111,6 +117,7 @@ def main():
             os.environ.get("POINTIFY_PREVIEW_FIRESTORE_EXPERT_VISIBILITY"),
             os.environ.get("POINTIFY_PREVIEW_FIRESTORE_EXPERT_IMAGE_PAGING"),
             os.environ.get("POINTIFY_PREVIEW_REGULAR_PUBLICATION"),
+            os.environ.get("POINTIFY_PREVIEW_REGULAR_FINALIZE"),
         )
     except (ValueError, TypeError):
         raise SystemExit("Invalid Preview Firebase client configuration; nothing staged") from None

@@ -24,6 +24,7 @@ class FirestoreCommunityRepository internal constructor(
     private val db: FirebaseFirestore,
     private val expertCatalogSource: ExpertPublicCatalogSource? = null,
     private val regularFinalizer: ExpertRecipePublicationClient? = null,
+    private val regularHandoff: RegularPublicationHandoff? = null,
 ) : CommunityCatalogRepository, CommunitySocialRepository, CommunityReportsRepository, CommunityTransferRepository, OwnPublicationsRepository, CommunityProfileRepository {
     constructor(app: FirebaseApp, environment: FirebaseEnvironment, expertCatalogSource: ExpertPublicCatalogSource? = null) :
         this(app, environment, CommunityFirebaseBootstrap.memoryFirestore(app, environment), expertCatalogSource)
@@ -32,13 +33,15 @@ class FirestoreCommunityRepository internal constructor(
         environment: FirebaseEnvironment,
         expertCatalogSource: ExpertPublicCatalogSource?,
         regularFinalizer: ExpertRecipePublicationClient,
+        regularHandoff: RegularPublicationHandoff? = null,
     ) : this(
         app, environment, CommunityFirebaseBootstrap.memoryFirestore(app, environment),
-        expertCatalogSource, regularFinalizer,
+        expertCatalogSource, regularFinalizer, regularHandoff,
     )
 
     init {
         require(regularFinalizer == null || environment == FirebaseEnvironment.PREVIEW)
+        require(regularHandoff == null || regularFinalizer != null)
         if (environment == null) CommunityBuildIsolation.requireDemo(app, db)
         else {
             requireLiveApp(app, environment)
@@ -428,7 +431,20 @@ class FirestoreCommunityRepository internal constructor(
     ): String {
         val viewer = uid()
         val marker = designs.document(pathSegment(id))
-        val operationId = regularFinalizer?.let { newRegularPublicationOperationId() }
+        val pending = regularHandoff?.let { handoff ->
+            val reviewed = marker.get(Source.SERVER).await()
+            sameSession(viewer)
+            check(isFirstRegularPublicationDraft(
+                reviewed.id, viewer, reviewed.getString("ownerUid"), reviewed.getString("slot"),
+                reviewed.getLong("version"), reviewed.getBoolean("hasImage"), reviewed.getString("status"),
+                reviewed.contains("publishedAt"),
+            ))
+            check(revision == null || draftPublishRevision(reviewed) == revision)
+            check(expected == null || reviewed.communityPointer() == expected)
+            val slot = checkNotNull(reviewed.getString("slot")?.toIntOrNull())
+            handoff.remember(viewer, slot, checkNotNull(publicationIncarnation(reviewed)))
+        }
+        val operationId = pending?.nonce ?: regularFinalizer?.let { newRegularPublicationOperationId() }
         val (incarnation, slotNumber) = db.runTransaction { transaction ->
             sameSession(viewer)
             val draft = transaction.get(marker)
@@ -444,7 +460,11 @@ class FirestoreCommunityRepository internal constructor(
                 transaction.update(marker, firstVectorPublication())
             } else {
                 check(sessionVerified && auth.currentUser?.isEmailVerified == true)
-                check(!draft.contains("publishedAt"))
+                check(isFirstRegularPublicationDraft(
+                    draft.id, viewer, draft.getString("ownerUid"), slot, draft.getLong("version"),
+                    draft.getBoolean("hasImage"), draft.getString("status"), draft.contains("publishedAt"),
+                ))
+                if (pending != null) check(pending.slot == number && pending.incarnation == created)
                 val writes = regularFirstPublicationWrites(
                     marker.id, operationId, FieldValue.serverTimestamp(),
                 )
@@ -460,7 +480,9 @@ class FirestoreCommunityRepository internal constructor(
         }.await()
         sameSession(viewer)
         val finalize = regularFinalizer
-        if (operationId != null && finalize != null) {
+        if (pending != null) {
+            regularHandoff?.wakeAfterCommit(viewer, pending)
+        } else if (operationId != null && finalize != null) {
             val committed = CommittedRegularPublication(slotNumber, operationId)
             regularBackground.launch {
                 finalizeRegularAfterCommit(

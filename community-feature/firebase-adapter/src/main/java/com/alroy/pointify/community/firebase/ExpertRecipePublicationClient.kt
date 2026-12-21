@@ -287,6 +287,18 @@ class ExpertRecipePublicationClient(
         "ready"
     )
 
+    internal suspend fun finalizeRegularReceipt(ownerRequired: String, slot: Int, nonce: String): Boolean {
+        val publication = CommittedRegularPublication(slot, nonce)
+        val (owner, token) = session()
+        require(owner == ownerRequired && token.matches(Regex("[A-Za-z0-9._-]{16,4096}")))
+        val response = exchange(
+            publication.finalizationPath(), token, publication.finalizationBody().put("deliveryReceipt", 1),
+            "application/json", regularMutation = true,
+        )
+        require(session().first == owner)
+        return response.code == 200 && regularFinalizeWakeAccepted(JSONObject(response.bytes.decodeToString()))
+    }
+
     internal suspend fun reconcileRegularVisibility(
         visibility: CommittedRegularVisibility,
         ownerRequired: String

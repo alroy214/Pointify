@@ -50,6 +50,14 @@ class GuestCreatorReaderTest(unittest.TestCase):
                 }), "createTime": CREATED, "updateTime": row.version}}
                 for path, row in db.rows.items() if path[0] == collection and row.fields.get(field) == value
             ]
+            # Match Firestore's explicit document-name ordering and exclusive startAt.
+            if query.get("orderBy") == [{"field": {"fieldPath": "__name__"}, "direction": "ASCENDING"}]:
+                result.sort(key=lambda row: row["document"]["name"])
+                if "startAt" in query:
+                    cursor = query["startAt"]
+                    assert cursor["before"] is False
+                    previous = cursor["values"][0]["referenceValue"]
+                    result = [row for row in result if row["document"]["name"] > previous]
             return result[:query["limit"]] or [{"readTime": AT}]
 
         db.request = request

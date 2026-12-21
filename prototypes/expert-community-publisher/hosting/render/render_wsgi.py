@@ -19,6 +19,7 @@ _SENDER_RUNTIME = "POINTIFY_RENDER_REGULAR_GALLERY_DISPATCH_V1"
 _SENDER_SECRET = "POINTIFY_RENDER_POINTIFY_ACTIONS_DISPATCH_TOKEN_V1"
 LEGACY_MIGRATION = "/api/expert/v2/gallery/legacy-regular-migration"
 _LIBRARY_WRITER_RUNTIME = "POINTIFY_RENDER_GALLERY_LIBRARY_WRITER_OIDC_V1"
+_EXPERT_VISIBILITY_RUNTIME = "POINTIFY_RENDER_EXPERT_INDIVIDUAL_VISIBILITY_V1"
 _LEGACY_MIGRATION_RUNTIME = "POINTIFY_RENDER_LEGACY_REGULAR_MIGRATION_V1"
 _LEGACY_APPROVED_DESIGNS = "POINTIFY_RENDER_LEGACY_REGULAR_APPROVED_DESIGNS"
 _PREVIEW_RENDER = {
@@ -26,6 +27,14 @@ _PREVIEW_RENDER = {
     "RENDER_SERVICE_ID": "srv-dcdmtdnlot8c73926ue0",
     "RENDER_EXTERNAL_URL": "https://pointify-expert-preview-backup.onrender.com",
 }
+
+
+def _reviewed_expert_visibility(env, preview_enabled, event_writer_enabled):
+    # Do not expose the native mutation while a stale public download could survive.
+    # Operators opt in only after the event-driven writer and retirement are proven.
+    return (preview_enabled is True and event_writer_enabled is True
+            and env.get(_EXPERT_VISIBILITY_RUNTIME) == "1"
+            and all(env.get(key) == value for key, value in _PREVIEW_RENDER.items()))
 
 
 def _configured_gallery_runtime(env, preview_enabled):
@@ -264,6 +273,8 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
         }
         if app_sender is not None:
             options = {"regular_gallery_event_sender": app_sender, "expert_gallery_event_sender": app_sender}
+            if _reviewed_expert_visibility(os.environ, preview_enabled, event_writer_enabled):
+                options["individual_visibility_enabled"] = True
         return make_client_wsgi(supplier or adc_supplier(), "backup",
                                 worker=worker if worker_enabled else None, **options)
 

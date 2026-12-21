@@ -41,7 +41,11 @@ class InMemoryFirestore(Firestore):
         self.trace.append(suffix)
         if suffix == ":beginTransaction":
             return {"transaction": TX}
-        assert body["transaction"] == TX
+        # Owner status starts with a plain read, then reads visibility in a snapshot.
+        if suffix == ":batchGet" and "transaction" not in body:
+            assert all(name in self.records for name in body["documents"])
+        else:
+            assert body["transaction"] == TX
         if suffix == ":rollback":
             return {}
         if suffix == ":batchGet":
@@ -71,8 +75,10 @@ class InMemoryFirestore(Firestore):
                 assert name not in self.records
             elif current is not None:
                 assert current == {"updateTime": self.records[name][0]}
-            version = "2026-12-20T00:00:0" + str(len(self.commits) + 1) + "Z"
+            version = f"2026-12-20T00:00:{len(self.commits) + 1:02d}Z"
             saved = decode_fields(doc["fields"])
+            if "updateMask" in write:
+                saved = self.records.get(name, (VERSION, {}))[1] | saved
             if "updateTransforms" in write:
                 assert write["updateTransforms"] == [{"fieldPath": "publishedAt", "setToServerValue": "REQUEST_TIME"}]
                 saved["publishedAt"] = Timestamp(version)
@@ -105,18 +111,26 @@ class ExpertGalleryWakeTest(unittest.TestCase):
     def send(self, event):
         state = self.store.records[self.media][1]["status"]
         row = self.store.records[self.name][1]
-        self.assertEqual(("pending", "retired" if state == "withdrawn" else "current"),
+        public = self.store.records[self.media][1]
+        expected = "retired" if state == "withdrawn" else (
+            "hidden" if public.get("publicationVisibility") == "hidden" else "current"
+        )
+        self.assertEqual(("pending", expected),
                          (row["state"], row["visibility"]))
         selector = sha256(("pointify-expert-gallery-wake-v1\n" + PUBLIC).encode()).hexdigest()
         self.assertEqual({"kind": "expert-event", "stableId": selector}, event)
         self.wakes.append(state)
         return self.accept
 
-    def mutation(self, action, *, enabled=True, actor=UID, reviewed=DIGEST):
+    def mutation(self, action, *, enabled=True, actor=UID, reviewed=DIGEST, explicit_gate=False):
+        kwargs = {"individual_visibility_enabled": True} if explicit_gate else {}
         app = make_publication_wsgi(self.db, lambda tok: {"uid": tok, "email_verified": True},
-                                    clock=lambda: NOW, post_commit_dispatch=self.send if enabled else None)
+                                    clock=lambda: NOW, post_commit_dispatch=self.send if enabled else None,
+                                    **kwargs)
         body = json.dumps({"confirmed": True, "reviewedSha256": reviewed}).encode() if action == "publish" else b""
-        env = {"PATH_INFO": BASE + "jobs/" + JOB + "/" + action, "REQUEST_METHOD": "POST",
+        path = BASE + "jobs/" + JOB
+        env = {"PATH_INFO": path + ("/" + action if action else ""),
+               "REQUEST_METHOD": "POST" if action else "GET",
                "CONTENT_LENGTH": str(len(body)), "CONTENT_TYPE": "application/json",
                "HTTP_AUTHORIZATION": "Bearer " + actor, "wsgi.input": BytesIO(body)}
         status = []
@@ -162,3 +176,61 @@ class ExpertGalleryWakeTest(unittest.TestCase):
         self.assertEqual("retired", self.store.records[self.name][1]["visibility"])
         self.assertEqual(200, self.mutation("withdraw")[0])
         self.assertEqual(["published", "withdrawn"], self.wakes)
+
+    def test_visibility_uses_independent_default_off_gate_and_requires_sender(self):
+        self.assertEqual(200, self.mutation("publish")[0])
+        config = self.db.path("config/expertRecipeQueue")
+        self.store.records[config][1]["individualVisibilityEnabled"] = True
+        before = len(self.store.commits)
+        self.assertEqual((200, {"status": "published", "id": PUBLIC}), self.mutation(""))
+        self.assertEqual(404, self.mutation("hide")[0])
+        self.assertEqual(404, self.mutation("republish")[0])
+        self.assertEqual((200, {"status": "published", "id": PUBLIC}),
+                         self.mutation("", explicit_gate=True, enabled=False))
+        self.assertEqual(404, self.mutation("hide", explicit_gate=True, enabled=False)[0])
+        self.assertEqual(before, len(self.store.commits))
+        self.assertEqual(["published"], self.wakes)
+        self.assertEqual((200, {"status": "published", "id": PUBLIC, "individualVisibilityEnabled": True}),
+                         self.mutation("", explicit_gate=True))
+
+    def test_exact_render_service_and_event_writer_are_required(self):
+        from render_wsgi import _EXPERT_VISIBILITY_RUNTIME, _PREVIEW_RENDER, _reviewed_expert_visibility
+        accepted = _PREVIEW_RENDER | {_EXPERT_VISIBILITY_RUNTIME: "1"}
+        self.assertTrue(_reviewed_expert_visibility(accepted, True, True))
+        for env, preview, writer in (
+            (_PREVIEW_RENDER, True, True), (accepted, False, True), (accepted, True, False),
+            (accepted | {"RENDER_SERVICE_ID": "other"}, True, True),
+            (accepted | {_EXPERT_VISIBILITY_RUNTIME: "01"}, True, True),
+        ):
+            with self.subTest(preview=preview, writer=writer, env=env):
+                self.assertFalse(_reviewed_expert_visibility(env, preview, writer))
+
+    def test_hide_restore_keeps_same_original_and_latest_commit_wakes(self):
+        from firestore_server import native_erasure_operation_path
+        self.assertEqual(200, self.mutation("publish")[0])
+        original = self.store.records[self.media][1].copy()
+        self.assertEqual(404, self.mutation("hide", explicit_gate=True)[0])
+        config = self.db.path("config/expertRecipeQueue")
+        self.store.records[config][1]["individualVisibilityEnabled"] = True
+        sibling = self.db.path("expertV2PublicMedia/" + "a" * 64)
+        self.store.records[sibling] = (VERSION, original.copy())
+        self.assertEqual(404, self.mutation("hide", explicit_gate=True, actor="OtherOwner")[0])
+        self.assertEqual((200, {"status": "hidden", "id": PUBLIC}), self.mutation("hide", explicit_gate=True))
+        self.assertEqual(original | {"publicationVisibility": "hidden"}, self.store.records[self.media][1])
+        self.assertEqual("hidden", self.store.records[self.name][1]["visibility"])
+        self.assertEqual(2, len(self.wakes))
+        self.assertEqual((200, {"status": "hidden", "id": PUBLIC}), self.mutation(""))
+        self.assertEqual(200, self.mutation("hide", explicit_gate=True)[0])
+        self.assertEqual(2, len(self.wakes))
+        erasure = self.store.path(native_erasure_operation_path(UID))
+        self.store.records[erasure] = (VERSION, {"phase": "pending"})
+        self.assertEqual(403, self.mutation("republish", explicit_gate=True)[0])
+        del self.store.records[erasure]
+        self.assertEqual((200, {"status": "published", "id": PUBLIC}), self.mutation("republish", explicit_gate=True))
+        self.assertEqual(original | {"publicationVisibility": "visible"}, self.store.records[self.media][1])
+        self.assertEqual(original, self.store.records[sibling][1])
+        self.assertEqual("current", self.store.records[self.name][1]["visibility"])
+        self.assertEqual(3, len(self.wakes))
+        self.assertEqual(200, self.mutation("hide", explicit_gate=True)[0])
+        self.assertEqual(200, self.mutation("withdraw")[0])
+        self.assertEqual("retired", self.store.records[self.name][1]["visibility"])

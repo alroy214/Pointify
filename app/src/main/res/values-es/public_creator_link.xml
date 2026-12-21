@@ -8,4 +8,5 @@
     <string name="public_creator_regular">Regulares</string>
     <string name="public_creator_expert">Expertos</string>
     <string name="public_creator_empty_section">No hay cursores públicos en esta sección.</string>
+    <string name="public_creator_open_github">Abrir en GitHub</string>
 </resources>

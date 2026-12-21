@@ -1,6 +1,5 @@
 package com.alroy.pointify
 
-import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.MessageDigest
@@ -25,18 +24,28 @@ internal object UpdateApkPolicy {
         installed: UpdateApkIdentity,
         candidate: UpdateApkIdentity,
         expected: String
-    ): Boolean =
-        candidate.packageName == installed.packageName && candidate.versionName == expected &&
-            candidate.versionCode > installed.versionCode &&
-            installed.currentSigners.isNotEmpty() &&
-            candidate.currentSigners == installed.currentSigners
+    ): Boolean = mismatch(installed, candidate, expected, null) == null
+
+    fun mismatch(
+        installed: UpdateApkIdentity,
+        candidate: UpdateApkIdentity,
+        expected: String,
+        expectedCode: Long?
+    ): UpdateFailure? = when {
+        candidate.packageName != installed.packageName -> UpdateFailure.PACKAGE_MISMATCH
+        candidate.versionName != expected || candidate.versionCode <= installed.versionCode ||
+            (expectedCode != null && candidate.versionCode != expectedCode) -> UpdateFailure.VERSION_MISMATCH
+        installed.currentSigners.isEmpty() ||
+            candidate.currentSigners != installed.currentSigners -> UpdateFailure.SIGNER_MISMATCH
+        else -> null
+    }
 
     private fun checkRead(count: Int) {
-        if (count <= 0) throw IOException("Incomplete update")
+        if (count <= 0) throw UpdateFailed(UpdateFailure.SIZE_MISMATCH)
     }
 
     fun copyExact(input: InputStream, output: OutputStream, bytes: Long, expectedSha: String?) {
-        if (!validSize(bytes)) throw IOException("Invalid update length")
+        if (!validSize(bytes)) throw UpdateFailed(UpdateFailure.SIZE_MISMATCH)
         val digest = expectedSha?.let { MessageDigest.getInstance("SHA-256") }
         var remaining = bytes
         val buffer = ByteArray(BUFFER_BYTES)
@@ -47,10 +56,9 @@ internal object UpdateApkPolicy {
             digest?.update(buffer, 0, count)
             remaining -= count
         }
-        if (input.read() != -1 ||
-            (digest != null && digest.digest().toHexString() != expectedSha)
-        ) {
-            throw IOException("Update integrity check failed")
+        if (input.read() != -1) throw UpdateFailed(UpdateFailure.SIZE_MISMATCH)
+        if (digest != null && digest.digest().toHexString() != expectedSha) {
+            throw UpdateFailed(UpdateFailure.DIGEST_MISMATCH)
         }
     }
 }

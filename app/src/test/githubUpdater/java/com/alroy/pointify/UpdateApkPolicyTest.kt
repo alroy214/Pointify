@@ -6,6 +6,7 @@ import java.security.MessageDigest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -67,6 +68,44 @@ class UpdateApkPolicyTest {
             1,
             digest(byteArrayOf(2))
         )
+    }
+
+    @Test
+    fun diagnosisPreservesTheExactPinnedArchiveChecks() {
+        val candidate = installed.copy(versionName = "1.2.4", versionCode = 125)
+        assertEquals(null, UpdateApkPolicy.mismatch(installed, candidate, "1.2.4", 125))
+        assertEquals(
+            UpdateFailure.VERSION_MISMATCH,
+            UpdateApkPolicy.mismatch(installed, candidate, "1.2.4", 126)
+        )
+        assertEquals(
+            UpdateFailure.SIGNER_MISMATCH,
+            UpdateApkPolicy.mismatch(installed, candidate.copy(currentSigners = emptySet()), "1.2.4", 125)
+        )
+        assertEquals(
+            UpdateFailure.PACKAGE_MISMATCH,
+            UpdateApkPolicy.mismatch(installed, candidate.copy(packageName = "other"), "1.2.4", 125)
+        )
+    }
+
+    @Test
+    fun digestAndDescriptorDiagnosesAreDisjointAndContainNoExceptionMessages() {
+        val denied = assertThrows(UpdateFailed::class.java) {
+            updateStep(UpdateFailure.COPY) {
+                updateStep(UpdateFailure.DESCRIPTOR_OPEN) { throw IOException("private path") }
+            }
+        }
+        assertEquals(UpdateFailure.DESCRIPTOR_OPEN, denied.failure)
+        assertEquals(null, denied.message)
+        assertEquals(null, denied.cause)
+        val digestFailure = assertThrows(UpdateFailed::class.java) {
+            updateStep(UpdateFailure.COPY) {
+                UpdateApkPolicy.copyExact(
+                    byteArrayOf(1).inputStream(), ByteArrayOutputStream(), 1, digest(byteArrayOf(2))
+                )
+            }
+        }
+        assertEquals(UpdateFailure.DIGEST_MISMATCH, digestFailure.failure)
     }
 
     private fun digest(data: ByteArray): String =

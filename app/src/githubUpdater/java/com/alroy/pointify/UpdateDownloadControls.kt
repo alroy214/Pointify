@@ -46,7 +46,8 @@ internal fun UpdateDownloadControls(target: UpdateDownloadTarget) {
     var status by remember(target) { mutableStateOf(UpdateProgress(UpdateTransfer.IDLE)) }
     LaunchedEffect(transfer, target) {
         while (true) {
-            val poll = safely { transfer.progress(target) } ?: UpdateProgress(UpdateTransfer.FAILED)
+            val poll = captureUpdateProgress { transfer.progress(target) }
+            if (poll.failure != null && poll.failure != status.failure) reportUpdateFailure(poll)
             if (poll.stage != UpdateTransfer.IDLE || status.stage != UpdateTransfer.FAILED) {
                 status = poll
                 notice.observe(poll.stage)
@@ -58,11 +59,12 @@ internal fun UpdateDownloadControls(target: UpdateDownloadTarget) {
         UpdateTransfer.IDLE, UpdateTransfer.FAILED -> DownloadButton(title, status.stage) {
             scope.launch {
                 val attempt = notice.begin()
-                status = safely {
-                    transfer.start(target, title)
+                status = captureUpdateProgress {
+                    updateStep(UpdateFailure.ENQUEUE) { transfer.start(target, title) }
                     notice.accepted(attempt)
                     transfer.progress(target)
-                } ?: UpdateProgress(UpdateTransfer.FAILED)
+                }
+                reportUpdateFailure(status)
                 notice.observe(status.stage)
             }
         }
@@ -192,4 +194,21 @@ internal suspend fun <T> safely(block: suspend () -> T): T? = try {
     null
 } catch (_: IllegalArgumentException) {
     null
+}
+
+private suspend fun captureUpdateProgress(block: suspend () -> UpdateProgress): UpdateProgress =
+    try {
+        block()
+    } catch (e: UpdateFailed) {
+        UpdateProgress(UpdateTransfer.FAILED, failure = e.failure)
+    } catch (_: IOException) {
+        UpdateProgress(UpdateTransfer.FAILED)
+    } catch (_: SecurityException) {
+        UpdateProgress(UpdateTransfer.FAILED)
+    } catch (_: IllegalArgumentException) {
+        UpdateProgress(UpdateTransfer.FAILED)
+    }
+
+private fun reportUpdateFailure(progress: UpdateProgress) {
+    progress.failure?.let { android.util.Log.w("PointifyUpdater", "stage=" + it.name) }
 }

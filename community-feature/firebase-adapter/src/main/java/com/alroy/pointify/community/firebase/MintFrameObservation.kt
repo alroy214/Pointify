@@ -19,17 +19,34 @@ internal sealed interface MintFrameObservation {
     ) : MintFrameObservation
 }
 
-internal fun classifyApprovedMintFrame(rows: List<MintFrameSlot>): MintFrameObservation {
+internal enum class ApprovedOwnerRecipe(
+    val shape: String, val fill: Int, val outline: Int, val size: Float,
+    val stroke: Float, val x: Float, val y: Float,
+) {
+    MINT("ClassicArrow", 0xff222b30.toInt(), 0xff86c8ab.toInt(), 34f, 2.4f, 0.18f, 0.10f),
+    AMBER("Diamond", 0xffdfa84c.toInt(), 0xff593616.toInt(), 36f, 2.6f, 0.50f, 0.50f),
+    IVORY("Arrow", 0xfffff3d8.toInt(), 0xff223968.toInt(), 34f, 2.2f, 0.16f, 0.12f),
+    ;
+
+    fun matches(p: CommunityPointer): Boolean =
+        p.shape == shape && p.fill == fill && p.outline == outline && p.size.toFloat() == size &&
+            p.stroke.toFloat() == stroke && p.opacity.toFloat() == 1f &&
+            p.x.toFloat() == x && p.y.toFloat() == y
+
+    // Same palette or one unchanged color on the same shape may be a mis-scaled attempt.
+    fun suspicious(p: CommunityPointer): Boolean =
+        (p.fill == fill && p.outline == outline) ||
+            (p.shape == shape && (p.fill == fill || p.outline == outline))
+}
+
+internal fun classifyApprovedMintFrame(
+    rows: List<MintFrameSlot>,
+    recipe: ApprovedOwnerRecipe = ApprovedOwnerRecipe.MINT,
+): MintFrameObservation {
     if (rows.size > 10 || rows.any { it.slot !in 1..10 } ||
         rows.map { it.slot }.toSet().size != rows.size
     ) return MintFrameObservation.Unproven
-    val matches = rows.filter { row ->
-        val p = row.pointer
-        // UI values are stored as Android Float settings serialized as Firestore numbers.
-        p.shape == "ClassicArrow" && p.fill == 0xff222b30.toInt() && p.outline == 0xff86c8ab.toInt() &&
-            p.size.toFloat() == 34f && p.stroke.toFloat() == 2.4f && p.opacity.toFloat() == 1f &&
-            p.x.toFloat() == 0.18f && p.y.toFloat() == 0.10f
-    }
+    val matches = rows.filter { recipe.matches(it.pointer) }
     if (matches.isEmpty()) return MintFrameObservation.NotObserved
     val found = matches.singleOrNull() ?: return MintFrameObservation.Unproven
     if (found.createdSeconds <= 0 || found.createdNanos !in 0..999999999 ||

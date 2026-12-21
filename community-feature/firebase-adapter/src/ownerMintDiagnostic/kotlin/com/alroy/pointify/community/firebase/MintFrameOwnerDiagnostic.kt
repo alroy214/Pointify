@@ -1,6 +1,8 @@
 package com.alroy.pointify.community.firebase
 
 import android.content.Context
+import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.tasks.await
 import org.json.JSONObject
 
 /** Present only in the owner-diagnostic debug variant. No receiver, service, or product route. */
@@ -27,16 +29,22 @@ object MintFrameOwnerDiagnostic {
         check(auth.signInWithEmail(email, password).emailVerified)
     }
 
-    suspend fun readFromPersistedPreviewSession(target: Context, config: CommunityFirebaseConfig): String {
+    suspend fun readFromPersistedPreviewSession(
+        target: Context, config: CommunityFirebaseConfig,
+        requestedRecipe: String = "MINT", verifyGuest: Boolean = false,
+    ): String {
         val environment = FirebaseEnvironment.PREVIEW
         check(target.packageName == environment.packageName)
         // The normal signed-in Preview uses this named bootstrap. Recreate only that SDK
         // instance after instrumentation restarts the process, without changing the account.
         // The repository fails closed if the existing, SDK-managed verified session is absent.
         val app = CommunityFirebaseBootstrap.initialize(target, environment, config)
+        if (verifyGuest) FirebaseFirestore.getInstance(app).waitForPendingWrites().await()
         val repository = FirestoreCommunityRepository(app, environment)
         try {
-            return when (val result = repository.reconcileApprovedMintFrame()) {
+            val recipe = ApprovedOwnerRecipe.valueOf(requestedRecipe)
+            val guest = if (verifyGuest) ::readExactAnonymousRegular else null
+            return when (val result = repository.reconcileApprovedMintFrame(recipe, guest)) {
                 MintFrameObservation.NotObserved -> "not_observed"
                 MintFrameObservation.Unproven -> "unproven"
                 is MintFrameObservation.Found -> listOf(

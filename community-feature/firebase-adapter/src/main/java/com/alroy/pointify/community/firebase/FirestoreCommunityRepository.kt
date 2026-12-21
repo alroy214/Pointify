@@ -422,7 +422,10 @@ class FirestoreCommunityRepository internal constructor(
         doc.getTimestamp("createdAt")?.let { "${it.seconds}:${it.nanoseconds}" }
 
     /** Review-only native diagnostic. Not exposed by any production route, screen, or test workflow. */
-    internal suspend fun reconcileApprovedMintFrame(): MintFrameObservation {
+    internal suspend fun reconcileApprovedMintFrame(
+        recipe: ApprovedOwnerRecipe = ApprovedOwnerRecipe.MINT,
+        guestProof: (suspend (String, MintFrameSlot, ApprovedOwnerRecipe) -> Boolean)? = null,
+    ): MintFrameObservation {
         val viewer = uid()
         check(sessionVerified && auth.currentUser?.isEmailVerified == true)
         check(reconciliationProjectId == "pointify-community-preview")
@@ -458,10 +461,17 @@ class FirestoreCommunityRepository internal constructor(
         }
         assertExactProfile()
         val snapshot = (1..10).mapNotNull { readSlot(it) }
-        val observation = classifyApprovedMintFrame(snapshot)
-        if (observation is MintFrameObservation.Found &&
-            readSlot(observation.slot) != snapshot.single { it.slot == observation.slot }
-        ) return MintFrameObservation.Unproven
+        val observation = classifyApprovedMintFrame(snapshot, recipe)
+        if (guestProof != null && snapshot.any { recipe.suspicious(it.pointer) && !recipe.matches(it.pointer) }) {
+            return MintFrameObservation.Unproven
+        }
+        if (observation is MintFrameObservation.Found) {
+            val expected = snapshot.single { it.slot == observation.slot }
+            if (guestProof != null && expected.status == "published" &&
+                !guestProof(viewer, expected, recipe)
+            ) return MintFrameObservation.Unproven
+            if (readSlot(observation.slot) != expected) return MintFrameObservation.Unproven
+        }
         assertExactProfile()
         return observation
     }

@@ -1,0 +1,36 @@
+name: Verify Pointify Gallery App dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      wake:
+        description: Opaque Pointify wake identifier
+        required: true
+        type: string
+permissions: {}
+jobs:
+  prove-dispatch:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'alroy214/Pointify' &&
+      github.repository_id == '1485379041' &&
+      github.repository_owner_id == '31711733' &&
+      github.ref == 'refs/heads/main' &&
+      github.workflow_ref == 'alroy214/Pointify/.github/workflows/community-cursor-library-event.yml@refs/heads/main' &&
+      github.actor == 'pointify-gallery-events[bot]' &&
+      github.actor_id == '371642217' &&
+      github.triggering_actor == 'pointify-gallery-events[bot]' &&
+      github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Record the exact app dispatch without publishing
+        shell: bash
+        env:
+          WAKE: ${{ inputs.wake }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$WAKE" =~ ^[a-f0-9]{64}$ ]]; then
+            echo 'Invalid opaque wake.'
+            exit 1
+          fi
+          echo 'Verified Pointify Gallery App dispatch; no gallery write was performed.'

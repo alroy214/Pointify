@@ -11,13 +11,14 @@ import time
 
 from expert_media_ingest import MAX_BYTES
 from firebase_gallery_vector import Unavailable, vector_profile
-from regular_firestore_contract import VerifiedRegularOwner, inspect_regular_finalize_receipt
+from regular_content_replacement import ReplacementConflict, prepare_replacement_delivery, replace_regular_content
+from regular_firestore_contract import VerifiedRegularOwner, inspect_regular_finalize_receipt, _regular_owner_visibility
 from regular_firestore_contract import (
     attempt_regular_delivery, prepare_regular_first_writes, prepare_regular_reconcile,
     prepare_regular_reconcile_delivery, render_observed_regular,
 )
 
-ROUTE = re.compile(r"/v2/community/expert/regular/slots/(10|[1-9])/(finalize|reconcile)")
+ROUTE = re.compile(r"/v2/community/expert/regular/slots/(10|[1-9])/(finalize|reconcile|replacement-status|replace)")
 NONCE = re.compile(r"[a-f0-9]{64}")
 BEARER = re.compile(r"Bearer ([A-Za-z0-9._-]{1,4096})")
 OWNER = re.compile(r"[A-Za-z0-9_-]{1,128}")
@@ -84,15 +85,73 @@ def staged_renderer(native_pin):
     return render
 
 
-def make_regular_wsgi(db, verify_claims, render_png, *, post_commit_dispatch=None, creator_enrollment=False):
-    def reply(start, status, label, delivery=None):
+def make_regular_wsgi(db, verify_claims, render_png, *, post_commit_dispatch=None, creator_enrollment=False,
+                      replacement_enabled=False):
+    def reply(start, status, label, delivery=None, revision=None):
         payload = {"status": label}
+        if revision is not None:
+            payload["revision"] = revision
         if delivery is not None:
             payload["delivery"] = delivery
         body = json.dumps(payload, separators=(",", ":")).encode()
         start(status, [("Content-Type", "application/json"), ("Cache-Control", "no-store"),
                        ("Content-Length", str(len(body))), ("X-Content-Type-Options", "nosniff")])
         return [body]
+
+    def replacement_request(env, start, actor, slot, action):
+        if replacement_enabled is not True or post_commit_dispatch is None:
+            return reply(start, "404 Not Found", "not_supported")
+        try:
+            length = int(env.get("CONTENT_LENGTH", "0"))
+            if not 1 <= length <= 1024 or env.get("CONTENT_TYPE") != "application/json":
+                raise ValueError()
+            raw = env["wsgi.input"].read(length)
+            if len(raw) != length:
+                raise ValueError()
+            def unique(pairs):
+                obj = dict(pairs)
+                if len(obj) != len(pairs):
+                    raise ValueError()
+                return obj
+            data = json.loads(raw, object_pairs_hook=unique)
+            keys = {"incarnation"}
+            if action == "replace":
+                keys |= {"expectedRevision", "requestId", "pointer"}
+            if type(data) is not dict or set(data) != keys or type(data["incarnation"]) is not str:
+                raise ValueError()
+            hint = data["incarnation"]
+            if action == "replacement-status":
+                def confirm(tx):
+                    visible, _, version = _regular_owner_visibility(
+                        db, tx, actor, slot=slot, incarnation_hint=hint, enabled=True,
+                    )
+                    if visible["visibility"] != "current":
+                        raise ReplacementConflict()
+                    return version, []
+                revision = db.transact(confirm, read_only=True)
+                return reply(start, "200 OK", "updatable", revision=revision)
+            result = replace_regular_content(
+                db, actor, slot=slot, incarnation_hint=hint, expected_revision=data["expectedRevision"],
+                request_id=data["requestId"], pointer=data["pointer"], render_png=render_png, apply=True,
+            )
+            if result.state == "unchanged":
+                return reply(start, "200 OK", "unchanged")
+            try:
+                stable = db.transact(lambda tx: prepare_replacement_delivery(
+                    db, tx, actor, slot=slot, incarnation_hint=hint, operation=result.operation_id, enabled=True,
+                ))
+                delivery = attempt_regular_delivery(db, stable, post_commit_dispatch)
+            except Exception:
+                # The replacement is already committed; never suggest a fresh publish.
+                delivery = "pending"
+            return reply(start, "200 OK", "updated", delivery=delivery)
+        except (ReplacementConflict, Unavailable):
+            return reply(start, "409 Conflict", "revision_conflict")
+        except (TypeError, KeyError, ValueError):
+            return reply(start, "400 Bad Request", "invalid_request")
+        except Exception:
+            return reply(start, "503 Service Unavailable", "retry_same_request")
+
 
     def handle(env, start):
         route = ROUTE.fullmatch(env.get("PATH_INFO", ""))
@@ -109,6 +168,10 @@ def make_regular_wsgi(db, verify_claims, render_png, *, post_commit_dispatch=Non
                 raise ValueError("invalid owner claims")
         except Exception:
             return reply(start, "403 Forbidden", "access_required")
+        actor = VerifiedRegularOwner(uid, signed_in, True)
+        slot = int(route[1])
+        if route[2] in ("replacement-status", "replace"):
+            return replacement_request(env, start, actor, slot, route[2])
         try:
             length = int(env.get("CONTENT_LENGTH", "0"))
             if not 1 <= length <= 192 or env.get("CONTENT_TYPE") != "application/json":

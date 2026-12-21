@@ -420,17 +420,31 @@ def _observe_regular_visibility(
         final, pointer, png = db.read(txn, links.final, links.pointer, links.png, require_complete=True)
         if (final is None or final.version != binding.version or final.fields.get("pngSha256") != png_hash):
             raise Unavailable()
+        from regular_content_replacement import current_replacement
         profile = _canonical_regular_profile(data)
+        replacement = current_replacement(db, txn, stable, work, source.version, profile)
+        original_profile = profile
+        original_proof = None
+        if replacement is not None or with_assets:
+            original_proof, = db.read(txn, ("regularGalleryCanonicalProfile", work.operation), require_complete=True)
+        if replacement is not None:
+            if original_proof is None or type(original_proof.fields.get("profile")) is not bytes:
+                raise Unavailable()
+            original_profile = original_proof.fields["profile"]
+            _stored_profile(original_proof, binding.version, _profile_sidecar(work, original_profile))
         png_bytes = verify_original_regular_png(
             _row(final), _row(pointer), _row(png),
             operation=work.operation, publication_key=work.publication_key, incarnation=work.incarnation,
-            generation=birth, original_version=head.version, current_profile=profile,
+            generation=birth, original_version=head.version, current_profile=original_profile,
         )
         sidecar = _profile_sidecar(work, profile)
-        sanitized.update(visibility="current", pngSha256=png_hash, profileSha256=sidecar["profileSha256"])
+        current_png = png_hash if replacement is None else replacement["pngSha256"]
+        sanitized.update(visibility="current", pngSha256=current_png, profileSha256=sidecar["profileSha256"])
         if with_assets:
-            (stored,) = db.read(txn, ("regularGalleryCanonicalProfile", work.operation), require_complete=True)
-            assets = {"png": png_bytes, "profile": _stored_profile(stored, binding.version, sidecar)}
+            if replacement is None:
+                assets = {"png": png_bytes, "profile": _stored_profile(original_proof, binding.version, sidecar)}
+            else:
+                assets = {"png": replacement["png"], "profile": profile}
         if with_descriptor:
             descriptor = _public_descriptor(stable, published.value)
             alias = _reviewed_creator_alias(

@@ -1,0 +1,125 @@
+name: Creator profile live smoke
+on:
+  workflow_dispatch:
+    inputs:
+      alias:
+        description: Existing, approved public creator alias (32 lowercase hex)
+        required: true
+        type: string
+      handle:
+        description: Exact published GitHub gallery handle for the creator
+        required: true
+        type: string
+      regular_title:
+        description: Exact public Regular cursor title for this creator
+        required: true
+        type: string
+      expert_title:
+        description: Exact public Expert cursor title for this creator
+        required: true
+        type: string
+permissions:
+  contents: read
+env:
+  CREATOR_ALIAS: ${{ inputs.alias }}
+  CREATOR_HANDLE: ${{ inputs.handle }}
+  REGULAR_TITLE: ${{ inputs.regular_title }}
+  EXPERT_TITLE: ${{ inputs.expert_title }}
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Follow the public Pages link in Chromium and verify GitHub inventory
+        run: |
+          set -euo pipefail
+          [[ "$CREATOR_ALIAS" =~ ^[0-9a-f]{32}$ ]]
+          [[ "$CREATOR_HANDLE" =~ ^[a-z0-9_]{1,40}$ ]]
+          [[ -n "$REGULAR_TITLE" && -n "$EXPERT_TITLE" && "$REGULAR_TITLE" != "$EXPERT_TITLE" ]]
+          python -m pip install 'playwright==1.51.1'
+          python -m playwright install chromium
+          python - <<'PY'
+          import os
+          from urllib.parse import urlsplit
+          from playwright.sync_api import sync_playwright, expect
+          alias = os.environ["CREATOR_ALIAS"]
+          handle = os.environ["CREATOR_HANDLE"]
+          with sync_playwright() as p:
+              browser = p.chromium.launch()
+              page = browser.new_page()
+              page.goto(f"https://alroy214.github.io/pointify-creator/?creator={alias}", wait_until="commit")
+              target = f"https://github.com/alroy214/Pointify/tree/main/docs/community-cursor-library/creators/{handle}"
+              page.wait_for_url(target, wait_until="domcontentloaded", timeout=45000)
+              assert urlsplit(page.url).netloc == "github.com"
+              profile = page.locator("article.markdown-body")
+              expect(profile.get_by_role("heading", name=handle, exact=True)).to_be_visible()
+              for key in ("REGULAR_TITLE", "EXPERT_TITLE"):
+                  expect(profile.get_by_text(os.environ[key], exact=True).first).to_be_visible(timeout=15000)
+              images = page.locator('article.markdown-body img')
+              expect(images.nth(1)).to_be_visible()
+              assert images.evaluate_all("(imgs) => imgs.filter(i => i.complete && i.naturalWidth > 0).length") >= 2
+          PY
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Download exact published Pointify Preview 1349 artifact
+        run: |
+          set -euo pipefail
+          [[ "$CREATOR_ALIAS" =~ ^[0-9a-f]{32}$ ]]
+          [[ -n "$REGULAR_TITLE" && -n "$EXPERT_TITLE" && "$REGULAR_TITLE" != "$EXPERT_TITLE" ]]
+          url=https://github.com/alroy214/Pointify/releases/download/pointify-pr-566-50693968722-1
+          curl --fail --show-error --silent --location --max-time 120 "$url/Pointify.0.2.32.Preview.1349.apk" -o Pointify.0.2.32.Preview.1349.apk
+          curl --fail --show-error --silent --location --max-time 30 "$url/SHA256SUMS.txt" -o SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+      - name: Enable KVM access on the isolated GitHub runner
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Open genuine public HTTPS link in the Android tablet-size emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          script: |
+            cat > "$RUNNER_TEMP/creator-android.sh" <<'SH'
+            set -euo pipefail
+            app=com.alroy.pointify.preview
+            adb install Pointify.0.2.32.Preview.1349.apk
+            adb shell wm size 1600x2560
+            adb shell wm density 240
+            adb shell input keyevent 82
+            adb shell pm verify-app-links --re-verify "$app"
+            for i in $(seq 1 30); do
+              domains=$(adb shell pm get-app-links "$app")
+              if grep -Eq 'alroy214[.]github[.]io: verified([[:space:]]|$)' <<< "$domains"; then break; fi
+              sleep 3
+            done
+            grep -Eq 'alroy214[.]github[.]io: verified([[:space:]]|$)' <<< "$domains" || { echo "Android did not verify the signed app for the Pages host."; exit 1; }
+            delivered=$(adb shell am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d "https://alroy214.github.io/pointify-creator/?creator=$CREATOR_ALIAS")
+            grep -E 'Activity: com[.]alroy[.]pointify[.]preview/.*PublicCreatorLinkActivity' <<< "$delivered" || { echo "The unforced HTTPS intent did not resolve to Pointify."; exit 1; }
+            python - <<'PY'
+            import os, subprocess, time, xml.etree.ElementTree as ET
+            wanted = {os.environ["REGULAR_TITLE"], os.environ["EXPERT_TITLE"]}
+            for attempt in range(30):
+                subprocess.run(["adb", "shell", "uiautomator", "dump", "/sdcard/creator-profile.xml"], stdout=subprocess.DEVNULL, check=False, timeout=12)
+                xml = subprocess.run(["adb", "shell", "cat", "/sdcard/creator-profile.xml"], capture_output=True, timeout=6)
+                try:
+                    nodes = ET.fromstring(xml.stdout).iter("node")
+                    wanted.difference_update(n.get("text") for n in nodes if n.get("package") == "com.alroy.pointify.preview")
+                except ET.ParseError:
+                    pass
+                if not wanted:
+                    print("Both selected public cursor types rendered inside Pointify.")
+                    break
+                if attempt >= 10:
+                    subprocess.run(["adb", "shell", "input", "swipe", "700", "1960", "700", "700", "450"], check=True)
+                time.sleep(2)
+            else:
+                raise SystemExit("Pointify did not render both expected public cursor titles.")
+            PY
+            SH
+            bash "$RUNNER_TEMP/creator-android.sh"

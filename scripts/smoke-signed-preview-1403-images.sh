@@ -35,7 +35,22 @@ launcher=$(sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p" "$tmp/manife
 printf 'Verified manifest launcher: %s\n' "$launcher"
 user=$(adb shell am get-current-user | tr -d '\r')
 [[ "$user" =~ ^[0-9]+$ ]] || fail current-user
-adb shell cmd user is-user-unlocked "$user" | tr -d '\r' | grep -Fxq true || fail user-not-unlocked
+# sys.boot_completed can arrive before the foreground user's credential-encrypted
+# storage is ready. Wait on the ActivityManager state for this exact test user.
+user_state=
+for ((attempt=0; attempt<45; attempt++)); do
+    user_state=$(adb shell am get-started-user-state "$user" 2>/dev/null | tr -d '\r' || true)
+    if [[ "$user_state" == RUNNING_UNLOCKED ]]; then break; fi
+    sleep 2
+done
+if [[ "$user_state" != RUNNING_UNLOCKED ]]; then
+    case "$user_state" in
+        BOOTING|RUNNING_LOCKED|RUNNING_UNLOCKING|STOPPING|SHUTDOWN) printf 'Emulator user state: %s\n' "$user_state" ;;
+        *) echo 'Emulator user state unavailable' ;;
+    esac
+    fail user-not-unlocked
+fi
+echo 'Emulator foreground user is RUNNING_UNLOCKED'
 echo 'Phase: install official signed APK on fresh stock emulator'
 adb install --user "$user" "$apk" || fail install
 adb shell pm path --user "$user" "$package" | grep "^package:" >/dev/null || fail package-not-installed-for-current-user

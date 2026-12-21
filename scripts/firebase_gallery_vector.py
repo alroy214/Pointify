@@ -61,10 +61,17 @@ def vector_svg(profile_bytes):
     """Only fixed artwork and numbers validated by vector_profile reach SVG."""
     d = json.loads(profile_bytes)
     shape = d["shape"]
-    transform = ' transform="scale(4.1666666667)" vector-effect="non-scaling-stroke"' if shape == "ModernDex" else ""
+    transform = ""
+    width = min(d["stroke"] / d["size"] * 100, 16)
+    if shape == "ModernDex":
+        # Native scales the 24-unit path to 100 before painting its centered outline.
+        # CairoSVG 2.8.2 scales the painted stroke with the path and ignores vector-effect.
+        # Express the already-normalized width back in path units before Cairo paints.
+        scale = 100 / 24
+        transform = f' transform="scale({scale:.12g})"'
+        width /= scale
     opacity = int(d["opacity"] * 255 + .5) / 255
     fill, outline = f'#{d["fill"] & 0xffffff:06x}', f'#{d["outline"] & 0xffffff:06x}'
-    width = min(d["stroke"] / d["size"] * 100, 16)
     # Match Android's separate fill/stroke passes (not group opacity).
     return (
         '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">'

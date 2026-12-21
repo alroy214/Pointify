@@ -31,6 +31,12 @@ import kotlinx.coroutines.launch
 private const val PUBLIC_CANDIDATE_EDGE = 18
 
 private enum class RecipeReviewStage { CLOSED, PENDING, READY, ERROR, DONE }
+private fun recipeReviewStage(status: String): RecipeReviewStage = when (status) {
+    "ready_for_review" -> RecipeReviewStage.READY
+    "published" -> RecipeReviewStage.DONE
+    "expired" -> RecipeReviewStage.ERROR
+    else -> RecipeReviewStage.PENDING
+}
 
 @Composable
 internal fun RemoteExpertRecipePanel(
@@ -60,15 +66,9 @@ internal fun RemoteExpertRecipePanel(
     var pending by remember(client, slot) { mutableStateOf<ExpertRecipeJob?>(null) }
     var refreshGeneration by remember(client, slot) { mutableStateOf(0) }
     suspend fun show(state: ExpertRecipeJob) {
-        stage = when (state.status) {
-            "ready_for_review" -> {
-                review = client.review(state.id)
-                RecipeReviewStage.READY
-            }
-            "published" -> RecipeReviewStage.DONE
-            "expired" -> RecipeReviewStage.ERROR
-            else -> RecipeReviewStage.PENDING
-        }
+        val next = recipeReviewStage(state.status)
+        if (next == RecipeReviewStage.READY) review = client.review(state.id)
+        stage = next
     }
     fun refresh() = action {
         review = null

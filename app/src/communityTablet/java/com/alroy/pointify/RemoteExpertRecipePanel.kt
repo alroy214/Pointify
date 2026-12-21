@@ -79,12 +79,7 @@ internal fun RemoteExpertRecipePanel(
         if (stage == RecipeReviewStage.PENDING) pending = state
     }
     LaunchedEffect(client, slot, pending, refreshGeneration) {
-        val original = pending ?: return@LaunchedEffect
-        try {
-            show(client.awaitReview(slot.slot, slot.ownerUid, original))
-        } catch (error: CancellationException) {
-            throw error
-        } catch (_: Exception) {
+        awaitPendingRecipeReview(client, slot, pending, ::show) {
             stage = RecipeReviewStage.ERROR
         }
     }
@@ -104,6 +99,23 @@ internal fun RemoteExpertRecipePanel(
             stage = RecipeReviewStage.CLOSED
             review = null
         })
+    }
+}
+
+private suspend fun awaitPendingRecipeReview(
+    client: ExpertRecipePublicationClient,
+    slot: SubmittedExpertSlot,
+    original: ExpertRecipeJob?,
+    show: suspend (ExpertRecipeJob) -> Unit,
+    onFailed: () -> Unit
+) {
+    if (original == null) return
+    try {
+        show(client.awaitReview(slot.slot, slot.ownerUid, original))
+    } catch (error: CancellationException) {
+        throw error
+    } catch (_: Exception) {
+        onFailed()
     }
 }
 

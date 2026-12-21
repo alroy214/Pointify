@@ -1,17 +1,14 @@
-import { exactAlias, exactBrowserAlias, fetchPublicCard } from "./profile.mjs";
+import { exactBrowserAlias } from "./profile.mjs";
 
-const alias = exactAlias(location.href) ?? exactBrowserAlias(location.href);
-const profile = alias ? await fetchPublicCard(alias) : null;
-const status = document.getElementById("status");
-if (!profile) {
-    status.textContent = "This creator profile is not available.";
+const gallery = "https://github.com/alroy214/Pointify/tree/main/docs/community-cursor-library";
+const alias = exactBrowserAlias(location.href);
+if (alias) {
+    location.replace("https://alroy214.github.io/pointify-creator/?creator=" + alias);
 } else {
-    document.getElementById("title").textContent = profile.name;
-    status.textContent = "Published cursors";
-    const list = document.getElementById("designs");
-    for (const title of profile.designs) {
-        const item = document.createElement("li");
-        item.textContent = title;
-        list.append(item);
-    }
+    const status = document.getElementById("status");
+    status.textContent = "This creator link is incomplete or invalid. ";
+    const link = document.createElement("a");
+    link.href = gallery;
+    link.textContent = "Browse the public gallery";
+    status.append(link);
 }

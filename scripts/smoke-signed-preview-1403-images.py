@@ -46,7 +46,17 @@ def target(name):
     return lambda nodes: next((n for n in nodes if label(n, name)), None)
 
 
-tap(wait_for("Community entry", target("Community")))
+def community_nav(nodes):
+    return next((n for n in nodes if label(n, "Community") and n.get("clickable") == "true"), None)
+
+
+# On the tablet, the bottom navigation selects/scrolls the Home section;
+# the accessible Expand Community control opens the actual gallery.
+entry = wait_for("Community entry", lambda nodes: target("Expand Community")(nodes) or community_nav(nodes))
+if label(entry, "Community"):
+    tap(entry)
+    entry = wait_for("Community expansion", target("Expand Community"))
+tap(entry)
 tap(wait_for("Images filter visible", target("Images")))
 
 

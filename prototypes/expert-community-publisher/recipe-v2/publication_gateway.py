@@ -5,6 +5,7 @@ from hashlib import sha256
 from hmac import compare_digest
 import json
 import re
+from unicodedata import category, normalize
 
 from firestore_server import Timestamp, decode_fields, fields, native_erasure_operation_path, native_erasure_row_is_absent
 from read_recipe_slot import read_owned_recipe_slot
@@ -343,7 +344,10 @@ def _attempt_expert_delivery(db, uid, job, dispatch):
         return
 
 
-def _publish(db, uid, job, reviewed, clock, *, creator_enrollment=False, gallery_delivery=False):
+def _publish(db, uid, job, reviewed, clock, *, creator_enrollment=False, gallery_delivery=False,
+             artwork_title=None):
+    if artwork_title is not None and (not creator_enrollment or not gallery_delivery):
+        raise Unavailable()
     owner, identifier = _owner_id(uid, job)
     doc_id = sha256(identifier.encode()).hexdigest()
     paths = ("config/community", "config/expertRecipeQueue", f"expertV2TrustedJobs/{identifier}",
@@ -361,7 +365,8 @@ def _publish(db, uid, job, reviewed, clock, *, creator_enrollment=False, gallery
         if state.get("status") == "published" and public:
             if not _owner_publication_visible(e, public, {owner}):
                 raise Conflict()
-            if not compare_digest(public.get("sha256", ""), reviewed):
+            if (not compare_digest(public.get("sha256", ""), reviewed)
+                    or (artwork_title is not None and public.get("publicArtworkTitle") != artwork_title)):
                 raise Conflict()
             return doc_id
         if state.get("status") != "ready" or not item or item.get("ownerUid") != uid or public:
@@ -390,9 +395,12 @@ def _publish(db, uid, job, reviewed, clock, *, creator_enrollment=False, gallery
         creator_writes = []
         if creator_enrollment is True:
             from creator_portfolio_enrollment import capture_creator_enrollment
-            _, creator_writes = capture_creator_enrollment(
+            creator, creator_writes = capture_creator_enrollment(
                 db.client, txn, uid=uid, verified_publication_origin=item.get("createdAt"),
             )
+        if artwork_title is not None:
+            reply.update(publicArtworkTitle=artwork_title, publicCreatorHandle=creator.public_name,
+                         publicCreditGeneration=creator.generation)
         writes = [
             write(paths[2], state | {"status": "published", "publicationId": doc_id}),
             write(paths[4], reply, True),
@@ -574,9 +582,17 @@ def _principal(env, verify):
     return uid
 
 
+def _public_artwork_title(value):
+    if type(value) is not str or not 1 <= len(value) <= 60 or value != value.strip():
+        raise ValueError()
+    if normalize("NFC", value) != value or any(category(char).startswith("C") for char in value):
+        raise ValueError()
+    return value
+
+
 def _confirmation(env):
     length = int(env.get("CONTENT_LENGTH", "0"))
-    if env.get("CONTENT_TYPE", "").split(";", 1)[0] != "application/json" or not 1 <= length <= 192:
+    if env.get("CONTENT_TYPE", "").split(";", 1)[0] != "application/json" or not 1 <= length <= 512:
         raise ValueError()
     def unique(pairs):
         data = dict(pairs)
@@ -584,11 +600,13 @@ def _confirmation(env):
             raise ValueError()
         return data
     data = json.loads(env["wsgi.input"].read(length), object_pairs_hook=unique)
-    if (type(data) is not dict or data.keys() != {"confirmed", "reviewedSha256"}
+    old = {"confirmed", "reviewedSha256"}
+    if (type(data) is not dict or set(data) not in (old, old | {"publicArtworkTitle"})
             or data["confirmed"] is not True or type(data["reviewedSha256"]) is not str
             or re.fullmatch(ID, data["reviewedSha256"]) is None):
         raise ValueError()
-    return data["reviewedSha256"]
+    title = _public_artwork_title(data["publicArtworkTitle"]) if "publicArtworkTitle" in data else None
+    return data["reviewedSha256"], title
 
 
 def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezone.utc), *, creator_enrollment=False,
@@ -631,8 +649,10 @@ def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezo
                     _attempt_expert_delivery(db, actor, owner[1], post_commit_dispatch)
                     result = {"status": "withdrawn", "jobId": owner[1]}
                 elif method == "POST":
-                    ident = _publish(db, actor, owner[1], _confirmation(env), clock,
-                                     creator_enrollment=creator_enrollment, gallery_delivery=gallery_delivery)
+                    reviewed, artwork_title = _confirmation(env)
+                    ident = _publish(db, actor, owner[1], reviewed, clock,
+                                     creator_enrollment=creator_enrollment, gallery_delivery=gallery_delivery,
+                                     artwork_title=artwork_title)
                     _attempt_expert_delivery(db, actor, owner[1], post_commit_dispatch)
                     result = {"status": "published", "id": ident}
                 else:

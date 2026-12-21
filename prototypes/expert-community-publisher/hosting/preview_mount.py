@@ -11,7 +11,8 @@ PROJECT = "pointify-community-preview"
 ISSUER = "https://securetoken.google.com/" + PROJECT
 API_PREFIX = "/api/expert"
 BASE = "/v2/community/expert/"
-MAX_CONFIRM = 192
+MAX_CONFIRM = 512
+MAX_REGULAR_FINALIZE = 192
 MAX_REPLY = 360_000
 ROUTES = (
     ("dispatch", "POST", re.compile(r"slots/(?:10|[1-9])/(?:dispatch|dispatch-exact-v1)")),
@@ -92,7 +93,7 @@ def request_shape(path, method, lengths, types, *, transfer=False, encoding=Fals
     if kind not in ("confirm", "regular-finalize"):
         return kind, 0 if lengths in ([], ["0"]) else 400, 0
     if (len(lengths) != 1 or re.fullmatch(r"[0-9]{1,3}", lengths[0]) is None
-            or not 1 <= int(lengths[0]) <= MAX_CONFIRM or types != ["application/json"]):
+            or not 1 <= int(lengths[0]) <= (MAX_CONFIRM if kind == "confirm" else MAX_REGULAR_FINALIZE) or types != ["application/json"]):
         return kind, 400, 0
     return kind, 0, int(lengths[0])
 
@@ -117,6 +118,13 @@ def make_client_wsgi(oauth_token, role, *, worker=None, regular_gallery_credenti
         publication_options["post_commit_dispatch"] = expert_gallery_event_sender
     if creator_enrollment is True:
         publication_options["creator_enrollment"] = True
+    image_projection = os.getenv("POINTIFY_PREVIEW_EXPERT_IMAGE_PAGES", "")
+    if (role == "backup" and enabled() and image_projection in ("review", "apply")
+            and expert_gallery_event_sender is not None and creator_enrollment is True):
+        from firebase_expert_image_pages import add_verified_expert_png
+        publication_options["post_commit_image_projection"] = lambda identity, reviewed: add_verified_expert_png(
+            db.client, identity, reviewed, apply=image_projection == "apply",
+        )
     publication = make_publication_wsgi(db, project_token, **publication_options)
     generation = None
     if (role == "backup" and enabled()

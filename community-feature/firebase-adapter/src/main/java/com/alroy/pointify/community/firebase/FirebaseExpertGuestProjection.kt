@@ -6,6 +6,9 @@ import java.security.MessageDigest
 import java.util.Base64
 import javax.net.ssl.HttpsURLConnection
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -92,6 +95,22 @@ suspend fun readExpertGuestCandidateKind(opaqueId: String): String? = withContex
         require(kind == "vector" || kind == "expert")
         kind
     }
+}
+
+/** An individually hidden/erased asset consumes its slot but cannot break an otherwise valid page. */
+suspend fun resolveExpertGuestPageAssets(
+    opaqueIds: List<String>,
+    read: suspend (String) -> ExpertGuestRecipe? = ::readExpertGuestRecipe,
+): List<Pair<ExpertGuestRecipe, String>> = coroutineScope {
+    require(opaqueIds.size <= guestImagePageSize && opaqueIds.all(guestAssetId::matches))
+    require(opaqueIds.toSet().size == opaqueIds.size)
+    val verified = opaqueIds.chunked(4).flatMap { group ->
+        group.map { opaqueId ->
+            async { read(opaqueId)?.let { it to opaqueId } }
+        }.awaitAll().filterNotNull()
+    }
+    require(verified.distinctBy { it.first.id }.size == verified.size)
+    verified
 }
 
 suspend fun readExpertGuestRecipe(opaqueId: String): ExpertGuestRecipe? =

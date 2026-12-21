@@ -610,10 +610,12 @@ def _confirmation(env):
 
 
 def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezone.utc), *, creator_enrollment=False,
-                          post_commit_dispatch=None):
+                          post_commit_dispatch=None, post_commit_image_projection=None):
     """verify_firebase must validate project, issuer, timestamp and signature, never decode-only."""
     if post_commit_dispatch is not None and not callable(post_commit_dispatch):
         raise ValueError("Expert wake sender unavailable")
+    if post_commit_image_projection is not None and not callable(post_commit_image_projection):
+        raise ValueError("Expert image projection unavailable")
     gallery_delivery = post_commit_dispatch is not None
     def app(env, start):
         path, method = env.get("PATH_INFO", ""), env.get("REQUEST_METHOD")
@@ -653,6 +655,9 @@ def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezo
                     ident = _publish(db, actor, owner[1], reviewed, clock,
                                      creator_enrollment=creator_enrollment, gallery_delivery=gallery_delivery,
                                      artwork_title=artwork_title)
+                    # Reconcile only after this verified owner/digest transaction; replay is idempotent.
+                    if post_commit_image_projection is not None:
+                        post_commit_image_projection(ident, reviewed)
                     _attempt_expert_delivery(db, actor, owner[1], post_commit_dispatch)
                     result = {"status": "published", "id": ident}
                 else:

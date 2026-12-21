@@ -102,7 +102,8 @@ def trusted_worker_bearer(raw):
             and compare_digest(raw, "Bearer " + key))
 
 
-def make_client_wsgi(oauth_token, role, *, worker=None, regular_gallery_credential=None):
+def make_client_wsgi(oauth_token, role, *, worker=None, regular_gallery_credential=None,
+                     regular_gallery_event_sender=None):
     from pointify_recipe_worker import PreviewFirestore, create_wsgi
     from protected_primary import preview_primary_bridge
     from publication_gateway import make_publication_wsgi
@@ -126,8 +127,8 @@ def make_client_wsgi(oauth_token, role, *, worker=None, regular_gallery_credenti
         from regular_publication_mount import make_regular_wsgi, staged_renderer
         renderer = staged_renderer(os.getenv("POINTIFY_RENDER_REGULAR_PNG_CAIRO_SHA256"))
         if renderer is not None:
-            regular_dispatch = None
-            if regular_gallery_credential is not None:
+            regular_dispatch = regular_gallery_event_sender
+            if regular_dispatch is None and regular_gallery_credential is not None:
                 from regular_gallery_dispatch import make_regular_gallery_dispatch
                 regular_dispatch = make_regular_gallery_dispatch(regular_gallery_credential)
             regular = make_regular_wsgi(Firestore(PROJECT, oauth_token=oauth_token), preview_claims,

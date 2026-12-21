@@ -6,6 +6,10 @@ on:
         description: Existing, approved public creator alias (32 lowercase hex)
         required: true
         type: string
+      handle:
+        description: Exact published GitHub gallery handle for the creator
+        required: true
+        type: string
       regular_title:
         description: Exact public Regular cursor title for this creator
         required: true
@@ -18,6 +22,7 @@ permissions:
   contents: read
 env:
   CREATOR_ALIAS: ${{ inputs.alias }}
+  CREATOR_HANDLE: ${{ inputs.handle }}
   REGULAR_TITLE: ${{ inputs.regular_title }}
   EXPERT_TITLE: ${{ inputs.expert_title }}
 jobs:
@@ -29,6 +34,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$CREATOR_ALIAS" =~ ^[0-9a-f]{32}$ ]]
+          [[ "$CREATOR_HANDLE" =~ ^[a-z0-9_]{1,40}$ ]]
           [[ -n "$REGULAR_TITLE" && -n "$EXPERT_TITLE" && "$REGULAR_TITLE" != "$EXPERT_TITLE" ]]
           python -m pip install 'playwright==1.51.1'
           python -m playwright install chromium
@@ -37,15 +43,18 @@ jobs:
           from urllib.parse import urlsplit
           from playwright.sync_api import sync_playwright, expect
           alias = os.environ["CREATOR_ALIAS"]
+          handle = os.environ["CREATOR_HANDLE"]
           with sync_playwright() as p:
               browser = p.chromium.launch()
               page = browser.new_page()
               page.goto(f"https://alroy214.github.io/pointify-creator/?creator={alias}", wait_until="commit")
-              target = f"https://github.com/alroy214/Pointify/tree/main/docs/community-creator-previews/{alias}"
+              target = f"https://github.com/alroy214/Pointify/tree/main/docs/community-cursor-library/creators/{handle}"
               page.wait_for_url(target, wait_until="domcontentloaded", timeout=45000)
               assert urlsplit(page.url).netloc == "github.com"
+              profile = page.locator("article.markdown-body")
+              expect(profile.get_by_role("heading", name=handle, exact=True)).to_be_visible()
               for key in ("REGULAR_TITLE", "EXPERT_TITLE"):
-                  expect(page.get_by_text(os.environ[key], exact=True).first).to_be_visible(timeout=15000)
+                  expect(profile.get_by_text(os.environ[key], exact=True).first).to_be_visible(timeout=15000)
               images = page.locator('article.markdown-body img')
               expect(images.nth(1)).to_be_visible()
               assert images.evaluate_all("(imgs) => imgs.filter(i => i.complete && i.naturalWidth > 0).length") >= 2

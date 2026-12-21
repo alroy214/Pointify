@@ -1,4 +1,4 @@
-name: Pixel Otter protected native cursor publication
+name: Pixel Otter protected native Mint Frame read only
 on:
   push:
     branches: [review/408-pixel-otter-once-auth-read]
@@ -9,40 +9,120 @@ jobs:
     environment: pointify-pixel-otter-once
     if: >-
       github.repository_id == '1485379041' && github.actor_id == '31711733' &&
-      github.ref == 'refs/heads/review/408-pixel-otter-once-auth-read' && github.run_attempt == '1'
+      github.ref == 'refs/heads/review/408-pixel-otter-once-auth-read' &&
+      github.event.before == '77c50111e6949e79adbe243844cda190ce579e3f' &&
+      github.event.forced == false && github.run_attempt == '1'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Download only the exact signed Preview APK
-        shell: bash
+          fetch-depth: 2
+          ref: ${{ github.sha }}
+      - name: Enforce original reviewer pin before any account material
+        env:
+          REVIEWED: ${{ vars.POINTIFY_PIXEL_OTTER_PUBLISH_REVIEWED_SHA }}
         run: |
           set -euo pipefail
-          tag=pointify-pr-254-50519725855-1
-          api="https://api.github.com/repos/alroy214/Pointify/releases/tags/$tag"
-          url=$(curl -fsS --max-time 30 --proto '=https' "$api" | jq -er --arg tag "$tag" '
-            select(.tag_name == $tag and .prerelease == true and .draft == false)
-            | [.assets[] | select(.name | . == "Pointify.0.2.32.Preview.1020.apk")]
-            | select(length == 1) | .[0].browser_download_url')
-          [[ "$url" == "https://github.com/alroy214/Pointify/releases/download/$tag/"*.apk ]]
-          curl -fLSs --max-time 180 --proto '=https' --proto-redir '=https' --max-filesize 150000000 "$url" -o "$RUNNER_TEMP/pointify-1020.apk"
-          printf '%s  %s\n' 39a68fa7342e85e2c4f027ea5de86f0feb673e37b8a3c6fdd09bb13f48a0ba1e "$RUNNER_TEMP/pointify-1020.apk" | sha256sum -c
-          python3 - "$RUNNER_TEMP/pointify-1020.apk" <<'PYAPK'
-          import sys
-          import zipfile
+          [[ "$REVIEWED" =~ ^[a-f0-9]{40}$ && "$GITHUB_SHA" == "$REVIEWED" &&
+            "$GITHUB_WORKFLOW_SHA" == "$REVIEWED" && "$(git rev-parse HEAD)" == "$REVIEWED" ]]
+          [[ "$(git rev-parse HEAD^)" == '77c50111e6949e79adbe243844cda190ce579e3f' ]]
+          python3 - <<'PY'
+          import json, os
+          with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as handle:
+              event = json.load(handle)
+          sha = os.environ["GITHUB_SHA"]
+          assert event["forced"] is False
+          assert event["after"] == sha
+          assert [commit["id"] for commit in event["commits"]] == [sha]
+          PY
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: 2873548fd6cdbc2f297e1ab8e77f4d73b7746f63
+          path: reviewed-mint-diagnostic
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '9.3.1'
+          cache-read-only: true
+      - uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+      - name: Build and verify the exact temporary debug-only diagnostic pair
+        working-directory: reviewed-mint-diagnostic
+        env:
+          POINTIFY_PREVIEW_FIREBASE_CLIENT_CONFIG: ${{ vars.POINTIFY_PREVIEW_FIREBASE_CLIENT_CONFIG }}
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == 2873548fd6cdbc2f297e1ab8e77f4d73b7746f63 ]]
+          [[ ! -v POINTIFY_KEYSTORE_PATH ]]
+          work="$RUNNER_TEMP/mint-owner-read"
+          umask 077
+          mkdir "$work"
+          export ANDROID_USER_HOME="$work/android-home"
+          mkdir "$ANDROID_USER_HOME"
+          trap 'rm -rf -- "$work/client-config" "$ANDROID_USER_HOME"' EXIT
+          python3 prototypes/expert-repro/preview-firebase-config.py "$work/client-config"
+          unset POINTIFY_PREVIEW_FIREBASE_CLIENT_CONFIG
+          gradle :app:assembleDebug :app:assembleDebugAndroidTest \
+            -PpointifyPreview=true -PpointifyOwnerMintDiagnostic=true \
+            -PpointifyVersion=0.2.32 -PpointifyVersionCode=101020 \
+            "-PpointifyPreviewFirebasePath=$work/client-config"
+          mv app/build/outputs/apk/debug/app-debug.apk "$work/target.apk"
+          mv app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$work/instrument.apk"
+          [[ -f "$ANDROID_USER_HOME/debug.keystore" ]]
+          keytool -exportcert -keystore "$ANDROID_USER_HOME/debug.keystore" \
+            -storepass android -alias androiddebugkey > "$work/fresh-debug-cert.der"
+          for role in target instrument; do
+            "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs-pem "$work/$role.apk" > "$work/$role.pem"
+            apkanalyzer manifest print "$work/$role.apk" > "$work/$role.xml"
+          done
+          python3 - "$work" <<'PY'
+          import base64, pathlib, re, sys, xml.etree.ElementTree as ET, zipfile
 
-          with zipfile.ZipFile(sys.argv[1]) as apk:
-              if apk.namelist().count("assets/pointify-community-preview.json") != 1:
-                  raise SystemExit("Exact signed APK lacks native Community configuration.")
-          PYAPK
-      - name: Enable KVM
+          root = pathlib.Path(sys.argv[1])
+          android = "{http://schemas.android.com/apk/res/android}"
+          fresh = (root / "fresh-debug-cert.der").read_bytes()
+          for role in ("target", "instrument"):
+              report = (root / f"{role}.pem").read_text()
+              aliases = re.findall(r"-----BEGIN CERTIFICATE-----\s*([A-Za-z0-9+/=\r\n]+)\s*-----END CERTIFICATE-----", report)
+              assert len(aliases) == 1 and base64.b64decode(re.sub(r"\s+", "", aliases[0]), validate=True) == fresh
+          target = ET.parse(root / "target.xml").getroot()
+          instrumentation = ET.parse(root / "instrument.xml").getroot()
+          assert target.get("package") == "com.alroy.pointify.preview"
+          assert target.find("application").get(android + "debuggable") == "true"
+          assert not target.findall("instrumentation")
+          assert instrumentation.get("package") == "com.alroy.pointify.preview.test"
+          binding, = instrumentation.findall("instrumentation")
+          assert binding.get(android + "name") == "androidx.test.runner.AndroidJUnitRunner"
+          assert binding.get(android + "targetPackage") == "com.alroy.pointify.preview"
+          for manifest in (target, instrumentation):
+              for category in ("activity", "activity-alias", "service", "receiver", "provider"):
+                  assert all("MintFrame" not in e.get(android + "name", "") for e in manifest.findall(f"./application/{category}"))
+          with zipfile.ZipFile(root / "target.apk") as app:
+              cfg = "assets/pointify-community-preview.json"
+              assert app.namelist().count(cfg) == 1
+              assert app.read(cfg) == (root / "client-config/pointify-community-preview.json").read_bytes()
+              assert any(b"MintFrameOwnerDiagnostic;" in app.read(n) for n in app.namelist()
+                         if re.fullmatch(r"classes\d*\.dex", n))
+          with zipfile.ZipFile(root / "instrument.apk") as test:
+              assert any(b"PreviewMintFrameOwnerDiagnosticTest;" in test.read(n) for n in test.namelist()
+                         if re.fullmatch(r"classes\d*\.dex", n))
+          print("Verified exact temporary debug pair and unexported diagnostic before native account access.")
+          PY
+          rm -f "$work/fresh-debug-cert.der" "$work/target.pem" "$work/instrument.pem"
+      - name: Enable KVM for one isolated SDK sign-in and live read
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - uses: reactivecircus/android-emulator-runner@1dcd0090116d15e7c562f8db72807de5e036a4ed # v2.34.0
+      - uses: reactivecircus/android-emulator-runner@1dcd0090116d15e7c562f8db72807de5e036a4ed
         env:
           POINTIFY_PIXEL_OTTER_EMAIL: ${{ secrets.POINTIFY_PIXEL_OTTER_EMAIL }}
           POINTIFY_PIXEL_OTTER_PASSWORD: ${{ secrets.POINTIFY_PIXEL_OTTER_PASSWORD }}
@@ -53,4 +133,7 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: python3 scripts/rehearse_pixel_otter_inventory.py "$RUNNER_TEMP/pointify-1020.apk"
+          script: python3 scripts/rehearse_pixel_otter_inventory.py "$RUNNER_TEMP/mint-owner-read/target.apk" "$RUNNER_TEMP/mint-owner-read/instrument.apk"
+      - name: Remove temporary diagnostic APKs
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP/mint-owner-read"

@@ -3,6 +3,7 @@ from copy import deepcopy
 from hashlib import sha256
 import json
 import os
+import re
 from time import monotonic
 from urllib.error import HTTPError, URLError
 from urllib.request import ProxyHandler, Request, build_opener
@@ -259,7 +260,39 @@ def _captured_snapshot(result, assert_fresh):
     return trusted_snapshot
 
 
+def review_bootstrap_from_workflow(env):
+    # This is a separate, explicit owner opt-in in the existing read-only job.
+    # Do not mint an OIDC token on a wrong actor, code revision, or run attempt.
+    reviewed = env.get("POINTIFY_LIBRARY_BOOTSTRAP_REVIEWED_SHA")
+    if (type(reviewed) is not str or not re.fullmatch(r"[a-f0-9]{40}", reviewed) or
+            env.get("GITHUB_SHA") != reviewed or env.get("GITHUB_WORKFLOW_SHA") != reviewed or
+            env.get("GITHUB_ACTOR") != "alroy214" or env.get("GITHUB_ACTOR_ID") != "31711733" or
+            env.get("GITHUB_TRIGGERING_ACTOR") != "alroy214" or env.get("GITHUB_RUN_ATTEMPT") != "1" or
+            any(env.get(k) != value for k, value in _EXPECTED.items())):
+        raise Unavailable()
+    from review_public_ledger_bootstrap import inspect_bootstrap, read_live_public_context
+
+    bundle, fresh = _open_verified_session(env, capture=True, defer_initial_refresh=True)
+    report = inspect_bootstrap(bundle, assert_fresh=fresh,
+                               read_public_context=lambda: read_live_public_context(expected_main=reviewed))
+    # The hypothetical ledger has no external sink and never appears in logs.
+    return (report["eligible_pairs"], report["current_unmatched_pairs"],
+            report["existing_unadopted_pairs"], report["browse_without_exact_pair"])
+
+
 def main(env):
+    mode = env.get("POINTIFY_LIBRARY_REVIEW_BOOTSTRAP", "false")
+    if mode == "true":
+        try:
+            match, missing, unadopted, incomplete = review_bootstrap_from_workflow(env)
+        except (Unavailable, KeyError, TypeError, ValueError, OSError):
+            raise SystemExit("Authenticated ledger review unavailable. No files, assets, or settings changed.") from None
+        print(f"Authenticated ledger review: {match} eligible linked pairs, {missing} canonical pairs not eligible, "
+              f"{unadopted} existing pairs not adopted, {incomplete} browsed entries without exact links.")
+        print("Review only: zero pairs adopted. No files, assets, or settings changed.")
+        return
+    if mode != "false" or env.get("POINTIFY_LIBRARY_BOOTSTRAP_REVIEWED_SHA"):
+        raise SystemExit("Invalid ledger review options. No publication or artifact was written.")
     try:
         regular, expert, files = verify_from_workflow(env)
     except Unavailable:

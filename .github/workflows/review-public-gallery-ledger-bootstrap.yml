@@ -1,0 +1,32 @@
+name: Review current public gallery ledger bootstrap
+on:
+  push:
+    branches: [review/315-verify-public-ledger-bootstrap]
+    paths:
+      - .github/workflows/review-public-gallery-ledger-bootstrap.yml
+      - scripts/review_public_ledger_bootstrap.py
+      - scripts/test_review_public_ledger_bootstrap.py
+permissions:
+  contents: read
+jobs:
+  no-write-ledger-review:
+    if: github.repository == 'alroy214/Pointify'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548
+        with:
+          python-version: '3.12'
+      - name: Install existing pinned image dependency
+        run: python -m pip install --disable-pip-version-check 'Pillow==13.0.0'
+      - name: Verify exact-pair adoption and drift with no writes
+        env:
+          PYTHONPATH: scripts:prototypes/expert-community-publisher
+        run: python -m unittest discover -s scripts -p test_review_public_ledger_bootstrap.py
+      - name: Observe anonymous live GitHub inventory without adoption
+        env:
+          PYTHONPATH: scripts:prototypes/expert-community-publisher
+        run: python scripts/review_public_ledger_bootstrap.py

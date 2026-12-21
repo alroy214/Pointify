@@ -3,6 +3,7 @@ package com.alroy.pointify
 import android.os.Bundle
 import com.alroy.pointify.core.StudioStore
 import com.alroy.pointify.core.LocalImages
+import com.alroy.pointify.core.StudioBackupFiles
 import kotlinx.coroutines.flow.first
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -26,6 +27,45 @@ class PreviewMintFrameOwnerDiagnosticTest {
     @Test
     fun observeMintAfterOneFreshSdkSignIn() {
         observe(signIn = true)
+    }
+
+    @Test
+    fun observeExistingNamedBackupTitlesWithoutRestoreOrPublication() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val target = instrumentation.targetContext
+        check(target.packageName == "com.alroy.pointify.preview")
+        check(instrumentation.context.packageName == "com.alroy.pointify.preview.test")
+        val preview = checkNotNull(loadPreviewCommunityConfig(target))
+        val output = runBlocking {
+            withTimeout(70_000) {
+                try {
+                    MintFrameOwnerDiagnostic.signInOnceFromAppPrivateInput(target, preview.firebase)
+                    val remote = MintFrameOwnerDiagnostic.readExistingNamedBackup(target, preview.firebase)
+                    val local = StudioStore(target).states.first().saved
+                    val names = listOf("Mint Frame", "Amber Cut", "Ivory Tide")
+                    fun flags(entries: List<com.alroy.pointify.core.SavedPointer>) =
+                        names.map { name ->
+                            val exact = entries.filter { it.name == name }
+                            exact.size == 1 && exact[0].createdLocally && exact[0].design.imageId == null
+                        }
+                    val named = remote.bytes?.let {
+                        NamedCursorBank.read(it, PrivateCursorAccount(remote.account.uid, remote.account.createdAtMillis))
+                    }.orEmpty()
+                    val profiles = named.map { profile ->
+                        flags(profile.archive.inputStream().use(StudioBackupFiles::read).metadata.saved)
+                    }
+                    val present = names.indices.map { i -> profiles.any { it[i] } }
+                    val same = profiles.count { flags -> flags.all { it } }
+                    fun mask(values: List<Boolean>) = values.joinToString("") { if (it) "1" else "0" }
+                    "local=${mask(flags(local))};backup=${mask(present)};same_profile=$same;bank=${if (remote.bytes == null) "missing" else "present"}"
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    error("Existing app backup inventory could not be verified; no changes attempted.")
+                }
+            }
+        }
+        instrumentation.sendStatus(2, Bundle().apply { putString("pointifyNamedBackupInventory", output) })
     }
 
     @Test

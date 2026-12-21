@@ -1,0 +1,64 @@
+name: Pointify editor replacement UI fixture
+on:
+  push:
+    branches: [review/pointify-regular-editor-update-ui-smoke]
+    paths: [.github/workflows/review-regular-editor-update-ui-smoke.yml]
+permissions:
+  contents: read
+jobs:
+  focused:
+    if: github.repository == 'alroy214/Pointify' && github.ref == 'refs/heads/review/pointify-regular-editor-update-ui-smoke'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+          ref: 8429adfb831166ba9a6390bb6ce0922cb75b6277
+      - name: Verify fixture-only source on the exact Preview base
+        env:
+          SOURCE: 8429adfb831166ba9a6390bb6ce0922cb75b6277
+          BASE: 4e0e858cf3a8d803f5111701746b1659cc9074fe
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test "$(git rev-parse HEAD^)" = "$BASE"
+          test "$(git diff --name-only HEAD^ HEAD)" = app/src/communityTablet/androidTest/com/alroy/pointify/EditorRegularReplacementActionTest.kt
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '9.3.1'
+          cache-disabled: true
+      - uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+      - name: Resolve the pinned Gradle plugin
+        run: bash scripts/ci-compose-marker-preflight.sh -PpointifyPreview=true
+      - name: Enable hosted hardware acceleration
+        run: sudo chmod a+rw /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: '35'
+          arch: x86_64
+          target: google_apis
+          script: |
+            adb shell wm size 1920x1200
+            adb shell wm density 240
+            gradle :app:connectedDebugAndroidTest -PpointifyPreview=true '-Pandroid.testInstrumentationRunnerArguments.class=com.alroy.pointify.EditorRegularReplacementActionTest#savedEditorUpdateInvokesOnlyExistingSlotAndHasNoCreateFallback'
+      - name: Require exactly the focused test to pass
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from xml.etree import ElementTree as ET
+          cases = [case for path in Path('app/build/outputs/androidTest-results').rglob('TEST-*.xml') for case in ET.parse(path).iter('testcase')]
+          assert len(cases) == 1, 'Expected exactly one instrumentation test'
+          case = cases[0]
+          assert case.get('classname') == 'com.alroy.pointify.EditorRegularReplacementActionTest'
+          assert case.get('name') == 'savedEditorUpdateInvokesOnlyExistingSlotAndHasNoCreateFallback'
+          assert not any(child.tag in {'failure', 'error', 'skipped'} for child in case)
+          PY

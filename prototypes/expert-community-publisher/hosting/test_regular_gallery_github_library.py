@@ -96,6 +96,33 @@ class LibraryRoutesTest(unittest.TestCase):
         } | (envelope or {}), lambda status, headers: response.append((status, dict(headers)))))
         return response[0] + (result,)
 
+    def test_gallery_app_may_read_only_the_manifest_and_bundle(self):
+        actor = "371642217"
+        reader = library._make_library(self.stage, self.jwks, enabled=True,
+                                       event_writer_actor_id=actor)
+        claims = {
+            "aud": library.EVENT_WRITER_AUDIENCE,
+            "workflow_ref": library.EVENT_WRITER_WORKFLOW,
+            "job_workflow_ref": library.EVENT_WRITER_WORKFLOW,
+            "environment": library.EVENT_WRITER_ENVIRONMENT,
+            "actor_id": actor,
+            "sub": library.CLAIMS["sub"].replace(library.ENVIRONMENT, library.EVENT_WRITER_ENVIRONMENT),
+        }
+        self.assertEqual("200 OK", self.request(library.MANIFEST_ROUTE, override=claims, mount=reader)[0])
+        self.assertEqual("200 OK", self.request(library.BUNDLE_ROUTE, override=claims, mount=reader)[0])
+        for route, content in ((library.ASSET_ROUTE, self.selector), (library.CATALOG_ROUTE, None),
+                               (library.BUNDLE_ROUTE, self.selector)):
+            with self.subTest(route=route, content=content is not None):
+                self.assertEqual("403 Forbidden", self.request(route, content, override=claims, mount=reader)[0])
+        self.assertEqual("403 Forbidden", self.request(library.MANIFEST_ROUTE, override=claims)[0])
+        for field, forged in (("actor_id", library.OWNER_ID), ("aud", library.WRITER_AUDIENCE),
+                              ("job_workflow_ref", library.WRITER_WORKFLOW), ("ref", "refs/heads/review"),
+                              ("repository_id", "999"), ("event_name", "pull_request")):
+            with self.subTest(field=field):
+                code, _, _ = self.request(library.MANIFEST_ROUTE, override=claims | {field: forged}, mount=reader)
+                self.assertEqual("403 Forbidden", code)
+        self.assertEqual(2, self.stage.call_count)
+
     def test_receives_manifest_and_current_exact_file_with_independent_fresh_stage(self):
         state, headers, body = self.request(library.MANIFEST_ROUTE)
         self.assertEqual(("200 OK", "application/json"), (state, headers["Content-Type"]))

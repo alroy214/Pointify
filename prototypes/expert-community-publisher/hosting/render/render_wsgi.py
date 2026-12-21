@@ -241,6 +241,7 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
                        and all(os.environ.get(key) == value for key, value in _PREVIEW_RENDER.items()))
 
     library_writer_enabled = library_enabled and os.getenv(_LIBRARY_WRITER_RUNTIME) == "1"
+    event_writer_enabled = library_enabled and os.getenv("POINTIFY_RENDER_GALLERY_EVENT_LIBRARY_OIDC_V1") == "1"
     migrate_enabled = (preview_enabled and os.getenv(_LEGACY_MIGRATION_RUNTIME) == "1"
                        and all(os.environ.get(key) == value for key, value in _PREVIEW_RENDER.items()))
 
@@ -362,7 +363,8 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
         return make_github_gallery_library(db_for_library, enabled=True, backend_diagnostic=_library_backend_denial,
                                            read_legacy_asset_batch=read_legacy_asset_batch, writer_enabled=library_writer_enabled,
                                            expert_guest_read=lambda ident: _read_installed_guest_expert(client, ident),
-                                           discovery_factory=db_for_library)
+                                           discovery_factory=db_for_library,
+                                           event_writer_actor_id="371642217" if event_writer_enabled else None)
 
     def library(env, start):
         try:

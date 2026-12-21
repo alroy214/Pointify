@@ -42,6 +42,7 @@ internal fun StudioCustomizeScreen(
     publishDraft: (() -> Unit)? = null,
     communityBlocker: Int? = null,
     communityStatus: Int? = null,
+    vectorCommunityState: StudioEditorCommunityState? = null,
     verifiedGenerated: Boolean = false,
     displayScaling: @Composable () -> Unit
 ) {
@@ -56,13 +57,15 @@ internal fun StudioCustomizeScreen(
             importDesign,
             aiDesigner = { AiDesignerEntry(images, actions.enabled, edit) },
             shareMenu = {
-                EditorShareMenu(
+                EditorCommunityShareMenu(
                     profile,
                     actions,
                     shareImage,
-                    communityShareAction(communityStatus, publishDraft, profile, draft, actions),
+                    draft,
+                    publishDraft,
                     communityBlocker,
-                    communityStatus
+                    communityStatus,
+                    vectorCommunityState
                 )
             },
             exportMenu = { EditorExportMenu(profile, actions, exportImage, exportAnimation) }
@@ -74,14 +77,7 @@ internal fun StudioCustomizeScreen(
     if (wide) {
         Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Hero(
-                    draft,
-                    images,
-                    false,
-                    verifiedGenerated = verifiedGenerated,
-                    headerActions = historyActions,
-                    tryAction = tryAction
-                )
+                StudioCustomizeHero(draft, images, verifiedGenerated, historyActions, tryAction)
                 Precision(draft, images, edit, anchor(DetailAnchor.Precision))
                 displayScaling()
             }
@@ -90,18 +86,29 @@ internal fun StudioCustomizeScreen(
             }
         }
     } else {
-        Hero(
-            draft,
-            images,
-            false,
-            verifiedGenerated = verifiedGenerated,
-            headerActions = historyActions,
-            tryAction = tryAction
-        )
+        StudioCustomizeHero(draft, images, verifiedGenerated, historyActions, tryAction)
         EditorControls(draft, edit, anchor(DetailAnchor.Shape))
         Precision(draft, images, edit, anchor(DetailAnchor.Precision))
         displayScaling()
     }
+}
+
+@Composable
+private fun StudioCustomizeHero(
+    draft: PointerDesign,
+    images: LocalImages,
+    verifiedGenerated: Boolean,
+    historyActions: @Composable () -> Unit,
+    tryAction: @Composable () -> Unit
+) {
+    Hero(
+        draft,
+        images,
+        false,
+        verifiedGenerated = verifiedGenerated,
+        headerActions = historyActions,
+        tryAction = tryAction
+    )
 }
 
 @Composable
@@ -118,15 +125,46 @@ private fun StudioCustomizeHeader(reset: () -> Unit) {
     }
 }
 
+@Composable
+private fun EditorCommunityShareMenu(
+    profile: SavedPointer?,
+    actions: DesignActions,
+    shareImage: () -> Unit,
+    draft: PointerDesign,
+    publishDraft: (() -> Unit)?,
+    communityBlocker: Int?,
+    communityStatus: Int?,
+    vectorCommunityState: StudioEditorCommunityState?
+) {
+    EditorShareMenu(
+        profile,
+        actions,
+        shareImage,
+        communityShareAction(
+            vectorCommunityState,
+            communityStatus,
+            publishDraft,
+            profile,
+            draft,
+            actions
+        ),
+        communityBlocker,
+        communityStatus,
+        vectorCommunityState?.actionLabel
+    )
+}
+
 private fun communityShareAction(
+    vector: StudioEditorCommunityState?,
     communityStatus: Int?,
     publishDraft: (() -> Unit)?,
     profile: SavedPointer?,
     draft: PointerDesign,
     actions: DesignActions
-): (() -> Unit)? {
-    if (communityStatus != null) return null
-    return publishDraft ?: profile?.takeIf { it.design == draft }?.let(actions::publishAction)
+): (() -> Unit)? = when {
+    vector?.action != null -> vector.action
+    vector?.allowNew == false || (vector == null && communityStatus != null) -> null
+    else -> publishDraft ?: profile?.takeIf { it.design == draft }?.let(actions::publishAction)
 }
 
 internal fun communityShareBlocker(

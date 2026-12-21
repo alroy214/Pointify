@@ -7,16 +7,16 @@ import android.graphics.drawable.Drawable
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -27,21 +27,25 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.alroy.pointify.community.CommunityGalleryTileGap
+import com.alroy.pointify.community.CommunityGalleryTileWidth
 import com.alroy.pointify.community.CommunityMotion
+import com.alroy.pointify.community.firebase.ExpertGuestCredit
 import com.alroy.pointify.community.firebase.ExpertGuestRecipe
 import com.alroy.pointify.community.firebase.ExpertRecipePublicationClient
 import com.alroy.pointify.community.firebase.FirebaseExpertImageStars
 import com.alroy.pointify.community.firebase.readExpertGuestCandidateKind
 import com.alroy.pointify.community.firebase.readExpertGuestCandidates
+import com.alroy.pointify.community.firebase.readExpertGuestCredit
 import com.alroy.pointify.community.firebase.readExpertGuestImagePage
 import com.alroy.pointify.community.firebase.readExpertGuestPng
 import com.alroy.pointify.community.firebase.readExpertGuestRecipe
+import com.alroy.pointify.community.firebase.resolveExpertGuestPageAssets
 import com.alroy.pointify.engine.CursorGif
 import java.io.IOException
 import java.net.URI
@@ -66,6 +70,7 @@ internal interface ExpertGuestSource {
     val canShare: Boolean
     suspend fun recent(): List<ExpertGuestRecipe>
     suspend fun guest(record: ExpertGuestRecipe): ByteArray
+    suspend fun credit(record: ExpertGuestRecipe): ExpertGuestCredit? = null
     fun publicMediaLink(record: ExpertGuestRecipe): String
 }
 
@@ -106,12 +111,7 @@ internal class FirestoreExpertGuestSource : ExpertGuestSource {
         coroutineScope {
             val page = readExpertGuestImagePage(cursor)
             require(page.next?.let(acceptNext) != false)
-            val records = page.ids.chunked(4).flatMap { group ->
-                group.map { opaqueId ->
-                    async { readExpertGuestRecipe(opaqueId)?.let { it to opaqueId } }
-                }.awaitAll().filterNotNull()
-            }
-            require(records.distinctBy { it.first.id }.size == records.size)
+            val records = resolveExpertGuestPageAssets(page.ids)
             if (cursor == null) active = emptyMap()
             require(records.none { (recipe, _) -> active.keys.any { it.id == recipe.id } })
             active = active + records
@@ -120,6 +120,11 @@ internal class FirestoreExpertGuestSource : ExpertGuestSource {
 
     override suspend fun guest(record: ExpertGuestRecipe): ByteArray =
         readExpertGuestPng(requireNotNull(active[record]), record)
+
+    override suspend fun credit(record: ExpertGuestRecipe): ExpertGuestCredit? {
+        val opaqueId = active[record] ?: return null
+        return readExpertGuestCredit(opaqueId, record)
+    }
 
     override fun publicMediaLink(record: ExpertGuestRecipe): String =
         error("A Firestore asset is not a public share link.")
@@ -192,39 +197,38 @@ internal fun ExpertGuestGallery(
     val favorites = rememberExpertImageFavorites()
     val client = images?.source ?: feed.client
     val recent = if (images != null) images.recent else feed.recent
+    val mediaRevision = images?.revision ?: recent
+    val thumbnails = remember(client, mediaRevision) { client?.let(::ExpertGuestThumbnails) }
+    val share = client?.let { rememberExpertImageShare(it) }.takeIf { client?.canShare == true }
     var selected by remember(feed, motion, revision) {
         mutableStateOf<ExpertGuestRecipe?>(null)
     }
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("community-expert-v2-gallery"),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(CommunityGalleryTileWidth),
+        modifier = Modifier.fillMaxSize().padding(
+            horizontal = 16.dp
+        ).testTag("community-expert-v2-gallery"),
+        horizontalArrangement = Arrangement.spacedBy(CommunityGalleryTileGap),
+        verticalArrangement = Arrangement.spacedBy(CommunityGalleryTileGap)
     ) {
-        ExpertGalleryHeader(recent?.isSuccess == true, images != null)
-        if (motion == CommunityMotion.IMAGES) ExpertImageFavoritesShelf(favorites)
-        when {
-            client == null -> Text(stringResource(R.string.expert_v2_source_disabled))
-            recent == null -> CircularProgressIndicator()
-            recent.isFailure -> {
-                Text(stringResource(R.string.expert_v2_unavailable))
-                ExpertGuestRetry(feed, images, revision)
-            }
-            else -> {
-                val records = recent.getOrThrow().filter {
-                    motion.acceptsTrustedArt(it.mime) && it.id !in feed.invalidAnimations
-                }
-                GuestRecipeCards(
-                    client,
-                    records,
-                    motion,
-                    images?.revision ?: recent,
-                    favorites,
-                    stars
-                ) {
-                    selected = it
-                }
-                if (images != null) ExpertOlderImages(images)
+        item(span = { GridItemSpan(maxLineSpan) }, key = "expert-header") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ExpertGalleryHeader(recent?.isSuccess == true, images != null)
+                if (motion == CommunityMotion.IMAGES) ExpertImageFavoritesShelf(favorites)
             }
         }
+        expertGalleryResults(
+            recent,
+            thumbnails,
+            motion,
+            favorites,
+            stars,
+            share,
+            feed.invalidAnimations,
+            images,
+            { selected = it },
+            retry = { ExpertGuestRetry(feed, images, revision) }
+        )
     }
     if (client != null) {
         selected?.let { current ->
@@ -233,47 +237,52 @@ internal fun ExpertGuestGallery(
     }
 }
 
-@Composable
-private fun ExpertGalleryHeader(showBadge: Boolean, paged: Boolean) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Text(
-            stringResource(R.string.expert_v2_recent),
-            style = MaterialTheme.typography.titleMedium
-        )
-        if (showBadge) {
-            Surface(
-                shape = MaterialTheme.shapes.small,
-                color = MaterialTheme.colorScheme.secondaryContainer
-            ) {
-                Text(
-                    stringResource(R.string.expert_v2_ai_badge),
-                    Modifier.testTag(
-                        "community-trusted-ai"
-                    ).padding(horizontal = 8.dp, vertical = 4.dp),
-                    style = MaterialTheme.typography.labelSmall
-                )
+private fun LazyGridScope.expertGalleryResults(
+    recent: Result<List<ExpertGuestRecipe>>?,
+    thumbnails: ExpertGuestThumbnails?,
+    motion: CommunityMotion,
+    favorites: ExpertImageFavoritesUi,
+    stars: FirebaseExpertImageStars?,
+    share: ((ExpertGuestRecipe) -> Unit)?,
+    invalidAnimations: Set<String>,
+    images: ExpertImagePager?,
+    onSelect: (ExpertGuestRecipe) -> Unit,
+    retry: @Composable () -> Unit
+) {
+    when {
+        thumbnails == null -> item(span = { GridItemSpan(maxLineSpan) }) {
+            Text(stringResource(R.string.expert_v2_source_disabled))
+        }
+        recent == null -> item(span = { GridItemSpan(maxLineSpan) }) { CircularProgressIndicator() }
+        recent.isFailure -> item(span = { GridItemSpan(maxLineSpan) }) {
+            Column {
+                Text(stringResource(R.string.expert_v2_unavailable))
+                retry()
+            }
+        }
+        else -> {
+            val records = recent.getOrThrow().filter {
+                motion.acceptsTrustedArt(it.mime) && it.id !in invalidAnimations
+            }
+            guestRecipeCards(records, motion, thumbnails, favorites, stars, share) {
+                onSelect(it)
+            }
+            if (images != null && (images.hasOlder || images.olderLoading)) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "expert-history") {
+                    ExpertOlderImages(images)
+                }
             }
         }
     }
-    if (!paged) {
-        Text(
-            stringResource(R.string.expert_v2_recent_only),
-            style = MaterialTheme.typography.bodySmall
-        )
-    }
 }
 
-@Composable
-private fun GuestRecipeCards(
-    client: ExpertGuestSource,
+private fun LazyGridScope.guestRecipeCards(
     records: List<ExpertGuestRecipe>,
     motion: CommunityMotion,
-    revision: Any,
+    thumbnails: ExpertGuestThumbnails,
     favorites: ExpertImageFavoritesUi,
     stars: FirebaseExpertImageStars?,
+    share: ((ExpertGuestRecipe) -> Unit)?,
     onSelect: (ExpertGuestRecipe) -> Unit
 ) {
     if (records.isEmpty()) {
@@ -282,30 +291,26 @@ private fun GuestRecipeCards(
         } else {
             R.string.expert_v2_empty_images
         }
-        Text(stringResource(empty))
+        item(span = { GridItemSpan(maxLineSpan) }) { Text(stringResource(empty)) }
         return
     }
-    val share = rememberExpertImageShare(client)
-    val thumbnails = remember(client, revision) { ExpertGuestThumbnails(client) }
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        itemsIndexed(records, key = { _, item -> item.id }) { index, item ->
-            if (item.mime == "image/png") {
-                GuestPngCard(
-                    thumbnails,
-                    index,
-                    item,
-                    favorites,
-                    stars,
-                    { onSelect(item) },
-                    share = if (client.canShare) ({ share(item) }) else null
-                )
-            } else {
-                OutlinedButton(
-                    onClick = { onSelect(item) },
-                    modifier = Modifier.testTag("community-expert-v2-entry")
-                ) {
-                    Text(stringResource(guestLabel(item), index + 1))
-                }
+    itemsIndexed(records, key = { _, item -> item.id }) { index, item ->
+        if (item.mime == "image/png") {
+            GuestPngCard(
+                thumbnails,
+                index,
+                item,
+                favorites,
+                stars,
+                { onSelect(item) },
+                share = share?.let { action -> { action(item) } }
+            )
+        } else {
+            OutlinedButton(
+                onClick = { onSelect(item) },
+                modifier = Modifier.testTag("community-expert-v2-entry")
+            ) {
+                Text(stringResource(guestLabel(item), index + 1))
             }
         }
     }
@@ -355,8 +360,15 @@ private fun GuestPngCard(
     val thumbnail by produceState<Result<Bitmap>?>(null, thumbnails, item) {
         value = guestRead { thumbnails.load(item) }
     }
+    val credit by produceState<ExpertGuestCredit?>(null, thumbnails, item, thumbnail?.isSuccess) {
+        value = null
+        if (thumbnail?.isSuccess == true) {
+            value = guestRead { thumbnails.credit(item) }.getOrNull()
+        }
+    }
     ExpertGuestImageTile(
-        label = stringResource(guestLabel(item), index + 1),
+        label = credit?.title ?: stringResource(guestLabel(item), index + 1),
+        creator = credit?.creator,
         thumbnail = thumbnail,
         open = open,
         share = share,

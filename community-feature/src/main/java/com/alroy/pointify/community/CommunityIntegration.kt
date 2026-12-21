@@ -13,6 +13,7 @@ data class OwnPublication(
     val canRestore: Boolean = false,
     val draftPublishRevision: String? = null,
     val incarnation: String? = null,
+    val sourceRevision: String? = null,
 ) {
     init { require(id.isNotBlank() && slot in 1..10 && title.isNotBlank()) }
 }

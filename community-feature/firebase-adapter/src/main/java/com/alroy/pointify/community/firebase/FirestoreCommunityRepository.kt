@@ -529,6 +529,9 @@ class FirestoreCommunityRepository internal constructor(
                     canRestore = manualHidePrior(doc, generation) != null,
                     draftPublishRevision = if (thumbnail != null) draftPublishRevision(doc) else null,
                     incarnation = publicationIncarnation(doc),
+                    sourceRevision = doc.getTimestamp("updatedAt")?.let {
+                        java.time.Instant.ofEpochSecond(it.seconds, it.nanoseconds.toLong()).toString()
+                    },
                 )
             }
         } catch (e: com.google.firebase.firestore.FirebaseFirestoreException) {

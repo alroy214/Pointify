@@ -11,7 +11,9 @@ import com.alroy.pointify.designer.CommunityExpertRecipe
 import com.alroy.pointify.designer.ExpertLocalName
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun MountBackgroundStudioShares(
@@ -62,12 +64,17 @@ private fun startVectorShare(
         val uid = checkNotNull(request.uid)
         state.requireShareOwner(owner, uid)
         val source = checkNotNull(state.bridge.reviewStudioVector(request.profile))
-        if (hasKnownPublishedLink(context, uid, request.profile.id, source.id)) {
+        if (hasStoredPublicationLink(context, uid, request.profile.id)) {
             beforeWrite()
             error("Verify the existing publication rather than creating a duplicate")
         }
         val transfer = checkNotNull(state.controllers).transfer
         val published = transfer.publishExplicitOwnedShape(source) {
+            state.requireShareOwner(owner, uid)
+            check(!hasStoredPublicationLink(context, uid, request.profile.id))
+            withContext(Dispatchers.IO) {
+                markStudioPublicationPending(context, uid, request.profile.id)
+            }
             state.requireShareOwner(owner, uid)
             beforeWrite()
         }

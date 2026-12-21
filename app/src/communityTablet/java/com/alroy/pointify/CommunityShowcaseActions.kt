@@ -396,7 +396,7 @@ private fun confirmedStarScale(id: String, stamp: Int, starred: Boolean): Float 
 }
 
 @Composable
-private fun StarGlyph(starred: Boolean, pending: Boolean, enabled: Boolean) {
+internal fun StarGlyph(starred: Boolean, pending: Boolean, enabled: Boolean) {
     if (pending) {
         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
         return

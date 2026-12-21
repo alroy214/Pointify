@@ -61,13 +61,7 @@ internal fun CommunityStudioScope(
         NativeHostState(
             store,
             images,
-            if (config?.expertMediaEnabled ==
-                true
-            ) {
-                ExpertCommunityShelf()
-            } else {
-                null
-            },
+            config?.takeIf { it.expertMediaEnabled }?.let { ExpertCommunityShelf() },
             config?.expertPublicationOrigin?.takeIf { config.expertRecipeQueueEnabled },
             firestoreExpertVisibilityEnabled = config?.firestoreExpertVisibilityEnabled == true,
             firestoreExpertImagePagingEnabled = config?.firestoreExpertImagePagingEnabled == true
@@ -104,6 +98,9 @@ internal fun CommunityStudioScope(
             { profile -> rememberExactExpertStudioReceipt(state, profile) },
         LocalStudioCommunityStatus provides
             { profile, expert -> StudioCommunityStatus(state, profile, expert) },
+        LocalStudioEditorCommunityState provides { profile, exact ->
+            editorVectorCommunityState(state, profile, exact)
+        },
         LocalPublishedLibraryResolver provides { profiles -> linkedLibraryLabels(state, profiles) },
         LocalStageCommunityExpertRecipe provides recipeShare,
         content = {

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cursor_motion_off">כבוי</string>
+    <string name="cursor_motion_while_moving">רק בזמן תנועה</string>
+    <string name="cursor_motion_also_at_rest">גם במנוחה</string>
+    <string name="cursor_motion_window_hint">תנועת העכבר מזוהה רק כשהסמן בתוך החלון של פוינטיפי.</string>
+</resources>

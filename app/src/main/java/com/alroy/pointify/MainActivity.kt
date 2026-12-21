@@ -6,7 +6,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -53,7 +52,7 @@ import kotlinx.coroutines.launch
 
 private const val POINTIFY_PROFILE_MIME = "application/vnd.pointify.profile+json"
 
-class MainActivity : ComponentActivity() {
+class MainActivity : MouseMotionActivity() {
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(legacyAppLanguageContext(newBase))
     }
@@ -183,6 +182,7 @@ class MainActivity : ComponentActivity() {
             lateinit var controls: StillImageCursorControls
             controls = StillImageCursorControls(
                 startCursor = controller::start,
+                startMode = controller::start,
                 stop = { key ->
                     lifecycleScope.launch {
                         recoverOperation<Unit>(onFailure = {
@@ -191,7 +191,7 @@ class MainActivity : ComponentActivity() {
                                 R.string.error_rollback_pointer,
                                 Toast.LENGTH_LONG
                             ).show()
-                        }) { controller.stop(key) }
+                        }) { if (controls.isOff(key)) controller.stop(key) }
                     }
                 },
                 onSelected = { key ->
@@ -203,7 +203,7 @@ class MainActivity : ComponentActivity() {
                                 Toast.LENGTH_LONG
                             ).show()
                         }) {
-                            controller.startIfApplied(key) { controls.selected(it.design) }
+                            controller.startIfApplied(key) { controls.mode(it.design) }
                         }
                     }
                 }

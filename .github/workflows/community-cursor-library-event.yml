@@ -34,3 +34,33 @@ jobs:
             exit 1
           fi
           echo 'Verified Pointify Gallery App dispatch; no gallery write was performed.'
+  stage-public-gallery:
+    needs: prove-dispatch
+    if: needs.prove-dispatch.result == 'success' && vars.POINTIFY_LIBRARY_EVENT_STAGE_ENABLED == '1'
+    concurrency:
+      group: pointify-cursor-library-writer
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: pointify-preview-cursor-library-event-writer
+    permissions:
+      contents: write
+      id-token: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548 # v6.1.0
+        with:
+          python-version: '3.12'
+      - name: Install existing pinned image dependency
+        run: python -m pip install --disable-pip-version-check 'Pillow==13.0.0'
+      - name: Stage an exact verified public gallery candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          POINTIFY_LIBRARY_WAKE: ${{ inputs.wake }}
+          PYTHONDONTWRITEBYTECODE: '1'
+          PYTHONPATH: scripts:prototypes/expert-community-publisher
+        run: python scripts/stage_event_cursor_library_workflow.py

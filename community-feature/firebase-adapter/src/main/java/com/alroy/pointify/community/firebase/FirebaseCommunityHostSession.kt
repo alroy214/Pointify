@@ -38,6 +38,7 @@ class FirebaseCommunityHostSession(
     expertPublicationOrigin: String? = null,
     private val nativeSparkErasure: ((FirebaseAuth, String) -> NativeSparkErasureSession?)? = null,
     private val nativeSparkApplication: FirebaseSparkApplicationErasure? = null,
+    enableRegularPublicationReceipts: Boolean = false,
     private val onSessionInvalidated: () -> Unit
 ) {
     private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -49,7 +50,7 @@ class FirebaseCommunityHostSession(
         CanonicalExpertPublication(URI(origin), ::publicationSession)
     }
     private val session =
-        FirebaseCommunitySession(app, environment, expertCatalogSource, sparkAssetIds)
+        FirebaseCommunitySession(app, environment, expertCatalogSource, sparkAssetIds, enableRegularPublicationReceipts)
     private val recipeQueue by lazy {
         FirebaseExpertRecipeQueue(FirebaseFirestore.getInstance(app))
     }

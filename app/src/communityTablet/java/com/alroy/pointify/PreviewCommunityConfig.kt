@@ -15,7 +15,8 @@ internal class PreviewCommunityConfig(
     val expertPublicationOrigin: String?,
     val sparkExpertAssetIds: List<String>,
     val expertRecipeQueueEnabled: Boolean,
-    val nativeVisibilityOrigin: String?
+    val nativeVisibilityOrigin: String?,
+    val regularPublicationReceiptsEnabled: Boolean = false,
 )
 
 /** Only the opt-in Preview ships client configuration. Missing or mismatched configuration fails closed. */
@@ -53,6 +54,7 @@ internal fun loadPreviewCommunityConfig(context: Context): PreviewCommunityConfi
         (json.opt("nativeVisibilityOrigin") as? String).takeIf {
             json.opt("enableNativeVisibility") ==
                 true
-        }
+        },
+        json.opt("enableRegularPublicationReceipts") == true,
     )
 }.getOrNull()

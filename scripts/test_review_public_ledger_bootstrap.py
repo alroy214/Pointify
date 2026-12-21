@@ -18,7 +18,7 @@ class PublicLedgerBootstrapTest(TestCase):
         self.public = ("a" * 40, 17,
                        f"[known](cursors/{self.current}.md)\n[older](cursors/{self.orphan}.md)\n",
                        {stem: f"{LIBRARY_RELEASE}{stem}.png\n{LIBRARY_RELEASE}{stem}.pointify\n"
-                        for stem in (self.current, self.orphan)}, self.files)
+                        for stem in (self.current, self.orphan)}, self.files, False)
 
     def inspect(self, read=None, fresh=None):
         return inspect_bootstrap(self.bundle, assert_fresh=fresh or (lambda: None),
@@ -45,6 +45,11 @@ class PublicLedgerBootstrapTest(TestCase):
             calls = iter([self.public, current])
             with self.assertRaises(Unavailable):
                 self.inspect(lambda: next(calls))
+
+    def test_existing_or_unread_ledger_never_bootstraps(self):
+        for seen in (True, None):
+            with self.assertRaises(Unavailable):
+                self.inspect(lambda: self.public[:5] + (seen,))
 
     def test_stale_canonical_source_stops_even_exact_public_pairs(self):
         def stale():

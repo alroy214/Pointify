@@ -54,13 +54,16 @@ def inspect_bootstrap(bundle, *, assert_fresh, read_public_context):
     `bundle` must come from the existing in-process OIDC-authenticated complete
     current snapshot adapter, not an action parameter or an external JSON file.
     `assert_fresh` must revalidate the same exact Render manifest. The public
-    reader returns a fresh immutable main/release snapshot on every call.
+    reader returns a fresh immutable main/release snapshot on every call,
+    with a sixth flag set to False only for an exact missing public ledger.
     """
     if type(bundle) is not tuple or not callable(assert_fresh) or not callable(read_public_context):
         raise Unavailable()
     _, expected, payloads = _manifest(lambda: bundle)
     first = read_public_context()
-    _, release_id, inventory, linked, browsed, paired = _public_context(first)
+    if type(first) is not tuple or len(first) != 6 or first[5] is not False:
+        raise Unavailable()  # not an initial bootstrap; never replace an existing or unknown ledger
+    _, release_id, inventory, linked, browsed, paired = _public_context(first[:5])
     eligible = {}
     canonical = {name.rsplit(".", 1)[0] for name in expected}
     for stem in sorted(canonical & linked):

@@ -22,4 +22,7 @@ if [[ "${POINTIFY_RENDER_GALLERY_APP_PROOF_ONCE:-}" == 1 ]]; then
   ( timeout --kill-after=2s 14s python -I -c 'import runpy,sys; from pathlib import Path; src=Path(sys.argv[1]).resolve(); sys.path.insert(0,str(src.parent)); runpy.run_path(str(src),run_name="__main__")' "${BASH_SOURCE[0]%/*}/gallery_event_app_sender.py" ) 2>/dev/null &
 fi
 cd "$r/.pointify-render-worker"
+if [[ -n "${POINTIFY_LEGACY_CREATORS_APPLY_COMMIT:-}" ]]; then
+  ( timeout --kill-after=2s 72s python -m legacy_creator_migration ) 2>/dev/null &
+fi
 exec python -m gunicorn -c render-gunicorn.conf.py 'render_wsgi:create_app()'

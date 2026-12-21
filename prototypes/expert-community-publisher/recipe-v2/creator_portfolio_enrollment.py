@@ -122,6 +122,93 @@ def capture_creator_enrollment(
     ]
 
 
+def _legacy_creator_identity(db, tx, alias):
+    if getattr(db, "prefix", None) != PREFIX or not tx or not _check(alias, ALIAS):
+        raise CreatorEnrollmentUnavailable()
+    binding, card, cfg = db.read(
+        tx, ("publicCreatorIndexBindings", alias), ("publicCreatorProfiles", alias), ("config", "community"),
+        require_complete=True,
+    )
+    if binding is None or card is None or cfg is None or cfg.fields.get("publicCreatorSplitEnabled") is not True:
+        raise CreatorEnrollmentUnavailable()
+    data = binding.fields
+    items = data.get("items")
+    uid = data.get("uid")
+    if (set(data) != {"schema", "uid", "generation", "vectorMarker", "ownerMarker", "items"}
+            or type(data["schema"]) is not int or data["schema"] != 1 or not _check(uid, UID)
+            or type(data["generation"]) is not int
+            or type(data["vectorMarker"]) is not bool or type(data["ownerMarker"]) is not bool
+            or type(items) is not list or not 1 <= len(items) <= 2
+            or not all(_check(item, ALIAS) for item in items) or len(set(items)) != len(items)):
+        raise CreatorEnrollmentUnavailable()
+    generation, name = _owner(db, tx, uid)
+    if data["generation"] != generation or card.fields != {"alias": alias, "name": name, "items": items}:
+        raise CreatorEnrollmentUnavailable()
+    markers = db.read(tx, ("communityVectorAccountVisibility", uid), ("communityVectorOwnerVisibility", uid),
+                      mask=["state"], require_complete=True)
+    if any((marker is not None) is not data[flag] or
+           (marker is not None and marker.fields.get("state") != "visible")
+           for marker, flag in zip(markers, ("vectorMarker", "ownerMarker"), strict=True)):
+        raise CreatorEnrollmentUnavailable()
+
+    for item in items:
+        item_binding, label = db.read(
+            tx, ("publicCreatorIndexBindings", alias, "items", item),
+            ("publicCreatorProfiles", alias, "items", item), require_complete=True,
+        )
+        if item_binding is None or label is None:
+            continue
+        inner = item_binding.fields
+        slot = inner.get("slot")
+        published = inner.get("publishedAt")
+        if (set(inner) != {"schema", "uid", "generation", "slot", "publishedAt", "vectorMarker", "ownerMarker"}
+                or any(type(inner[k]) is not type(data[k]) or inner[k] != data[k]
+                       for k in ("schema", "uid", "generation", "vectorMarker", "ownerMarker"))
+                or type(slot) is not str or re.fullmatch(r"(?:10|[1-9])", slot) is None
+                or type(published) is not Timestamp or label.fields != {"id": item, "title": "Pointer " + slot}):
+            continue
+        (design,) = db.read(tx, ("designs", uid + "_" + slot),
+                           mask=["ownerUid", "slot", "status", "version", "hasImage", "publishedAt", "title"],
+                           require_complete=True)
+        if (design is not None and design.fields == {
+            "ownerUid": uid, "slot": slot, "status": "published", "version": 1, "hasImage": False,
+            "publishedAt": published, "title": "Pointer " + slot,
+        } and type(design.fields["version"]) is int):
+            return uid, generation, name
+    raise CreatorEnrollmentUnavailable()
+
+
+def enroll_existing_public_creator(db, alias, *, new_key=token_bytes):
+    """Explicit operator-only migration; never invoked by the public GET handler."""
+    def migrate(tx):
+        uid, generation, name = _legacy_creator_identity(db, tx, alias)
+        owner_path = _private_owner_path(uid, generation)
+        owner, reverse = db.read(tx, owner_path, _alias_path(alias), require_complete=True)
+        if owner is not None:
+            canonical = owner.fields.get("alias")
+            if not _check(canonical, ALIAS):
+                raise CreatorEnrollmentUnavailable()
+            if canonical == alias:
+                _scope(alias, owner, reverse, uid, generation, name)
+            else:
+                if reverse is not None:
+                    raise CreatorEnrollmentUnavailable()
+                (canonical_reverse,) = db.read(tx, _alias_path(canonical), require_complete=True)
+                _scope(canonical, owner, canonical_reverse, uid, generation, name)
+            return "existing", []
+        if reverse is not None:
+            raise CreatorEnrollmentUnavailable()
+        key = new_key(32)
+        if type(key) is not bytes or len(key) != 32:
+            raise CreatorEnrollmentUnavailable()
+        return "linked", [
+            db.write(owner_path, {"alias": alias, "cursorKey": key}, exists=False),
+            db.write(_alias_path(alias), {"uid": uid, "generation": generation}, exists=False),
+        ]
+
+    return db.transact(migrate)
+
+
 def resolve_creator_enrollment(db, tx, alias):
     """Private server lookup, not public eligibility; don't serialize this object.
 
@@ -131,7 +218,18 @@ def resolve_creator_enrollment(db, tx, alias):
     if getattr(db, "prefix", None) != PREFIX or not tx or not _check(alias, ALIAS):
         raise CreatorEnrollmentUnavailable()
     reverse, = db.read(tx, _alias_path(alias), require_complete=True)
-    if reverse is None or reverse.fields.keys() != {"uid", "generation"}:
+    if reverse is None:
+        legacy_uid, legacy_generation, legacy_name = _legacy_creator_identity(db, tx, alias)
+        (canonical_owner,) = db.read(tx, _private_owner_path(legacy_uid, legacy_generation), require_complete=True)
+        canonical = canonical_owner.fields.get("alias") if canonical_owner else None
+        if not _check(canonical, ALIAS) or canonical == alias:
+            raise CreatorEnrollmentUnavailable()
+        (canonical_reverse,) = db.read(tx, _alias_path(canonical), require_complete=True)
+        canonical_scope = _scope(
+            canonical, canonical_owner, canonical_reverse, legacy_uid, legacy_generation, legacy_name,
+        )
+        return PrivateCreatorScope(alias, legacy_uid, legacy_generation, legacy_name, canonical_scope.cursor_key)
+    if reverse.fields.keys() != {"uid", "generation"}:
         raise CreatorEnrollmentUnavailable()
     uid = reverse.fields.get("uid")
     generation, name = _owner(db, tx, uid)

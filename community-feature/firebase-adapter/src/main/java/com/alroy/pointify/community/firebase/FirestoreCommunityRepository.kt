@@ -556,7 +556,14 @@ class FirestoreCommunityRepository internal constructor(
         diagnosticStage(OwnerProofStage.CLASSIFICATION)
         val observation = classifyApprovedMintFrame(snapshot, recipe)
         val hasNearMatch = snapshot.any { recipe.suspicious(it.pointer) && !recipe.matches(it.pointer) }
-        if (guestProof != null && requiresOwnerRecipeConflict(observation, hasNearMatch)) {
+        val geometryOnly = guestProof != null && observation == MintFrameObservation.NotObserved &&
+            singlePublishedGeometryNeighbor(snapshot, recipe)
+        if (geometryOnly) {
+            diagnosticStage(OwnerProofStage.INVENTORY)
+            if ((1..10).mapNotNull { readSlot(it) } != snapshot) return MintFrameObservation.Unproven
+            assertExactProfile()
+        }
+        if (guestProof != null && !geometryOnly && requiresOwnerRecipeConflict(observation, hasNearMatch)) {
             diagnosticStage(OwnerProofStage.NEAR_VECTOR)
             if ((1..10).mapNotNull { readSlot(it) } != snapshot) return MintFrameObservation.Unproven
             assertExactProfile()

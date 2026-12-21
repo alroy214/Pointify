@@ -106,3 +106,17 @@ internal fun requiresOwnerRecipeConflict(
     hasNearMatch: Boolean,
 ): Boolean = observation == MintFrameObservation.Unproven ||
     (observation == MintFrameObservation.NotObserved && hasNearMatch)
+
+/** Owner-approved protected serial preflight only. It never changes an existing publication. */
+internal fun singlePublishedGeometryNeighbor(rows: List<MintFrameSlot>, recipe: ApprovedOwnerRecipe): Boolean {
+    if (classifyApprovedMintFrame(rows, recipe) != MintFrameObservation.NotObserved) return false
+    val row = rows.filter { recipe.suspicious(it.pointer) }.singleOrNull() ?: return false
+    val at = row.publishedSeconds ?: return false
+    val nanos = row.publishedNanos ?: return false
+    val p = row.pointer
+    return row.status == "published" && row.createdSeconds > 0 && row.createdNanos in 0..999999999 &&
+        nanos in 0..999999999 && (at > row.createdSeconds || (at == row.createdSeconds && nanos >= row.createdNanos)) &&
+        p.shape == recipe.shape && p.fill == recipe.fill && p.outline == recipe.outline &&
+        p.opacity.toFloat() == 1f && p.x.toFloat() == recipe.x && p.y.toFloat() == recipe.y &&
+        (p.size.toFloat() != recipe.size || p.stroke.toFloat() != recipe.stroke)
+}

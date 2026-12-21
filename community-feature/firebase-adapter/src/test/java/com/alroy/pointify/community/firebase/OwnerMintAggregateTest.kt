@@ -49,6 +49,17 @@ class OwnerMintAggregateTest {
         }
     }
 
+    @Test fun onlyOnePublishedSizeOrStrokeNeighborCanProceedToOrdinaryPublish() {
+        val near = row(1, "published", mint.copy(stroke = 2.404)).copy(publishedSeconds = 2, publishedNanos = 0)
+        val recipe = ApprovedOwnerRecipe.MINT
+        assertTrue(singlePublishedGeometryNeighbor(listOf(near), recipe))
+        assertFalse(singlePublishedGeometryNeighbor(listOf(near.copy(status = "draft")), recipe))
+        assertFalse(singlePublishedGeometryNeighbor(listOf(near.copy(pointer = near.pointer.copy(x = .21))), recipe))
+        assertFalse(singlePublishedGeometryNeighbor(listOf(near, near.copy(slot = 2)), recipe))
+        assertFalse(singlePublishedGeometryNeighbor(listOf(near, row(2, "draft")), recipe))
+        assertFalse(singlePublishedGeometryNeighbor(listOf(near.copy(publishedSeconds = null)), recipe))
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun rejectsUnknownStatus() {
         summarizeApprovedMintFrame(listOf(row(1, "unexpected")))

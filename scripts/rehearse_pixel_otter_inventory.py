@@ -43,6 +43,7 @@ STAGES = frozenset({
 REASONS = frozenset({
     "unavailable", "adb_exit", "adb_deadline", "owner_state_unproven",
     "live_owner_github_disagree", "new_native_not_verified", "github_not_live",
+    "owner_exact_nonpublic_needs_bound_ui", "owner_ambiguous_similar_recipe",
 })
 
 
@@ -301,28 +302,6 @@ def displayed_slider(label_value, unit):
     raise Incomplete("Required recipe slider and displayed value were not uniquely verified.")
 
 
-def set_recipe_slider(name, goal, unit, tolerance):
-    target, got = displayed_slider(name, unit)
-    left, _, right, _ = bounds(target)
-    y = center(target)[1]
-    lo, hi = left + 2, right - 2
-    for _ in range(12):
-        if abs(got - goal) <= tolerance:
-            return
-        if lo > hi:
-            break
-        at = (lo + hi) // 2
-        touch(at, y)
-        nxt, got = displayed_slider(name, unit)
-        if abs(center(nxt)[1] - y) > 3:
-            raise Incomplete("Recipe slider moved while setting its value.")
-        if got < goal:
-            lo = at + 1
-        else:
-            hi = at - 1
-    raise Incomplete("The exact approved vector setting was not visible; no publish was requested.")
-
-
 def same_screen(check, attempts=8):
     for _ in range(attempts):
         tree = body()
@@ -368,7 +347,7 @@ def tap_action(node, phase):
     adb("shell", "input", "tap", *map(str, center(node)), phase=phase)
 
 
-def create_and_publish(recipe):
+def create_and_publish(recipe, editor_proof):
     name, shape, fill, outline, size, stroke, hot_x, hot_y = recipe
     if recipe not in RECIPES:
         raise Incomplete("Unapproved recipe.")
@@ -386,10 +365,14 @@ def create_and_publish(recipe):
     editor_tap((shape,), directions=("down",) * 6)
     color("Fill", fill)
     color("Outline", outline)
-    set_recipe_slider("Outline width", stroke, r"[0-4]\.[0-9]", .01)
-    set_recipe_slider("Size", size, r"[0-9]{1,2}", .01)
-    set_recipe_slider("Horizontal", hot_x, r"[0-9]{1,2}%", .01)
-    set_recipe_slider("Vertical", hot_y, r"[0-9]{1,2}%", .01)
+    for field, label_value, unit in (
+        ("STROKE", "Outline width", r"[0-4]\.[0-9]"),
+        ("SIZE", "Size", r"[0-9]{1,2}"),
+        ("X", "Horizontal", r"[0-9]{1,2}%"),
+        ("Y", "Vertical", r"[0-9]{1,2}%"),
+    ):
+        displayed_slider(label_value, unit)  # Scroll only; the native action validates raw progress.
+        editor_proof(field)
 
     for move in ("up",) * 7:
         if editor_find(("Save", "More design actions")):
@@ -417,7 +400,8 @@ def create_and_publish(recipe):
             break
     else:
         raise Incomplete("Native Save dialog did not close after submitting the exact name.")
-    print(f"Native Save dialog completed: {name}.", flush=True)
+    editor_proof("LOCAL")
+    print(f"Exact saved vector independently confirmed before native Share: {name}.", flush=True)
 
     editor_tap(("Share",))
     print("Native Share menu requested.", flush=True)
@@ -436,6 +420,21 @@ def classify_reply(payload, recipe):
     outcome = payload.decode("ascii").strip()
     if outcome == "not_observed":
         return outcome
+    if outcome.startswith("conflict|"):
+        summary = re.fullmatch(
+            r"exact=((?:10|[0-9])(?:,(?:10|[0-9])){3});near=((?:10|[0-9])(?:,(?:10|[0-9])){3});mask=(0|[1-9]|[12][0-9]|3[01])",
+            outcome[9:],
+        )
+        if summary is None:
+            raise StageStop("owner_state_unproven")
+        exact, near = (tuple(map(int, part.split(","))) for part in summary.groups()[:2])
+        mask = int(summary.group(3))
+        if sum(exact) + sum(near) > 10 or bool(sum(near)) != bool(mask):
+            raise StageStop("owner_state_unproven")
+        print("pointify-owner-conflict=" + summary.group(), flush=True)
+        if sum(exact) == 1 and exact[1] == 0:
+            raise StageStop("owner_exact_nonpublic_needs_bound_ui")
+        raise StageStop("owner_ambiguous_similar_recipe")
     if outcome.startswith("unproven|"):
         code = outcome[9:]
         if code in OWNER_PROOF_CODES:
@@ -568,14 +567,16 @@ def run(app, instrument, env):
         ), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=opts)
 
         def request(command, *, after=False):
-            if command not in {"MINT", "AMBER", "IVORY", "FINISH"}:
+            editor = re.fullmatch(r"(?:MINT|AMBER|IVORY)_(?:STROKE|SIZE|X|Y|LOCAL)", command) is not None
+            if not editor and command not in {"MINT", "AMBER", "IVORY", "FINISH"}:
                 raise StageStop("unavailable")
-            if command != "FINISH":
+            if command != "FINISH" and not editor:
                 mark("owner_after_submit_command" if after else "owner_preflight_command", command)
             adb("shell", "-T", native + " sh -ec 'test -p " + queue + "; cat > " + queue + "'",
                 data=(command + "\n").encode("ascii"), timeout=65, phase="one protected owner read request")
             if command != "FINISH":
-                mark("owner_after_submit_result" if after else "owner_preflight_result", command)
+                if not editor:
+                    mark("owner_after_submit_result" if after else "owner_preflight_result", command)
                 return adb("shell", "-T", native + " sh -ec 'test -p " + replies + "; cat " + replies + "'",
                            timeout=65, phase="one bounded live owner/public result")
 
@@ -588,7 +589,10 @@ def run(app, instrument, env):
                 if gallery_before is not None:
                     raise StageStop("live_owner_github_disagree")
                 mark("native_ui_submit", code)
-                create_and_publish(recipe)
+                def exact_editor_proof(field):
+                    if request(code + "_" + field).strip() != b"exact-editor-ok":
+                        raise Incomplete("Exact unrounded editor or saved-profile proof unavailable.")
+                create_and_publish(recipe, exact_editor_proof)
                 # This is one independent server observation, not a retry loop or rendered image substitute.
                 result = classify_reply(request(code, after=True), name)
                 if result == "not_observed":
@@ -607,11 +611,11 @@ def run(app, instrument, env):
                     time.sleep(min(8, max(0, deadline - time.monotonic())))
                 if gallery_after is None:
                     raise StageStop("github_not_live")
-                print(f"{name}: exact native owner/public and GitHub artwork verified at {gallery_after[0]}: {result}", flush=True)
+                print(f"{name}: exact native owner/public and GitHub artwork verified at {gallery_after[0]}", flush=True)
             else:
                 if gallery_before is None:
                     raise StageStop("github_not_live")
-                print(f"{name}: pre-existing exact native/GitHub artwork verified; skipped duplicate: {prior}", flush=True)
+                print(f"{name}: pre-existing exact native/GitHub artwork verified; skipped duplicate.", flush=True)
         mark("session_finished")
         request("FINISH")
         result, _ = instrumentation.communicate(timeout=30)

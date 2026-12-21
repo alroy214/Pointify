@@ -6,6 +6,10 @@ on:
         description: Review current ledger eligibility without staging or writing anything
         type: boolean
         default: false
+      prepare_bootstrap_candidate:
+        description: Also produce the two-file review artifact (never publish it)
+        type: boolean
+        default: false
       reviewed_sha:
         description: Exact reviewed current main SHA; required only for ledger review
         type: string
@@ -35,7 +39,18 @@ jobs:
       - name: Verify complete cursor library without publication
         env:
           POINTIFY_LIBRARY_REVIEW_BOOTSTRAP: ${{ inputs.review_bootstrap && 'true' || 'false' }}
+          POINTIFY_LIBRARY_PREPARE_BOOTSTRAP: ${{ inputs.prepare_bootstrap_candidate && 'true' || 'false' }}
           POINTIFY_LIBRARY_BOOTSTRAP_REVIEWED_SHA: ${{ inputs.reviewed_sha }}
           PYTHONDONTWRITEBYTECODE: '1'
           PYTHONPATH: scripts:prototypes/expert-community-publisher
         run: python scripts/verify_public_cursor_library_workflow.py
+      - name: Save only the two bounded public review files
+        if: inputs.review_bootstrap && inputs.prepare_bootstrap_candidate
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: pointify-gallery-bootstrap-review-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/pointify-gallery-bootstrap-review/README.md
+            ${{ runner.temp }}/pointify-gallery-bootstrap-review/asset-index.json
+          if-no-files-found: error
+          retention-days: 1

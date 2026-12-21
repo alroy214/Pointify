@@ -260,7 +260,7 @@ def _captured_snapshot(result, assert_fresh):
     return trusted_snapshot
 
 
-def review_bootstrap_from_workflow(env):
+def _reviewed_bootstrap_revision(env):
     # This is a separate, explicit owner opt-in in the existing read-only job.
     # Do not mint an OIDC token on a wrong actor, code revision, or run attempt.
     reviewed = env.get("POINTIFY_LIBRARY_BOOTSTRAP_REVIEWED_SHA")
@@ -270,6 +270,11 @@ def review_bootstrap_from_workflow(env):
             env.get("GITHUB_TRIGGERING_ACTOR") != "alroy214" or env.get("GITHUB_RUN_ATTEMPT") != "1" or
             any(env.get(k) != value for k, value in _EXPECTED.items())):
         raise Unavailable()
+    return reviewed
+
+
+def review_bootstrap_from_workflow(env):
+    reviewed = _reviewed_bootstrap_revision(env)
     from review_public_ledger_bootstrap import inspect_bootstrap, read_live_public_context
 
     bundle, fresh = _open_verified_session(env, capture=True, defer_initial_refresh=True)
@@ -288,8 +293,38 @@ def review_bootstrap_from_workflow(env):
             report["unlinked_no_current_pair"], present, opaque)
 
 
+def prepare_bootstrap_candidate_from_workflow(env):
+    reviewed = _reviewed_bootstrap_revision(env)
+    from propose_public_ledger_bootstrap import build_proposal, write_review_artifact
+    from review_public_ledger_bootstrap import read_live_public_context
+
+    bundle, fresh = _open_verified_session(env, capture=True, defer_initial_refresh=True)
+    files, counts, _ = build_proposal(
+        bundle, assert_fresh=fresh, reviewed_main=reviewed,
+        read_public_context=lambda: read_live_public_context(expected_main=reviewed),
+    )
+    # Final recheck just before ephemeral, scope-limited artifact bytes.
+    fresh()
+    result = write_review_artifact(files, env["RUNNER_TEMP"])
+    return reviewed, counts, result
+
+
 def main(env):
     mode = env.get("POINTIFY_LIBRARY_REVIEW_BOOTSTRAP", "false")
+    prepare = env.get("POINTIFY_LIBRARY_PREPARE_BOOTSTRAP", "false")
+    if prepare == "true" and mode == "true":
+        try:
+            reviewed, (linked, suppressed), digests = prepare_bootstrap_candidate_from_workflow(env)
+        except (Unavailable, KeyError, TypeError, ValueError, OSError):
+            raise SystemExit("Exact bootstrap candidate unavailable. No repository or release changes.") from None
+        print(f"Prepared bounded review artifact for exact reviewed main {reviewed}: "
+              f"{linked} existing linked pairs, {suppressed} intentionally unlisted pairs kept unlisted.")
+        for name, digest in digests.items():
+            print(f"{name} sha256 {digest}")
+        print("This is a proposal only. No repository, release, or catalogue writes.")
+        return
+    if prepare != "false":
+        raise SystemExit("Explicit owner ledger review is required for candidate preparation.")
     if mode == "true":
         try:
             match, missing, unadopted, incomplete, exact, mismatched, unknown, samples, opaque = (

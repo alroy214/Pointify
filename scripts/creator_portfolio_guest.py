@@ -4,6 +4,7 @@ from hashlib import sha256
 from hmac import digest
 import json
 import re
+import logging
 from time import monotonic
 from unicodedata import category
 
@@ -11,10 +12,13 @@ from creator_portfolio_enrollment import ALIAS, CreatorEnrollmentUnavailable, re
 from firebase_gallery_artifacts import _expert_png, profile_artifact
 from firebase_gallery_attribution import resolve_expert_owner
 from firebase_gallery_catalog import Unavailable, timestamp
+from firebase_library_legacy_assets import read_legacy_assets
+from firebase_library_legacy_witness import read_legacy_public_regular_witness
 from firestore_server import Timestamp, decode_fields
 from regular_firestore_contract import read_current_regular_catalog_assets
 
-ITEM_LIMIT = 24
+EXPERT_SCAN_PAGE = 16
+EXPERT_SCAN_MAX_PAGES = 8
 PAGE = 10
 HEX = re.compile(r"[a-f0-9]{64}")
 ROUTE_PREFIX = "/api/expert/v2/creator/"
@@ -46,7 +50,7 @@ def _regular(db, tx, scope, check):
         if (data.get("status") != "published" or type(created) is not Timestamp or type(date) is not Timestamp
                 or timestamp(created.value) < _born(scope) or timestamp(date.value) < timestamp(created.value)):
             raise Unavailable()
-        asset = read_current_regular_catalog_assets(db, tx, ident, source_version=row.version, published_at=date.value)
+        asset = _read_creator_regular_assets(db, tx, ident, row.version, date.value)
         descriptor = asset["descriptor"]
         if (descriptor["kind"] != "vector" or type(descriptor["caption"]) is not str
                 or not 1 <= len(descriptor["caption"]) <= 80):
@@ -54,37 +58,61 @@ def _regular(db, tx, scope, check):
         yield ident, descriptor["caption"], date.value, asset["pngSha256"], asset["png"]
 
 
-def _scan_expert(db, tx, owner_key):
+def _read_creator_regular_assets(db, tx, ident, version, published):
+    stable_key = sha256(("pointify-regular-private-slot-v1\n" + ident).encode("ascii")).hexdigest()
+    head, stable = db.read(tx, ("regularGalleryHeads", ident), ("regularGalleryStableSlots", stable_key),
+                           mask=["schema"], require_complete=True)
+    if head is not None or stable is not None:
+        return read_current_regular_catalog_assets(db, tx, ident, source_version=version, published_at=published)
+    # Only explicit absence of both canonical records permits the separate legacy proof.
+    witness = read_legacy_public_regular_witness(db, tx, ident)
+    if (witness is None or timestamp(witness.source_version) != timestamp(version)
+            or witness.published_at is None or timestamp(witness.published_at) != timestamp(published)):
+        raise Unavailable()
+    return read_legacy_assets(db, tx, witness)
+
+
+def _scan_expert(db, tx, owner_key, check):
     query = {
         "from": [{"collectionId": "expertV2PublicMedia"}],
         "select": {"fields": [{"fieldPath": key} for key in EXPERT_FIELDS]},
         "where": {"fieldFilter": {"field": {"fieldPath": "ownerKey"}, "op": "EQUAL",
                                   "value": {"stringValue": owner_key}}},
-        "limit": ITEM_LIMIT + 1,
+        "orderBy": [{"field": {"fieldPath": "__name__"}, "direction": "ASCENDING"}],
+        "limit": EXPERT_SCAN_PAGE,
     }
-    rows = db.request("POST", ":runQuery", {"transaction": tx, "structuredQuery": query})
-    if type(rows) is not list or not rows or len(rows) > ITEM_LIMIT + 2:
-        raise Unavailable()
-    seen = set()
+    previous = None
     result = []
-    for i, row in enumerate(rows):
-        if type(row) is not dict or type(row.get("readTime")) is not str:
+    for _ in range(EXPERT_SCAN_MAX_PAGES):
+        check()
+        rows = db.request("POST", ":runQuery", {"transaction": tx, "structuredQuery": query})
+        if type(rows) is not list or not rows or len(rows) > EXPERT_SCAN_PAGE + 1:
             raise Unavailable()
-        if "document" not in row:
-            if i != len(rows) - 1:
+        count = 0
+        for i, row in enumerate(rows):
+            if type(row) is not dict or type(row.get("readTime")) is not str:
                 raise Unavailable()
-            continue
-        doc = row["document"]
-        ident = doc["name"].rsplit("/", 1)[-1]
-        data = decode_fields(doc["fields"])
-        if (HEX.fullmatch(ident) is None or doc["name"] != db.path(("expertV2PublicMedia", ident))
-                or ident in seen or data.get("ownerKey") != owner_key or not data.keys() <= set(EXPERT_FIELDS)):
+            if "document" not in row:
+                if i != len(rows) - 1:
+                    raise Unavailable()
+                continue
+            doc = row["document"]
+            name = doc["name"]
+            ident = name.rsplit("/", 1)[-1]
+            data = decode_fields(doc["fields"])
+            if (HEX.fullmatch(ident) is None or name != db.path(("expertV2PublicMedia", ident))
+                    or (previous is not None and name <= previous)
+                    or data.get("ownerKey") != owner_key or not data.keys() <= set(EXPERT_FIELDS)):
+                raise Unavailable()
+            previous = name
+            count += 1
+            result.append((ident, doc["createTime"], doc["updateTime"], data))
+        if count > EXPERT_SCAN_PAGE:
             raise Unavailable()
-        seen.add(ident)
-        result.append((ident, doc["createTime"], doc["updateTime"], data))
-    if len(result) > ITEM_LIMIT:
-        raise Unavailable()
-    return result
+        if count < EXPERT_SCAN_PAGE:
+            return result
+        query["startAt"] = {"values": [{"referenceValue": previous}], "before": False}
+    raise Unavailable()  # Never turn a bounded partial scan into a complete creator revision.
 
 
 def _experts(db, tx, scope, check):
@@ -92,7 +120,7 @@ def _experts(db, tx, scope, check):
     if policy is None or policy.fields.get("enabled") is not True:
         raise Unavailable()
     owner_key = sha256(scope.uid.encode("ascii")).hexdigest()
-    for ident, created, version, data in _scan_expert(db, tx, owner_key):
+    for ident, created, version, data in _scan_expert(db, tx, owner_key, check):
         check()
         status, visibility = data.get("status"), data.get("publicationVisibility", "visible")
         if status in ("hidden", "withdrawn", "deleted") or visibility == "hidden":
@@ -133,7 +161,7 @@ def _safe_row(scope, kind, proof):
     return {"id": ident, "kind": kind, "title": title, "publishedAt": date, "imageSha256": image}, png
 
 
-def read_creator_page(db, alias, kind, cursor, *, image=False, clock=monotonic):
+def read_creator_page(db, alias, kind, cursor, *, image=False, clock=monotonic, note=lambda _: None):
     """Always one exact read-only snapshot; no public state or caller owner IDs."""
     if (type(alias) is not str or ALIAS.fullmatch(alias) is None or kind not in ("regular", "expert")
             or (cursor is not None and (type(cursor) is not str or ALIAS.fullmatch(cursor) is None))
@@ -146,9 +174,11 @@ def read_creator_page(db, alias, kind, cursor, *, image=False, clock=monotonic):
             raise TimeoutError()
 
     def read(tx):
+        note("enrollment")
         scope = resolve_creator_enrollment(db, tx, alias)
         sections, payloads = {}, {}
         for label, loader in (("regular", _regular), ("expert", _experts)):
+            note(label)
             pairs = [_safe_row(scope, label, proof) for proof in loader(db, tx, scope, check)]
             section = [row for row, _ in pairs]
             payloads[label] = {row["id"]: png for row, png in pairs}
@@ -160,6 +190,7 @@ def read_creator_page(db, alias, kind, cursor, *, image=False, clock=monotonic):
                 row["id"],
             ), reverse=True)
             sections[label] = section
+        note("projection")
         if not any(sections.values()):
             raise Unavailable()  # An alias alone never grants a public identity.
         if image:
@@ -200,12 +231,21 @@ def make_creator_guest_wsgi(db_factory):
                 or env.get("CONTENT_LENGTH") not in (None, "", "0") or env.get("HTTP_TRANSFER_ENCODING")):
             return respond(start, "404 Not Found", {"status": "not_found"})
         alias, kind, cursor, image = match.groups()
+        phase = "initialize"
+
+        def note(value):
+            nonlocal phase
+            phase = value
+
         try:
             data = read_creator_page(db_factory(), alias, kind, None if cursor == "latest" else cursor,
-                                     image=image is not None)
+                                     image=image is not None, note=note)
         except (Unavailable, CreatorEnrollmentUnavailable):
             return respond(start, "404 Not Found", {"status": "not_found"})
-        except Exception:
+        except Exception as error:
+            # No alias, IDs, URLs, credentials or exception text are logged.
+            logging.getLogger(__name__).warning("creator-guest-unavailable phase=%s type=%s", phase,
+                                               type(error).__name__)
             return respond(start, "503 Service Unavailable", {"status": "unavailable"})
         if image:
             start("200 OK", [("Content-Type", "image/png"), ("Cache-Control", "no-store"),

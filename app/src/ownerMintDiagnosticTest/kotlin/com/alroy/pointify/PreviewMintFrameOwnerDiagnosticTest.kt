@@ -19,6 +19,26 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class PreviewMintFrameOwnerDiagnosticTest {
     @Test
+    fun signInOnlyForNativeExistingPublication() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val target = instrumentation.targetContext
+        check(target.packageName == "com.alroy.pointify.preview")
+        check(instrumentation.context.packageName == "com.alroy.pointify.preview.test")
+        val preview = checkNotNull(loadPreviewCommunityConfig(target))
+        runBlocking {
+            withTimeout(35_000) {
+                try {
+                    MintFrameOwnerDiagnostic.signInOnceFromAppPrivateInput(target, preview.firebase)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    error("Native Preview authentication unavailable.")
+                }
+            }
+        }
+    }
+
+    @Test
     fun observeOneExactOwnerRecipeWithoutAnyWrite() {
         observe(signIn = false)
     }

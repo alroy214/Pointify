@@ -38,6 +38,19 @@ STAGES = frozenset({
     "instrument_install", "package_fence", "private_pipe_setup", "instrument_start",
     "owner_preflight_command", "owner_preflight_result", "preexisting_github",
     "native_ui_submit", "native_launcher_resolve", "native_launcher_start", "native_account_check", "owner_after_submit_command", "owner_after_submit_result",
+    "native_account_confirmed",
+    "native_library_open",
+    "native_duplicate_check",
+    "native_editor_open",
+    "native_editor_shape",
+    "native_editor_fill",
+    "native_editor_outline",
+    "native_editor_geometry",
+    "native_save_prepare",
+    "native_save_confirm",
+    "native_local_proof",
+    "native_share_open",
+    "native_publish_tap",
     "github_after_submit", "session_finished", "private_input_cleanup",
 })
 REASONS = frozenset({
@@ -438,15 +451,24 @@ def create_and_publish(recipe, editor_proof):
     ):
         raise StageStop("launcher_start_unavailable")
     mark("native_account_check")
-    if prove_native_account():
+    opened_account = prove_native_account()
+    mark("native_account_confirmed")
+    if opened_account:
         adb("shell", "input", "keyevent", "KEYCODE_BACK", phase="leave account panel without changes")
+    mark("native_library_open")
     open_full_library()
+    mark("native_duplicate_check")
     if editor_find((name,)):
         raise Incomplete("A matching saved recipe already exists; refusing duplicate publication.")
+    mark("native_editor_open")
     editor_tap(("Edit new cursor",), directions=("down",) * 4)
+    mark("native_editor_shape")
     editor_tap((shape,), directions=("down",) * 6)
+    mark("native_editor_fill")
     color("Fill", fill)
+    mark("native_editor_outline")
     color("Outline", outline)
+    mark("native_editor_geometry")
     for field, label_value, unit in (
         ("STROKE", "Outline width", r"[0-4]\.[0-9]"),
         ("SIZE", "Size", r"[0-9]{1,2}"),
@@ -456,6 +478,7 @@ def create_and_publish(recipe, editor_proof):
         displayed_slider(label_value, unit)  # Scroll only; the native action validates raw progress.
         editor_proof(field)
 
+    mark("native_save_prepare")
     for move in ("up",) * 7:
         if editor_find(("Save", "More design actions")):
             break
@@ -471,6 +494,7 @@ def create_and_publish(recipe, editor_proof):
     adb("shell", "input", "text", name.replace(" ", "%s"))
     editor_locate((name,), node_type="EditText")
     print("Exact approved name entered; verifying the keyboard before Save.", flush=True)
+    mark("native_save_confirm")
     restore_empty_form_geometry()
     editor_locate(("Save your design",))
     editor_locate((name,), node_type="EditText")
@@ -482,9 +506,11 @@ def create_and_publish(recipe, editor_proof):
             break
     else:
         raise Incomplete("Native Save dialog did not close after submitting the exact name.")
+    mark("native_local_proof")
     editor_proof("LOCAL")
     print(f"Exact saved vector independently confirmed before native Share: {name}.", flush=True)
 
+    mark("native_share_open")
     editor_tap(("Share",))
     print("Native Share menu requested.", flush=True)
     tree = same_screen(lambda t: bool(find(t, "Share to Community")))
@@ -493,6 +519,7 @@ def create_and_publish(recipe, editor_proof):
     # publishExplicitOwnedShape in the background. Do not expect or simulate
     # a second consent dialog, tap Retry, or resubmit after an uncertain result.
     print(f"Submitting the single native Community action: {name}.", flush=True)
+    mark("native_publish_tap")
     tap_action(action, "one approved native publication submission")
 
 
@@ -743,7 +770,8 @@ def run(app, instrument, env):
 
 
 def redacted_failure(error):
-    reason = error.reason if isinstance(error, StageStop) else "unavailable"
+    typed_ui_failure = {"native_account_check":"account_observation_error","native_account_confirmed":"account_close_error","native_library_open":"library_open_error","native_duplicate_check":"local_duplicate_check_error","native_editor_open":"editor_open_error","native_editor_shape":"editor_shape_error","native_editor_fill":"editor_fill_error","native_editor_outline":"editor_outline_error","native_editor_geometry":"editor_geometry_error","native_save_prepare":"save_prepare_error","native_save_confirm":"save_confirm_error","native_local_proof":"local_proof_error","native_share_open":"share_open_error","native_publish_tap":"publish_tap_error"}
+    reason = error.reason if isinstance(error, StageStop) else typed_ui_failure.get(PHASE, "unavailable")
     return "RED: phase=" + PHASE + ";recipe=" + RECIPE + ";reason=" + reason + ";no retry or next cursor"
 
 

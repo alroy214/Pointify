@@ -68,6 +68,35 @@ class FirebaseExpertGuestProjectionTest {
         }
     }
 
+    @Test
+    fun creditRequiresExactVisibleMediaAndDoesNotRewriteOldImageRecords() {
+        val recipe = decodeExpertGuestProjection(opaque, document().toString().encodeToByteArray()).recipe
+        fun credit(): JSONObject = JSONObject()
+            .put("name", "$documentPath/communityGalleryExpertCredits/$opaque")
+            .put("fields", JSONObject()
+                .put("schema", field("integerValue", "1"))
+                .put("publicationId", field("stringValue", canonical))
+                .put("sha256", field("stringValue", digest))
+                .put("title", field("stringValue", "Fixture artwork"))
+                .put("creator", field("stringValue", "@pixel_otter_0260")))
+        assertEquals(
+            ExpertGuestCredit("Fixture artwork", "@pixel_otter_0260"),
+            decodeExpertGuestCredit(opaque, recipe, credit().toString().encodeToByteArray())
+        )
+        val wrong = listOf(
+            credit().put("name", "$documentPath/communityGalleryExpertCredits/$canonical"),
+            credit().apply { getJSONObject("fields").put("sha256", field("stringValue", "d".repeat(64))) },
+            credit().apply { getJSONObject("fields").put("publicationId", field("stringValue", opaque)) },
+            credit().apply { getJSONObject("fields").put("creator", field("stringValue", "@unverified_fake_0000")) },
+            credit().apply { getJSONObject("fields").put("generation", field("integerValue", "1")) },
+            credit().apply { getJSONObject("fields").remove("title") }
+        )
+        for (row in wrong) {
+            assertTrue(runCatching { decodeExpertGuestCredit(opaque, recipe, row.toString().encodeToByteArray()) }.isFailure)
+        }
+        assertEquals(recipe, decodeExpertGuestProjection(opaque, document().toString().encodeToByteArray()).recipe)
+    }
+
     private fun imagePage(id: String, ids: List<String>, next: JSONObject): JSONObject =
         JSONObject()
             .put("name", "$documentPath/communityGalleryImagePages/$id")

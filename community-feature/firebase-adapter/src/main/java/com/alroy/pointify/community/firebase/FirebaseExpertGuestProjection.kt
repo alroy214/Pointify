@@ -185,6 +185,42 @@ internal fun decodeExpertGuestProjection(
     return ExpertGuestProjectionResult(ExpertGuestRecipe(id, "image/png", digest, x, y), bytes)
 }
 
+/** Optional Preview-only credit proof. Missing/denied data never changes image availability. */
+data class ExpertGuestCredit(val title: String, val creator: String)
+
+private const val guestCreditCollection = "communityGalleryExpertCredits"
+private val guestHandle = Regex(
+    "@(cosmic|lunar|swift|amber|mint|nova|quiet|solar|pixel|misty|coral|cloud|glow|silver|frost|velvet)" +
+        "_(otter|fox|owl|panda|gecko|moth|comet|mouse|finch|robot|quokka|koala|rabbit|whale|lynx|frog)_[0-9]{4}"
+)
+
+suspend fun readExpertGuestCredit(opaqueId: String, recipe: ExpertGuestRecipe): ExpertGuestCredit? =
+    withContext(Dispatchers.IO) {
+        require(guestAssetId.matches(opaqueId) && recipe.mime == "image/png")
+        readGuestDocument("$guestCreditCollection/$opaqueId", 4096, optional = true)?.let {
+            decodeExpertGuestCredit(opaqueId, recipe, it)
+        }
+    }
+
+internal fun decodeExpertGuestCredit(
+    opaqueId: String,
+    recipe: ExpertGuestRecipe,
+    body: ByteArray,
+): ExpertGuestCredit {
+    require(guestAssetId.matches(opaqueId) && body.size in 1..4096 && recipe.mime == "image/png")
+    val fields = guestFields("$guestCreditCollection/$opaqueId", body)
+    require(fields.keys().asSequence().toSet() == setOf("schema", "publicationId", "sha256", "title", "creator"))
+    require(fields.typed("schema", "integerValue") == "1")
+    require(fields.typed("publicationId", "stringValue") == recipe.id && guestAssetId.matches(recipe.id))
+    require(fields.typed("sha256", "stringValue") == recipe.digest && guestAssetId.matches(recipe.digest))
+    val title = fields.typed("title", "stringValue") as String
+    val creator = fields.typed("creator", "stringValue") as String
+    require(title.isNotBlank() && title == title.trim() && title.length <= 60)
+    require(title.none { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() })
+    require(guestHandle.matches(creator))
+    return ExpertGuestCredit(title, creator)
+}
+
 private fun JSONObject.typed(field: String, type: String): Any =
     getJSONObject(field).let { value ->
         require(value.length() == 1)

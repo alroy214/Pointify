@@ -35,10 +35,12 @@ import androidx.compose.ui.unit.dp
 import com.alroy.pointify.community.CommunityGalleryTileGap
 import com.alroy.pointify.community.CommunityGalleryTileWidth
 import com.alroy.pointify.community.CommunityMotion
+import com.alroy.pointify.community.firebase.ExpertGuestCredit
 import com.alroy.pointify.community.firebase.ExpertGuestRecipe
 import com.alroy.pointify.community.firebase.ExpertRecipePublicationClient
 import com.alroy.pointify.community.firebase.FirebaseExpertImageStars
 import com.alroy.pointify.community.firebase.readExpertGuestCandidateKind
+import com.alroy.pointify.community.firebase.readExpertGuestCredit
 import com.alroy.pointify.community.firebase.readExpertGuestCandidates
 import com.alroy.pointify.community.firebase.readExpertGuestImagePage
 import com.alroy.pointify.community.firebase.readExpertGuestPng
@@ -67,6 +69,7 @@ internal interface ExpertGuestSource {
     val canShare: Boolean
     suspend fun recent(): List<ExpertGuestRecipe>
     suspend fun guest(record: ExpertGuestRecipe): ByteArray
+    suspend fun credit(record: ExpertGuestRecipe): ExpertGuestCredit? = null
     fun publicMediaLink(record: ExpertGuestRecipe): String
 }
 
@@ -121,6 +124,11 @@ internal class FirestoreExpertGuestSource : ExpertGuestSource {
 
     override suspend fun guest(record: ExpertGuestRecipe): ByteArray =
         readExpertGuestPng(requireNotNull(active[record]), record)
+
+    override suspend fun credit(record: ExpertGuestRecipe): ExpertGuestCredit? {
+        val opaqueId = active[record] ?: return null
+        return readExpertGuestCredit(opaqueId, record)
+    }
 
     override fun publicMediaLink(record: ExpertGuestRecipe): String =
         error("A Firestore asset is not a public share link.")
@@ -356,8 +364,15 @@ private fun GuestPngCard(
     val thumbnail by produceState<Result<Bitmap>?>(null, thumbnails, item) {
         value = guestRead { thumbnails.load(item) }
     }
+    val credit by produceState<ExpertGuestCredit?>(null, thumbnails, item, thumbnail?.isSuccess) {
+        value = null
+        if (thumbnail?.isSuccess == true) {
+            value = guestRead { thumbnails.credit(item) }.getOrNull()
+        }
+    }
     ExpertGuestImageTile(
-        label = stringResource(guestLabel(item), index + 1),
+        label = credit?.title ?: stringResource(guestLabel(item), index + 1),
+        creator = credit?.creator,
         thumbnail = thumbnail,
         open = open,
         share = share,

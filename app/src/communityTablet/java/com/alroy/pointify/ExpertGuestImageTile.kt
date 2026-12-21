@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.community.CommunityCursorActions
 import com.alroy.pointify.community.CommunityGalleryTile
+import com.alroy.pointify.community.firebase.ExpertGuestCredit
 import com.alroy.pointify.community.firebase.ExpertGuestRecipe
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
@@ -35,6 +36,9 @@ private const val THUMBNAIL_TARGET_SIDE = 128
 internal class ExpertGuestThumbnails(private val client: ExpertGuestSource) {
     private val cache = LruCache<ExpertGuestRecipe, Bitmap>(THUMBNAIL_CACHE_SIZE)
     private val active = Semaphore(2)
+
+    suspend fun credit(record: ExpertGuestRecipe): ExpertGuestCredit? =
+        active.withPermit { client.credit(record) }
 
     suspend fun verifiedPng(record: ExpertGuestRecipe): ByteArray {
         require(record.mime == "image/png")
@@ -77,11 +81,12 @@ internal fun ExpertGuestImageTile(
     open: () -> Unit,
     share: (() -> Unit)?,
     favorite: ExpertImageFavoriteAction? = null,
+    creator: String? = null,
     star: (@Composable () -> Unit)? = null
 ) {
     CommunityGalleryTile(
         title = label,
-        creator = null, // Verified guest image records carry no title or creator metadata.
+        creator = creator,
         onClick = open,
         clickModifier = Modifier.semantics {
             contentDescription = label
@@ -99,18 +104,14 @@ internal fun ExpertGuestImageTile(
                         ) { favorite.run() }
                     }
                 },
-                share = if (share != null) {
-                    {
-                        CommunityShareButton(
-                            label,
-                            thumbnail?.isSuccess == true,
-                            "expert-image-share"
-                        ) {
-                            share()
-                        }
+                share = {
+                    CommunityShareButton(
+                        label,
+                        share != null && thumbnail?.isSuccess == true,
+                        "expert-image-share"
+                    ) {
+                        share?.invoke()
                     }
-                } else {
-                    null
                 }
             ) { star?.invoke() }
         }

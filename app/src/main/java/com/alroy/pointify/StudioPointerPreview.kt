@@ -138,11 +138,11 @@ private fun PointerImagePreviews(d: PointerDesign, images: LocalImages, wide: Bo
     }
     val controls = LocalStillImageCursorControls.current
     val design = d.validated()
-    StillImageAnimation(
-        animationKey(design),
-        checked = controls?.selected(design),
-        onCheckedChange = controls?.let { cursor ->
-            { checked -> cursor.setSelected(design, checked) }
+    StudioCursorMotionPreviews(
+        designKey = animationKey(design),
+        selected = controls?.mode(design),
+        onSelected = controls?.let { cursor ->
+            { mode -> cursor.setMode(design, mode) }
         },
         appliesToCursor = controls != null && LocalCursorAnimationAvailable.current,
         hotspotX = design.clickX,

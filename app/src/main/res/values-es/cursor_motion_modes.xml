@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cursor_motion_off">Desactivada</string>
+    <string name="cursor_motion_while_moving">Solo en movimiento</string>
+    <string name="cursor_motion_also_at_rest">También en reposo</string>
+    <string name="cursor_motion_window_hint">El movimiento se detecta solo dentro de esta ventana de Pointify.</string>
+</resources>

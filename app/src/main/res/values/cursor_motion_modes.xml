@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cursor_motion_off">Off</string>
+    <string name="cursor_motion_while_moving">Only while moving</string>
+    <string name="cursor_motion_also_at_rest">Also at rest</string>
+    <string name="cursor_motion_window_hint">Movement is detected only while the mouse is over this Pointify window.</string>
+</resources>

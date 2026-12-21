@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.os.SystemClock
 import android.util.Log
 import android.view.PointerIcon
+import com.alroy.pointify.core.CursorMotionMode
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerRenderer
 import com.alroy.pointify.core.PointerRequest
@@ -42,7 +43,8 @@ internal object PointerRequests {
         val request: PointerRequest,
         val rollback: PointerEngine,
         val continuous: Boolean = false,
-        private val privateMicroImage: Bitmap? = null
+        private val privateMicroImage: Bitmap? = null,
+        val motionMode: CursorMotionMode = CursorMotionMode.AlsoAtRest
     ) {
         val width = clip.width
         val height = clip.height

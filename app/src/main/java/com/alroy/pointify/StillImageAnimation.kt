@@ -1,5 +1,6 @@
 package com.alroy.pointify
 
+import android.os.SystemClock
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -12,14 +13,19 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,8 +39,11 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.alroy.pointify.core.CursorMotionMode
 import com.alroy.pointify.engine.STILL_IMAGE_FRAME_MS
+import com.alroy.pointify.engine.StudioMouseMotion
 import com.alroy.pointify.engine.stillImageScales
+import kotlinx.coroutines.delay
 
 /** The preview reacts immediately. An editor can also retain this choice for Apply. */
 @Composable
@@ -124,4 +133,94 @@ private fun stillImageMotion(enabled: Boolean, hotspotX: Float, hotspotY: Float)
         scaleX = scale.value
         scaleY = scale.value
     }
+}
+
+/** Native moving-only motion follows mouse input delivered to this Pointify window. */
+@Composable
+internal fun StudioCursorMotionPreviews(
+    designKey: Any,
+    selected: CursorMotionMode?,
+    onSelected: ((CursorMotionMode) -> Unit)?,
+    appliesToCursor: Boolean,
+    hotspotX: Float,
+    hotspotY: Float,
+    content: @Composable (Modifier) -> Unit
+) {
+    var localMode by remember(designKey) { mutableStateOf(CursorMotionMode.Off) }
+    val mode = selected ?: localMode
+    val change = onSelected ?: { value: CursorMotionMode -> localMode = value }
+    val previewMotion = when (mode) {
+        CursorMotionMode.Off -> false
+        CursorMotionMode.AlsoAtRest -> true
+        CursorMotionMode.WhileMoving -> movingPreview()
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        content(stillImageMotion(previewMotion, hotspotX, hotspotY))
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh
+        ) {
+            Column(Modifier.selectableGroup().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                Text(
+                    stringResource(R.string.still_image_animate_locally),
+                    style = MaterialTheme.typography.labelLarge
+                )
+                CursorMotionMode.entries.forEach { option ->
+                    CursorMotionModeOption(option, option == mode, change)
+                }
+                if (mode == CursorMotionMode.WhileMoving) {
+                    Text(
+                        stringResource(R.string.cursor_motion_window_hint),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                val help = if (appliesToCursor) {
+                    R.string.still_image_animate_system_hint
+                } else {
+                    R.string.still_image_animate_preview_hint
+                }
+                Text(stringResource(help), style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CursorMotionModeOption(
+    option: CursorMotionMode,
+    selected: Boolean,
+    change: (CursorMotionMode) -> Unit
+) {
+    val label = when (option) {
+        CursorMotionMode.Off -> R.string.cursor_motion_off
+        CursorMotionMode.WhileMoving -> R.string.cursor_motion_while_moving
+        CursorMotionMode.AlsoAtRest -> R.string.cursor_motion_also_at_rest
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth()
+            .testTag("studio-cursor-motion-${option.name}")
+            .selectable(selected = selected, onClick = { change(option) }, role = Role.RadioButton)
+            .padding(vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        RadioButton(selected = selected, onClick = null)
+        Text(stringResource(label), style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
+private fun movingPreview(): Boolean {
+    val deadline by StudioMouseMotion.activeUntil.collectAsState()
+    var moving by remember { mutableStateOf(false) }
+    LaunchedEffect(deadline) {
+        val remaining = deadline - SystemClock.elapsedRealtime()
+        moving = remaining > 0
+        if (remaining > 0) {
+            delay(remaining)
+            moving = StudioMouseMotion.moving(SystemClock.elapsedRealtime())
+        }
+    }
+    return moving
 }

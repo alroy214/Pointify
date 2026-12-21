@@ -53,6 +53,10 @@ on:
       - 'scripts/refresh_managed_public_cursor_library.py'
       - 'scripts/test_refresh_managed_public_cursor_library.py'
       - 'docs/community-cursor-library-refresh.md'
+      - '.github/workflows/community-cursor-library-event.yml'
+      - '.github/workflows/creator-profile-live-smoke.yml'
+      - 'scripts/stage_event_cursor_library_workflow.py'
+      - 'scripts/test_stage_event_cursor_library_workflow.py'
 permissions:
   contents: read
 jobs:

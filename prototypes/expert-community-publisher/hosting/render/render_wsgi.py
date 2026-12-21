@@ -263,7 +263,7 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
             "regular_gallery_credential": regular_gallery_credential,
         }
         if app_sender is not None:
-            options = {"regular_gallery_event_sender": app_sender}
+            options = {"regular_gallery_event_sender": app_sender, "expert_gallery_event_sender": app_sender}
         return make_client_wsgi(supplier or adc_supplier(), "backup",
                                 worker=worker if worker_enabled else None, **options)
 

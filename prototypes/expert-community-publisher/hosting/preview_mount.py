@@ -103,14 +103,15 @@ def trusted_worker_bearer(raw):
 
 
 def make_client_wsgi(oauth_token, role, *, worker=None, regular_gallery_credential=None,
-                     regular_gallery_event_sender=None):
+                     regular_gallery_event_sender=None, expert_gallery_event_sender=None):
     from pointify_recipe_worker import PreviewFirestore, create_wsgi
     from protected_primary import preview_primary_bridge
     from publication_gateway import make_publication_wsgi
     from trusted_dispatch import DISPATCH, make_dispatch_wsgi
 
     db = PreviewFirestore(oauth_token)
-    publication = make_publication_wsgi(db, project_token)
+    publication = (make_publication_wsgi(db, project_token, post_commit_dispatch=expert_gallery_event_sender)
+                   if expert_gallery_event_sender is not None else make_publication_wsgi(db, project_token))
     generation = None
     if (role == "backup" and enabled()
             and os.getenv("POINTIFY_PREVIEW_GENERATION_ENROLLMENT") == "1"):

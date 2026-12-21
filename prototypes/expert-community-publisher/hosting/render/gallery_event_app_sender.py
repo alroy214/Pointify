@@ -1,4 +1,4 @@
-"""Exact Preview GitHub App wake sender. Not wired into a live callback."""
+"""Exact Preview GitHub App wake sender for committed gallery changes."""
 import json
 import os
 import re
@@ -61,7 +61,7 @@ def make_gallery_event_sender(*, open_request=None, load_key=None, clock=time, d
 
     def send(event):
         if (type(event) is not dict or set(event) != {"kind", "stableId"}
-                or event["kind"] != "regular" or type(event["stableId"]) is not str
+                or event["kind"] not in ("regular", "expert-event") or type(event["stableId"]) is not str
                 or not STABLE.fullmatch(event["stableId"])):
             return False
         phase = "key-file"

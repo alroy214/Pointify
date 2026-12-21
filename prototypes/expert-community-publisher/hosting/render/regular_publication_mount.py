@@ -175,10 +175,11 @@ def make_regular_wsgi(db, verify_claims, render_png, *, post_commit_dispatch=Non
             return reply(start, "409 Conflict", "not_ready")
         except Exception:
             return reply(start, "503 Service Unavailable", "unavailable")
+        delivery = "pending"
         if post_commit_dispatch is not None:
             # Exact same-nonce replay can drain an existing pending revision. No outbox backfill.
-            attempt_regular_delivery(db, committed, post_commit_dispatch)
-        # No nonce, identity, sidecar, digest or renderer diagnostic is returned.
-        return reply(start, "200 OK", "ready")
+            delivery = attempt_regular_delivery(db, committed, post_commit_dispatch)
+        # Opt-in only. "Accepted" means the wake was acknowledged, not that GitHub published.
+        return reply(start, "200 OK", "ready", delivery if want_delivery else None)
 
     return handle

@@ -440,11 +440,11 @@ class StudioNavigationTest {
         compose.onNodeWithTag("editor-share")
             .assertIsEnabled()
             .assertTextEquals(editorMenuLabel(R.string.editor_share_design))
-        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        dismissTransferMenu("editor-share-menu", "editor-share-image")
         compose.onNodeWithTag("editor-export-menu").performScrollTo().performClick()
         compose.onNodeWithTag("editor-export-image").assertIsEnabled()
         compose.onNodeWithTag("editor-export").assertIsEnabled()
-        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        dismissTransferMenu("editor-export-menu", "editor-export-image")
         compose.onNodeWithTag("editor-overflow").performScrollTo().performClick()
         compose.onNodeWithTag("editor-remove").assertIsEnabled()
         compose.onNodeWithTag("save-new-design").performClick()
@@ -465,6 +465,14 @@ class StudioNavigationTest {
         compose.waitUntil(10_000) {
             compose.onAllNodesWithText("Save your design").fetchSemanticsNodes().isEmpty()
         }
+    }
+
+    private fun dismissTransferMenu(menuTag: String, itemTag: String) {
+        compose.onNodeWithTag("$menuTag-popup").performSemanticsAction(SemanticsActions.Dismiss)
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithTag(itemTag).fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithTag("editor-share-menu").assertExists()
     }
 
     private fun assertSavedDesignActions() {

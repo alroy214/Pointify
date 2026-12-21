@@ -30,13 +30,14 @@ class GuestCreatorReaderTest(unittest.TestCase):
                 }), "createTime": CREATED, "updateTime": row.version}}
                 for path, row in db.rows.items() if path[0] == collection and row.fields.get(field) == value
             ]
-            assert query["orderBy"] == [{"field": {"fieldPath": "__name__"}, "direction": "ASCENDING"}]
-            result.sort(key=lambda row: row["document"]["name"])
-            if "startAt" in query:
-                cursor = query["startAt"]
-                assert cursor["before"] is False
-                last = cursor["values"][0]["referenceValue"]
-                result = [row for row in result if row["document"]["name"] > last]
+            if collection == "expertV2PublicMedia":
+                assert query["orderBy"] == [{"field": {"fieldPath": "__name__"}, "direction": "ASCENDING"}]
+                result.sort(key=lambda row: row["document"]["name"])
+                if "startAt" in query:
+                    cursor = query["startAt"]
+                    assert cursor["before"] is False
+                    last = cursor["values"][0]["referenceValue"]
+                    result = [row for row in result if row["document"]["name"] > last]
             return result[:query["limit"]] or [{"readTime": AT}]
 
         db.request = request

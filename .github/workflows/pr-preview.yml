@@ -10,6 +10,26 @@ concurrency:
   group: pointify-preview-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
+  creator-inventory-fixture:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'review/582-creator-expert-snapshot-pages'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Test creator pagination, exact assets and stale revisions
+        run: |
+          set -euo pipefail
+          host="$GITHUB_WORKSPACE/prototypes/expert-community-publisher"
+          python -m pip install -r "$host/requirements.txt" -r "$host/hosting/render/requirements-render.txt"
+          export PYTHONPATH="$host:$host/recipe-v2:$host/hosting:$host/hosting/render:$GITHUB_WORKSPACE/prototypes/regular-gallery-final-artifact:$GITHUB_WORKSPACE/scripts"
+          python -m unittest -v test_creator_portfolio_guest.GuestCreatorReaderTest
   regular-gallery-typed-sender-fixture:
     if: github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'review/408-live-render-regular-delivery-candidate' || github.head_ref == 'review/408-live-render-delivery-catalog-combined' || github.head_ref == 'review/408-configured-render-gallery-runtime' || github.head_ref == 'fix/408-render-catalog-immutable-github-subject' || github.head_ref == 'review/408-render-catalog-redacted-auth-diagnostics' || github.head_ref == 'review/408-render-catalog-github-x5t' || github.head_ref == 'review/408-render-catalog-backend-diagnostics')
     permissions:

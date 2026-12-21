@@ -54,6 +54,7 @@ _CATALOG_FAILURE_REASONS = frozenset({
     "backend-precondition", "backend-quota", "backend-error", "backend-transport",
     "missing-publication-date", "original-unavailable",
     "library-wall-deadline", "guest-worker-failed", "guest-proof-mismatch",
+    "regular-legacy-witness-capacity",
 })
 _catalog_log_lock = Lock()
 _catalog_log_last = {}

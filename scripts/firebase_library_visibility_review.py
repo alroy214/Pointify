@@ -152,6 +152,9 @@ def _review_visible_sources(db, tx, check, *, note=lambda *_: None, legacy_witne
                     witness = read_legacy_public_regular_witness(db, tx, row, guest_read=guest_read, catalog_links=pair)
                     if witness is not None:
                         if len(legacy_witnesses) >= MAX_LEGACY_CURRENT:
+                            # The next candidate already passed the trusted legacy witness read.
+                            # Report only this fixed reason; no row, count or witness leaves the reader.
+                            note(None, "regular-legacy-witness-capacity")
                             raise Unavailable()
                         legacy_witnesses[ident] = (row, witness)
                         uid = row.fields.get("ownerUid")

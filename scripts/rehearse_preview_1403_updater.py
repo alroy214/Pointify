@@ -15,6 +15,7 @@ REASONS = {
     "tls_or_network": re.compile(r"(?i)(?:downloadthread|downloadmanager).*?(?:handshake|ssl|unknownhost|connection refused)"),
 }
 phase = "install"
+WIDTH, HEIGHT = 1752, 2800
 
 def adb(*args, timeout=10):
     result = subprocess.run(("adb", *args), capture_output=True, timeout=timeout, check=True)
@@ -33,31 +34,35 @@ def targets(root, caption):
     return [n for n in root.iter() if n.get("package") == PKG and
             caption in (n.get("text"), n.get("content-desc"))]
 
-def tap(root, caption):
+def tap(root, caption, hold=False):
     parents = {k:p for p in root.iter() for k in p}
     actions = set()
     for node in targets(root, caption):
         for _ in range(4):
             if node is None or node.get("package") != PKG:
                 break
-            if node.get("clickable") == "true" and node.get("enabled") == "true":
+            if node.get("long-clickable" if hold else "clickable") == "true" and node.get("enabled") == "true":
                 actions.add(node)
                 break
             node = parents.get(node)
     node, = actions
     box = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.get("bounds", ""))
     x, y, right, bottom = map(int, box.groups())
-    if not 0 <= x < right <= 1080 or not 0 <= y < bottom <= 1920:
+    if not 0 <= x < right <= WIDTH or not 0 <= y < bottom <= HEIGHT:
         raise RuntimeError
-    adb("shell", "input", "tap", str((x+right)//2), str((y+bottom)//2))
+    cx, cy = str((x+right)//2), str((y+bottom)//2)
+    if hold:
+        adb("shell", "input", "swipe", cx, cy, cx, cy, "760")
+    else:
+        adb("shell", "input", "tap", cx, cy)
 
 def find_visible(caption, scroll=False):
-    for _ in range(7):
+    for _ in range(8):
         root = tree()
         if targets(root, caption):
             return root
-        if scroll:
-            adb("shell", "input", "swipe", "540", "1480", "540", "700", "420")
+        if scroll and any(n.get("package") == PKG for n in root.iter()):
+            adb("shell", "input", "swipe", "1050", "2110", "1050", "900", "480")
         time.sleep(.35)
     raise RuntimeError
 
@@ -81,13 +86,20 @@ def run():
     state = adb("shell", "dumpsys", "package", PKG)
     if not re.search(rb"(?m)^\s*versionCode=101403\b", state):
         raise RuntimeError
-    adb("shell", "wm", "size", "1080x1920")
+    adb("shell", "wm", "size", f"{WIDTH}x{HEIGHT}")
     adb("shell", "wm", "density", "320")
     adb("shell", "am", "start", "-W", "-n", PKG + "/com.alroy.pointify.MainActivity")
-    phase = "settings"
-    tap(find_visible("Settings"), "Settings")
+    phase = "settings_launcher_control"
+    tap(find_visible("Settings"), "Settings", hold=True)
+    phase = "settings_detail"
+    find_visible("Pointer behavior")
+    print("pointify-updater-navigation=settings_detail_verified", flush=True)
+    phase = "app_updates_panel"
+    find_visible("App updates", scroll=True)
+    print("pointify-updater-navigation=app_updates_panel_visible", flush=True)
     phase = "preview_channel"
     tap(find_visible("Preview", scroll=True), "Preview")
+    print("pointify-updater-navigation=preview_channel_selected", flush=True)
     phase = "check"
     tap(find_visible("Check for updates", scroll=True), "Check for updates")
     phase = "offer"

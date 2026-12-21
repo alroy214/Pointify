@@ -6,13 +6,24 @@ permissions:
   contents: read
 jobs:
   rehearsal:
-    if: github.repository == 'alroy214/Pointify' && github.actor_id == '31711733' && github.event.created && github.event.forced == false && github.run_attempt == '1' && github.ref == 'refs/heads/review/1403-official-updater-emulator'
+    if: github.repository == 'alroy214/Pointify' && github.actor_id == '31711733' && github.event.before == '2f239152b0b639abaa6c6dd02f217dff68de0526' && github.event.forced == false && github.run_attempt == '1' && github.ref == 'refs/heads/review/1403-official-updater-emulator'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: Require the single exact follow-up commit
+        env:
+          BEFORE: ${{ github.event.before }}
+          ACTUAL: ${{ github.sha }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          event = json.load(open(os.environ["GITHUB_EVENT_PATH"]))
+          assert event["forced"] is False and event["before"] == os.environ["BEFORE"]
+          assert [item["id"] for item in event["commits"]] == [os.environ["ACTUAL"]]
+          PY
       - name: Pin the existing official APK and read-only target
         run: |
           set -euo pipefail

@@ -51,9 +51,14 @@ object MintFrameOwnerDiagnostic {
             try {
                 val recipe = ApprovedOwnerRecipe.valueOf(requestedRecipe)
                 val guest = if (verifyGuest) ::readExactAnonymousRegular else null
-                return when (val result = repository.reconcileApprovedMintFrame(recipe, guest) { stage = it }) {
+                var conflict: String? = null
+                return when (val result = repository.reconcileApprovedMintFrame(
+                    recipe, guest, describeConflict = { conflict = it }, diagnosticStage = { stage = it },
+                )) {
                     MintFrameObservation.NotObserved -> "not_observed"
-                    MintFrameObservation.Unproven -> if (verifyGuest) "unproven|${stage.name}" else "unproven"
+                    MintFrameObservation.Unproven -> if (verifyGuest) {
+                        conflict?.let { "conflict|$it" } ?: "unproven|${stage.name}"
+                    } else "unproven"
                     is MintFrameObservation.Found -> listOf(
                         "found", result.slot, result.status, result.createdSeconds, result.createdNanos,
                         result.publishedSeconds ?: "-", result.publishedNanos ?: "-",

@@ -72,3 +72,37 @@ internal fun classifyApprovedMintFrame(
         found.slot, found.status, found.createdSeconds, found.createdNanos, seconds, nanos,
     )
 }
+
+// Fixed status order: draft, published, hidden, account_hidden. The mask is never per-row.
+internal fun summarizeApprovedMintFrame(
+    rows: List<MintFrameSlot>,
+    recipe: ApprovedOwnerRecipe = ApprovedOwnerRecipe.MINT,
+): String {
+    val statuses = listOf("draft", "published", "hidden", "account_hidden")
+    require(rows.size <= 10 && rows.all { it.slot in 1..10 && it.status in statuses } &&
+        rows.map { it.slot }.toSet().size == rows.size)
+    val exact = IntArray(statuses.size)
+    val near = IntArray(statuses.size)
+    var mask = 0
+    for (row in rows) {
+        val p = row.pointer
+        val status = statuses.indexOf(row.status)
+        if (recipe.matches(p)) {
+            exact[status]++
+        } else if (recipe.suspicious(p)) {
+            near[status]++
+            if (p.shape != recipe.shape) mask = mask or 1
+            if (p.fill != recipe.fill || p.outline != recipe.outline) mask = mask or 2
+            if (p.size.toFloat() != recipe.size || p.stroke.toFloat() != recipe.stroke) mask = mask or 4
+            if (p.opacity.toFloat() != 1f) mask = mask or 8
+            if (p.x.toFloat() != recipe.x || p.y.toFloat() != recipe.y) mask = mask or 16
+        }
+    }
+    return "exact=${exact.joinToString(",")};near=${near.joinToString(",")};mask=$mask"
+}
+
+internal fun requiresOwnerRecipeConflict(
+    observation: MintFrameObservation,
+    hasNearMatch: Boolean,
+): Boolean = observation == MintFrameObservation.Unproven ||
+    (observation == MintFrameObservation.NotObserved && hasNearMatch)

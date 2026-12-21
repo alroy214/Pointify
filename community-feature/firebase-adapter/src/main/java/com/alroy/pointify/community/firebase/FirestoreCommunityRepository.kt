@@ -512,6 +512,7 @@ class FirestoreCommunityRepository internal constructor(
     internal suspend fun reconcileApprovedMintFrame(
         recipe: ApprovedOwnerRecipe = ApprovedOwnerRecipe.MINT,
         guestProof: (suspend (String, MintFrameSlot, ApprovedOwnerRecipe) -> Boolean)? = null,
+        describeConflict: ((String) -> Unit)? = null,
         diagnosticStage: (OwnerProofStage) -> Unit = {},
     ): MintFrameObservation {
         diagnosticStage(OwnerProofStage.SESSION)
@@ -554,9 +555,21 @@ class FirestoreCommunityRepository internal constructor(
         val snapshot = (1..10).mapNotNull { readSlot(it) }
         diagnosticStage(OwnerProofStage.CLASSIFICATION)
         val observation = classifyApprovedMintFrame(snapshot, recipe)
-        if (guestProof != null && snapshot.any { recipe.suspicious(it.pointer) && !recipe.matches(it.pointer) }) {
+        val hasNearMatch = snapshot.any { recipe.suspicious(it.pointer) && !recipe.matches(it.pointer) }
+        if (guestProof != null && requiresOwnerRecipeConflict(observation, hasNearMatch)) {
             diagnosticStage(OwnerProofStage.NEAR_VECTOR)
+            if ((1..10).mapNotNull { readSlot(it) } != snapshot) return MintFrameObservation.Unproven
+            assertExactProfile()
+            describeConflict?.invoke(summarizeApprovedMintFrame(snapshot, recipe))
             return MintFrameObservation.Unproven
+        }
+        if (guestProof != null && observation is MintFrameObservation.Found && observation.status != "published") {
+            diagnosticStage(OwnerProofStage.CLASSIFICATION)
+            val expected = snapshot.single { it.slot == observation.slot }
+            if (readSlot(observation.slot) != expected) return MintFrameObservation.Unproven
+            assertExactProfile()
+            describeConflict?.invoke(summarizeApprovedMintFrame(snapshot, recipe))
+            return MintFrameObservation.Unproven // No proven exact saved-draft UI binding in this lane.
         }
         if (observation is MintFrameObservation.Found) {
             val expected = snapshot.single { it.slot == observation.slot }

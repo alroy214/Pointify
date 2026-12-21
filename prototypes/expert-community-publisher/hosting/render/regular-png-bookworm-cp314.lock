@@ -1,0 +1,21 @@
+# Optional, isolated CPython 3.14.10 x86-64 Bookworm package only.
+# Wheel checksums are from the exact project versions/filenames on https://pypi.org/.
+# No source distributions or undeclared dependencies may be installed.
+# cairosvg-2.8.2-py3-none-any.whl
+CairoSVG==2.8.2 --hash=sha256:eab46dad4674f33267a671dce39b64be245911c901c70d65d2b7b0821e852bf5
+# cairocffi-1.7.1-py3-none-any.whl
+cairocffi==1.7.1 --hash=sha256:9803a0e11f6c962f3b0ae2ec8ba6ae45e957a146a004697a1ac1bbf16b073b3f
+# cffi-2.0.0-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
+cffi==2.0.0 --hash=sha256:afb8db5439b81cf9c9d0c80404b60c3cc9c3add93e114dcae767f1477cb53775
+# cssselect2-0.8.0-py3-none-any.whl
+cssselect2==0.8.0 --hash=sha256:46fc70ebc41ced7a32cd42d58b1884d72ade23d21e5a4eaaf022401c13f0e76e
+# tinycss2-1.4.0-py3-none-any.whl
+tinycss2==1.4.0 --hash=sha256:3a49cf47b7675da0b15d0c6e1df8df4ebd96e9394bb905a5775adb0d884c5289
+# webencodings-0.5.1-py2.py3-none-any.whl
+webencodings==0.5.1 --hash=sha256:a0af1213f3c2226497a97e2b3aa01a7e4bee4f403f95be16fc9acd2947514a78
+# defusedxml-0.7.1-py2.py3-none-any.whl
+defusedxml==0.7.1 --hash=sha256:a352e7e428770286cc899e2542b6cdaedb2b4953ff269a210103ec58f6198a61
+# pycparser-2.22-py3-none-any.whl
+pycparser==2.22 --hash=sha256:c3702b6d3dd8c7abc1afa565d7e63d53a1d0bd86cdc24edd75470f4de499cfcc
+# pillow-13.0.0-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
+Pillow==13.0.0 --hash=sha256:e91c2b1cbeae768c98752e67e717e283d68dae45717b41f2d91eaee648e37b7d

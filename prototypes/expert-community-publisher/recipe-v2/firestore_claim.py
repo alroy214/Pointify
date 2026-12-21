@@ -7,7 +7,6 @@ import re
 from urllib.request import Request, urlopen
 
 from backup_routing import Dispatch, Route, route_request
-from firestore_server import native_erasure_operation_path, native_erasure_row_is_absent
 from publication_limits import utc_day
 from validate_recipe import validate_recipe
 
@@ -72,15 +71,12 @@ def claim_render(db, *, uid, job_id, raw_recipe, now, verified_email,
     acct = db.path(f"expertV2QuotaAccount/{day}-{key}")
     shared = db.path(f"expertV2QuotaCommunity/{day}")
     job = db.path(f"expertV2TrustedJobs/{key}-{job_id}")
-    erasure = db.path("/".join(native_erasure_operation_path(uid)))
     txn = db.request("beginTransaction", {})["transaction"]
     try:
-        document_names = [acct, shared, job, erasure]
+        document_names = [acct, shared, job]
         if receipt is not None:
             document_names.append(receipt[0])
         rows = db.request("batchGet", {"documents": document_names, "transaction": txn})
-        if not native_erasure_row_is_absent(rows, erasure):
-            raise PermissionError("owner writer unavailable")
         if receipt is not None:
             current = next((r["found"].get("updateTime") for r in rows
                             if r.get("found", {}).get("name") == receipt[0]), None)

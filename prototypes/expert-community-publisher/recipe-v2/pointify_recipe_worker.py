@@ -12,7 +12,7 @@ from PIL import Image
 
 from bridge_receipt import MAX_TRUSTED_REQUEST, receipt_digest
 from firestore_claim import _int, _str
-from firestore_server import Firestore, native_erasure_operation_path, native_erasure_row_is_absent
+from firestore_server import Firestore
 from pointify_sprite_renderer import PointifySpriteRenderer
 from publication_limits import LimitReached
 from read_recipe_slot import claim_owned_recipe_slot, read_owned_recipe_slot
@@ -44,8 +44,9 @@ def _check_pilot(db, uid):
     truth = {"booleanValue": True}
     pilots = queue.get("pilotUids", {}).get("arrayValue", {}).get("values", [])
     return (community.get("enabled") == truth and community.get("writesEnabled") == truth
-            and queue.get("enabled") == truth and 1 <= len(pilots) <= 10
-            and {"stringValue": uid} in pilots)
+            and queue.get("enabled") == truth
+            and (queue.get("verifiedUsersEnabled") == truth
+                 or (1 <= len(pilots) <= 10 and {"stringValue": uid} in pilots)))
 
 
 def _finish(db, uid, job_id, provider, generation, receipt, rendered, kind, clock):
@@ -54,7 +55,6 @@ def _finish(db, uid, job_id, provider, generation, receipt, rendered, kind, cloc
     ident = f"{owner}-{job_id}"
     job = db.path(f"expertV2TrustedJobs/{ident}")
     review = db.path(f"expertV2PrivateReviews/{ident}")
-    erasure = db.path("/".join(native_erasure_operation_path(uid)))
     mime = "image/gif" if kind else "image/png"
     payload = rendered.payload
     if not 0 < len(payload) <= MAX_RESULT:
@@ -70,11 +70,9 @@ def _finish(db, uid, job_id, provider, generation, receipt, rendered, kind, cloc
     txn = db.request("beginTransaction", {})["transaction"]
     committed = False
     try:
-        names = [job, receipt[0], review, erasure]
-        rows = db.request("batchGet", {"documents": names, "transaction": txn})
-        if not native_erasure_row_is_absent(rows, erasure):
-            raise PermissionError("owner writer unavailable")
-        data = {row["found"]["name"]: row["found"] for row in rows if "found" in row}
+        names = [job, receipt[0], review]
+        data = {row["found"]["name"]: row["found"] for row in db.request(
+            "batchGet", {"documents": names, "transaction": txn}) if "found" in row}
         state = data.get(job, {}).get("fields", {})
         if (_str(state, "status") != "claimed" or _str(state, "provider") != provider
                 or _int(state, "generation") != generation

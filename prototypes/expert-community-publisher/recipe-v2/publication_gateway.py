@@ -6,14 +6,14 @@ from hmac import compare_digest
 import json
 import re
 
-from firestore_server import Timestamp, decode_fields, fields, native_erasure_operation_path, native_erasure_row_is_absent
+from firestore_server import Timestamp, decode_fields, fields, native_erasure_operation_path
 from read_recipe_slot import read_owned_recipe_slot
 
 ID = r"[0-9a-f]{64}"
 UID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 MAX_BYTES = 262144
 BASE = "/v2/community/expert/"
-OWNER = re.compile(BASE + r"jobs/([0-9a-f]{64})(?:/(review|publish|acceptance-receipt))?")
+OWNER = re.compile(BASE + r"jobs/([0-9a-f]{64})(?:/(review|publish|withdraw|hide|republish|acceptance-receipt))?")
 SLOT = re.compile(BASE + r"slots/(10|[1-9])")
 GUEST = re.compile(BASE + f"public/({ID})")
 MIMES = {"image/png", "image/gif"}
@@ -32,21 +32,14 @@ class Conflict(Exception):
     pass
 
 
-def _read(db, paths, transaction=None, *, mask=None, native_writer_uid=None):
+def _read(db, paths, transaction=None, *, mask=None):
     names = [db.path(path) for path in paths]
-    extra = []
-    if native_writer_uid is not None:
-        if transaction is None:
-            raise Denied()
-        extra.append(db.path("/".join(native_erasure_operation_path(native_writer_uid))))
-    body = {"documents": names + extra}
+    body = {"documents": names}
     if transaction is not None:
         body["transaction"] = transaction
     if mask is not None:
         body["mask"] = {"fieldPaths": mask}
     rows = db.request("batchGet", body)
-    if extra and not native_erasure_row_is_absent(rows, extra[0]):
-        raise Denied()
     observed = {
         row["found"]["name"]: decode_fields(row["found"].get("fields", {}))
         for row in rows if "found" in row
@@ -93,7 +86,7 @@ def _policy(community, expert, uid=None, *, public=False, write=False):
         raise Unavailable()
     if write and community.get("writesEnabled") is not True:
         raise Denied()
-    if uid is not None:
+    if uid is not None and expert.get("verifiedUsersEnabled") is not True:
         pilot = expert.get("pilotUids")
         if type(pilot) is not list or not 1 <= len(pilot) <= 10 or uid not in pilot:
             raise Denied()
@@ -108,22 +101,64 @@ def _visibility_path(owner):
     return f"communityAccountVisibility/{owner}"
 
 
-def _is_visible(marker):
-    # Only the trusted gateway will own these documents; unknown states fail closed.
-    return marker is None or marker.get("state") == "visible"
+def _marker_visible(db, owner_keys, txn):
+    """Read exact trusted markers; an omitted/ambiguous RPC row is not absence."""
+    names = {db.path(_visibility_path(owner)): owner for owner in owner_keys}
+    if not names:
+        return set()
+    result = db.request("batchGet", {"documents": list(names), "transaction": txn,
+                                    "mask": {"fieldPaths": ["state"]}})
+    visible, observed = set(), set()
+    for row in result:
+        doc = row.get("found")
+        if type(doc) is dict and "missing" not in row:
+            name, permitted = doc.get("name"), doc.get("fields", {}).get("state") == {"stringValue": "visible"}
+        elif "found" not in row and "missing" in row:
+            name, permitted = row["missing"], True
+        else:
+            raise RuntimeError("invalid visibility response")
+        if name not in names or name in observed:
+            raise RuntimeError("unexpected visibility response")
+        observed.add(name)
+        if permitted:
+            visible.add(names[name])
+    if observed != names.keys():
+        raise RuntimeError("incomplete visibility response")
+    return visible
 
 
-def _mark_owner_visible(db, expert, records):
-    owners = {record.get("ownerKey") for record in records
-              if record and type(record.get("ownerKey")) is str
-              and re.fullmatch(ID, record["ownerKey"])}
-    keys = sorted(owners)
-    markers = _read(db, tuple(_visibility_path(key) for key in keys)) if keys else []
-    visible = {key for key, marker in zip(keys, markers, strict=True) if _is_visible(marker)}
-    return [bool(record) and (record.get("ownerKey") in visible
-            if type(record.get("ownerKey")) is str and re.fullmatch(ID, record["ownerKey"])
-            else "ownerKey" not in record and expert.get("requireAttributedPublicMedia") is not True)
-            for record in records]
+def _owner_key(record):
+    key = record.get("ownerKey")
+    return key if type(key) is str and re.fullmatch(ID, key) else None
+
+
+def _owner_publication_visible(expert, record, visible):
+    if not record or record.get("status") != "published":
+        return False
+    owner = _owner_key(record)
+    if owner is not None:
+        return owner in visible
+    # Preserve genuinely old rows in compatibility mode. A malformed owner
+    # key is not legacy. Strict attribution is only a verified rollout gate.
+    return "ownerKey" not in record and expert.get("requireAttributedPublicMedia") is not True
+
+
+def _guest_visible(expert, record, visible):
+    # Native individual Hide leaves the canonical publication and receipt intact.
+    # A genuinely omitted marker is legacy visible; null/unknown values deny.
+    return (_owner_publication_visible(expert, record, visible)
+            and record.get("publicationVisibility", "visible") == "visible")
+
+
+def _read_snapshot(db, inspect):
+    txn = db.request("beginTransaction", {"options": {"readOnly": {}}})["transaction"]
+    try:
+        return inspect(txn)
+    finally:
+        try:
+            db.request("rollback", {"transaction": txn})
+        except Exception:
+            pass
 
 
 def _slot_status(db, uid, slot, clock):
@@ -154,7 +189,27 @@ def _status(db, uid, job, review, clock):
         _recent_review(item, clock())
         return {"status": "ready_for_review", **_wire_image(item)}
     if state == "published":
-        return {"status": "published", "id": trusted["publicationId"]}
+        if trusted.get("publicationWithdrawn") is True:
+            return {"status": "withdrawn"}
+        publication_id = trusted.get("publicationId")
+        if type(publication_id) is not str or re.fullmatch(ID, publication_id) is None:
+            raise Unavailable()
+        def read_visibility(txn):
+            media, = _read(db, (f"expertV2PublicMedia/{publication_id}",), txn,
+                           mask=["status", "ownerKey", "publicationVisibility"])
+            if not media or media.get("ownerKey") != owner or media.get("status") != "published":
+                raise Unavailable()
+            visible = media.get("publicationVisibility", "visible")
+            if visible not in ("visible", "hidden"):
+                raise Unavailable()
+            result = {"status": "hidden" if visible == "hidden" else "published", "id": publication_id}
+            if (e.get("individualVisibilityEnabled") is True and c.get("writesEnabled") is True
+                    and owner in _marker_visible(db, [owner], txn)):
+                result["individualVisibilityEnabled"] = True
+            return result
+        if e.get("individualVisibilityEnabled") is True:
+            return _read_snapshot(db, read_visibility)
+        return {"status": "published", "id": publication_id}
     if state == "claimed":
         lease = trusted.get("expiresAt")
         if type(lease) is not int or lease <= int(clock().timestamp()):
@@ -191,22 +246,116 @@ def _acceptance_receipt(db, uid, job):
             "priorPrimaryOutcome": "lease_expired" if generation == 2 else None}
 
 
-def _publish(db, uid, job, reviewed, clock):
+def _expert_delivery_path(publication):
+    return "expertGalleryDelivery", publication
+
+
+def _expert_delivery_row(row, publication):
+    if row is None:
+        return None
+    record = row.fields
+    if (type(record) is not dict or set(record) != {"schema", "publication", "visibility", "state"}
+            or type(record["schema"]) is not int or record["schema"] != 1 or record["publication"] != publication
+            or record["visibility"] not in ("current", "hidden", "retired") or record["state"] not in ("pending", "accepted")):
+        raise Unavailable()
+    return record
+
+
+def _prepare_expert_delivery(db, tx, publication, *, retired=False, item_visibility=None):
+    client = db.client
+    path = _expert_delivery_path(publication)
+    (before,) = client.read(tx, path, require_complete=True)
+    prior = _expert_delivery_row(before, publication)
+    prior_visibility = prior["visibility"] if prior is not None else None
+    if item_visibility is None:
+        if prior is not None and (not retired or prior_visibility not in ("current", "hidden")):
+            raise Unavailable()
+        next_visibility = "retired" if retired else "current"
+    else:
+        if retired or item_visibility not in ("visible", "hidden"):
+            raise ValueError("invalid delivery transition")
+        next_visibility = "current" if item_visibility == "visible" else "hidden"
+        expected_prior = "hidden" if item_visibility == "visible" else "current"
+        if prior_visibility not in (None, expected_prior):
+            raise Unavailable()
+    record = {"schema": 1, "publication": publication, "visibility": next_visibility, "state": "pending"}
+    return client.write(path, record, exists=False if before is None else None,
+                        version=before.version if before is not None else None)
+
+
+def _attempt_expert_delivery(db, uid, job, dispatch):
+    # The only request input remains the existing verified-owner job selector.
+    # This transport needs no token/uid/job/media fields in the GitHub payload.
+    if not callable(dispatch):
+        return
+    owner, identifier = _owner_id(uid, job)
+    publication = sha256(identifier.encode()).hexdigest()
+    path = _expert_delivery_path(publication)
+    try:
+        client = db.client
+
+        def observed(tx):
+            pending, state, media = client.read(
+                tx, path, ("expertV2TrustedJobs", identifier), ("expertV2PublicMedia", publication),
+                require_complete=True,
+            )
+            row = _expert_delivery_row(pending, publication)
+            if row is None:
+                return None, []  # Do not backfill an old publication on a no-op retry.
+            if (state is None or media is None or state.fields.get("owner") != owner
+                    or state.fields.get("status") != "published" or state.fields.get("publicationId") != publication
+                    or media.fields.get("ownerKey") != owner):
+                raise Unavailable()
+            if row["visibility"] == "retired":
+                if state.fields.get("publicationWithdrawn") is not True or media.fields != {
+                    "status": "withdrawn", "ownerKey": owner,
+                }:
+                    raise Unavailable()
+            else:
+                expected = "hidden" if row["visibility"] == "hidden" else "visible"
+                if (state.fields.get("publicationWithdrawn") is True or media.fields.get("status") != "published"
+                        or media.fields.get("publicationVisibility", "visible") != expected):
+                    raise Unavailable()
+            return pending, []
+
+        chosen = client.transact(observed, read_only=True)
+        if chosen is None or chosen.fields["state"] == "accepted":
+            return
+        selector = sha256(("pointify-expert-gallery-wake-v1\n" + publication).encode("ascii")).hexdigest()
+        if dispatch({"kind": "expert-event", "stableId": selector}) is not True:
+            return
+
+        def acknowledge(tx):
+            current, _ = observed(tx)
+            if current is None or current.version != chosen.version or current.fields != chosen.fields:
+                return None, []
+            return None, [client.write(path, current.fields | {"state": "accepted"}, version=chosen.version)]
+
+        client.transact(acknowledge)
+    except Exception:
+        # The existing authorized retry may attempt a still-pending wake. A
+        # network response is not proof of GitHub publication, and no details log.
+        return
+
+
+def _publish(db, uid, job, reviewed, clock, *, creator_enrollment=False, gallery_delivery=False):
     owner, identifier = _owner_id(uid, job)
     doc_id = sha256(identifier.encode()).hexdigest()
     paths = ("config/community", "config/expertRecipeQueue", f"expertV2TrustedJobs/{identifier}",
              f"expertV2PrivateReviews/{identifier}", f"expertV2PublicMedia/{doc_id}",
-             f"expertV2PublicationCounts/{owner}", "expertV2PublicFeed/recent", _visibility_path(owner))
+             f"expertV2PublicationCounts/{owner}", "expertV2PublicFeed/recent")
     txn = db.request("beginTransaction", {})["transaction"]
     committed = False
     try:
-        c, e, state, item, public, count, feed, visibility = _read(db, paths, txn, native_writer_uid=uid)
+        c, e, state, item, public, count, feed = _read(db, paths, txn)
         _policy(c, e, uid, write=True)
-        if not _is_visible(visibility):
+        if owner not in _marker_visible(db, [owner], txn):
             raise Denied()
         if not state or state.get("owner") != owner:
             raise Unavailable()
         if state.get("status") == "published" and public:
+            if not _owner_publication_visible(e, public, {owner}):
+                raise Conflict()
             if not compare_digest(public.get("sha256", ""), reviewed):
                 raise Conflict()
             return doc_id
@@ -233,12 +382,23 @@ def _publish(db, uid, job, reviewed, clock):
             if create:
                 result["currentDocument"] = {"exists": False}
             return result
-        db.request("commit", {"transaction": txn, "writes": [
+        creator_writes = []
+        if creator_enrollment is True:
+            from creator_portfolio_enrollment import capture_creator_enrollment
+            _, creator_writes = capture_creator_enrollment(
+                db.client, txn, uid=uid, verified_publication_origin=item.get("createdAt"),
+            )
+        writes = [
             write(paths[2], state | {"status": "published", "publicationId": doc_id}),
             write(paths[4], reply, True),
             write(paths[5], {"active": total + 1}),
             write(paths[6], {"ids": ([doc_id] + [x for x in recent if x != doc_id])[:20]}),
-        ]})
+            *creator_writes,
+        ]
+        if gallery_delivery:
+            writes[1]["updateTransforms"] = [{"fieldPath": "publishedAt", "setToServerValue": "REQUEST_TIME"}]
+            writes.append(_prepare_expert_delivery(db, txn, doc_id, retired=False))
+        db.request("commit", {"transaction": txn, "writes": writes})
         committed = True
         return doc_id
     finally:
@@ -249,33 +409,150 @@ def _publish(db, uid, job, reviewed, clock):
                 pass
 
 
+def _withdraw(db, uid, job, *, gallery_delivery=False):
+    """Remove one owned public item. Retain a private tombstone to make retries idempotent."""
+    owner, identifier = _owner_id(uid, job)
+    public_id = sha256(identifier.encode()).hexdigest()
+    paths = ("config/community", "config/expertRecipeQueue",
+             f"expertV2TrustedJobs/{identifier}", f"expertV2PublicMedia/{public_id}",
+             f"expertV2PublicationCounts/{owner}", "expertV2PublicFeed/recent")
+    txn = db.request("beginTransaction", {})["transaction"]
+    committed = False
+    try:
+        community, expert, state, public, count, feed = _read(db, paths, txn)
+        # User withdrawal must not depend on guest visibility or accepting new publications.
+        _policy(community, expert, uid)
+        if (not state or state.get("owner") != owner or state.get("status") != "published"
+                or state.get("publicationId") != public_id):
+            raise Unavailable()
+        if state.get("publicationWithdrawn") is True:
+            if public != {"status": "withdrawn", "ownerKey": owner}:
+                raise Conflict()
+            return
+        if not public or public.get("status") != "published" or _owner_key(public) != owner:
+            raise Conflict()
+        active = (count or {}).get("active")
+        ids = (feed or {}).get("ids", [])
+        if (type(active) is not int or not 1 <= active <= 100 or type(ids) is not list or len(ids) > 20
+                or any(type(value) is not str or re.fullmatch(ID, value) is None for value in ids)
+                or len(set(ids)) != len(ids)):
+            raise Conflict()
+
+        def update(path, record):
+            return {"update": {"name": db.path(path), "fields": fields(record)}}
+
+        writes = [update(paths[2], state | {"publicationWithdrawn": True}),
+                  update(paths[3], {"status": "withdrawn", "ownerKey": owner}),
+                  update(paths[4], count | {"active": active - 1})]
+        if public_id in ids:
+            writes.append(update(paths[5], feed | {"ids": [item for item in ids if item != public_id]}))
+        if gallery_delivery:
+            writes.append(_prepare_expert_delivery(db, txn, public_id, retired=True))
+        db.request("commit", {"transaction": txn, "writes": writes})
+        committed = True
+    finally:
+        if not committed:
+            try:
+                db.request("rollback", {"transaction": txn})
+            except Exception:
+                pass
+
+
+def _change_publication_visibility(db, uid, job, *, visible, gallery_delivery):
+    owner, identifier = _owner_id(uid, job)
+    publication_id = sha256(identifier.encode()).hexdigest()
+    trusted_path = ("expertV2TrustedJobs", identifier)
+    media_path = ("expertV2PublicMedia", publication_id)
+    feed_path = ("expertV2PublicFeed", "recent")
+    target = "visible" if visible else "hidden"
+    result = {"status": "published" if visible else "hidden", "id": publication_id}
+    client = db.client
+
+    def change(tx):
+        community, expert = _read(db, ("config/community", "config/expertRecipeQueue"), tx)
+        _policy(community, expert, uid, write=True)
+        if not gallery_delivery or expert.get("individualVisibilityEnabled") is not True:
+            raise Unavailable()
+        if owner not in _marker_visible(db, [owner], tx):
+            raise Denied()
+        erased, trusted, media, feed = client.read(
+            tx, native_erasure_operation_path(uid), trusted_path, media_path, feed_path,
+            mask=("owner", "ownerKey", "status", "publicationWithdrawn", "publicationId",
+                  "sha256", "reviewSha256", "publicationVisibility", "ids"),
+            require_complete=True,
+        )
+        if erased is not None:
+            raise Denied()
+        state = trusted.fields if trusted else {}
+        item = media.fields if media else {}
+        digest = item.get("sha256")
+        if (state.get("owner") != owner or state.get("status") != "published"
+                or state.get("publicationWithdrawn") is True or state.get("publicationId") != publication_id
+                or item.get("ownerKey") != owner or item.get("status") != "published"
+                or type(digest) is not str or re.fullmatch(ID, digest) is None
+                or state.get("reviewSha256") != digest):
+            raise Unavailable()
+        current = item.get("publicationVisibility", "visible")
+        if current not in ("visible", "hidden"):
+            raise Conflict()
+        if current == target:
+            return result, []
+        changed = client.write(media_path, {"publicationVisibility": target}, version=media.version)
+        changed["updateMask"] = {"fieldPaths": ["publicationVisibility"]}
+        writes = [changed]
+        if visible:
+            recent = feed.fields.get("ids", []) if feed else []
+            if (type(recent) is not list or len(recent) > 20
+                    or any(type(item) is not str or re.fullmatch(ID, item) is None for item in recent)
+                    or len(set(recent)) != len(recent)):
+                raise Conflict()
+            if publication_id not in recent:
+                ids = {"ids": ([publication_id] + recent)[:20]}
+                change_feed = client.write(feed_path, ids, version=feed.version if feed else None,
+                                           exists=False if feed is None else None)
+                change_feed["updateMask"] = {"fieldPaths": ["ids"]}
+                writes.append(change_feed)
+        writes.append(_prepare_expert_delivery(db, tx, publication_id, item_visibility=target))
+        return result, writes
+
+    return client.transact(change)
+
+
 def _guest(db, identifier):
-    c, e, public = _read(db, ("config/community", "config/expertRecipeQueue",
-                              f"expertV2PublicMedia/{identifier}"))
-    _policy(c, e, public=True)
-    if (not public or public.get("status") != "published"
-            or not _mark_owner_visible(db, e, [public])[0]):
-        raise Unavailable()
-    return _wire_image(public, binary=True)
+    def inspect(txn):
+        c, e, public = _read(db, ("config/community", "config/expertRecipeQueue",
+                                  f"expertV2PublicMedia/{identifier}"), txn)
+        _policy(c, e, public=True)
+        key = _owner_key(public) if public else None
+        visible = _marker_visible(db, [key] if key is not None else [], txn)
+        if not _guest_visible(e, public, visible):
+            raise Unavailable()
+        return _wire_image(public, binary=True)
+    return _read_snapshot(db, inspect)
 
 
 def _feed(db):
-    c, e, index = _read(db, ("config/community", "config/expertRecipeQueue", "expertV2PublicFeed/recent"))
-    _policy(c, e, public=True)
-    ids = (index or {}).get("ids", [])
-    if (type(ids) is not list or len(ids) > 20 or any(
-            type(value) is not str or not re.fullmatch(ID, value) for value in ids)
-            or len(set(ids)) != len(ids)):
-        raise Unavailable()
-    if not ids:
-        return {"items": []}
-    # One bounded lookup. Do not pull or expose binary payloads, owner identity or prompts in the guest response.
-    metadata = _read(db, tuple(f"expertV2PublicMedia/{identifier}" for identifier in ids),
-                     mask=["status", "mime", "sha256", "hotspotX", "hotspotY", "ownerKey"])
-    visible = _mark_owner_visible(db, e, metadata)
-    return {"items": [{"id": identifier} | _public_image_metadata(record)
-                      for identifier, record, allowed in zip(ids, metadata, visible, strict=True)
-                      if allowed and record and record.get("status") == "published"]}
+    def inspect(txn):
+        c, e, index = _read(db, ("config/community", "config/expertRecipeQueue",
+                                 "expertV2PublicFeed/recent"), txn)
+        _policy(c, e, public=True)
+        ids = (index or {}).get("ids", [])
+        if (type(ids) is not list or len(ids) > 20 or any(
+                type(value) is not str or not re.fullmatch(ID, value) for value in ids)
+                or len(set(ids)) != len(ids)):
+            raise Unavailable()
+        if not ids:
+            return {"items": []}
+        # Bounded metadata only; ownerKey is never serialized into the feed.
+        metadata = _read(db, tuple(f"expertV2PublicMedia/{identifier}" for identifier in ids), txn,
+                         mask=["status", "mime", "sha256", "hotspotX", "hotspotY", "ownerKey",
+                               "publicationVisibility"])
+        keys = sorted({key for record in metadata if record and (key := _owner_key(record)) is not None})
+        visible = _marker_visible(db, keys, txn)
+        return {"items": [{"id": identifier} | _public_image_metadata(record)
+                          for identifier, record in zip(ids, metadata, strict=True)
+                          if _guest_visible(e, record, visible)]}
+    return _read_snapshot(db, inspect)
 
 
 def _principal(env, verify):
@@ -309,8 +586,12 @@ def _confirmation(env):
     return data["reviewedSha256"]
 
 
-def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezone.utc)):
+def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezone.utc), *, creator_enrollment=False,
+                          post_commit_dispatch=None):
     """verify_firebase must validate project, issuer, timestamp and signature, never decode-only."""
+    if post_commit_dispatch is not None and not callable(post_commit_dispatch):
+        raise ValueError("Expert wake sender unavailable")
+    gallery_delivery = post_commit_dispatch is not None
     def app(env, start):
         path, method = env.get("PATH_INFO", ""), env.get("REQUEST_METHOD")
         status, mime = "200 OK", "application/json"
@@ -325,12 +606,30 @@ def make_publication_wsgi(db, verify_firebase, clock=lambda: datetime.now(timezo
             elif slot and method == "GET":
                 actor = _principal(env, verify_firebase)
                 body = json.dumps(_slot_status(db, actor, int(slot[1]), clock)).encode()
-            elif owner and method == ("POST" if owner[2] == "publish" else "GET"):
+            elif owner and method == ("POST" if owner[2] in ("publish", "withdraw", "hide", "republish") else "GET"):
                 actor = _principal(env, verify_firebase)
                 if owner[2] == "acceptance-receipt":
                     result = _acceptance_receipt(db, actor, owner[1])
+                elif owner[2] in ("hide", "republish"):
+                    if (env.get("CONTENT_LENGTH") not in (None, "", "0")
+                            or env.get("HTTP_TRANSFER_ENCODING") or env.get("QUERY_STRING")):
+                        raise ValueError()
+                    result = _change_publication_visibility(
+                        db, actor, owner[1], visible=owner[2] == "republish", gallery_delivery=gallery_delivery,
+                    )
+                    _attempt_expert_delivery(db, actor, owner[1], post_commit_dispatch)
+                elif owner[2] == "withdraw":
+                    if (env.get("CONTENT_LENGTH") not in (None, "", "0")
+                            or env.get("HTTP_TRANSFER_ENCODING") or env.get("QUERY_STRING")):
+                        raise ValueError()
+                    _withdraw(db, actor, owner[1], gallery_delivery=gallery_delivery)
+                    _attempt_expert_delivery(db, actor, owner[1], post_commit_dispatch)
+                    result = {"status": "withdrawn", "jobId": owner[1]}
                 elif method == "POST":
-                    result = {"status": "published", "id": _publish(db, actor, owner[1], _confirmation(env), clock)}
+                    ident = _publish(db, actor, owner[1], _confirmation(env), clock,
+                                     creator_enrollment=creator_enrollment, gallery_delivery=gallery_delivery)
+                    _attempt_expert_delivery(db, actor, owner[1], post_commit_dispatch)
+                    result = {"status": "published", "id": ident}
                 else:
                     result = _status(db, actor, owner[1], owner[2] == "review", clock)
                 body = json.dumps(result).encode()

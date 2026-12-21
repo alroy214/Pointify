@@ -132,14 +132,14 @@ internal suspend fun readFirestoreExpertStudioStatus(
     profile: SavedPointer
 ): ExpertStudioVisibility? {
     val owner = state.owner ?: return null
-    return owner.expertPublicationVisibility(uid)?.let { client ->
-        val revision = expertLocalRevision(state, profile)
-        readExpertStudioLink(context, uid, profile.id, revision)?.let { link ->
-            val hidden = client.isHidden(link.jobId, link.publicId, link.digest)
-            val current = state.owner === owner && expertLocalRevision(state, profile) == revision
-            ExpertStudioVisibility(uid, profile, revision, link, hidden).takeIf { current }
-        }
-    }
+    val origin = state.recipePublicationOrigin ?: return null
+    val client = owner.recipePublicationClient(origin) ?: return null
+    val revision = expertLocalRevision(state, profile)
+    val link = readExpertStudioLink(context, uid, profile.id, revision) ?: return null
+    val job = client.state(link.slot, uid)
+    if (!job.canChangeVisibility || job.id != link.jobId || job.publicId != link.publicId) return null
+    val current = state.owner === owner && expertLocalRevision(state, profile) == revision
+    return ExpertStudioVisibility(uid, profile, revision, link, job.status == "hidden").takeIf { current }
 }
 
 internal suspend fun updateExpertStudioVisibility(
@@ -149,7 +149,8 @@ internal suspend fun updateExpertStudioVisibility(
 ): ExpertStudioVisibility {
     check(state.firestoreExpertVisibilityEnabled)
     val owner = checkNotNull(state.owner)
-    val client = checkNotNull(owner.expertPublicationVisibility(reviewed.uid))
+    val origin = checkNotNull(state.recipePublicationOrigin)
+    val client = checkNotNull(owner.recipePublicationClient(origin))
     val latest = readFirestoreExpertStudioStatus(context, state, reviewed.uid, reviewed.profile)
     check(latest == reviewed && state.owner === owner)
     val link = reviewed.receipt
@@ -157,13 +158,12 @@ internal suspend fun updateExpertStudioVisibility(
         previousHidden = reviewed.hidden,
         stillCurrent = { state.owner === owner && owner.ownsExpertSlot(reviewed.uid) },
         update = { desired ->
-            client.setHidden(
-                link.jobId,
-                link.publicId,
-                link.digest,
-                expectedHidden = reviewed.hidden,
-                hidden = desired
-            )
+            val current = client.state(link.slot, reviewed.uid)
+            val previousStatus = if (reviewed.hidden) "hidden" else "published"
+            check(current.id == link.jobId && current.publicId == link.publicId)
+            check(current.status == previousStatus && state.owner === owner)
+            val result = client.changePublicationVisibility(current, reviewed.uid)
+            (result.status == "hidden").also { check(it == desired) }
         },
         refreshGuest = { state.guestExpertRevision += 1 }
     )

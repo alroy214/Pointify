@@ -3,6 +3,18 @@
   "packageName": "com.alroy.pointify.preview",
   "releases": [
     {
+      "version": "0.2.34",
+      "versionName": "0.2.34-preview-1403",
+      "versionCode": 101403,
+      "title": "Pointify Preview 1403",
+      "notes": "Signed combined Preview from PR #587 for tablet testing, including creator profiles and Expert visibility controls. Automatic GitHub gallery refresh is not yet verified. This is the Preview app, not Stable.",
+      "published": "2026-12-21T14:13:01Z",
+      "bytes": 6281969,
+      "sha256": "b5c4f71edbb5ebbd0cd9d77239432adf0c197145c79b710f714b6667338f5e8f",
+      "downloadUrl": "https://github.com/alroy214/Pointify/releases/download/pointify-pr-587-50811752281-2/Pointify.0.2.34.Preview.1403.apk",
+      "releaseUrl": "https://github.com/alroy214/Pointify/releases/tag/pointify-pr-587-50811752281-2"
+    },
+    {
       "version": "0.2.29",
       "versionName": "0.2.29-preview-782",
       "versionCode": 100782,

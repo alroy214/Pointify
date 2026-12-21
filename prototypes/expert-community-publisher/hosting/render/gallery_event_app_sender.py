@@ -1,6 +1,7 @@
 """Exact Preview GitHub App wake sender. Not wired into a live callback."""
 import json
 import os
+import re
 from pathlib import Path
 from time import time
 from urllib.request import ProxyHandler, Request, build_opener
@@ -8,7 +9,9 @@ from urllib.request import ProxyHandler, Request, build_opener
 import jwt
 from urllib.error import HTTPError
 
-from regular_gallery_dispatch import STABLE, TOKEN, _NoRedirect
+from regular_gallery_dispatch import STABLE, _NoRedirect
+
+INSTALLATION_BEARER = re.compile(r"ghs_[A-Za-z0-9_.-]{16,4092}")
 
 APP_ID = "6319485"
 INSTALLATION_ID = "195435981"
@@ -82,14 +85,22 @@ def make_gallery_event_sender(*, open_request=None, load_key=None, clock=time, d
                 return False
             decoded = json.loads(body)
             repos = decoded["repositories"]
-            if (decoded["permissions"] not in ({"actions": "write"}, {"actions": "write", "metadata": "read"})
-                    or type(repos) is not list or len(repos) != 1 or repos[0].get("id") != REPO_ID
-                    or repos[0].get("full_name") != REPOSITORY
-                    or type(decoded["token"]) is not str or TOKEN.fullmatch(decoded["token"]) is None):
-                report("installation-scope")
+            if decoded["permissions"] not in ({"actions": "write"}, {"actions": "write", "metadata": "read"}):
+                report("installation-permissions")
+                return False
+            if (type(repos) is not list or len(repos) != 1 or type(repos[0]) is not dict
+                    or repos[0].get("id") != REPO_ID or repos[0].get("full_name") != REPOSITORY):
+                report("installation-repository")
+                return False
+            token = decoded["token"]
+            # Current GitHub installation credentials are opaque, may contain
+            # JWT separators, and are longer than the legacy random string.
+            # Restrict header syntax only; never inspect or validate their claims.
+            if type(token) is not str or INSTALLATION_BEARER.fullmatch(token) is None:
+                report("installation-bearer-syntax")
                 return False
             phase = "workflow-dispatch"
-            with post(DISPATCH, decoded["token"], {"ref": "main", "inputs": {"wake": event["stableId"]}}) as response:
+            with post(DISPATCH, token, {"ref": "main", "inputs": {"wake": event["stableId"]}}) as response:
                 accepted = response.geturl() == DISPATCH and response.status in (200, 204)
                 if not accepted:
                     report(phase, response.status)
@@ -108,7 +119,6 @@ def make_gallery_event_sender(*, open_request=None, load_key=None, clock=time, d
 def _operator_proof(env, now):
     """No customer event, database access, public endpoint, or gallery write."""
     import hashlib
-    import re
 
     if env.get("POINTIFY_RENDER_GALLERY_APP_PROOF_ONCE") != "1":
         return None

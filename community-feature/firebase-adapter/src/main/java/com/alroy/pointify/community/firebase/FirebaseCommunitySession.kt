@@ -26,6 +26,7 @@ class FirebaseCommunitySession(
     private val expertCatalogSource: ExpertPublicCatalogSource? = null,
     private val sparkAssetIds: List<String> = emptyList(),
     private val enableRegularPublicationReceipts: Boolean = false,
+    private val regularHandoff: RegularPublicationHandoff? = null,
 ) {
     private var identity: AccountIdentity? = null
     private var repository: FirestoreCommunityRepository? = null
@@ -55,8 +56,12 @@ class FirebaseCommunitySession(
         } else {
             presets ?: expertCatalogSource
         }
-        val next = FirestoreCommunityRepository(app, environment, source, enableRegularPublicationReceipts)
+        val next = FirestoreCommunityRepository(
+            app, environment, CommunityFirebaseBootstrap.memoryFirestore(app, environment), source,
+            enableRegularPublicationReceipts, regularHandoff,
+        )
         repository = next
+        identity?.takeIf { it.verified }?.let { regularHandoff?.replayOnHostOpen(it.uid) }
         return CommunityViewModel(
             next, next, canInteract = identity?.verified == true, canBrowseExpert = source != null,
         ).also { viewModel = it }

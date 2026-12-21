@@ -20,6 +20,7 @@ class FirestoreCommunityRepository internal constructor(
     private val db: FirebaseFirestore,
     private val expertCatalogSource: ExpertPublicCatalogSource? = null,
     private val regularPublicationReceiptsEnabled: Boolean = false,
+    private val regularHandoff: RegularPublicationHandoff? = null,
 ) : CommunityCatalogRepository, CommunitySocialRepository, CommunityReportsRepository, CommunityTransferRepository, OwnPublicationsRepository, CommunityProfileRepository {
     constructor(
         app: FirebaseApp,
@@ -29,6 +30,7 @@ class FirestoreCommunityRepository internal constructor(
     ) : this(app, environment, CommunityFirebaseBootstrap.memoryFirestore(app, environment), expertCatalogSource, regularPublicationReceiptsEnabled)
     init {
         require(!regularPublicationReceiptsEnabled || environment == FirebaseEnvironment.PREVIEW)
+        require(regularHandoff == null || regularPublicationReceiptsEnabled)
         if (environment == null) CommunityBuildIsolation.requireDemo(app, db)
         else {
             requireLiveApp(app, environment)
@@ -435,7 +437,19 @@ class FirestoreCommunityRepository internal constructor(
         val head = db.collection("regularGalleryHeads").document(marker.id)
         // Allocate once outside Firestore's retry callback. The single owner-slot head and
         // create-only Rules prevent a subsequent invocation from making a second receipt.
-        val operationId = newRegularPublicationOperationId()
+        val pending = regularHandoff?.let { handoff ->
+            // Persist only the scoped nonce and local slot incarnation before the commit. This never
+            // authorizes the finalizer alone, including after an ambiguous client commit response.
+            val reviewed = marker.get(Source.SERVER).await()
+            sameSession(viewer)
+            check(reviewed.getString("ownerUid") == viewer && reviewed.getString("status") == "draft")
+            val slot = checkNotNull(reviewed.getString("slot")?.toIntOrNull()).also {
+                check(it in 1..10 && reviewed.id == "${viewer}_$it")
+            }
+            assertDraft(reviewed)
+            handoff.remember(viewer, slot, checkNotNull(publicationIncarnation(reviewed)))
+        }
+        val operationId = pending?.nonce ?: newRegularPublicationOperationId()
         val receipt = db.collection("regularGalleryOperations").document(operationId)
         val incarnation = db.runTransaction { tx ->
             sameSession(viewer)
@@ -448,6 +462,7 @@ class FirestoreCommunityRepository internal constructor(
             ))
             assertDraft(draft)
             val original = checkNotNull(publicationIncarnation(draft))
+            if (pending != null) check(original == pending.incarnation && draft.getString("slot") == pending.slot.toString())
             val writes = regularFirstPublicationWrites(marker.id, operationId, FieldValue.serverTimestamp())
             tx.update(marker, writes.marker)
             tx.set(head, writes.head)
@@ -455,6 +470,7 @@ class FirestoreCommunityRepository internal constructor(
             original
         }.await()
         sameSession(viewer)
+        if (pending != null) regularHandoff?.wakeAfterCommit(viewer, pending)
         return checkNotNull(incarnation)
     }
 

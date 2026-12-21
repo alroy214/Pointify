@@ -39,6 +39,7 @@ class FirebaseCommunityHostSession(
     private val nativeSparkErasure: ((FirebaseAuth, String) -> NativeSparkErasureSession?)? = null,
     private val nativeSparkApplication: FirebaseSparkApplicationErasure? = null,
     enableRegularPublicationReceipts: Boolean = false,
+    regularFinalizerOrigin: String? = null,
     private val onSessionInvalidated: () -> Unit
 ) {
     private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -49,8 +50,18 @@ class FirebaseCommunityHostSession(
     private val expertService = expertPublicationOrigin?.let { origin ->
         CanonicalExpertPublication(URI(origin), ::publicationSession)
     }
-    private val session =
-        FirebaseCommunitySession(app, environment, expertCatalogSource, sparkAssetIds, enableRegularPublicationReceipts)
+    private val regularHandoff = regularFinalizerOrigin?.let { origin ->
+        require(enableRegularPublicationReceipts && origin == "https://pointify-expert-preview-backup.onrender.com")
+        val client = ExpertRecipePublicationClient(URI(origin)) {
+            publicationSession().also { check(verifiedViewerOwns(it.first)) }
+        }
+        RegularPublicationHandoff(appContext.noBackupFilesDir, cleanupScope, ::verifiedViewerOwns) { uid, slot, nonce ->
+            client.finalizeRegularReceipt(uid, slot, nonce)
+        }
+    }
+    private val session = FirebaseCommunitySession(
+        app, environment, expertCatalogSource, sparkAssetIds, enableRegularPublicationReceipts, regularHandoff,
+    )
     private val recipeQueue by lazy {
         FirebaseExpertRecipeQueue(FirebaseFirestore.getInstance(app))
     }

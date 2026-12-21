@@ -214,6 +214,21 @@ class ExpertRecipePublicationClient(
         return owner to JSONObject(response.decodeToString())
     }
 
+    internal suspend fun finalizeRegularReceipt(ownerRequired: String, slot: Int, nonce: String): Boolean {
+        require(base.toString() == "https://pointify-expert-preview-backup.onrender.com")
+        require(slot in 1..10 && nonce.matches(Regex("[a-f0-9]{64}")))
+        val (owner, token) = session()
+        require(owner == ownerRequired)
+        val response = exchange(
+            "regular/slots/$slot/finalize", token,
+            JSONObject().put("candidateNonce", nonce).put("deliveryReceipt", 1), "application/json",
+            regularFinalize = true,
+        )
+        require(session().first == owner)
+        if (response.code != 200) return false
+        return regularFinalizeWakeAccepted(JSONObject(response.bytes.decodeToString()))
+    }
+
     private data class WireResponse(val code: Int, val bytes: ByteArray)
 
     private suspend fun read(
@@ -233,7 +248,8 @@ class ExpertRecipePublicationClient(
         body: JSONObject?,
         mime: String,
         emptyPost: Boolean = false,
-        expectedDispatchId: String? = null
+        expectedDispatchId: String? = null,
+        regularFinalize: Boolean = false,
     ): WireResponse = withContext(Dispatchers.IO) {
         require(token == null || (token.length in 16..8192 && token.none(Char::isWhitespace)))
         val conn = base.resolve(
@@ -263,9 +279,11 @@ class ExpertRecipePublicationClient(
             if (expectedDispatchId != null && code !in setOf(200, 202, 503)) {
                 return@withContext WireResponse(code, ByteArray(0))
             }
+            if (regularFinalize && code != 200) return@withContext WireResponse(code, ByteArray(0))
             require(if (emptyPost) code in setOf(200, 202, 503) else code == 200)
             require(conn.contentType?.substringBefore(';') == mime)
             val cap = when {
+                regularFinalize -> 192
                 emptyPost -> 1024
                 path == "catalog" -> 8192
                 mime == "application/json" -> 360_000

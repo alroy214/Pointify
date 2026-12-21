@@ -16,7 +16,8 @@ internal class PreviewCommunityConfig(
     val sparkExpertAssetIds: List<String>,
     val expertRecipeQueueEnabled: Boolean,
     val nativeVisibilityOrigin: String?,
-    val regularPublicationReceiptsEnabled: Boolean = false
+    val regularPublicationReceiptsEnabled: Boolean = false,
+    val regularFinalizerOrigin: String? = null
 )
 
 /** Only the opt-in Preview ships client configuration. Missing or mismatched configuration fails closed. */
@@ -55,6 +56,11 @@ internal fun loadPreviewCommunityConfig(context: Context): PreviewCommunityConfi
             json.opt("enableNativeVisibility") ==
                 true
         },
-        json.opt("enableRegularPublicationReceipts") == true
+        json.opt("enableRegularPublicationReceipts") == true,
+        publicationOrigin.takeIf {
+            it == "https://pointify-expert-preview-backup.onrender.com" &&
+                json.opt("enableRegularPublicationReceipts") == true &&
+                json.opt("enableRegularFinalization") == true
+        }
     )
 }.getOrNull()

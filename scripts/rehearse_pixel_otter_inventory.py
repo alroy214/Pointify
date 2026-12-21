@@ -607,13 +607,15 @@ def run(app, instrument, env):
                 raise StageStop("unavailable") from None
 
 
+def redacted_failure(error):
+    reason = error.reason if isinstance(error, StageStop) else "unavailable"
+    return "RED: phase=" + PHASE + ";recipe=" + RECIPE + ";reason=" + reason + ";no retry or next cursor"
+
+
 if __name__ == "__main__":
     try:
         if len(sys.argv) != 3:
             raise StageStop("unavailable")
         run(sys.argv[1], sys.argv[2], os.environ)
     except Exception as error:
-        reason = error.reason if isinstance(error, StageStop) else "unavailable"
-        raise SystemExit(
-            "RED: phase=" + PHASE + ";recipe=" + RECIPE + ";reason=" + reason + ";no retry or next cursor"
-        ) from None
+        raise SystemExit(redacted_failure(error)) from None

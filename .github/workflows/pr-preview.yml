@@ -58,6 +58,28 @@ jobs:
         run: |
           git diff --check HEAD^1 HEAD
           echo "Documentation-only: no Android build, emulator or preview publication." >> "$GITHUB_STEP_SUMMARY"
+  native-sequence-diagnostic-fixtures:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.repository == 'alroy214/Pointify' &&
+      github.repository_id == '1485379041' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'review/408-native-sequence-failure-phase' &&
+      github.event.pull_request.base.repo.full_name == github.repository &&
+      github.event.pull_request.base.ref == 'review/408-pixel-otter-once-auth-read' &&
+      github.event.pull_request.base.sha == '6e07d83958c51f3e7ab9fd92ad16a403df3f9223'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Check fixed diagnostic output and stop behavior without account or emulator
+        run: python3 -B -m unittest discover -s scripts -p test_protected_native_sequence_diagnostics.py -v
+
   quality:
     needs: scope
     if: needs.scope.outputs.mode == 'full'

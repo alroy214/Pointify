@@ -2,6 +2,7 @@
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
+import re
 
 from firebase_library_exact_top import MAX_FILE_BYTES, MAX_LIBRARY_BYTES
 from firebase_library_source_snapshot import PREFIX
@@ -34,6 +35,25 @@ WRITER_CLAIMS = CLAIMS | {
     "sub": f"repo:{_owner}@{OWNER_ID}/{_repo}@{REPOSITORY_ID}:environment:{WRITER_ENVIRONMENT}",
 }
 REQUEST_MAX = 384
+EVENT_WRITER_AUDIENCE = "urn:pointify:render:preview:gallery-library-event-writer:v1"
+EVENT_WRITER_ENVIRONMENT = "pointify-preview-cursor-library-event-writer"
+EVENT_WRITER_WORKFLOW = REPOSITORY + "/.github/workflows/community-cursor-library-event.yml@" + REF
+_EVENT_BOT_ACTOR_ID = re.compile(r"[1-9][0-9]{0,18}")
+
+
+def verify_library_event_writer(raw, jwks, *, trusted_app_actor_id=None):
+    """Unwired verifier; the expected App actor ID must come from trusted config, never a wake."""
+    if (type(trusted_app_actor_id) is not str or not _EVENT_BOT_ACTOR_ID.fullmatch(trusted_app_actor_id)
+            or trusted_app_actor_id == OWNER_ID):
+        return False
+    required = CLAIMS | {
+        "workflow_ref": EVENT_WRITER_WORKFLOW,
+        "job_workflow_ref": EVENT_WRITER_WORKFLOW,
+        "environment": EVENT_WRITER_ENVIRONMENT,
+        "actor_id": trusted_app_actor_id,
+        "sub": f"repo:{_owner}@{OWNER_ID}/{_repo}@{REPOSITORY_ID}:environment:{EVENT_WRITER_ENVIRONMENT}",
+    }
+    return _verify(raw, jwks, audience=EVENT_WRITER_AUDIENCE, required=required, allow_github_x5t=True)
 
 
 def _selector_request(environ, *, catalog):
@@ -112,7 +132,8 @@ def _bundle_request(environ):
             and not environ.get("HTTP_CONTENT_ENCODING"))
 
 
-def _make_library(read_complete_stage, jwks, *, enabled, backend_diagnostic=None, writer_enabled=False):
+def _make_library(read_complete_stage, jwks, *, enabled, backend_diagnostic=None, writer_enabled=False,
+                  event_writer_actor_id=None):
     def authorize(env):
         auth = env.get("HTTP_AUTHORIZATION")
         # The writer job can read the complete bundle and independently refresh
@@ -120,6 +141,10 @@ def _make_library(read_complete_stage, jwks, *, enabled, backend_diagnostic=None
         if (writer_enabled is True and env.get("REQUEST_METHOD") == "GET"
                 and env.get("PATH_INFO") in (MANIFEST_ROUTE, BUNDLE_ROUTE)
                 and _verify(auth, jwks, audience=WRITER_AUDIENCE, required=WRITER_CLAIMS, allow_github_x5t=True)):
+            return True
+        if (event_writer_actor_id is not None and env.get("REQUEST_METHOD") == "GET"
+                and env.get("PATH_INFO") in (MANIFEST_ROUTE, BUNDLE_ROUTE)
+                and verify_library_event_writer(auth, jwks, trusted_app_actor_id=event_writer_actor_id)):
             return True
         return _verify(auth, jwks, audience=AUDIENCE, required=CLAIMS, allow_github_x5t=True)
 
@@ -193,7 +218,8 @@ def _make_library(read_complete_stage, jwks, *, enabled, backend_diagnostic=None
 
 
 def make_github_gallery_library(db_factory, *, enabled=False, backend_diagnostic=None, read_legacy_assets=None,
-                                 writer_enabled=False, expert_guest_read=None, read_legacy_asset_batch=None, discovery_factory=None):
+                                 writer_enabled=False, expert_guest_read=None, read_legacy_asset_batch=None,
+                                 discovery_factory=None, event_writer_actor_id=None):
     from stage_public_cursor_library import stage_cursor_library
 
     def stage(*, note=lambda *_: None):
@@ -208,4 +234,5 @@ def make_github_gallery_library(db_factory, *, enabled=False, backend_diagnostic
         )
 
     return _make_library(stage, _FixedGithubKeys() if enabled is True else None, enabled=enabled,
-                         backend_diagnostic=backend_diagnostic, writer_enabled=writer_enabled)
+                         backend_diagnostic=backend_diagnostic, writer_enabled=writer_enabled,
+                         event_writer_actor_id=event_writer_actor_id)

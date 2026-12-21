@@ -1,4 +1,4 @@
-"""One protected, read-only native Mint Frame reconciliation. No publication controls."""
+"""One protected sequence: exact native UI and bounded independent verification."""
 import os
 import struct
 import urllib.error
@@ -31,6 +31,36 @@ class Incomplete(Exception):
     """Only static recoverable flow status, never raw provider or subprocess output."""
 
 
+PHASE = "workflow_identity"
+RECIPE = "none"
+STAGES = frozenset({
+    "workflow_identity", "account_inputs", "emulator_settings", "target_install",
+    "instrument_install", "package_fence", "private_pipe_setup", "instrument_start",
+    "owner_preflight_command", "owner_preflight_result", "preexisting_github",
+    "native_ui_submit", "owner_after_submit_command", "owner_after_submit_result",
+    "github_after_submit", "session_finished", "private_input_cleanup",
+})
+REASONS = frozenset({
+    "unavailable", "adb_exit", "adb_deadline", "owner_state_unproven",
+    "live_owner_github_disagree", "new_native_not_verified", "github_not_live",
+})
+
+
+class StageStop(Incomplete):
+    def __init__(self, reason):
+        self.reason = reason if reason in REASONS else "unavailable"
+
+
+def mark(phase, recipe=None):
+    global PHASE, RECIPE
+    if phase not in STAGES or (recipe is not None and recipe not in {"MINT", "AMBER", "IVORY"}):
+        raise StageStop("unavailable")
+    PHASE = phase
+    if recipe is not None:
+        RECIPE = recipe
+    print("pointify-phase=" + PHASE + ";recipe=" + RECIPE, flush=True)
+
+
 def verify_workflow(env):
     if any(env.get(k) != v for k, v in SCOPE.items()):
         raise Incomplete("Protected owner-initiated workflow identity did not match.")
@@ -50,12 +80,15 @@ def take_access(env):
 
 
 def adb(*args, data=None, timeout=25, phase="emulator command"):
-    result = subprocess.run(("adb", *args), input=data, stdout=subprocess.PIPE,
-                            stderr=subprocess.DEVNULL, timeout=timeout, check=False,
-                            env={k: v for k, v in os.environ.items()
-                                 if k not in (SECRET_EMAIL, SECRET_PASSWORD)})
+    try:
+        result = subprocess.run(("adb", *args), input=data, stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, timeout=timeout, check=False,
+                                env={k: v for k, v in os.environ.items()
+                                     if k not in (SECRET_EMAIL, SECRET_PASSWORD)})
+    except subprocess.TimeoutExpired:
+        raise StageStop("adb_deadline") from None
     if result.returncode:
-        raise Incomplete(f"Protected emulator step failed: {phase}.")
+        raise StageStop("adb_exit")
     return result.stdout
 
 
@@ -398,7 +431,7 @@ def classify_reply(payload, recipe):
         return outcome
     pattern = r"found\|(?:[1-9]|10)\|published\|[0-9]{1,12}\|[0-9]{1,9}\|[0-9]{1,12}\|[0-9]{1,9}"
     if not re.fullmatch(pattern, outcome):
-        raise Incomplete(recipe + ": live exact public evidence unavailable; stopped before the next action.")
+        raise StageStop("owner_state_unproven")
     return outcome
 
 
@@ -484,13 +517,19 @@ def inspect_github(recipe):
 
 
 def run(app, instrument, env):
+    mark("workflow_identity")
     verify_workflow(env)
+    mark("account_inputs")
     email, password, _ = take_access(env)
+    mark("emulator_settings")
     adb("shell", "wm", "size", "1080x1920")
     adb("shell", "wm", "density", "320")
     adb("shell", "settings", "put", "secure", "show_ime_with_hard_keyboard", "0")
+    mark("target_install")
     adb("install", app, timeout=60, phase="reviewed debug target installation")
+    mark("instrument_install")
     adb("install", instrument, timeout=60, phase="reviewed instrumentation installation")
+    mark("package_fence")
     if not re.search(rb"(?m)^\s*versionName=.*1020(?:\s|$)", adb("shell", "dumpsys", "package", PACKAGE)):
         raise Incomplete("Installed diagnostic target is not the expected Preview 1020 source variant.")
     native = "run-as " + PACKAGE
@@ -500,64 +539,83 @@ def run(app, instrument, env):
     opts = {k: v for k, v in os.environ.items() if k not in (SECRET_EMAIL, SECRET_PASSWORD)}
     instrumentation = None
     try:
-        create = (native + " sh -c 'umask 077; set -C; mkdir -p files; mkfifo " + queue + " " + replies +
-                  "; cat > " + private_input + "'")
+        mark("private_pipe_setup")
+        create = (native + " sh -c 'umask 077; set -euC; mkdir -p files; mkfifo " + queue + " " + replies +
+                  "; test -p " + queue + "; test -p " + replies + "; cat > " + private_input + "'")
         adb("shell", "-T", create, data=json.dumps({"email": email, "password": password}).encode("ascii"),
             phase="one private same-app sign-in input transfer")
         del email, password
+        mark("instrument_start")
         instrumentation = subprocess.Popen((
             "adb", "shell", "am", "instrument", "-w", "-r", "-e", "class",
             "'com.alroy.pointify.PreviewMintFrameOwnerDiagnosticTest#verifySequentialOwnerPublicationsInOneProcess'",
             "com.alroy.pointify.preview.test/androidx.test.runner.AndroidJUnitRunner",
         ), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=opts)
 
-        def request(command):
+        def request(command, *, after=False):
             if command not in {"MINT", "AMBER", "IVORY", "FINISH"}:
-                raise Incomplete("Unexpected internal observation command.")
-            adb("shell", "-T", native + " sh -c 'cat > " + queue + "'",
+                raise StageStop("unavailable")
+            if command != "FINISH":
+                mark("owner_after_submit_command" if after else "owner_preflight_command", command)
+            adb("shell", "-T", native + " sh -ec 'test -p " + queue + "; cat > " + queue + "'",
                 data=(command + "\n").encode("ascii"), timeout=65, phase="one protected owner read request")
             if command != "FINISH":
-                return adb("shell", "-T", native + " cat " + replies, timeout=65, phase="one bounded live owner/public result")
+                mark("owner_after_submit_result" if after else "owner_preflight_result", command)
+                return adb("shell", "-T", native + " sh -ec 'test -p " + replies + "; cat " + replies + "'",
+                           timeout=65, phase="one bounded live owner/public result")
 
         for code, recipe in zip(("MINT", "AMBER", "IVORY"), RECIPES):
             name = recipe[0]
             prior = classify_reply(request(code), name)
+            mark("preexisting_github", code)
             gallery_before = inspect_github(recipe)
             if prior == "not_observed":
                 if gallery_before is not None:
-                    raise Incomplete(name + ": GitHub and live owner state disagree; refused duplicate.")
+                    raise StageStop("live_owner_github_disagree")
+                mark("native_ui_submit", code)
                 create_and_publish(recipe)
                 # This is one independent server observation, not a retry loop or rendered image substitute.
-                result = classify_reply(request(code), name)
+                result = classify_reply(request(code, after=True), name)
                 if result == "not_observed":
-                    raise Incomplete(name + ": one native action not independently proven; no retry or next cursor.")
+                    raise StageStop("new_native_not_verified")
+                mark("github_after_submit", code)
                 gallery_after = inspect_github(recipe)
                 if gallery_after is None:
-                    raise Incomplete(name + ": Firebase verified; actual GitHub artwork not live; RED.")
+                    raise StageStop("github_not_live")
                 print(f"{name}: exact native owner/public and GitHub artwork verified at {gallery_after[0]}: {result}", flush=True)
             else:
                 if gallery_before is None:
-                    raise Incomplete(name + ": already public in Firebase, not verified in GitHub; RED without duplicate.")
+                    raise StageStop("github_not_live")
                 print(f"{name}: pre-existing exact native/GitHub artwork verified; skipped duplicate: {prior}", flush=True)
+        mark("session_finished")
         request("FINISH")
         result, _ = instrumentation.communicate(timeout=30)
         if len(result) > 32768 or not re.search(rb"(?m)^INSTRUMENTATION_CODE: -1\r?$", result):
             raise Incomplete("The single instrumentation session did not finish cleanly.")
     finally:
-        if instrumentation is not None and instrumentation.poll() is None:
-            instrumentation.kill()
-            instrumentation.communicate(timeout=10)
-        adb("shell", "-T", native + " rm -f " + private_input + " " + queue + " " + replies,
-            phase="remove own ephemeral diagnostic input")
+        first_error = sys.exc_info()[0] is not None
+        try:
+            if instrumentation is not None and instrumentation.poll() is None:
+                instrumentation.kill()
+                instrumentation.communicate(timeout=10)
+            adb("shell", "-T", native + " rm -f " + private_input + " " + queue + " " + replies,
+                phase="remove own ephemeral diagnostic input")
+        except Exception:
+            # Cleanup must never overwrite the original phase/classification.
+            if not first_error:
+                mark("private_input_cleanup")
+                raise StageStop("unavailable") from None
+
+
+def redacted_failure(error):
+    reason = error.reason if isinstance(error, StageStop) else "unavailable"
+    return "RED: phase=" + PHASE + ";recipe=" + RECIPE + ";reason=" + reason + ";no retry or next cursor"
+
 
 if __name__ == "__main__":
     try:
         if len(sys.argv) != 3:
-            raise Incomplete("Expected one reviewed target and one instrumentation APK.")
+            raise StageStop("unavailable")
         run(sys.argv[1], sys.argv[2], os.environ)
-    except Incomplete as error:
-        if error.args and re.fullmatch(r"[A-Za-z0-9 .;,-]{1,130}", str(error)):
-            raise SystemExit(str(error)) from None
-        raise SystemExit("Stopped: live native/public evidence unavailable; no retry or next cursor.") from None
-    except Exception:
-        raise SystemExit("Stopped: live native/public evidence unavailable; no retry or next cursor.") from None
+    except Exception as error:
+        raise SystemExit(redacted_failure(error)) from None

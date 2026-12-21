@@ -12,6 +12,7 @@ REGULAR_ASSETS = "/api/expert/v2/regular/gallery-assets"
 CATALOG_TOP_THREE = "/api/expert/v2/gallery/top-three-snapshot"
 LIBRARY_PATHS = ("/api/expert/v2/gallery/library-manifest", "/api/expert/v2/gallery/library-asset",
                  "/api/expert/v2/gallery/library-catalog", "/api/expert/v2/gallery/library-bundle")
+_CREATOR_GUEST_RUNTIME = "POINTIFY_RENDER_CREATOR_PORTFOLIO_GUEST_V1"
 _LIBRARY_RUNTIME = "POINTIFY_RENDER_GALLERY_LIBRARY_OIDC_V1"
 _CATALOG_RUNTIME = "POINTIFY_RENDER_GALLERY_TOP_THREE_OIDC_V1"
 _SENDER_RUNTIME = "POINTIFY_RENDER_REGULAR_GALLERY_DISPATCH_V1"
@@ -397,7 +398,9 @@ def create_app(*, visibility_dependencies=None, regular_gallery_credential=None,
             return reply_library_unavailable(start)
 
     creator_guest = None
-    if preview_enabled and creator_guest_configured is True:
+    creator_guest_runtime = (os.getenv(_CREATOR_GUEST_RUNTIME) == "1"
+                             and all(os.environ.get(key) == value for key, value in _PREVIEW_RENDER.items()))
+    if preview_enabled and (creator_guest_configured is True or creator_guest_runtime):
         from firestore_server import Firestore
         from creator_portfolio_guest import make_creator_guest_wsgi
         creator_guest = make_creator_guest_wsgi(

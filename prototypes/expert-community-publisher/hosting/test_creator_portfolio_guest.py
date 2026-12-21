@@ -1,15 +1,35 @@
 """Existing verified publishers and mounted creator reader, with synthetic Firestore."""
 from hashlib import sha256
 import json
+import os
+from unittest.mock import patch
 import unittest
 
 from creator_portfolio_guest import ROUTE_PREFIX, make_creator_guest_wsgi
 from firestore_server import Document, Timestamp, fields, native_erasure_operation_path
-from render_wsgi import create_render_wsgi
+from render_wsgi import _CREATOR_GUEST_RUNTIME, _PREVIEW_RENDER, create_app, create_render_wsgi
 from test_regular_gallery_delivery import AT, CREATED, UID, SharedCreatorPublicationTest, fixture_render, invoke
 
 
 class GuestCreatorReaderTest(unittest.TestCase):
+    def test_no_argument_creator_startup_requires_exact_preview_service_and_flag(self):
+        for preview, environment, expected in (
+            (True, _PREVIEW_RENDER, False),
+            (True, _PREVIEW_RENDER | {_CREATOR_GUEST_RUNTIME: "1"}, True),
+            (True, _PREVIEW_RENDER | {_CREATOR_GUEST_RUNTIME: "01"}, False),
+            (True, _PREVIEW_RENDER | {_CREATOR_GUEST_RUNTIME: "1", "RENDER_SERVICE_ID": "other"}, False),
+            (False, _PREVIEW_RENDER | {_CREATOR_GUEST_RUNTIME: "1"}, False),
+        ):
+            with (
+                self.subTest(preview=preview, environment=environment),
+                patch.dict(os.environ, environment, clear=True),
+                patch("render_wsgi.enabled", return_value=preview),
+                patch("render_wsgi.staged_worker"),
+                patch("creator_portfolio_guest.make_creator_guest_wsgi") as mount,
+            ):
+                self.assertTrue(callable(create_app()))
+                self.assertEqual(expected, mount.called)
+
     def fixture(self):
         synthetic = SharedCreatorPublicationTest()
         db = synthetic.new_fixture()

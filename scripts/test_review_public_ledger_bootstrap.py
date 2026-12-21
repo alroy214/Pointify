@@ -1,10 +1,12 @@
 from json import loads
 from unittest import TestCase
+from unittest.mock import patch
 
 from library_release_assets import LIBRARY_RELEASE, Unavailable
 from review_public_ledger_bootstrap import inspect_bootstrap
 from test_read_public_cursor_library import Fixture
 from test_refresh_managed_public_cursor_library import row
+import verify_public_cursor_library_workflow as verifier
 
 
 class PublicLedgerBootstrapTest(TestCase):
@@ -56,3 +58,33 @@ class PublicLedgerBootstrapTest(TestCase):
             raise Unavailable()
         with self.assertRaises(Unavailable):
             self.inspect(fresh=stale)
+
+
+class ProtectedLedgerReviewOptInTest(TestCase):
+    def setUp(self):
+        self.reviewed = "a" * 40
+        self.env = verifier._EXPECTED | {
+            "POINTIFY_LIBRARY_BOOTSTRAP_REVIEWED_SHA": self.reviewed,
+            "GITHUB_SHA": self.reviewed, "GITHUB_WORKFLOW_SHA": self.reviewed,
+            "GITHUB_ACTOR": "alroy214", "GITHUB_ACTOR_ID": "31711733",
+            "GITHUB_TRIGGERING_ACTOR": "alroy214", "GITHUB_RUN_ATTEMPT": "1",
+        }
+
+    def test_unreviewed_or_other_owner_never_mints_oidc(self):
+        for changed in ({"GITHUB_RUN_ATTEMPT": "2"}, {"GITHUB_ACTOR_ID": "999"},
+                        {"GITHUB_REF": "refs/heads/other"}, {"GITHUB_WORKFLOW_SHA": "b" * 40},
+                        {"POINTIFY_LIBRARY_BOOTSTRAP_REVIEWED_SHA": ""}):
+            with patch.object(verifier, "_open_verified_session") as session:
+                with self.assertRaises(Unavailable):
+                    verifier.review_bootstrap_from_workflow(self.env | changed)
+                session.assert_not_called()
+
+    def test_exact_owner_review_returns_only_counts(self):
+        marker = object()
+        future = {"eligible_pairs": 6, "current_unmatched_pairs": 3, "existing_unadopted_pairs": 3,
+                  "browse_without_exact_pair": 0, "proposed_ledger": "never returned"}
+        with patch.object(verifier, "_open_verified_session", return_value=(marker, None)) as session, \
+                patch("review_public_ledger_bootstrap.inspect_bootstrap", return_value=future) as inspect:
+            self.assertEqual((6, 3, 3, 0), verifier.review_bootstrap_from_workflow(self.env))
+            session.assert_called_once_with(self.env, capture=True, defer_initial_refresh=True)
+            self.assertIs(inspect.call_args.args[0], marker)

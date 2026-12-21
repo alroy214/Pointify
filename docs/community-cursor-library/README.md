@@ -6,7 +6,11 @@ Browse public Regular and Expert cursors.
 
 ## Regular
 
-No cursors listed in this category yet.
+| **[Vector](cursors/cursor-29cc4072fbdccbc17404c20d8a539023b5e98138f1b9d8969d53c90775ab2a42.md)** | **[Vector](cursors/cursor-3f6702271f285fe05ed855fdd670ca1fa192376ac5a808bad6eaffb0bd2e972f.md)** | **[Vector](cursors/cursor-ce98afabef95e5a864d82e043b95a9ad9c91e3246dbaa80f5035eb9a91d5344d.md)** |
+| :---: | :---: | :---: |
+| <a href="cursors/cursor-29cc4072fbdccbc17404c20d8a539023b5e98138f1b9d8969d53c90775ab2a42.md"><img src="https://github.com/alroy214/Pointify/releases/download/community-cursor-library/cursor-29cc4072fbdccbc17404c20d8a539023b5e98138f1b9d8969d53c90775ab2a42.png" alt="Vector cursor" width="47" height="47"></a> | <a href="cursors/cursor-3f6702271f285fe05ed855fdd670ca1fa192376ac5a808bad6eaffb0bd2e972f.md"><img src="https://github.com/alroy214/Pointify/releases/download/community-cursor-library/cursor-3f6702271f285fe05ed855fdd670ca1fa192376ac5a808bad6eaffb0bd2e972f.png" alt="Vector cursor" width="47" height="47"></a> | <a href="cursors/cursor-ce98afabef95e5a864d82e043b95a9ad9c91e3246dbaa80f5035eb9a91d5344d.md"><img src="https://github.com/alroy214/Pointify/releases/download/community-cursor-library/cursor-ce98afabef95e5a864d82e043b95a9ad9c91e3246dbaa80f5035eb9a91d5344d.png" alt="Vector cursor" width="47" height="47"></a> |
+| Sample cursor | Sample cursor | Sample cursor |
+| [Download](https://github.com/alroy214/Pointify/releases/download/community-cursor-library/cursor-29cc4072fbdccbc17404c20d8a539023b5e98138f1b9d8969d53c90775ab2a42.pointify) | [Download](https://github.com/alroy214/Pointify/releases/download/community-cursor-library/cursor-3f6702271f285fe05ed855fdd670ca1fa192376ac5a808bad6eaffb0bd2e972f.pointify) | [Download](https://github.com/alroy214/Pointify/releases/download/community-cursor-library/cursor-ce98afabef95e5a864d82e043b95a9ad9c91e3246dbaa80f5035eb9a91d5344d.pointify) |
 
 ## Expert
 

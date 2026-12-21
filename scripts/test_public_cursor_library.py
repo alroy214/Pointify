@@ -124,21 +124,28 @@ class LibraryTest(unittest.TestCase):
             self.assertIn(stem + ".png", page)
             self.assertIn(stem + ".pointify", page)
 
-    def test_examples_and_replaced_cards_are_unlisted_only(self):
-        from render_creator_github_files import LIBRARY_UNLISTED_STEMS
-        selected = card(1, "vector", 1)
-        stem = sorted(LIBRARY_UNLISTED_STEMS)[0]
-        selected["row"]["stem"] = stem
-        other = card(2, "expert", 1)
-        files, stale, retired = render(regular=source(selected), expert=source(other),
-                                       previous=[stem, other["row"]["stem"]])
+    def test_reviewed_public_regular_pairs_are_browsable_with_existing_fallback(self):
+        from render_creator_github_files import LIBRARY_DISPLAY_TITLES, LIBRARY_UNLISTED_STEMS
+        reviewed = [stem for stem, title in LIBRARY_DISPLAY_TITLES.items() if title == "Vector"]
+        self.assertEqual(3, len(reviewed))
+        self.assertFalse(set(reviewed) & LIBRARY_UNLISTED_STEMS)
+        regular = [card(n, "vector", 1) for n in range(1, 4)]
+        for candidate, stem in zip(regular, reviewed):
+            candidate["row"]["stem"] = stem
+            candidate["row"]["caption"] = "Do not replace the established sample label"
+        other = card(4, "expert", 1)
+        files, stale, retired = render(regular=source(*regular), expert=source(other),
+                                       previous=[*reviewed, other["row"]["stem"]])
         index = files[f"{LIBRARY_DIR}/README.md"]
-        self.assertNotIn(stem, index)
+        for stem in reviewed:
+            self.assertIn(f"[Vector](cursors/{stem}.md)", index)
+            self.assertIn(f"{LIBRARY_DIR}/cursors/{stem}.md", files)
+            self.assertIn(f"{stem}.png", index)
+            self.assertIn(f"{stem}.pointify", index)
         self.assertIn(other["row"]["stem"], index)
-        self.assertIn(f"{LIBRARY_DIR}/cursors/{stem}.md", files)
         self.assertEqual(((), ()), (stale, retired))
-        self.assertIn("No cursors listed in this category yet.", index)
-        self.assertNotIn("Added ", index)
+        self.assertNotIn("Do not replace", index)
+        self.assertNotIn("No cursors listed in this category yet.", index)
         self.assertIn('width="47" height="47"', index)
         self.assertIn("Sample cursor", index)
 

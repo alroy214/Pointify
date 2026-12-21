@@ -1,0 +1,22 @@
+name: Signed Preview 1403 live Images smoke
+on:
+  push:
+    branches: ['review/pointify-1403-live-images-smoke']
+permissions: {}
+jobs:
+  guest-images:
+    if: github.repository == 'alroy214/Pointify' && github.ref == 'refs/heads/review/pointify-1403-live-images-smoke'
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify and boot signed Preview on a fresh tablet emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_tablet
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: bash scripts/smoke-signed-preview-1403-images.sh

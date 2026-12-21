@@ -1,15 +1,22 @@
 package com.alroy.pointify
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import com.alroy.pointify.community.firebase.ExpertGuestRecipe
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -97,6 +104,39 @@ internal fun ExpertOlderImages(pager: ExpertImagePager) {
                 Text(stringResource(R.string.expert_v2_older_images))
             }
         }
-        else -> Text(stringResource(R.string.expert_v2_images_end))
+        else -> Unit
+    }
+}
+
+@Composable
+internal fun ExpertGalleryHeader(showBadge: Boolean, paged: Boolean) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            stringResource(R.string.expert_v2_recent),
+            style = MaterialTheme.typography.titleMedium
+        )
+        if (showBadge) {
+            Surface(
+                shape = MaterialTheme.shapes.small,
+                color = MaterialTheme.colorScheme.secondaryContainer
+            ) {
+                Text(
+                    stringResource(R.string.expert_v2_ai_badge),
+                    Modifier.testTag(
+                        "community-trusted-ai"
+                    ).padding(horizontal = 8.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.labelSmall
+                )
+            }
+        }
+    }
+    if (!paged) {
+        Text(
+            stringResource(R.string.expert_v2_recent_only),
+            style = MaterialTheme.typography.bodySmall
+        )
     }
 }

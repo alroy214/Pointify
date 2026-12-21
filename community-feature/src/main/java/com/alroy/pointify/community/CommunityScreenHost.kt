@@ -1,7 +1,5 @@
 package com.alroy.pointify.community
 
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -97,7 +95,7 @@ fun CommunityScreenHost(
             CommunityScreen.GALLERY -> {
                 if (motionCatalog != null && motion != CommunityMotion.SHAPES) {
                     Column(
-                        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
+                        Modifier.fillMaxSize().padding(vertical = 8.dp),
                     ) { motionCatalog(motion) }
                 } else retainedGallery.SaveableStateProvider("community-discover-grid") {
                 if (motionCatalog == null && controller.canBrowseExpert) {

@@ -7,10 +7,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
-import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import com.alroy.pointify.core.CursorMotionMode
 import com.alroy.pointify.core.PointerDesign
 import org.junit.Assert.assertEquals
@@ -89,12 +90,14 @@ class StillImageAnimationTest {
                 ) { Text("Preview") }
             }
         }
-        compose.onNodeWithTag("studio-cursor-motion-Off").assertIsSelected()
-        compose.onNodeWithTag("studio-cursor-motion-WhileMoving").performClick().assertIsSelected()
+        val slider = compose.onNodeWithTag("studio-cursor-motion-slider")
+        slider.assertIsDisplayed()
+        compose.runOnIdle { assertEquals(CursorMotionMode.Off, controls.mode(design)) }
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { check(it(1f)) }
         compose.runOnIdle { assertEquals(CursorMotionMode.WhileMoving, controls.mode(design)) }
-        compose.onNodeWithTag("studio-cursor-motion-AlsoAtRest").performClick().assertIsSelected()
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { check(it(2f)) }
         compose.runOnIdle { assertEquals(CursorMotionMode.AlsoAtRest, controls.mode(design)) }
-        compose.onNodeWithTag("studio-cursor-motion-Off").performClick().assertIsSelected()
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { check(it(0f)) }
         compose.runOnIdle { assertEquals(CursorMotionMode.Off, controls.mode(design)) }
     }
 }

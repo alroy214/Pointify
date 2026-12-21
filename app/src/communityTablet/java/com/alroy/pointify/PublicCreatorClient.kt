@@ -147,8 +147,8 @@ internal fun creatorContentLength(headers: Map<String?, List<String>>, cap: Int)
         .flatMap { it.value }
     val encodings = headers.entries.filter { it.key.equals("Transfer-Encoding", ignoreCase = true) }
         .flatMap { it.value }
-    require(encodings.isEmpty() || (encodings.size == 1 &&
-        encodings.single().equals("chunked", ignoreCase = true) && lengths.isEmpty()))
+    val chunked = encodings.singleOrNull().equals("chunked", ignoreCase = true)
+    require(encodings.isEmpty() || (chunked && lengths.isEmpty()))
     if (lengths.isEmpty()) return null
     val declared = lengths.single()
     require(declared.isNotEmpty() && declared.all { it in '0'..'9' })

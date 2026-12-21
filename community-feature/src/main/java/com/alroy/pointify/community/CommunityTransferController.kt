@@ -184,7 +184,7 @@ class CommunityTransferController(
     /** Only the explicit Studio Share action enters here. Never retry an ambiguous write. */
     suspend fun publishExplicitOwnedShape(
         source: LocalPublicationSource,
-        beforeWrite: () -> Unit = {}
+        beforeWrite: suspend () -> Unit = {}
     ): PublicationOutcome.Published {
         check(!closed && !mutable.value.busy && gallery.canInteract)
         require(source.id.startsWith("studio:") && source.expertReview == null)

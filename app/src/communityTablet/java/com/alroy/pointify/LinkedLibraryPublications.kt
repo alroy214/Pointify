@@ -25,6 +25,7 @@ import org.json.JSONException
 import org.json.JSONObject
 
 private const val LINK_PREFS = "owned_publication_links"
+private val publicationPendingLock = Any()
 private fun linkKey(uid: String, localId: String) = "$uid:$localId"
 
 internal fun savePublishedLibraryLink(
@@ -124,15 +125,31 @@ internal fun readLinks(
     }.toMap()
 }
 
-internal fun hasKnownPublishedLink(
+internal fun readStoredPublicationLink(
     context: Context,
     uid: String,
-    localId: String,
-    revision: String
-): Boolean {
-    val prefs = context.getSharedPreferences(LINK_PREFS, Context.MODE_PRIVATE)
-    return prefs.getString(linkKey(uid, localId), null)?.let(::decodeLink)?.revision == revision
+    localId: String
+): StoredPublicationLink {
+    val raw = context.getSharedPreferences(LINK_PREFS, Context.MODE_PRIVATE)
+        .getString(linkKey(uid, localId), null)
+    return when {
+        raw == null -> StoredPublicationLink.Missing
+        raw == "pending" -> StoredPublicationLink.Pending
+        else -> decodeLink(raw)?.let { StoredPublicationLink.Known(it) }
+            ?: StoredPublicationLink.Unverifiable
+    }
 }
+
+internal fun markStudioPublicationPending(context: Context, uid: String, localId: String) {
+    // Persist before beginning any potentially committed network mutation.
+    check(
+        context.getSharedPreferences(LINK_PREFS, Context.MODE_PRIVATE).edit()
+            .putString(linkKey(uid, localId), "pending").commit()
+    )
+}
+
+internal fun hasStoredPublicationLink(context: Context, uid: String, localId: String): Boolean =
+    readStoredPublicationLink(context, uid, localId) != StoredPublicationLink.Missing
 
 private fun decodeLink(raw: String): LocalPublicationLink? = try {
     val json = JSONObject(raw)

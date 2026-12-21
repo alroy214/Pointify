@@ -17,3 +17,19 @@ internal val LocalStudioExpertReceipt =
 
 internal val LocalStudioCommunityStatus =
     compositionLocalOf<(@Composable (SavedPointer, Boolean) -> Unit)?> { null }
+
+internal data class StudioEditorCommunityState(
+    val label: Int,
+    val allowNew: Boolean = false,
+    val action: (() -> Unit)? = null
+)
+
+internal val LocalStudioEditorCommunityState =
+    compositionLocalOf<
+        (
+            @Composable (
+                SavedPointer,
+                Boolean
+            ) -> StudioEditorCommunityState?
+        )?
+        > { null }

@@ -47,7 +47,6 @@ import com.alroy.pointify.core.source
 import com.alroy.pointify.designer.ExpertEditorPublication
 import com.alroy.pointify.designer.LocalOpenCommunityForExpert
 import com.alroy.pointify.designer.LocalRememberExpertEditorPublication
-import com.alroy.pointify.designer.LocalStageCommunityExpertRecipe
 import com.alroy.pointify.engine.EngineResult
 import com.alroy.pointify.engine.PointerEngine
 import com.alroy.pointify.engine.PointerRequests
@@ -471,20 +470,14 @@ private class StudioContent(
         }
         val savedProfile = state.saved.firstOrNull { it.id == activeProfileId }
         val matchedProfile = savedProfile?.takeIf { it.design == draft }
-        val communityStatus = libraryCommunityStatus(matchedProfile)
-        val expertReceipt = matchedProfile?.let {
-            LocalStudioExpertReceipt.current?.invoke(it)
-        } == true
+        val vectorStatus = savedProfile?.let {
+            LocalStudioEditorCommunityState.current?.invoke(it, matchedProfile != null)
+        }
+        val communityStatus = vectorStatus?.label ?: libraryCommunityStatus(matchedProfile)
+        val expertReceipt = hasEditorExpertReceipt(matchedProfile)
         val publishDraft = rememberVectorPublicationAction()
         var expertPublication by remember { mutableStateOf<ExpertEditorPublication?>(null) }
-        val stageExpert = LocalStageCommunityExpertRecipe.current
-        val generated = expertPublication?.takeIf { it.design == draft }?.candidate
-        val shareExpert: (() -> Unit)? = if (generated != null && stageExpert != null) {
-            { stageExpert(generated.copy(publishRequested = true)) }
-        } else {
-            null
-        }
-        val share = shareExpert ?: publishDraft
+        val share = expertEditorShare(expertPublication, draft) ?: publishDraft
         CompositionLocalProvider(
             LocalRememberExpertEditorPublication provides { expertPublication = it },
             LocalMicroPointerProfiles provides state.saved
@@ -514,9 +507,16 @@ private class StudioContent(
                 publishDraft = share,
                 communityBlocker = editorCommunityBlocker(share, matchedProfile, expertReceipt),
                 communityStatus = communityStatus,
+                vectorCommunityState = vectorStatus,
                 verifiedGenerated = expertReceipt,
                 historyActions = {
-                    StudioEditorHistory(matchedProfile, expertReceipt, editor, runtime.idle)
+                    StudioEditorHistory(
+                        matchedProfile,
+                        expertReceipt,
+                        editor,
+                        runtime.idle,
+                        vectorStatus == null
+                    )
                 }
             ) {
                 Scaling(anchor)

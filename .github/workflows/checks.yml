@@ -21,7 +21,7 @@ jobs:
       shared_apk_artifact_id: ${{ steps.upload_shared_apks.outputs.artifact-id }}
     env:
       POINTIFY_COMBINED_PREVIEW_REVIEW: >-
-        ${{ github.event_name == 'pull_request' && github.repository == 'alroy214/Pointify' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.repo.full_name == github.repository && github.event.pull_request.head.ref == 'draft/452-combined-pointify-preview' && github.event.pull_request.base.ref == 'integration/pointify-epic-followup-preview' }}
+        ${{ github.event_name == 'pull_request' && github.repository == 'alroy214/Pointify' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.repo.full_name == github.repository && github.event.pull_request.base.ref == 'integration/pointify-epic-followup-preview' && (github.event.pull_request.head.ref == 'draft/452-combined-pointify-preview' || (github.event.pull_request.number == 587 && github.event.pull_request.head.ref == 'integration/pointify-expert-creator-gallery-preview')) }}
       POINTIFY_MANUAL_FULL_PREVIEW: ${{ github.event_name == 'workflow_dispatch' && inputs.full_preview && github.repository == 'alroy214/Pointify' && github.ref == 'refs/heads/integration/pointify-next-preview' }}
     steps:
       - name: Reject full Preview on unrelated refs

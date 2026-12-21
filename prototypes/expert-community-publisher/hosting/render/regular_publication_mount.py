@@ -12,7 +12,10 @@ import time
 from expert_media_ingest import MAX_BYTES
 from firebase_gallery_vector import Unavailable, vector_profile
 from regular_firestore_contract import VerifiedRegularOwner, observe_regular_first_publication
-from regular_firestore_contract import prepare_regular_first_writes, prepare_regular_reconcile, render_observed_regular
+from regular_firestore_contract import (
+    attempt_regular_delivery, prepare_regular_first_writes, prepare_regular_reconcile,
+    prepare_regular_reconcile_delivery, render_observed_regular,
+)
 
 ROUTE = re.compile(r"/v2/community/expert/regular/slots/(10|[1-9])/(finalize|reconcile)")
 NONCE = re.compile(r"[a-f0-9]{64}")
@@ -21,9 +24,13 @@ OWNER = re.compile(r"[A-Za-z0-9_-]{1,128}")
 
 
 def _pairs(expected, pairs):
-    if len(pairs) != 1 or pairs[0][0] != expected:
+    allowed = [{expected}]
+    if expected == "incarnation":
+        allowed.append({expected, "deliveryReceipt"})
+    parsed = dict(pairs)
+    if len(parsed) != len(pairs) or set(parsed) not in allowed:
         raise ValueError("unexpected body")
-    return dict(pairs)
+    return parsed
 
 
 def _bounded_child(path, data, pin):
@@ -77,9 +84,12 @@ def staged_renderer(native_pin):
     return render
 
 
-def make_regular_wsgi(db, verify_claims, render_png):
-    def reply(start, status, label):
-        body = json.dumps({"status": label}, separators=(",", ":")).encode()
+def make_regular_wsgi(db, verify_claims, render_png, *, post_commit_dispatch=None, creator_enrollment=False):
+    def reply(start, status, label, delivery=None):
+        payload = {"status": label}
+        if delivery is not None:
+            payload["delivery"] = delivery
+        body = json.dumps(payload, separators=(",", ":")).encode()
         start(status, [("Content-Type", "application/json"), ("Cache-Control", "no-store"),
                        ("Content-Length", str(len(body))), ("X-Content-Type-Options", "nosniff")])
         return [body]
@@ -110,6 +120,9 @@ def make_regular_wsgi(db, verify_claims, render_png):
             key = "incarnation" if is_reconcile else "candidateNonce"
             body = json.loads(raw, object_pairs_hook=lambda pairs: _pairs(key, pairs))
             value = body[key]
+            want_delivery = "deliveryReceipt" in body
+            if want_delivery and (type(body["deliveryReceipt"]) is not int or body["deliveryReceipt"] != 1):
+                raise ValueError("invalid receipt version")
             if type(value) is not str or (not is_reconcile and not NONCE.fullmatch(value)):
                 raise ValueError("invalid route body")
         except (KeyError, TypeError, ValueError):
@@ -118,14 +131,22 @@ def make_regular_wsgi(db, verify_claims, render_png):
         slot = int(route[1])
         if is_reconcile:
             try:
-                db.transact(lambda tx: (None, prepare_regular_reconcile(
-                    db, tx, actor, slot=slot, incarnation_hint=value, enabled=True,
-                )))
+                def reconcile(tx):
+                    if post_commit_dispatch is not None:
+                        return prepare_regular_reconcile_delivery(
+                            db, tx, actor, slot=slot, incarnation_hint=value, enabled=True,
+                        )
+                    return None, prepare_regular_reconcile(
+                        db, tx, actor, slot=slot, incarnation_hint=value, enabled=True,
+                    )
+
+                committed = db.transact(reconcile)
             except Unavailable:
                 return reply(start, "409 Conflict", "not_ready")
             except Exception:
                 return reply(start, "503 Service Unavailable", "unavailable")
-            return reply(start, "200 OK", "reconciled")
+            delivery = attempt_regular_delivery(db, committed, post_commit_dispatch) if committed else "pending"
+            return reply(start, "200 OK", "reconciled", delivery if want_delivery else None)
         inputs = {"slot": slot, "candidate_nonce": value, "enabled": True}
         try:
             first = db.transact(
@@ -134,13 +155,20 @@ def make_regular_wsgi(db, verify_claims, render_png):
             # Render outside the transaction so a hide or erasure can win the race.
             candidate = render_observed_regular(first, render_png=render_png, enabled=True)
             stable_slot_candidate = token_hex(32)
-            db.transact(lambda tx: (None, prepare_regular_first_writes(
-                db, tx, actor, candidate, stable_slot_candidate=stable_slot_candidate, **inputs,
-            )))
+            def finalize(tx):
+                writes = prepare_regular_first_writes(
+                    db, tx, actor, candidate, stable_slot_candidate=stable_slot_candidate,
+                    gallery_delivery=post_commit_dispatch is not None, creator_enrollment=creator_enrollment, **inputs,
+                )
+                return stable_slot_candidate if writes and post_commit_dispatch is not None else None, writes
+
+            committed = db.transact(finalize)
         except Unavailable:
             return reply(start, "409 Conflict", "not_ready")
         except Exception:
             return reply(start, "503 Service Unavailable", "unavailable")
+        if committed is not None:
+            attempt_regular_delivery(db, committed, post_commit_dispatch)
         # No nonce, identity, sidecar, digest or renderer diagnostic is returned.
         return reply(start, "200 OK", "ready")
 

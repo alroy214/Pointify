@@ -4,9 +4,10 @@ from hashlib import sha256
 from io import BytesIO
 import json
 import unittest
+from unittest.mock import patch
 
 from firestore_server import Firestore, Timestamp, decode_fields, fields
-from publication_gateway import BASE, _expert_delivery_path, make_publication_wsgi
+from publication_gateway import BASE, _expert_delivery_path, _expert_visibility_receipt_path, make_publication_wsgi
 PREFIX = "projects/pointify-community-preview/databases/(default)/documents"
 
 NOW = datetime(2026, 12, 20, tzinfo=timezone.utc)
@@ -27,7 +28,7 @@ class InMemoryFirestore(Firestore):
         self.records = {self.path(path): (VERSION, value) for path, value in (
             (("config", "community"), {"enabled": True, "writesEnabled": True}),
             (("config", "expertRecipeQueue"), {"enabled": True, "verifiedUsersEnabled": True}),
-            (("expertV2TrustedJobs", JOB_KEY), {"owner": OWNER, "status": "ready", "reviewSha256": DIGEST}),
+            (("expertV2TrustedJobs", JOB_KEY), {"owner": OWNER, "status": "ready", "reviewSha256": DIGEST, "provider": "backup", "generation": 2}),
             (("expertV2PrivateReviews", JOB_KEY), {"ownerUid": UID, "createdAt": Timestamp(VERSION),
                 "payload": REVIEWED_PNG, "sha256": DIGEST, "mime": "image/png", "hotspotX": .25, "hotspotY": .5}),
         )}
@@ -234,3 +235,49 @@ class ExpertGalleryWakeTest(unittest.TestCase):
         self.assertEqual(200, self.mutation("hide", explicit_gate=True)[0])
         self.assertEqual(200, self.mutation("withdraw")[0])
         self.assertEqual("retired", self.store.records[self.name][1]["visibility"])
+
+    def test_owner_visibility_receipt_is_immutable_and_atomic(self):
+        self.assertEqual(200, self.mutation("publish")[0])
+        self.store.records[self.db.path("config/expertRecipeQueue")][1]["individualVisibilityEnabled"] = True
+        before = self.store.records.copy()
+        previous_version = before[self.media][0]
+        job = self.db.path("expertV2TrustedJobs/" + JOB_KEY)
+        trusted_version = before[job][0]
+        self.store.records[job] = (trusted_version, before[job][1] | {"generation": True})
+        self.assertNotEqual(200, self.mutation("hide", explicit_gate=True)[0])
+        self.store.records[job] = before[job]
+        self.store.reject_commit = True
+        self.assertNotEqual(200, self.mutation("hide", explicit_gate=True)[0])
+        self.assertEqual(before, self.store.records)
+        self.assertEqual(1, len(self.wakes))
+        self.store.reject_commit = False
+        first_random = "a" * 64
+        first_wake = sha256(("pointify-expert-owner-visibility-wake-v1\n" + first_random).encode()).hexdigest()
+        first_path = self.store.path(_expert_visibility_receipt_path(first_wake))
+        with patch("publication_gateway.token_hex", return_value=first_random):
+            self.assertEqual(200, self.mutation("hide", explicit_gate=True)[0])
+            first = self.store.records[first_path]
+            batch = self.store.commits[-2]
+            self.assertEqual(self.media, batch[0]["update"]["name"])
+            self.assertEqual({"updateTime": previous_version}, batch[0]["currentDocument"])
+            self.assertEqual(first_path, batch[-1]["update"]["name"])
+            self.assertEqual({"exists": False}, batch[-1]["currentDocument"])
+            self.assertEqual(self.store.records[self.media][0], first[0])
+            self.assertEqual({"schema": 1, "publication": PUBLIC, "provider": "backup", "generation": 2,
+                              "trustedJobVersion": trusted_version, "previousMediaVersion": previous_version,
+                              "previous": "visible", "next": "hidden", "operation": "hide"}, first[1])
+            same = self.store.records.copy()
+            self.assertEqual(200, self.mutation("hide", explicit_gate=True)[0])
+            self.assertNotEqual(200, self.mutation("republish", explicit_gate=True)[0])
+            self.assertEqual(same, self.store.records)
+        with patch("publication_gateway.token_hex", return_value="b" * 64):
+            self.assertEqual(200, self.mutation("republish", explicit_gate=True)[0])
+        found = [row for key, row in self.store.records.items()
+                 if "/expertGalleryVisibilityOperationReceipts/" in key and key != first_path]
+        self.assertEqual(1, len(found))
+        self.assertEqual({"previousMediaVersion": first[0], "previous": "hidden", "next": "visible",
+                          "operation": "republish"},
+                         {k: found[0][1][k] for k in ("previousMediaVersion", "previous", "next", "operation")})
+        self.assertEqual(first, self.store.records[first_path])
+        self.assertEqual(3, len(self.wakes))
+

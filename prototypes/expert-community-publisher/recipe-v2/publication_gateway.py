@@ -5,6 +5,7 @@ from hashlib import sha256
 from hmac import compare_digest
 import json
 import re
+from secrets import token_hex
 
 from firestore_server import Timestamp, decode_fields, fields, native_erasure_operation_path, native_erasure_row_is_absent
 from read_recipe_slot import read_owned_recipe_slot
@@ -463,6 +464,27 @@ def _withdraw(db, uid, job, *, gallery_delivery=False):
                 pass
 
 
+def _expert_visibility_receipt_path(wake):
+    return ("expertGalleryVisibilityOperationReceipts", wake)
+
+
+def _expert_visibility_receipt(client, publication, trusted, media, previous, target):
+    # Private per-operation evidence, not a global catalog revision or a delivered GitHub wake.
+    generation, provider = trusted.fields.get("generation"), trusted.fields.get("provider")
+    if (type(generation) is not int
+            or (provider, generation) not in (("primary", 1), ("backup", 1), ("backup", 2))
+            or not isinstance(media.version, str) or not media.version
+            or not isinstance(trusted.version, str) or not trusted.version):
+        raise Conflict()
+    wake = sha256(("pointify-expert-owner-visibility-wake-v1\n" + token_hex(32)).encode("ascii")).hexdigest()
+    return client.write(_expert_visibility_receipt_path(wake), {
+        "schema": 1, "publication": publication, "provider": provider, "generation": generation,
+        "trustedJobVersion": trusted.version, "previousMediaVersion": media.version,
+        "previous": previous, "next": target,
+        "operation": "republish" if target == "visible" else "hide",
+    }, exists=False)
+
+
 def _change_publication_visibility(db, uid, job, *, visible, gallery_delivery):
     owner, identifier = _owner_id(uid, job)
     publication_id = sha256(identifier.encode()).hexdigest()
@@ -483,7 +505,7 @@ def _change_publication_visibility(db, uid, job, *, visible, gallery_delivery):
         erased, trusted, media, feed = client.read(
             tx, native_erasure_operation_path(uid), trusted_path, media_path, feed_path,
             mask=("owner", "ownerKey", "status", "publicationWithdrawn", "publicationId",
-                  "sha256", "reviewSha256", "publicationVisibility", "ids"),
+                  "sha256", "reviewSha256", "publicationVisibility", "ids", "provider", "generation"),
             require_complete=True,
         )
         if erased is not None:
@@ -518,6 +540,7 @@ def _change_publication_visibility(db, uid, job, *, visible, gallery_delivery):
                 change_feed["updateMask"] = {"fieldPaths": ["ids"]}
                 writes.append(change_feed)
         writes.append(_prepare_expert_delivery(db, tx, publication_id, item_visibility=target))
+        writes.append(_expert_visibility_receipt(client, publication_id, trusted, media, current, target))
         return result, writes
 
     return client.transact(change)

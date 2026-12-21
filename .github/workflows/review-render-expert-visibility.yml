@@ -1,7 +1,7 @@
 name: Pointify Expert visibility server overlay
 on:
   push:
-    branches: [review/315-render-expert-visibility-dark]
+    branches: [review/315-render-expert-visibility-dark, review/315-expert-visibility-operation-receipt]
 permissions:
   contents: read
 jobs:

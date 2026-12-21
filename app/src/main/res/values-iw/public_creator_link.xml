@@ -8,4 +8,5 @@
     <string name="public_creator_regular">רגילים</string>
     <string name="public_creator_expert">אקספרט</string>
     <string name="public_creator_empty_section">אין סמנים ציבוריים במקטע הזה.</string>
+    <string name="public_creator_open_github">פתיחה בגיטהאב</string>
 </resources>

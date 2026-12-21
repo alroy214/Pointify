@@ -1,9 +1,12 @@
 package com.alroy.pointify
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -174,12 +177,28 @@ class PublicCreatorLinkActivity : ComponentActivity() {
         }
     }
 
+    private fun openCreatorInBrowser() {
+        val key = alias ?: return
+        // This existing Pages path is outside the manifest's verified App Link path.
+        val uri = Uri.parse("https://alroy214.github.io/Pointify/creator/").buildUpon()
+            .appendQueryParameter("creator", key)
+            .build()
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, uri))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, R.string.public_creator_unavailable, Toast.LENGTH_SHORT).show()
+        }
+    }
+
     @Composable
     private fun CreatorMissingProfile() {
         Text(stringResource(R.string.public_creator_unavailable))
         if (alias != null) {
             TextButton(onClick = ::startProfile) {
                 Text(stringResource(R.string.public_creator_retry))
+            }
+            TextButton(onClick = ::openCreatorInBrowser) {
+                Text(stringResource(R.string.public_creator_open_github))
             }
         }
     }

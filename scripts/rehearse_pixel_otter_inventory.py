@@ -55,6 +55,8 @@ STAGES = frozenset({
 })
 REASONS = frozenset({
     "unavailable", "adb_exit", "adb_deadline", "owner_state_unproven",
+    "editor_slider_caption_unavailable", "editor_slider_action_node_unavailable",
+    "editor_slider_range_unavailable", "editor_slider_action_rejected", "editor_slider_raw_value_mismatch",
     "instrument_start_unproven", "instrument_bootstrap_unavailable", "instrument_auth_unavailable",
     "command_transport_unavailable", "launcher_identity_unproven", "launcher_start_unavailable",
     "account_tree_unavailable", "account_route_unavailable", "account_login_visible", "account_identity_unconfirmed",
@@ -298,24 +300,16 @@ RECIPES = (
 CONSENT = "I want to share this design and its category with anyone browsing the community."
 
 
-def displayed_slider(label_value, unit):
+def locate_visible_slider_region(label_value):
     for move in (None, "down", "down", "down", "down", "down"):
         if move:
             swipe(move)
-        discovered = nodes()
-        sliders = [n for n in discovered if n.get("package") == PACKAGE
-                   and n.get("class", "").endswith("SeekBar") and label_value in label(n)]
-        labels = [n for n in discovered if n.get("text") == label_value and n not in sliders]
-        if len(sliders) != 1 or len(labels) != 1:
-            continue
-        target = sliders[0]
-        heading_y = center(labels[0])[1]
-        val = [n.get("text","") for n in discovered if n.get("package") == PACKAGE
-               and re.fullmatch(unit, n.get("text","")) and abs(center(n)[1] - heading_y) < 16]
-        if len(val) != 1:
-            continue
-        return target, float(val[0].removesuffix("%"))
-    raise Incomplete("Required recipe slider and displayed value were not uniquely verified.")
+        # Scroll discovery only. The instrumentation requires a unique actual SetProgress
+        # node and raw value; rounded display text is not evidence or a prerequisite.
+        found = find(body(), label_value)
+        if found:
+            return
+    raise StageStop("editor_slider_caption_unavailable")
 
 
 def same_screen(check, attempts=8):
@@ -469,14 +463,14 @@ def create_and_publish(recipe, editor_proof):
     mark("native_editor_outline")
     color("Outline", outline)
     mark("native_editor_geometry")
-    for field, label_value, unit in (
-        ("STROKE", "Outline width", r"[0-4]\.[0-9]"),
-        ("SIZE", "Size", r"[0-9]{1,2}"),
-        ("X", "Horizontal", r"[0-9]{1,2}%"),
-        ("Y", "Vertical", r"[0-9]{1,2}%"),
+    for field, label_value in (
+        ("STROKE", "Outline width"), ("SIZE", "Size"), ("X", "Horizontal"), ("Y", "Vertical"),
     ):
-        displayed_slider(label_value, unit)  # Scroll only; the native action validates raw progress.
+        print("pointify-editor-slider=" + field + ";phase=discovery", flush=True)
+        locate_visible_slider_region(label_value)
+        print("pointify-editor-slider=" + field + ";phase=exact_action", flush=True)
         editor_proof(field)
+        print("pointify-editor-slider=" + field + ";phase=raw_value_verified", flush=True)
 
     mark("native_save_prepare")
     for move in ("up",) * 7:
@@ -723,7 +717,16 @@ def run(app, instrument, env):
                     raise StageStop("live_owner_github_disagree")
                 mark("native_ui_submit", code)
                 def exact_editor_proof(field):
-                    if request(code + "_" + field).strip() != b"exact-editor-ok":
+                    outcome = request(code + "_" + field).strip()
+                    errors = {
+                        b"editor-error|action_node": "editor_slider_action_node_unavailable",
+                        b"editor-error|range_unavailable": "editor_slider_range_unavailable",
+                        b"editor-error|action_rejected": "editor_slider_action_rejected",
+                        b"editor-error|raw_value_mismatch": "editor_slider_raw_value_mismatch",
+                    }
+                    if outcome in errors:
+                        raise StageStop(errors[outcome])
+                    if outcome != b"exact-editor-ok":
                         raise Incomplete("Exact unrounded editor or saved-profile proof unavailable.")
                 create_and_publish(recipe, exact_editor_proof)
                 # This is one independent server observation, not a retry loop or rendered image substitute.

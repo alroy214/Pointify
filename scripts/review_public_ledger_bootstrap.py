@@ -66,12 +66,18 @@ def inspect_bootstrap(bundle, *, assert_fresh, read_public_context):
     _, release_id, inventory, linked, browsed, paired = _public_context(first[:5])
     eligible = {}
     canonical = {name.rsplit(".", 1)[0] for name in expected}
+    def exact_pair(stem):
+        return all(inventory[name][1:] == (len(payloads[name]), expected[name]) and
+                   sha256(payloads[name]).hexdigest() == expected[name]
+                   for name in (stem + "." + suffix for suffix in PAIR_SUFFIXES))
+
     for stem in sorted(canonical & linked):
-        names = [stem + "." + suffix for suffix in PAIR_SUFFIXES]
-        if all(inventory[n][1:] == (len(payloads[n]), expected[n]) and
-               sha256(payloads[n]).hexdigest() == expected[n] for n in names):
-            for name in names:
+        if exact_pair(stem):
+            for suffix in PAIR_SUFFIXES:
+                name = stem + "." + suffix
                 eligible[name] = inventory[name]
+    not_linked = paired - linked
+    unlinked_exact = sum(exact_pair(stem) for stem in not_linked & canonical)
     assert_fresh()
     if read_public_context() != first:  # main/tree and every asset identity must still match
         raise Unavailable()
@@ -82,6 +88,9 @@ def inspect_bootstrap(bundle, *, assert_fresh, read_public_context):
         "current_unmatched_pairs": len(canonical) - accepted,
         "existing_unadopted_pairs": len(paired) - accepted,
         "browse_without_exact_pair": len(browsed - linked),
+        "unlinked_exact_current_pairs": unlinked_exact,
+        "unlinked_current_mismatched_pairs": len(not_linked & canonical) - unlinked_exact,
+        "unlinked_no_current_pair": len(not_linked - canonical),
         "proposed_ledger": _ledger_text(release_id, eligible) if eligible else None,
     }
 

@@ -137,9 +137,15 @@ internal suspend fun readFirestoreExpertStudioStatus(
     val revision = expertLocalRevision(state, profile)
     val link = readExpertStudioLink(context, uid, profile.id, revision) ?: return null
     val job = client.state(link.slot, uid)
-    if (!job.canChangeVisibility || job.id != link.jobId || job.publicId != link.publicId) return null
+    if (!job.canChangeVisibility || job.id != link.jobId ||
+        job.publicId != link.publicId
+    ) {
+        return null
+    }
     val current = state.owner === owner && expertLocalRevision(state, profile) == revision
-    return ExpertStudioVisibility(uid, profile, revision, link, job.status == "hidden").takeIf { current }
+    return ExpertStudioVisibility(uid, profile, revision, link, job.status == "hidden").takeIf {
+        current
+    }
 }
 
 internal suspend fun updateExpertStudioVisibility(

@@ -468,7 +468,7 @@ def _expert_visibility_receipt_path(wake):
     return ("expertGalleryVisibilityOperationReceipts", wake)
 
 
-def _expert_visibility_receipt(client, publication, trusted, media, previous, target):
+def _expert_visibility_receipt(client, publication, identifier, account_generation, trusted, media, previous, target):
     # Private per-operation evidence, not a global catalog revision or a delivered GitHub wake.
     generation, provider = trusted.fields.get("generation"), trusted.fields.get("provider")
     if (type(generation) is not int
@@ -478,7 +478,8 @@ def _expert_visibility_receipt(client, publication, trusted, media, previous, ta
         raise Conflict()
     wake = sha256(("pointify-expert-owner-visibility-wake-v1\n" + token_hex(32)).encode("ascii")).hexdigest()
     return client.write(_expert_visibility_receipt_path(wake), {
-        "schema": 1, "publication": publication, "provider": provider, "generation": generation,
+        "schema": 2, "publication": publication, "trustedJob": identifier,
+        "accountGeneration": account_generation, "provider": provider, "generation": generation,
         "trustedJobVersion": trusted.version, "previousMediaVersion": media.version,
         "previous": previous, "next": target,
         "operation": "republish" if target == "visible" else "hide",
@@ -540,7 +541,14 @@ def _change_publication_visibility(db, uid, job, *, visible, gallery_delivery):
                 change_feed["updateMask"] = {"fieldPaths": ["ids"]}
                 writes.append(change_feed)
         writes.append(_prepare_expert_delivery(db, tx, publication_id, item_visibility=target))
-        writes.append(_expert_visibility_receipt(client, publication_id, trusted, media, current, target))
+        (account,) = client.read(tx, ("communityAccountErasureAccountGenerations", uid),
+                                 mask=["createdAtMs"], require_complete=True)
+        account_generation = account.fields.get("createdAtMs") if account else None
+        if type(account_generation) is not int or not 0 < account_generation < 253402300800000:
+            account_generation = None  # Preserve dark-gated hide; the reader will reject unbound evidence.
+        writes.append(_expert_visibility_receipt(
+            client, publication_id, identifier, account_generation, trusted, media, current, target,
+        ))
         return result, writes
 
     return client.transact(change)

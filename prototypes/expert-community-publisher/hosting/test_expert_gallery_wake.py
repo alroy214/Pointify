@@ -239,6 +239,11 @@ class ExpertGalleryWakeTest(unittest.TestCase):
     def test_owner_visibility_receipt_is_immutable_and_atomic(self):
         self.assertEqual(200, self.mutation("publish")[0])
         self.store.records[self.db.path("config/expertRecipeQueue")][1]["individualVisibilityEnabled"] = True
+        self.store.records[self.db.path("config/community")][1]["publicReadEnabled"] = True
+        account = self.db.path("communityAccountErasureAccountGenerations/" + UID)
+        profile = self.db.path("profiles/" + UID)
+        self.store.records[account] = (VERSION, {"createdAtMs": 1740000000000})
+        self.store.records[profile] = (VERSION, {})
         before = self.store.records.copy()
         previous_version = before[self.media][0]
         job = self.db.path("expertV2TrustedJobs/" + JOB_KEY)
@@ -263,9 +268,43 @@ class ExpertGalleryWakeTest(unittest.TestCase):
             self.assertEqual(first_path, batch[-1]["update"]["name"])
             self.assertEqual({"exists": False}, batch[-1]["currentDocument"])
             self.assertEqual(self.store.records[self.media][0], first[0])
-            self.assertEqual({"schema": 1, "publication": PUBLIC, "provider": "backup", "generation": 2,
+            self.assertEqual({"schema": 2, "publication": PUBLIC, "trustedJob": JOB_KEY, "accountGeneration": 1740000000000,
+                              "provider": "backup", "generation": 2,
                               "trustedJobVersion": trusted_version, "previousMediaVersion": previous_version,
                               "previous": "visible", "next": "hidden", "operation": "hide"}, first[1])
+            from expert_visibility_receipt_reader import (
+                RECEIPT_ROUTE, ReceiptUnavailable, make_event_visibility_receipt_reader,
+                read_current_expert_visibility_receipt,
+            )
+            proof = {"schema": 1, "wake": first_wake, "operation": "hide"}
+            self.assertEqual(proof, read_current_expert_visibility_receipt(self.store, first_wake))
+            old_account = self.store.records[account]
+            self.store.records[account] = (VERSION, {"createdAtMs": 1740000000001})
+            with self.assertRaises(ReceiptUnavailable):
+                read_current_expert_visibility_receipt(self.store, first_wake)
+            self.store.records[account] = old_account
+            from firestore_server import native_erasure_operation_path
+            _, erasure_key = native_erasure_operation_path(UID)
+            fence = self.store.path(("communityAccountErasureOwnerFences", erasure_key.upper()))
+            self.store.records[fence] = (VERSION, {})
+            with self.assertRaises(ReceiptUnavailable):
+                read_current_expert_visibility_receipt(self.store, first_wake)
+            del self.store.records[fence]
+
+            def request(app, token="event-writer"):
+                codes = []
+                payload = b"".join(app({"PATH_INFO": RECEIPT_ROUTE + first_wake, "REQUEST_METHOD": "GET",
+                                        "HTTP_AUTHORIZATION": token}, lambda status, _: codes.append(status)))
+                return codes[0], json.loads(payload)
+
+            with patch("regular_gallery_github_library.verify_library_event_writer",
+                       side_effect=lambda raw, _, trusted_app_actor_id: (
+                           raw == "event-writer" and trusted_app_actor_id == "371642217")):
+                self.assertEqual("404 Not Found", request(make_event_visibility_receipt_reader(
+                    lambda: self.store, None, actor_id="371642217"))[0])
+                app = make_event_visibility_receipt_reader(lambda: self.store, None, enabled=True, actor_id="371642217")
+                self.assertEqual("403 Forbidden", request(app, token="manual-writer")[0])
+                self.assertEqual(("200 OK", proof), request(app))
             same = self.store.records.copy()
             self.assertEqual(200, self.mutation("hide", explicit_gate=True)[0])
             self.assertNotEqual(200, self.mutation("republish", explicit_gate=True)[0])
@@ -279,5 +318,7 @@ class ExpertGalleryWakeTest(unittest.TestCase):
                           "operation": "republish"},
                          {k: found[0][1][k] for k in ("previousMediaVersion", "previous", "next", "operation")})
         self.assertEqual(first, self.store.records[first_path])
+        with self.assertRaises(ReceiptUnavailable):
+            read_current_expert_visibility_receipt(self.store, first_wake)
         self.assertEqual(3, len(self.wakes))
 

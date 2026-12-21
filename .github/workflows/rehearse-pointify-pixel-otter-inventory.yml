@@ -10,7 +10,7 @@ jobs:
     if: >-
       github.repository_id == '1485379041' && github.actor_id == '31711733' &&
       github.ref == 'refs/heads/review/408-pixel-otter-once-auth-read' &&
-      github.event.before == '0f97d7bca653fe26b83d2638935fe06832fc00c2' &&
+      github.event.before == '41f64225ffdfc41f140b145f724bceadcc01daa7' &&
       github.event.forced == false && github.run_attempt == '1'
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -27,7 +27,7 @@ jobs:
           set -euo pipefail
           [[ "$REVIEWED" =~ ^[a-f0-9]{40}$ && "$GITHUB_SHA" == "$REVIEWED" &&
             "$GITHUB_WORKFLOW_SHA" == "$REVIEWED" && "$(git rev-parse HEAD)" == "$REVIEWED" ]]
-          [[ "$(git rev-parse HEAD^)" == '0f97d7bca653fe26b83d2638935fe06832fc00c2' ]]
+          [[ "$(git rev-parse HEAD^)" == '41f64225ffdfc41f140b145f724bceadcc01daa7' ]]
           python3 - <<'PY'
           import json, os
           with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as handle:
@@ -40,7 +40,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-          ref: 94cce369fa7f6dcb12e708df85a1fd7437e25fd6
+          ref: 541af09ca239a355c328cb5fd6b7a2a7ea9f8ce8
           path: reviewed-mint-diagnostic
       - uses: actions/setup-java@v5
         with:
@@ -63,7 +63,7 @@ jobs:
           POINTIFY_PREVIEW_REGULAR_FINALIZE: ${{ vars.POINTIFY_PREVIEW_REGULAR_FINALIZE }}
         run: |
           set -euo pipefail
-          [[ "$(git rev-parse HEAD)" == 94cce369fa7f6dcb12e708df85a1fd7437e25fd6 ]]
+          [[ "$(git rev-parse HEAD)" == 541af09ca239a355c328cb5fd6b7a2a7ea9f8ce8 ]]
           [[ ! -v POINTIFY_KEYSTORE_PATH ]]
           [[ "$POINTIFY_PREVIEW_EXPERT_PUBLISH_ORIGIN" == 'https://pointify-expert-preview-backup.onrender.com' ]]
           [[ "$POINTIFY_PREVIEW_REGULAR_PUBLICATION" == 'required' && "$POINTIFY_PREVIEW_REGULAR_FINALIZE" == 'true' ]]
@@ -76,6 +76,7 @@ jobs:
           python3 prototypes/expert-repro/preview-firebase-config.py "$work/client-config"
           unset POINTIFY_PREVIEW_FIREBASE_CLIENT_CONFIG
           gradle :community-feature:firebase-adapter:testDebugUnitTest --tests com.alroy.pointify.community.firebase.OwnerMintAggregateTest -PpointifyPreview=true
+          gradle :app:testDebugUnitTest --tests com.alroy.pointify.EditorSliderSelectionTest -PpointifyPreview=true
           gradle :app:assembleDebug :app:assembleDebugAndroidTest \
             -PpointifyPreview=true -PpointifyOwnerMintDiagnostic=true \
             -PpointifyVersion=0.2.32 -PpointifyVersionCode=106130 \

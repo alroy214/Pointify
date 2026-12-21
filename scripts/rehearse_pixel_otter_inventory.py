@@ -57,6 +57,7 @@ REASONS = frozenset({
     "unavailable", "adb_exit", "adb_deadline", "owner_state_unproven",
     "editor_slider_caption_unavailable", "editor_slider_action_node_unavailable",
     "editor_slider_range_unavailable", "editor_slider_action_rejected", "editor_slider_raw_value_mismatch",
+    "editor_slider_touch_unproven",
     "instrument_start_unproven", "instrument_bootstrap_unavailable", "instrument_auth_unavailable",
     "command_transport_unavailable", "launcher_identity_unproven", "launcher_start_unavailable",
     "account_tree_unavailable", "account_route_unavailable", "account_login_visible", "account_identity_unconfirmed",
@@ -312,6 +313,50 @@ def locate_visible_slider_region(label_value):
     raise StageStop("editor_slider_caption_unavailable")
 
 
+def set_visible_snapped_control(label_value, target, value_pattern):
+    # Trusted #618 snaps these four actual editor controls on the ordinary touch path.
+    # Never tap an inferred rectangle: require one exact visible SeekBar with that label.
+    def observation():
+        root = body()
+        controls = [n for n in find(root, label_value)
+                    if n.get("class") == "android.widget.SeekBar" and n.get("enabled") == "true"]
+        captions = [n for n in find(root, label_value) if n.get("text") == label_value and n not in controls]
+        if len(controls) != 1 or len(captions) != 1:
+            raise StageStop("editor_slider_touch_unproven")
+        control, caption = controls[0], captions[0]
+        left, top, right, bottom = bounds(control)
+        if not 0 <= left < right <= 1080 or not 0 <= top < bottom <= 1920:
+            raise StageStop("editor_slider_touch_unproven")
+        heading = center(caption)[1]
+        values = [n.get("text", "") for n in root.iter() if n.get("package") == PACKAGE and
+                  re.fullmatch(value_pattern, n.get("text", "")) and abs(center(n)[1] - heading) <= 20 and
+                  bounds(n)[0] >= bounds(caption)[2] - 5]
+        if len(values) != 1:
+            raise StageStop("editor_slider_touch_unproven")
+        return (left, top, right, bottom), float(values[0].removesuffix("%"))
+
+    original, value = observation()
+    if value == target:
+        return  # Exact saved profile fence still applies, even without changing this control.
+    left, top, right, bottom = original
+    lo, hi = left + 2, right - 2
+    for _ in range(11):
+        if lo > hi:
+            break
+        x = (lo + hi) // 2
+        touch(x, (top + bottom) // 2)
+        current, value = observation()
+        if current != original:
+            raise StageStop("editor_slider_touch_unproven")
+        if value == target:
+            return
+        if value < target:
+            lo = x + 1
+        else:
+            hi = x - 1
+    raise StageStop("editor_slider_touch_unproven")
+
+
 def same_screen(check, attempts=8):
     for _ in range(attempts):
         tree = body()
@@ -463,14 +508,24 @@ def create_and_publish(recipe, editor_proof):
     mark("native_editor_outline")
     color("Outline", outline)
     mark("native_editor_geometry")
-    for field, label_value in (
-        ("STROKE", "Outline width"), ("SIZE", "Size"), ("X", "Horizontal"), ("Y", "Vertical"),
+    for field, label_value, target, value_pattern in (
+        ("STROKE", "Outline width", stroke, r"[0-4]\.[0-9]"),
+        ("SIZE", "Size", size, r"[0-9]{1,2}"),
+        ("X", "Horizontal", hot_x, r"[0-9]{1,2}%"),
+        ("Y", "Vertical", hot_y, r"[0-9]{1,2}%"),
     ):
         print("pointify-editor-slider=" + field + ";phase=discovery", flush=True)
         locate_visible_slider_region(label_value)
         print("pointify-editor-slider=" + field + ";phase=exact_action", flush=True)
-        editor_proof(field)
-        print("pointify-editor-slider=" + field + ";phase=raw_value_verified", flush=True)
+        try:
+            editor_proof(field)
+        except StageStop as error:
+            if error.reason != "editor_slider_action_node_unavailable":
+                raise
+            set_visible_snapped_control(label_value, target, value_pattern)
+            print("pointify-editor-slider=" + field + ";phase=snapped_display_pending_local_proof", flush=True)
+        else:
+            print("pointify-editor-slider=" + field + ";phase=raw_value_verified", flush=True)
 
     mark("native_save_prepare")
     for move in ("up",) * 7:

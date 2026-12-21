@@ -42,6 +42,8 @@ STAGES = frozenset({
 })
 REASONS = frozenset({
     "unavailable", "adb_exit", "adb_deadline", "owner_state_unproven",
+    "instrument_start_unproven", "instrument_bootstrap_unavailable", "instrument_auth_unavailable",
+    "command_transport_unavailable",
     "live_owner_github_disagree", "new_native_not_verified", "github_not_live",
     "owner_exact_nonpublic_needs_bound_ui", "owner_ambiguous_similar_recipe",
 })
@@ -550,6 +552,7 @@ def run(app, instrument, env):
     private_input = "files/pointify-mint-read-once.json"
     queue = "files/pointify-live-owner-command"
     replies = "files/pointify-live-owner-proof"
+    ready = "files/pointify-live-owner-ready"
     opts = {k: v for k, v in os.environ.items() if k not in (SECRET_EMAIL, SECRET_PASSWORD)}
     instrumentation = None
     try:
@@ -566,14 +569,37 @@ def run(app, instrument, env):
             "com.alroy.pointify.preview.test/androidx.test.runner.AndroidJUnitRunner",
         ), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=opts)
 
+        # Do not open the command FIFO until the test explicitly reached its read loop.
+        startup = b""
+        deadline = time.monotonic() + 42
+        while time.monotonic() < deadline:
+            observed = adb("shell", "-T", native + " sh -c 'test ! -f " + ready + " || head -c 24 " + ready + "'",
+                           timeout=5, phase="bounded native readiness observation").strip()
+            if observed in (b"STARTED", b"AUTH", b"AUTH_UNAVAILABLE", b"READY"):
+                startup = observed
+            if startup == b"READY":
+                break
+            if instrumentation.poll() is not None or startup == b"AUTH_UNAVAILABLE":
+                break
+            time.sleep(.5)
+        if startup != b"READY" or instrumentation.poll() is not None:
+            raise StageStop("instrument_auth_unavailable" if startup in (b"AUTH", b"AUTH_UNAVAILABLE")
+                            else "instrument_bootstrap_unavailable" if startup == b"STARTED"
+                            else "instrument_start_unproven")
+
         def request(command, *, after=False):
             editor = re.fullmatch(r"(?:MINT|AMBER|IVORY)_(?:STROKE|SIZE|X|Y|LOCAL)", command) is not None
             if not editor and command not in {"MINT", "AMBER", "IVORY", "FINISH"}:
                 raise StageStop("unavailable")
             if command != "FINISH" and not editor:
                 mark("owner_after_submit_command" if after else "owner_preflight_command", command)
-            adb("shell", "-T", native + " sh -ec 'test -p " + queue + "; cat > " + queue + "'",
-                data=(command + "\n").encode("ascii"), timeout=65, phase="one protected owner read request")
+            if instrumentation.poll() is not None:
+                raise StageStop("command_transport_unavailable")
+            try:
+                adb("shell", "-T", native + " sh -ec 'test -p " + queue + "; cat > " + queue + "'",
+                    data=(command + "\n").encode("ascii"), timeout=10, phase="one protected owner read request")
+            except StageStop:
+                raise StageStop("command_transport_unavailable") from None
             if command != "FINISH":
                 if not editor:
                     mark("owner_after_submit_result" if after else "owner_preflight_result", command)
@@ -627,7 +653,7 @@ def run(app, instrument, env):
             if instrumentation is not None and instrumentation.poll() is None:
                 instrumentation.kill()
                 instrumentation.communicate(timeout=10)
-            adb("shell", "-T", native + " rm -f " + private_input + " " + queue + " " + replies,
+            adb("shell", "-T", native + " rm -f " + private_input + " " + queue + " " + replies + " " + ready,
                 phase="remove own ephemeral diagnostic input")
         except Exception:
             # Cleanup must never overwrite the original phase/classification.

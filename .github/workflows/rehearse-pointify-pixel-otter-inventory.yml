@@ -10,7 +10,7 @@ jobs:
     if: >-
       github.repository_id == '1485379041' && github.actor_id == '31711733' &&
       github.ref == 'refs/heads/review/408-pixel-otter-once-auth-read' &&
-      github.event.before == '78419285585081c5041079b4a37fe90b2e76e7cc' &&
+      github.event.before == '4e47347e02e64f801e0e976fc8811dfcdd545cc2' &&
       github.event.forced == false && github.run_attempt == '1'
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -27,7 +27,7 @@ jobs:
           set -euo pipefail
           [[ "$REVIEWED" =~ ^[a-f0-9]{40}$ && "$GITHUB_SHA" == "$REVIEWED" &&
             "$GITHUB_WORKFLOW_SHA" == "$REVIEWED" && "$(git rev-parse HEAD)" == "$REVIEWED" ]]
-          [[ "$(git rev-parse HEAD^)" == '78419285585081c5041079b4a37fe90b2e76e7cc' ]]
+          [[ "$(git rev-parse HEAD^)" == '4e47347e02e64f801e0e976fc8811dfcdd545cc2' ]]
           python3 - <<'PY'
           import json, os
           with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as handle:
@@ -40,7 +40,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-          ref: 92f83d531eb4ac3a2d09425e188a416743257cac
+          ref: 71e41e0580b09cffdd5f040a9117550a05229839
           path: reviewed-mint-diagnostic
       - uses: actions/setup-java@v5
         with:
@@ -63,7 +63,7 @@ jobs:
           POINTIFY_PREVIEW_REGULAR_FINALIZE: ${{ vars.POINTIFY_PREVIEW_REGULAR_FINALIZE }}
         run: |
           set -euo pipefail
-          [[ "$(git rev-parse HEAD)" == 92f83d531eb4ac3a2d09425e188a416743257cac ]]
+          [[ "$(git rev-parse HEAD)" == 71e41e0580b09cffdd5f040a9117550a05229839 ]]
           [[ ! -v POINTIFY_KEYSTORE_PATH ]]
           [[ "$POINTIFY_PREVIEW_EXPERT_PUBLISH_ORIGIN" == 'https://pointify-expert-preview-backup.onrender.com' ]]
           [[ "$POINTIFY_PREVIEW_REGULAR_PUBLICATION" == 'required' && "$POINTIFY_PREVIEW_REGULAR_FINALIZE" == 'true' ]]

@@ -29,6 +29,7 @@ class FirestoreCommunityRepository internal constructor(
             requireLiveFirestore(db)
         }
     }
+    private val reconciliationProjectId = app.options.projectId
     private val auth = FirebaseAuth.getInstance(app)
     private val sessionUid = auth.currentUser?.uid
     private val sessionVerified = auth.currentUser?.isEmailVerified == true
@@ -419,6 +420,51 @@ class FirestoreCommunityRepository internal constructor(
 
     private fun publicationIncarnation(doc: com.google.firebase.firestore.DocumentSnapshot): String? =
         doc.getTimestamp("createdAt")?.let { "${it.seconds}:${it.nanoseconds}" }
+
+    /** Review-only native diagnostic. Not exposed by any production route, screen, or test workflow. */
+    internal suspend fun reconcileApprovedMintFrame(): MintFrameObservation {
+        val viewer = uid()
+        check(sessionVerified && auth.currentUser?.isEmailVerified == true)
+        check(reconciliationProjectId == "pointify-community-preview")
+        val generation = checkNotNull(auth.currentUser?.metadata?.creationTimestamp).also { check(it > 0) }
+        fun sameVerifiedOwner() {
+            sameSession(viewer)
+            check(auth.currentUser?.isEmailVerified == true &&
+                auth.currentUser?.metadata?.creationTimestamp == generation)
+        }
+        suspend fun assertExactProfile() {
+            sameVerifiedOwner()
+            val profile = profiles.document(viewer).get(Source.SERVER).await()
+            sameVerifiedOwner()
+            check(!profile.metadata.isFromCache && !profile.metadata.hasPendingWrites() &&
+                profile.exists() && profile.id == viewer && profile.getString("handle") == "pixel_otter_0260" &&
+                profile.getString("displayName") == "pixel_otter_0260")
+        }
+        suspend fun readSlot(slot: Int): MintFrameSlot? {
+            sameVerifiedOwner()
+            val exactId = "${viewer}_$slot"
+            val snap = designs.document(exactId).get(Source.SERVER).await()
+            sameVerifiedOwner()
+            check(!snap.metadata.isFromCache && !snap.metadata.hasPendingWrites() && snap.id == exactId)
+            if (!snap.exists()) return null
+            check(snap.getString("ownerUid") == viewer && snap.getString("slot") == slot.toString())
+            val created = checkNotNull(snap.getTimestamp("createdAt"))
+            check(snap.getLong("version") == 1L && snap.getBoolean("hasImage") == false)
+            return MintFrameSlot(
+                slot, checkNotNull(snap.getString("status")), snap.communityPointer(),
+                created.seconds, created.nanoseconds, snap.getTimestamp("publishedAt")?.seconds,
+                snap.getTimestamp("publishedAt")?.nanoseconds,
+            )
+        }
+        assertExactProfile()
+        val snapshot = (1..10).mapNotNull { readSlot(it) }
+        val observation = classifyApprovedMintFrame(snapshot)
+        if (observation is MintFrameObservation.Found &&
+            readSlot(observation.slot) != snapshot.single { it.slot == observation.slot }
+        ) return MintFrameObservation.Unproven
+        assertExactProfile()
+        return observation
+    }
 
     override suspend fun loadOwnPublications(): List<OwnPublication> {
         val viewer = uid()

@@ -107,7 +107,9 @@ internal class ActivePointerAnimationService : Service() {
                     val icon = staticIcon ?: PointerRequests.renderIcon(session.request, images)
                         .also { staticIcon = it }
                     animatedFrameVisible = !PointerRequests.gifRequests.submit(
-                        session, icon, session.rollback
+                        session,
+                        icon,
+                        session.rollback
                     )
                 }
                 MotionPlaybackStep.Animate -> {
@@ -140,7 +142,9 @@ internal class ActivePointerAnimationService : Service() {
         val index = session.timeline.next(SystemClock.elapsedRealtime(), size) ?: return false
         val icon = withContext(Dispatchers.Default) { session.renderFrame(index, density) }
         val submitted = canAnimate(session.motionMode) && PointerRequests.gifRequests.submit(
-            session, icon, session.rollback
+            session,
+            icon,
+            session.rollback
         )
         if (submitted) session.timeline.submitted(SystemClock.elapsedRealtime(), index, size)
         return submitted

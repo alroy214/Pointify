@@ -30,6 +30,20 @@ object MintFrameOwnerDiagnostic {
         check(auth.signInWithEmail(email, password).emailVerified)
     }
 
+    suspend fun summarizeMintMatchesReadOnly(target: Context, config: CommunityFirebaseConfig): String {
+        val environment = FirebaseEnvironment.PREVIEW
+        check(target.packageName == environment.packageName)
+        val app = CommunityFirebaseBootstrap.initialize(target, environment, config)
+        val repository = FirestoreCommunityRepository(app, environment)
+        try {
+            var summary: String? = null
+            repository.reconcileApprovedMintFrame(readOnlyAggregate = { summary = summarizeApprovedMintFrame(it) })
+            return checkNotNull(summary)
+        } finally {
+            repository.closeSession()
+        }
+    }
+
     suspend fun readFromPersistedPreviewSession(
         target: Context, config: CommunityFirebaseConfig,
         requestedRecipe: String = "MINT", verifyGuest: Boolean = false,

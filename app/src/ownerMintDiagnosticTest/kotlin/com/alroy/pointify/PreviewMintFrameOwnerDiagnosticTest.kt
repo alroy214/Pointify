@@ -26,6 +26,28 @@ class PreviewMintFrameOwnerDiagnosticTest {
     }
 
     @Test
+    fun summarizeMintMatchesWithoutPublication() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val target = instrumentation.targetContext
+        check(target.packageName == "com.alroy.pointify.preview")
+        check(instrumentation.context.packageName == "com.alroy.pointify.preview.test")
+        val preview = checkNotNull(loadPreviewCommunityConfig(target))
+        val outcome = runBlocking {
+            withTimeout(90_000) {
+                try {
+                    MintFrameOwnerDiagnostic.signInOnceFromAppPrivateInput(target, preview.firebase)
+                    MintFrameOwnerDiagnostic.summarizeMintMatchesReadOnly(target, preview.firebase)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    error("Mint inventory aggregate unavailable; no publication attempted.")
+                }
+            }
+        }
+        instrumentation.sendStatus(2, Bundle().apply { putString("pointifyMintAggregate", outcome) })
+    }
+
+    @Test
     fun verifySequentialOwnerPublicationsInOneProcess() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val target = instrumentation.targetContext

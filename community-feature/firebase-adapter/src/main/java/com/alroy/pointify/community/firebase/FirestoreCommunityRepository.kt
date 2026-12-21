@@ -512,6 +512,7 @@ class FirestoreCommunityRepository internal constructor(
     internal suspend fun reconcileApprovedMintFrame(
         recipe: ApprovedOwnerRecipe = ApprovedOwnerRecipe.MINT,
         guestProof: (suspend (String, MintFrameSlot, ApprovedOwnerRecipe) -> Boolean)? = null,
+        readOnlyAggregate: ((List<MintFrameSlot>) -> Unit)? = null,
         diagnosticStage: (OwnerProofStage) -> Unit = {},
     ): MintFrameObservation {
         diagnosticStage(OwnerProofStage.SESSION)
@@ -552,6 +553,13 @@ class FirestoreCommunityRepository internal constructor(
         assertExactProfile()
         diagnosticStage(OwnerProofStage.INVENTORY)
         val snapshot = (1..10).mapNotNull { readSlot(it) }
+        if (readOnlyAggregate != null) {
+            check(guestProof == null)
+            check((1..10).mapNotNull { readSlot(it) } == snapshot)
+            assertExactProfile()
+            readOnlyAggregate(snapshot)
+            return MintFrameObservation.Unproven // No publication permission.
+        }
         diagnosticStage(OwnerProofStage.CLASSIFICATION)
         val observation = classifyApprovedMintFrame(snapshot, recipe)
         if (guestProof != null && snapshot.any { recipe.suspicious(it.pointer) && !recipe.matches(it.pointer) }) {

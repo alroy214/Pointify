@@ -13,13 +13,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -38,11 +36,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.core.CursorMotionMode
 import com.alroy.pointify.engine.STILL_IMAGE_FRAME_MS
 import com.alroy.pointify.engine.StudioMouseMotion
 import com.alroy.pointify.engine.stillImageScales
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 /** The preview reacts immediately. An editor can also retain this choice for Apply. */
@@ -161,14 +163,12 @@ internal fun StudioCursorMotionPreviews(
             shape = RoundedCornerShape(18.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh
         ) {
-            Column(Modifier.selectableGroup().padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                 Text(
                     stringResource(R.string.still_image_animate_locally),
                     style = MaterialTheme.typography.labelLarge
                 )
-                CursorMotionMode.entries.forEach { option ->
-                    CursorMotionModeOption(option, option == mode, change)
-                }
+                CursorMotionModeSlider(mode, change)
                 if (mode == CursorMotionMode.WhileMoving) {
                     Text(
                         stringResource(R.string.cursor_motion_window_hint),
@@ -187,27 +187,47 @@ internal fun StudioCursorMotionPreviews(
 }
 
 @Composable
-private fun CursorMotionModeOption(
-    option: CursorMotionMode,
-    selected: Boolean,
+private fun CursorMotionModeSlider(
+    mode: CursorMotionMode,
     change: (CursorMotionMode) -> Unit
 ) {
-    val label = when (option) {
-        CursorMotionMode.Off -> R.string.cursor_motion_off
-        CursorMotionMode.WhileMoving -> R.string.cursor_motion_while_moving
-        CursorMotionMode.AlsoAtRest -> R.string.cursor_motion_also_at_rest
+    val options = CursorMotionMode.entries
+    val currentLabel = stringResource(cursorMotionModeLabel(mode))
+    Slider(
+        value = mode.ordinal.toFloat(),
+        onValueChange = { value ->
+            val next = options[value.roundToInt().coerceIn(options.indices)]
+            if (next != mode) change(next)
+        },
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("studio-cursor-motion-slider")
+            .semantics { stateDescription = currentLabel },
+        valueRange = 0f..options.lastIndex.toFloat(),
+        steps = options.size - 2
+    )
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        options.forEach { option ->
+            Text(
+                stringResource(cursorMotionModeLabel(option)),
+                modifier = Modifier.weight(1f),
+                color = if (option == mode) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = when (option) {
+                    CursorMotionMode.Off -> TextAlign.Start
+                    CursorMotionMode.WhileMoving -> TextAlign.Center
+                    CursorMotionMode.AlsoAtRest -> TextAlign.End
+                }
+            )
+        }
     }
-    Row(
-        modifier = Modifier.fillMaxWidth()
-            .testTag("studio-cursor-motion-${option.name}")
-            .selectable(selected = selected, onClick = { change(option) }, role = Role.RadioButton)
-            .padding(vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        RadioButton(selected = selected, onClick = null)
-        Text(stringResource(label), style = MaterialTheme.typography.bodyMedium)
-    }
+}
+
+private fun cursorMotionModeLabel(mode: CursorMotionMode): Int = when (mode) {
+    CursorMotionMode.Off -> R.string.cursor_motion_off
+    CursorMotionMode.WhileMoving -> R.string.cursor_motion_while_moving
+    CursorMotionMode.AlsoAtRest -> R.string.cursor_motion_also_at_rest
 }
 
 @Composable

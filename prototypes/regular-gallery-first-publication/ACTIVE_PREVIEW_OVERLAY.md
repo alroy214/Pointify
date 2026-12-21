@@ -1,6 +1,13 @@
 # Regular first-publication overlay: exact active Preview Rules
 
-Source-only procedure for issue #474, not a deployment. The starred Dec 19 18:51
+Source-only procedure for issues #474 and #608, not a deployment. The
+reviewed post-Expert-Images baseline (129,728 bytes) is also pinned. Its
+composed Regular review SHA-256 is
+`f64ec61fbc7061a587efcb748a3e26aafaea011ce507209955eec68e6d946983`.
+The overlay is still optional and does not force adopted receipts onto legacy
+clients or activate the client flag. Never upload either active Rules export.
+
+ The starred Dec 19 18:51
 Pointify Community Preview Rules UTF-8 export is pinned by SHA-256 in the composer
 (126,312 bytes, including the last newline). Never commit that export. If the
 fingerprint differs, stop and review the actual starred revision independently.

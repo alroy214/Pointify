@@ -22,8 +22,10 @@ if (activeSource) {
   const inserted = "\n" + fragment.replace(/\n+$/, "") + "\n\n";
   assert.equal(rules.slice(offset, offset + inserted.length), inserted);
   const baseline = rules.slice(0, offset) + rules.slice(offset + inserted.length);
-  assert.equal(createHash("sha256").update(baseline).digest("hex"),
-    "caf85cd3a34736e2183e2ae43ac083f75c3aba4da40a31cfc2a52da81ba14a7f");
+  assert.ok(new Set([
+    "caf85cd3a34736e2183e2ae43ac083f75c3aba4da40a31cfc2a52da81ba14a7f",
+    "f360c0ec1d9d5c9537856b956f484056e3b8fc0c504195904eb5c10c8a832ba9",
+  ]).has(createHash("sha256").update(baseline).digest("hex")));
 }
 const env = await initializeTestEnvironment({ projectId, firestore: { rules } });
 const uid = "synthetic_owner";

@@ -7,7 +7,6 @@ import android.graphics.drawable.Drawable
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -17,9 +16,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -30,7 +27,6 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -205,9 +201,11 @@ internal fun ExpertGuestGallery(
     }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(CommunityGalleryTileWidth),
-        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp).testTag("community-expert-v2-gallery"),
+        modifier = Modifier.fillMaxSize().padding(
+            horizontal = 16.dp
+        ).testTag("community-expert-v2-gallery"),
         horizontalArrangement = Arrangement.spacedBy(CommunityGalleryTileGap),
-        verticalArrangement = Arrangement.spacedBy(CommunityGalleryTileGap),
+        verticalArrangement = Arrangement.spacedBy(CommunityGalleryTileGap)
     ) {
         item(span = { GridItemSpan(maxLineSpan) }, key = "expert-header") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -215,31 +213,18 @@ internal fun ExpertGuestGallery(
                 if (motion == CommunityMotion.IMAGES) ExpertImageFavoritesShelf(favorites)
             }
         }
-        when {
-            client == null -> item(span = { GridItemSpan(maxLineSpan) }) {
-                Text(stringResource(R.string.expert_v2_source_disabled))
-            }
-            recent == null -> item(span = { GridItemSpan(maxLineSpan) }) { CircularProgressIndicator() }
-            recent.isFailure -> item(span = { GridItemSpan(maxLineSpan) }) {
-                Column {
-                    Text(stringResource(R.string.expert_v2_unavailable))
-                    ExpertGuestRetry(feed, images, revision)
-                }
-            }
-            else -> {
-                val records = recent.getOrThrow().filter {
-                    motion.acceptsTrustedArt(it.mime) && it.id !in feed.invalidAnimations
-                }
-                guestRecipeCards(records, motion, requireNotNull(thumbnails), favorites, stars, share) {
-                    selected = it
-                }
-                if (images != null && (images.hasOlder || images.olderLoading)) {
-                    item(span = { GridItemSpan(maxLineSpan) }, key = "expert-history") {
-                        ExpertOlderImages(images)
-                    }
-                }
-            }
-        }
+        expertGalleryResults(
+            recent,
+            thumbnails,
+            motion,
+            favorites,
+            stars,
+            share,
+            feed.invalidAnimations,
+            images,
+            { selected = it },
+            retry = { ExpertGuestRetry(feed, images, revision) }
+        )
     }
     if (client != null) {
         selected?.let { current ->
@@ -248,36 +233,42 @@ internal fun ExpertGuestGallery(
     }
 }
 
-@Composable
-private fun ExpertGalleryHeader(showBadge: Boolean, paged: Boolean) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Text(
-            stringResource(R.string.expert_v2_recent),
-            style = MaterialTheme.typography.titleMedium
-        )
-        if (showBadge) {
-            Surface(
-                shape = MaterialTheme.shapes.small,
-                color = MaterialTheme.colorScheme.secondaryContainer
-            ) {
-                Text(
-                    stringResource(R.string.expert_v2_ai_badge),
-                    Modifier.testTag(
-                        "community-trusted-ai"
-                    ).padding(horizontal = 8.dp, vertical = 4.dp),
-                    style = MaterialTheme.typography.labelSmall
-                )
+private fun LazyGridScope.expertGalleryResults(
+    recent: Result<List<ExpertGuestRecipe>>?,
+    thumbnails: ExpertGuestThumbnails?,
+    motion: CommunityMotion,
+    favorites: ExpertImageFavoritesUi,
+    stars: FirebaseExpertImageStars?,
+    share: ((ExpertGuestRecipe) -> Unit)?,
+    invalidAnimations: Set<String>,
+    images: ExpertImagePager?,
+    onSelect: (ExpertGuestRecipe) -> Unit,
+    retry: @Composable () -> Unit
+) {
+    when {
+        thumbnails == null -> item(span = { GridItemSpan(maxLineSpan) }) {
+            Text(stringResource(R.string.expert_v2_source_disabled))
+        }
+        recent == null -> item(span = { GridItemSpan(maxLineSpan) }) { CircularProgressIndicator() }
+        recent.isFailure -> item(span = { GridItemSpan(maxLineSpan) }) {
+            Column {
+                Text(stringResource(R.string.expert_v2_unavailable))
+                retry()
             }
         }
-    }
-    if (!paged) {
-        Text(
-            stringResource(R.string.expert_v2_recent_only),
-            style = MaterialTheme.typography.bodySmall
-        )
+        else -> {
+            val records = recent.getOrThrow().filter {
+                motion.acceptsTrustedArt(it.mime) && it.id !in feed.invalidAnimations
+            }
+            guestRecipeCards(records, motion, thumbnails, favorites, stars, share) {
+                onSelect(it)
+            }
+            if (images != null && (images.hasOlder || images.olderLoading)) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "expert-history") {
+                    ExpertOlderImages(images)
+                }
+            }
+        }
     }
 }
 

@@ -77,13 +77,15 @@ internal fun ExpertGuestImageTile(
     open: () -> Unit,
     share: (() -> Unit)?,
     favorite: ExpertImageFavoriteAction? = null,
-    star: (@Composable () -> Unit)? = null,
+    star: (@Composable () -> Unit)? = null
 ) {
     CommunityGalleryTile(
         title = label,
         creator = null, // Verified guest image records carry no title or creator metadata.
         onClick = open,
-        clickModifier = Modifier.semantics { contentDescription = label }.testTag("community-expert-v2-entry"),
+        clickModifier = Modifier.semantics {
+            contentDescription = label
+        }.testTag("community-expert-v2-entry"),
         preview = { ExpertThumbnail(thumbnail) },
         actions = {
             CommunityCursorActions(
@@ -93,19 +95,25 @@ internal fun ExpertGuestImageTile(
                             id = label,
                             favorite = favorite.label == R.string.expert_image_favorite_remove,
                             pending = null,
-                            enabled = favorite.canRun(thumbnail?.isSuccess == true),
+                            enabled = favorite.canRun(thumbnail?.isSuccess == true)
                         ) { favorite.run() }
                     }
                 },
                 share = if (share != null) {
                     {
-                        CommunityShareButton(label, thumbnail?.isSuccess == true, "expert-image-share") {
+                        CommunityShareButton(
+                            label,
+                            thumbnail?.isSuccess == true,
+                            "expert-image-share"
+                        ) {
                             share()
                         }
                     }
-                } else null,
+                } else {
+                    null
+                }
             ) { star?.invoke() }
-        },
+        }
     )
 }
 
@@ -117,14 +125,14 @@ private fun ExpertThumbnail(thumbnail: Result<Bitmap>?) {
             bitmap.asImageBitmap(),
             contentDescription = null,
             modifier = Modifier.fillMaxSize().padding(12.dp).testTag("expert-image-thumbnail"),
-            contentScale = ContentScale.Fit,
+            contentScale = ContentScale.Fit
         )
         thumbnail == null -> CircularProgressIndicator(
-            modifier = Modifier.size(24.dp).testTag("expert-image-thumbnail-loading"),
+            modifier = Modifier.size(24.dp).testTag("expert-image-thumbnail-loading")
         )
         else -> Text(
             stringResource(R.string.expert_v2_media_unavailable),
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodySmall
         )
     }
 }

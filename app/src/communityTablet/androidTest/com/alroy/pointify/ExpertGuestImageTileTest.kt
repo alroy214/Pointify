@@ -37,8 +37,8 @@ class ExpertGuestImageTileTest {
                     favorite = ExpertImageFavoriteAction(
                         R.string.expert_image_favorite_add,
                         busy = false,
-                        needsRemote = true,
-                    ) { saved++ },
+                        needsRemote = true
+                    ) { saved++ }
                 ) { Text("Fixture star") }
             }
         }

@@ -75,7 +75,7 @@ internal fun CommunityShareButton(
     id: String,
     enabled: Boolean,
     tag: String = "community-card-share-$id",
-    share: suspend () -> Unit,
+    share: suspend () -> Unit
 ) {
     var pending by remember(id) { mutableStateOf(false) }
     var failed by remember(id) { mutableStateOf(false) }

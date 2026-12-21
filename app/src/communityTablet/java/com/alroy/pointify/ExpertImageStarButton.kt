@@ -14,11 +14,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import com.alroy.pointify.community.firebase.ExpertGuestRecipe
 import com.alroy.pointify.community.firebase.ExpertImageStarState
 import com.alroy.pointify.community.firebase.FirebaseExpertImageStars
@@ -48,18 +48,19 @@ internal fun ExpertImageStarButton(item: ExpertGuestRecipe, stars: FirebaseExper
         shown.starred -> stringResource(R.string.expert_image_star_selected, shown.count)
         else -> stringResource(R.string.expert_image_star_count, shown.count)
     }
+    val canToggle = shown != null && stars != null && !busy
     TextButton(
-        enabled = shown != null && stars != null && !busy,
+        enabled = canToggle,
         modifier = Modifier.semantics {
             selected = shown?.starred == true
             contentDescription = label
         },
         onClick = {
-            if (shown != null && stars != null && !busy) {
+            if (canToggle) {
                 busy = true
                 scope.launch {
                     try {
-                        status = stars.set(item, !shown.starred)
+                        status = requireNotNull(stars).set(item, !requireNotNull(shown).starred)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
@@ -71,15 +72,20 @@ internal fun ExpertImageStarButton(item: ExpertGuestRecipe, stars: FirebaseExper
             }
         }
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                StarGlyph(shown?.starred == true, busy, shown != null && stars != null)
-                if (shown != null) Text(shown.count.toString())
-            }
-            CommunityActionCaption(R.string.community_card_star_label)
+        ExpertImageStarContent(shown, busy, canToggle)
+    }
+}
+
+@Composable
+private fun ExpertImageStarContent(shown: ExpertImageStarState?, busy: Boolean, enabled: Boolean) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            StarGlyph(shown?.starred == true, busy, enabled)
+            if (shown != null) Text(shown.count.toString())
         }
+        CommunityActionCaption(R.string.community_card_star_label)
     }
 }

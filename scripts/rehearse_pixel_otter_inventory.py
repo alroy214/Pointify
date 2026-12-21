@@ -46,6 +46,13 @@ REASONS = frozenset({
 })
 
 
+OWNER_PROOF_CODES = frozenset({
+    "BOOTSTRAP", "PENDING_WRITES", "SESSION", "PROFILE_INITIAL", "INVENTORY",
+    "CLASSIFICATION", "NEAR_VECTOR", "ANONYMOUS_WITNESS", "ROW_REREAD",
+    "PROFILE_FINAL", "TRANSPORT", "MATCHED_NONPUBLIC",
+})
+
+
 class StageStop(Incomplete):
     def __init__(self, reason):
         self.reason = reason if reason in REASONS else "unavailable"
@@ -416,7 +423,7 @@ def create_and_publish(recipe):
     print("Native Share menu requested.", flush=True)
     tree = same_screen(lambda t: bool(find(t, "Share to Community")))
     action = nearest_action(tree, "Share to Community", "Share to Community menu action")
-    # Preview 1020's approved exact menu action calls
+    # Preview 6130's approved exact menu action calls
     # publishExplicitOwnedShape in the background. Do not expect or simulate
     # a second consent dialog, tap Retry, or resubmit after an uncertain result.
     print(f"Submitting the single native Community action: {name}.", flush=True)
@@ -429,6 +436,14 @@ def classify_reply(payload, recipe):
     outcome = payload.decode("ascii").strip()
     if outcome == "not_observed":
         return outcome
+    if outcome.startswith("unproven|"):
+        code = outcome[9:]
+        if code in OWNER_PROOF_CODES:
+            print("pointify-owner-proof=" + code, flush=True)
+        raise StageStop("owner_state_unproven")
+    if re.match(r"found\|(?:[1-9]|10)\|(?:draft|hidden|account_hidden)\|", outcome):
+        print("pointify-owner-proof=MATCHED_NONPUBLIC", flush=True)
+        raise StageStop("owner_state_unproven")
     pattern = r"found\|(?:[1-9]|10)\|published\|[0-9]{1,12}\|[0-9]{1,9}\|[0-9]{1,12}\|[0-9]{1,9}"
     if not re.fullmatch(pattern, outcome):
         raise StageStop("owner_state_unproven")
@@ -530,8 +545,8 @@ def run(app, instrument, env):
     mark("instrument_install")
     adb("install", instrument, timeout=60, phase="reviewed instrumentation installation")
     mark("package_fence")
-    if not re.search(rb"(?m)^\s*versionName=.*1020(?:\s|$)", adb("shell", "dumpsys", "package", PACKAGE)):
-        raise Incomplete("Installed diagnostic target is not the expected Preview 1020 source variant.")
+    if not re.search(rb"(?m)^\s*versionName=.*6130(?:\s|$)", adb("shell", "dumpsys", "package", PACKAGE)):
+        raise Incomplete("Installed diagnostic target is not the expected Preview 6130 source variant.")
     native = "run-as " + PACKAGE
     private_input = "files/pointify-mint-read-once.json"
     queue = "files/pointify-live-owner-command"
@@ -579,7 +594,17 @@ def run(app, instrument, env):
                 if result == "not_observed":
                     raise StageStop("new_native_not_verified")
                 mark("github_after_submit", code)
-                gallery_after = inspect_github(recipe)
+                # Read-only observation while an already-committed durable server event propagates.
+                # Never re-open the app or repeat the publication action.
+                gallery_after = None
+                deadline = time.monotonic() + 75
+                for _ in range(6):
+                    if time.monotonic() >= deadline:
+                        break
+                    gallery_after = inspect_github(recipe)
+                    if gallery_after is not None:
+                        break
+                    time.sleep(min(8, max(0, deadline - time.monotonic())))
                 if gallery_after is None:
                     raise StageStop("github_not_live")
                 print(f"{name}: exact native owner/public and GitHub artwork verified at {gallery_after[0]}: {result}", flush=True)

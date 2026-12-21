@@ -162,6 +162,17 @@ class LibraryCandidate:
             raise Unavailable()
         return review["number"]
 
+    def _staging_tip(self):
+        return self._ref(REF)
+
+    def _publish_candidate(self, tip, commit):
+        updated = self.client.call("PATCH", "/git/refs/heads/" + BRANCH, data={"sha": commit, "force": False})
+        if type(updated) is not dict or updated.get("ref") != REF or self._ref(REF) != commit:
+            raise Unavailable()
+
+    def _check_staging_review(self):
+        self._existing_review()
+
     def stage(self, files, stale, retired, *, before_update=None):
         if (type(files) is not dict or not 1 <= len(files) <= MAX_FILES
                 or LIBRARY_DIR + "/README.md" not in files or type(stale) is not tuple
@@ -183,9 +194,9 @@ class LibraryCandidate:
             data[path] = text.encode("utf-8")
         if sum(map(len, data.values())) > MAX_BYTES or self._ref(MAIN) != self.main:
             raise Unavailable()
-        tip = self._ref(REF)
-        parent, removed = self._candidate_ok(tip, data.keys(), stale)
-        self._existing_review()
+        tip = self._staging_tip()
+        parent, removed = self._candidate_ok(tip or self.main, data.keys(), stale)
+        self._check_staging_review()
         parent_tree = self._tree_for(parent)
         tree = [{"path": path, "mode": "100644", "type": "blob", "content": payload.decode("utf-8")}
                 for path, payload in sorted(data.items())]
@@ -193,7 +204,7 @@ class LibraryCandidate:
         tree += [{"path": path, "mode": "100644", "type": "blob", "sha": None}
                  for path in stale if path not in removed]
         next_tree = _sha(self.client.call("POST", "/git/trees", data={"base_tree": parent_tree, "tree": tree}).get("sha"))
-        if self._ref(MAIN) != self.main or self._ref(REF) != tip:
+        if self._ref(MAIN) != self.main or self._staging_tip() != tip:
             raise Unavailable()
         if next_tree == parent_tree:
             if before_update is not None:
@@ -205,15 +216,13 @@ class LibraryCandidate:
             "message": "Stage a complete Pointify community cursor library for review",
             "tree": next_tree, "parents": [parent],
         }).get("sha"))
-        if self._ref(MAIN) != self.main or self._ref(REF) != tip:
+        if self._ref(MAIN) != self.main or self._staging_tip() != tip:
             raise Unavailable()
         if before_update is not None:
             before_update()
-            if self._ref(MAIN) != self.main or self._ref(REF) != tip:
+            if self._ref(MAIN) != self.main or self._staging_tip() != tip:
                 raise Unavailable()
-        updated = self.client.call("PATCH", "/git/refs/heads/" + BRANCH, data={"sha": commit, "force": False})
-        if type(updated) is not dict or updated.get("ref") != REF or self._ref(REF) != commit:
-            raise Unavailable()
+        self._publish_candidate(tip, commit)
         return self._open_review() if self.open_review else commit
 
 

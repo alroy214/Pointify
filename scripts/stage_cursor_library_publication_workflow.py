@@ -22,6 +22,9 @@ COMMIT = re.compile(r"[a-f0-9]{40}")
 _PHASES = frozenset({
     "writer-identity", "writer-source-ref", "github-token-format", "oidc-request", "render-bundle-proof",
     "render-manifest-freshness", "github-main-read", "complete-source-proof", "github-release-inventory",
+    "github-refresh-bundle", "github-refresh-baseline", "github-refresh-release-inventory",
+    "github-refresh-stale-unledgered", "github-refresh-eligibility", "github-refresh-candidate-preflight",
+    "github-refresh-public-assets", "github-refresh-candidate-stage",
     "github-private-draft-files", "github-docs-candidate", "github-public-refresh", "unexpected",
 }) | FRESH_DIAGNOSTICS
 
@@ -65,7 +68,7 @@ def stage_from_workflow(env):
             note("github-public-refresh")
             candidate = ManagedPublicCandidate(GitHub(token, commit), commit, open_review=False)
             result, count = refresh_existing_public_library(
-                captured, assert_fresh=assert_fresh, candidate=candidate, release=ManagedPublicRelease(token),
+                captured, assert_fresh=assert_fresh, candidate=candidate, release=ManagedPublicRelease(token), note=note,
             )
             return "refresh", result, count
 
@@ -136,6 +139,8 @@ def main(env):
         print(f"Verified {count} exact files in nonpublic library draft {staged}. Review it before publishing; no docs candidate staged.")
     elif staged is None:
         print("No candidate change. No review was opened.")
+    elif mode == "refresh":
+        print(f"Library refresh candidate staged for exact main {env['GITHUB_SHA']}: {staged}. Open an ordinary review to publish docs.")
     else:
         print(f"Library candidate staged on {BRANCH}: {staged}. Open an ordinary review to publish docs.")
 

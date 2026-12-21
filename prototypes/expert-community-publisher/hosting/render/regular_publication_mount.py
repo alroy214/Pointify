@@ -25,7 +25,7 @@ OWNER = re.compile(r"[A-Za-z0-9_-]{1,128}")
 
 def _pairs(expected, pairs):
     allowed = [{expected}]
-    if expected == "incarnation":
+    if expected in ("incarnation", "candidateNonce"):
         allowed.append({expected, "deliveryReceipt"})
     parsed = dict(pairs)
     if len(parsed) != len(pairs) or set(parsed) not in allowed:

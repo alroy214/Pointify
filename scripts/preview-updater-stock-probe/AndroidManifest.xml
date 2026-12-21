@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.alroy.pointify.downloadprobe">
+    <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="37"/>
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.DOWNLOAD_WITHOUT_NOTIFICATION"/>
+    <application android:label="Public Download Probe"/>
+    <instrumentation android:name=".PublicDownloadProbe" android:targetPackage="com.alroy.pointify.downloadprobe"/>
+</manifest>

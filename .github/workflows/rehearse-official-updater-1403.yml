@@ -1,36 +1,48 @@
-name: Rehearse official Preview 1403 updater without installing
+name: Observe stock DownloadManager for official Preview bytes
 on:
   push:
     branches: [review/1403-official-updater-emulator]
 permissions:
   contents: read
 jobs:
-  rehearsal:
-    if: github.repository == 'alroy214/Pointify' && github.actor_id == '31711733' && github.event.before == 'ef1b66539f68d1895de960bce0f68fcea5424dee' && github.event.forced == false && github.run_attempt == '1' && github.ref == 'refs/heads/review/1403-official-updater-emulator'
+  provider-probe:
+    if: github.repository == 'alroy214/Pointify' && github.actor_id == '31711733' && github.event.before == '456af3e7d942f763655150e09d22e4b25ec139cb' && github.event.forced == false && github.run_attempt == '1' && github.ref == 'refs/heads/review/1403-official-updater-emulator'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Require the single exact follow-up commit
-        env:
-          BEFORE: ${{ github.event.before }}
-          ACTUAL: ${{ github.sha }}
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+      - name: Build the isolated disposable provider probe
         run: |
+          set -euo pipefail
           python3 - <<'PY'
           import json, os
           event = json.load(open(os.environ["GITHUB_EVENT_PATH"]))
-          assert event["forced"] is False and event["before"] == os.environ["BEFORE"]
-          assert [item["id"] for item in event["commits"]] == [os.environ["ACTUAL"]]
+          assert event["forced"] is False and [item["id"] for item in event["commits"]] == [os.environ["GITHUB_SHA"]]
           PY
-      - name: Pin the existing official APK and read-only target
-        run: |
-          set -euo pipefail
-          curl -fsSL --max-time 60 https://github.com/alroy214/Pointify/releases/download/pointify-pr-587-50811752281-2/Pointify.0.2.34.Preview.1403.apk -o "$RUNNER_TEMP/pointify-1403.apk"
-          printf '%s  %s\n' b5c4f71edbb5ebbd0cd9d77239432adf0c197145c79b710f714b6667338f5e8f "$RUNNER_TEMP/pointify-1403.apk" | sha256sum --check --status
-          curl -fsSL --max-time 20 https://raw.githubusercontent.com/alroy214/Pointify/preview-release-feed/preview.json | jq -e '.packageName=="com.alroy.pointify.preview" and .releases[0].versionCode==101476 and .releases[0].bytes==6306545 and .releases[0].sha256=="0f5b8a0ae8195a105a635052fffb69b6ff1d8da907af896d8f6080805a50fc14"' >/dev/null
-      - name: Enable KVM for stock Android
+          work="$RUNNER_TEMP/download-provider-probe"
+          mkdir -p "$work/classes" "$work/dex"
+          source="scripts/preview-updater-stock-probe"
+          build="$ANDROID_HOME/build-tools/37.0.0"
+          jar="$ANDROID_HOME/platforms/android-37.0/android.jar"
+          javac --release 8 -cp "$jar" -d "$work/classes" "$source/PublicDownloadProbe.java"
+          "$build/d8" --min-api 29 --lib "$jar" --output "$work/dex" "$work/classes/com/alroy/pointify/downloadprobe/PublicDownloadProbe.class"
+          "$build/aapt" package -f -F "$work/unsigned.apk" -M "$source/AndroidManifest.xml" -I "$jar"
+          (cd "$work/dex" && zip -q "$work/unsigned.apk" classes.dex)
+          "$build/zipalign" -f 4 "$work/unsigned.apk" "$work/aligned.apk"
+          keytool -genkeypair -keystore "$work/debug.p12" -storepass android -keypass android -alias probe -keyalg RSA -keysize 2048 -validity 2 -dname "CN=Disposable public download probe" >/dev/null 2>&1
+          "$build/apksigner" sign --ks "$work/debug.p12" --ks-pass pass:android --key-pass pass:android --out "$work/probe.apk" "$work/aligned.apk"
+          "$build/apksigner" verify "$work/probe.apk"
+      - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
           sudo udevadm control --reload-rules
@@ -41,4 +53,11 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: python3 scripts/rehearse_preview_1403_updater.py "$RUNNER_TEMP/pointify-1403.apk"
+          script: |
+            set -euo pipefail
+            adb install "$RUNNER_TEMP/download-provider-probe/probe.apk"
+            # Never print instrumentation internals; surface only fixed probe result rows.
+            timeout 85s adb shell am instrument -w -r com.alroy.pointify.downloadprobe/.PublicDownloadProbe > "$RUNNER_TEMP/probe-output.txt" 2>/dev/null || true
+            grep -E '^INSTRUMENTATION_STATUS: probe=[a-z_]+;status=[0-9]+;reason=[0-9]+;bytes=-?[0-9]+[[:space:]]*$' "$RUNNER_TEMP/probe-output.txt"
+            grep -Eq '^INSTRUMENTATION_STATUS: probe=(exact_public_bytes|provider_failed|public_bytes_unverified|query_timeout|security_at_[a-z_]+|enqueue|destination);' "$RUNNER_TEMP/probe-output.txt"
+            rm -f "$RUNNER_TEMP/probe-output.txt"

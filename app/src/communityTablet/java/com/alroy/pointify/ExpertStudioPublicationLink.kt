@@ -131,20 +131,23 @@ internal suspend fun readFirestoreExpertStudioStatus(
     uid: String,
     profile: SavedPointer
 ): ExpertStudioVisibility? {
-    val owner = state.owner ?: return null
-    val origin = state.recipePublicationOrigin ?: return null
-    val client = owner.recipePublicationClient(origin) ?: return null
+    val owner = state.owner
+    val origin = state.recipePublicationOrigin
+    if (owner == null || origin == null) return null
+    val client = owner.recipePublicationClient(origin)
     val revision = expertLocalRevision(state, profile)
-    val link = readExpertStudioLink(context, uid, profile.id, revision) ?: return null
-    val job = client.state(link.slot, uid)
-    if (!job.canChangeVisibility || job.id != link.jobId ||
-        job.publicId != link.publicId
-    ) {
-        return null
-    }
-    val current = state.owner === owner && expertLocalRevision(state, profile) == revision
-    return ExpertStudioVisibility(uid, profile, revision, link, job.status == "hidden").takeIf {
-        current
+    val link = readExpertStudioLink(context, uid, profile.id, revision)
+    return if (client == null || link == null) {
+        null
+    } else {
+        val job = client.state(link.slot, uid)
+        val matches =
+            job.canChangeVisibility && job.id == link.jobId && job.publicId == link.publicId
+        val current = state.owner === owner && expertLocalRevision(state, profile) == revision
+        ExpertStudioVisibility(uid, profile, revision, link, job.status == "hidden").takeIf {
+            current &&
+                matches
+        }
     }
 }
 

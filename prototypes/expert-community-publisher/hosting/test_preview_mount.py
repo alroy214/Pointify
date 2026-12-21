@@ -9,12 +9,22 @@ import unittest
 from unittest.mock import patch
 from wsgiref.simple_server import make_server
 
-from preview_mount import BASE, ISSUER, MAX_CONFIRM, PROJECT, project_token, trusted_worker_bearer
+from preview_mount import BASE, ISSUER, MAX_CONFIRM, PROJECT, project_token, trusted_worker_bearer, request_shape
 from render_wsgi import create_render_wsgi
 from api.expert import handler as Vercel
 
 
 class IngressTest(unittest.TestCase):
+    def test_exact_visibility_routes_only_accept_empty_post(self):
+        for action in ("hide", "republish"):
+            path = BASE + "jobs/" + ("a" * 64) + "/" + action
+            with self.subTest(action=action):
+                self.assertEqual(("visibility", 405, 0), request_shape(path, "GET", [], []))
+                self.assertEqual(("visibility", 0, 0), request_shape(path, "POST", ["0"], []))
+                self.assertEqual(("visibility", 400, 0), request_shape(path, "POST", ["1"], []))
+                self.assertEqual(("visibility", 400, 0), request_shape(path, "POST", [], [], transfer=True))
+                self.assertEqual((None, 404, 0), request_shape(path + "/", "POST", [], []))
+
     def setUp(self):
         self.calls = []
         self.active = patch.dict(os.environ, {

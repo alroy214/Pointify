@@ -1,0 +1,26 @@
+name: Pointify Expert visibility server overlay
+on:
+  push:
+    branches: [review/315-render-expert-visibility-dark]
+permissions:
+  contents: read
+jobs:
+  fixture-only:
+    if: github.repository == 'alroy214/Pointify'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548 # v6.1.0
+        with:
+          python-version: '3.12'
+      - name: Install existing pinned image dependency
+        run: python -m pip install --disable-pip-version-check 'Pillow==13.0.0'
+      - name: Exercise dark deploy, owner boundary, erasure and live-host compatibility with fixtures only
+        working-directory: prototypes/expert-community-publisher
+        env:
+          PYTHONPATH: '.:recipe-v2:hosting:hosting/render:hosting/vercel'
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: python -m unittest -v test_expert_gallery_wake test_preview_mount test_native_erasure_writer_fence test_expert_account_visibility test_creator_portfolio_guest

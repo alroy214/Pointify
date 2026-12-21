@@ -19,6 +19,7 @@ ROUTES = (
     ("regular-finalize", "POST", re.compile(r"regular/slots/(?:10|[1-9])/(?:finalize|reconcile)")),
     ("confirm", "POST", re.compile(r"jobs/[0-9a-f]{64}/publish")),
     ("withdraw", "POST", re.compile(r"jobs/[0-9a-f]{64}/withdraw")),
+    ("visibility", "POST", re.compile(r"jobs/[0-9a-f]{64}/(?:hide|republish)")),
     ("get", "GET", re.compile(r"(?:catalog|slots/(?:10|[1-9])|jobs/[0-9a-f]{64}(?:/(?:review|acceptance-receipt))?|public/[0-9a-f]{64})")),
 )
 
@@ -103,15 +104,20 @@ def trusted_worker_bearer(raw):
 
 
 def make_client_wsgi(oauth_token, role, *, worker=None, regular_gallery_credential=None,
-                     regular_gallery_event_sender=None, expert_gallery_event_sender=None):
+                     regular_gallery_event_sender=None, expert_gallery_event_sender=None,
+                     individual_visibility_enabled=False):
     from pointify_recipe_worker import PreviewFirestore, create_wsgi
     from protected_primary import preview_primary_bridge
     from publication_gateway import make_publication_wsgi
     from trusted_dispatch import DISPATCH, make_dispatch_wsgi
 
     db = PreviewFirestore(oauth_token)
-    publication = (make_publication_wsgi(db, project_token, post_commit_dispatch=expert_gallery_event_sender)
-                   if expert_gallery_event_sender is not None else make_publication_wsgi(db, project_token))
+    options = {}
+    if expert_gallery_event_sender is not None:
+        options["post_commit_dispatch"] = expert_gallery_event_sender
+    if role == "backup" and enabled() and individual_visibility_enabled is True:
+        options["individual_visibility_enabled"] = True
+    publication = make_publication_wsgi(db, project_token, **options)
     generation = None
     if (role == "backup" and enabled()
             and os.getenv("POINTIFY_PREVIEW_GENERATION_ENROLLMENT") == "1"):

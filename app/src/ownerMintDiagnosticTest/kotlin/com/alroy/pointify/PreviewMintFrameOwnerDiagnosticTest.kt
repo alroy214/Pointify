@@ -2,6 +2,11 @@ package com.alroy.pointify
 
 import android.os.Bundle
 import com.alroy.pointify.core.StudioStore
+import com.alroy.pointify.core.PointerDesign
+import com.alroy.pointify.core.Shape
+import com.alroy.pointify.core.saveProfile
+import java.util.Locale
+import java.util.UUID
 import com.alroy.pointify.core.LocalImages
 import kotlinx.coroutines.flow.first
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -19,7 +24,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class PreviewMintFrameOwnerDiagnosticTest {
     @Test
-    fun signInOnlyForNativeExistingPublication() {
+    fun signInAndCreateThreeApprovedNativeCursorDesigns() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val target = instrumentation.targetContext
         check(target.packageName == "com.alroy.pointify.preview")
@@ -29,10 +34,35 @@ class PreviewMintFrameOwnerDiagnosticTest {
             withTimeout(35_000) {
                 try {
                     MintFrameOwnerDiagnostic.signInOnceFromAppPrivateInput(target, preview.firebase)
+                    MintFrameOwnerDiagnostic.assertExactPreviewAuthor(target, preview.firebase)
+                    val recipes = listOf(
+                        "Mint Frame" to PointerDesign(
+                            shape = Shape.ClassicArrow, fill = 0xff222b30.toInt(), outline = 0xff86c8ab.toInt(),
+                            sizeDp = 34f, strokeDp = 2.4f, opacity = 1f, hotspotX = 0.18f, hotspotY = 0.10f,
+                        ),
+                        "Amber Cut" to PointerDesign(
+                            shape = Shape.Diamond, fill = 0xffdfa84c.toInt(), outline = 0xff593616.toInt(),
+                            sizeDp = 36f, strokeDp = 2.6f, opacity = 1f, hotspotX = 0.50f, hotspotY = 0.50f,
+                        ),
+                        "Ivory Tide" to PointerDesign(
+                            shape = Shape.Arrow, fill = 0xfffff3d8.toInt(), outline = 0xff223968.toInt(),
+                            sizeDp = 34f, strokeDp = 2.2f, opacity = 1f, hotspotX = 0.16f, hotspotY = 0.12f,
+                        ),
+                    )
+                    val names = recipes.map { it.first.lowercase(Locale.ROOT) }.toSet()
+                    val ids = recipes.map { UUID.randomUUID().toString() }
+                    // The normal Studio Save reducer owns state validation and createdLocally.
+                    // Check and append in the same native edit; never replace an existing entry.
+                    StudioStore(target).change { before ->
+                        check(before.saved.none { it.name.trim().lowercase(Locale.ROOT) in names || it.id in ids })
+                        recipes.zip(ids).fold(before) { state, (recipe, id) ->
+                            state.saveProfile(id, recipe.first, recipe.second, localAuthoring = true)
+                        }
+                    }
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
-                    error("Native Preview authentication unavailable.")
+                    error("Native Preview creation unavailable; no publication attempted.")
                 }
             }
         }

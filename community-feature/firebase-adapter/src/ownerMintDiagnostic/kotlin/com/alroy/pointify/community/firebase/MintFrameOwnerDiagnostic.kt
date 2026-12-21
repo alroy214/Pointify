@@ -32,6 +32,24 @@ object MintFrameOwnerDiagnostic {
         check(auth.signInWithEmail(email, password).emailVerified)
     }
 
+    suspend fun assertExactPreviewAuthor(target: Context, config: CommunityFirebaseConfig) {
+        val env = FirebaseEnvironment.PREVIEW
+        check(target.packageName == env.packageName)
+        val app = CommunityFirebaseBootstrap.initialize(target, env, config)
+        check(app.options.projectId == "pointify-community-preview")
+        val auth = FirebaseAuth.getInstance(app)
+        val author = checkNotNull(auth.currentUser)
+        val generation = checkNotNull(author.metadata).creationTimestamp
+        check(author.isEmailVerified && generation > 0)
+        val profile = FirebaseFirestore.getInstance(app).collection("profiles")
+            .document(author.uid).get(Source.SERVER).await()
+        check(profile.exists() && !profile.metadata.isFromCache && !profile.metadata.hasPendingWrites() &&
+            profile.id == author.uid && profile.getString("handle") == "pixel_otter_0260" &&
+            profile.getString("displayName") == "pixel_otter_0260" &&
+            auth.currentUser?.uid == author.uid && auth.currentUser?.isEmailVerified == true &&
+            auth.currentUser?.metadata?.creationTimestamp == generation)
+    }
+
     suspend fun exactSavedPublicationReceipt(
         target: Context, config: CommunityFirebaseConfig, localId: String, revision: String,
     ): String {

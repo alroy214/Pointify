@@ -1,0 +1,53 @@
+name: Compile native existing-cursor receipt without live account
+on:
+  push:
+    branches: [review/pointify-existing-owner-receipt-compile]
+permissions:
+  contents: read
+jobs:
+  compile:
+    if: github.repository == 'alroy214/Pointify' && github.ref == 'refs/heads/review/pointify-existing-owner-receipt-compile' && github.event.created && github.event.forced == false && github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: 597613e97fd79038fc2f4529b4ebe311a48738d3
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '9.3.1'
+          cache-read-only: true
+      - uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+      - name: Compile exact Android instrumentation without emulator or credentials
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == '597613e97fd79038fc2f4529b4ebe311a48738d3' && ! -v POINTIFY_KEYSTORE_PATH ]]
+          work="$RUNNER_TEMP/pointify-existing-receipt-compile"
+          umask 077
+          mkdir -p "$work/config" "$work/android-home"
+          trap 'rm -rf -- "$work"' EXIT
+          export ANDROID_USER_HOME="$work/android-home"
+          curl -fsSL --max-time 60 https://github.com/alroy214/Pointify/releases/download/pointify-pr-587-50811752281-2/Pointify.0.2.34.Preview.1403.apk -o "$work/public.apk"
+          printf '%s  %s\n' b5c4f71edbb5ebbd0cd9d77239432adf0c197145c79b710f714b6667338f5e8f "$work/public.apk" | sha256sum --check --status
+          python3 - "$work" <<'PY'
+          import pathlib, sys, zipfile
+          root = pathlib.Path(sys.argv[1])
+          name = "assets/pointify-community-preview.json"
+          with zipfile.ZipFile(root / "public.apk") as archive:
+              assert archive.namelist().count(name) == 1 and 0 < archive.getinfo(name).file_size <= 32768
+              (root / "config/pointify-community-preview.json").write_bytes(archive.read(name))
+          PY
+          gradle :app:assembleDebug :app:assembleDebugAndroidTest \
+            -PpointifyPreview=true -PpointifyOwnerMintDiagnostic=true \
+            "-PpointifyPreviewFirebasePath=$work/config"
+          test -s app/build/outputs/apk/debug/app-debug.apk
+          test -s app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          echo "Exact native receipt instrumentation compiled; no account, emulator, publication, artifact or signing job."

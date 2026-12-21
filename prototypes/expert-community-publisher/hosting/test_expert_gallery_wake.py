@@ -41,7 +41,11 @@ class InMemoryFirestore(Firestore):
         self.trace.append(suffix)
         if suffix == ":beginTransaction":
             return {"transaction": TX}
-        assert body["transaction"] == TX
+        # Owner status starts with a plain read, then reads visibility in a snapshot.
+        if suffix == ":batchGet" and "transaction" not in body:
+            assert all(name in self.records for name in body["documents"])
+        else:
+            assert body["transaction"] == TX
         if suffix == ":rollback":
             return {}
         if suffix == ":batchGet":

@@ -44,6 +44,7 @@ REASONS = frozenset({
     "unavailable", "adb_exit", "adb_deadline", "owner_state_unproven",
     "instrument_start_unproven", "instrument_bootstrap_unavailable", "instrument_auth_unavailable",
     "command_transport_unavailable", "launcher_identity_unproven", "launcher_start_unavailable",
+    "account_tree_unavailable", "account_route_unavailable", "account_login_visible", "account_identity_unconfirmed",
     "live_owner_github_disagree", "new_native_not_verified", "github_not_live",
     "owner_exact_nonpublic_needs_bound_ui", "owner_ambiguous_similar_recipe",
 })
@@ -349,6 +350,47 @@ def tap_action(node, phase):
     adb("shell", "input", "tap", *map(str, center(node)), phase=phase)
 
 
+def prove_native_account():
+    entered = False
+    app_seen = False
+    for _ in range(5):
+        try:
+            adb("shell", "uiautomator", "dump", "--compressed", XML_PATH, timeout=9)
+            raw = adb("shell", "cat", XML_PATH, timeout=3)
+            tree = ET.fromstring(raw) if len(raw) <= 256_000 else None
+        except (ET.ParseError, StageStop):
+            tree = None
+        finally:
+            adb("shell", "rm", "-f", XML_PATH, timeout=3)
+        if tree is None or not any(n.get("package") == PACKAGE for n in tree.iter()):
+            continue
+        app_seen = True
+        if exact_handle_visible(tree, "@pixel_otter_0260"):
+            return entered
+        if find(tree, "Sign in") and any(n.get("package") == PACKAGE and
+                n.get("class") == "android.widget.EditText" for n in tree.iter()):
+            raise StageStop("account_login_visible")
+        if not entered:
+            profile = find(tree, "My profile")
+            targets = [n for n in find(tree, "You") if n.get("long-clickable") == "true"
+                       and n.get("enabled") == "true" and center(n) != (0, 0)]
+            if profile:
+                try:
+                    tile = nearest_action(tree, "My profile", "native profile")
+                except Incomplete:
+                    tile = None
+                if tile is not None:
+                    tap_action(tile, "open native My profile")
+                    entered = True
+            if not entered and len(targets) == 1:
+                x, y = map(str, center(targets[0]))
+                adb("shell", "input", "swipe", x, y, x, y, "760", phase="expand unique native You")
+                entered = True
+        time.sleep(.7)
+    raise StageStop("account_identity_unconfirmed" if entered else
+                    "account_route_unavailable" if app_seen else "account_tree_unavailable")
+
+
 def create_and_publish(recipe, editor_proof):
     name, shape, fill, outline, size, stroke, hot_x, hot_y = recipe
     if recipe not in RECIPES:
@@ -373,10 +415,8 @@ def create_and_publish(recipe, editor_proof):
     ):
         raise StageStop("launcher_start_unavailable")
     mark("native_account_check")
-    you(body(), hold=True)
-    if not exact_handle_visible(body(), "@pixel_otter_0260"):
-        raise Incomplete("The native UI no longer shows the fixed verified account.")
-    adb("shell", "input", "keyevent", "KEYCODE_BACK", phase="leave account panel without changes")
+    if prove_native_account():
+        adb("shell", "input", "keyevent", "KEYCODE_BACK", phase="leave account panel without changes")
     open_full_library()
     if editor_find((name,)):
         raise Incomplete("A matching saved recipe already exists; refusing duplicate publication.")

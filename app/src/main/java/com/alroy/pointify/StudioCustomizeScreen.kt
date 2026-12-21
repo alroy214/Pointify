@@ -149,7 +149,8 @@ private fun EditorCommunityShareMenu(
             actions
         ),
         communityBlocker,
-        communityStatus
+        communityStatus,
+        vectorCommunityState?.actionLabel
     )
 }
 

@@ -43,6 +43,8 @@ internal suspend fun refreshPinnedExpertReceipt(
 }
 
 @ConsistentCopyVisibility
+enum class RegularReplacementResponse { Updated, GalleryPending, Conflict, Retry, Unavailable }
+
 data class ExpertGuestRecipe internal constructor(
     val id: String,
     val mime: String,
@@ -297,6 +299,53 @@ class ExpertRecipePublicationClient(
         "reconciled"
     )
 
+    suspend fun regularReplacementRevision(slot: Int, incarnation: String, owner: String): String? {
+        val (code, data) = replacementExchange(
+            "regular/slots/$slot/replacement-status", JSONObject().put("incarnation", incarnation), owner
+        )
+        if (code != 200) return null
+        require(data.keys().asSequence().toSet() == setOf("status", "revision") && data.get("status") == "updatable")
+        return (data.get("revision") as String).also { java.time.Instant.parse(it) }
+    }
+
+    suspend fun replaceRegularPointer(
+        slot: Int,
+        incarnation: String,
+        revision: String,
+        requestId: String,
+        pointer: com.alroy.pointify.community.CommunityPointer,
+        owner: String,
+    ): RegularReplacementResponse {
+        val vector = JSONObject()
+            .put("shape", pointer.shape).put("fill", pointer.fill).put("outline", pointer.outline)
+            .put("size", pointer.size).put("stroke", pointer.stroke).put("opacity", pointer.opacity)
+            .put("x", pointer.x).put("y", pointer.y)
+        val body = JSONObject().put("incarnation", incarnation).put("expectedRevision", revision)
+            .put("requestId", receipt(requestId)).put("pointer", vector)
+        val (code, data) = replacementExchange("regular/slots/$slot/replace", body, owner)
+        return when {
+            code == 200 && data.length() == 1 && data.opt("status") == "unchanged" ->
+                RegularReplacementResponse.Updated
+            code == 200 && data.length() == 2 && data.opt("status") == "updated" &&
+                data.opt("delivery") == "accepted" -> RegularReplacementResponse.Updated
+            code == 200 && data.length() == 2 && data.opt("status") == "updated" &&
+                data.opt("delivery") == "pending" -> RegularReplacementResponse.GalleryPending
+            code == 409 && data.length() == 1 && data.opt("status") == "revision_conflict" ->
+                RegularReplacementResponse.Conflict
+            code == 503 && data.length() == 1 && data.opt("status") == "retry_same_request" ->
+                RegularReplacementResponse.Retry
+            else -> RegularReplacementResponse.Unavailable
+        }
+    }
+
+    private suspend fun replacementExchange(path: String, body: JSONObject, expectedOwner: String): Pair<Int, JSONObject> {
+        val (owner, token) = session()
+        require(owner == expectedOwner && token.matches(Regex("[A-Za-z0-9._-]{16,4096}")))
+        val reply = exchange(path, token, body, "application/json", regularMutation = true)
+        require(session().first == expectedOwner)
+        return reply.code to JSONObject(reply.bytes.decodeToString())
+    }
+
     private suspend fun submitRegularMutation(
         path: String,
         body: JSONObject,
@@ -344,7 +393,7 @@ class ExpertRecipePublicationClient(
         require(token == null || (token.length in 16..8192 && token.none(Char::isWhitespace)))
         if (regularMutation) {
             require(base.toString() == "https://pointify-expert-preview-backup.onrender.com")
-            check(path.matches(Regex("regular/slots/(10|[1-9])/(finalize|reconcile)")))
+            check(path.matches(Regex("regular/slots/(10|[1-9])/(finalize|reconcile|replacement-status|replace)")))
             check(token != null && body != null && !emptyPost)
         }
         val conn = base.resolve(

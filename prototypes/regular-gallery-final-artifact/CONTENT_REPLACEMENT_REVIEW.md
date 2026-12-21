@@ -1,7 +1,9 @@
 # Preview Regular replacement (review only)
 
-The callable defaults to dry-run and is not registered as an HTTP route or app
-action. An eventual authorized Preview owner endpoint must supply the exact
+The callable defaults to dry-run. The existing pinned Preview-only Render owner
+route is available only behind explicit POINTIFY_PREVIEW_REGULAR_REPLACEMENT
+activation with the already authorized gallery sender. The app probes actual
+server support and a validated revision before enabling Update. An eventual authorized Preview owner endpoint must supply the exact
 last confirmed Firestore source version, current slot incarnation and unique
 explicit request ID; never allocate a replacement slot.
 
@@ -22,7 +24,8 @@ overwrite the post-commit current delivery revision. A future authorized worker
 can enqueue the exact committed source version through
 `prepare_replacement_delivery`; only its observed committed version is trusted.
 
-Remaining: authorize and wire the Preview HTTP read/action to an exact server
-revision, wire the event caller to the prepared delivery seam, verify live
-gallery and same-button E2E on the combined preview, then decide whether to
-activate. Existing Firestore Rules and public data are untouched.
+Remaining: review/activate the existing Preview-only mount and paired app,
+then verify live gallery delivery and tablet E2E. An accepted wake is not proof
+the GitHub gallery updated. The editor refreshes authenticated server state on
+entry/resume/context changes or explicit refresh; there is no streaming listener.
+Existing Firestore Rules and public data are untouched.

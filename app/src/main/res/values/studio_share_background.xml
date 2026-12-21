@@ -9,4 +9,7 @@
     <string name="studio_share_local_error">Could not save this design. It was not published.</string>
     <string name="studio_community_published_local_edits">Published · edits are only on this device</string>
     <string name="studio_community_hidden_local_edits">Hidden · edits are only on this device</string>
+    <string name="studio_community_update_action">Update in Community</string>
+    <string name="studio_community_update_pending">Updated · gallery sync pending</string>
+    <string name="studio_community_update_conflict">The public cursor changed. Check it again.</string>
 </resources>

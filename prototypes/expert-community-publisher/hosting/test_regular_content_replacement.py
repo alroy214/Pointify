@@ -1,5 +1,6 @@
 """Offline acceptance for same-slot Regular replacement and live stable asset proof."""
 from io import BytesIO
+import json
 import unittest
 
 from PIL import Image
@@ -9,6 +10,7 @@ from regular_content_replacement import (
 )
 from regular_firestore_contract import read_trusted_regular_stable_assets
 from firebase_gallery_vector import Unavailable
+from regular_publication_mount import make_regular_wsgi
 from test_regular_gallery_delivery import ACTOR, AT, INCARNATION, UID, FirestoreFixture, invoke
 
 
@@ -92,6 +94,42 @@ class ReplacementAcceptance(unittest.TestCase):
                 self.db, "fixture", ACTOR, slot=1, incarnation_hint=INCARNATION,
                 operation="a" * 64, enabled=True,
             )
+
+    def test_existing_preview_route_requires_support_and_preserves_same_public_result(self):
+        def request(kind, payload, *, enabled=True, actor=UID):
+            service = make_regular_wsgi(
+                self.db, lambda token: {
+                    "sub": token, "email_verified": True, "auth_time": ACTOR.auth_time_seconds,
+                },
+                new_png, post_commit_dispatch=lambda _: True, replacement_enabled=enabled,
+            )
+            raw = json.dumps(payload).encode()
+            env = {"PATH_INFO": f"/v2/community/expert/regular/slots/1/{kind}", "REQUEST_METHOD": "POST",
+                   "HTTP_AUTHORIZATION": f"Bearer {actor}", "CONTENT_TYPE": "application/json",
+                   "CONTENT_LENGTH": str(len(raw)), "wsgi.input": BytesIO(raw)}
+            statuses = []
+            response = b"".join(service(env, lambda status, _: statuses.append(status)))
+            return statuses[0].split()[0], json.loads(response)
+
+        old = read_trusted_regular_stable_assets(self.db, self.stable, enabled=True)
+        hint = {"incarnation": INCARNATION}
+        self.assertEqual("404", request("replacement-status", hint, enabled=False)[0])
+        self.assertEqual("409", request("replacement-status", hint, actor="OtherOwner")[0])
+        status, revision = request("replacement-status", hint)
+        self.assertEqual(("200", {"status": "updatable", "revision": AT}), (status, revision))
+        body = hint | {"expectedRevision": revision["revision"], "requestId": "c" * 64, "pointer": self.pointer}
+        self.assertEqual(("200", {"status": "updated", "delivery": "accepted"}), request("replace", body))
+        new = read_trusted_regular_stable_assets(self.db, self.stable, enabled=True)
+        self.assertNotEqual(old["png"], new["png"])
+        self.assertEqual("200", request("replace", body)[0])
+        self.assertEqual("409", request("replace", body | {"requestId": "f" * 64})[0])
+        count = len(self.db.commits)
+        current_revision = request("replacement-status", hint)[1]["revision"]
+        self.assertEqual(("200", {"status": "unchanged"}), request(
+            "replace", body | {"requestId": "f" * 64, "expectedRevision": current_revision},
+        ))
+        self.assertEqual(count, len(self.db.commits))
+        self.assertEqual(self.original.fields["publishedAt"], self.db.rows[self.db.marker].fields["publishedAt"])
 
     def test_hide_or_erasure_wins_between_render_and_commit(self):
         count = len(self.db.commits)

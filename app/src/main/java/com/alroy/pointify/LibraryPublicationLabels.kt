@@ -21,7 +21,8 @@ internal val LocalStudioCommunityStatus =
 internal data class StudioEditorCommunityState(
     val label: Int,
     val allowNew: Boolean = false,
-    val action: (() -> Unit)? = null
+    val action: (() -> Unit)? = null,
+    val actionLabel: Int? = null
 )
 
 internal val LocalStudioEditorCommunityState =

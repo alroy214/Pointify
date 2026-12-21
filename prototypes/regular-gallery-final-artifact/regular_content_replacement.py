@@ -20,6 +20,7 @@ class ReplacementConflict(Unavailable):
 class ReplacementResult:
     state: str
     stable_id: str
+    operation_id: str
 
 
 def current_replacement(db, tx, stable, work, source_version, profile):
@@ -99,24 +100,25 @@ def replace_regular_content(db, actor, *, slot, incarnation_hint, expected_revis
                     or visible.get("profileSha256") != profile_sha
                     or _canonical_instant(record.version) != _canonical_instant(earlier.version)):
                 raise ReplacementConflict()
-            return stable, record, head, binding, operation, profile, candidate, True
+            return stable, record, head, binding, operation, profile, candidate, "already_applied"
         if actual_version != expected_revision:
             raise ReplacementConflict()
-        return stable, record, head, binding, operation, profile, candidate, False
+        state = "unchanged" if visible.get("profileSha256") == profile_sha else None
+        return stable, record, head, binding, operation, profile, candidate, state
 
     before = db.transact(lambda tx: (observe(tx), []), read_only=True)
     stable, _, _, _, operation, profile, candidate, retry = before
-    if retry:
-        return ReplacementResult("already_applied", stable)
+    if retry is not None:
+        return ReplacementResult(retry, stable, operation)
     png = render_png(candidate, trusted_revision=operation)
     digest, pixels = _digests(png)
     if not apply:
-        return ReplacementResult("reviewed", stable)
+        return ReplacementResult("reviewed", stable, operation)
 
     def commit(tx):
         snapshot = observe(tx)
-        if snapshot[7]:
-            return ReplacementResult("already_applied", stable), []
+        if snapshot[7] is not None:
+            return ReplacementResult(snapshot[7], stable, operation), []
         if snapshot != before:
             raise ReplacementConflict()
         _, record, head, binding, _, _, _, _ = snapshot
@@ -139,7 +141,7 @@ def replace_regular_content(db, actor, *, slot, incarnation_hint, expected_revis
             "stableId": stable, "visibility": "current",
             "pngSha256": digest, "profileSha256": metadata["profileSha256"],
         })
-        return ReplacementResult("applied", stable), writes
+        return ReplacementResult("applied", stable, operation), writes
 
     return db.transact(commit)
 

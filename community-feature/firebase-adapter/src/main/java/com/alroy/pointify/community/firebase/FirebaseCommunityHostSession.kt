@@ -273,6 +273,9 @@ class FirebaseCommunityHostSession(
             null
         }
 
+    fun regularReplacementClient(uid: String): ExpertRecipePublicationClient? =
+        regularFinalizer.takeIf { verifiedViewerOwns(uid) }
+
     fun ownsExpertSlot(uid: String): Boolean = verifiedViewerOwns(uid)
 
     fun verifiedViewerOwns(uid: String): Boolean =

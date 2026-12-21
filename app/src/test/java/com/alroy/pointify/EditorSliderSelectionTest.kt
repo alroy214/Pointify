@@ -10,10 +10,13 @@ class EditorSliderSelectionTest {
     @Test
     fun explicitEditsSaveTheExactDisplayedRecipeValues() {
         val original = PointerDesign()
-        val initialSize = editorSliderSelection(34.13f, original.baseSizeRange, SliderValueFormat.SizeDp)
-        val outline = editorSliderSelection(2.431f, PointerLimits.STROKE, SliderValueFormat.OutlineDp)
-        val x = editorSliderSelection(18.14f, PointerLimits.HOTSPOT_PERCENT, SliderValueFormat.Percent)
-        val y = editorSliderSelection(9.92f, PointerLimits.HOTSPOT_PERCENT, SliderValueFormat.Percent)
+        val sizeDp = SliderValueFormat.SizeDp
+        val outlineDp = SliderValueFormat.OutlineDp
+        val percent = SliderValueFormat.Percent
+        val initialSize = editorSliderSelection(34.13f, original.baseSizeRange, sizeDp)
+        val outline = editorSliderSelection(2.431f, PointerLimits.STROKE, outlineDp)
+        val x = editorSliderSelection(18.14f, PointerLimits.HOTSPOT_PERCENT, percent)
+        val y = editorSliderSelection(9.92f, PointerLimits.HOTSPOT_PERCENT, percent)
         val edited = original.withBaseSizeDp(initialSize).copy(strokeDp = outline)
             .withClickX(x / PointerLimits.PERCENT).withClickY(y / PointerLimits.PERCENT).validated()
 

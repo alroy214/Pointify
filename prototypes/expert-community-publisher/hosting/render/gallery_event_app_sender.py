@@ -6,6 +6,7 @@ from time import time
 from urllib.request import ProxyHandler, Request, build_opener
 
 import jwt
+from urllib.error import HTTPError
 
 from regular_gallery_dispatch import STABLE, TOKEN, _NoRedirect
 
@@ -34,7 +35,7 @@ def configured_gallery_event_sender(env=None, *, preview_enabled=False):
     return make_gallery_event_sender()
 
 
-def make_gallery_event_sender(*, open_request=None, load_key=None, clock=time):
+def make_gallery_event_sender(*, open_request=None, load_key=None, clock=time, diagnostic=None):
     transport = open_request or build_opener(ProxyHandler({}), _NoRedirect()).open
 
     def post(url, bearer, data):
@@ -51,22 +52,33 @@ def make_gallery_event_sender(*, open_request=None, load_key=None, clock=time):
         with KEY.open("rb") as file:
             return file.read(8193)
 
+    def report(phase, status=None):
+        if diagnostic is not None:
+            diagnostic(phase, status)
+
     def send(event):
         if (type(event) is not dict or set(event) != {"kind", "stableId"}
                 or event["kind"] != "regular" or type(event["stableId"]) is not str
                 or not STABLE.fullmatch(event["stableId"])):
             return False
+        phase = "key-file"
         try:
             key = (load_key or read_key)()
             if type(key) is not bytes or not 1 <= len(key) <= 8192:
+                report(phase)
                 return False
+            phase = "app-assertion"
             now = int(clock())
             assertion = jwt.encode({"iss": APP_ID, "iat": now - 30, "exp": now + 300}, key, algorithm="RS256")
+            phase = "installation-token"
             with post(INSTALL, assertion, {"repository_ids": [REPO_ID], "permissions": {"actions": "write"}}) as response:
                 if response.status != 201 or response.geturl() != INSTALL:
+                    report(phase, response.status)
                     return False
                 body = response.read(16385)
+            phase = "installation-response"
             if not 1 <= len(body) <= 16384:
+                report(phase)
                 return False
             decoded = json.loads(body)
             repos = decoded["repositories"]
@@ -74,11 +86,20 @@ def make_gallery_event_sender(*, open_request=None, load_key=None, clock=time):
                     or type(repos) is not list or len(repos) != 1 or repos[0].get("id") != REPO_ID
                     or repos[0].get("full_name") != REPOSITORY
                     or type(decoded["token"]) is not str or TOKEN.fullmatch(decoded["token"]) is None):
+                report("installation-scope")
                 return False
+            phase = "workflow-dispatch"
             with post(DISPATCH, decoded["token"], {"ref": "main", "inputs": {"wake": event["stableId"]}}) as response:
-                return response.geturl() == DISPATCH and response.status in (200, 204)
+                accepted = response.geturl() == DISPATCH and response.status in (200, 204)
+                if not accepted:
+                    report(phase, response.status)
+                return accepted
+        except HTTPError as error:
+            report(phase, error.code)
+            return False
         except Exception:
-            # Never retry an ambiguous provider result or log credentials / wake selectors.
+            # Never retry or include exception text, URLs, credentials or wake selectors.
+            report(phase)
             return False
 
     return send
@@ -102,7 +123,11 @@ def _operator_proof(env, now):
             or any(env.get(name) != value for name, value in SCOPE.items())):
         return None
     wake = hashlib.sha256(("pointify-gallery-app-transport-proof:" + revision).encode("ascii")).hexdigest()
-    return make_gallery_event_sender()({"kind": "regular", "stableId": wake})
+    def diagnose(phase, status):
+        code = str(status) if type(status) is int and 100 <= status <= 599 else "none"
+        print(f"pointify-gallery-app-transport-phase {phase} http={code}", flush=True)
+
+    return make_gallery_event_sender(diagnostic=diagnose)({"kind": "regular", "stableId": wake})
 
 
 if __name__ == "__main__":

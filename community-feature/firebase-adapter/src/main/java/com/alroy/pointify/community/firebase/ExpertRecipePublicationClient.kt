@@ -250,6 +250,17 @@ class ExpertRecipePublicationClient(
         ownerRequired, "reconciled",
     )
 
+    internal suspend fun reconcileRegularVisibilityWithDeliveryReceipt(
+        visibility: CommittedRegularVisibility,
+        expected: RegularDeliveryIdentity,
+        current: () -> RegularDeliveryIdentity?,
+    ): RegularDeliveryReceipt = requestRegularDeliveryReceipt(
+        visibility, expected, current, session,
+    ) { path, token, body ->
+        val reply = exchange(path, token, body, "application/json", regularMutation = true)
+        reply.code to reply.bytes.decodeToString()
+    }
+
     private suspend fun submitRegularMutation(
         path: String,
         body: JSONObject,

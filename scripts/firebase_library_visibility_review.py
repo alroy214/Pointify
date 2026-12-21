@@ -1,0 +1,191 @@
+"""Apply private source/owner proofs without exporting a library artifact."""
+from datetime import datetime, timedelta, timezone
+from hashlib import sha256
+from time import monotonic
+
+from firebase_gallery_attribution import NO_TRUSTED_JOB, UID, is_match, resolve_expert_owner
+from firebase_gallery_catalog import ID, Unavailable, timestamp
+from firebase_gallery_vector import Unavailable as InvalidVector, vector_profile
+from firebase_library_source_snapshot import COLLECTIONS, PREFIX, SECONDS, _name, _scan, _transaction
+from firebase_library_legacy_witness import MAX_LEGACY_CURRENT, read_legacy_public_regular_witness
+from firestore_server import FirestoreError, native_erasure_operation_path
+
+
+def _owner_allowed(db, tx, uid, owner_key, *, allow_absent_generation=False):
+    operations, key = native_erasure_operation_path(uid)
+    # Explicit, fully attested absence of an optional hide marker is the
+    # existing gallery convention. Omitted/incomplete reads are not absence.
+    paths = [("communityVectorAccountVisibility", uid), ("communityVectorOwnerVisibility", uid)]
+    if owner_key is not None:
+        paths.append(("communityAccountVisibility", owner_key))
+    generation, operation, legacy_op, fence, legacy_fence, *visibility = db.read(
+        tx, ("communityAccountErasureAccountGenerations", uid),
+        (operations, key), (operations, key.upper()),
+        ("communityAccountErasureOwnerFences", key), ("communityAccountErasureOwnerFences", key.upper()),
+        *paths, mask=["createdAtMs", "state"], require_complete=True,
+    )
+    gen = generation.fields.get("createdAtMs") if generation else None
+    if (generation is not None or not allow_absent_generation) and (type(gen) is not int or gen <= 0):
+        raise Unavailable()
+    states = {row.fields.get("state") for row in visibility if row is not None}
+    if not states <= {"visible", "hidden"}:
+        raise Unavailable()
+    excluded = "hidden" in states or any(row is not None for row in (operation, legacy_op, fence, legacy_fence))
+    return gen, not excluded
+
+
+def _current_public_row(db, tx, collection, source, owners, *, expert_owners=None, legacy_regular_owners=None,
+                        exact_expert_media_later=False):
+    if not _name(collection, source.name):
+        raise Unavailable()
+    ident = source.name.rsplit("/", 1)[-1]
+    if not (collection == "expertV2PublicMedia" and exact_expert_media_later):
+        current, = db.read(tx, (collection, ident), mask=list(COLLECTIONS[collection][1]), require_complete=True)
+        if current is None or current.version != source.version or current.fields != source.fields:
+            raise Unavailable()
+    fields = source.fields
+    if fields.get("status") != "published":
+        raise Unavailable()
+    if collection == "designs":
+        uid, owner_key = fields.get("ownerUid"), None
+        if not is_match(uid, UID) or ident.rsplit("_", 1)[0] != uid:
+            raise Unavailable()
+        try:
+            vector_profile(fields, owner_visible=True)
+        except InvalidVector:
+            raise Unavailable() from None
+    else:
+        visibility = fields.get("publicationVisibility", "visible")
+        if visibility == "hidden":
+            return False
+        if visibility != "visible":
+            raise Unavailable()
+        owner_key = fields.get("ownerKey")
+        if not is_match(owner_key, ID):
+            raise Unavailable()
+        use_legacy = expert_owners is not None and source.published_at is None
+        uid = resolve_expert_owner(db, tx, ident, owner_key, require_complete=True, distinguish_absent=use_legacy)
+        if uid is NO_TRUSTED_JOB:
+            uid = expert_owners.get(owner_key)
+            if uid is None:
+                uid = legacy_regular_owners.get(owner_key)
+        if not is_match(uid, UID):
+            raise Unavailable()
+    allow_absent = (collection == "expertV2PublicMedia" and source.published_at is None
+                    and legacy_regular_owners is not None and legacy_regular_owners.get(owner_key) == uid)
+    key = uid, owner_key, allow_absent
+    if key not in owners:
+        owners[key] = _owner_allowed(db, tx, uid, owner_key, allow_absent_generation=allow_absent)
+    generation, allowed = owners[key]
+    if not allowed:
+        return False
+    # Document createTime proves incarnation age, not a publication date.
+    # It can prove that an unstamped design is not from a prior generation.
+    if generation is not None:
+        bound = datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(milliseconds=generation)
+        minimum = timestamp(bound.isoformat().replace("+00:00", "Z"))
+        if timestamp(source.created_at) < minimum:
+            raise Unavailable()
+        if source.published_at is not None and timestamp(source.published_at) < minimum:
+            raise Unavailable()
+    if collection == "expertV2PublicMedia" and expert_owners is not None and source.published_at is not None:
+        if expert_owners.setdefault(owner_key, uid) != uid:
+            raise Unavailable()
+    return True
+
+
+def _catalog_regular_links(db, tx, rows, check):
+    # The existing allowlist accepts sixteen exact paths. Groups of eight rows
+    # keep both documents paired under the original same-transaction read.
+    out = {}
+    for offset in range(0, len(rows), 8):
+        ids = [row.name.rsplit("/", 1)[-1] for row in rows[offset:offset + 8]]
+        paths = []
+        for ident in ids:
+            slot = sha256(("pointify-regular-private-slot-v1\n" + ident).encode("ascii")).hexdigest()
+            paths.extend((("regularGalleryHeads", ident), ("regularGalleryStableSlots", slot)))
+        check()
+        result = db.read(tx, *paths, require_complete=True)
+        if len(result) != len(paths):
+            raise Unavailable()
+        check()
+        out.update((ident, tuple(result[2 * i:2 * i + 2])) for i, ident in enumerate(ids))
+    return out
+
+
+def _review_visible_sources(db, tx, check, *, note=lambda *_: None, legacy_witnesses=None, guest_read=None,
+                            legacy_expert_full=False, bracketed=False):
+    """Private in-transaction seam. Do not serialize the returned source rows."""
+    if db.prefix != PREFIX or not _transaction(tx):
+        raise Unavailable()
+    note("configuration")
+    community, gallery = db.read(tx, ("config", "community"), ("config", "communityGallery"),
+                                 mask=["enabled", "publicReadEnabled"], require_complete=True)
+    if (community is None or gallery is None or community.fields.get("enabled") is not True
+            or community.fields.get("publicReadEnabled") is not True or gallery.fields.get("enabled") is not True):
+        raise Unavailable()
+    inventory = []
+    for collection in COLLECTIONS:
+        note("regular-scan" if collection == "designs" else "expert-scan")
+        inventory.append((collection, _scan(db, tx, collection, check)))
+    owners = {}
+    eligible = {}
+    expert_owners = {} if legacy_expert_full else None
+    regular_owners = {}
+    for collection, rows in inventory:
+        note("regular-visibility-proof" if collection == "designs" else "expert-visibility-proof")
+        current = []
+        if collection == "expertV2PublicMedia" and legacy_expert_full:
+            rows = sorted(rows, key=lambda row: row.published_at is None)
+        links = (_catalog_regular_links(db, tx, rows, check)
+                 if bracketed and collection == "designs" and legacy_witnesses is not None else None)
+        for row in rows:
+            check()
+            if collection == "designs" and legacy_witnesses is not None:
+                ident = row.name.rsplit("/", 1)[-1]
+                pair = links[ident] if links is not None else None
+                if pair is None:
+                    (head,) = db.read(tx, ("regularGalleryHeads", ident), require_complete=True)
+                else:
+                    head, _ = pair
+                if head is None:
+                    witness = read_legacy_public_regular_witness(db, tx, row, guest_read=guest_read, catalog_links=pair)
+                    if witness is not None:
+                        if len(legacy_witnesses) >= MAX_LEGACY_CURRENT:
+                            raise Unavailable()
+                        legacy_witnesses[ident] = (row, witness)
+                        uid = row.fields.get("ownerUid")
+                        if regular_owners.setdefault(sha256(uid.encode("ascii")).hexdigest(), uid) != uid:
+                            raise Unavailable()
+                        current.append(row)
+                    check()
+                    continue
+            if _current_public_row(db, tx, collection, row, owners, expert_owners=expert_owners,
+                                   legacy_regular_owners=regular_owners if legacy_expert_full else None,
+                                   exact_expert_media_later=bracketed):
+                current.append(row)
+            check()
+        eligible[collection] = tuple(current)
+    return eligible
+
+
+def review_library_visibility_counts(db, *, enabled=False, clock=monotonic):
+    """Opt-in aggregate rehearsal only. No exported identities, files or grant."""
+    if enabled is not True or db.prefix != PREFIX:
+        raise Unavailable()
+    deadline = clock() + SECONDS
+
+    def check():
+        if clock() >= deadline:
+            raise Unavailable()
+
+    def read(tx):
+        sources = _review_visible_sources(db, tx, check)
+        return {name: len(rows) for name, rows in sources.items()}, []
+
+    try:
+        result = db.transact(read, read_only=True)
+        check()
+        return result
+    except (FirestoreError, AttributeError, KeyError, OSError, OverflowError, StopIteration, TypeError, ValueError):
+        raise Unavailable() from None

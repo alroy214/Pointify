@@ -75,7 +75,8 @@ internal class StudioFileOperations(
         }
     }
 
-    fun snapshotForImageExport(design: PointerDesign): String = store.encodeDraftSnapshot(design)
+    fun snapshotForImageExport(design: PointerDesign): String =
+        store.encodeDraftSnapshot(design.copy(localMicroPointerImage = null))
 
     suspend fun exportImage(snapshot: String, destination: Uri) = withContext(Dispatchers.IO) {
         val design = store.decodeDraftSnapshot(snapshot)

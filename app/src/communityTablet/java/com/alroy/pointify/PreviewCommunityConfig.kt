@@ -17,7 +17,9 @@ internal class PreviewCommunityConfig(
     val expertRecipeQueueEnabled: Boolean,
     val nativeVisibilityOrigin: String?,
     val namedCursorProfilesEnabled: Boolean = false,
-    val firestoreExpertVisibilityEnabled: Boolean = false
+    val firestoreExpertVisibilityEnabled: Boolean = false,
+    val firestoreExpertImagePagingEnabled: Boolean = false,
+    val regularPublicationOrigin: String? = null
 )
 
 /** Only the opt-in Preview ships client configuration. Missing or mismatched configuration fails closed. */
@@ -58,10 +60,25 @@ internal fun loadPreviewCommunityConfig(context: Context): PreviewCommunityConfi
         },
         namedCursorProfilesEnabled =
         json.opt("enableAccountBackup") == true && json.opt("enableNamedCursorProfiles") == true,
-        firestoreExpertVisibilityEnabled = firestoreExpertVisibilityRequested(json)
+        firestoreExpertVisibilityEnabled = firestoreExpertVisibilityRequested(json),
+        firestoreExpertImagePagingEnabled = json.opt("enableFirestoreExpertImagePaging") == true,
+        regularPublicationOrigin = previewRegularPublicationOrigin(json)
     )
 }.getOrNull()
 
 // Intentionally not emitted by current Preview staging; activate only with proven guest rules.
 internal fun firestoreExpertVisibilityRequested(json: JSONObject): Boolean =
     json.opt("enableFirestoreExpertVisibility") == true
+
+private fun previewRegularPublicationOrigin(json: JSONObject): String? {
+    if (!json.has("enableRegularPublicationReceipts") &&
+        !json.has("enableRegularFinalization") && !json.has("regularFinalizationOrigin")
+    ) {
+        return null
+    }
+    require(json.opt("enableRegularPublicationReceipts") == true)
+    require(json.opt("enableRegularFinalization") == true)
+    return json.getString("regularFinalizationOrigin").also {
+        require(it == "https://pointify-expert-preview-backup.onrender.com")
+    }
+}

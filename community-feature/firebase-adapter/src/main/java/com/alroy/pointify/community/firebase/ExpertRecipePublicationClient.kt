@@ -14,7 +14,12 @@ import org.json.JSONObject
 
 private val expertReceipt = Regex("[0-9a-f]{64}")
 
-data class ExpertRecipeJob(val id: String, val status: String, val publicId: String?)
+data class ExpertRecipeJob(
+    val id: String,
+    val status: String,
+    val publicId: String?,
+    val canChangeVisibility: Boolean = false
+)
 
 private val awaitingExpertReceipt = setOf("submitted", "queued", "rendering", "waiting_for_retry")
 
@@ -131,12 +136,49 @@ class ExpertRecipePublicationClient(
                     "rendering",
                     "ready_for_review",
                     "published",
+                    "hidden",
+                    "withdrawn",
                     "waiting_for_retry",
                     "expired"
                 )
         )
-        val published = if (status == "published") receipt(data.getString("id")) else null
-        return ExpertRecipeJob(job, status, published)
+        val published = if (status in
+            setOf("published", "hidden")
+        ) {
+            receipt(data.getString("id"))
+        } else {
+            null
+        }
+        return ExpertRecipeJob(
+            job,
+            status,
+            published,
+            published != null && data.opt("individualVisibilityEnabled") == true
+        )
+    }
+
+    suspend fun changePublicationVisibility(
+        job: ExpertRecipeJob,
+        expectedOwner: String
+    ): ExpertRecipeJob {
+        require(job.canChangeVisibility)
+        require(base.toString() == "https://pointify-expert-preview-backup.onrender.com")
+        val id = receipt(job.id)
+        val publicId = receipt(requireNotNull(job.publicId))
+        val (action, expected) = when (job.status) {
+            "published" -> "hide" to "hidden"
+            "hidden" -> "republish" to "published"
+            else -> error("Expert publication is not eligible for a visibility change")
+        }
+        val (owner, token) = session()
+        require(owner == expectedOwner)
+        val response =
+            exchange("jobs/$id/$action", token, null, "application/json", emptyPost = true)
+        require(response.code == 200 && session().first == owner)
+        val body = JSONObject(response.bytes.decodeToString())
+        require(body.length() == 2 && body.getString("status") == expected)
+        require(receipt(body.getString("id")) == publicId)
+        return ExpertRecipeJob(id, expected, publicId, canChangeVisibility = true)
     }
 
     /** Follow one immutable job without dispatching again after the explicit check. */
@@ -235,6 +277,48 @@ class ExpertRecipePublicationClient(
         return owner to JSONObject(response.decodeToString())
     }
 
+    internal suspend fun finalizeRegular(
+        publication: CommittedRegularPublication,
+        ownerRequired: String
+    ): RegularFinalizationResult = submitRegularMutation(
+        publication.finalizationPath(),
+        publication.finalizationBody(),
+        ownerRequired,
+        "ready"
+    )
+
+    internal suspend fun reconcileRegularVisibility(
+        visibility: CommittedRegularVisibility,
+        ownerRequired: String
+    ): RegularFinalizationResult = submitRegularMutation(
+        visibility.path,
+        JSONObject().put("incarnation", visibility.incarnation),
+        ownerRequired,
+        "reconciled"
+    )
+
+    private suspend fun submitRegularMutation(
+        path: String,
+        body: JSONObject,
+        ownerRequired: String,
+        successStatus: String
+    ): RegularFinalizationResult {
+        val (owner, token) = session()
+        require(owner == ownerRequired)
+        require(token.matches(Regex("[A-Za-z0-9._-]{16,4096}")))
+        val reply = exchange(path, token, body, "application/json", regularMutation = true)
+        require(session().first == owner)
+        if (reply.code !in setOf(200, 503)) return RegularFinalizationResult.STOP
+        val data = JSONObject(reply.bytes.decodeToString())
+        require(data.length() == 1 && data.has("status"))
+        val status = data.getString("status")
+        return when {
+            reply.code == 200 && status == successStatus -> RegularFinalizationResult.READY
+            reply.code == 503 && status == "unavailable" -> RegularFinalizationResult.RETRY
+            else -> RegularFinalizationResult.STOP
+        }
+    }
+
     private data class WireResponse(val code: Int, val bytes: ByteArray)
 
     private suspend fun read(
@@ -254,9 +338,15 @@ class ExpertRecipePublicationClient(
         body: JSONObject?,
         mime: String,
         emptyPost: Boolean = false,
-        expectedDispatchId: String? = null
+        expectedDispatchId: String? = null,
+        regularMutation: Boolean = false
     ): WireResponse = withContext(Dispatchers.IO) {
         require(token == null || (token.length in 16..8192 && token.none(Char::isWhitespace)))
+        if (regularMutation) {
+            require(base.toString() == "https://pointify-expert-preview-backup.onrender.com")
+            check(path.matches(Regex("regular/slots/(10|[1-9])/(finalize|reconcile)")))
+            check(token != null && body != null && !emptyPost)
+        }
         val conn = base.resolve(
             "/api/expert/v2/$path"
         ).toURL().openConnection() as HttpsURLConnection
@@ -287,9 +377,14 @@ class ExpertRecipePublicationClient(
             if (expectedDispatchId != null && code !in setOf(200, 202, 503)) {
                 return@withContext WireResponse(code, ByteArray(0))
             }
-            require(if (emptyPost) code in setOf(200, 202, 503) else code == 200)
+            if (regularMutation) {
+                if (code !in setOf(200, 503)) return@withContext WireResponse(code, ByteArray(0))
+            } else {
+                require(if (emptyPost) code in setOf(200, 202, 503) else code == 200)
+            }
             require(conn.contentType?.substringBefore(';') == mime)
             val cap = when {
+                regularMutation -> 192
                 emptyPost -> 1024
                 path == "catalog" -> 8192
                 mime == "application/json" -> 360_000

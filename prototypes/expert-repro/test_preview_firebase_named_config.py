@@ -35,6 +35,29 @@ class PreviewFirebaseNamedConfigTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             make(json.dumps({**values, key: True}))
 
+    def test_expert_paging_requires_exact_opt_in_and_direct_firestore(self):
+        config = runpy.run_path(str(Path(__file__).with_name("preview-firebase-config.py")))
+        values = {**config["FIXED"], "apiKey": "AIza" + "z" * 35}
+        make = config["make_client_config"]
+        key = "enableFirestoreExpertImagePaging"
+        raw = json.dumps(values)
+        direct = {"firestore_expert_visibility": "true"}
+        baseline = make(raw, **direct)
+        for disabled in (None, "", "false"):
+            with self.subTest(flag=disabled):
+                self.assertEqual(
+                    baseline, make(raw, firestore_expert_image_paging=disabled, **direct)
+                )
+        enabled = make(raw, firestore_expert_image_paging="true", **direct)
+        self.assertEqual({**baseline, key: True}, enabled)
+        with self.assertRaises(ValueError):
+            make(raw, firestore_expert_image_paging="true")
+        for malformed in ("TRUE", " true", "yes", True):
+            with self.subTest(flag=malformed), self.assertRaises(ValueError):
+                make(raw, firestore_expert_image_paging=malformed, **direct)
+        with self.assertRaises(ValueError):
+            make(json.dumps({**values, key: True}), **direct)
+
 
 if __name__ == "__main__":
     unittest.main()

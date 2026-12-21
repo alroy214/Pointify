@@ -16,20 +16,10 @@
         && expertOwnerVisibilityPolicy();
     }
 
-    function expertOwnerVisibilityAccountOpen() {
-      let key = hashing.sha256(request.auth.uid).toHexString();
-      let path = /databases/$(database)/documents/communityAccountVisibility/$(key);
-      return !existsAfter(path) || getAfter(path).data.state == 'visible';
-    }
-
     match /expertV2PublicMedia/{id} {
       // Only an authenticated verified owner may read the exact hidden row.
       // Existing erasure-only list/delete remain separately scoped and unchanged.
       allow get: if expertOwnerVisibilityRow(id);
-      allow update: if expertOwnerVisibilityRow(id) && writesAllowed()
-        && nativeErasureOrdinaryWriteAllowed(request.auth.uid)
-        && expertOwnerVisibilityAccountOpen()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['publicationVisibility'])
-        && request.resource.data.publicationVisibility in ['visible','hidden']
-        && request.resource.data.publicationVisibility != resource.data.get('publicationVisibility', 'visible');
+      // Mutations run in the trusted server transaction that also commits
+      // the Gallery wake. Do not grant the old separate client update here.
     }

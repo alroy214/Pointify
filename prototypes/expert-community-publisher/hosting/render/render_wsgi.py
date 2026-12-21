@@ -1,13 +1,128 @@
 """Render Free backup-only adapter for the shared Pointify Preview worker."""
-from threading import BoundedSemaphore
+import logging
+import re
+from threading import BoundedSemaphore, Lock
+from time import monotonic as _clock
 
 from preview_mount import client_env, client_path, enabled, request_shape
 
 DISPATCH = "/v2/community/expert/worker"
+REGULAR_PROOF = "/api/expert/v2/regular/gallery-proof"
+REGULAR_ASSETS = "/api/expert/v2/regular/gallery-assets"
+CATALOG_TOP_THREE = "/api/expert/v2/gallery/top-three-snapshot"
+LIBRARY_PATHS = ("/api/expert/v2/gallery/library-manifest", "/api/expert/v2/gallery/library-asset",
+                 "/api/expert/v2/gallery/library-catalog", "/api/expert/v2/gallery/library-bundle")
+_CREATOR_GUEST_RUNTIME = "POINTIFY_RENDER_CREATOR_PORTFOLIO_GUEST_V1"
+_LIBRARY_RUNTIME = "POINTIFY_RENDER_GALLERY_LIBRARY_OIDC_V1"
+_CATALOG_RUNTIME = "POINTIFY_RENDER_GALLERY_TOP_THREE_OIDC_V1"
+_SENDER_RUNTIME = "POINTIFY_RENDER_REGULAR_GALLERY_DISPATCH_V1"
+_SENDER_SECRET = "POINTIFY_RENDER_POINTIFY_ACTIONS_DISPATCH_TOKEN_V1"
+LEGACY_MIGRATION = "/api/expert/v2/gallery/legacy-regular-migration"
+_LIBRARY_WRITER_RUNTIME = "POINTIFY_RENDER_GALLERY_LIBRARY_WRITER_OIDC_V1"
+_LEGACY_MIGRATION_RUNTIME = "POINTIFY_RENDER_LEGACY_REGULAR_MIGRATION_V1"
+_LEGACY_APPROVED_DESIGNS = "POINTIFY_RENDER_LEGACY_REGULAR_APPROVED_DESIGNS"
+_PREVIEW_RENDER = {
+    "RENDER": "true",
+    "RENDER_SERVICE_ID": "srv-dcdmtdnlot8c73926ue0",
+    "RENDER_EXTERNAL_URL": "https://pointify-expert-preview-backup.onrender.com",
+}
 
 
-def create_render_wsgi(worker, client=None, *, check_worker_bearer=None):
+def _configured_gallery_runtime(env, preview_enabled):
+    """Only the reviewed Render service can opt in; dormant modes never read secrets."""
+    if preview_enabled is not True or any(env.get(key) != value for key, value in _PREVIEW_RENDER.items()):
+        return False, None
+    catalog = env.get(_CATALOG_RUNTIME) == "1"
+    if env.get(_SENDER_RUNTIME) != "1":
+        return catalog, None
+    token = env.get(_SENDER_SECRET)
+    if not token:
+        return catalog, None
+    # An explicitly provisioned secret is needed here; its authorization is enforced by GitHub,
+    # not by its spelling or presence. Do not use historical/shared secrets as fallbacks.
+    return catalog, lambda: token
+
+
+_CATALOG_FAILURE_PHASES = frozenset({
+    "backend-init", "transaction-open", "configuration", "regular-scan", "expert-scan",
+    "guest-discovery", "guest-before", "guest-after",
+    "regular-visibility-proof", "expert-visibility-proof", "publication-date",
+    "regular-exact-asset", "regular-legacy-sidecars", "expert-exact-asset", "transaction-close", "output-proof",
+})
+_CATALOG_FAILURE_REASONS = frozenset({
+    "unavailable", "backend-access", "local-scope", "read-limit", "read-timeout",
+    "backend-precondition", "backend-quota", "backend-error", "backend-transport",
+    "missing-publication-date", "original-unavailable",
+    "library-wall-deadline", "guest-worker-failed", "guest-proof-mismatch",
+})
+_catalog_log_lock = Lock()
+_catalog_log_last = {}
+
+
+def _catalog_backend_denial(phase, reason, *, flow="catalog"):
+    if (flow not in ("catalog", "library") or phase not in _CATALOG_FAILURE_PHASES
+            or reason not in _CATALOG_FAILURE_REASONS):
+        return
+    with _catalog_log_lock:
+        now = _clock()
+        key = (flow, phase, reason)
+        if now - _catalog_log_last.get(key, float("-inf")) < 60:
+            return
+        _catalog_log_last[key] = now
+    logging.getLogger("gunicorn.error").warning("%s-read-unavailable phase=%s reason=%s", flow, phase, reason)
+
+
+def _library_backend_denial(phase, reason):
+    _catalog_backend_denial(phase, reason, flow="library")
+
+
+def _read_installed_guest_expert(client, ident):
+    """Call the identical public client and policy without a self-request to Gunicorn."""
+    from firebase_gallery_catalog import Unavailable
+    from firebase_library_exact_top import MAX_FILE_BYTES
+
+    if type(ident) is not str or re.fullmatch(r"[a-f0-9]{64}", ident) is None:
+        raise Unavailable()
+    route = client_path("/api/expert/v2/public/" + ident)
+    if request_shape(route, "GET", [], []) != ("get", 0, 0):
+        raise Unavailable()
+    reply = {}
+
+    def start(status, headers):
+        if reply or type(status) is not str:
+            raise Unavailable()
+        reply["status"] = status
+        reply["headers"] = tuple((key.lower(), value) for key, value in headers)
+
+    # Never forward the incoming writer/reviewer token or a caller identity.
+    response = client(client_env("GET", route, b"", ""), start)
+    try:
+        # Exact mounted Expert gateway returns one bounded PNG. Reject any
+        # widened or nonbinary response instead of reading arbitrary content.
+        if reply.get("status") != "200 OK" or type(response) is not list or len(response) != 1:
+            raise Unavailable()
+        mime = [value for key, value in reply["headers"] if key == "content-type"]
+        lengths = [value for key, value in reply["headers"] if key == "content-length"]
+        png = response[0]
+        if (mime != ["image/png"] or any(key == "content-encoding" for key, _ in reply["headers"])
+                or type(png) is not bytes or not 1 <= len(png) <= MAX_FILE_BYTES
+                or lengths != [str(len(png))]):
+            raise Unavailable()
+        return png
+    finally:
+        if callable(getattr(response, "close", None)):
+            response.close()
+
+
+def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, native_visibility=None, gallery=None,
+                       regular_proof=None, catalog_snapshot=None, library_snapshot=None, legacy_migration=None,
+                       creator_guest=None):
     active = BoundedSemaphore(value=1)
+    proof_active = BoundedSemaphore(value=1)
+    catalog_active = BoundedSemaphore(value=1)
+    library_active = BoundedSemaphore(value=1)
+    creator_active = BoundedSemaphore(value=1)
+    legacy_migration_active = BoundedSemaphore(value=1)
 
     def reply(start, status, body):
         headers = [("Content-Type", "application/json"), ("Cache-Control", "no-store"),
@@ -20,6 +135,33 @@ def create_render_wsgi(worker, client=None, *, check_worker_bearer=None):
     def app(environ, start_response):
         path = environ.get("PATH_INFO")
         method = environ.get("REQUEST_METHOD")
+        if type(path) is str and path.startswith("/api/expert/v2/creator/"):
+            if creator_guest is None:
+                return reply(start_response, "404 Not Found", b'{"status":"not_found"}')
+            return bounded(creator_guest, environ, start_response, limit=creator_active)
+        if path == LEGACY_MIGRATION:
+            if legacy_migration is None:
+                return reply(start_response, "404 Not Found", b'{"status":"not_found"}')
+            return bounded(legacy_migration, environ, start_response, limit=legacy_migration_active)
+        if path in LIBRARY_PATHS:
+            if library_snapshot is None:
+                return reply(start_response, "404 Not Found", b'{"status":"not_found"}')
+            return bounded(library_snapshot, environ, start_response, limit=library_active)
+        if path == CATALOG_TOP_THREE:
+            if catalog_snapshot is None:
+                return reply(start_response, "404 Not Found", b'{"status":"not_found"}')
+            return bounded(catalog_snapshot, environ, start_response, limit=catalog_active)
+        if path in (REGULAR_PROOF, REGULAR_ASSETS):
+            if regular_proof is None:
+                return reply(start_response, "404 Not Found", b'{"status":"not_found"}')
+            # Keep proof work separate from Expert dispatch/render capacity.
+            return bounded(regular_proof, environ, start_response, limit=proof_active)
+        if native_visibility is not None:
+            from preview_visibility_host import VISIBILITY_PATHS
+            if type(path) is str and path in VISIBILITY_PATHS:
+                return native_visibility(environ, start_response)
+        if type(path) is str and path.startswith("/api/expert/v2/gallery") and gallery is not None:
+            return bounded(gallery, environ, start_response)
         if type(path) is str and path.startswith("/api/expert/v2/"):
             if client is None:
                 return reply(start_response, "404 Not Found", b'{"status":"not_found"}')
@@ -53,12 +195,17 @@ def create_render_wsgi(worker, client=None, *, check_worker_bearer=None):
             return reply(start_response, "400 Bad Request", b'{"status":"invalid_request"}')
         scoped = client_env(method, route, payload, environ.get("HTTP_AUTHORIZATION", ""))
         if kind == "dispatch":
+            # Preserve a supplied precondition, including empty/combined invalid values.
+            if "HTTP_X_POINTIFY_EXPECTED_JOB" in environ:
+                scoped["HTTP_X_POINTIFY_EXPECTED_JOB"] = environ["HTTP_X_POINTIFY_EXPECTED_JOB"]
+            return bounded(client, scoped, start_response)
+        if kind in ("generation", "regular-finalize"):
             return bounded(client, scoped, start_response)
         return client(scoped, start_response)
 
-    def bounded(target, scoped, start_response):
+    def bounded(target, scoped, start_response, *, limit=active):
         def dispatch():
-            if not active.acquire(blocking=False):
+            if not limit.acquire(blocking=False):
                 yield from reply(start_response, "503 Service Unavailable", b'{"error":"busy"}')
                 return
             body = None
@@ -70,17 +217,33 @@ def create_render_wsgi(worker, client=None, *, check_worker_bearer=None):
                     if body is not None and hasattr(body, "close"):
                         body.close()
                 finally:
-                    active.release()
+                    limit.release()
 
         return dispatch()
 
     return app
 
 
-def create_app():
+def create_app(*, visibility_dependencies=None, regular_gallery_credential=None, catalog_snapshot_configured=False,
+               creator_guest_configured=False):
     import os
     from functools import lru_cache
-    from preview_mount import adc_supplier, make_client_wsgi, trusted_worker_bearer
+    from time import monotonic
+    from preview_mount import PROJECT, adc_supplier, make_client_wsgi, trusted_worker_bearer
+
+    preview_enabled = enabled()
+    catalog_runtime, sender_runtime = _configured_gallery_runtime(os.environ, preview_enabled)
+    if regular_gallery_credential is None:
+        regular_gallery_credential = sender_runtime
+    catalog_enabled = preview_enabled and (catalog_snapshot_configured is True or catalog_runtime)
+
+    library_enabled = (preview_enabled and os.getenv(_LIBRARY_RUNTIME) == "1"
+                       and all(os.environ.get(key) == value for key, value in _PREVIEW_RENDER.items()))
+
+    library_writer_enabled = library_enabled and os.getenv(_LIBRARY_WRITER_RUNTIME) == "1"
+    event_writer_enabled = library_enabled and os.getenv("POINTIFY_RENDER_GALLERY_EVENT_LIBRARY_OIDC_V1") == "1"
+    migrate_enabled = (preview_enabled and os.getenv(_LEGACY_MIGRATION_RUNTIME) == "1"
+                       and all(os.environ.get(key) == value for key, value in _PREVIEW_RENDER.items()))
 
     worker_enabled = os.getenv("POINTIFY_WORKER_ENABLED") == "1"
     if worker_enabled:
@@ -91,10 +254,24 @@ def create_app():
         supplier = None
         worker = staged_worker()
 
+    creator_guest_runtime = (os.getenv(_CREATOR_GUEST_RUNTIME) == "1"
+                             and all(os.environ.get(key) == value for key, value in _PREVIEW_RENDER.items()))
+    creator_enabled = preview_enabled and (creator_guest_configured is True or creator_guest_runtime)
+
     @lru_cache(maxsize=1)
     def gateway():
+        from gallery_event_app_sender import configured_gallery_event_sender
+
+        app_sender = configured_gallery_event_sender(os.environ, preview_enabled=preview_enabled)
+        options = {} if regular_gallery_credential is None else {
+            "regular_gallery_credential": regular_gallery_credential,
+        }
+        if app_sender is not None:
+            options = {"regular_gallery_event_sender": app_sender, "expert_gallery_event_sender": app_sender}
+        if creator_enabled:
+            options["creator_enrollment"] = True
         return make_client_wsgi(supplier or adc_supplier(), "backup",
-                                worker=worker if worker_enabled else None)
+                                worker=worker if worker_enabled else None, **options)
 
     def client(env, start):
         # A missing ADC configuration doesn't break the staged health endpoint.
@@ -106,8 +283,163 @@ def create_app():
                   ("Cache-Control", "no-store"), ("Content-Length", str(len(payload)))])
             return [payload]
 
-    return create_render_wsgi(worker, client if enabled() else None,
-            check_worker_bearer=trusted_worker_bearer if worker_enabled else None)
+    visibility = None
+    if visibility_dependencies is not None:
+        from atexit import register
+
+        visibility = open_preview_visibility(visibility_dependencies)
+        if visibility is not None:
+            register(visibility.close)
+    @lru_cache(maxsize=1)
+    def gallery_api():
+        from firebase_gallery_render_guest import make_gallery_wsgi
+        from firestore_server import Firestore
+        return make_gallery_wsgi(Firestore("pointify-community-preview", oauth_token=supplier or adc_supplier()))
+
+    def gallery(env, start):
+        try:
+            return gallery_api()(env, start)
+        except Exception:
+            payload = b'{"status":"unavailable"}'
+            start("503 Service Unavailable", [("Content-Type", "application/json"),
+                  ("Cache-Control", "no-store"), ("Content-Length", str(len(payload)))])
+            return [payload]
+
+    @lru_cache(maxsize=1)
+    def preview_token_supplier():
+        return supplier or adc_supplier()
+
+    @lru_cache(maxsize=1)
+    def regular_proof_gateway():
+        from firestore_server import Firestore
+        from regular_gallery_github_read import make_github_regular_gallery_read
+
+        # ADC is obtained only when the authenticated gate actually reads Firestore.
+        def db_for_lookup():
+            return Firestore(
+                PROJECT, oauth_token=lambda: preview_token_supplier()(),
+                read_deadline=monotonic() + 8,
+            )
+
+        return make_github_regular_gallery_read(db_for_lookup(), enabled=True, read_db=db_for_lookup)
+
+    def regular_proof(env, start):
+        try:
+            return regular_proof_gateway()(env, start)
+        except Exception:
+            payload = b'{"status":"unavailable"}'
+            start("503 Service Unavailable", [("Content-Type", "application/json"),
+                  ("Cache-Control", "no-store"), ("Content-Length", str(len(payload)))])
+            return [payload]
+
+    @lru_cache(maxsize=1)
+    def catalog_gateway():
+        from firestore_server import Firestore
+        from regular_gallery_github_catalog import make_github_gallery_catalog
+
+        def db_for_catalog():
+            return Firestore(
+                PROJECT, oauth_token=lambda: preview_token_supplier()(),
+                read_deadline=monotonic() + 40, catalog_snapshot=True,
+            )
+
+        return make_github_gallery_catalog(db_for_catalog, enabled=True, backend_diagnostic=_catalog_backend_denial)
+
+    def catalog(env, start):
+        try:
+            return catalog_gateway()(env, start)
+        except Exception:
+            try:
+                _catalog_backend_denial("backend-init", "unavailable")
+            except Exception:
+                pass
+            payload = b'{"status":"unavailable"}'
+            start("503 Service Unavailable", [("Content-Type", "application/json"),
+                  ("Cache-Control", "no-store"), ("Content-Length", str(len(payload)))])
+            return [payload]
+
+    @lru_cache(maxsize=1)
+    def library_gateway():
+        from firestore_server import Firestore
+        from regular_gallery_github_library import make_github_gallery_library
+
+        def db_for_library():
+            return Firestore(
+                PROJECT, oauth_token=lambda: preview_token_supplier()(),
+                read_deadline=monotonic() + 40, catalog_snapshot=True,
+            )
+
+        from firebase_library_legacy_assets import read_legacy_asset_batch
+
+        return make_github_gallery_library(db_for_library, enabled=True, backend_diagnostic=_library_backend_denial,
+                                           read_legacy_asset_batch=read_legacy_asset_batch, writer_enabled=library_writer_enabled,
+                                           expert_guest_read=lambda ident: _read_installed_guest_expert(client, ident),
+                                           discovery_factory=db_for_library,
+                                           event_writer_actor_id="371642217" if event_writer_enabled else None)
+
+    def library(env, start):
+        try:
+            return library_gateway()(env, start)
+        except Exception:
+            try:
+                _library_backend_denial("backend-init", "unavailable")
+            except Exception:
+                pass
+            return reply_library_unavailable(start)
+
+    def reply_library_unavailable(start):
+        from regular_gallery_github_read import _reply
+        return _reply(start, "503 Service Unavailable", {"status": "unavailable"})
+
+    @lru_cache(maxsize=1)
+    def legacy_migration_gateway():
+        from firestore_server import Firestore
+        from regular_gallery_legacy_migration import make_legacy_migration
+
+        def writer():
+            return Firestore(PROJECT, oauth_token=lambda: preview_token_supplier()())
+
+        return make_legacy_migration(
+            writer, os.getenv(_LEGACY_APPROVED_DESIGNS), os.getenv("POINTIFY_RENDER_REGULAR_PNG_CAIRO_SHA256"),
+            enabled=True,
+        )
+
+    def legacy_migration(env, start):
+        try:
+            return legacy_migration_gateway()(env, start)
+        except Exception:
+            return reply_library_unavailable(start)
+
+    creator_guest = None
+    if creator_enabled:
+        from firestore_server import Firestore
+        from creator_portfolio_guest import make_creator_guest_wsgi
+        creator_guest = make_creator_guest_wsgi(
+            lambda: Firestore(PROJECT, oauth_token=lambda: preview_token_supplier()()),
+        )
+
+    app = create_render_wsgi(worker, client if preview_enabled else None,
+            check_worker_bearer=trusted_worker_bearer if worker_enabled else None, native_visibility=visibility,
+            gallery=gallery if preview_enabled and os.getenv("POINTIFY_GALLERY_DOWNLOADS_ENABLED") == "1" else None,
+            regular_proof=regular_proof if preview_enabled else None,
+            catalog_snapshot=catalog if catalog_enabled else None,
+            library_snapshot=library if library_enabled else None,
+            creator_guest=creator_guest,
+            legacy_migration=legacy_migration if migrate_enabled else None)
+    # An app inherited from the arbiter retains the arbiter's PID.
+    app.pointify_app_created_pid = os.getpid()
+    return app
+
+
+def open_preview_visibility(deps):
+    """Single guarded composition path for the optional post-fork mount."""
+    from preview_visibility_host import PreviewVisibilityDependencies, compose_preview_visibility
+    from preview_visibility_jvm import start_worker_runtime
+
+    if type(deps) is PreviewVisibilityDependencies and deps.enabled is True and start_worker_runtime(
+            worker_pid=deps.worker_pid, single_worker=deps.single_worker, preload=deps.preload):
+        return compose_preview_visibility(deps)
+    return None
 
 
 def staged_worker():

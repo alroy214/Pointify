@@ -1,5 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="micro_pointer_option">Micro cursor</string>
-    <string name="micro_pointer_hint">The arrow tip is the click point.</string>
+    <string name="micro_pointer_hint">The marker tip is the click point.</string>
+    <string name="micro_pointer_rounded">Rounded tag</string>
+    <string name="micro_pointer_size">Micro cursor size</string>
+    <string name="micro_pointer_shape">Micro cursor shape</string>
+    <string name="micro_pointer_arrow">Arrow</string>
+    <string name="micro_pointer_dot">Dot</string>
+    <string name="micro_pointer_diamond">Diamond</string>
+    <string name="micro_pointer_from_library">Add from my cursors</string>
+    <string name="micro_pointer_library_hint">Choose a saved cursor.</string>
+    <string name="micro_pointer_click_guide">Ring shows the click point.</string>
+    <string name="micro_pointer_inception">Inception mode</string>
+    <string name="micro_pointer_preview">Micro cursor preview</string>
 </resources>

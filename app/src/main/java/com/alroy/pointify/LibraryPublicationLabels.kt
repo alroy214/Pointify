@@ -12,5 +12,8 @@ internal val LocalPublishedLibraryLabels = compositionLocalOf<Map<String, Int>> 
 internal val LocalRetryStudioPublication =
     compositionLocalOf<((SavedPointer) -> (() -> Unit)?)?> { null }
 
+internal val LocalStudioExpertReceipt =
+    compositionLocalOf<(@Composable (SavedPointer) -> Boolean)?> { null }
+
 internal val LocalStudioCommunityStatus =
-    compositionLocalOf<(@Composable (SavedPointer?) -> Unit)?> { null }
+    compositionLocalOf<(@Composable (SavedPointer, Boolean) -> Unit)?> { null }

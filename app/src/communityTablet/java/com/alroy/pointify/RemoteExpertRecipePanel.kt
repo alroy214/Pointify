@@ -1,9 +1,9 @@
 package com.alroy.pointify
 
 import android.graphics.ImageDecoder
+import android.graphics.drawable.Animatable
 import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.Drawable
-import android.widget.ImageView
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
@@ -29,7 +29,7 @@ import kotlinx.coroutines.launch
 
 private const val PUBLIC_CANDIDATE_EDGE = 18
 
-private enum class RecipeReviewStage { CLOSED, PENDING, READY, ERROR, DONE }
+private enum class RecipeReviewStage { CLOSED, PENDING, READY, ERROR, DONE, HIDDEN, WITHDRAWN }
 
 @Composable
 internal fun RemoteExpertRecipePanel(
@@ -54,14 +54,18 @@ internal fun RemoteExpertRecipePanel(
         }
     }
     var pending by remember(client, submission) { mutableStateOf<ExpertRecipeJob?>(null) }
+    var publication by remember(client, submission) { mutableStateOf<ExpertRecipeJob?>(null) }
     var refreshGeneration by remember(client, submission) { mutableStateOf(0) }
     suspend fun show(state: ExpertRecipeJob) {
+        publication = state.takeIf { it.status in setOf("published", "hidden") }
         stage = when (state.status) {
             "ready_for_review" -> {
                 review = client.review(state.id, slot.ownerUid)
                 RecipeReviewStage.READY
             }
             "published" -> RecipeReviewStage.DONE
+            "hidden" -> RecipeReviewStage.HIDDEN
+            "withdrawn" -> RecipeReviewStage.WITHDRAWN
             "expired" -> RecipeReviewStage.ERROR
             else -> RecipeReviewStage.PENDING
         }
@@ -86,19 +90,40 @@ internal fun RemoteExpertRecipePanel(
         Text(stringResource(R.string.expert_recipe_check))
     }
     if (stage != RecipeReviewStage.CLOSED) {
-        RecipeReviewDialog(stage, review, busy, refresh = ::refresh, publish = { approved ->
-            action {
-                client.confirm(approved)
-                onPublished()
-                stage = RecipeReviewStage.DONE
+        RecipeReviewDialog(
+            stage,
+            review,
+            busy,
+            refresh = ::refresh,
+            publish = { approved ->
+                action {
+                    client.confirm(approved)
+                    onPublished()
+                    stage = RecipeReviewStage.DONE
+                    review = null
+                }
+            },
+            changeVisibility = expertVisibilityAction(publication) { current ->
+                action {
+                    show(client.changePublicationVisibility(current, slot.ownerUid))
+                    onPublished()
+                }
+            },
+            close = {
+                pending = null
+                stage = RecipeReviewStage.CLOSED
                 review = null
+                publication = null
             }
-        }, close = {
-            pending = null
-            stage = RecipeReviewStage.CLOSED
-            review = null
-        })
+        )
     }
+}
+
+private fun expertVisibilityAction(
+    publication: ExpertRecipeJob?,
+    change: (ExpertRecipeJob) -> Unit
+): (() -> Unit)? = publication?.takeIf { it.canChangeVisibility }?.let { current ->
+    { change(current) }
 }
 
 private suspend fun runExpertPanelAction(onError: () -> Unit, action: suspend () -> Unit) {
@@ -118,32 +143,29 @@ private fun RecipeReviewDialog(
     busy: Boolean,
     refresh: () -> Unit,
     publish: (ExpertRecipeReview) -> Unit,
+    changeVisibility: (() -> Unit)?,
     close: () -> Unit
 ) {
     val drawable = remember(review) { review?.let(::decodeExpertRecipeReview) }
     AlertDialog(
         onDismissRequest = { if (!busy) close() },
         title = { Text(stringResource(R.string.expert_recipe_check)) },
-        text = {
-            when {
-                busy -> Text(stringResource(R.string.pointify_expert_publish_working))
-                stage == RecipeReviewStage.PENDING -> Text(
-                    stringResource(R.string.expert_recipe_queued)
-                )
-                stage == RecipeReviewStage.DONE -> Text(
-                    stringResource(R.string.pointify_expert_publish_done)
-                )
-                stage == RecipeReviewStage.READY && drawable != null -> RecipeDrawable(
-                    drawable,
-                    stringResource(R.string.designer_candidate)
-                )
-                else -> Text(stringResource(R.string.pointify_expert_publish_error))
-            }
-        },
+        text = { RecipeReviewMessage(stage, drawable, busy) },
         confirmButton = {
             if (stage == RecipeReviewStage.READY && review != null && drawable != null) {
                 TextButton(enabled = !busy, onClick = { publish(review) }) {
                     Text(stringResource(R.string.pointify_expert_publish_confirm))
+                }
+            } else if (changeVisibility != null &&
+                stage in setOf(RecipeReviewStage.DONE, RecipeReviewStage.HIDDEN)
+            ) {
+                TextButton(enabled = !busy, onClick = changeVisibility) {
+                    val label = if (stage == RecipeReviewStage.HIDDEN) {
+                        R.string.expert_recipe_community_restore
+                    } else {
+                        R.string.expert_recipe_community_hide
+                    }
+                    Text(stringResource(label))
                 }
             } else if (stage == RecipeReviewStage.PENDING) {
                 TextButton(enabled = !busy, onClick = refresh) {
@@ -155,6 +177,30 @@ private fun RecipeReviewDialog(
             TextButton(enabled = !busy, onClick = close) { Text(stringResource(R.string.ui_done)) }
         }
     )
+}
+
+@Composable
+private fun RecipeReviewMessage(stage: RecipeReviewStage, drawable: Drawable?, busy: Boolean) {
+    when {
+        busy -> Text(stringResource(R.string.pointify_expert_publish_working))
+        stage == RecipeReviewStage.PENDING -> Text(
+            stringResource(R.string.expert_recipe_queued)
+        )
+        stage == RecipeReviewStage.DONE -> Text(
+            stringResource(R.string.pointify_expert_publish_done)
+        )
+        stage == RecipeReviewStage.HIDDEN -> Text(
+            stringResource(R.string.expert_recipe_community_hidden)
+        )
+        stage == RecipeReviewStage.WITHDRAWN -> Text(
+            stringResource(R.string.expert_recipe_community_withdrawn)
+        )
+        stage == RecipeReviewStage.READY && drawable != null -> RecipeDrawable(
+            drawable,
+            stringResource(R.string.designer_candidate)
+        )
+        else -> Text(stringResource(R.string.pointify_expert_publish_error))
+    }
 }
 
 private fun decodeExpertRecipeReview(review: ExpertRecipeReview): Drawable? =
@@ -177,19 +223,14 @@ internal fun decodeExpertCommunityMedia(bytes: ByteArray, mime: String): Drawabl
 @Composable
 internal fun RecipeDrawable(drawable: Drawable, label: String, modifier: Modifier = Modifier) {
     DisposableEffect(drawable) {
-        onDispose { (drawable as? AnimatedImageDrawable)?.stop() }
+        onDispose { (drawable as? Animatable)?.stop() }
     }
     AndroidView(
-        factory = { context ->
-            ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
-        },
+        factory = ::selectedRecipeImage,
         modifier = modifier.size(128.dp),
-        update = {
-            it.contentDescription = label
-            if (it.drawable !== drawable) {
-                it.setImageDrawable(drawable)
-                (drawable as? AnimatedImageDrawable)?.start()
-            }
+        update = { view ->
+            view.contentDescription = label
+            view.showRecipePreview(drawable)
         }
     )
 }

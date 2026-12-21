@@ -7,9 +7,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import com.alroy.pointify.core.CursorMotionMode
 import com.alroy.pointify.core.PointerDesign
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -66,5 +68,33 @@ class StillImageAnimationTest {
         compose.runOnIdle { image.value = "second" }
         checkbox.assertIsOff()
         compose.onNodeWithTag("original-still").assertIsDisplayed()
+    }
+
+    @Test
+    fun studioOffersAndAppliesExactlyThreeMotionSelections() {
+        val design = PointerDesign()
+        val controls = StillImageCursorControls(
+            startCursor = { _, _ -> false },
+            stop = {}
+        )
+        compose.setContent {
+            MaterialTheme {
+                StudioCursorMotionPreviews(
+                    designKey = animationKey(design),
+                    selected = controls.mode(design),
+                    onSelected = { controls.setMode(design, it) },
+                    appliesToCursor = true,
+                    hotspotX = 0.5f,
+                    hotspotY = 0.5f
+                ) { Text("Preview") }
+            }
+        }
+        compose.onNodeWithTag("studio-cursor-motion-Off").assertIsSelected()
+        compose.onNodeWithTag("studio-cursor-motion-WhileMoving").performClick().assertIsSelected()
+        compose.runOnIdle { assertEquals(CursorMotionMode.WhileMoving, controls.mode(design)) }
+        compose.onNodeWithTag("studio-cursor-motion-AlsoAtRest").performClick().assertIsSelected()
+        compose.runOnIdle { assertEquals(CursorMotionMode.AlsoAtRest, controls.mode(design)) }
+        compose.onNodeWithTag("studio-cursor-motion-Off").performClick().assertIsSelected()
+        compose.runOnIdle { assertEquals(CursorMotionMode.Off, controls.mode(design)) }
     }
 }

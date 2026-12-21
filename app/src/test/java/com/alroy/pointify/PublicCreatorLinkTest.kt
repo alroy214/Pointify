@@ -7,11 +7,29 @@ import org.junit.Test
 
 class PublicCreatorLinkTest {
     private val alias = "0123456789abcdef0123456789abcdef"
-    private val host = "pointify-expert-preview.vercel.app"
+    private val host = "alroy214.github.io"
 
     @Test
     fun acceptsTheExactCanonicalPreviewLink() {
-        assertEquals(alias, PublicCreatorLink.alias(PublicCreatorLink.url(alias)))
+        val canonical = "https://alroy214.github.io/pointify-creator/?creator=$alias"
+        assertEquals(canonical, PublicCreatorLink.url(alias))
+        assertEquals(alias, PublicCreatorLink.alias(canonical))
+    }
+
+    @Test
+    fun rejectsRetiredVercelCreatorLinks() {
+        val legacy = "https://pointify-expert-preview.vercel.app/community/creator/$alias"
+        assertNull(PublicCreatorLink.alias(legacy))
+        assertNull(PublicCreatorLink.alias("$legacy?creator=$alias"))
+    }
+
+    @Test
+    fun githubFilesFallbackUsesOnlyTheKnownRepositoryAndApprovedPath() {
+        val root = "https://github.com/alroy214/Pointify/tree/main/docs/community-creator-previews/"
+        assertEquals(root + alias, PublicCreatorLink.githubFilesUrl(alias))
+        assertThrows(IllegalArgumentException::class.java) {
+            PublicCreatorLink.githubFilesUrl("$alias/../../")
+        }
     }
 
     @Test
@@ -40,10 +58,15 @@ class PublicCreatorLinkTest {
             valid.replace("https://", "http://"),
             valid.replace(host, "example.com"),
             valid.replace(host, host + ":443"),
-            valid.replace("/creator/", "/creator/%30"),
+            valid.replace("/pointify-creator/", "/pointify-creator/sub/"),
+            valid.replace("/pointify-creator/", "/pointify-creator"),
+            valid.replace("?creator=", "/"),
+            valid.replace("?creator=", "?%63reator="),
+            valid.replace(alias, "%30" + alias.drop(1)),
+            valid + "&creator=$alias",
             valid.replace(alias, alias.uppercase()),
             valid + "/",
-            valid + "?alias=" + alias,
+            valid + "&next=https://example.com",
             valid + "#profile"
         ).forEach { assertNull(PublicCreatorLink.alias(it)) }
     }

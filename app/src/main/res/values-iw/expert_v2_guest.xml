@@ -13,4 +13,7 @@
     <string name="expert_v2_empty_images">אין תמונות בפרסומים האחרונים.</string>
     <string name="expert_v2_empty_animated">אין סמנים מונפשים בפרסומים האחרונים.</string>
     <string name="expert_v2_media_unavailable">לא ניתן להציג תצוגה מקדימה ליצירה הזאת.</string>
+    <string name="expert_v2_older_images">יצירות ישנות יותר</string>
+    <string name="expert_v2_older_unavailable">לא ניתן לטעון יצירות ישנות יותר. נסה שוב.</string>
+    <string name="expert_v2_images_end">אין יצירות ישנות יותר.</string>
 </resources>

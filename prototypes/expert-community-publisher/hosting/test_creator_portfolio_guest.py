@@ -1,0 +1,146 @@
+"""Existing verified publishers and mounted creator reader, with synthetic Firestore."""
+from hashlib import sha256
+import json
+import unittest
+
+from creator_portfolio_guest import ROUTE_PREFIX, make_creator_guest_wsgi
+from firestore_server import Document, Timestamp, fields, native_erasure_operation_path
+from render_wsgi import create_render_wsgi
+from test_regular_gallery_delivery import AT, CREATED, UID, SharedCreatorPublicationTest, fixture_render, invoke
+
+
+class GuestCreatorReaderTest(unittest.TestCase):
+    def fixture(self):
+        synthetic = SharedCreatorPublicationTest()
+        db = synthetic.new_fixture()
+        self.assertEqual("200 OK", invoke(db, None, "finalize", creator_enrollment=True)[0])
+        synthetic.run_expert(db)
+        alias, = [key for name, key in db.rows if name == "creatorPortfolioAliasEnrollments"]
+
+        def request(method, endpoint, content):
+            assert (method, endpoint, content["transaction"]) == ("POST", ":runQuery", "fixture")
+            query = content["structuredQuery"]
+            collection = query["from"][0]["collectionId"]
+            filter_ = query["where"]["fieldFilter"]
+            field, value = filter_["field"]["fieldPath"], filter_["value"]["stringValue"]
+            select = {name["fieldPath"] for name in query["select"]["fields"]}
+            result = [
+                {"readTime": AT, "document": {"name": db.path(path), "fields": fields({
+                    key: field_value for key, field_value in row.fields.items() if key in select
+                }), "createTime": CREATED, "updateTime": row.version}}
+                for path, row in db.rows.items() if path[0] == collection and row.fields.get(field) == value
+            ]
+            if collection == "expertV2PublicMedia":
+                assert query["orderBy"] == [{"field": {"fieldPath": "__name__"}, "direction": "ASCENDING"}]
+                result.sort(key=lambda row: row["document"]["name"])
+                if "startAt" in query:
+                    cursor = query["startAt"]
+                    assert cursor["before"] is False
+                    last = cursor["values"][0]["referenceValue"]
+                    result = [row for row in result if row["document"]["name"] > last]
+            return result[:query["limit"]] or [{"readTime": AT}]
+
+        db.request = request
+        reader = make_creator_guest_wsgi(lambda: db)
+        app = create_render_wsgi(lambda *_: [], creator_guest=reader)
+        return db, alias, app
+
+    def get(self, app, alias, suffix, *, method="GET", query=""):
+        result = []
+        raw = b"".join(app(
+            {"PATH_INFO": ROUTE_PREFIX + alias + "/" + suffix, "REQUEST_METHOD": method, "QUERY_STRING": query},
+            lambda status, headers: result.append((status, headers)),
+        ))
+        status, headers = result[0]
+        return status, dict(headers), raw
+
+    def json(self, app, alias, suffix):
+        status, _, raw = self.get(app, alias, suffix)
+        return status, json.loads(raw)
+
+    def test_one_real_enrolled_name_regular_and_expert_original_png(self):
+        db, alias, app = self.fixture()
+        for kind, title in (("regular", "Vector"), ("expert", "Expert")):
+            code, data = self.json(app, alias, kind + "/latest")
+            self.assertEqual(code, "200 OK")
+            self.assertEqual((data["alias"], data["name"], data["kind"]), (alias, "@lunar_otter_1234", kind))
+            (item,) = data["items"]
+            self.assertEqual(item["title"], title)
+            if kind == "expert":
+                self.assertIsNone(item["publishedAt"])  # No fabricated date.
+            self.assertEqual(set(item), {"id", "kind", "title", "publishedAt", "imageSha256"})
+            code, headers, raw = self.get(app, alias, kind + "/" + item["id"] + ".png")
+            self.assertEqual((code, headers["Content-Type"], raw), ("200 OK", "image/png", fixture_render()))
+            self.assertEqual(sha256(raw).hexdigest(), item["imageSha256"])
+            self.assertNotIn(UID, json.dumps(data))
+            self.assertNotIn("cursorKey", json.dumps(data))
+
+    def test_random_reincarnated_and_erasing_aliases_never_disclose_profile(self):
+        db, alias, app = self.fixture()
+        self.assertEqual(self.json(app, "f" * 32, "regular/latest")[0], "404 Not Found")
+        self.assertEqual(self.get(app, alias, "regular/latest", query="owner=" + UID)[0], "404 Not Found")
+        _, erase = native_erasure_operation_path(UID)
+        fence = ("communityAccountErasureOwnerFences", erase.upper())
+        db.rows[fence] = Document(AT, {})
+        self.assertEqual(self.json(app, alias, "regular/latest"), ("404 Not Found", {"status": "not_found"}))
+        del db.rows[fence]
+        db.rows[("communityAccountErasureAccountGenerations", UID)] = Document(AT, {"createdAtMs": 1740000000001})
+        self.assertEqual(self.json(app, alias, "expert/latest")[0], "404 Not Found")
+
+    def test_hidden_deleted_and_sibling_assets_and_every_exact_page(self):
+        db, alias, app = self.fixture()
+        owner = sha256(UID.encode("ascii")).hexdigest()
+        payload = fixture_render()
+        for index in range(27):
+            job = f'{index + 10:064x}'
+            private_id = owner + "-" + job
+            public_id = sha256(private_id.encode("ascii")).hexdigest()
+            db.rows[("expertV2TrustedJobs", private_id)] = Document(AT, {
+                "status": "published", "owner": owner, "publicationId": public_id,
+            })
+            db.rows[("expertV2PrivateReviews", private_id)] = Document(AT, {"ownerUid": UID})
+            db.rows[("expertV2PublicMedia", public_id)] = Document(AT, {
+                "ownerKey": owner, "status": "published", "publishedAt": Timestamp(AT),
+                "payload": payload, "mime": "image/png", "sha256": sha256(payload).hexdigest(),
+                "hotspotX": .5, "hotspotY": .5,
+            })
+        db.rows[("expertV2PublicMedia", "f" * 64)] = Document(AT, {"ownerKey": "f" * 64, "status": "published"})
+        for index in range(12):
+            hidden_id = f"{index + 100:064x}"
+            db.rows[("expertV2PublicMedia", hidden_id)] = Document(AT, {"ownerKey": owner, "status": "hidden"})
+        code, head = self.json(app, alias, "expert/latest")
+        self.assertEqual(code, "200 OK")
+        self.assertEqual(10, len(head["items"]))
+        code, page = self.json(app, alias, "expert/" + head["next"])
+        self.assertEqual(code, "200 OK")
+        self.assertEqual(10, len(page["items"]))
+        _, final = self.json(app, alias, "expert/" + page["next"])
+        self.assertEqual(8, len(final["items"]))
+        self.assertEqual(head["revision"], page["revision"])
+        self.assertIsNone(final["next"])
+        self.assertFalse({r["id"] for r in head["items"]} & {r["id"] for r in page["items"]})
+        # Retire exactly one mapped row: old page token is invalid, other items survive.
+        oid, row = next((key, row) for key, row in db.rows.items() if key[0] == "expertV2PublicMedia"
+                        and row.fields.get("ownerKey") == owner and row.fields.get("status") == "published")
+        db.rows[oid] = Document(AT, row.fields | {"publicationVisibility": "hidden"})
+        self.assertEqual(self.json(app, alias, "expert/" + head["next"])[0], "404 Not Found")
+        db.rows[oid] = Document(AT, row.fields | {"status": "deleted"})
+        _, reduced = self.json(app, alias, "expert/latest")
+        _, rest = self.json(app, alias, "expert/" + reduced["next"])
+        _, end = self.json(app, alias, "expert/" + rest["next"])
+        old_ids = {item["id"] for item in head["items"] + page["items"] + final["items"]}
+        current_ids = {item["id"] for item in reduced["items"] + rest["items"] + end["items"]}
+        (retired,) = old_ids - current_ids
+        self.assertEqual(self.get(app, alias, "expert/" + retired + ".png")[0], "404 Not Found")
+        self.assertEqual(self.json(app, alias, "regular/latest")[0], "200 OK")
+
+    def test_unsupported_legacy_owner_proof_does_not_render_partial_profile(self):
+        db, alias, app = self.fixture()
+        owner = sha256(UID.encode("ascii")).hexdigest()
+        ident, row = next((path, row) for path, row in db.rows.items() if path[0] == "expertV2PublicMedia"
+                          and row.fields.get("ownerKey") == owner)
+        job, = [path for path, value in db.rows.items() if path[0] == "expertV2TrustedJobs"
+                and value.fields.get("publicationId") == ident[1]]
+        del db.rows[job]
+        self.assertEqual(self.json(app, alias, "regular/latest"), ("404 Not Found", {"status": "not_found"}))
+        self.assertEqual(self.json(app, alias, "expert/latest"), ("404 Not Found", {"status": "not_found"}))

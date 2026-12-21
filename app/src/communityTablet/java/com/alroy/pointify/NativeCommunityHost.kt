@@ -69,7 +69,8 @@ internal fun CommunityStudioScope(
                 null
             },
             config?.expertPublicationOrigin?.takeIf { config.expertRecipeQueueEnabled },
-            firestoreExpertVisibilityEnabled = config?.firestoreExpertVisibilityEnabled == true
+            firestoreExpertVisibilityEnabled = config?.firestoreExpertVisibilityEnabled == true,
+            firestoreExpertImagePagingEnabled = config?.firestoreExpertImagePagingEnabled == true
         )
     }
     MountNativeCommunitySession(activity, config, state)
@@ -99,18 +100,25 @@ internal fun CommunityStudioScope(
         LocalNativeCommunityHost provides state.takeIf { config != null && activity != null },
         LocalBeginStudioVectorShare provides state::beginVectorShare,
         LocalRetryStudioPublication provides state::retryPublication,
-        LocalStudioCommunityStatus provides { profile -> StudioCommunityStatus(state, profile) },
+        LocalStudioExpertReceipt provides
+            { profile -> rememberExactExpertStudioReceipt(state, profile) },
+        LocalStudioCommunityStatus provides
+            { profile, expert -> StudioCommunityStatus(state, profile, expert) },
         LocalPublishedLibraryResolver provides { profiles -> linkedLibraryLabels(state, profiles) },
         LocalStageCommunityExpertRecipe provides recipeShare,
         content = {
             PreviewStudioBackupTree(images, content)
-            state.owner?.let { owner ->
-                if (!owner.deletionInProcess.collectAsState().value) {
-                    MountBackgroundStudioShares(state, owner)
-                }
-            }
+            MountOwnerStudioShares(state)
         }
     )
+}
+
+@Composable
+private fun MountOwnerStudioShares(state: NativeHostState) {
+    val owner = state.owner ?: return
+    if (!owner.deletionInProcess.collectAsState().value) {
+        MountBackgroundStudioShares(state, owner)
+    }
 }
 
 @Composable
@@ -171,6 +179,7 @@ private fun MountNativeCommunitySession(
                         config.expertMediaEnabled
                     }.orEmpty(),
                     nativeSparkApplication = previewApplication?.nativeSparkErasure,
+                    regularPublicationOrigin = config.regularPublicationOrigin,
                     onSessionInvalidated = state::clearGallery
                 )
             }.getOrNull()
@@ -228,7 +237,8 @@ private fun NativeCommunityHostContent(state: NativeHostState, onExit: () -> Uni
             Column(Modifier.fillMaxSize()) {
                 val feed = rememberExpertGuestFeed(
                     state.recipePublicationOrigin,
-                    state.firestoreExpertVisibilityEnabled
+                    state.firestoreExpertVisibilityEnabled,
+                    state.firestoreExpertImagePagingEnabled
                 )
                 val account by owner.account.state.collectAsState()
                 val uid = owner.expertSubmissionOwner()

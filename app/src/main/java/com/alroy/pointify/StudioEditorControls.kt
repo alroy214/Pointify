@@ -222,6 +222,7 @@ internal fun ValueSlider(
             PointerPreview(d.copy(microPointer = false), images, Modifier.fillMaxSize())
             if (d.microPointer) {
                 MicroPointerMarker(Modifier.matchParentSize(), d)
+                MicroPointerClickGuide(Modifier.matchParentSize(), d)
             } else {
                 Canvas(Modifier.fillMaxSize()) {
                     val p = Offset(size.width * d.hotspotX, size.height * d.hotspotY)

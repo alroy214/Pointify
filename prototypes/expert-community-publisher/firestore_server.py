@@ -5,6 +5,7 @@ from hashlib import sha256
 import json
 import os
 import re
+from time import monotonic
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
@@ -111,11 +112,16 @@ def decode_fields(data):
 
 
 class Firestore:
-    def __init__(self, project, *, oauth_token=None, emulator=False, quota_project=None):
+    def __init__(self, project, *, oauth_token=None, emulator=False, quota_project=None, read_deadline=None, catalog_snapshot=False):
         require(bool(re.fullmatch(r"[a-z][a-z0-9-]{4,29}", project)), "invalid Firestore project")
         require(quota_project is None or (quota_project == project and not emulator),
                 "quota project must match the live Firestore project")
         self.quota_project = quota_project
+        require(type(catalog_snapshot) is bool and (not catalog_snapshot or (
+            project == "pointify-community-preview" and read_deadline is not None and not emulator
+        )), "invalid catalog read scope")
+        self.read_deadline = read_deadline
+        self.catalog_snapshot = catalog_snapshot
         self.prefix = f"projects/{project}/databases/(default)/documents"
         if emulator:
             host = os.environ.get("FIRESTORE_EMULATOR_HOST", "")
@@ -129,6 +135,19 @@ class Firestore:
             self.token = oauth_token
 
     def request(self, method, suffix, body=None):
+        if self.read_deadline is not None:
+            if self.catalog_snapshot:
+                from firebase_library_transport_scope import allows_catalog_operation
+                permitted = allows_catalog_operation(method, suffix, body)
+            else:
+                permitted = (method == "POST" and suffix in (":beginTransaction", ":batchGet", ":rollback")
+                             and type(body) is dict
+                             and (body == {"options": {"readOnly": {}}} if suffix == ":beginTransaction"
+                                  else bool(body.get("transaction"))))
+            if not permitted:
+                raise FirestoreError("READ_SCOPE")
+            if monotonic() >= self.read_deadline:
+                raise FirestoreError("DEADLINE_EXCEEDED")
         token = self.token()
         require(isinstance(token, str) and token and (token != "owner" or self.url.startswith("http://127.0.0.1:")),
                 "invalid server bearer")
@@ -139,8 +158,17 @@ class Firestore:
                           headers=headers,
                           data=None if body is None else json.dumps(body, allow_nan=False).encode())
         try:
-            with urlopen(request, timeout=20) as reply:
-                return json.loads(reply.read(12_000_000))
+            timeout = 20 if self.read_deadline is None else min(4, self.read_deadline - monotonic())
+            if timeout <= 0:
+                raise FirestoreError("DEADLINE_EXCEEDED")
+            with urlopen(request, timeout=timeout) as reply:
+                data = reply.read(12_000_000 if self.read_deadline is None else 1_048_577)
+            if self.read_deadline is not None:
+                if monotonic() >= self.read_deadline:
+                    raise FirestoreError("DEADLINE_EXCEEDED")
+                if len(data) > 1_048_576:
+                    raise FirestoreError("READ_CAP")
+            return json.loads(data)
         except HTTPError as err:
             # No request content, credentials, or upstream diagnostics in user-facing errors.
             response = json.loads(err.read(8192))
@@ -151,7 +179,7 @@ class Firestore:
                     and s not in (".", "..") for s in segments), "invalid document identifier")
         return self.prefix + "/" + "/".join(segments)
 
-    def read(self, transaction, *documents, mask=None):
+    def read(self, transaction, *documents, mask=None, require_complete=False):
         if not documents:
             return []
         names = [self.path(path) for path in documents]
@@ -160,7 +188,20 @@ class Firestore:
             body["mask"] = {"fieldPaths": mask}
         result = self.request("POST", ":batchGet", body)
         found = {}
+        observed = set()
+        if require_complete and (type(result) is not list or len(result) != len(names)):
+            raise ValueError("incomplete Firestore batch read")
         for item in result:
+            if require_complete:
+                if type(item) is not dict or not item.get("readTime"):
+                    raise ValueError("unattested Firestore batch row")
+                has_found, has_missing = "found" in item, "missing" in item
+                if has_found == has_missing:
+                    raise ValueError("unattested Firestore batch row")
+                name = item["found"]["name"] if has_found else item["missing"]
+                if name not in names or name in observed:
+                    raise ValueError("unexpected Firestore batch row")
+                observed.add(name)
             if "found" in item:
                 doc = item["found"]
                 found[doc["name"]] = Document(doc["updateTime"], decode_fields(doc["fields"]))

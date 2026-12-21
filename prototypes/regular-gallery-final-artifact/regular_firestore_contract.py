@@ -1,0 +1,641 @@
+"""Non-activated Regular canonical Firestore schema and write preparation.
+
+Private candidate: regularGalleryHeads/{owner-slot} +
+regularGalleryOperations/{app-nonce}, exactly as the reviewed Android write.
+Private finalized v1: regularGalleryFinalOperations/{server-op},
+regularGalleryCurrent/{publication-key}, regularGalleryCanonicalPng/{server-op}.
+The Render first-finalization caller also creates a private source-slot binding.
+No public reader, retirement, or replacement of a bound slot is implemented here.
+Only the eventual authorized caller may commit prepared writes in the same
+transaction as the final read. Nothing here authenticates a request, opens a
+transaction, performs a commit, or adapts Expert operations.
+"""
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from hashlib import sha256
+import json
+import re
+
+import time
+
+from firebase_gallery_vector import Unavailable, vector_profile
+from firestore_server import Timestamp, native_erasure_operation_path
+from regular_commit_prepare import Candidate, ReadEvidence, TrustedRegularWork, prepare_first_create, render_candidate
+from regular_final_contract import Versioned, _hex, _version, verify_original_regular_png
+
+PREFIX = "projects/pointify-community-preview/databases/(default)/documents"
+DESIGN = re.compile(r"^([A-Za-z0-9_-]{1,128})_(10|[1-9])$")
+UID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+
+
+@dataclass(frozen=True)
+class RegularLinks:
+    work: TrustedRegularWork
+    final: tuple
+    pointer: tuple
+    png: tuple
+
+
+@dataclass(frozen=True)
+class VerifiedRegularOwner:
+    """Construct server-side from a verified, unexpired Preview Firebase identity only."""
+    uid: str
+    auth_time_seconds: int
+    email_verified: bool
+
+
+@dataclass(frozen=True)
+class _Observed:
+    links: RegularLinks
+    evidence: ReadEvidence
+    gate_versions: tuple
+
+
+@dataclass(frozen=True)
+class RegularPreparedRender:
+    candidate: Candidate
+    gate_versions: tuple
+
+
+def _opaque(domain, *values):
+    return sha256("\n".join((domain, *values)).encode("ascii")).hexdigest()
+
+
+def resolve_regular_links(design, generation, candidate_nonce, source_version):
+    """Derive private lookup paths. Inputs already require separate authority proof."""
+    if (type(design) is not str or DESIGN.fullmatch(design) is None
+            or type(generation) is not int or not 0 < generation < 10**15
+            or not _hex(candidate_nonce) or not _version(source_version)):
+        raise Unavailable()
+    incarnation = _opaque("pointify-regular-incarnation-v1", design, str(generation), candidate_nonce)
+    public_key = _opaque("pointify-regular-publication-key-v1", incarnation)
+    operation = _opaque("pointify-regular-server-operation-v1", incarnation, source_version)
+    return RegularLinks(
+        TrustedRegularWork(operation, public_key, incarnation, generation),
+        ("regularGalleryFinalOperations", operation),
+        ("regularGalleryCurrent", public_key),
+        ("regularGalleryCanonicalPng", operation),
+    )
+
+
+def _row(doc):
+    return None if doc is None else Versioned(doc.fields, doc.version)
+
+
+def _observe(db, txn, actor, *, slot, candidate_nonce, enabled):
+    if (enabled is not True or getattr(db, "prefix", None) != PREFIX
+            or type(txn) is not str or not txn or type(actor) is not VerifiedRegularOwner
+            or actor.email_verified is not True or type(actor.uid) is not str or not UID.fullmatch(actor.uid)
+            or type(actor.auth_time_seconds) is not int or actor.auth_time_seconds <= 0
+            or type(slot) is not int or not 1 <= slot <= 10 or not _hex(candidate_nonce)):
+        raise Unavailable()
+    uid, design = actor.uid, f"{actor.uid}_{slot}"
+    parent, erasure = native_erasure_operation_path(uid)
+    owner_key = sha256(uid.encode("ascii")).hexdigest()
+    head, receipt, source, generation, config, *gates = db.read(
+        txn, ("regularGalleryHeads", design), ("regularGalleryOperations", candidate_nonce),
+        ("designs", design), ("communityAccountErasureAccountGenerations", uid), ("config", "community"),
+        (parent, erasure), (parent, erasure.upper()),
+        ("communityAccountErasureOwnerFences", erasure), ("communityAccountErasureOwnerFences", erasure.upper()),
+        ("communityVectorAccountVisibility", uid), ("communityVectorOwnerVisibility", uid),
+        ("communityAccountVisibility", owner_key), require_complete=True,
+    )
+    if any(doc is None for doc in (head, receipt, source, generation, config)):
+        raise Unavailable()
+    if any(doc is not None for doc in gates[:4]):
+        raise Unavailable()
+    if any(doc is not None and doc.fields.get("state") != "visible" for doc in gates[4:]):
+        raise Unavailable()
+    if any(config.fields.get(key) is not True for key in ("enabled", "publicReadEnabled", "writesEnabled")):
+        raise Unavailable()
+    birth = generation.fields.get("createdAtMs")
+    if type(birth) is not int or not 0 < birth <= actor.auth_time_seconds * 1000:
+        raise Unavailable()
+    stamp = head.fields.get("committedAt")
+    head_shape = {"schema": 1, "operationId": candidate_nonce, "committedAt": stamp}
+    data = source.fields
+    if (type(stamp) is not Timestamp or type(head.fields.get("schema")) is not int
+            or type(receipt.fields.get("schema")) is not int
+            or head.fields != head_shape
+            or receipt.fields != head_shape | {"designId": design, "action": "publish"}
+            or not head.version == receipt.version == source.version
+            or data.get("ownerUid") != uid or data.get("slot") != str(slot) or data.get("status") != "published"
+            or data.get("updatedAt") != stamp or data.get("publishedAt") != stamp):
+        raise Unavailable()
+    links = resolve_regular_links(design, birth, candidate_nonce, source.version)
+    final, pointer, png = db.read(txn, links.final, links.pointer, links.png, require_complete=True)
+    gate_versions = tuple(None if doc is None else doc.version for doc in (generation, config, *gates))
+    if any(v is not None and not _version(v) for v in gate_versions):
+        raise Unavailable()
+    return _Observed(links, ReadEvidence(links.work, _row(source), True, True,
+                                         _row(final), _row(pointer), _row(png)), gate_versions)
+
+
+def observe_regular_first_publication(db, txn, actor, *, slot, candidate_nonce, enabled=False):
+    """Read one snapshot; caller must not expose the private candidate or diagnostics."""
+    return _observe(db, txn, actor, slot=slot, candidate_nonce=candidate_nonce, enabled=enabled)
+
+
+def render_observed_regular(observed, *, render_png, enabled=False):
+    """Outside transactions only; use the reviewed normalized PNG adapter."""
+    if type(observed) is not _Observed or enabled is not True:
+        raise Unavailable()
+    candidate = render_candidate(observed.evidence, render_png=render_png, enabled=True)
+    return RegularPreparedRender(candidate, observed.gate_versions)
+
+
+MAX_REGULAR_PROFILE_BYTES = 2048
+
+
+def _canonical_regular_profile(record):
+    profile = vector_profile(record, owner_visible=True)
+    canonical = json.dumps(json.loads(profile), sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
+    if not 1 <= len(canonical) <= MAX_REGULAR_PROFILE_BYTES:
+        raise Unavailable()
+    return canonical
+
+
+def _profile_sidecar(work, profile):
+    return {"schema": 1, "operationId": work.operation, "mime": "application/json",
+            "profile": profile, "profileSha256": sha256(profile).hexdigest()}
+
+
+def _stored_profile(doc, version, expected):
+    if (doc is None or doc.version != version or type(doc.fields.get("schema")) is not int
+            or type(doc.fields.get("profile")) is not bytes or doc.fields != expected):
+        raise Unavailable()
+    return doc.fields["profile"]
+
+
+def prepare_regular_first_writes(
+    db, txn, actor, prepared, *, slot, candidate_nonce, stable_slot_candidate, enabled=False, gallery_delivery=False,
+    creator_enrollment=False,
+):
+    """Atomic first create, including private slot binding; never returns a public receipt."""
+    if (type(prepared) is not RegularPreparedRender or enabled is not True
+            or not _hex(stable_slot_candidate)):
+        raise Unavailable()
+    current = _observe(db, txn, actor, slot=slot, candidate_nonce=candidate_nonce, enabled=True)
+    if current.gate_versions != prepared.gate_versions:
+        raise Unavailable()
+    plan = prepare_first_create(prepared.candidate, current.evidence, enabled=True)
+    # This deterministic locator is strictly private; it is not the random stable ID.
+    design = f"{actor.uid}_{slot}"
+    path = ("regularGalleryStableSlots", _opaque("pointify-regular-private-slot-v1", design))
+    (binding,) = db.read(txn, path, require_complete=True)
+    work = current.links.work
+    # A reused account must never claim a leftover first-publish aggregate from an earlier era.
+    try:
+        committed = datetime.fromisoformat(current.evidence.source.version)
+    except ValueError:
+        raise Unavailable() from None
+    epoch_offset = committed - datetime(1970, 1, 1, tzinfo=timezone.utc)
+    committed_ms = (epoch_offset.days * 86400 + epoch_offset.seconds) * 1000 + epoch_offset.microseconds // 1000
+    if committed_ms < work.auth_generation:
+        raise Unavailable()
+    expected = {
+        "schema": 1,
+        "designId": design,
+        "authGeneration": work.auth_generation,
+        "incarnation": work.incarnation,
+        "operationId": work.operation,
+        "sourceVersion": current.evidence.source.version,
+        "pngSha256": prepared.candidate.png_digest,
+    }
+    profile = _canonical_regular_profile(current.evidence.source.fields)
+    profile_path = ("regularGalleryCanonicalProfile", work.operation)
+    (saved_profile,) = db.read(txn, profile_path, require_complete=True)
+    profile_sidecar = _profile_sidecar(work, profile)
+    if profile_sidecar["profileSha256"] != prepared.candidate.vector_digest:
+        raise Unavailable()
+    if binding is not None:
+        stable_id = binding.fields.get("stableId")
+        if (plan is not None or not _hex(stable_id) or type(binding.fields.get("schema")) is not int
+                or type(binding.fields.get("authGeneration")) is not int
+                or binding.fields != expected | {"stableId": stable_id}
+                or binding.version != current.evidence.final.version):
+            raise Unavailable()
+        reverse_path = ("regularGalleryStableReverse", stable_id)
+        (reverse,) = db.read(txn, reverse_path, require_complete=True)
+        if (reverse is None or reverse.version != binding.version or type(reverse.fields.get("schema")) is not int
+                or reverse.fields != {"schema": 1, "bindingKey": path[1]}):
+            raise Unavailable()
+        # Compatible legacy retry: never backfill a profile or claim stored bytes when none exists.
+        if saved_profile is not None:
+            _stored_profile(saved_profile, binding.version, profile_sidecar)
+        return []
+    if plan is None or saved_profile is not None:
+        # Older finalized groups without the original atomic binding are not silently backfilled.
+        raise Unavailable()
+    reverse_path = ("regularGalleryStableReverse", stable_slot_candidate)
+    (reverse,) = db.read(txn, reverse_path, require_complete=True)
+    if reverse is not None:
+        raise Unavailable()
+    writes = [db.write(target, data, exists=False) for target, data in (
+        (current.links.final, plan.final),
+        (current.links.pointer, plan.pointer),
+        (current.links.png, plan.sidecar),
+        (path, expected | {"stableId": stable_slot_candidate}),
+        (reverse_path, {"schema": 1, "bindingKey": path[1]}),
+        (profile_path, profile_sidecar),
+    )]
+    if gallery_delivery is True:
+        writes += _pending_regular_delivery(
+            db, txn, stable_slot_candidate, current.evidence.source.version, "current", require_new=True,
+        )
+    if creator_enrollment is True:
+        from creator_portfolio_enrollment import capture_creator_enrollment
+        _, creator_writes = capture_creator_enrollment(
+            db, txn, uid=actor.uid, expected_generation=work.auth_generation,
+            verified_publication_origin=current.evidence.source.fields.get("createdAt"),
+        )
+        writes += creator_writes
+    return writes
+
+
+INCARNATION_HINT = re.compile(r"([1-9][0-9]{0,10}):(0|[1-9][0-9]{0,8})")
+
+
+def _canonical_instant(value):
+    if not _version(value):
+        raise Unavailable()
+    base, fraction = (value[:-1].split(".", 1) + [""])[:2]
+    try:
+        seconds = datetime.fromisoformat(base).replace(tzinfo=timezone.utc)
+    except ValueError:
+        raise Unavailable() from None
+    delta = seconds - datetime(1970, 1, 1, tzinfo=timezone.utc)
+    return delta.days * 86400 + delta.seconds, int(fraction.ljust(9, "0"))
+
+
+PUBLIC_CREATOR_ALIAS = re.compile(r"[a-f0-9]{32}")
+PUBLIC_CREATOR_HANDLE = re.compile(
+    r"(cosmic|lunar|swift|amber|mint|nova|quiet|solar|pixel|misty|coral|cloud|glow|silver|frost|velvet)"
+    r"_(otter|fox|owl|panda|gecko|moth|comet|mouse|finch|robot|quokka|koala|rabbit|whale|lynx|frog)_[0-9]{4}"
+)
+
+
+def _reviewed_creator_alias(db, txn, alias, *, uid, birth, config, vector, owner):
+    """A reviewed private hint is only a selector; use the established creator-binding shape."""
+    if (type(alias) is not str or PUBLIC_CREATOR_ALIAS.fullmatch(alias) is None
+            or config.get("publicCreatorSplitEnabled") is not True):
+        return None
+    binding, public, profile = db.read(
+        txn, ("publicCreatorIndexBindings", alias), ("publicCreatorProfiles", alias),
+        ("profiles", uid), require_complete=True,
+    )
+    if any(row is None for row in (binding, public, profile)):
+        return None
+    fields = binding.fields
+    items = fields.get("items")
+    handle = profile.fields.get("handle")
+    if (set(fields) != {"schema", "uid", "generation", "vectorMarker", "ownerMarker", "items"}
+            or type(fields.get("schema")) is not int or fields["schema"] != 1 or fields["uid"] != uid
+            or type(fields["generation"]) is not int or fields["generation"] != birth
+            or fields["vectorMarker"] is not (vector is not None) or fields["ownerMarker"] is not (owner is not None)
+            or any(row is not None and row.fields.get("state") != "visible" for row in (vector, owner))
+            or type(items) is not list or not 1 <= len(items) <= 2
+            or any(type(item) is not str or PUBLIC_CREATOR_ALIAS.fullmatch(item) is None for item in items)
+            or len(set(items)) != len(items)
+            or type(handle) is not str or PUBLIC_CREATOR_HANDLE.fullmatch(handle) is None
+            or profile.fields.get("displayName") != handle
+            or public.fields != {"alias": alias, "name": "@" + handle, "items": items}):
+        return None
+    return alias
+
+
+def _public_descriptor(stable_id, published_at):
+    seconds, nanos = _canonical_instant(published_at)
+    date = datetime.fromtimestamp(seconds, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+    return {
+        "kind": "vector",
+        "stem": "cursor-" + _opaque("pointify-regular-descriptor-stem-v1", stable_id),
+        # This is the existing Regular caption whitelist default. Do not adopt user text or legacy curated names.
+        "caption": "Vector",
+        "publishedAt": f"{date}.{nanos:09d}Z",
+    }
+
+
+def _observe_regular_visibility(
+    db, txn, uid, slot, *, hint=None, actor_auth_ms=None, binding_version=None,
+    with_assets=False, with_descriptor=False, creator_alias_hint=None,
+):
+    design = f"{uid}_{slot}"
+    parent, erase = native_erasure_operation_path(uid)
+    owner_key = sha256(uid.encode("ascii")).hexdigest()
+    binding_path = ("regularGalleryStableSlots", _opaque("pointify-regular-private-slot-v1", design))
+    head, source, generation, config, binding, *gates = db.read(
+        txn, ("regularGalleryHeads", design), ("designs", design),
+        ("communityAccountErasureAccountGenerations", uid), ("config", "community"), binding_path,
+        (parent, erase), (parent, erase.upper()),
+        ("communityAccountErasureOwnerFences", erase), ("communityAccountErasureOwnerFences", erase.upper()),
+        ("communityVectorAccountVisibility", uid), ("communityVectorOwnerVisibility", uid),
+        ("communityAccountVisibility", owner_key), require_complete=True,
+    )
+    if (any(row is None for row in (head, source, generation, config, binding))
+            or any(row is not None for row in gates[:4])
+            or any(row is not None and row.fields.get("state") != "visible" for row in gates[4:])
+            or any(config.fields.get(key) is not True for key in ("enabled", "publicReadEnabled", "writesEnabled"))):
+        raise Unavailable()
+    birth = generation.fields.get("createdAtMs")
+    nonce, published = head.fields.get("operationId"), head.fields.get("committedAt")
+    created, changed = (source.fields.get(key) for key in ("createdAt", "updatedAt"))
+    if (type(birth) is not int or not 0 < birth < 10**15
+            or (actor_auth_ms is not None and birth > actor_auth_ms)
+            or type(published) is not Timestamp or type(created) is not Timestamp or type(changed) is not Timestamp
+            or not _hex(nonce) or type(head.fields.get("schema")) is not int
+            or head.fields != {"schema": 1, "operationId": nonce, "committedAt": published}
+            or _canonical_instant(published.value) != _canonical_instant(head.version)
+            or _canonical_instant(changed.value) != _canonical_instant(source.version)
+            or (hint is not None and _canonical_instant(created.value) != hint)
+            or _canonical_instant(created.value) > _canonical_instant(head.version)
+            or _canonical_instant(head.version) > _canonical_instant(source.version)):
+        raise Unavailable()
+    secs, nanos = _canonical_instant(head.version)
+    if secs * 1000 + nanos // 1_000_000 < birth:
+        raise Unavailable()
+    data = source.fields
+    if (data.get("ownerUid") != uid or data.get("slot") != str(slot)
+            or type(data.get("version")) is not int or data["version"] != 1 or data.get("hasImage") is not False
+            or data.get("publishedAt") != published):
+        raise Unavailable()
+    links = resolve_regular_links(design, birth, nonce, head.version)
+    work, fields = links.work, binding.fields
+    stable, png_hash = fields.get("stableId"), fields.get("pngSha256")
+    if (not _hex(stable) or not _hex(png_hash) or type(fields.get("schema")) is not int
+            or type(fields.get("authGeneration")) is not int or not _version(binding.version)
+            or (binding_version is not None and binding.version != binding_version)
+            or fields != {"schema": 1, "designId": design, "authGeneration": birth, "incarnation": work.incarnation,
+                          "operationId": work.operation, "sourceVersion": head.version, "pngSha256": png_hash,
+                          "stableId": stable}):
+        raise Unavailable()
+    (receipt,) = db.read(txn, ("regularGalleryOperations", nonce), require_complete=True)
+    if (receipt is None or receipt.version != head.version or type(receipt.fields.get("schema")) is not int
+            or receipt.fields != head.fields | {"action": "publish", "designId": design}):
+        raise Unavailable()
+
+    proof = data.get("ownerManualHide")
+    sanitized = {"stableId": stable}
+    assets = {}
+    if data.get("status") == "hidden":
+        if (type(proof) is not dict or set(proof) != {"prior", "generationMs", "incarnation", "hiddenAt"}
+                or proof["prior"] != "published" or proof["incarnation"] != created or proof["hiddenAt"] != changed
+                or (proof["generationMs"] is not None
+                    and (type(proof["generationMs"]) is not int or proof["generationMs"] != birth))):
+            raise Unavailable()
+        sanitized["visibility"] = "retired"
+    elif data.get("status") == "published" and "ownerManualHide" not in data:
+        final, pointer, png = db.read(txn, links.final, links.pointer, links.png, require_complete=True)
+        if (final is None or final.version != binding.version or final.fields.get("pngSha256") != png_hash):
+            raise Unavailable()
+        profile = _canonical_regular_profile(data)
+        png_bytes = verify_original_regular_png(
+            _row(final), _row(pointer), _row(png),
+            operation=work.operation, publication_key=work.publication_key, incarnation=work.incarnation,
+            generation=birth, original_version=head.version, current_profile=profile,
+        )
+        sidecar = _profile_sidecar(work, profile)
+        sanitized.update(visibility="current", pngSha256=png_hash, profileSha256=sidecar["profileSha256"])
+        if with_assets:
+            (stored,) = db.read(txn, ("regularGalleryCanonicalProfile", work.operation), require_complete=True)
+            assets = {"png": png_bytes, "profile": _stored_profile(stored, binding.version, sidecar)}
+        if with_descriptor:
+            descriptor = _public_descriptor(stable, published.value)
+            alias = _reviewed_creator_alias(
+                db, txn, creator_alias_hint, uid=uid, birth=birth, config=config.fields,
+                vector=gates[4], owner=gates[5],
+            )
+            if alias is not None:
+                descriptor["creatorAlias"] = alias
+            assets["descriptor"] = descriptor
+    else:
+        raise Unavailable()
+    return sanitized, assets, source.version
+
+
+def _regular_owner_visibility(db, txn, actor, *, slot, incarnation_hint, enabled):
+    """Owner wake reconciles current authority, never an exact client event. No public output."""
+    if (enabled is not True or getattr(db, "prefix", None) != PREFIX
+            or type(txn) is not str or not txn or type(actor) is not VerifiedRegularOwner
+            or actor.email_verified is not True or type(actor.uid) is not str or not UID.fullmatch(actor.uid)
+            or type(actor.auth_time_seconds) is not int or not 0 < actor.auth_time_seconds <= int(time.time())
+            or type(slot) is not int or not 1 <= slot <= 10 or type(incarnation_hint) is not str):
+        raise Unavailable()
+    hint = INCARNATION_HINT.fullmatch(incarnation_hint)
+    if hint is None:
+        raise Unavailable()
+    return _observe_regular_visibility(
+        db, txn, actor.uid, slot, hint=tuple(map(int, hint.groups())),
+        actor_auth_ms=actor.auth_time_seconds * 1000,
+    )
+
+
+def prepare_regular_reconcile(db, txn, actor, *, slot, incarnation_hint, enabled=False):
+    sanitized, _, _ = _regular_owner_visibility(
+        db, txn, actor, slot=slot, incarnation_hint=incarnation_hint, enabled=enabled,
+    )
+    return _regular_visibility_writes(db, txn, sanitized)
+
+
+def prepare_regular_reconcile_delivery(db, txn, actor, *, slot, incarnation_hint, enabled=False):
+    """Authorizes the owner and atomically coalesces their latest revision for delivery."""
+    sanitized, _, source_version = _regular_owner_visibility(
+        db, txn, actor, slot=slot, incarnation_hint=incarnation_hint, enabled=enabled,
+    )
+    stable = sanitized["stableId"]
+    writes = _regular_visibility_writes(db, txn, sanitized)
+    writes += _pending_regular_delivery(db, txn, stable, source_version, sanitized["visibility"])
+    return stable, writes
+
+
+def _regular_visibility_writes(db, txn, sanitized):
+    # Private until an independently reviewed consumer is enabled. Reconciliation never returns these fields.
+    stable = sanitized["stableId"]
+    path = ("regularGalleryStableVisibility", stable)
+    (before,) = db.read(txn, path, require_complete=True)
+    if before is None:
+        return [db.write(path, sanitized | {"revision": 1}, exists=False)]
+    prior = before.fields
+    revision = prior.get("revision")
+    state = prior.get("visibility")
+    expected_keys = {"stableId", "visibility", "revision"}
+    if state == "current":
+        expected_keys |= {"pngSha256", "profileSha256"}
+    if (set(prior) != expected_keys or prior.get("stableId") != stable or state not in ("current", "retired")
+            or type(revision) is not int or not 0 < revision < 2**63 - 1 or not _version(before.version)
+            or (state == "current" and not all(_hex(prior[k]) for k in ("pngSha256", "profileSha256")))):
+        raise Unavailable()
+    if prior == sanitized | {"revision": revision}:
+        return []
+    return [db.write(path, sanitized | {"revision": revision + 1}, version=before.version)]
+
+
+def read_trusted_regular_stable_visibility(db, stable_id, *, enabled=False):
+    """Internal digest-only trusted read, not an HTTP/WIF authorizer."""
+    return _read_regular_stable_snapshot(db, stable_id, enabled=enabled, with_assets=False)
+
+
+def read_trusted_regular_stable_assets(db, stable_id, *, enabled=False):
+    """Internal trusted bytes only: exact stored assets, never fallback render or reconstruction."""
+    return _read_regular_stable_snapshot(db, stable_id, enabled=enabled, with_assets=True)
+
+
+def read_trusted_regular_public_descriptor(db, stable_id, *, creator_alias_hint=None, enabled=False):
+    """Internal public-safe metadata only; never discover or expose a disallowed creator alias."""
+    return _read_regular_stable_snapshot(
+        db, stable_id, enabled=enabled, with_assets=False,
+        with_descriptor=True, creator_alias_hint=creator_alias_hint,
+    )
+
+
+def read_trusted_regular_stable_asset_descriptor(db, stable_id, *, creator_alias_hint=None, enabled=False):
+    """Exact saved bytes and independently checked descriptor in one authoritative snapshot."""
+    return _read_regular_stable_snapshot(
+        db, stable_id, enabled=enabled, with_assets=True,
+        with_descriptor=True, creator_alias_hint=creator_alias_hint,
+    )
+
+
+def read_current_regular_catalog_assets(db, txn, design, *, source_version, published_at):
+    """Resolve an already reviewed catalog item without starting a second transaction.
+
+    Private server seam only: neither a catalog enumeration nor a grant to
+    publish. A missing legacy artifact or version/date mismatch stops output.
+    """
+    if (getattr(db, "prefix", None) != PREFIX or type(design) is not str
+            or DESIGN.fullmatch(design) is None or not _version(source_version)):
+        raise Unavailable()
+    stamp = _canonical_instant(published_at)
+    key = _opaque("pointify-regular-private-slot-v1", design)
+    (binding,) = db.read(txn, ("regularGalleryStableSlots", key), require_complete=True)
+    stable_id = binding.fields.get("stableId") if binding else None
+    if not _hex(stable_id):
+        raise Unavailable()
+    observed, assets, current_version = _observe_regular_stable(
+        db, txn, stable_id, with_assets=True, with_descriptor=True, expected_binding_key=key,
+    )
+    if _canonical_instant(current_version) != _canonical_instant(source_version):
+        raise Unavailable()
+    record = {name: value for name, value in observed.items() if name != "stableId"} | assets
+    if (record["visibility"] != "current"
+            or _canonical_instant(record["descriptor"]["publishedAt"]) != stamp):
+        raise Unavailable()
+    return record
+
+
+def _read_regular_stable_snapshot(
+    db, stable_id, *, enabled, with_assets, with_descriptor=False, creator_alias_hint=None,
+):
+    if enabled is not True or getattr(db, "prefix", None) != PREFIX or not _hex(stable_id):
+        raise Unavailable()
+
+    def read(txn):
+        observed, assets, _ = _observe_regular_stable(
+            db, txn, stable_id, with_assets=with_assets, with_descriptor=with_descriptor,
+            creator_alias_hint=creator_alias_hint,
+        )
+        return {k: v for k, v in observed.items() if k != "stableId"} | assets, []
+
+    return db.transact(read, read_only=True)
+
+
+def _observe_regular_stable(db, txn, stable_id, *, with_assets=False, with_descriptor=False, creator_alias_hint=None,
+                            expected_binding_key=None):
+    (reverse,) = db.read(txn, ("regularGalleryStableReverse", stable_id), require_complete=True)
+    if (reverse is None or not _version(reverse.version) or type(reverse.fields.get("schema")) is not int
+            or set(reverse.fields) != {"schema", "bindingKey"} or reverse.fields["schema"] != 1
+            or not _hex(reverse.fields["bindingKey"])):
+        raise Unavailable()
+    binding_key = reverse.fields["bindingKey"]
+    if expected_binding_key is not None and binding_key != expected_binding_key:
+        raise Unavailable()
+    (binding,) = db.read(txn, ("regularGalleryStableSlots", binding_key), require_complete=True)
+    if binding is None or binding.version != reverse.version or binding.fields.get("stableId") != stable_id:
+        raise Unavailable()
+    design = binding.fields.get("designId")
+    match = DESIGN.fullmatch(design) if type(design) is str else None
+    if match is None or _opaque("pointify-regular-private-slot-v1", design) != binding_key:
+        raise Unavailable()
+    observed, assets, source_version = _observe_regular_visibility(
+        db, txn, match[1], int(match[2]), binding_version=binding.version, with_assets=with_assets,
+        with_descriptor=with_descriptor, creator_alias_hint=creator_alias_hint,
+    )
+    if observed["stableId"] != stable_id:
+        raise Unavailable()
+    return observed, assets, source_version
+
+
+def _delivery_path(stable):
+    if not _hex(stable):
+        raise Unavailable()
+    return ("regularGalleryDelivery", stable)
+
+
+def _delivery_row(row, stable):
+    if row is None:
+        return None
+    d = row.fields
+    if (set(d) != {"schema", "stableId", "sourceVersion", "visibility", "revision", "state"}
+            or type(d.get("schema")) is not int or d["schema"] != 1 or d["stableId"] != stable
+            or not _version(row.version) or not _version(d["sourceVersion"])
+            or d["visibility"] not in ("current", "retired")
+            or d["state"] not in ("pending", "accepted")
+            or type(d["revision"]) is not int or not 0 < d["revision"] < 2**63 - 1):
+        raise Unavailable()
+    return d
+
+
+def _pending_regular_delivery(db, txn, stable, source_version, visibility, *, require_new=False):
+    path = _delivery_path(stable)
+    (before,) = db.read(txn, path, require_complete=True)
+    prior = _delivery_row(before, stable)
+    if prior is not None:
+        if require_new or _canonical_instant(prior["sourceVersion"]) > _canonical_instant(source_version):
+            raise Unavailable()
+        if prior["sourceVersion"] == source_version:
+            if prior["visibility"] != visibility:
+                raise Unavailable()
+            return []
+    pending = {"schema": 1, "stableId": stable, "sourceVersion": source_version,
+               "visibility": visibility, "revision": 1 if prior is None else prior["revision"] + 1,
+               "state": "pending"}
+    if before is None:
+        return [db.write(path, pending, exists=False)]
+    return [db.write(path, pending, version=before.version)]
+
+
+def _observe_regular_delivery(db, txn, stable):
+    observed, _, source_version = _observe_regular_stable(db, txn, stable)
+    (row,) = db.read(txn, _delivery_path(stable), require_complete=True)
+    pending = _delivery_row(row, stable)
+    if (pending is None or pending["sourceVersion"] != source_version
+            or pending["visibility"] != observed["visibility"]):
+        raise Unavailable()
+    return row
+
+
+def attempt_regular_delivery(db, stable, dispatch):
+    """One on-demand attempt. Accepted means workflow acknowledged, not published."""
+    if not callable(dispatch) or not _hex(stable) or getattr(db, "prefix", None) != PREFIX:
+        return "pending"
+    try:
+        chosen = db.transact(lambda tx: (_observe_regular_delivery(db, tx, stable), []), read_only=True)
+        if chosen.fields["state"] == "accepted":
+            return "accepted"
+        if dispatch({"kind": "regular", "stableId": stable}) is not True:
+            return "pending"
+
+        def acknowledge(tx):
+            current = _observe_regular_delivery(db, tx, stable)
+            if current.version != chosen.version or current.fields != chosen.fields:
+                # A different/newer revision must not be acknowledged by this response.
+                same_revision = current.fields == chosen.fields | {"state": "accepted"}
+                return ("accepted" if same_revision else "pending"), []
+            return "accepted", [db.write(
+                _delivery_path(stable), current.fields | {"state": "accepted"}, version=chosen.version,
+            )]
+
+        return db.transact(acknowledge)
+    except Exception:
+        # Ambiguous/replaced authority and transport failure remain pending. Never log selectors or creds.
+        return "pending"

@@ -385,7 +385,7 @@
     <string name="backup_recent_account_designs">Diseños de tu cuenta</string>
     <string name="backup_recent_account_designs_hint">Estos diseños se conservan en tu cuenta. Elige uno para copiarlo a este dispositivo.</string>
     <string name="backup_copy_account_design">Copiar %1$s a este dispositivo</string>
-    <string name="backup_named_active">Perfil activo: %1$s</string>
+    <string name="backup_named_active">Los nuevos guardados se sincronizan con el perfil privado: %1$s</string>
     <string name="backup_named_sync_failed">No se pudo sincronizar el perfil. Tus diseños del dispositivo no han cambiado.</string>
     <string name="backup_named_new">Nuevo perfil de cuenta</string>
     <string name="backup_named_name">Nombre del perfil</string>
@@ -393,4 +393,10 @@
     <string name="backup_named_pending_unstored">El diseño está en tu dispositivo, pero no se pudo poner en cola.</string>
     <string name="backup_named_pending_conflict">Un diseño también cambió en tu cuenta. No se reemplazó la copia de tu dispositivo.</string>
     <string name="backup_named_start">Activar sincronización de perfiles</string>
+    <string name="backup_named_retry">Reintentar la sincronización de perfiles</string>
+    <string name="ui_generated_size_summary">Imagen generada por IA · Tamaño %1$d</string>
+    <string name="ui_image_size_summary">Imagen · Tamaño %1$d</string>
+    <string name="editor_community_imported_unavailable">No se pueden publicar imágenes importadas en la comunidad.</string>
+    <string name="editor_community_generated_unavailable">Vuelve a generar la imagen y compártela desde el diseñador con IA.</string>
+    <string name="studio_community_not_verified">No se pudo confirmar la publicación.</string>
 </resources>

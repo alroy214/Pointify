@@ -7,10 +7,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
 import androidx.test.platform.app.InstrumentationRegistry
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.SavedPointer
@@ -21,8 +18,11 @@ import com.alroy.pointify.core.StudioStore
 import java.io.File
 import java.io.IOException
 import java.util.UUID
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -43,9 +43,9 @@ class NamedCursorSyncTest {
         var mounted: NamedCursorSync? = null
         val online = mutableStateOf(true)
         mount(service, images, online) { mounted = it }
-        startFromControls(service)
+        compose.waitUntil(8_000) { mounted?.selected != null }
         val first = compose.runOnIdle { checkNotNull(mounted) }
-        compose.waitUntil(8_000) { first.selected != null }
+        assertEquals(1, service.writes)
         val before = runBlocking { store.states.first() }
         val persistence = StudioPersistence(store, first::captureSave)
         val expected = "Restored fixture"
@@ -102,14 +102,59 @@ class NamedCursorSyncTest {
         compose.runOnIdle { online.value = true }
     }
 
-    private fun startFromControls(service: FakeNamedGateway) {
-        val tag = "named-cursor-sync-start"
-        compose.waitUntil(8_000) {
-            compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
-        }
+    @Test
+    fun verifiedSignInInitializesAutomaticallyAndLeavesLocalDesignsUntouched() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val before = runBlocking { StudioStore(context).states.first() }
+        val service = FakeNamedGateway().also { it.session.value = null }
+        var mounted: NamedCursorSync? = null
+        mount(service, LocalImages(context), mutableStateOf(true)) { mounted = it }
+        compose.waitForIdle()
         assertEquals(0, service.writes)
-        compose.onNodeWithTag(tag).performClick()
-        compose.waitUntil(8_000) { service.writes == 1 }
+        compose.runOnIdle { service.session.value = CloudBackupSession() }
+        compose.waitUntil(8_000) { mounted?.selected != null }
+        assertEquals(1, service.writes)
+        assertEquals(before, runBlocking { StudioStore(context).states.first() })
+    }
+
+    @Test
+    fun anExistingBankIsNotReplacedAndEachProfileCanBeSelected() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val service = FakeNamedGateway()
+        val ids = List(2) { UUID.randomUUID() }
+        val archive = encodeNamedArchive(StudioBackups.capture(StudioState())) { error("No image") }
+        service.backup = CloudBackupSnapshot(
+            object : CloudBackupRevision {},
+            NamedCursorBank.write(
+                ids.mapIndexed { index, id ->
+                    NamedCursorProfile(id, "Profile ${index + 1}", archive)
+                },
+                service.account
+            )
+        )
+        var mounted: NamedCursorSync? = null
+        mount(service, LocalImages(context), mutableStateOf(true)) { mounted = it }
+        compose.waitUntil(8_000) { mounted?.profiles?.size == 2 }
+        val sync = compose.runOnIdle { checkNotNull(mounted) }
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        assertEquals(0, service.writes)
+        ids.forEachIndexed { index, id ->
+            instrumentation.runOnMainSync {
+                CoroutineScope(Dispatchers.Main).launch { sync.select(id) }
+            }
+            compose.waitUntil(8_000) { sync.selected == id }
+            val save = compose.runOnIdle { checkNotNull(sync.captureSave()) }
+            val cursor =
+                SavedPointer(UUID.randomUUID().toString(), "Saved $index", StudioState().draft)
+            runBlocking { save(cursor) }
+            compose.waitUntil(8_000) { service.writes == index + 1 && sync.pending == 0 }
+        }
+        val profiles = NamedCursorBank.read(checkNotNull(service.backup).bytes, service.account)
+        assertEquals(ids, profiles.map { it.id })
+        assertEquals(
+            listOf("Saved 0", "Saved 1"),
+            profiles.map { it.archive().metadata.saved.single().name }
+        )
     }
 
     private fun mount(

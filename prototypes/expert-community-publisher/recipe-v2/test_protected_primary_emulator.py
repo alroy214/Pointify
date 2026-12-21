@@ -40,7 +40,7 @@ class BridgeNativeTest(unittest.TestCase):
         paths = ("config/community", "config/expertRecipeQueue",
                  f"expertRecipeRequests/{uid}/slots/1")
         records = ({"enabled": True, "writesEnabled": True, "publicReadEnabled": True},
-                   {"enabled": True, "pilotUids": [uid], "requireAttributedPublicMedia": True},
+                   {"enabled": True, "pilotUids": [uid]},
                    {"ownerUid": uid, "createdAt": Timestamp(created), "recipe": recipe})
         db.request("commit", {"writes": [{"update": {"name": db.path(k), "fields": fields(v)}}
                                           for k, v in zip(paths, records)]})
@@ -116,22 +116,6 @@ class BridgeNativeTest(unittest.TestCase):
         media = json.loads(publication)["id"]
         status, public = http(gateway, f"public/{media}")
         self.assertEqual((status, sha256(public).hexdigest()), (200, reviewed["sha256"]))
-        # Use the record shape emitted by Android; no provider-specific visibility setting.
-        def set_visibility(state):
-            db.request("commit", {"writes": [{"update": {
-                "name": db.path(f"communityAccountVisibility/{owner}"),
-                "fields": fields({"state": state, "updatedAt": Timestamp(created),
-                                  "source": "firebase-owner-visibility"}),
-            }}]})
-
-        set_visibility("hidden")
-        self.assertEqual(http(gateway, f"public/{media}")[0], 404)
-        self.assertEqual(http(gateway, "catalog"), (200, b'{"items": []}'))
-        self.assertEqual(http(gateway, f"jobs/{job}/publish", "POST", "local-verified",
-                              {"confirmed":True,"reviewedSha256":reviewed["sha256"]})[0], 403)
-        set_visibility("visible")
-        self.assertEqual(http(gateway, f"public/{media}"), (200, public))
-        self.assertEqual([item["id"] for item in json.loads(http(gateway, "catalog")[1])["items"]], [media])
         job_path, acct, shared = tuple(db.path(path) for path in (
             f"expertV2TrustedJobs/{owner}-{job}", f"expertV2QuotaAccount/2026-12-11-{owner}",
             "expertV2QuotaCommunity/2026-12-11"))

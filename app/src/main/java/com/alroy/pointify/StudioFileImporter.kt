@@ -6,6 +6,7 @@ import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.ProfileFiles
 import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.core.StudioStore
+import com.alroy.pointify.core.importUserBytes
 import com.alroy.pointify.engine.CursorGif
 import java.io.IOException
 import kotlin.coroutines.coroutineContext
@@ -63,7 +64,7 @@ internal class StudioFileImporter(
         }
 
     private suspend fun importStaticFile(bytes: ByteArray): StudioImportResult.Image = try {
-        StudioImportResult.Image(importImageWith { images.importBytes(bytes) })
+        StudioImportResult.Image(importImageWith { images.importUserBytes(bytes) })
     } catch (error: IOException) {
         throw StudioStaticImageImportFailure(error)
     } catch (error: IllegalArgumentException) {

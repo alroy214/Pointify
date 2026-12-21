@@ -1,5 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="micro_pointer_option">סמן קטן</string>
-    <string name="micro_pointer_hint">קצה החץ הוא נקודת הלחיצה.</string>
+    <string name="micro_pointer_hint">קצה הסימן הוא נקודת הלחיצה.</string>
+    <string name="micro_pointer_rounded">סמן מעוגל</string>
+    <string name="micro_pointer_size">גודל הסמן הקטן</string>
+    <string name="micro_pointer_shape">צורת הסמן הקטן</string>
+    <string name="micro_pointer_arrow">חץ</string>
+    <string name="micro_pointer_dot">נקודה</string>
+    <string name="micro_pointer_diamond">יהלום</string>
+    <string name="micro_pointer_from_library">הוספה מהסמנים שלי</string>
+    <string name="micro_pointer_library_hint">בחר סמן ששמרת.</string>
+    <string name="micro_pointer_click_guide">הטבעת מסמנת את נקודת הלחיצה.</string>
+    <string name="micro_pointer_inception">מצב אינספשן</string>
+    <string name="micro_pointer_preview">תצוגה מקדימה של הסמן הקטן</string>
 </resources>

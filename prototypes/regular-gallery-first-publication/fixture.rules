@@ -1,0 +1,74 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Synthetic fixture only. These minimal predicates are NOT the deployed Rules.
+    function verifiedAccess() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+    function owner(uid) {
+      return verifiedAccess() && request.auth.uid == uid;
+    }
+    function ownSlot(id) {
+      return verifiedAccess() && id.matches('^' + request.auth.uid + '_([1-9]|10)$');
+    }
+    function nativeErasureGenerationPath(uid) {
+      return /databases/$(database)/documents/communityAccountErasureAccountGenerations/$(uid);
+    }
+    function fixtureWritesAllowed() {
+      return verifiedAccess()
+        && get(/databases/$(database)/documents/fixtureConfig/community).data.writesEnabled == true
+        && !existsAfter(/databases/$(database)/documents/fixtureErasure/$(request.auth.uid))
+        && !existsAfter(/databases/$(database)/documents/fixtureHidden/$(request.auth.uid));
+    }
+    function vectorFirstPublicationTime(before, after) {
+      // Model compatibility only: existing owners may submit an old status-only write.
+      return !('publishedAt' in before)
+        && (!('publishedAt' in after) || after.publishedAt == request.time);
+    }
+    match /designs/{id} {
+      allow update: if fixtureWritesAllowed() && ownSlot(id) && owner(resource.data.ownerUid)
+        && resource.data.status == 'draft' && request.resource.data.status == 'published'
+        && resource.data.hasImage == false && request.resource.data.hasImage == false
+        && request.resource.data.updatedAt == request.time
+        && vectorFirstPublicationTime(resource.data, request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['status', 'updatedAt', 'publishedAt']);
+    }
+
+    // Synthetic model of the combined app's existing reversible owner transition.
+    // Not the deployed composite rules; no permission to delete any document.
+    function fixtureManualVisibility(id) {
+      let before = resource.data;
+      let after = request.resource.data;
+      let changed = after.diff(before).affectedKeys();
+      return fixtureWritesAllowed() && ownSlot(id) && owner(before.ownerUid)
+        && before.version == 1 && before.hasImage == false
+        && changed.hasOnly(['status', 'updatedAt', 'ownerManualHide'])
+        && after.updatedAt == request.time
+        && (fixtureManualHide(before, after) || fixtureManualRestore(before, after));
+    }
+    function fixtureManualHide(before, after) {
+      let proof = after.ownerManualHide;
+      return (before.status == 'published' || before.status == 'draft')
+        && !('ownerManualHide' in before) && after.status == 'hidden'
+        && proof.keys().hasOnly(['prior', 'generationMs', 'incarnation', 'hiddenAt'])
+        && proof.prior == before.status && proof.incarnation == before.createdAt
+        && proof.hiddenAt == request.time
+        && (proof.generationMs == null ||
+            proof.generationMs == get(nativeErasureGenerationPath(before.ownerUid)).data.createdAtMs);
+    }
+    function fixtureManualRestore(before, after) {
+      let proof = before.ownerManualHide;
+      return before.status == 'hidden' && !('ownerManualHide' in after)
+        && (proof.prior == 'published' || proof.prior == 'draft')
+        && after.status == proof.prior && proof.incarnation == before.createdAt
+        && proof.hiddenAt == before.updatedAt
+        && (proof.generationMs == null ||
+            proof.generationMs == get(nativeErasureGenerationPath(before.ownerUid)).data.createdAtMs);
+    }
+    match /designs/{id} {
+      allow update: if fixtureManualVisibility(id);
+    }
+    // FRAGMENT_MARKER
+  }
+}

@@ -11,6 +11,16 @@ import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import org.json.JSONObject
 
+private fun parseLocalMicroPointerImage(o: JSONObject): LocalMicroPointerImage? =
+    o.optJSONObject("localMicroPointerImage")?.let { image ->
+        LocalMicroPointerImage(
+            image.optString("id"),
+            image.optDouble("x").toFloat(),
+            image.optDouble("y").toFloat(),
+            image.optDouble("opacity", 1.0).toFloat()
+        )
+    }
+
 private val Context.studioData by preferencesDataStore("studio")
 enum class ThemeMode { System, Light, Dark }
 data class SavedPointer(
@@ -163,6 +173,22 @@ class StudioStore(context: Context) {
             .put("externalScaleOverride", d.externalScaleOverride?.toDouble() ?: JSONObject.NULL)
             .apply {
                 if (d.microPointer) put("microPointer", true)
+                if (d.microPointerStyle != MicroPointerStyle.Arrow) {
+                    put("microPointerStyle", d.microPointerStyle.name)
+                }
+                d.microPointerSavedShape?.let { put("microPointerSavedShape", it.name) }
+                d.localMicroPointerImage?.let { image ->
+                    put(
+                        "localMicroPointerImage",
+                        JSONObject().put("id", image.id)
+                            .put("x", image.hotspotX.toDouble())
+                            .put("y", image.hotspotY.toDouble())
+                            .put("opacity", image.opacity.toDouble())
+                    )
+                }
+                if (d.microPointerSize != DEFAULT_MICRO_POINTER_SIZE) {
+                    put("microPointerSize", d.microPointerSize.toDouble())
+                }
                 d.microPointerX?.takeIf {
                     it.isFinite()
                 }?.let { put("microPointerX", it.toDouble()) }
@@ -215,9 +241,21 @@ class StudioStore(context: Context) {
             },
             microPointer = o.optBoolean("microPointer", false),
             microPointerX = o.optDouble("microPointerX").toFloat().takeIf { it.isFinite() },
-            microPointerY = o.optDouble("microPointerY").toFloat().takeIf { it.isFinite() }
+            microPointerY = o.optDouble("microPointerY").toFloat().takeIf { it.isFinite() },
+            microPointerStyle = MicroPointerStyle.entries.firstOrNull {
+                it.name == o.optString("microPointerStyle")
+            } ?: MicroPointerStyle.Arrow,
+            microPointerSavedShape = Shape.entries.firstOrNull {
+                it.name == o.optString("microPointerSavedShape")
+            },
+            microPointerSize = o.optDouble(
+                "microPointerSize",
+                DEFAULT_MICRO_POINTER_SIZE.toDouble()
+            ).toFloat(),
+            localMicroPointerImage = parseLocalMicroPointerImage(o)
         ).validated()
     }
+
     private fun encode(s: StudioState): String = JSONObject().put("draft", design(s.draft)).put(
         "saved",
         JSONArray().apply {

@@ -131,13 +131,22 @@ internal suspend fun readFirestoreExpertStudioStatus(
     uid: String,
     profile: SavedPointer
 ): ExpertStudioVisibility? {
-    val owner = state.owner ?: return null
-    return owner.expertPublicationVisibility(uid)?.let { client ->
-        val revision = expertLocalRevision(state, profile)
-        readExpertStudioLink(context, uid, profile.id, revision)?.let { link ->
-            val hidden = client.isHidden(link.jobId, link.publicId, link.digest)
-            val current = state.owner === owner && expertLocalRevision(state, profile) == revision
-            ExpertStudioVisibility(uid, profile, revision, link, hidden).takeIf { current }
+    val owner = state.owner
+    val origin = state.recipePublicationOrigin
+    if (owner == null || origin == null) return null
+    val client = owner.recipePublicationClient(origin)
+    val revision = expertLocalRevision(state, profile)
+    val link = readExpertStudioLink(context, uid, profile.id, revision)
+    return if (client == null || link == null) {
+        null
+    } else {
+        val job = client.state(link.slot, uid)
+        val matches =
+            job.canChangeVisibility && job.id == link.jobId && job.publicId == link.publicId
+        val current = state.owner === owner && expertLocalRevision(state, profile) == revision
+        ExpertStudioVisibility(uid, profile, revision, link, job.status == "hidden").takeIf {
+            current &&
+                matches
         }
     }
 }
@@ -149,19 +158,39 @@ internal suspend fun updateExpertStudioVisibility(
 ): ExpertStudioVisibility {
     check(state.firestoreExpertVisibilityEnabled)
     val owner = checkNotNull(state.owner)
-    val client = checkNotNull(owner.expertPublicationVisibility(reviewed.uid))
+    val origin = checkNotNull(state.recipePublicationOrigin)
+    val client = checkNotNull(owner.recipePublicationClient(origin))
     val latest = readFirestoreExpertStudioStatus(context, state, reviewed.uid, reviewed.profile)
     check(latest == reviewed && state.owner === owner)
     val link = reviewed.receipt
-    val hidden = client.setHidden(
-        link.jobId,
-        link.publicId,
-        link.digest,
-        expectedHidden = reviewed.hidden,
-        hidden = !reviewed.hidden
+    val hidden = confirmExpertVisibilityChange(
+        previousHidden = reviewed.hidden,
+        stillCurrent = { state.owner === owner && owner.ownsExpertSlot(reviewed.uid) },
+        update = { desired ->
+            val current = client.state(link.slot, reviewed.uid)
+            val previousStatus = if (reviewed.hidden) "hidden" else "published"
+            check(current.id == link.jobId && current.publicId == link.publicId)
+            check(current.status == previousStatus && state.owner === owner)
+            val result = client.changePublicationVisibility(current, reviewed.uid)
+            (result.status == "hidden").also { check(it == desired) }
+        },
+        refreshGuest = { state.guestExpertRevision += 1 }
     )
-    check(state.owner === owner && owner.ownsExpertSlot(reviewed.uid))
     return reviewed.copy(hidden = hidden)
+}
+
+/** Only a server-confirmed action owned by the still-current session may refresh the guest list. */
+internal suspend fun confirmExpertVisibilityChange(
+    previousHidden: Boolean,
+    stillCurrent: () -> Boolean,
+    update: suspend (hidden: Boolean) -> Boolean,
+    refreshGuest: () -> Unit
+): Boolean {
+    check(stillCurrent())
+    val hidden = update(!previousHidden)
+    check(stillCurrent() && hidden != previousHidden)
+    refreshGuest()
+    return hidden
 }
 
 internal suspend fun <T> readExpertStudioUsingGate(

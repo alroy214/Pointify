@@ -39,7 +39,15 @@ object PointerRenderer {
             PointerLimits.MAX_BITMAP_PX
         )
 
-    fun render(design: PointerDesign, density: Float, imported: Bitmap? = null): Rendered {
+    fun render(design: PointerDesign, density: Float, imported: Bitmap? = null): Rendered =
+        renderWithLocalMicro(design, density, imported, null)
+
+    internal fun renderWithLocalMicro(
+        design: PointerDesign,
+        density: Float,
+        imported: Bitmap?,
+        privateMicroImage: Bitmap?
+    ): Rendered {
         val d = design.validated()
         val pixels = pixelSize(design, density)
         val bitmap = Bitmap.createBitmap(pixels, pixels, Bitmap.Config.ARGB_8888)
@@ -54,7 +62,7 @@ object PointerRenderer {
             val edge = pixels.toFloat()
             val x = MicroPointer.pixelTip(edge, d.microPointerX)
             val y = MicroPointer.pixelTip(edge, d.microPointerY)
-            MicroPointer.draw(Canvas(bitmap), edge, d.opacity, x, y)
+            MicroPointer.draw(Canvas(bitmap), edge, d, x, y, privateMicroImage)
             return Rendered(bitmap, x, y)
         }
         return Rendered(
@@ -62,6 +70,18 @@ object PointerRenderer {
             (d.hotspotX * pixels).coerceAtMost(pixels - 1f),
             (d.hotspotY * pixels).coerceAtMost(pixels - 1f)
         )
+    }
+
+    internal fun renderLocal(design: PointerDesign, density: Float, images: LocalImages): Rendered {
+        val base = images.get(design.imageId)
+        var micro: Bitmap? = null
+        try {
+            if (design.microPointer) micro = images.microPointerImage(design)
+            return renderWithLocalMicro(design, density, base, micro)
+        } finally {
+            base?.recycle()
+            micro?.recycle()
+        }
     }
 
     private fun drawImported(canvas: Canvas, d: PointerDesign, pixels: Int, imported: Bitmap) {
@@ -78,6 +98,16 @@ object PointerRenderer {
             RectF((pixels - w) / 2, (pixels - h) / 2, (pixels + w) / 2, (pixels + h) / 2),
             paint
         )
+    }
+
+    internal fun microSilhouette(shape: Shape, size: Float): Path {
+        val path = shapePath(shape)
+        val bounds = RectF()
+        path.computeBounds(bounds, true)
+        val scale = size / maxOf(bounds.width(), bounds.height())
+        path.offset(-bounds.left, -bounds.top)
+        path.transform(Matrix().apply { setScale(scale, scale) })
+        return path
     }
 
     // These literals are vector artwork coordinates, not configuration or model limits.

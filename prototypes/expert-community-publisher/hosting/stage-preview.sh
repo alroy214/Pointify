@@ -20,12 +20,23 @@ PINS
 mkdir -m 700 "$dest"
 cp -r "$root/hosting/$platform/." "$dest/"
 cp "$root"/{firestore_server,pointify_sprite_renderer,expert_staging,expert_media_ingest,expert_recipe}.py "$dest/"
-cp "$root/recipe-v2"/{pointify_recipe_worker,read_recipe_slot,firestore_claim,backup_routing,publication_limits,render_lease,recipe_noise,validate_recipe,render_recipe,publication_gateway,trusted_dispatch,bridge_receipt,protected_primary}.py "$dest/"
+cp "$root/recipe-v2"/{pointify_recipe_worker,read_recipe_slot,firestore_claim,backup_routing,publication_limits,render_lease,recipe_noise,validate_recipe,render_recipe,publication_gateway,creator_portfolio_enrollment,legacy_creator_migration,trusted_dispatch,bridge_receipt,protected_primary}.py "$dest/"
 cp "$root/hosting/preview_mount.py" "$dest/"
+cp "$root/hosting/generation_enrollment.py" "$dest/"
 cp "$root/requirements.txt" "$dest/requirements.txt"
 printf 'google-auth==2.45.0\nrequests==2.32.5\n' >> "$dest/requirements.txt"
 if [[ "$platform" == render ]]; then
+  cp "$repo/scripts"/firebase_gallery_{catalog,projection,sources,attribution,vector,artifacts,render_guest}.py "$dest/"
+  cp "$repo/scripts"/{firebase_gallery_regular_png,creator_portfolio_guest}.py "$dest/"
+  cp "$repo/scripts/firebase_library_legacy_assets.py" "$dest/"
+  cp "$repo/scripts"/firebase_library_{exact_top,source_snapshot,visibility_review,transport_scope,legacy_witness}.py "$dest/"
+  # Private manifest delegate only; existing Render start does not mount it.
+  cp "$repo/scripts"/{stage_public_cursor_library,public_cursor_library_manifest_wsgi}.py "$dest/"
+  cp "$repo/prototypes/regular-gallery-final-artifact"/{regular_commit_prepare,regular_final_contract,regular_firestore_contract}.py "$dest/"
   cat "$dest/requirements-render.txt" >> "$dest/requirements.txt"
+  # Optional import surface only; existing start command passes no visibility dependencies.
+  cp "$root/http_gateway.py" "$dest/"
+  cp "$root/recipe-v2"/{account_visibility_transport,durable_visibility_proof_demo,vector_account_visibility,visibility_app_proof_demo,preview_native_visibility_function,preview_visibility_native_ingress,preview_google_keystore_provider,preview_google_keystore_status,preview_visibility_firebase_admin,preview_visibility_firebase_rest,preview_visibility_spark_policy}.py "$dest/"
 fi
 mkdir "$dest/verified_assets"
 cp "$asset_root"/{model.onnx,vocab.json,palette.bin} "$dest/verified_assets/"

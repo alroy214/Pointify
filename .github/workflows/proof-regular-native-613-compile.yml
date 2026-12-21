@@ -1,0 +1,94 @@
+name: Exact #613 native serial harness compile only (no credentials)
+on:
+  push:
+    branches: [proof/408-regular-native-613-compile]
+permissions:
+  contents: read
+jobs:
+  compile:
+    if: >-
+      github.repository_id == '1485379041' &&
+      github.ref == 'refs/heads/proof/408-regular-native-613-compile' &&
+      github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: b9b76b4ae54e7b2b81948ff557ab45379ab2298c
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '9.3.1'
+          cache-read-only: true
+      - uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+      - name: Build and verify the exact temporary debug-only diagnostic pair
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == b9b76b4ae54e7b2b81948ff557ab45379ab2298c ]]
+          [[ ! -v POINTIFY_KEYSTORE_PATH ]]
+          work="$RUNNER_TEMP/mint-owner-read"
+          umask 077
+          mkdir "$work"
+          export ANDROID_USER_HOME="$work/android-home"
+          mkdir "$ANDROID_USER_HOME"
+          trap 'rm -rf -- "$work/client-config" "$ANDROID_USER_HOME"' EXIT
+          export POINTIFY_PREVIEW_FIREBASE_CLIENT_CONFIG='{"projectId":"pointify-community-preview","appId":"1:124314541334:android:84676963672f6145518437","senderId":"124314541334","apiKey":"AIza00000000000000000000000000000000000"}'
+          python3 prototypes/expert-repro/preview-firebase-config.py "$work/client-config"
+          unset POINTIFY_PREVIEW_FIREBASE_CLIENT_CONFIG
+          gradle :app:assembleDebug :app:assembleDebugAndroidTest \
+            -PpointifyPreview=true -PpointifyOwnerMintDiagnostic=true \
+            -PpointifyVersion=0.2.32 -PpointifyVersionCode=106130 \
+            "-PpointifyPreviewFirebasePath=$work/client-config"
+          mv app/build/outputs/apk/debug/app-debug.apk "$work/target.apk"
+          mv app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$work/instrument.apk"
+          [[ -f "$ANDROID_USER_HOME/debug.keystore" ]]
+          keytool -exportcert -keystore "$ANDROID_USER_HOME/debug.keystore" \
+            -storepass android -alias androiddebugkey > "$work/fresh-debug-cert.der"
+          for role in target instrument; do
+            "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs-pem "$work/$role.apk" > "$work/$role.pem"
+            apkanalyzer manifest print "$work/$role.apk" > "$work/$role.xml"
+          done
+          python3 - "$work" <<'PY'
+          import base64, pathlib, re, sys, xml.etree.ElementTree as ET, zipfile
+
+          root = pathlib.Path(sys.argv[1])
+          android = "{http://schemas.android.com/apk/res/android}"
+          fresh = (root / "fresh-debug-cert.der").read_bytes()
+          for role in ("target", "instrument"):
+              report = (root / f"{role}.pem").read_text()
+              aliases = re.findall(r"-----BEGIN CERTIFICATE-----\s*([A-Za-z0-9+/=\r\n]+)\s*-----END CERTIFICATE-----", report)
+              assert len(aliases) == 1 and base64.b64decode(re.sub(r"\s+", "", aliases[0]), validate=True) == fresh
+          target = ET.parse(root / "target.xml").getroot()
+          instrumentation = ET.parse(root / "instrument.xml").getroot()
+          assert target.get("package") == "com.alroy.pointify.preview"
+          assert target.get(android + "versionCode") == "106130"
+          assert target.get(android + "versionName") == "0.2.32-preview-6130"
+          assert target.find("application").get(android + "debuggable") == "true"
+          assert not target.findall("instrumentation")
+          assert instrumentation.get("package") == "com.alroy.pointify.preview.test"
+          binding, = instrumentation.findall("instrumentation")
+          assert binding.get(android + "name") == "androidx.test.runner.AndroidJUnitRunner"
+          assert binding.get(android + "targetPackage") == "com.alroy.pointify.preview"
+          for manifest in (target, instrumentation):
+              for category in ("activity", "activity-alias", "service", "receiver", "provider"):
+                  assert all("MintFrame" not in e.get(android + "name", "") for e in manifest.findall(f"./application/{category}"))
+          with zipfile.ZipFile(root / "target.apk") as app:
+              cfg = "assets/pointify-community-preview.json"
+              assert app.namelist().count(cfg) == 1
+              assert app.read(cfg) == (root / "client-config/pointify-community-preview.json").read_bytes()
+              assert any(b"MintFrameOwnerDiagnostic;" in app.read(n) for n in app.namelist()
+                         if re.fullmatch(r"classes\d*\.dex", n))
+          with zipfile.ZipFile(root / "instrument.apk") as test:
+              assert any(b"PreviewMintFrameOwnerDiagnosticTest;" in test.read(n) for n in test.namelist()
+                         if re.fullmatch(r"classes\d*\.dex", n))
+          print("Verified exact temporary typed debug pair; synthetic inert client config only; no APK installed, account accessed, or asset published.")
+          PY
+          rm -f "$work/fresh-debug-cert.der" "$work/target.pem" "$work/instrument.pem"

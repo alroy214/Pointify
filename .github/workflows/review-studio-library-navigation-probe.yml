@@ -1,0 +1,64 @@
+name: Studio Library single navigation probe
+on:
+  push:
+    branches: [review/studio-library-navigation-probe]
+    paths: [.github/workflows/review-studio-library-navigation-probe.yml]
+permissions:
+  contents: read
+jobs:
+  focused:
+    if: github.repository == 'alroy214/Pointify' && github.ref == 'refs/heads/review/studio-library-navigation-probe'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+          ref: 3e22a1c4119af391752ed94e39792408a69d9cf3
+      - name: Verify diagnostic-only source on the exact Preview base
+        env:
+          SOURCE: 3e22a1c4119af391752ed94e39792408a69d9cf3
+          BASE: 96001d0b232ab200c6fb64cf3fa97b95068d4447
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test "$(git rev-parse HEAD^)" = "$BASE"
+          test "$(git diff --name-only HEAD^ HEAD)" = app/src/androidTest/java/com/alroy/pointify/StudioNavigationTest.kt
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '9.3.1'
+          cache-disabled: true
+      - uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+      - name: Resolve the pinned Gradle plugin
+        run: bash scripts/ci-compose-marker-preflight.sh -PpointifyPreview=true
+      - name: Enable hosted hardware acceleration
+        run: sudo chmod a+rw /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: '35'
+          arch: x86_64
+          target: google_apis
+          script: |
+            adb shell wm size 1920x1200
+            adb shell wm density 240
+            gradle :app:connectedDebugAndroidTest -PpointifyPreview=true '-Pandroid.testInstrumentationRunnerArguments.class=com.alroy.pointify.StudioNavigationTest#settingsDetailToPointersSettlesAtTheSameAnchor'
+      - name: Require exactly the focused test to pass
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from xml.etree import ElementTree as ET
+          cases = [case for path in Path('app/build/outputs/androidTest-results').rglob('TEST-*.xml') for case in ET.parse(path).iter('testcase')]
+          assert len(cases) == 1, 'Expected exactly one instrumentation test'
+          case = cases[0]
+          assert case.get('classname') == 'com.alroy.pointify.StudioNavigationTest'
+          assert case.get('name') == 'settingsDetailToPointersSettlesAtTheSameAnchor'
+          assert not any(child.tag in {'failure', 'error', 'skipped'} for child in case)
+          PY

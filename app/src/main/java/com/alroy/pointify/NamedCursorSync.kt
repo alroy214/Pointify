@@ -122,7 +122,9 @@ internal class NamedCursorSync(
             if (list.any { it.id == current.scope.profileId }) awaitOutbox(current)
             return
         }
-        val known = withContext(Dispatchers.IO) { installed.rememberedDefaultScope(bound.account) }
+        val known = withContext(Dispatchers.IO) {
+            installed.rememberedScope(bound.account, selection = false)
+        }
         if (known != null && list.any { it.id == known.profileId }) {
             persistSelection(known.profileId, list)
         }

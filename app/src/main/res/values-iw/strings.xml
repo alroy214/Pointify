@@ -390,7 +390,7 @@
     <string name="backup_recent_account_designs">עיצובים מהחשבון שלך</string>
     <string name="backup_recent_account_designs_hint">העיצובים נשארים בחשבון שלך. בחר עיצוב כדי להעתיק אותו למכשיר הזה.</string>
     <string name="backup_copy_account_design">העתק את %1$s למכשיר הזה</string>
-    <string name="backup_named_active">פרופיל פעיל: %1$s</string>
+    <string name="backup_named_active">שמירות חדשות מסתנכרנות לפרופיל הפרטי: %1$s</string>
     <string name="backup_named_sync_failed">לא הצלחנו לסנכרן את הפרופיל. העיצובים במכשיר לא השתנו.</string>
     <string name="backup_named_new">פרופיל חשבון חדש</string>
     <string name="backup_named_name">שם הפרופיל</string>

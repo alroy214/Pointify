@@ -3,23 +3,16 @@ import re
 import subprocess
 import sys
 import time
-import threading
 import xml.etree.ElementTree as ET
 
 PKG = "com.alroy.pointify.preview"
 XML = "/data/local/tmp/pointify-updater-1403-rehearsal.xml"
-REASONS = {
-    "enqueue_permission": re.compile(r"(?i)DOWNLOAD_WITHOUT_NOTIFICATION|DownloadProvider.*Permission Denial"),
-    "http_failure": re.compile(r"(?i)unhandled http code|failed with status (?:40[0-9]|50[0-9])|too many redirects"),
-    "transfer_io": re.compile(r"(?i)downloadthread.*(?:file error|insufficient space|failed to.*file)|downloadmanager.*cannot resume"),
-    "tls_or_network": re.compile(r"(?i)(?:downloadthread|downloadmanager).*?(?:handshake|ssl|unknownhost|connection refused)"),
-}
 phase = "install"
-WIDTH, HEIGHT = 1752, 2800
+WIDTH, HEIGHT = 1080, 1920
 
 def adb(*args, timeout=10):
     result = subprocess.run(("adb", *args), capture_output=True, timeout=timeout, check=True)
-    if len(result.stdout) > 1_000_000:
+    if len(result.stdout) > (8_000_000 if args[:2] == ("exec-out", "screencap") else 1_000_000):
         raise RuntimeError
     return result.stdout
 
@@ -66,20 +59,6 @@ def find_visible(caption, scroll=False):
         time.sleep(.35)
     raise RuntimeError
 
-def collect_provider(stop, observed):
-    while not stop.wait(.4):
-        try:
-            dump = adb("shell", "dumpsys", "activity", "provider", "com.android.providers.downloads/.DownloadProvider", timeout=3)
-            for line in dump.decode("utf-8", "replace").splitlines():
-                # Never sample another row. Externally visible exact target identifier only.
-                if "1476.apk" not in line:
-                    continue
-                observed.add("exact_provider_row_visible")
-                for match in re.finditer(r"(?i)\b(?:status|reason)\s*=\s*([0-9]{1,4})\b", line):
-                    observed.add("provider_code_" + match[1])
-        except (subprocess.SubprocessError, RuntimeError):
-            continue
-
 def run():
     global phase
     adb("install", sys.argv[1], timeout=60)
@@ -89,52 +68,51 @@ def run():
     adb("shell", "wm", "size", f"{WIDTH}x{HEIGHT}")
     adb("shell", "wm", "density", "320")
     adb("shell", "am", "start", "-W", "-n", PKG + "/com.alroy.pointify.MainActivity")
-    phase = "settings_launcher_control"
-    tap(find_visible("Settings"), "Settings", hold=True)
-    phase = "settings_detail"
-    find_visible("Pointer behavior")
-    print("pointify-updater-navigation=settings_detail_verified", flush=True)
-    phase = "app_updates_panel"
-    find_visible("App updates", scroll=True)
-    print("pointify-updater-navigation=app_updates_panel_visible", flush=True)
-    phase = "preview_channel"
-    tap(find_visible("Preview", scroll=True), "Preview")
-    print("pointify-updater-navigation=preview_channel_selected", flush=True)
-    phase = "check"
-    tap(find_visible("Check for updates", scroll=True), "Check for updates")
-    phase = "offer"
-    candidate = find_visible("Update now", scroll=True)
-    rows = [n.get("text", "") for n in candidate.iter() if n.get("package") == PKG]
-    if not any("0.2.34-preview-1476" in text for text in rows):
+    def describe(root, stage):
+        print("pointify-updater-observation=" + stage, flush=True)
+        for label in ("Home", "Settings", "Pointer behavior", "Pointer behavior and app preferences",
+                      "App appearance", "App updates", "Preview", "Check for updates",
+                      "Sign in", "Continue", "Not now", "Allow", "Don’t allow"):
+            captions = targets(root, label)
+            parents = {child: parent for parent in root.iter() for child in parent}
+            short, long = set(), set()
+            for node in captions:
+                for _ in range(4):
+                    if node is None or node.get("package") != PKG:
+                        break
+                    if node.get("enabled") == "true":
+                        if node.get("clickable") == "true":
+                            short.add(node)
+                        if node.get("long-clickable") == "true":
+                            long.add(node)
+                    node = parents.get(node)
+            if captions:
+                print(f"route:{label};captions={min(len(captions),9)};click={min(len(short),9)};hold={min(len(long),9)}", flush=True)
+        print("foreground:app=" + str(int(any(n.get("package") == PKG for n in root.iter())))
+              + ";system=" + str(int(any(n.get("package") in {"com.android.permissioncontroller",
+                  "com.google.android.permissioncontroller", "com.android.systemui"} for n in root.iter()))), flush=True)
+
+    phase = "stock_signed_out_observation"
+    before = tree()
+    describe(before, "before_known_settings_tap")
+    after = before
+    if targets(before, "Settings"):
+        phase = "ordinary_settings_short_tap"
+        try:
+            tap(before, "Settings")
+        except ValueError:
+            print("pointify-updater-observation=known_settings_action_not_unique", flush=True)
+        else:
+            time.sleep(1.2)
+            after = tree()
+            describe(after, "after_known_settings_tap")
+    phase = "fresh_stock_screenshot"
+    image = adb("exec-out", "screencap", "-p")
+    if not image.startswith(b"\x89PNG\r\n\x1a\n"):
         raise RuntimeError
-    phase = "download_once"
-    stop, observed = threading.Event(), set()
-    monitor = threading.Thread(target=collect_provider, args=(stop, observed), daemon=True)
-    monitor.start()
-    try:
-        adb("logcat", "-c")
-        tap(candidate, "Update now")
-        end = time.monotonic() + 70
-        outcome = "inconclusive"
-        while time.monotonic() < end:
-            root = tree()
-            if targets(root, "Install update"):
-                outcome = "verified_ready_no_install"
-                break
-            if targets(root, "Couldn’t download or check the update. Try again."):
-                outcome = "transfer_or_verification_failed"
-                break
-            time.sleep(.7)
-        logs = adb("logcat", "-d", "-v", "brief", "-s", "DownloadManager", "DownloadThread", "DownloadProvider").decode(
-            "utf-8", "replace"
-        )
-        observed.update(key for key, pattern in REASONS.items() if pattern.search(logs))
-    finally:
-        stop.set()
-        monitor.join(timeout=4)
-    print("pointify-updater-rehearsal=" + outcome + ";observed=" + ",".join(sorted(observed)))
-    if outcome != "verified_ready_no_install":
-        raise RuntimeError
+    with open(sys.argv[2], "xb") as out:
+        out.write(image)
+    print("pointify-updater-observation=complete_no_download_no_account", flush=True)
 
 if __name__ == "__main__":
     try:

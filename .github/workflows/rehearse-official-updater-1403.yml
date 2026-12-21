@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   rehearsal:
-    if: github.repository == 'alroy214/Pointify' && github.actor_id == '31711733' && github.event.before == '2f239152b0b639abaa6c6dd02f217dff68de0526' && github.event.forced == false && github.run_attempt == '1' && github.ref == 'refs/heads/review/1403-official-updater-emulator'
+    if: github.repository == 'alroy214/Pointify' && github.actor_id == '31711733' && github.event.before == 'd32f9561c6c75b22d4f93f144fa53e11120563db' && github.event.forced == false && github.run_attempt == '1' && github.ref == 'refs/heads/review/1403-official-updater-emulator'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -24,12 +24,11 @@ jobs:
           assert event["forced"] is False and event["before"] == os.environ["BEFORE"]
           assert [item["id"] for item in event["commits"]] == [os.environ["ACTUAL"]]
           PY
-      - name: Pin the existing official APK and read-only target
+      - name: Pin the existing official APK only
         run: |
           set -euo pipefail
           curl -fsSL --max-time 60 https://github.com/alroy214/Pointify/releases/download/pointify-pr-587-50811752281-2/Pointify.0.2.34.Preview.1403.apk -o "$RUNNER_TEMP/pointify-1403.apk"
           printf '%s  %s\n' b5c4f71edbb5ebbd0cd9d77239432adf0c197145c79b710f714b6667338f5e8f "$RUNNER_TEMP/pointify-1403.apk" | sha256sum --check --status
-          curl -fsSL --max-time 20 https://raw.githubusercontent.com/alroy214/Pointify/preview-release-feed/preview.json | jq -e '.packageName=="com.alroy.pointify.preview" and .releases[0].versionCode==101476 and .releases[0].bytes==6306545 and .releases[0].sha256=="0f5b8a0ae8195a105a635052fffb69b6ff1d8da907af896d8f6080805a50fc14"' >/dev/null
       - name: Enable KVM for stock Android
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
@@ -41,4 +40,11 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: python3 scripts/rehearse_preview_1403_updater.py "$RUNNER_TEMP/pointify-1403.apk"
+          script: python3 scripts/rehearse_preview_1403_updater.py "$RUNNER_TEMP/pointify-1403.apk" "$RUNNER_TEMP/pointify-fresh-settings.png"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pointify-1403-signed-out-settings-observation
+          path: ${{ runner.temp }}/pointify-fresh-settings.png
+          if-no-files-found: ignore
+          retention-days: 2

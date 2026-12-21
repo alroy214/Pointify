@@ -79,18 +79,11 @@ jobs:
             if grep -Eq 'alroy214[.]github[.]io: verified([[:space:]]|$)' <<< "$domains"; then break; fi
             sleep 3
           done
-          delivered=$(adb shell am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d "$PUBLIC_LINK")
-          grep -E '^Activity:' <<< "$delivered" || true
           grep -Eq 'alroy214[.]github[.]io: verified([[:space:]]|$)' <<< "$domains" || {
             grep -F 'alroy214.github.io:' <<< "$domains" || true
-            echo "::error::Android did not verify pointify's public App Link."
+            echo "::error::Android did not verify the public App Link."
             exit 1
           }
-          grep -Eq 'Activity: com[.]alroy[.]pointify[.]preview/.*PublicCreatorLinkActivity' <<< "$delivered" || {
-            echo "::error::The Android HTTPS intent did not resolve to the creator profile."
-            exit 1
-          }
-          echo "PUBLIC_CREATOR_ANDROID_APP_LINK_PASS"
           python - <<'PY'
           import json, os, re, subprocess, time, urllib.parse, urllib.request, xml.etree.ElementTree as ET
           from collections import Counter
@@ -109,6 +102,13 @@ jobs:
               pages[kind] = page
           assert pages["regular"]["revision"] == pages["expert"]["revision"]
           print("PUBLIC_CREATOR_LIVE_SNAPSHOT_REGULAR_1_EXPERT_5")
+          delivered = subprocess.run(
+              ["adb", "shell", "am", "start", "-W", "-a", "android.intent.action.VIEW",
+               "-c", "android.intent.category.BROWSABLE", "-d", os.environ["PUBLIC_LINK"]],
+              capture_output=True, check=True, text=True, timeout=25,
+          ).stdout
+          assert re.search(r"(?m)^Activity: com[.]alroy[.]pointify[.]preview/.*PublicCreatorLinkActivity", delivered), delivered
+          print("PUBLIC_CREATOR_ANDROID_APP_LINK_PASS")
           
           def ui():
               subprocess.run(["adb", "shell", "uiautomator", "dump", "/sdcard/creator-profile.xml"],

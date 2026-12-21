@@ -1,0 +1,30 @@
+name: Pointify live automatic gallery evidence
+on:
+  push:
+    branches: [review/315-live-gallery-auto-refresh-proof]
+    paths:
+      - .github/workflows/live-gallery-auto-refresh-proof.yml
+      - scripts/verify_live_gallery_auto_refresh.py
+  workflow_dispatch:
+    inputs:
+      source_run:
+        description: Exact main Gallery App source run
+        required: true
+        type: string
+permissions:
+  actions: read
+  contents: read
+jobs:
+  check-live-publication:
+    if: github.repository == 'alroy214/Pointify'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Require a real App-triggered public gallery change
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.source_run || '50714295209' }}
+        run: python3 scripts/verify_live_gallery_auto_refresh.py

@@ -90,7 +90,11 @@ class PreviewMintFrameOwnerDiagnosticTest {
                                     "Y" -> "Vertical" to recipe.yPercent
                                     else -> error("Unapproved exact control.")
                                 }
-                                setExactNativeProgress(label, value)
+                                val result = setExactNativeProgress(label, value)
+                                if (result != null) {
+                                    withContext(Dispatchers.IO) { proof.writeText("editor-error|$result\n") }
+                                    return@repeat
+                                }
                             }
                             withContext(Dispatchers.IO) {
                                 proof.writeText("exact-editor-ok\n")
@@ -131,11 +135,11 @@ class PreviewMintFrameOwnerDiagnosticTest {
         "IVORY" to EditorRecipe("Ivory Tide", "Arrow", 0xfffff3d8.toInt(), 0xff223968.toInt(), 34f, 2.2f, 16f, 12f),
     )
 
-    private fun setExactNativeProgress(label: String, value: Float) {
+    private fun setExactNativeProgress(label: String, value: Float): String? {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val automation = instrumentation.uiAutomation
         val action = AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS
-        fun exactSlider(): AccessibilityNodeInfo {
+        fun exactSlider(): AccessibilityNodeInfo? {
             val candidates = mutableListOf<AccessibilityNodeInfo>()
             var visited = 0
             fun visit(node: AccessibilityNodeInfo) {
@@ -146,20 +150,23 @@ class PreviewMintFrameOwnerDiagnosticTest {
                 ) candidates += node
                 for (i in 0 until node.childCount) node.getChild(i)?.let(::visit)
             }
-            visit(checkNotNull(automation.rootInActiveWindow))
-            return candidates.single()
+            automation.rootInActiveWindow?.let(::visit)
+            return candidates.singleOrNull()
         }
-        val control = exactSlider()
-        val range = checkNotNull(control.rangeInfo)
-        check(value in range.min..range.max)
-        if (range.current != value) {
-            check(control.performAction(action.id, Bundle().apply {
+        val control = exactSlider() ?: return "action_node"
+        val range = control.rangeInfo ?: return "range_unavailable"
+        if (value !in range.min..range.max) return "range_unavailable"
+        if (range.current != value && !control.performAction(action.id, Bundle().apply {
                 putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, value)
-            }))
+            })
+        ) return "action_rejected"
+        // No second SetProgress action: wait only for recomposition/accessibility readback.
+        repeat(6) {
+            instrumentation.waitForIdleSync()
+            if (exactSlider()?.rangeInfo?.current == value) return null
+            android.os.SystemClock.sleep(150)
         }
-        instrumentation.waitForIdleSync()
-        // Compose applies the ordinary UI action; only raw accessibility progress is accepted.
-        check(exactSlider().rangeInfo?.current == value)
+        return "raw_value_mismatch"
     }
 
     private fun observe(signIn: Boolean) {

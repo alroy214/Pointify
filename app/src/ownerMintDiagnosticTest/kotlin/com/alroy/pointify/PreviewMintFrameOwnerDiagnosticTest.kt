@@ -24,12 +24,18 @@ class PreviewMintFrameOwnerDiagnosticTest {
         val outcome = runBlocking {
             withTimeout(45_000) {
                 try {
-                    MintFrameOwnerDiagnostic.readFromPersistedPreviewSession(target, preview.firebase)
+                    MintFrameOwnerDiagnostic.readFromPersistedPreviewSession(
+                        target,
+                        preview.firebase,
+                    )
                 } catch (_: Exception) {
                     error("Native owner evidence unavailable; no change attempted.")
                 }
             }
         }
-        instrumentation.sendStatus(2, Bundle().apply { putString("pointifyMintObservation", outcome) })
+        val report = Bundle().apply {
+            putString("pointifyMintObservation", outcome)
+        }
+        instrumentation.sendStatus(2, report)
     }
 }

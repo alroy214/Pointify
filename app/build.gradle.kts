@@ -18,12 +18,16 @@ val spritePreview = embeddedSprite ?: downloadedSprite
 val spriteLocalLab = providers.gradleProperty("pointifyEmbeddedSpriteLocalLab").orNull == "true"
 val prPreview = providers.gradleProperty("pointifyPreview").orNull == "true"
 val ownerMintDiagnostic = providers.gradleProperty("pointifyOwnerMintDiagnostic").orNull == "true"
-require(!ownerMintDiagnostic || (
-    prPreview && !galaxyStore && expertLab == null && previewExpert == null &&
-        previewFirebase != null && providers.gradleProperty("pointifyCommunityOnline").orNull != "true" &&
-        System.getenv("POINTIFY_KEYSTORE_PATH") == null && gradle.startParameter.taskNames.isNotEmpty() &&
-        gradle.startParameter.taskNames.all { it in setOf(":app:assembleDebug", ":app:assembleDebugAndroidTest") }
-)) { "Owner reconciliation is only for explicit, isolated Preview debug APK and instrumentation APK assembly." }
+require(
+    !ownerMintDiagnostic || (
+        prPreview && !galaxyStore && expertLab == null && previewExpert == null &&
+            previewFirebase != null && providers.gradleProperty("pointifyCommunityOnline").orNull != "true" &&
+            System.getenv("POINTIFY_KEYSTORE_PATH") == null && gradle.startParameter.taskNames.isNotEmpty() &&
+            gradle.startParameter.taskNames.all { it in setOf(":app:assembleDebug", ":app:assembleDebugAndroidTest") }
+    )
+) {
+    "Owner reconciliation is only for explicit, isolated Preview debug APK and instrumentation APK assembly."
+}
 val pointifyVersion = providers.gradleProperty("pointifyVersion").orElse("0.2.0").get()
 val pointifyVersionCode = providers.gradleProperty("pointifyVersionCode").orElse("2").get().toInt()
 val previewVersionSuffix = if (pointifyVersionCode > 100_000) {

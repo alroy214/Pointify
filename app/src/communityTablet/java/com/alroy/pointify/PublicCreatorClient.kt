@@ -1,6 +1,7 @@
 package com.alroy.pointify
 
 import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URI
 import java.security.MessageDigest
@@ -129,26 +130,51 @@ internal class PublicCreatorClient {
             require(connection.responseCode == HttpURLConnection.HTTP_OK)
             require(connection.contentType?.substringBefore(';')?.trim() == mime)
             require(connection.contentEncoding == null)
-            val expected =
-                connection.contentLength.takeIf { it in 1..cap }
-                    ?: error("Invalid creator content size")
-            val result = ByteArrayOutputStream(expected)
-            connection.inputStream.use { input ->
-                val buffer = ByteArray(8_192)
-                while (true) {
-                    require(android.os.SystemClock.elapsedRealtime() - started <= TIMEOUT_MS)
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    require(result.size() + count <= expected)
-                    result.write(buffer, 0, count)
+            val expected = creatorContentLength(connection.headerFields, cap)
+            return connection.inputStream.use { input ->
+                readBoundedCreatorBody(input, expected, cap) {
+                    android.os.SystemClock.elapsedRealtime() - started <= TIMEOUT_MS
                 }
             }
-            require(result.size() == expected)
-            return result.toByteArray()
         } finally {
             connection.disconnect()
         }
     }
+}
+
+internal fun creatorContentLength(headers: Map<String?, List<String>>, cap: Int): Int? {
+    val lengths = headers.entries.filter { it.key.equals("Content-Length", ignoreCase = true) }
+        .flatMap { it.value }
+    val encodings = headers.entries.filter { it.key.equals("Transfer-Encoding", ignoreCase = true) }
+        .flatMap { it.value }
+    require(encodings.isEmpty() || (encodings.size == 1 &&
+        encodings.single().equals("chunked", ignoreCase = true) && lengths.isEmpty()))
+    if (lengths.isEmpty()) return null
+    val declared = lengths.single()
+    require(declared.isNotEmpty() && declared.all { it in '0'..'9' })
+    return requireNotNull(declared.toIntOrNull()?.takeIf { it in 1..cap })
+}
+
+internal fun readBoundedCreatorBody(
+    input: InputStream,
+    expected: Int?,
+    cap: Int,
+    withinDeadline: () -> Boolean
+): ByteArray {
+    require(cap > 0 && (expected == null || expected in 1..cap))
+    val limit = expected ?: cap
+    val result = ByteArrayOutputStream(minOf(limit, 8_192))
+    val buffer = ByteArray(8_192)
+    while (true) {
+        require(withinDeadline())
+        val count = input.read(buffer, 0, minOf(buffer.size, limit - result.size() + 1))
+        require(withinDeadline())
+        if (count < 0) break
+        require(count > 0 && count <= limit - result.size())
+        result.write(buffer, 0, count)
+    }
+    require(result.size() > 0 && (expected == null || result.size() == expected))
+    return result.toByteArray()
 }
 
 internal fun decodePublicCreatorPage(

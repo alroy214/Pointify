@@ -1,5 +1,6 @@
 package com.alroy.pointify
 
+import java.io.ByteArrayInputStream
 import java.security.MessageDigest
 import org.json.JSONArray
 import org.json.JSONObject
@@ -15,6 +16,30 @@ class PublicCreatorClientTest {
     private val otherCursor = "d".repeat(32)
     private val regular = PublicCreatorKind.Regular
     private val expert = PublicCreatorKind.Expert
+
+    @Test
+    fun readsChunkedOrFixedBodiesWithinTheSameStrictByteBound() {
+        val chunked = creatorContentLength(mapOf("Transfer-Encoding" to listOf("chunked")), 4)
+        val fixed = creatorContentLength(mapOf("Content-Length" to listOf("3")), 4)
+        val bytes = byteArrayOf(1, 2, 3)
+        assertTrue(readBoundedCreatorBody(ByteArrayInputStream(bytes), chunked, 4) { true }
+            .contentEquals(bytes))
+        assertTrue(readBoundedCreatorBody(ByteArrayInputStream(bytes), fixed, 4) { true }
+            .contentEquals(bytes))
+        assertTrue(runCatching {
+            creatorContentLength(mapOf("Transfer-Encoding" to listOf("chunked"),
+                "Content-Length" to listOf("3")), 4)
+        }.isFailure)
+        assertTrue(runCatching {
+            creatorContentLength(mapOf("Content-Length" to listOf("3", "3")), 4)
+        }.isFailure)
+        assertTrue(runCatching {
+            readBoundedCreatorBody(ByteArrayInputStream(ByteArray(5)), null, 4) { true }
+        }.isFailure)
+        assertTrue(runCatching {
+            readBoundedCreatorBody(ByteArrayInputStream(bytes), 4, 4) { true }
+        }.isFailure)
+    }
 
     @Test
     fun preservesBothRealKindsAndAppendsOnlyMatchingPositivePage() {

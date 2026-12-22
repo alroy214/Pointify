@@ -367,7 +367,12 @@ private fun GuestPngCard(
         }
     }
     ExpertGuestImageTile(
-        label = credit?.title ?: stringResource(guestLabel(item), index + 1),
+        label = verifiedExpertPngTitle(
+            item.mime,
+            item.digest,
+            thumbnail?.isSuccess == true,
+            credit?.title ?: item.publicTitle
+        ) ?: stringResource(guestLabel(item), index + 1),
         creator = credit?.creator,
         thumbnail = thumbnail,
         open = open,
@@ -448,6 +453,25 @@ internal fun hasActualExpertMotion(bytes: ByteArray): Boolean = try {
     false
 } catch (_: IllegalStateException) {
     false
+}
+
+/**
+ * Mirrors the exact reviewed PNG captions in scripts/stage_github_gallery.py.
+ * Never name a different image by page position or infer a creator from a digest.
+ */
+internal fun verifiedExpertPngTitle(
+    mime: String,
+    digest: String,
+    mediaVerified: Boolean,
+    canonicalTitle: String?
+): String? {
+    if (!mediaVerified || mime != "image/png") return null
+    return canonicalTitle ?: when (digest) {
+        "cb994b5d502c8f22fda6811898a2e2509ffefd9ed217ccbae39d21d749bed221" -> "Fire"
+        "f0250309c571b19bd663a568132988a7e74496fdab42f9b1bc797d12bc13f75e" -> "Unicorn"
+        "3925bc4c869c7ee88caa727c2c9e23798b51b2440e68e43d2094da94867bb41a" -> "Neon Alien"
+        else -> null
+    }
 }
 
 private fun guestLabel(record: ExpertGuestRecipe): Int =

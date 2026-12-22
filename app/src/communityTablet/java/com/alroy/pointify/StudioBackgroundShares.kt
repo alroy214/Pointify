@@ -31,8 +31,7 @@ internal class StudioBackgroundShares {
     /** A click is valid only for the same still-local attempt and profile. */
     fun cancelBeforeWrite(uid: String?, profile: SavedPointer): (() -> Unit)? {
         val key = key(uid, profile)
-        val attempt = attempts[key] ?: return null
-        if (!attempt.canCancel) return null
+        val attempt = attempts[key]?.takeIf { it.canCancel } ?: return null
         return {
             val job = jobs[key]
             if (attempts[key] === attempt && job?.isActive == true && attempt.cancelBeforeWrite()) {

@@ -225,7 +225,8 @@ class StudioCommunityStatusIconTest {
             assertEquals(0, hides)
         }
         openHint()
-        compose.onNodeWithText(text(R.string.editor_community_hint_cancel_upload)).assertDoesNotExist()
+        val cancel = compose.onNodeWithText(text(R.string.editor_community_hint_cancel_upload))
+        cancel.assertDoesNotExist()
         compose.onNodeWithText(text(R.string.studio_community_hide_action)).assertIsDisplayed()
     }
 

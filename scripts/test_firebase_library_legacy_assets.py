@@ -122,6 +122,35 @@ class LegacyMigrationTest(unittest.TestCase):
             db.transact(read, read_only=True)
         self.assertEqual(1, len(db.commits))
 
+    def test_sidecar_read_diagnostics_are_fixed_and_never_write(self):
+        for phase in ("input-invalid", "witness-invalid", "duplicate-path", "incomplete-batch",
+                      "sidecar-missing", "sidecar-mismatch"):
+            with self.subTest(phase=phase):
+                db = FakeDB()
+                if phase == "sidecar-mismatch":
+                    migration.persist_reviewed_legacy_regular_batch(db, IDS, read_witness=witness, render_png=png)
+                    db.docs[next(iter(db.docs))].fields["pngSha256"] = "0" * 64
+                prior = len(db.commits)
+
+                def read(tx):
+                    value = witness(db, tx, IDS[0])
+                    items = (value,)
+                    if phase == "input-invalid":
+                        items = ()
+                    if phase == "witness-invalid":
+                        value.profile_sha256 = "0" * 64
+                    if phase == "duplicate-path":
+                        items = (value, value)
+                    if phase == "incomplete-batch":
+                        db.read = lambda *_args, **_kw: ()
+                    return migration.read_legacy_asset_batch(db, tx, items), []
+
+                with self.assertLogs("gunicorn.error", level="WARNING") as output:
+                    with self.assertRaises(Unavailable):
+                        db.transact(read, read_only=True)
+                self.assertEqual(["WARNING:gunicorn.error:regular-legacy-sidecar-proof phase=" + phase], output.output)
+                self.assertEqual(prior, len(db.commits))
+
     def test_complete_sidecars_share_one_batch_and_fall_back_to_singles_only_on_explicit_size_cap(self):
         db = FakeDB()
         migration.persist_reviewed_legacy_regular_batch(db, IDS, read_witness=witness, render_png=png)

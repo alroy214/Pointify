@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.platform.app.InstrumentationRegistry
+import com.alroy.pointify.community.PublicationOutcome
 import com.alroy.pointify.core.PointerDesign
 import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.core.StudioStore
@@ -22,6 +23,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -141,7 +143,9 @@ class StudioBackgroundShareTest {
         var requests = 0
         var hidden = 0
         tasks.start(
-            this, "fixture", profile,
+            this,
+            "fixture",
+            profile,
             onRemoteCancel = {
                 requests++
                 true
@@ -179,7 +183,10 @@ class StudioBackgroundShareTest {
         val response = CompletableDeferred<Unit>()
         var hidden = 0
         tasks.start(
-            this, "fixture", profile, onRemoteCancel = { true },
+            this,
+            "fixture",
+            profile,
+            onRemoteCancel = { true },
             finishRemoteCancel = {
                 hidden++
                 true
@@ -194,6 +201,37 @@ class StudioBackgroundShareTest {
         assertEquals(StudioSharePhase.Verify, tasks.phase("fixture", profile))
         assertEquals(0, hidden)
         assertNull(tasks.retry("fixture", profile))
+    }
+
+    @Test
+    fun persistedIntentCanClaimOnlyAcknowledgedExactReceiptOnceAfterRestart() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val uid = "synthetic-cancel-fixture"
+        val id = UUID.randomUUID().toString()
+        val intent = StudioUploadCancellation(context, uid, id, "revision", 100L)
+        val reopened = StudioUploadCancellation(context, uid, id, "revision", 100L)
+        val prior = PublicationOutcome.Published("synthetic_1", "1:1")
+        val exact = PublicationOutcome.Published("synthetic_1", "2:2")
+        val other = StudioUploadCancellation(context, "other", id, "revision", 100L)
+        val newer = StudioUploadCancellation(context, uid, id, "revision", 101L)
+        try {
+            assertTrue(intent.request())
+            assertTrue(reopened.hasUnresolvedCancel())
+            assertFalse(reopened.claimRemoval(exact, requireCurrentAttempt = false))
+            assertFalse(reopened.recordReceipt(exact))
+            assertTrue(intent.recordReceipt(exact))
+            assertFalse(reopened.claimRemoval(prior, requireCurrentAttempt = false))
+            assertFalse(other.claimRemoval(exact, requireCurrentAttempt = false))
+            assertFalse(newer.claimRemoval(exact, requireCurrentAttempt = false))
+            assertTrue(reopened.claimRemoval(exact, requireCurrentAttempt = false))
+            assertFalse(intent.claimRemoval(exact))
+            assertFalse(reopened.claimRemoval(exact, requireCurrentAttempt = false))
+            reopened.complete(exact)
+            assertFalse(intent.hasUnresolvedCancel())
+        } finally {
+            context.getSharedPreferences("owned_publication_links", 0).edit()
+                .remove(intent.key).commit()
+        }
     }
 
     @Test

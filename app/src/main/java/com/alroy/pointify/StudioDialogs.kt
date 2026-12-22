@@ -69,34 +69,7 @@ internal fun StudioDialogs(
     savingDesign: Boolean
 ) {
     if (showExit) {
-        AlertDialog(
-            onDismissRequest = { if (!busy && !savingDesign) dismissExit() },
-            title = { Text(stringResource(R.string.ui_leave_1_s, pageTitle)) },
-            text = {
-                Text(
-                    stringResource(
-                        R.string.editor_discard_explanation
-                    )
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = saveAndExit,
-                    enabled = !busy && !savingDesign,
-                    modifier = Modifier.testTag("save-and-leave-editor")
-                ) { Text(stringResource(R.string.ui_save_and_leave)) }
-            },
-            dismissButton = {
-                Row {
-                    TextButton(onClick = dismissExit, enabled = !busy && !savingDesign) {
-                        Text(stringResource(R.string.ui_stay_here))
-                    }
-                    TextButton(onClick = confirmExit, enabled = !busy && !savingDesign) {
-                        Text(stringResource(R.string.ui_leave))
-                    }
-                }
-            }
-        )
+        StudioExitDialog(pageTitle, dismissExit, confirmExit, saveAndExit, busy || savingDesign)
     }
     removeDesign?.let { p ->
         AlertDialog(
@@ -196,6 +169,44 @@ private fun StudioAboutDialog(
             TextButton(onClick = dismissAbout) { Text(stringResource(R.string.ui_done)) }
         })
     }
+}
+
+@Composable
+private fun StudioExitDialog(
+    pageTitle: String,
+    dismissExit: () -> Unit,
+    confirmExit: () -> Unit,
+    saveAndExit: () -> Unit,
+    saving: Boolean
+) {
+    AlertDialog(
+        onDismissRequest = { if (!saving) dismissExit() },
+        title = { Text(stringResource(R.string.ui_leave_1_s, pageTitle)) },
+        text = {
+            Text(
+                stringResource(
+                    R.string.editor_discard_explanation
+                )
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = saveAndExit,
+                enabled = !saving,
+                modifier = Modifier.testTag("save-and-leave-editor")
+            ) { Text(stringResource(R.string.ui_save_and_leave)) }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = dismissExit, enabled = !saving) {
+                    Text(stringResource(R.string.ui_stay_here))
+                }
+                TextButton(onClick = confirmExit, enabled = !saving) {
+                    Text(stringResource(R.string.ui_leave))
+                }
+            }
+        }
+    )
 }
 
 @Composable

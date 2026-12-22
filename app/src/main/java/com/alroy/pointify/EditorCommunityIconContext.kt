@@ -19,8 +19,18 @@ import com.alroy.pointify.core.source
 internal data class EditorCommunityIconContext(
     val label: Int? = null,
     val publish: (() -> Unit)? = null,
-    val exactAction: StudioEditorCommunityState? = null
+    val exactAction: StudioEditorCommunityState? = null,
+    val reviewExpert: (() -> Unit)? = null
 )
+
+internal fun savedExpertShareReview(
+    exactSaved: SavedPointer?,
+    expertShare: (() -> Unit)?,
+    hasReceipt: Boolean,
+    knownStatus: Int?
+): (() -> Unit)? = expertShare.takeIf {
+    exactSaved?.design?.imageId != null && !hasReceipt && knownStatus == null
+}
 
 internal val LocalEditorCommunityIconContext = compositionLocalOf { EditorCommunityIconContext() }
 internal fun studioStatusHistory(

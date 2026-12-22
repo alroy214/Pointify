@@ -19,7 +19,7 @@ jobs:
           persist-credentials: false
       - name: Require new exact review before account material
         env:
-          REVIEWED: ${{ vars.POINTIFY_PIXEL_OTTER_1559_REVIEWED_SHA }}
+          REVIEWED: ${{ vars.POINTIFY_PIXEL_OTTER_1559_CORRECTED_REVIEW_SHA }}
         run: |
           set -euo pipefail
           [[ "$REVIEWED" =~ ^[a-f0-9]{40}$ && "$GITHUB_SHA" == "$REVIEWED" && "$GITHUB_WORKFLOW_SHA" == "$REVIEWED" && "$(git rev-parse HEAD)" == "$REVIEWED" ]]

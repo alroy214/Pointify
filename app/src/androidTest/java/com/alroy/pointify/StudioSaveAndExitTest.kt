@@ -7,6 +7,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.filterToOne
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isSelected
@@ -79,6 +81,20 @@ class StudioSaveAndExitTest {
         compose.waitForIdle()
     }
 
+    private fun reopenSavedDesign(name: String) {
+        select("Library")
+        val myDesigns = hasText(compose.activity.getString(R.string.ui_my_designs)) and
+            hasAnyAncestor(hasTestTag("stage-Library"))
+        compose.onNode(myDesigns).performScrollTo().assertIsDisplayed().performClick()
+        val description = compose.activity.getString(R.string.a11y_choose_design, name)
+        val choice = hasContentDescription(description) and
+            hasAnyAncestor(hasTestTag("studio-detail-scroll"))
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(choice).fetchSemanticsNodes().size == 1
+        }
+        compose.onNode(choice).performScrollTo().assertIsDisplayed().performClick()
+    }
+
     @Test fun saveAndLeaveNamesNewDesignAndUpdatesTheSameProfile() {
         lateinit var model: StudioViewModel
         compose.activityRule.scenario.onActivity {
@@ -106,9 +122,7 @@ class StudioSaveAndExitTest {
         val profiles = checkNotNull(model.state.value).saved
         val original = profiles.single { it.name == "Save exit pointer" }
 
-        select("Library")
-        compose.onNodeWithContentDescription("Choose Save exit pointer")
-            .performScrollTo().performClick()
+        reopenSavedDesign(original.name)
         compose.onNodeWithTag("studio-detail-scroll").assertIsDisplayed()
         changeSize()
         back.performClick()

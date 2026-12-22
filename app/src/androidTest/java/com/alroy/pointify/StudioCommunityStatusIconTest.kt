@@ -4,7 +4,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -19,16 +18,18 @@ class StudioCommunityStatusIconTest {
 
     @Test
     fun unconfirmedStatusIsAccessibleWithoutVisibleTextAndCanBeChecked() {
-        val label = InstrumentationRegistry.getInstrumentation().targetContext
-            .getString(R.string.studio_community_check_status)
+        val label = text(R.string.studio_community_check_status)
         var checks = 0
         compose.setContent {
             MaterialTheme {
                 CommunityPublicationIcon(R.string.library_community_share_verify) { checks++ }
             }
         }
-        compose.onNodeWithContentDescription(label).assertIsDisplayed().performClick()
         compose.onNodeWithText(label).assertDoesNotExist()
+        openHint()
+        compose.onNodeWithText(text(R.string.editor_community_status_unknown)).assertIsDisplayed()
+        compose.runOnIdle { assertEquals(0, checks) }
+        compose.onNodeWithText(label).performClick()
         compose.onNodeWithTag("studio-community-not-on-server", useUnmergedTree = true)
             .assertDoesNotExist()
         compose.runOnIdle { assertEquals(1, checks) }
@@ -61,8 +62,7 @@ class StudioCommunityStatusIconTest {
 
     @Test
     fun verifiedServerActionHasItsOwnAccessibleLabel() {
-        val title = InstrumentationRegistry.getInstrumentation().targetContext
-            .getString(R.string.studio_community_hide_action)
+        val title = text(R.string.studio_community_hide_action)
         var hides = 0
         compose.setContent {
             MaterialTheme {
@@ -72,15 +72,17 @@ class StudioCommunityStatusIconTest {
                 ) { hides++ }
             }
         }
-        compose.onNodeWithContentDescription(title).assertIsDisplayed().performClick()
         compose.onNodeWithText(title).assertDoesNotExist()
+        openHint()
+        compose.onNodeWithText(text(R.string.editor_community_hint_published)).assertIsDisplayed()
+        compose.runOnIdle { assertEquals(0, hides) }
+        compose.onNodeWithText(title).performClick()
         compose.runOnIdle { assertEquals(1, hides) }
     }
 
     @Test
     fun processingIconExposesCancelOnlyWhenSupplied() {
-        val title = InstrumentationRegistry.getInstrumentation().targetContext
-            .getString(R.string.ui_cancel)
+        val title = text(R.string.ui_cancel)
         var cancels = 0
         compose.setContent {
             MaterialTheme {
@@ -90,7 +92,10 @@ class StudioCommunityStatusIconTest {
                 ) { cancels++ }
             }
         }
-        compose.onNodeWithContentDescription(title).assertIsDisplayed().performClick()
+        openHint()
+        compose.onNodeWithText(text(R.string.editor_community_hint_uploading)).assertIsDisplayed()
+        compose.runOnIdle { assertEquals(0, cancels) }
+        compose.onNodeWithText(title).performClick()
         compose.onNodeWithTag("studio-community-uploading", useUnmergedTree = true)
             .assertIsDisplayed()
         compose.runOnIdle { assertEquals(1, cancels) }
@@ -112,4 +117,31 @@ class StudioCommunityStatusIconTest {
         }
         compose.onNodeWithTag("studio-community-status").assertDoesNotExist()
     }
+
+    @Test
+    fun checkingAndHiddenHintsDoNotMisreportPublicState() {
+        val label = mutableIntStateOf(R.string.studio_community_checking)
+        var actions = 0
+        compose.setContent {
+            MaterialTheme {
+                CommunityPublicationIcon(label.intValue) { actions++ }
+            }
+        }
+        openHint()
+        compose.onNodeWithText(text(R.string.editor_community_hint_checking)).assertIsDisplayed()
+        compose.onNodeWithTag("studio-community-hint-action").assertDoesNotExist()
+        compose.runOnIdle { label.intValue = R.string.library_community_hidden }
+        compose.onNodeWithTag("studio-community-hint").assertDoesNotExist()
+        openHint()
+        compose.onNodeWithText(text(R.string.library_community_hidden)).assertIsDisplayed()
+        compose.onNodeWithText(text(R.string.editor_community_hint_published)).assertDoesNotExist()
+        compose.runOnIdle { assertEquals(0, actions) }
+    }
+
+    private fun openHint() {
+        compose.onNodeWithTag("studio-community-status").assertIsDisplayed().performClick()
+    }
+
+    private fun text(id: Int): String = InstrumentationRegistry.getInstrumentation().targetContext
+        .getString(id)
 }

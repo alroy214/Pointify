@@ -51,10 +51,21 @@ class DesignerSharedPromptTest {
 
             override fun close() = Unit
         })
-        val expert = ExpertRasterSession {
-            calls.incrementAndGet()
-            null
-        }
+        val lexicon = ExpertPromptLexicon(
+            listOf("blue", "green", "dragon", "red", "fire", "ice", "leaf", "white", "star")
+                .mapIndexed { index, word -> word to index + 3 }.toMap(),
+            emptyMap()
+        )
+        val expert = ExpertRasterSession(object : ExpertRasterBackend {
+            override val validatesVocabulary = true
+
+            override fun inspectPrompt(description: String) = lexicon.inspect(description)
+
+            override suspend fun generate(description: String): ByteArray? {
+                calls.incrementAndGet()
+                return null
+            }
+        })
         try {
             runBlocking { basic.check() }
             val images = LocalImages(context)
@@ -77,7 +88,17 @@ class DesignerSharedPromptTest {
             compose.onNodeWithTag("designer-input-NANO").assertDoesNotExist()
             compose.onNodeWithTag("designer-input-FREE_TEXT").assertDoesNotExist()
             compose.onNodeWithTag("designer-prompt").assertDoesNotExist()
-            compose.onNodeWithTag("designer-refresh-suggestions").performScrollTo().performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithTag("designer-refresh-suggestions")
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+            // Invoke the visible refresh action without racing scroll placement against the IME.
+            compose.onNodeWithTag("designer-refresh-suggestions")
+                .performScrollTo().assertIsDisplayed()
+                .performSemanticsAction(SemanticsActions.OnClick)
+            val labels = context.resources.getStringArray(R.array.expert_inspiration_labels)
+            val nextSuggestion = labels[3]
+            compose.onNodeWithText(nextSuggestion).assertIsDisplayed()
             expertPrompt.assertTextContains("Blue dragon")
             compose.onNodeWithTag("designer-expert-toggle").assertIsOn()
             expertPrompt.performTextReplacement("Green dragon")

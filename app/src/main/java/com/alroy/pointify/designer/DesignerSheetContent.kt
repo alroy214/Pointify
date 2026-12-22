@@ -199,39 +199,54 @@ internal fun DesignerSuggestions(
     changeDescription: (String) -> Unit,
     enabled: Boolean = true
 ) {
-    var start by remember { mutableIntStateOf(0) }
-    val suggestions = listOf(
+    val labels = listOf(
         R.string.designer_suggestion_minimal,
         R.string.designer_suggestion_glass,
         R.string.designer_suggestion_retro,
         R.string.designer_suggestion_cute,
         R.string.designer_suggestion_dex
     )
+    DesignerSuggestionChips(description, changeDescription, enabled, labels.map {
+        val value = stringResource(it)
+        DesignerSuggestion(value, value)
+    })
+}
+
+@Composable
+internal fun DesignerSuggestionChips(
+    description: String,
+    changeDescription: (String) -> Unit,
+    enabled: Boolean,
+    suggestions: List<DesignerSuggestion>
+) {
+    if (suggestions.isEmpty()) return
+    var start by remember(suggestions) { mutableIntStateOf(0) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(
             stringResource(R.string.designer_suggestions),
             modifier = Modifier.weight(1f),
             style = MaterialTheme.typography.titleSmall
         )
-        TextButton(
-            onClick = { start = (start + SUGGESTION_BATCH_SIZE) % suggestions.size },
-            enabled = enabled,
-            modifier = Modifier.testTag("designer-refresh-suggestions")
-        ) { Text(stringResource(R.string.designer_refresh_suggestions)) }
+        if (suggestions.size > SUGGESTION_BATCH_SIZE) {
+            TextButton(
+                onClick = { start = (start + SUGGESTION_BATCH_SIZE) % suggestions.size },
+                enabled = enabled,
+                modifier = Modifier.testTag("designer-refresh-suggestions")
+            ) { Text(stringResource(R.string.designer_refresh_suggestions)) }
+        }
     }
     Row(
         Modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        List(SUGGESTION_BATCH_SIZE) {
+        List(minOf(SUGGESTION_BATCH_SIZE, suggestions.size)) {
             suggestions[(start + it) % suggestions.size]
-        }.forEach { label ->
-            val value = stringResource(label)
+        }.forEach { suggestion ->
             FilterChip(
-                selected = description == value,
-                onClick = { changeDescription(value) },
+                selected = description == suggestion.value,
+                onClick = { changeDescription(suggestion.value) },
                 enabled = enabled,
-                label = { Text(value) }
+                label = { Text(suggestion.label) }
             )
         }
     }

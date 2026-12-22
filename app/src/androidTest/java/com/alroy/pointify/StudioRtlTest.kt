@@ -212,8 +212,8 @@ class StudioRtlTest {
             val buttonBounds = buttons.getUnclippedBoundsInRoot()
             assertTrue(summaryBounds.bottom <= adjustmentBounds.top)
             assertTrue(adjustmentBounds.bottom <= buttonBounds.top)
-            val applyX = applyButton.getUnclippedBoundsInRoot().center.x
-            val customizeX = customizeButton.getUnclippedBoundsInRoot().center.x
+            val applyX = applyButton.getUnclippedBoundsInRoot().left
+            val customizeX = customizeButton.getUnclippedBoundsInRoot().left
             val correctOrder = if (layout == LayoutDirection.Ltr) {
                 applyX < customizeX
             } else {

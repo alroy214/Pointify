@@ -16,6 +16,7 @@ import androidx.compose.ui.res.stringResource
 import com.alroy.pointify.community.firebase.ExpertRecipeJob
 import com.alroy.pointify.community.firebase.ExpertRecipePublicationClient
 import java.io.IOException
+import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -120,8 +121,38 @@ internal suspend fun publishExactExpertReceipt(
     val refreshed = client.refreshReceipt(slot.slot, slot.ownerUid, id, initial)
     val ready = client.awaitReview(slot.slot, slot.ownerUid, refreshed)
     require(submission.pin(ready.id) == id)
-    if (ready.status == "published") return null
-    return confirmStudioExpert(client, slot.slot, id, slot.ownerUid, ready.status, local)
+    return when (ready.status) {
+        "published" -> readPreviouslyPublishedExpert(
+            ready,
+            local,
+            readPng = client::publishedPng,
+            readState = { client.state(slot.slot, slot.ownerUid) }
+        )
+        "hidden" -> null
+        else -> confirmStudioExpert(client, slot.slot, id, slot.ownerUid, ready.status, local)
+    }
+}
+
+internal suspend fun readPreviouslyPublishedExpert(
+    job: ExpertRecipeJob,
+    local: ByteArray,
+    readPng: suspend (String) -> ByteArray,
+    readState: suspend () -> ExpertRecipeJob
+): ConfirmedStudioExpertReceipt? {
+    val publicId = requireNotNull(job.publicId)
+    val png = readPng(publicId)
+    if (!canonicalExpertPixelsMatch(local, png)) return null
+    val current = readState()
+    val stillPublished = current.id == job.id && current.publicId == publicId &&
+        current.status == "published"
+    return if (stillPublished) {
+        val digest = MessageDigest.getInstance("SHA-256").digest(png).joinToString("") {
+            "%02x".format(it)
+        }
+        ConfirmedStudioExpertReceipt(job.id, publicId, digest)
+    } else {
+        null
+    }
 }
 
 private suspend fun confirmStudioExpert(

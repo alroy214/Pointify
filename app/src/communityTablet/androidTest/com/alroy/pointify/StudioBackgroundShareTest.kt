@@ -313,7 +313,11 @@ class StudioBackgroundShareTest {
             assertTrue(runCatching { markStudioPublicationPending(context, uid, id) }.isFailure)
             markStudioPublicationPending(context, uid, other)
             savePublishedLibraryLink(
-                context, uid, id, "revision", PublicationOutcome.Published("fixture_1", "1:1")
+                context,
+                uid,
+                id,
+                "revision",
+                PublicationOutcome.Published("fixture_1", "1:1")
             )
             assertTrue(runCatching { markStudioPublicationPending(context, uid, id) }.isFailure)
             assertTrue(readStoredPublicationLink(context, uid, id) is StoredPublicationLink.Known)

@@ -147,7 +147,17 @@ private fun StudioSessionContent(
                     content.Settings(anchor) { if (!account.showing) backup() }
                 },
                 community = {
-                    CommunityTabletPage(navigation::back, publication.design, publication::clear)
+                    CommunityTabletPage(
+                        navigation::back,
+                        publication.design,
+                        publication::clear,
+                        openMyShapes = navigation.scroll.pendingDetail == DetailAnchor.MyCommunityShapes,
+                        onMyShapesHandled = {
+                            if (navigation.scroll.pendingDetail == DetailAnchor.MyCommunityShapes) {
+                                navigation.scroll.completeDetailAnchor()
+                            }
+                        }
+                    )
                 }
             )
         }

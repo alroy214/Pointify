@@ -62,7 +62,18 @@ internal fun StudioHomeScreen(
     showReset: () -> Unit,
     accountProfile: (@Composable () -> Unit)? = null
 ) {
-    HomePointerStage(images, wide, homeDraft, draft, problem, busy, canApply, apply, edit, openDetail)
+    HomePointerStage(
+        images,
+        wide,
+        homeDraft,
+        draft,
+        problem,
+        busy,
+        canApply,
+        apply,
+        edit,
+        openDetail
+    )
     HomeLibraryStage(
         state, images, wide, actions, openLibrary, choose, favorite, importImage, importDesign,
         canEditNew, editNew
@@ -96,7 +107,9 @@ internal fun HomePointerStage(
     ) {
         HomePointerHeading(problem)
         Hero(
-            homeDraft, images, wide,
+            homeDraft,
+            images,
+            wide,
             labelTag = "home-preview-label",
             cardModifier = Modifier.testTag("home-preview-card")
         ) {
@@ -304,10 +317,7 @@ private fun HomeSavedDesigns(
 }
 
 @Composable
-private fun HomeEditorStage(
-    draft: PointerDesign,
-    openDetail: (Screen, DetailAnchor?) -> Unit
-) {
+private fun HomeEditorStage(draft: PointerDesign, openDetail: (Screen, DetailAnchor?) -> Unit) {
     Column(
         modifier = Modifier.fillMaxWidth().testTag("stage-Editor"),
         verticalArrangement = Arrangement.spacedBy(StudioDimensions.ContentGap)

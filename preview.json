@@ -4,6 +4,18 @@
   "releases": [
     {
       "version": "0.2.34",
+      "versionName": "0.2.34-preview-1559",
+      "versionCode": 101559,
+      "title": "Pointify Preview 1559",
+      "notes": "Signed consolidated Preview from PR #613 with existing Community, three-stop animation, editor and updater fixes, mixed Expert Discover and public avatar code behind disabled activation gates, and named-sync recovery regressions. Actual server publication and profile sync remain separate. Preview only.",
+      "published": "2026-12-22T09:52:39Z",
+      "bytes": 6331121,
+      "sha256": "ba80196a36fab98c07fde2bb1fc76668a3e8323b160634e54b64779eaa3fb703",
+      "downloadUrl": "https://github.com/alroy214/Pointify/releases/download/pointify-pr-613-50988721576-1/Pointify.0.2.34.Preview.1559.apk",
+      "releaseUrl": "https://github.com/alroy214/Pointify/releases/tag/pointify-pr-613-50988721576-1"
+    },
+    {
+      "version": "0.2.34",
       "versionName": "0.2.34-preview-1542",
       "versionCode": 101542,
       "title": "Pointify Preview 1542",

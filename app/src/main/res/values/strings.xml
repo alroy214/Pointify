@@ -122,7 +122,8 @@
     <string name="factory_reset_explanation">This permanently deletes Pointify\'s saved designs, imported images, favorites, custom colors and preferences. It does not reset your device. Exported files outside Pointify are not deleted.</string>
     <string name="ui_transparency">Transparency</string>
     <string name="ui_unknown">Unknown</string>
-    <string name="editor_discard_explanation">Unsaved editor changes will be discarded. Save a design to keep it in your library, or Apply to change the Home pointer.</string>
+    <string name="editor_discard_explanation">Save your changes before leaving, or leave without saving.</string>
+    <string name="ui_save_and_leave">Save and leave</string>
     <string name="ui_use_default">Use default</string>
     <string name="ui_use_rounded_surfaces">Use rounded surfaces</string>
     <string name="ui_use_the_bottom_bar_on_wide_screens_too">Use the bottom bar on wide screens too</string>

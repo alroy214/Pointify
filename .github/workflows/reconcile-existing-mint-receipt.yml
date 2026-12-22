@@ -1,0 +1,276 @@
+name: Reconcile existing public Mint receipt once
+on:
+  workflow_dispatch:
+    inputs:
+      reviewed_render_sha:
+        description: 'Confirmed live in Render dashboard immediately before authorizing this one existing Mint reconciliation'
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: pointify-pixel-otter-1559-publication
+  cancel-in-progress: false
+jobs:
+  build-exact-debug-pair:
+    if: github.repository == 'alroy214/Pointify' && github.actor_id == '31711733' && github.run_attempt == 1 && github.ref == 'refs/heads/review/mint-reconcile-1559-once'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      artifact_id: ${{ steps.transfer.outputs.artifact-id }}
+      manifest_sha: ${{ steps.manifest.outputs.sha }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: b0ea2343f8311367ef22fb099293772f705959ec
+          persist-credentials: false
+      - name: Verify exact compiled source and approved dispatch metadata
+        env:
+          REVIEWED_RENDER: ${{ inputs.reviewed_render_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == b0ea2343f8311367ef22fb099293772f705959ec && "$REVIEWED_RENDER" == 834e200d343a6b6c641a0989a35d59281f5f4ed7 ]]
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REPOSITORY_ID" == 1485379041 && "$RUNNER_ENVIRONMENT" == github-hosted ]]
+          [[ "$GITHUB_SHA" == "$GITHUB_WORKFLOW_SHA" && "$GITHUB_WORKFLOW_REF" == "alroy214/Pointify/.github/workflows/reconcile-existing-mint-receipt.yml@refs/heads/review/mint-reconcile-1559-once" ]]
+      - name: Select runner Java 17
+        run: |
+          set -euo pipefail
+          test -d "$JAVA_HOME_17_X64"
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c
+        with:
+          gradle-version: '9.3.1'
+          cache-disabled: true
+          dependency-graph: disabled
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+      - name: Extract only public packaged client config from exact signed Preview 1559
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/mint-1559-config"
+          apk="$RUNNER_TEMP/official-1559.apk"
+          curl --fail --silent --show-error --location --output "$apk" 'https://github.com/alroy214/Pointify/releases/download/pointify-pr-613-50988721576-1/Pointify.0.2.34.Preview.1559.apk'
+          printf '%s  %s\n' ba80196a36fab98c07fde2bb1fc76668a3e8323b160634e54b64779eaa3fb703 "$apk" | sha256sum -c --status
+          python3 - "$apk" "$RUNNER_TEMP/mint-1559-config" <<'PY'
+          import json, pathlib, sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as apk:
+              entry = apk.getinfo('assets/pointify-community-preview.json')
+              assert 0 < entry.file_size <= 32768
+              data = apk.read(entry)
+          cfg = json.loads(data)
+          assert cfg.get('enableRegularDurableWakeReceipt') is True
+          assert cfg.get('enableRegularFinalization') is True
+          assert cfg.get('regularFinalizationOrigin') == 'https://pointify-expert-preview-backup.onrender.com'
+          (pathlib.Path(sys.argv[2]) / 'pointify-community-preview.json').write_bytes(data)
+          print('mint-1559-config=verified')
+          PY
+          rm "$apk"
+      - name: Compile opt-in configured debug host and instrumentation APK only
+        run: |
+          set -euo pipefail
+          test -z "${POINTIFY_KEYSTORE_PATH:-}"
+          gradle --no-daemon --console=plain -PpointifyPreview=true -PpointifyVersion=0.2.34 -PpointifyVersionCode=101559 "-PpointifyPreviewFirebasePath=$RUNNER_TEMP/mint-1559-config" -PpointifyOwnerMintReconcileDiagnostic=true :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Verify debug pair identity and compiled diagnostic classes
+        run: |
+          set -euo pipefail
+          sdk="$ANDROID_HOME/build-tools/37.0.0"
+          host=app/build/outputs/apk/debug/app-debug.apk
+          test=app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          test -f "$host" && test -f "$test"
+          "$sdk/apksigner" verify --print-certs "$host" > "$RUNNER_TEMP/mint-host-cert"
+          "$sdk/apksigner" verify --print-certs "$test" > "$RUNNER_TEMP/mint-test-cert"
+          cmp <(grep 'certificate SHA-256 digest:' "$RUNNER_TEMP/mint-host-cert") <(grep 'certificate SHA-256 digest:' "$RUNNER_TEMP/mint-test-cert")
+          "$sdk/aapt" dump badging "$host" | sed -n '1p' | grep -q "name='com.alroy.pointify.preview' versionCode='101559' versionName='0.2.34-preview-1559'"
+          "$sdk/aapt" dump badging "$test" | sed -n '1p' | grep -q "name='com.alroy.pointify.preview.test'"
+          python3 - "$host" "$test" <<'PY'
+          import sys, zipfile
+          for path, descriptor in zip(sys.argv[1:], (b'Lcom/alroy/pointify/community/firebase/MintReceiptReconcileDiagnostic;', b'Lcom/alroy/pointify/PreviewMintReceiptReconcileDiagnosticTest;')):
+              with zipfile.ZipFile(path) as apk:
+                  assert any(descriptor in apk.read(n) for n in apk.namelist() if n.startswith('classes') and n.endswith('.dex'))
+          print('mint-native-diagnostic-debug-pair=compiled')
+          PY
+          echo 'Exact source debug pair compiled without account, live request, signing key or publication.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Package only the compiled debug pair for this run's protected stage
+        id: manifest
+        run: |
+          set -euo pipefail
+          mkdir -p mint-debug-pair
+          cp app/build/outputs/apk/debug/app-debug.apk mint-debug-pair/host.apk
+          cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk mint-debug-pair/test.apk
+          cd mint-debug-pair
+          sha256sum host.apk test.apk > SHA256SUMS
+          echo "sha=$(sha256sum SHA256SUMS | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        id: transfer
+        with:
+          name: mint-reconcile-debug-pair-${{ github.run_id }}
+          path: mint-debug-pair/
+          if-no-files-found: error
+          retention-days: 1
+  reconcile-one-existing-receipt:
+    needs: build-exact-debug-pair
+    if: github.repository == 'alroy214/Pointify' && github.actor_id == '31711733' && github.run_attempt == 1 && github.ref == 'refs/heads/review/mint-reconcile-1559-once'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: pointify-pixel-otter-once
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Require new exact workflow review and confirmed Render diagnostic before account material
+        env:
+          REVIEWED_WORKFLOW: ${{ vars.POINTIFY_MINT_RECONCILE_WORKFLOW_SHA }}
+          REVIEWED_RENDER: ${{ inputs.reviewed_render_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$REVIEWED_WORKFLOW" =~ ^[a-f0-9]{40}$ && "$GITHUB_SHA" == "$REVIEWED_WORKFLOW" && "$GITHUB_WORKFLOW_SHA" == "$REVIEWED_WORKFLOW" && "$(git rev-parse HEAD)" == "$REVIEWED_WORKFLOW" ]]
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$RUNNER_ENVIRONMENT" == github-hosted && "$REVIEWED_RENDER" == 834e200d343a6b6c641a0989a35d59281f5f4ed7 ]]
+          [[ "$GITHUB_REPOSITORY" == alroy214/Pointify && "$GITHUB_REPOSITORY_ID" == 1485379041 && "$GITHUB_ACTOR_ID" == 31711733 && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ "$GITHUB_REF" == refs/heads/review/mint-reconcile-1559-once && "$GITHUB_WORKFLOW" == 'Reconcile existing public Mint receipt once' && "$GITHUB_WORKFLOW_REF" == 'alroy214/Pointify/.github/workflows/reconcile-existing-mint-receipt.yml@refs/heads/review/mint-reconcile-1559-once' ]]
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: aadb018a9eae9ffa0320a49855de03d60310fd2a
+          path: reviewed-ui-helper
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.build-exact-debug-pair.outputs.artifact_id }}
+          digest-mismatch: error
+          path: mint-debug-pair
+      - name: Verify precise run-local debug pair before credentials
+        env:
+          EXPECTED_MANIFEST: ${{ needs.build-exact-debug-pair.outputs.manifest_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_MANIFEST" =~ ^[a-f0-9]{64}$ ]]
+          cd mint-debug-pair
+          [[ "$(sha256sum SHA256SUMS | cut -d ' ' -f1)" == "$EXPECTED_MANIFEST" ]]
+          sha256sum -c SHA256SUMS
+          test "$(find . -type f | wc -l)" = 3
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+      - name: Prepare native owner login and a single existing-receipt call
+        run: |
+          cat > "$RUNNER_TEMP/mint-existing-receipt.py" <<'PY'
+          import os, re, shlex, sys, time
+          sys.path.insert(0, os.path.abspath('reviewed-ui-helper/scripts'))
+          import rehearse_pixel_otter_inventory as p
+
+          def native_login(email, password):
+              p.adb('shell','am','start','-W','-n',p.PACKAGE+'/com.alroy.pointify.MainActivity')
+              tree = p.body()
+              if not p.find(tree, 'Sign in'):
+                  p.you(tree, hold=True)
+                  tree = p.body()
+              if p.find(tree, 'My profile'):
+                  p.tap_action(p.nearest_action(tree,'My profile','profile'),'open profile')
+                  tree = p.body()
+              if not any(n.get('class') == 'android.widget.EditText' for n in tree.iter()):
+                  p.tap_action(p.nearest_action(tree,'Sign in','account entry'),'open sign in')
+                  tree = p.body()
+              fields = [n for n in tree.iter('node') if n.get('package') == p.PACKAGE and n.get('class') == 'android.widget.EditText' and n.get('enabled') == 'true']
+              if len(fields) != 2 or not p.find(tree,'Email') or not p.find(tree,'Password'):
+                  raise ValueError('account form unavailable')
+              fields.sort(key=lambda n:p.center(n)[1])
+              for field, value in zip(fields,(email,password)):
+                  x,y = p.center(field)
+                  # Shell source is passed only over stdin. The emulator is ephemeral;
+                  # no UI dump, stdout, screenshot or secret-valued process argv reaches CI logs.
+                  p.adb('shell','-T','sh','-s',data=('input tap %d %d\ninput text %s\n' % (x,y,shlex.quote(value))).encode('ascii'))
+                  p.restore_empty_form_geometry()
+              tree = p.body()
+              p.tap_action(p.nearest_action(tree,'Sign in','submit sign in'),'submit native sign in')
+              del tree, fields, email, password
+              for _ in range(30):
+                  time.sleep(1)
+                  try:
+                      p.prove_native_account()
+                      return
+                  except p.Incomplete:
+                      pass
+              raise ValueError('verified account unavailable')
+
+          CLASS = 'com.alroy.pointify.PreviewMintReceiptReconcileDiagnosticTest'
+          METHOD = 'reconcileOnlyVerifiedAlreadyPublicMint'
+          TARGET = 'com.alroy.pointify.preview.test/androidx.test.runner.AndroidJUnitRunner'
+          TOKENS = (
+              'mint-reconcile-public-proof=verified',
+              'mint-reconcile-route=ready',
+              'mint-reconcile-route=retry',
+              'mint-reconcile-route=stop',
+              'mint-reconcile-public-row=unchanged',
+          )
+          STAGES = ('session', 'public-proof', 'owner-reconcile', 'public-reread')
+
+          def run_once():
+              email, password, _ = p.take_access(os.environ)
+              p.adb('shell', 'wm', 'size', '1080x1920')
+              p.adb('shell', 'wm', 'density', '320')
+              p.adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '0')
+              p.adb('install', os.path.abspath('mint-debug-pair/host.apk'), timeout=60)
+              p.adb('install', os.path.abspath('mint-debug-pair/test.apk'), timeout=60)
+              p.mark('native_account_check')
+              native_login(email, password)
+              del email, password
+              print('mint-reconcile-native-owner=verified', flush=True)
+              p.adb('logcat', '-c')
+              print('mint-reconcile-test=starting-once;no-retry', flush=True)
+              result = b''
+              try:
+                  result = p.adb('shell', 'am', 'instrument', '-w', '-r', '-e', 'class', CLASS+'#'+METHOD, TARGET, timeout=100)
+              finally:
+                  # Inspect only the fixed public result tokens, never raw output or raw logcat.
+                  logs = p.adb('logcat', '-d', '-s', 'System.out:I', '*:S', timeout=15).decode('utf-8', errors='replace')
+                  tokens = {token for token in TOKENS if any(line.rstrip().endswith(': '+token) for line in logs.splitlines())}
+                  del logs
+                  for token in TOKENS:
+                      if token in tokens:
+                          print(token, flush=True)
+              text = result.decode('utf-8', errors='replace').replace('\r\n', '\n')
+              for stage in STAGES:
+                  if 'Mint existing receipt diagnostic stopped at '+stage+';' in text:
+                      print('mint-reconcile-test-stopped='+stage, flush=True)
+              ok = (bool(re.search(r'^INSTRUMENTATION_STATUS: class='+re.escape(CLASS)+r'$', text, re.M))
+                    and bool(re.search(r'^INSTRUMENTATION_STATUS: test='+METHOD+r'$', text, re.M))
+                    and bool(re.search(r'^INSTRUMENTATION_STATUS: numtests=1$', text, re.M))
+                    and bool(re.search(r'^INSTRUMENTATION_CODE: -1$', text, re.M))
+                    and 'FAILURES!!!' not in text and 'INSTRUMENTATION_FAILED' not in text
+                    and 'INSTRUMENTATION_STATUS_CODE: -2' not in text
+                    and 'INSTRUMENTATION_STATUS_CODE: -1' not in text
+                    and tokens == {TOKENS[0], TOKENS[1], TOKENS[4]})
+              del text, result
+              if not ok:
+                  print('mint-reconcile-result=stop;no-retry', flush=True)
+                  return 1
+              print('mint-reconcile-route-confirmed;public-row-unchanged;check-Render-delivery-stage', flush=True)
+              return 0
+
+          try:
+              sys.exit(run_once())
+          except Exception:
+              print('mint-reconcile-result=unavailable;no-retry', flush=True)
+              sys.exit(1)
+          PY
+          python3 -m py_compile "$RUNNER_TEMP/mint-existing-receipt.py"
+      - name: Enable emulator hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@1dcd0090116d15e7c562f8db72807de5e036a4ed
+        env:
+          POINTIFY_PIXEL_OTTER_EMAIL: ${{ secrets.POINTIFY_PIXEL_OTTER_EMAIL }}
+          POINTIFY_PIXEL_OTTER_PASSWORD: ${{ secrets.POINTIFY_PIXEL_OTTER_PASSWORD }}
+          POINTIFY_PIXEL_OTTER_EXPECTED_HANDLE: '@pixel_otter_0260'
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: python3 "$RUNNER_TEMP/mint-existing-receipt.py"
+      - name: Remove temporary debug pair and native script
+        if: always()
+        run: rm -rf mint-debug-pair "$RUNNER_TEMP/mint-existing-receipt.py"

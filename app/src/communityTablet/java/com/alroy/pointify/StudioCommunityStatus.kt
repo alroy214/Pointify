@@ -2,7 +2,6 @@ package com.alroy.pointify
 
 import android.content.Context
 import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -59,18 +58,20 @@ internal fun StudioCommunityStatus(
     hasExpertReceipt: Boolean
 ) {
     val uid = state.owner?.expertSubmissionOwner() ?: return
-    if (!canRequestStudioStatus(state, profile, hasExpertReceipt)) return
+    if (!canRequestStudioStatus(state, profile, hasExpertReceipt, uid)) return
     StudioCommunityStatusControl(state, profile, uid)
 }
 
 private fun canRequestStudioStatus(
     state: NativeHostState,
     profile: SavedPointer,
-    hasExpertReceipt: Boolean
+    hasExpertReceipt: Boolean,
+    uid: String
 ): Boolean {
-    val direct = state.firestoreExpertVisibilityEnabled
-    val established = state.recipePublicationOrigin != null
-    return profile.canPublishFromStudio || (hasExpertReceipt && (direct || established))
+    val expertAvailable = state.firestoreExpertVisibilityEnabled ||
+        state.recipePublicationOrigin != null
+    val alreadyStarted = state.studioShares.phase(uid, profile) != null
+    return profile.canPublishFromStudio || (expertAvailable && (hasExpertReceipt || alreadyStarted))
 }
 
 @Composable
@@ -90,18 +91,16 @@ private fun StudioCommunityStatusControl(
     }
     var unavailable by remember(owner, uid, profile, owned, ownedState) { mutableStateOf(false) }
     val active = state.studioShares.phase(uid, profile)
+    val knownLabel = LocalEditorCommunityLabel.current
     val label = when {
         checking -> R.string.studio_community_checking
-        active == StudioSharePhase.Publishing -> R.string.library_community_publishing
-        checked != null -> checked?.label ?: R.string.studio_community_status
-        else -> R.string.studio_community_status
+        active == StudioSharePhase.Publishing -> active.label
+        unavailable -> R.string.studio_community_status_unavailable
+        else -> checked?.label ?: active?.label ?: knownLabel ?: R.string.studio_community_status
     }
-    val issue = statusIssue(state.localShareSaveFailed, unavailable, active)
     Column {
-        TextButton(
-            enabled = !checking,
-            modifier = Modifier.testTag("studio-community-status"),
-            onClick = {
+        CommunityPublicationIcon(label, onCheck = {
+            if (!checking && active != StudioSharePhase.Publishing) {
                 checking = true
                 checked = null
                 unavailable = false
@@ -112,19 +111,17 @@ private fun StudioCommunityStatusControl(
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
-                        checked = null
                         unavailable = true
                     } finally {
                         checking = false
                     }
                 }
             }
-        ) { Text(stringResource(label)) }
+        })
         StudioExpertVisibilityButton(state, checked?.expert) { changed ->
             checked = changed?.let { StudioStatusCheck(it.label, it) }
             unavailable = false
         }
-        issue?.let { Text(stringResource(it), style = MaterialTheme.typography.labelSmall) }
     }
 }
 
@@ -192,7 +189,9 @@ private suspend fun readStudioStatus(
         readLinkedStudioStatus(state, uid, profile, link)?.let { StudioStatusCheck(it) }
     } else if (profile.canPublishFromStudio) {
         val reviewed = state.bridge.reviewStudioVector(profile) ?: return null
-        if (reviewed.id.isEmpty()) {
+        if (reviewed.id.isEmpty() ||
+            state.studioShares.phase(uid, profile) == StudioSharePhase.Verify
+        ) {
             null
         } else {
             StudioStatusCheck(R.string.studio_community_not_published)
@@ -228,15 +227,4 @@ private suspend fun readLinkedStudioStatus(
         PublicationStatus.HIDDEN -> R.string.library_community_hidden
         null -> null
     }
-}
-
-private fun statusIssue(
-    localFailure: Boolean,
-    unavailable: Boolean,
-    active: StudioSharePhase?
-): Int? = when {
-    localFailure -> R.string.studio_share_local_error
-    active == StudioSharePhase.Retry || active == StudioSharePhase.Verify -> active?.label
-    unavailable -> R.string.studio_community_status_unavailable
-    else -> null
 }

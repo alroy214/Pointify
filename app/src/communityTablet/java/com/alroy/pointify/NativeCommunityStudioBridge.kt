@@ -65,19 +65,26 @@ internal class NativeCommunityStudioBridge(
         }
     }
 
+    private fun SavedPointer.isVectorAvatarSource(): Boolean =
+        design.imageId == null && design.localMicroPointerImage == null
+
     override suspend fun listAvatarSources(): List<LocalPublicationSource> =
         withContext(Dispatchers.IO) {
-            store.states.first().saved.filter { it.design.imageId == null }.map { profile ->
+            store.states.first().saved.filter { it.isVectorAvatarSource() }.map { profile ->
                 LocalPublicationSource(sourceRevision(profile), validateProfileName(profile.name))
             }
         }
 
-    override suspend fun resolveAvatarSource(sourceId: String): CommunityDesignPayload {
-        require(!sourceId.startsWith(SAVED_EXPERT_AVATAR_PREFIX) && !sourceId.startsWith("expert:"))
-        return resolveReviewedSource(sourceId).also {
-            require(!it.hasCustomImage && it.expertMedia == null)
+    override suspend fun resolveAvatarSource(sourceId: String): CommunityDesignPayload =
+        withContext(Dispatchers.IO) {
+            val profile = requireNotNull(
+                store.states.first().saved.singleOrNull {
+                    it.id == sourceId.substringBeforeLast(':') && it.isVectorAvatarSource()
+                }
+            ) { "Choose a current vector-only design" }
+            require(sourceRevision(profile) == sourceId) { "Design changed; choose again" }
+            CommunityDesignPayload(profile.design.toCommunityPointer(), null)
         }
-    }
 
     suspend fun reviewStudioVector(expected: SavedPointer): LocalPublicationSource? =
         withContext(Dispatchers.IO) {

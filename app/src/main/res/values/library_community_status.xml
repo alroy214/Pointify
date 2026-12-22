@@ -7,5 +7,7 @@
     <string name="editor_community_hint_checking">Checking Community status</string>
     <string name="editor_community_hint_not_published">Not published in Community</string>
     <string name="editor_community_hint_published">Published in Community</string>
-    <string name="editor_community_hint_uploading">Publishing…</string>
+    <string name="editor_community_hint_uploading">Uploading cursor to Community…</string>
+    <string name="editor_community_hint_cancel_upload">Cancel upload</string>
+    <string name="editor_community_hint_continue_upload">Let it continue</string>
 </resources>

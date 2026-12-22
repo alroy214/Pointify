@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -32,7 +33,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
@@ -212,6 +215,7 @@ private fun CursorMotionModeSlider(mode: CursorMotionMode, change: (CursorMotion
     val currentLabel = stringResource(cursorMotionModeLabel(mode))
     val controlLabel = stringResource(R.string.still_image_animate_locally)
     val colors = MaterialTheme.colorScheme
+    var focused by remember { mutableStateOf(false) }
     Box(Modifier.width(80.dp), contentAlignment = Alignment.Center) {
         Surface(shape = RoundedCornerShape(16.dp), color = colors.surfaceContainerHighest) {
             Canvas(Modifier.size(width = 72.dp, height = 28.dp)) {
@@ -224,7 +228,11 @@ private fun CursorMotionModeSlider(mode: CursorMotionMode, change: (CursorMotion
                     val active = option == mode
                     val x = 12.dp.toPx() + index * 24.dp.toPx()
                     drawCircle(
-                        color = if (active) colors.primary else colors.outline,
+                        color = when {
+                            active -> colors.primary
+                            focused -> colors.onSurface
+                            else -> colors.outline
+                        },
                         radius = if (active) 7.dp.toPx() else 4.dp.toPx(),
                         center = Offset(x, center.y)
                     )
@@ -244,7 +252,14 @@ private fun CursorMotionModeSlider(mode: CursorMotionMode, change: (CursorMotion
                     contentDescription = controlLabel
                     stateDescription = currentLabel
                 }
-                .graphicsLayer { alpha = 0f },
+                .onFocusChanged { focused = it.isFocused },
+            colors = SliderDefaults.colors(
+                thumbColor = Color.Transparent,
+                activeTrackColor = Color.Transparent,
+                inactiveTrackColor = Color.Transparent,
+                activeTickColor = Color.Transparent,
+                inactiveTickColor = Color.Transparent
+            ),
             valueRange = 0f..options.lastIndex.toFloat(),
             steps = options.size - 2
         )

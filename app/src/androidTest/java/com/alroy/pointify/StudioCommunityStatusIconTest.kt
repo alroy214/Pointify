@@ -230,6 +230,28 @@ class StudioCommunityStatusIconTest {
         compose.onNodeWithText(text(R.string.studio_community_hide_action)).assertIsDisplayed()
     }
 
+    @Test
+    fun savedRegularAbsentOnServerOffersPublishOnlyAfterOpeningHint() {
+        var publications = 0
+        compose.setContent {
+            MaterialTheme {
+                CommunityPublicationIcon(
+                    R.string.studio_community_not_on_server,
+                    R.string.studio_community_publish_action
+                ) { publications++ }
+            }
+        }
+        compose.onNodeWithTag("studio-community-not-on-server", useUnmergedTree = true)
+            .assertIsDisplayed()
+        openHint()
+        val hint = text(R.string.editor_community_hint_not_published)
+        compose.onNodeWithText(hint).assertIsDisplayed()
+        compose.runOnIdle { assertEquals(0, publications) }
+        val publish = text(R.string.studio_community_publish_action)
+        compose.onNodeWithText(publish).assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(1, publications) }
+    }
+
     private fun openHint() {
         compose.onNodeWithTag("studio-community-status").assertIsDisplayed().performClick()
     }

@@ -2,10 +2,13 @@ package com.alroy.pointify
 
 import android.os.SystemClock
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,9 +38,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -227,35 +233,13 @@ private fun CursorMotionModeSlider(
     val options = CursorMotionMode.entries
     val currentLabel = stringResource(cursorMotionModeLabel(mode))
     val controlLabel = stringResource(cursorMotionTitle(compactCard))
-    val colors = MaterialTheme.colorScheme
     var focused by remember { mutableStateOf(false) }
     Box(
         Modifier.size(width = 80.dp, height = 48.dp).clipToBounds()
             .testTag("studio-cursor-motion-control"),
         contentAlignment = Alignment.Center
     ) {
-        Surface(shape = RoundedCornerShape(16.dp), color = colors.surfaceContainerHighest) {
-            Canvas(Modifier.size(width = 72.dp, height = 28.dp)) {
-                options.forEach { option ->
-                    val index = if (layoutDirection == LayoutDirection.Rtl) {
-                        options.lastIndex - option.ordinal
-                    } else {
-                        option.ordinal
-                    }
-                    val active = option == mode
-                    val x = 12.dp.toPx() + index * 24.dp.toPx()
-                    drawCircle(
-                        color = when {
-                            active -> colors.primary
-                            focused -> colors.onSurface
-                            else -> colors.outline
-                        },
-                        radius = if (active) 7.dp.toPx() else 4.dp.toPx(),
-                        center = Offset(x, center.y)
-                    )
-                }
-            }
-        }
+        CursorMotionPill(mode, focused)
         Slider(
             value = mode.ordinal.toFloat(),
             onValueChange = { value ->
@@ -280,6 +264,50 @@ private fun CursorMotionModeSlider(
             valueRange = 0f..options.lastIndex.toFloat(),
             steps = options.size - 2
         )
+    }
+}
+
+/** Flat tonal track; the visible thumb follows the original three discrete slider positions. */
+@Composable
+private fun CursorMotionPill(mode: CursorMotionMode, focused: Boolean) {
+    val options = CursorMotionMode.entries
+    val colors = MaterialTheme.colorScheme
+    val position by animateFloatAsState(
+        mode.ordinal.toFloat(),
+        animationSpec = tween(durationMillis = 160),
+        label = "motion selector position"
+    )
+    Surface(
+        shape = RoundedCornerShape(percent = 50),
+        color = colors.surfaceContainerHighest,
+        border = BorderStroke(1.dp, if (focused) colors.primary else colors.outlineVariant)
+    ) {
+        Canvas(Modifier.size(width = 72.dp, height = 28.dp)) {
+            fun physicalIndex(logical: Float): Float =
+                if (layoutDirection == LayoutDirection.Rtl) options.lastIndex - logical else logical
+            val thumbCenter = 12.dp.toPx() + physicalIndex(position) * 24.dp.toPx()
+            val radius = 11.dp.toPx()
+            val thumbOrigin = Offset(thumbCenter - radius, center.y - radius)
+            val thumbSize = Size(radius * 2, radius * 2)
+            val thumbCorner = CornerRadius(radius)
+            drawRoundRect(colors.secondaryContainer, thumbOrigin, thumbSize, thumbCorner)
+            drawRoundRect(
+                colors.outlineVariant,
+                thumbOrigin,
+                thumbSize,
+                thumbCorner,
+                style = Stroke(width = 1.dp.toPx())
+            )
+            options.forEach { option ->
+                val x = 12.dp.toPx() + physicalIndex(option.ordinal.toFloat()) * 24.dp.toPx()
+                val selected = option == mode
+                drawCircle(
+                    color = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant,
+                    radius = if (selected) 4.5.dp.toPx() else 3.dp.toPx(),
+                    center = Offset(x, center.y)
+                )
+            }
+        }
     }
 }
 

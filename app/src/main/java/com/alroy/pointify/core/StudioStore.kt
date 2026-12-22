@@ -361,22 +361,6 @@ class StudioStore(context: Context) {
         )
     }.getOrDefault(StudioState())
 
-    private fun encodeAccountCopies(state: StudioState): JSONObject {
-        val ids = state.saved.mapTo(mutableSetOf()) { it.id }
-        val active = state.accountDesignCopies.filterValues { it.substringBefore('|') in ids }
-        return JSONObject(active)
-    }
-
-    private fun decodeAccountCopies(copies: JSONObject?, saved: JSONArray): Map<String, String> {
-        val ids = (0 until saved.length()).mapTo(mutableSetOf()) {
-            saved.getJSONObject(it).getString("id")
-        }
-        val value = copies ?: return emptyMap()
-        return value.keys().asSequence().filter { key ->
-            key.matches(ACCOUNT_COPY_KEY) && value.optString(key).substringBefore('|') in ids
-        }.associateWith(value::getString)
-    }
-
     private fun decodeDisplayScales(json: JSONObject?): Map<String, Float> {
         if (json == null) return emptyMap()
         return json.keys().asSequence().mapNotNull { key ->
@@ -399,6 +383,22 @@ class StudioStore(context: Context) {
             null
         }
     }
+}
+
+private fun encodeAccountCopies(state: StudioState): JSONObject {
+    val ids = state.saved.mapTo(mutableSetOf()) { it.id }
+    val active = state.accountDesignCopies.filterValues { it.substringBefore('|') in ids }
+    return JSONObject(active)
+}
+
+private fun decodeAccountCopies(copies: JSONObject?, saved: JSONArray): Map<String, String> {
+    val ids = (0 until saved.length()).mapTo(mutableSetOf()) {
+        saved.getJSONObject(it).getString("id")
+    }
+    val value = copies ?: return emptyMap()
+    return value.keys().asSequence().filter { key ->
+        key.matches(ACCOUNT_COPY_KEY) && value.optString(key).substringBefore('|') in ids
+    }.associateWith(value::getString)
 }
 
 enum class PresetStyle { Windows, Dex, Ios, Studio }

@@ -54,7 +54,8 @@ internal class NativeHostState(
 
     fun draftPublication(draft: ExpertRasterDraft): ExpertDraftPublicationUi? {
         val share = designerShare?.takeIf {
-            it.draft === draft && owner === it.session && it.session.expertSubmissionOwner() == it.uid
+            it.draft === draft && owner === it.session &&
+                it.session.expertSubmissionOwner() == it.uid
         } ?: return null
         val profile = share.profile
         val phase = profile?.let { studioShares.phase(share.uid, it) }

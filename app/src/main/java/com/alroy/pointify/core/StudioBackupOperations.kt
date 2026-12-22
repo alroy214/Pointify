@@ -6,8 +6,8 @@ import com.alroy.pointify.CloudBackupTooLargeException
 import com.alroy.pointify.MAX_CLOUD_BACKUP_BYTES
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 internal class StudioBackupOperations(context: Context) {
@@ -72,25 +72,38 @@ internal class StudioBackupOperations(context: Context) {
         }
     }
 
-    suspend fun copyAccountDesign(archive: StudioBackupArchive, key: String, authorized: () -> Boolean): Boolean =
-        withContext(Dispatchers.IO + NonCancellable) {
-            val pointer = archive.metadata.saved.single()
-            check(authorized())
-            if (store.states.first().verifiedAccountCopy(key, pointer) != null) return@withContext true
-            restoreStudioBackup(
-                archive, false, images::importBytes, images::remove,
-                commit = { transform ->
-                    store.change { current ->
-                        check(authorized() && current.verifiedAccountCopy(key, pointer) == null)
-                        val next = transform(current)
-                        val saved = next.saved.drop(current.saved.size).single()
-                        val reference = saved.id + "|" + saved.design.imageId.orEmpty()
-                        next.copy(accountDesignCopies = next.accountDesignCopies + (key to reference))
-                    }
+    suspend fun copyAccountDesign(
+        archive: StudioBackupArchive,
+        key: String,
+        authorized: () -> Boolean
+    ): Boolean = withContext(Dispatchers.IO + NonCancellable) {
+        check(authorized())
+        val linked = store.states.first().linkedAccountCopy(key)
+        if (linked == null) restoreLinkedCopy(archive, key, authorized)
+        true
+    }
+
+    private suspend fun restoreLinkedCopy(
+        archive: StudioBackupArchive,
+        key: String,
+        authorized: () -> Boolean
+    ) {
+        restoreStudioBackup(
+            archive,
+            false,
+            images::importBytes,
+            images::remove,
+            commit = { transform ->
+                store.change { current ->
+                    check(authorized() && current.linkedAccountCopy(key) == null)
+                    val next = transform(current)
+                    val saved = next.saved.drop(current.saved.size).single()
+                    val reference = saved.id + "|" + saved.design.imageId.orEmpty()
+                    next.copy(accountDesignCopies = next.accountDesignCopies + (key to reference))
                 }
-            )
-            true
-        }
+            }
+        )
+    }
 
     suspend fun backUpAndRemoveAccountDesign(
         archive: StudioBackupArchive,
@@ -100,26 +113,38 @@ internal class StudioBackupOperations(context: Context) {
     ): Boolean {
         val pointer = archive.metadata.saved.single()
         val local = withContext(Dispatchers.IO) {
-            if (authorized()) store.states.first().verifiedAccountCopy(key, pointer) else null
-        } ?: return false
-        if (!backup(AccountCopyBackup(pointer, archive.images, local.copy(id = pointer.id)))) return false
-        return withContext(Dispatchers.IO + NonCancellable) {
-            var removed = false
-            store.change { current ->
-                if (!authorized() || current.verifiedAccountCopy(key, pointer) != local) {
-                    current
-                } else {
-                    removed = true
-                    current.copy(
-                        saved = current.saved.filterNot { it.id == local.id },
-                        favorites = current.favorites - local.id,
-                        activeProfileId = current.activeProfileId.takeUnless { it == local.id },
-                        accountDesignCopies = current.accountDesignCopies - key
-                    )
-                }
-            }
-            removed
+            if (authorized()) store.states.first().linkedAccountCopy(key) else null
         }
+        val accepted = local != null && backup(
+            AccountCopyBackup(pointer, archive.images, local.copy(id = pointer.id))
+        )
+        return if (accepted && local != null) {
+            removeAfterAccountAck(key, local, authorized)
+        } else {
+            false
+        }
+    }
+
+    private suspend fun removeAfterAccountAck(
+        key: String,
+        local: SavedPointer,
+        authorized: () -> Boolean
+    ): Boolean = withContext(Dispatchers.IO + NonCancellable) {
+        var removed = false
+        store.change { current ->
+            if (!authorized() || current.linkedAccountCopy(key) != local) {
+                current
+            } else {
+                removed = true
+                current.copy(
+                    saved = current.saved.filterNot { it.id == local.id },
+                    favorites = current.favorites - local.id,
+                    activeProfileId = current.activeProfileId.takeUnless { it == local.id },
+                    accountDesignCopies = current.accountDesignCopies - key
+                )
+            }
+        }
+        removed
     }
 }
 
@@ -129,15 +154,18 @@ internal data class AccountCopyBackup(
     val current: SavedPointer
 )
 
+internal fun StudioState.linkedAccountCopy(key: String): SavedPointer? =
+    accountDesignCopies[key]?.substringBefore('|')?.let { localId ->
+        saved.singleOrNull { it.id == localId }
+    }
+
 internal fun StudioState.verifiedAccountCopy(key: String, source: SavedPointer): SavedPointer? {
-    val reference = accountDesignCopies[key]?.split('|', limit = 2) ?: return null
-    if (reference.size != 2) return null
-    val local = saved.singleOrNull { it.id == reference[0] } ?: return null
-    if (reference[1] != local.design.imageId.orEmpty()) return null
-    val sourceImage = source.design.imageId
-    val localImage = local.design.imageId
-    if ((sourceImage == null) != (localImage == null)) return null
-    return local.takeIf {
-        it.name == source.name && it.design == source.design.copy(imageId = localImage).validated()
+    val reference = accountDesignCopies[key] ?: return null
+    return linkedAccountCopy(key)?.takeIf { local ->
+        val image = local.design.imageId
+        reference == local.id + "|" + image.orEmpty() &&
+            (source.design.imageId == null) == (image == null) &&
+            local.name == source.name &&
+            local.design == source.design.copy(imageId = image).validated()
     }
 }

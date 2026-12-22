@@ -471,7 +471,7 @@ private class StudioContent(
         val vectorStatus = savedProfile?.let {
             LocalStudioEditorCommunityState.current?.invoke(it, matchedProfile != null)
         }
-        val communityStatus = vectorStatus?.label ?: libraryCommunityStatus(matchedProfile)
+        val status = vectorStatus?.label ?: libraryCommunityStatus(matchedProfile)
         val expertReceipt = hasEditorExpertReceipt(matchedProfile)
         val publishDraft = rememberVectorPublicationAction()
         var expertPublication by remember { mutableStateOf<ExpertEditorPublication?>(null) }
@@ -506,35 +506,21 @@ private class StudioContent(
                 exportAnimation = gifExport,
                 publishDraft = share,
                 communityBlocker = editorCommunityBlocker(share, matchedProfile, expertReceipt),
-                communityStatus = communityStatus,
+                communityStatus = status,
                 vectorCommunityState = vectorStatus,
                 verifiedGenerated = expertReceipt,
-                historyActions = {
-                    history(matchedProfile, expertReceipt, communityStatus, share, vectorStatus)
-                }
+                historyActions = studioStatusHistory(
+                    matchedProfile,
+                    expertReceipt,
+                    EditorCommunityIconContext(status, share, vectorStatus),
+                    editor,
+                    runtime.idle,
+                    images
+                )
             ) {
                 Scaling(anchor)
             }
         }
-    }
-
-    @Composable
-    private fun history(
-        profile: SavedPointer?,
-        expertReceipt: Boolean,
-        label: Int?,
-        share: (() -> Unit)?,
-        vectorStatus: StudioEditorCommunityState?
-    ) {
-        val imported = images.source(profile?.design?.imageId) == PointerImageSource.Imported
-        StudioEditorHistory(
-            profile,
-            expertReceipt,
-            bindings.editor,
-            runtime.idle,
-            EditorCommunityIconContext(label, share, vectorStatus),
-            savedImported = imported
-        )
     }
 
     private fun editorCommunityBlocker(
@@ -1419,4 +1405,22 @@ private class StudioResetActions(
             }
         )
     }
+}
+private fun studioStatusHistory(
+    profile: SavedPointer?,
+    expertReceipt: Boolean,
+    community: EditorCommunityIconContext,
+    editor: StudioEditorState,
+    idle: Boolean,
+    images: LocalImages
+): @Composable () -> Unit = {
+    val imported = images.source(profile?.design?.imageId) == PointerImageSource.Imported
+    StudioEditorHistory(
+        profile,
+        expertReceipt,
+        editor,
+        idle,
+        community,
+        savedImported = imported
+    )
 }

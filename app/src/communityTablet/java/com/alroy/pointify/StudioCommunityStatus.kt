@@ -1,6 +1,9 @@
 package com.alroy.pointify
 
 import android.content.Context
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -11,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import com.alroy.pointify.community.LocalPublicationLink
 import com.alroy.pointify.community.PublicationStatus
 import com.alroy.pointify.core.SavedPointer
@@ -53,7 +57,7 @@ internal fun StudioCommunityStatus(
 ) {
     val uid = state.owner?.expertSubmissionOwner() ?: return
     if (!canRequestStudioStatus(state, profile, hasExpertReceipt, uid)) return
-    StudioCommunityStatusControl(state, profile, uid)
+    key(state.owner, uid, profile) { StudioCommunityStatusControl(state, profile, uid) }
 }
 
 private fun canRequestStudioStatus(
@@ -88,8 +92,8 @@ private fun StudioCommunityStatusControl(
     val community = LocalEditorCommunityIconContext.current
     val fallback = community.label ?: R.string.studio_community_status
     val label = when {
-        checking -> R.string.studio_community_checking
         active == StudioSharePhase.Publishing -> active.label
+        checking -> R.string.studio_community_checking
         unavailable -> R.string.studio_community_status_unavailable
         else -> checked?.label ?: active?.label ?: fallback
     }
@@ -113,7 +117,12 @@ private fun StudioCommunityStatusControl(
         }
     }
     val reviewed = checked?.expert
-    if (!checking && active != StudioSharePhase.Publishing && reviewed != null) {
+    if (active == StudioSharePhase.Publishing) {
+        val cancel = state.studioShares.cancelBeforeWrite(uid, profile)
+        CommunityPublicationIcon(label, R.string.ui_cancel, cancel?.let {
+            { if (state.owner === owner && owner?.ownsExpertSlot(uid) == true) it() }
+        })
+    } else if (!checking && reviewed != null) {
         key(state.owner, reviewed.uid, reviewed.profile) {
             ExpertEditAction(state, reviewed, label) { changed ->
                 checked = changed?.let { StudioStatusCheck(it.label, it) }
@@ -139,7 +148,11 @@ private fun EditorCommunityStatusAction(
         publish != null -> CommunityPublicationIcon(
             label, R.string.studio_community_publish_action, publish
         )
-        explicit != null -> CommunityPublicationIcon(label, explicit.actionLabel, explicit.action)
+        explicit != null -> ConfirmedCommunityActionIcon(
+            label,
+            requireNotNull(explicit.actionLabel),
+            explicit.action
+        )
         else -> CommunityPublicationIcon(label, readStatus)
     }
 }
@@ -177,7 +190,30 @@ private fun ExpertEditAction(
             }
         }
     }
-    CommunityPublicationIcon(label, actionLabel, update.takeUnless { busy })
+    ConfirmedCommunityActionIcon(label, actionLabel, update.takeUnless { busy })
+}
+
+@Composable
+private fun ConfirmedCommunityActionIcon(label: Int, actionLabel: Int, action: (() -> Unit)?) {
+    var confirm by remember(label, actionLabel) { mutableStateOf(false) }
+    CommunityPublicationIcon(label, actionLabel, action?.let { { confirm = true } })
+    if (confirm && action != null) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text(stringResource(actionLabel)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirm = false
+                    action()
+                }) { Text(stringResource(actionLabel)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirm = false }) {
+                    Text(stringResource(R.string.ui_cancel))
+                }
+            }
+        )
+    }
 }
 
 private suspend fun readStudioStatus(

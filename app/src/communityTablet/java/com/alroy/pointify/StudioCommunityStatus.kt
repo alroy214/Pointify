@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.alroy.pointify.community.LocalPublicationLink
 import com.alroy.pointify.community.PublicationStatus
+import com.alroy.pointify.community.firebase.FirebaseCommunityHostSession
 import com.alroy.pointify.core.SavedPointer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -90,13 +91,7 @@ private fun StudioCommunityStatusControl(
     var unavailable by remember(owner, uid, profile, owned, ownedState) { mutableStateOf(false) }
     val active = state.studioShares.phase(uid, profile)
     val community = LocalEditorCommunityIconContext.current
-    val fallback = community.label ?: R.string.studio_community_status
-    val label = when {
-        active == StudioSharePhase.Publishing -> active.label
-        checking -> R.string.studio_community_checking
-        unavailable -> R.string.studio_community_status_unavailable
-        else -> checked?.label ?: active?.label ?: fallback
-    }
+    val label = studioStatusLabel(active, checking, unavailable, checked?.label, community.label)
     val readStatus: () -> Unit = {
         if (!checking && active != StudioSharePhase.Publishing) {
             checking = true
@@ -118,10 +113,8 @@ private fun StudioCommunityStatusControl(
     }
     val reviewed = checked?.expert
     if (active == StudioSharePhase.Publishing) {
-        val cancel = state.studioShares.cancelBeforeWrite(uid, profile)
-        CommunityPublicationIcon(label, R.string.ui_cancel, cancel?.let {
-            { if (state.owner === owner && owner?.ownsExpertSlot(uid) == true) it() }
-        })
+        val cancel = activeShareCancellation(state, owner, uid, profile)
+        CommunityPublicationIcon(label, R.string.ui_cancel, cancel)
     } else if (!checking && reviewed != null) {
         key(state.owner, reviewed.uid, reviewed.profile) {
             ExpertEditAction(state, reviewed, label) { changed ->
@@ -132,6 +125,29 @@ private fun StudioCommunityStatusControl(
     } else {
         EditorCommunityStatusAction(label, community, readStatus)
     }
+}
+
+private fun studioStatusLabel(
+    phase: StudioSharePhase?,
+    checking: Boolean,
+    unavailable: Boolean,
+    checkedLabel: Int?,
+    fallback: Int?
+): Int = when {
+    phase == StudioSharePhase.Publishing -> phase.label
+    checking -> R.string.studio_community_checking
+    unavailable -> R.string.studio_community_status_unavailable
+    else -> checkedLabel ?: phase?.label ?: fallback ?: R.string.studio_community_status
+}
+
+private fun activeShareCancellation(
+    state: NativeHostState,
+    owner: FirebaseCommunityHostSession?,
+    uid: String,
+    profile: SavedPointer
+): (() -> Unit)? {
+    val cancel = state.studioShares.cancelBeforeWrite(uid, profile) ?: return null
+    return { if (state.owner === owner && owner?.ownsExpertSlot(uid) == true) cancel() }
 }
 
 @Composable
@@ -146,7 +162,9 @@ private fun EditorCommunityStatusAction(
     }
     when {
         publish != null -> CommunityPublicationIcon(
-            label, R.string.studio_community_publish_action, publish
+            label,
+            R.string.studio_community_publish_action,
+            publish
         )
         explicit != null -> ConfirmedCommunityActionIcon(
             label,

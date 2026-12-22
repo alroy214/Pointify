@@ -79,10 +79,10 @@ class CommunityViewModel(
     private fun CommunityUiState.catalogQuery() =
         CatalogQuery(gallery.filter.category, order, collection, myShapesCreatorId)
 
-    private fun CatalogPage.verifyMine(creatorId: String?): CatalogPage = apply {
-        if (creatorId != null) {
-            require(designs.all { it.creatorId == creatorId && it.expertMime == null && !it.hasImage })
-        }
+    private fun CatalogPage.verifyMine(creatorId: String?): CatalogPage {
+        if (creatorId == null) return this
+        require(designs.all { it.creatorId == creatorId })
+        return copy(designs = designs.filter { it.expertMime == null && !it.hasImage })
     }
 
     fun openMyPublishedShapes(authenticatedOwner: String) {

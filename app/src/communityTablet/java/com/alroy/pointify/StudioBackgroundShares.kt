@@ -60,7 +60,9 @@ internal class StudioBackgroundShares {
         val job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 send(attempt::beforeWrite)
-                if (attempt.userCancelled) phases.remove(key) else {
+                if (attempt.userCancelled) {
+                    phases.remove(key)
+                } else {
                     phases[key] = StudioSharePhase.Published
                 }
             } catch (e: CancellationException) {

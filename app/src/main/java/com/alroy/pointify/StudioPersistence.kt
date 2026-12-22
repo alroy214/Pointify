@@ -36,12 +36,15 @@ internal class StudioPersistence(
     ): SavedPointer {
         val sync = namedSave()
         var committed: SavedPointer? = null
+        var linkedAccountCopy = false
         store.change { current ->
             current.saveProfile(id, name, design, localAuthoring).also { next ->
                 committed = next.saved.single { it.id == id }
+                linkedAccountCopy = next.accountDesignCopies.values.any { it.substringBefore('|') == id }
             }
         }
-        return checkNotNull(committed).also { sync?.invoke(it) }
+        // Account copies use the original server ID only in the guarded backup flow.
+        return checkNotNull(committed).also { if (!linkedAccountCopy) sync?.invoke(it) }
     }
 
     suspend fun resetSettings() {

@@ -1,0 +1,178 @@
+name: Publish three approved cursors from signed Preview 1559
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pointify-pixel-otter-1559-publication
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'alroy214/Pointify' && github.actor_id == '31711733' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: pointify-pixel-otter-once
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Require new exact review before account material
+        env:
+          REVIEWED: ${{ vars.POINTIFY_PIXEL_OTTER_1559_REVIEWED_SHA }}
+        run: |
+          set -euo pipefail
+          [[ "$REVIEWED" =~ ^[a-f0-9]{40}$ && "$GITHUB_SHA" == "$REVIEWED" && "$GITHUB_WORKFLOW_SHA" == "$REVIEWED" && "$(git rev-parse HEAD)" == "$REVIEWED" ]]
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$RUNNER_ENVIRONMENT" == github-hosted ]]
+          [[ "$GITHUB_REPOSITORY" == alroy214/Pointify && "$GITHUB_REPOSITORY_ID" == 1485379041 && "$GITHUB_ACTOR_ID" == 31711733 && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ "$GITHUB_REF" == refs/heads/review/publish-three-signed-1559 && "$GITHUB_WORKFLOW" == 'Publish three approved cursors from signed Preview 1559' && "$GITHUB_WORKFLOW_REF" == 'alroy214/Pointify/.github/workflows/publish-pointify-1559-three-cursors.yml@refs/heads/review/publish-three-signed-1559' ]]
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: aadb018a9eae9ffa0320a49855de03d60310fd2a
+          path: reviewed-ui-helper
+          persist-credentials: false
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+      - name: Download exact public release and validate signature
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location 'https://github.com/alroy214/Pointify/releases/download/pointify-pr-613-50988721576-1/Pointify.0.2.34.Preview.1559.apk' --output "$RUNNER_TEMP/pointify-1559.apk"
+          test "$(stat -c %s "$RUNNER_TEMP/pointify-1559.apk")" = 6331121
+          printf '%s  %s\n' 'ba80196a36fab98c07fde2bb1fc76668a3e8323b160634e54b64779eaa3fb703' "$RUNNER_TEMP/pointify-1559.apk" | sha256sum -c -
+          tools="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
+          "$tools" verify --print-certs "$RUNNER_TEMP/pointify-1559.apk" | grep -Fx 'Signer #1 certificate SHA-256 digest: 5ed9ec9592fec30042bae9b576120d7052b0acdf487f5d33d40b97830fe440fa'
+          "$(dirname "$tools")/aapt" dump badging "$RUNNER_TEMP/pointify-1559.apk" | grep -F "package: name='com.alroy.pointify.preview' versionCode='101559'"
+      - name: Prepare native-only app automation
+        run: |
+          cat > "$RUNNER_TEMP/publish-1559.py" <<'PY'
+          import os, re, shlex, sys, time
+          sys.path.insert(0, os.path.abspath('reviewed-ui-helper/scripts'))
+          import rehearse_pixel_otter_inventory as p
+
+          def native_login(email, password):
+              p.adb('shell','am','start','-W','-n',p.PACKAGE+'/com.alroy.pointify.MainActivity')
+              tree = p.body()
+              if not p.find(tree, 'Sign in'):
+                  p.you(tree, hold=True)
+                  tree = p.body()
+              if p.find(tree, 'My profile'):
+                  p.tap_action(p.nearest_action(tree,'My profile','profile'),'open profile')
+                  tree = p.body()
+              if not any(n.get('class') == 'android.widget.EditText' for n in tree.iter()):
+                  p.tap_action(p.nearest_action(tree,'Sign in','account entry'),'open sign in')
+                  tree = p.body()
+              fields = [n for n in tree.iter('node') if n.get('package') == p.PACKAGE and n.get('class') == 'android.widget.EditText' and n.get('enabled') == 'true']
+              if len(fields) != 2 or not p.find(tree,'Email') or not p.find(tree,'Password'):
+                  raise ValueError('account form unavailable')
+              fields.sort(key=lambda n:p.center(n)[1])
+              for field, value in zip(fields,(email,password)):
+                  x,y = p.center(field)
+                  # Shell source is passed only over stdin. The emulator is ephemeral;
+                  # no UI dump, stdout, screenshot or secret-valued process argv reaches CI logs.
+                  p.adb('shell','-T','sh','-s',data=('input tap %d %d\ninput text %s\n' % (x,y,shlex.quote(value))).encode('ascii'))
+                  p.restore_empty_form_geometry()
+              tree = p.body()
+              p.tap_action(p.nearest_action(tree,'Sign in','submit sign in'),'submit native sign in')
+              del tree, fields, email, password
+              for _ in range(30):
+                  time.sleep(1)
+                  try:
+                      p.prove_native_account()
+                      return
+                  except p.Incomplete:
+                      pass
+              raise ValueError('verified account unavailable')
+
+          def publish_saved_design(name):
+              # Only navigate before starting a write. The fresh local save is
+              # selected by exact visible name; never edit or overwrite an existing design.
+              p.open_verified_native_library()
+              p.tap_action(p.nearest_action(p.same_screen(lambda t: bool(p.find(t,'My designs'))),'My designs','local designs'),'open local designs')
+              card = None
+              for direction in (None,'down','down','down','down'):
+                  if direction: p.swipe(direction)
+                  tree = p.body()
+                  if p.find(tree,name):
+                      card = p.nearest_action(tree,name,'unique newly created design')
+                      break
+              if card is None: raise ValueError('new design unavailable')
+              p.tap_action(card,'open exact newly created design')
+              # 1559 EditorCommunityStatusAction invokes its publish callback
+              # directly for the Not on the server state. Confirmation applies
+              # to Hide/Restore, not this Publish action. Never select Share.
+              tree = p.same_screen(lambda t: bool(p.find(t,'Publish')))
+              if len(p.find(tree,'Publish')) != 1 or p.find(tree,'Hide'):
+                  raise ValueError('unique Publish action unavailable')
+              action = p.nearest_action(tree,'Publish','native community icon')
+              if action.get('enabled') != 'true': raise ValueError('Publish disabled')
+              p.mark('native_publish_tap')
+              p.tap_action(action,'submit exact new design once')
+
+          def app_acknowledged():
+              for _ in range(45):
+                  tree = p.body()
+                  for caption in ('Hide',):
+                      if p.find(tree,caption):
+                          try:
+                              node = p.nearest_action(tree,caption,'published action')
+                              if node.get('enabled') == 'true':
+                                  return True
+                          except p.Incomplete:
+                              pass
+                  time.sleep(2)
+              return False
+
+          def run():
+              email,password,_ = p.take_access(os.environ)
+              p.adb('shell','wm','size','1080x1920')
+              p.adb('shell','wm','density','320')
+              p.adb('shell','settings','put','secure','show_ime_with_hard_keyboard','0')
+              p.adb('install',os.environ['RUNNER_TEMP']+'/pointify-1559.apk',timeout=60)
+              p.mark('native_account_check')
+              native_login(email,password)
+              del email,password
+              for code,recipe in zip(('MINT','AMBER','IVORY'),p.RECIPES):
+                  p.mark('native_editor_open',code)
+                  p.create_in_native_editor(recipe)
+                  publish_saved_design(recipe[0])
+                  p.mark('native_owner_receipt',code)
+                  if not app_acknowledged():
+                      raise p.StageStop('new_native_not_verified')
+                  print('native-acknowledged='+code,flush=True)
+                  # Wait for the independent public gallery's exact creator/vector/assets.
+                  # Never tap again, even if gallery propagation is delayed.
+                  for delay in (0,10,20,40,60,90):
+                      time.sleep(delay)
+                      p.mark('github_after_submit',code)
+                      if p.inspect_github(recipe) is not None:
+                          print('public-gallery-confirmed='+code,flush=True)
+                          break
+                  else:
+                      raise p.StageStop('github_not_live')
+              print('all-three-confirmed',flush=True)
+
+          try:
+              run()
+          except Exception as exc:
+              print(p.redacted_failure(exc),flush=True)
+              sys.exit(1)
+          PY
+          python3 -m py_compile "$RUNNER_TEMP/publish-1559.py"
+      - name: Enable emulator hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@1dcd0090116d15e7c562f8db72807de5e036a4ed
+        env:
+          POINTIFY_PIXEL_OTTER_EMAIL: ${{ secrets.POINTIFY_PIXEL_OTTER_EMAIL }}
+          POINTIFY_PIXEL_OTTER_PASSWORD: ${{ secrets.POINTIFY_PIXEL_OTTER_PASSWORD }}
+          POINTIFY_PIXEL_OTTER_EXPECTED_HANDLE: '@pixel_otter_0260'
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: python3 "$RUNNER_TEMP/publish-1559.py"
+      - name: Remove temporary app and script
+        if: always()
+        run: rm -f "$RUNNER_TEMP/pointify-1559.apk" "$RUNNER_TEMP/publish-1559.py"

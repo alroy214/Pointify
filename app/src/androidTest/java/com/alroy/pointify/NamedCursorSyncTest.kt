@@ -137,7 +137,8 @@ class NamedCursorSyncTest {
         compose.onNodeWithTag("named-cursor-sync-start").performClick()
         compose.waitUntil(8_000) { mounted?.selected != null && mounted?.failed == false }
         val bank = NamedCursorBank.read(checkNotNull(service.backup).bytes, service.account)
-        assertEquals(listOf("Earlier backup"), bank.single().archive().metadata.saved.map { it.name })
+        val savedNames = bank.single().archive().metadata.saved.map { it.name }
+        assertEquals(listOf("Earlier backup"), savedNames)
         assertEquals(1, service.writes)
         assertEquals(before, runBlocking { StudioStore(context).states.first() })
     }

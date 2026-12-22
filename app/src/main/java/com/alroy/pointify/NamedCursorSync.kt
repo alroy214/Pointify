@@ -27,7 +27,6 @@ import com.alroy.pointify.core.StudioBackups
 import com.alroy.pointify.core.StudioState
 import com.alroy.pointify.core.recoverOperation
 import com.alroy.pointify.core.validateProfileName
-import com.google.firebase.firestore.FirebaseFirestoreException
 import java.io.ByteArrayOutputStream
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
@@ -39,6 +38,10 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 internal val LocalNamedCursorSync = staticCompositionLocalOf<NamedCursorSync?> { null }
+
+internal interface NamedProfileSyncDiagnostics {
+    fun namedProfileStatusCode(error: Exception): String?
+}
 
 private enum class NamedProfileSyncPhase {
     LOCAL_STATE,
@@ -60,6 +63,7 @@ internal class NamedCursorSync(
     private val outbox: NamedCursorOutbox,
     private val networkAllowed: () -> Boolean
 ) {
+    private val diagnostics = transport as? NamedProfileSyncDiagnostics
     private val repository = NamedCursorRepository(bound, transport, ::active)
     private val serial = Mutex()
     private val replay = NamedCursorDrain(repository, outbox)
@@ -89,7 +93,7 @@ internal class NamedCursorSync(
         var phase = NamedProfileSyncPhase.LOCAL_STATE
         recoverOperation(onFailure = { error ->
             // Do not log exception messages: they can contain private document paths.
-            val code = (error as? FirebaseFirestoreException)?.code?.name ?: "NON_FIRESTORE"
+            val code = diagnostics?.namedProfileStatusCode(error) ?: "NON_FIRESTORE"
             Log.w("PointifyProfileSync", "load phase=${phase.name} code=$code")
             failed = true
         }) {

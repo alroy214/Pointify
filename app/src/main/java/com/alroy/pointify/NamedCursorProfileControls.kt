@@ -217,7 +217,11 @@ private fun NamedAccountLibrary(
         restored = withContext(Dispatchers.IO) {
             recoverOperation(onFailure = { null }) {
                 if (sync.allows(active.id)) {
-                    PrivateCursorAutoRestore(active.archive()) { sync.allows(active.id) }
+                    PrivateCursorAutoRestore(
+                        active.archive(),
+                        sync.copyScope(active.id),
+                        backUpForRemoval = { copy -> sync.backUpDeviceCopy(active.id, copy) }
+                    ) { sync.allows(active.id) }
                 } else {
                     null
                 }

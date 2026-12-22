@@ -92,7 +92,7 @@ diff --git a/app/src/ownerMintDiagnosticTest/kotlin/com/alroy/pointify/PreviewMi
 +                                        else -> "receipt|conflict"
 +                                    }
 +                                }
-+                                else -> "receipt|conflict"
++                                else -> "receipt|" + when { server.startsWith("conflict|") -> "owner_match_conflict"; server.startsWith("unproven|") && server.substringAfter('|') in setOf("BOOTSTRAP", "PENDING_WRITES", "SESSION", "PROFILE_INITIAL", "INVENTORY", "CLASSIFICATION", "NEAR_VECTOR", "ANONYMOUS_WITNESS", "ROW_REREAD", "PROFILE_FINAL", "TRANSPORT") -> "owner_unproven_" + server.substringAfter('|'); else -> "conflict" }
                              }
 -                            "inventory|" + results.joinToString(",")
                          } else {

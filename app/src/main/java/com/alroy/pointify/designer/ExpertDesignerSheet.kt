@@ -40,6 +40,7 @@ import com.alroy.pointify.StudioCursorMotionPreviews
 import com.alroy.pointify.core.CursorMotionMode
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerDesign
+import com.alroy.pointify.core.SavedPointer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -78,6 +79,8 @@ internal fun ExpertDesignerContent(
     val adoptSaved = LocalAdoptSavedExpertDesign.current
     val publicationState = LocalExpertDraftPublication.current
     val publication = state.draft?.let { publicationState?.invoke(it) }
+    val adoption =
+        ExpertDraftUse(images, cursorMotion, adoptSaved, edit, dismiss, rememberPublication)
     ExpertDesignerSheet(
         state,
         publication,
@@ -106,28 +109,8 @@ internal fun ExpertDesignerContent(
             }
         },
         use = { draft ->
-            if (enabled) {
-                val latest = publicationState?.invoke(draft)
-                val saved = latest?.profile
-                if (saved != null) {
-                    if (adoptSaved?.invoke(saved) == true) {
-                        cursorMotion?.setMode(saved.design, state.motionMode)
-                        dismiss()
-                    } else {
-                        state = state.copy(failed = true)
-                    }
-                } else if (latest?.working != true && !acceptExpertDraft(
-                        draft,
-                        images,
-                        cursorMotion,
-                        state.motionMode,
-                        edit,
-                        dismiss,
-                        rememberPublication
-                    )
-                ) {
-                    state = state.copy(failed = true)
-                }
+            if (enabled && !adoption.accept(draft, state.motionMode, publicationState?.invoke(draft))) {
+                state = state.copy(failed = true)
             }
         },
         dismiss = dismiss,
@@ -135,6 +118,35 @@ internal fun ExpertDesignerContent(
         accepted = accepted,
         vocabulary = { inspection?.let { ExpertVocabularyFeedback(it) } }
     )
+}
+
+private class ExpertDraftUse(
+    private val images: LocalImages,
+    private val motion: StillImageCursorControls?,
+    private val adopt: ((SavedPointer) -> Boolean)?,
+    private val edit: (PointerDesign) -> Unit,
+    private val dismiss: () -> Unit,
+    private val rememberPublication: ((ExpertEditorPublication) -> Unit)?
+) {
+    fun accept(
+        draft: ExpertRasterDraft,
+        mode: CursorMotionMode,
+        publication: ExpertDraftPublicationUi?
+    ): Boolean {
+        val saved = publication?.profile
+        return when {
+            saved != null -> adoptExisting(saved, mode)
+            publication?.working == true -> true
+            else -> acceptExpertDraft(draft, images, motion, mode, edit, dismiss, rememberPublication)
+        }
+    }
+
+    private fun adoptExisting(saved: SavedPointer, mode: CursorMotionMode): Boolean {
+        if (adopt?.invoke(saved) != true) return false
+        motion?.setMode(saved.design, mode)
+        dismiss()
+        return true
+    }
 }
 
 private fun acceptExpertDraft(

@@ -465,9 +465,8 @@ private class StudioContent(
     @Composable
     fun Editor(wide: Boolean, anchor: (DetailAnchor) -> Modifier) {
         val editor = bindings.editor
-        val exportAnimation = rememberStudioGifExport(draft, images, runtime.idle) {
-            runtime.status = it
-        }
+        val exportAnimation =
+            rememberStudioGifExport(draft, images, runtime.idle) { runtime.status = it }
         val savedProfile = state.saved.firstOrNull { it.id == activeProfileId }
         val matchedProfile = savedProfile?.takeIf { it.design == draft }
         val vectorStatus = savedProfile?.let {
@@ -511,8 +510,12 @@ private class StudioContent(
                 verifiedGenerated = expertReceipt,
                 historyActions = {
                     StudioEditorHistory(
-                        matchedProfile, expertReceipt, editor, runtime.idle,
-                        knownCommunityStatus = communityStatus, hasNewShareAction = share != null
+                        matchedProfile,
+                        expertReceipt,
+                        editor,
+                        runtime.idle,
+                        knownCommunityStatus = communityStatus,
+                        hasNewShareAction = share != null
                     )
                 }
             ) {

@@ -17,4 +17,7 @@
     <string name="studio_community_on_server">כן בשרת</string>
     <string name="studio_community_status_checking">בבדיקה</string>
     <string name="studio_community_status_uploading">בתהליך</string>
+    <string name="studio_community_publish_action">פרסם</string>
+    <string name="studio_community_hide_action">הסתר</string>
+    <string name="studio_community_restore_action">שחזר</string>
 </resources>

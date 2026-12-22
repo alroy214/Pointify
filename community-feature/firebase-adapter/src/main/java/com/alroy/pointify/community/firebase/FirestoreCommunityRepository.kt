@@ -26,6 +26,7 @@ class FirestoreCommunityRepository internal constructor(
     private val regularFinalizer: ExpertRecipePublicationClient? = null,
     private val regularHandoff: RegularPublicationHandoff? = null,
     private val ownerExpertCatalog: CanonicalExpertPublication? = null,
+    private val nativeOwnerExpertCatalog: ExpertRecipePublicationClient? = null,
 ) : CommunityCatalogRepository, CommunitySocialRepository, CommunityReportsRepository, CommunityTransferRepository, OwnPublicationsRepository, CommunityProfileRepository {
     constructor(app: FirebaseApp, environment: FirebaseEnvironment, expertCatalogSource: ExpertPublicCatalogSource? = null) :
         this(app, environment, CommunityFirebaseBootstrap.memoryFirestore(app, environment), expertCatalogSource)
@@ -81,23 +82,44 @@ class FirestoreCommunityRepository internal constructor(
         val token: String,
     ) : CatalogCursor
 
-    override val supportsOwnerExpertCatalog: Boolean get() = sessionVerified && ownerExpertCatalog != null
+    private class OwnerExpertSourcesCursor(
+        val source: FirestoreCommunityRepository,
+        val uid: String,
+        val durable: String?,
+        val nativeRecipe: String?,
+    ) : CatalogCursor
+
+    override val supportsOwnerExpertCatalog: Boolean
+        get() = sessionVerified && ownerExpertCatalog != null && nativeOwnerExpertCatalog != null
 
     override suspend fun loadOwnerExpertPage(owner: String, cursor: CatalogCursor?): CatalogPage = catalogCall {
         val account = uid()
         require(supportsOwnerExpertCatalog && owner == account && auth.currentUser?.isEmailVerified == true)
-        val query = CatalogQuery(collection = CatalogCollection.EXPERT, creatorId = owner)
-        val token = cursor?.let {
-            require(it is ExpertCursor && it.owner === this && it.uid == account && it.query == query)
-            it.token
+        val previous = cursor?.let {
+            require(it is OwnerExpertSourcesCursor && it.source === this && it.uid == account)
+            it
         }
-        val page = checkNotNull(ownerExpertCatalog).myCatalog(account, token)
+        val durable = if (previous == null || previous.durable != null) {
+            checkNotNull(ownerExpertCatalog).myCatalog(account, previous?.durable)
+        } else null
+        sameSession(account)
+        val native = if (previous == null || previous.nativeRecipe != null) {
+            checkNotNull(nativeOwnerExpertCatalog).myCatalog(account, previous?.nativeRecipe)
+        } else null
         sameSession(account)
         val name = displayName(account, account)
         sameSession(account)
         require(auth.currentUser?.isEmailVerified == true)
-        CatalogPage(page.designs.map { it.copy(creatorName = name) },
-            page.next?.let { ExpertCursor(this, account, query, it) })
+        val nativeItems = native?.items.orEmpty().map { item ->
+            val title = if (item.mime == "image/gif") "Expert GIF" else "Expert PNG"
+            GalleryDesign(item.id, account, name, title, "", CommunityCategory.OTHER, 0,
+                expertMime = item.mime, nativeExpertDigest = item.digest)
+        }
+        val items = durable?.designs.orEmpty().map { it.copy(creatorName = name) } + nativeItems
+        val next = if (durable?.next != null || native?.next != null) {
+            OwnerExpertSourcesCursor(this, account, durable?.next, native?.next)
+        } else null
+        CatalogPage(items.distinctBy { it.id }, next)
     }
 
     override suspend fun loadPage(query: CatalogQuery, cursor: CatalogCursor?): CatalogPage =

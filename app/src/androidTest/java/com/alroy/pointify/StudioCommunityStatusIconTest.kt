@@ -199,6 +199,36 @@ class StudioCommunityStatusIconTest {
         compose.onNodeWithTag("editor-share-image").assertIsDisplayed()
     }
 
+    @Test
+    fun originalCancelSurvivesAckButNewPublishedPopupDoesNotOfferIt() {
+        val phase = mutableIntStateOf(R.string.library_community_publishing)
+        var cancellations = 0
+        var hides = 0
+        compose.setContent {
+            MaterialTheme {
+                val uploading = phase.intValue == R.string.library_community_publishing
+                val action = if (uploading) {
+                    R.string.ui_cancel
+                } else {
+                    R.string.studio_community_hide_action
+                }
+                CommunityPublicationIcon(phase.intValue, action) {
+                    if (uploading) cancellations++ else hides++
+                }
+            }
+        }
+        openHint()
+        compose.runOnIdle { phase.intValue = R.string.library_community_published }
+        compose.onNodeWithText(text(R.string.editor_community_hint_cancel_upload)).performClick()
+        compose.runOnIdle {
+            assertEquals(1, cancellations)
+            assertEquals(0, hides)
+        }
+        openHint()
+        compose.onNodeWithText(text(R.string.editor_community_hint_cancel_upload)).assertDoesNotExist()
+        compose.onNodeWithText(text(R.string.studio_community_hide_action)).assertIsDisplayed()
+    }
+
     private fun openHint() {
         compose.onNodeWithTag("studio-community-status").assertIsDisplayed().performClick()
     }

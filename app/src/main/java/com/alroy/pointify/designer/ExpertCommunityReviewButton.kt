@@ -78,7 +78,11 @@ internal fun ExpertCommunityHandoff(
 private fun ExpertPublicationIndicator(publication: ExpertDraftPublicationUi) {
     val label = stringResource(publication.label)
     val colors = MaterialTheme.colorScheme
-    val statusColor = if (publication.published) colors.onPrimaryContainer else colors.onSurfaceVariant
+    val statusColor = if (publication.published) {
+        colors.onPrimaryContainer
+    } else {
+        colors.onSurfaceVariant
+    }
     Surface(
         modifier = Modifier.testTag("expert-publication-feedback").semantics {
             contentDescription = label

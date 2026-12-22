@@ -46,6 +46,16 @@ class CreditProjectionTest(unittest.TestCase):
         self.assertEqual(self.resolve(), {"schema": 1, "publicationId": CANONICAL, "sha256": DIGEST,
                                          "title": "Fixture title", "creator": "@pixel_otter_0260"})
 
+    def test_description_requires_explicit_canonical_public_field(self):
+        self.source["description"] = "Do not publish a private field"
+        self.assertNotIn("description", self.resolve())
+        self.source["publicArtworkDescription"] = "Approved artwork description"
+        described = self.resolve()
+        self.assertEqual(described["schema"], 2)
+        self.assertEqual(described["description"], "Approved artwork description")
+        self.source["publicArtworkDescription"] = "Invalid\u202edescription"
+        self.assertNotIn("description", self.resolve())
+
     def test_legacy_missing_exact_asset_hidden_or_reincarnated_stays_uncredited(self):
         snapshot = dict(self.source)
         for altered in ({"publicArtworkTitle": None}, {"publicationVisibility": "hidden"},

@@ -25,3 +25,14 @@ exact original PNG asset and private binding, never synthesizing either.
 The existing required always-on asset/page materializer remains to be wired
 and demonstrated for new queue publications; these patches alone do not
 activate or verify the end-to-end live gallery update.
+
+The bundled Preview detail also shows the verified public creator and optional
+explicit canonical `publicArtworkDescription`, never a private or fallback
+description. The optional schema-2 companion holds that exact bounded string;
+schema 1 remains readable without a description. No public list, owner UID,
+or new permission is introduced. The canonical producer must explicitly set
+this reviewed field; there is no backfill, inferred GitHub metadata, rename,
+or description on existing records with no source field. Expert "My designs"
+needs a separately verified, paginated owner-bound endpoint across canonical
+durable records and the public gallery index. Public author handles do not
+satisfy that ownership contract.

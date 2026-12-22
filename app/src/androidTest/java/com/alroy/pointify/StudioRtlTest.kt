@@ -8,11 +8,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -207,11 +207,19 @@ class StudioRtlTest {
         val customizeButton = compose.onNode(hasText(customize) and card and actions)
         LayoutDirection.entries.forEach { layout ->
             compose.runOnIdle { direction.value = layout }
-            assertTrue(summary.getUnclippedBoundsInRoot().bottom <= adjustments.getUnclippedBoundsInRoot().top)
-            assertTrue(adjustments.getUnclippedBoundsInRoot().bottom <= buttons.getUnclippedBoundsInRoot().top)
+            val summaryBounds = summary.getUnclippedBoundsInRoot()
+            val adjustmentBounds = adjustments.getUnclippedBoundsInRoot()
+            val buttonBounds = buttons.getUnclippedBoundsInRoot()
+            assertTrue(summaryBounds.bottom <= adjustmentBounds.top)
+            assertTrue(adjustmentBounds.bottom <= buttonBounds.top)
             val applyX = applyButton.getUnclippedBoundsInRoot().center.x
             val customizeX = customizeButton.getUnclippedBoundsInRoot().center.x
-            assertTrue(if (layout == LayoutDirection.Ltr) applyX < customizeX else applyX > customizeX)
+            val correctOrder = if (layout == LayoutDirection.Ltr) {
+                applyX < customizeX
+            } else {
+                applyX > customizeX
+            }
+            assertTrue(correctOrder)
         }
     }
 }

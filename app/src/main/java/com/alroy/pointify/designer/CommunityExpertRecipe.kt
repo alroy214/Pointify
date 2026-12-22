@@ -2,6 +2,7 @@ package com.alroy.pointify.designer
 
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.alroy.pointify.core.PointerDesign
+import com.alroy.pointify.core.SavedPointer
 
 /** Local source is held only in memory; the remote request still contains numeric recipe inputs. */
 internal data class CommunityExpertRecipe(
@@ -23,3 +24,18 @@ internal val LocalStageCommunityExpertRecipe =
     staticCompositionLocalOf<((CommunityExpertRecipe) -> Unit)?> { null }
 
 internal val LocalOpenCommunityForExpert = staticCompositionLocalOf<(() -> Unit)?> { null }
+
+internal data class ExpertDraftPublicationUi(
+    val label: Int,
+    val profile: SavedPointer? = null,
+    val working: Boolean = false,
+    val published: Boolean = false,
+    val canRetry: Boolean = false,
+    val retry: (() -> Unit)? = null
+)
+
+internal val LocalExpertDraftPublication =
+    staticCompositionLocalOf<((ExpertRasterDraft) -> ExpertDraftPublicationUi?)?> { null }
+
+internal val LocalAdoptSavedExpertDesign =
+    staticCompositionLocalOf<((SavedPointer) -> Boolean)?> { null }

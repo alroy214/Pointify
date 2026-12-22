@@ -38,6 +38,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.core.CursorMotionMode
@@ -214,6 +215,7 @@ private fun CursorMotionModeSlider(
                 color = if (option == mode) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurface,
                 style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (option == mode) FontWeight.SemiBold else FontWeight.Normal,
                 textAlign = when (option) {
                     CursorMotionMode.Off -> TextAlign.Start
                     CursorMotionMode.WhileMoving -> TextAlign.Center
@@ -225,9 +227,9 @@ private fun CursorMotionModeSlider(
 }
 
 private fun cursorMotionModeLabel(mode: CursorMotionMode): Int = when (mode) {
-    CursorMotionMode.Off -> R.string.cursor_motion_off
-    CursorMotionMode.WhileMoving -> R.string.cursor_motion_while_moving
-    CursorMotionMode.AlsoAtRest -> R.string.cursor_motion_also_at_rest
+    CursorMotionMode.Off -> R.string.cursor_motion_slider_off
+    CursorMotionMode.WhileMoving -> R.string.cursor_motion_slider_while_moving
+    CursorMotionMode.AlsoAtRest -> R.string.cursor_motion_slider_always
 }
 
 @Composable

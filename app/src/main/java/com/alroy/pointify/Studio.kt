@@ -45,8 +45,8 @@ import com.alroy.pointify.core.StudioStore
 import com.alroy.pointify.core.recoverOperation
 import com.alroy.pointify.core.source
 import com.alroy.pointify.designer.ExpertEditorPublication
-import com.alroy.pointify.designer.LocalOpenCommunityForExpert
 import com.alroy.pointify.designer.LocalAdoptSavedExpertDesign
+import com.alroy.pointify.designer.LocalOpenCommunityForExpert
 import com.alroy.pointify.designer.LocalRememberExpertEditorPublication
 import com.alroy.pointify.engine.EngineResult
 import com.alroy.pointify.engine.PointerEngine
@@ -480,11 +480,7 @@ private class StudioContent(
         var expertPublication by remember { mutableStateOf<ExpertEditorPublication?>(null) }
         val share = expertEditorShare(expertPublication, draft) ?: publishDraft
         CompositionLocalProvider(
-            LocalAdoptSavedExpertDesign provides { profile ->
-                editorActions.adoptSavedExpert(profile).also { adopted ->
-                    if (adopted) expertPublication = null
-                }
-            },
+            LocalAdoptSavedExpertDesign provides adoptExpertDesign { expertPublication = null },
             LocalRememberExpertEditorPublication provides { expertPublication = it },
             LocalMicroPointerProfiles provides state.saved
         ) {
@@ -528,6 +524,10 @@ private class StudioContent(
                 Scaling(anchor)
             }
         }
+    }
+
+    private fun adoptExpertDesign(clear: () -> Unit): (SavedPointer) -> Boolean = { saved ->
+        editorActions.adoptSavedExpert(saved).also { adopted -> if (adopted) clear() }
     }
 
     private fun editorCommunityBlocker(
@@ -1149,10 +1149,9 @@ private class StudioEditorActions(
     }
 
     fun adoptSavedExpert(profile: SavedPointer): Boolean {
-        if (!enabled() || profile.design.imageId == null) return false
         val current = profiles().firstOrNull {
             it.id == profile.id && it.design.imageId == profile.design.imageId
-        } ?: return false
+        }?.takeIf { enabled() && profile.design.imageId != null } ?: return false
         select(current)
         return true
     }

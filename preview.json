@@ -4,6 +4,18 @@
   "releases": [
     {
       "version": "0.2.34",
+      "versionName": "0.2.34-preview-1542",
+      "versionCode": 101542,
+      "title": "Pointify Preview 1542",
+      "notes": "Signed bundled tablet Preview with the hosted Community and named-backup configuration included: three-stop animation sliders, Save and leave, community status and Expert publication receipt recovery, first-tap Community navigation, and profile sync diagnostics. The unified published-designs filter remains off until its Preview server support is enabled. Preview only.",
+      "published": "2026-12-22T02:25:28Z",
+      "bytes": 6318833,
+      "sha256": "e230c4a27777677b6069ac596bf5f9b85dbf009409c7748986727858016d2722",
+      "downloadUrl": "https://github.com/alroy214/Pointify/releases/download/pointify-pr-613-50950560161-1/Pointify.0.2.34.Preview.1542.apk",
+      "releaseUrl": "https://github.com/alroy214/Pointify/releases/tag/pointify-pr-613-50950560161-1"
+    },
+    {
+      "version": "0.2.34",
       "versionName": "0.2.34-preview-1476",
       "versionCode": 101476,
       "title": "Pointify Preview 1476",

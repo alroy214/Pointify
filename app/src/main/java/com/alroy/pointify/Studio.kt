@@ -466,9 +466,7 @@ private class StudioContent(
     @Composable
     fun Editor(wide: Boolean, anchor: (DetailAnchor) -> Modifier) {
         val editor = bindings.editor
-        val exportAnimation = rememberStudioGifExport(draft, images, runtime.idle) {
-            runtime.status = it
-        }
+        val gifExport = rememberStudioGifExport(draft, images, runtime.idle) { runtime.status = it }
         val savedProfile = state.saved.firstOrNull { it.id == activeProfileId }
         val matchedProfile = savedProfile?.takeIf { it.design == draft }
         val vectorStatus = savedProfile?.let {
@@ -480,7 +478,7 @@ private class StudioContent(
         var expertPublication by remember { mutableStateOf<ExpertEditorPublication?>(null) }
         val share = expertEditorShare(expertPublication, draft) ?: publishDraft
         CompositionLocalProvider(
-            LocalAdoptSavedExpertDesign provides adoptExpertDesign { expertPublication = null },
+            LocalAdoptSavedExpertDesign provides adopt(editorActions) { expertPublication = null },
             LocalRememberExpertEditorPublication provides { expertPublication = it },
             LocalMicroPointerProfiles provides state.saved
         ) {
@@ -505,7 +503,7 @@ private class StudioContent(
                 importDesign = { fileActions.importDesign() },
                 shareImage = { fileActions.shareImage(draft) },
                 exportImage = { fileActions.exportImage(draft) },
-                exportAnimation = exportAnimation,
+                exportAnimation = gifExport,
                 publishDraft = share,
                 communityBlocker = editorCommunityBlocker(share, matchedProfile, expertReceipt),
                 communityStatus = communityStatus,
@@ -524,10 +522,6 @@ private class StudioContent(
                 Scaling(anchor)
             }
         }
-    }
-
-    private fun adoptExpertDesign(clear: () -> Unit): (SavedPointer) -> Boolean = { saved ->
-        editorActions.adoptSavedExpert(saved).also { adopted -> if (adopted) clear() }
     }
 
     private fun editorCommunityBlocker(
@@ -1113,6 +1107,10 @@ private fun BindHomeSectionScroll(navigation: StudioNavigationState) {
             }
         }
     }
+}
+
+private fun adopt(actions: StudioEditorActions, clear: () -> Unit) = { saved: SavedPointer ->
+    actions.adoptSavedExpert(saved).also { adopted -> if (adopted) clear() }
 }
 
 /** Editor commands coordinate the session and persistence; presentation only dispatches events. */

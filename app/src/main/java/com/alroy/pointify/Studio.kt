@@ -511,12 +511,8 @@ private class StudioContent(
                 verifiedGenerated = expertReceipt,
                 historyActions = {
                     StudioEditorHistory(
-                        matchedProfile,
-                        expertReceipt,
-                        editor,
-                        runtime.idle,
-                        knownCommunityStatus = communityStatus,
-                        hasNewShareAction = share != null
+                        matchedProfile, expertReceipt, editor, runtime.idle,
+                        knownCommunityStatus = communityStatus, hasNewShareAction = share != null
                     )
                 }
             ) {

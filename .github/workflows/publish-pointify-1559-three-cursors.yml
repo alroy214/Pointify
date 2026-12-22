@@ -19,7 +19,7 @@ jobs:
           persist-credentials: false
       - name: Require new exact review before account material
         env:
-          REVIEWED: ${{ vars.POINTIFY_PIXEL_OTTER_1559_EDITOR_REVIEW_SHA }}
+          REVIEWED: ${{ vars.POINTIFY_PIXEL_OTTER_1559_MENU_REVIEW_SHA }}
         run: |
           set -euo pipefail
           [[ "$REVIEWED" =~ ^[a-f0-9]{40}$ && "$GITHUB_SHA" == "$REVIEWED" && "$GITHUB_WORKFLOW_SHA" == "$REVIEWED" && "$(git rev-parse HEAD)" == "$REVIEWED" ]]
@@ -199,11 +199,31 @@ jobs:
               # only after a durable save; normal saveNew does not exit the editor.
               p.same_screen(lambda t: not p.find(t,'Save your design'))
 
+          def menu_item_status(tree, status):
+              # The released DropdownMenuItem has a Share to Community title and
+              # exact state subtitle in the same Column. Never infer from another row.
+              parents = {child: parent for parent in tree.iter() for child in parent}
+              matched = set()
+              for title in p.find(tree,'Share to Community'):
+                  node = title
+                  for _ in range(4):
+                      if node is None or node.get('package') != p.PACKAGE or not p.inside(title,node): break
+                      if status in p.tags(node) or any(status in p.tags(child) for child in node.iter('node')):
+                          matched.add(node)
+                          break
+                      node = parents.get(node)
+              return len(matched) == 1
+
+          def open_editor_share(tree):
+              # Actual 1559 source: EditorShareMenu is present for a newly saved
+              # regular vector. It is not the broken direct community status icon.
+              if library_screen(tree): raise p.StageStop('existing_design_control_unconfirmed')
+              p.tap_action(p.nearest_action(tree,'Share','native editor Share menu'),'open Share menu only')
+              return p.same_screen(lambda t: bool(p.find(t,'Share to Community')),attempts=12)
+
           def publish_saved_design(name):
-              # Stay on the exact editor that just created and saved this design.
-              # No launcher reset, account panel, or library reopening here.
               p.mark('native_local_proof')
-              tree = p.same_screen(lambda t: bool(p.find(t,'Publish')) or library_screen(t),attempts=16)
+              tree = p.same_screen(lambda t: bool(p.find(t,'Share')) or library_screen(t),attempts=16)
               if library_screen(tree):
                   # Only supported visible library fallback; the fresh save's
                   # title was absent before creation. Never pick an ambiguous title.
@@ -221,28 +241,44 @@ jobs:
                           break
                   if card is None: raise p.StageStop('existing_design_control_unconfirmed')
                   p.tap_action(card,'open exact newly saved design')
-                  tree = p.same_screen(lambda t: bool(p.find(t,'Publish')),attempts=16)
-              # StudioCommunityStatus's direct Publish only applies to the saved
-              # editor's Not on server state. Hide/Restore are separate actions.
-              if len(p.find(tree,'Publish')) != 1 or p.find(tree,'Hide') or library_screen(tree):
+                  tree = p.same_screen(lambda t: bool(p.find(t,'Share')),attempts=16)
+              # Exact resource mismatch: vector NotPublished maps to Not published,
+              # while direct Publish icon expects Not on the server. Native menu
+              # honors vector.allowNew; require its actual exact status, not a guess.
+              p.mark('native_share_open')
+              menu = open_editor_share(tree)
+              for _ in range(20):
+                  if menu_item_status(menu,'Not published'):
+                      try:
+                          action = p.nearest_action(menu,'Share to Community','enabled native publish menu')
+                          break
+                      except p.Incomplete:
+                          pass
+                  if menu_item_status(menu,'Published') or menu_item_status(menu,'Hidden'):
+                      raise p.StageStop('existing_design_control_unconfirmed')
+                  time.sleep(1)
+                  menu = p.body()
+              else:
+                  flags = [x for x in ('Not published','Published','Hidden','Checking…','Could not verify. Tap to try again.','Share to Community') if p.find(menu,x)]
+                  print('native-share-visible-state='+','.join(flags),flush=True)
                   raise p.StageStop('existing_design_control_unconfirmed')
-              action = p.nearest_action(tree,'Publish','native community icon')
-              if action.get('enabled') != 'true': raise p.StageStop('existing_design_control_unconfirmed')
               p.mark('native_publish_tap')
-              p.tap_action(action,'submit exact newly saved design once')
+              p.tap_action(action,'submit exact newly saved design once via native Share')
 
           def app_acknowledged():
+              # The same saved vector's menu subtitle comes from the own-publication
+              # resolver after a durable linked server POLL, not merely a tap/icon.
+              tree = p.same_screen(lambda t: bool(p.find(t,'Share')) and not p.find(t,'Share to Community'),attempts=24)
+              menu = open_editor_share(tree)
               for _ in range(45):
-                  tree = p.body()
-                  for caption in ('Hide',):
-                      if p.find(tree,caption):
-                          try:
-                              node = p.nearest_action(tree,caption,'published action')
-                              if node.get('enabled') == 'true':
-                                  return True
-                          except p.Incomplete:
-                              pass
+                  if menu_item_status(menu,'Published'):
+                      p.adb('shell','input','keyevent','KEYCODE_BACK',phase='dismiss receipt menu only')
+                      p.same_screen(lambda t: bool(p.find(t,'Share')) and not p.find(t,'Share to Community'),attempts=12)
+                      return True
                   time.sleep(2)
+                  menu = p.body()
+              flags = [x for x in ('Not published','Published','Hidden','Checking…','Could not verify. Tap to try again.','Share to Community') if p.find(menu,x)]
+              print('native-receipt-visible-state='+','.join(flags),flush=True)
               return False
 
           def run():

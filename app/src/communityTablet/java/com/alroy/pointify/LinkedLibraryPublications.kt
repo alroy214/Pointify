@@ -61,7 +61,6 @@ internal fun linkedLibraryLabels(
     }
     return labels + profiles.mapNotNull { profile ->
         val phase = state.studioShares.phase(uid, profile) ?: return@mapNotNull null
-        if (phase == StudioSharePhase.Verify) return@mapNotNull null
         if (profile.id in labels && phase != StudioSharePhase.Publishing) return@mapNotNull null
         profile.id to phase.label
     }.toMap()

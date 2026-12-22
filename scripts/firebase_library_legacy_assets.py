@@ -7,6 +7,7 @@ date backfill, output ranking, new OAuth/IAM, or GitHub dispatch are performed h
 from dataclasses import dataclass
 from hashlib import sha256
 import json
+import logging
 
 from firebase_gallery_regular_png import _check_png
 from firestore_server import FirestoreError
@@ -86,15 +87,24 @@ def read_legacy_assets(db, tx, witness):
     return saved
 
 
+def _read_failure(reason):
+    # Fixed stage only: never log source paths, counts, identities, or asset content.
+    logging.getLogger("gunicorn.error").warning("regular-legacy-sidecar-proof phase=%s", reason)
+    raise Unavailable()
+
+
 def read_legacy_asset_batch(db, tx, witnesses):
     """At most six exact sidecars, in homogeneous batches of up to three, one transaction."""
     if (getattr(db, "prefix", None) != PREFIX or type(witnesses) is not tuple
             or not 1 <= len(witnesses) <= MAX_LEGACY_CURRENT):
-        raise Unavailable()
-    observed = tuple(_witness(witness, witness.source_id) for witness in witnesses)
+        _read_failure("input-invalid")
+    try:
+        observed = tuple(_witness(witness, witness.source_id) for witness in witnesses)
+    except Unavailable:
+        _read_failure("witness-invalid")
     paths = tuple(_path(item) for item in observed)
     if len(set(paths)) != len(paths):
-        raise Unavailable()
+        _read_failure("duplicate-path")
     assets = []
     for offset in range(0, len(paths), BATCH_SIZE):
         batch = paths[offset:offset + BATCH_SIZE]
@@ -108,12 +118,17 @@ def read_legacy_asset_batch(db, tx, witnesses):
             for path in batch:
                 single = db.read(tx, path, require_complete=True)
                 if len(single) != 1:
-                    raise Unavailable()
+                    _read_failure("incomplete-batch")
                 rows.extend(single)
         if len(rows) != len(batch):
-            raise Unavailable()
-        assets.extend(_asset_from_record(item, row) for item, row in
-                      zip(observed[offset:offset + BATCH_SIZE], rows))
+            _read_failure("incomplete-batch")
+        for item, row in zip(observed[offset:offset + BATCH_SIZE], rows):
+            if row is None:
+                _read_failure("sidecar-missing")
+            try:
+                assets.append(_asset_from_record(item, row))
+            except Unavailable:
+                _read_failure("sidecar-mismatch")
     return tuple(assets)
 
 

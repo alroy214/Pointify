@@ -93,7 +93,7 @@ private fun StudioCommunityStatusControl(
     val community = LocalEditorCommunityIconContext.current
     val label = studioStatusLabel(active, checking, unavailable, checked?.label, community.label)
     val readStatus: () -> Unit = {
-        if (!checking && active != StudioSharePhase.Publishing) {
+        if (!checking) {
             checking = true
             checked = null
             unavailable = false

@@ -1,7 +1,12 @@
 plugins {
     id("com.android.library")
 }
+val ownerMintReconcileDiagnostic = providers.gradleProperty("pointifyOwnerMintReconcileDiagnostic").orNull == "true"
+require(!ownerMintReconcileDiagnostic || rootProject.name == "Pointify")
 android {
+    if (ownerMintReconcileDiagnostic) {
+        sourceSets.getByName("debug").kotlin.directories += "src/ownerMintReconcileDiagnostic/kotlin"
+    }
     namespace = "com.alroy.pointify.community.firebase"
     compileSdk {
         version = release(37) { minorApiLevel = 0 }

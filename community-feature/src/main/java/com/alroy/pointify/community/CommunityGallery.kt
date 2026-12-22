@@ -144,7 +144,7 @@ fun CommunityGallery(
 }
 
 @Composable
-private fun GalleryPlaceholder() {
+internal fun GalleryPlaceholder() {
     Surface(
         Modifier.fillMaxWidth().height(164.dp),
         shape = MaterialTheme.shapes.large,

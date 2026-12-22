@@ -903,10 +903,12 @@ internal class StudioNavigationState(
     }
 
     fun expand(section: Screen, anchor: DetailAnchor? = null) {
-        if (section == Screen.Home) {
-            select(section)
-        } else if (section != page || anchor != null) {
-            requestExit(StudioDestination.Detail(section, anchor))
+        when {
+            section == Screen.Home -> select(section)
+            section == Screen.Community && !COMMUNITY_TABLET_ENABLED -> Unit
+            page == Screen.Home && section == Screen.Community -> openDetail(section, anchor)
+            section != page || anchor != null ->
+                requestExit(StudioDestination.Detail(section, anchor))
         }
     }
 

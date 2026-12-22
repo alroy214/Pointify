@@ -12,7 +12,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -25,14 +24,6 @@ import com.alroy.pointify.core.PointerDesign
 import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.designer.ExpertEditorPublication
 import com.alroy.pointify.designer.LocalStageCommunityExpertRecipe
-
-internal data class EditorCommunityIconContext(
-    val label: Int? = null,
-    val publish: (() -> Unit)? = null,
-    val exactAction: StudioEditorCommunityState? = null
-)
-
-internal val LocalEditorCommunityIconContext = compositionLocalOf { EditorCommunityIconContext() }
 
 @Composable
 internal fun libraryCommunityStatus(profile: SavedPointer?): Int? =
@@ -87,11 +78,7 @@ internal fun CommunityPublicationIcon(label: Int, onCheck: (() -> Unit)? = null)
     CommunityPublicationIcon(label, null, onCheck)
 
 @Composable
-internal fun CommunityPublicationIcon(
-    label: Int,
-    actionLabel: Int?,
-    onAction: (() -> Unit)?
-) {
+internal fun CommunityPublicationIcon(label: Int, actionLabel: Int?, onAction: (() -> Unit)?) {
     val state = communityIconState(label)
     val status = when (state) {
         CommunityIconState.Checking -> R.string.studio_community_status_checking

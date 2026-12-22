@@ -206,10 +206,11 @@ internal fun DesignerSuggestions(
         R.string.designer_suggestion_cute,
         R.string.designer_suggestion_dex
     )
-    DesignerSuggestionChips(description, changeDescription, enabled, labels.map {
+    val suggestions = labels.map {
         val value = stringResource(it)
         DesignerSuggestion(value, value)
-    })
+    }
+    DesignerSuggestionChips(description, changeDescription, enabled, suggestions)
 }
 
 @Composable

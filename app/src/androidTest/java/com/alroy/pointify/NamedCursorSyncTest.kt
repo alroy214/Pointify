@@ -1,14 +1,17 @@
 package com.alroy.pointify
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.platform.app.InstrumentationRegistry
 import com.alroy.pointify.core.LocalImages
@@ -135,6 +138,7 @@ class NamedCursorSyncTest {
         compose.waitUntil(8_000) {
             compose.onAllNodesWithText(diagnostic).fetchSemanticsNodes().isNotEmpty()
         }
+        compose.onNodeWithText(diagnostic).assertIsDisplayed()
         assertEquals(0, service.writes)
         assertEquals(null, service.backup)
         assertEquals(before, runBlocking { StudioStore(context).states.first() })
@@ -204,21 +208,24 @@ class NamedCursorSyncTest {
                 LocalNamedCursorCloudGateway provides service
             ) {
                 NamedCursorSyncHost(images, online = online.value) {
-                    val sync = LocalNamedCursorSync.current
-                    update(sync)
-                    val selected = sync?.selected
-                    Text(sync?.profiles?.singleOrNull { it.id == selected }?.name ?: "No profile")
-                    Text("Pending: ${sync?.pending ?: 0}")
-                    if (!online.value) Text("Network: offline")
-                    if (sync != null) {
-                        val context = LocalContext.current
-                        NamedCursorProfileControls(
-                            sync,
-                            remember(context) { StudioBackupOperations(context) },
-                            BackupActionRunner(rememberCoroutineScope(), { true }, {}) {},
-                            canStart = { true },
-                            feedback = remember { AccountBackupFeedback() }
-                        )
+                    Column {
+                        val sync = LocalNamedCursorSync.current
+                        update(sync)
+                        val selected = sync?.selected
+                        val selectedName = sync?.profiles?.singleOrNull { it.id == selected }?.name
+                        Text(selectedName ?: "No profile")
+                        Text("Pending: ${sync?.pending ?: 0}")
+                        if (!online.value) Text("Network: offline")
+                        if (sync != null) {
+                            val context = LocalContext.current
+                            NamedCursorProfileControls(
+                                sync,
+                                remember(context) { StudioBackupOperations(context) },
+                                BackupActionRunner(rememberCoroutineScope(), { true }, {}) {},
+                                canStart = { true },
+                                feedback = remember { AccountBackupFeedback() }
+                            )
+                        }
                     }
                 }
             }

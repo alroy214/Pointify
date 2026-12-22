@@ -1,0 +1,82 @@
+name: Mint receipt native diagnostic compile only
+on:
+  push:
+    branches: ['review/mint-reconcile-1559-once']
+    paths:
+      - '.github/workflows/mint-receipt-diagnostic-compile.yml'
+      - 'app/build.gradle.kts'
+      - 'community-feature/firebase-adapter/build.gradle.kts'
+      - 'app/src/ownerMintReconcileDiagnosticTest/**'
+      - 'community-feature/firebase-adapter/src/ownerMintReconcileDiagnostic/**'
+permissions:
+  contents: read
+jobs:
+  debug-test-apks:
+    if: github.repository == 'alroy214/Pointify' && github.actor == 'alroy214' && github.ref == 'refs/heads/review/mint-reconcile-1559-once'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Select runner Java 17
+        run: |
+          set -euo pipefail
+          test -d "$JAVA_HOME_17_X64"
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c
+        with:
+          gradle-version: '9.3.1'
+          cache-disabled: true
+          dependency-graph: disabled
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+      - name: Extract only public packaged client config from exact signed Preview 1559
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/mint-1559-config"
+          apk="$RUNNER_TEMP/official-1559.apk"
+          curl --fail --silent --show-error --location --output "$apk" 'https://github.com/alroy214/Pointify/releases/download/pointify-pr-613-50988721576-1/Pointify.0.2.34.Preview.1559.apk'
+          printf '%s  %s\n' ba80196a36fab98c07fde2bb1fc76668a3e8323b160634e54b64779eaa3fb703 "$apk" | sha256sum -c --status
+          python3 - "$apk" "$RUNNER_TEMP/mint-1559-config" <<'PY'
+          import json, pathlib, sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as apk:
+              entry = apk.getinfo('assets/pointify-community-preview.json')
+              assert 0 < entry.file_size <= 32768
+              data = apk.read(entry)
+          cfg = json.loads(data)
+          assert cfg.get('enableRegularDurableWakeReceipt') is True
+          assert cfg.get('enableRegularFinalization') is True
+          assert cfg.get('regularFinalizationOrigin') == 'https://pointify-expert-preview-backup.onrender.com'
+          (pathlib.Path(sys.argv[2]) / 'pointify-community-preview.json').write_bytes(data)
+          print('mint-1559-config=verified')
+          PY
+          rm "$apk"
+      - name: Compile opt-in configured debug host and instrumentation APK only
+        run: |
+          set -euo pipefail
+          test -z "${POINTIFY_KEYSTORE_PATH:-}"
+          gradle --no-daemon --console=plain -PpointifyPreview=true -PpointifyVersion=0.2.34 -PpointifyVersionCode=101559 "-PpointifyPreviewFirebasePath=$RUNNER_TEMP/mint-1559-config" -PpointifyOwnerMintReconcileDiagnostic=true :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Verify debug pair identity and compiled diagnostic classes
+        run: |
+          set -euo pipefail
+          sdk="$ANDROID_HOME/build-tools/37.0.0"
+          host=app/build/outputs/apk/debug/app-debug.apk
+          test=app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          test -f "$host" && test -f "$test"
+          "$sdk/apksigner" verify --print-certs "$host" > "$RUNNER_TEMP/mint-host-cert"
+          "$sdk/apksigner" verify --print-certs "$test" > "$RUNNER_TEMP/mint-test-cert"
+          cmp <(grep 'certificate SHA-256 digest:' "$RUNNER_TEMP/mint-host-cert") <(grep 'certificate SHA-256 digest:' "$RUNNER_TEMP/mint-test-cert")
+          "$sdk/aapt" dump badging "$host" | sed -n '1p' | grep -q "name='com.alroy.pointify.preview' versionCode='101559' versionName='0.2.34-preview-1559'"
+          "$sdk/aapt" dump badging "$test" | sed -n '1p' | grep -q "name='com.alroy.pointify.preview.test'"
+          python3 - "$host" "$test" <<'PY'
+          import sys, zipfile
+          for path, descriptor in zip(sys.argv[1:], (b'Lcom/alroy/pointify/community/firebase/MintReceiptReconcileDiagnostic;', b'Lcom/alroy/pointify/PreviewMintReceiptReconcileDiagnosticTest;')):
+              with zipfile.ZipFile(path) as apk:
+                  assert any(descriptor in apk.read(n) for n in apk.namelist() if n.startswith('classes') and n.endswith('.dex'))
+          print('mint-native-diagnostic-debug-pair=compiled')
+          PY
+          echo 'Opt-in configured debug host and test APK compiled; no emulator, account, live request, upload, signing key or publication was used.' >> "$GITHUB_STEP_SUMMARY"

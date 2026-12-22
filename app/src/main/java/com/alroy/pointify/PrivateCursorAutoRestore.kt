@@ -67,7 +67,8 @@ internal suspend fun readDefaultPrivateCursorDesigns(
         withContext(Dispatchers.IO) {
             val archive = it.bytes.inputStream().use(StudioBackupFiles::read)
             val scope = accountDesignScope(identity.account, "default")
-            PrivateCursorAutoRestore(archive, scope, authorized = ::authorized).takeIf { authorized() }
+            val restored = PrivateCursorAutoRestore(archive, scope, authorized = ::authorized)
+            restored.takeIf { authorized() }
         }
     }
 }

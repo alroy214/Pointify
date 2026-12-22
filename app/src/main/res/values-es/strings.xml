@@ -395,6 +395,7 @@
     <string name="backup_named_pending_conflict">Un diseño también cambió en tu cuenta. No se reemplazó la copia de tu dispositivo.</string>
     <string name="backup_named_start">Activar sincronización de perfiles</string>
     <string name="backup_named_retry">Reintentar la sincronización de perfiles</string>
+    <string name="backup_named_details">Detalles de sincronización</string>
     <string name="ui_generated_size_summary">Imagen generada por IA · Tamaño %1$d</string>
     <string name="ui_image_size_summary">Imagen · Tamaño %1$d</string>
     <string name="editor_community_imported_unavailable">No se pueden publicar imágenes importadas en la comunidad.</string>

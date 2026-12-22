@@ -1,14 +1,17 @@
 package com.alroy.pointify
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.platform.app.InstrumentationRegistry
 import com.alroy.pointify.core.LocalImages
@@ -128,6 +131,14 @@ class NamedCursorSyncTest {
         mount(service, LocalImages(context), mutableStateOf(true)) { mounted = it }
 
         compose.waitUntil(8_000) { mounted?.failed == true }
+        val diagnostic = "BANK_CREATE / PERMISSION_DENIED"
+        assertEquals(diagnostic, compose.runOnIdle { mounted?.failureDetails })
+        assertTrue(compose.onAllNodesWithText(diagnostic).fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithTag("named-cursor-sync-details").performClick()
+        compose.waitUntil(8_000) {
+            compose.onAllNodesWithText(diagnostic).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText(diagnostic).assertIsDisplayed()
         assertEquals(0, service.writes)
         assertEquals(null, service.backup)
         assertEquals(before, runBlocking { StudioStore(context).states.first() })
@@ -136,6 +147,8 @@ class NamedCursorSyncTest {
         compose.runOnIdle { service.denyNamedCreation = false }
         compose.onNodeWithTag("named-cursor-sync-start").performClick()
         compose.waitUntil(8_000) { mounted?.selected != null && mounted?.failed == false }
+        assertEquals(null, compose.runOnIdle { mounted?.failureDetails })
+        compose.onNodeWithTag("named-cursor-sync-details").assertDoesNotExist()
         val bank = NamedCursorBank.read(checkNotNull(service.backup).bytes, service.account)
         val savedNames = bank.single().archive().metadata.saved.map { it.name }
         assertEquals(listOf("Earlier backup"), savedNames)
@@ -195,21 +208,24 @@ class NamedCursorSyncTest {
                 LocalNamedCursorCloudGateway provides service
             ) {
                 NamedCursorSyncHost(images, online = online.value) {
-                    val sync = LocalNamedCursorSync.current
-                    update(sync)
-                    val selected = sync?.selected
-                    Text(sync?.profiles?.singleOrNull { it.id == selected }?.name ?: "No profile")
-                    Text("Pending: ${sync?.pending ?: 0}")
-                    if (!online.value) Text("Network: offline")
-                    if (sync != null) {
-                        val context = LocalContext.current
-                        NamedCursorProfileControls(
-                            sync,
-                            remember(context) { StudioBackupOperations(context) },
-                            BackupActionRunner(rememberCoroutineScope(), { true }, {}) {},
-                            canStart = { true },
-                            feedback = remember { AccountBackupFeedback() }
-                        )
+                    Column {
+                        val sync = LocalNamedCursorSync.current
+                        update(sync)
+                        val selected = sync?.selected
+                        val selectedName = sync?.profiles?.singleOrNull { it.id == selected }?.name
+                        Text(selectedName ?: "No profile")
+                        Text("Pending: ${sync?.pending ?: 0}")
+                        if (!online.value) Text("Network: offline")
+                        if (sync != null) {
+                            val context = LocalContext.current
+                            NamedCursorProfileControls(
+                                sync,
+                                remember(context) { StudioBackupOperations(context) },
+                                BackupActionRunner(rememberCoroutineScope(), { true }, {}) {},
+                                canStart = { true },
+                                feedback = remember { AccountBackupFeedback() }
+                            )
+                        }
                     }
                 }
             }
@@ -243,7 +259,8 @@ class NamedCursorSyncTest {
 
     private class FakeNamedGateway :
         CloudBackupGateway,
-        NamedCursorCloudGateway {
+        NamedCursorCloudGateway,
+        NamedProfileSyncDiagnostics {
         val account = PrivateCursorAccount("named-fixture-${UUID.randomUUID()}", 50L)
         override val session = MutableStateFlow<CloudBackupSession?>(CloudBackupSession())
 
@@ -254,6 +271,9 @@ class NamedCursorSyncTest {
         @Volatile var loseNextAcknowledgement = false
 
         @Volatile var backup: CloudBackupSnapshot? = null
+
+        override fun namedProfileStatusCode(error: Exception): String? =
+            if (error is SecurityException) "PERMISSION_DENIED" else null
 
         override fun privateCursorBinding(session: CloudBackupSession) =
             PrivateCursorRemoteInventory(account, session).takeIf { isCurrent(session) }

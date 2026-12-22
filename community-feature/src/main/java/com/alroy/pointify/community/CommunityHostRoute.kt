@@ -144,9 +144,7 @@ fun CommunityHostRoute(
                         }
                     }
                     else -> {
-                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            androidx.compose.material3.CircularProgressIndicator()
-                        }
+                        CommunityGallerySkeleton(Modifier.weight(1f))
                     }
                 }
             }

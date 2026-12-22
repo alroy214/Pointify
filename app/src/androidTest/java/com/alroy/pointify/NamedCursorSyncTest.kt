@@ -8,6 +8,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.test.platform.app.InstrumentationRegistry
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.SavedPointer
@@ -118,6 +120,29 @@ class NamedCursorSyncTest {
     }
 
     @Test
+    fun deniedFirstBootstrapRetriesAfterTrustedGenerationAndPreservesLegacyDesigns() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val before = runBlocking { StudioStore(context).states.first() }
+        val service = FakeNamedGateway().also { it.denyNamedCreation = true }
+        var mounted: NamedCursorSync? = null
+        mount(service, LocalImages(context), mutableStateOf(true)) { mounted = it }
+
+        compose.waitUntil(8_000) { mounted?.failed == true }
+        assertEquals(0, service.writes)
+        assertEquals(null, service.backup)
+        assertEquals(before, runBlocking { StudioStore(context).states.first() })
+
+        // A trusted external enrollment is modeled here; the app has no issuer or Rules bypass.
+        compose.runOnIdle { service.denyNamedCreation = false }
+        compose.onNodeWithTag("named-cursor-sync-start").performClick()
+        compose.waitUntil(8_000) { mounted?.selected != null && mounted?.failed == false }
+        val bank = NamedCursorBank.read(checkNotNull(service.backup).bytes, service.account)
+        assertEquals(listOf("Earlier backup"), bank.single().archive().metadata.saved.map { it.name })
+        assertEquals(1, service.writes)
+        assertEquals(before, runBlocking { StudioStore(context).states.first() })
+    }
+
+    @Test
     fun anExistingBankIsNotReplacedAndEachProfileCanBeSelected() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val service = FakeNamedGateway()
@@ -223,6 +248,8 @@ class NamedCursorSyncTest {
 
         @Volatile var writes = 0
 
+        @Volatile var denyNamedCreation = false
+
         @Volatile var loseNextAcknowledgement = false
 
         @Volatile var backup: CloudBackupSnapshot? = null
@@ -241,6 +268,9 @@ class NamedCursorSyncTest {
             stillSelected: () -> Boolean
         ) {
             check(isCurrent(session) && stillSelected() && backup?.revision === expectedRevision)
+            if (denyNamedCreation && expectedRevision == null) {
+                throw SecurityException("Synthetic create-only authorization denied")
+            }
             backup = CloudBackupSnapshot(object : CloudBackupRevision {}, bytes.copyOf())
             writes++
             if (loseNextAcknowledgement) {

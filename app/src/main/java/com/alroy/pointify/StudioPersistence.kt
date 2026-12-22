@@ -40,7 +40,9 @@ internal class StudioPersistence(
         store.change { current ->
             current.saveProfile(id, name, design, localAuthoring).also { next ->
                 committed = next.saved.single { it.id == id }
-                linkedAccountCopy = next.accountDesignCopies.values.any { it.substringBefore('|') == id }
+                linkedAccountCopy = next.accountDesignCopies.values.any {
+                    it.substringBefore('|') == id
+                }
             }
         }
         // Account copies use the original server ID only in the guarded backup flow.

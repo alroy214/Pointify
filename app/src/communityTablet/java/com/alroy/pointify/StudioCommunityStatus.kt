@@ -175,7 +175,11 @@ private fun EditorCommunityStatusAction(
             requireNotNull(explicit.actionLabel),
             explicit.action
         )
-        review != null -> CommunityPublicationIcon(label, R.string.library_community_publish, review)
+        review != null -> CommunityPublicationIcon(
+            label,
+            R.string.library_community_publish,
+            review
+        )
         else -> CommunityPublicationIcon(label, readStatus)
     }
 }

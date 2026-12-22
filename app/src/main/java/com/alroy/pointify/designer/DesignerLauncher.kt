@@ -179,8 +179,16 @@ private fun BasicRoute(
             enabled,
             edit,
             dismiss,
-            openExpert.takeIf { expertAvailable },
-            inputPicker = { DesignerInputPicker(basic.options, basic.selected, choose) }
+            ({
+                session.clearCandidate()
+                openExpert()
+            }).takeIf { expertAvailable },
+            inputPicker = {
+                DesignerInputPicker(basic.options, basic.selected) { choice ->
+                    if (choice != basic.selected) session.clearCandidate()
+                    choose(choice)
+                }
+            }
         )
     }
 }

@@ -17,6 +17,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import com.alroy.pointify.core.AccountCopyBackup
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.PointerLimits
 import com.alroy.pointify.core.SavedPointer
@@ -229,6 +230,35 @@ internal class NamedCursorSync(
         }
         reportPhase(NamedProfileSyncPhase.SELECTION_RESUME)
         persistSelection(id, next)
+    }
+
+    fun copyScope(profile: UUID): String = accountDesignScope(bound.account, profile.toString())
+
+    suspend fun backUpDeviceCopy(profileId: UUID, copy: AccountCopyBackup): Boolean = serial.withLock {
+        val captured = choice.get() ?: return@withLock false
+        fun authorized() = networkAllowed() && choice.get() === captured && allows(profileId)
+        if (!authorized() || captured.scope.profileId != profileId) return@withLock false
+        val id = copy.source.id
+        val (revision, list) = repository.read()
+        val profile = list.singleOrNull { it.id == profileId } ?: return@withLock false
+        if (revision == null) return@withLock false
+        val payloads = withContext(Dispatchers.IO) {
+            if (outbox.pending(captured.scope).any { it.cursorId == id }) return@withContext null
+            val expected = digestNamedPayload(packNamedCursor(copy.source, copy.sourceImages::getValue))
+            val local = digestNamedPayload(packNamedCursor(copy.current, images::exportBytes))
+            Triple(expected, local, namedCursorFingerprint(profile, id))
+        } ?: return@withLock false
+        if (payloads.third != payloads.first || !authorized()) return@withLock false
+        if (payloads.second != payloads.first) {
+            val updated = withContext(Dispatchers.IO) { updateNamedCursor(profile, copy.current, images::exportBytes) }
+            repository.write(revision, list.map { if (it.id == profileId) updated else it }, ::authorized)
+        }
+        val (confirmedRevision, confirmed) = repository.read()
+        return@withLock withContext(Dispatchers.IO) {
+            authorized() && confirmedRevision != null &&
+                outbox.pending(captured.scope).none { it.cursorId == id } &&
+                namedCursorFingerprint(confirmed.singleOrNull { it.id == profileId }, id) == payloads.second
+        }
     }
 
     /** Stage exactly what the original Save persisted before starting an independent network task. */

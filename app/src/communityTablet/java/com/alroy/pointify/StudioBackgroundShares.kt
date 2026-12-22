@@ -26,7 +26,8 @@ internal class StudioBackgroundShares {
 
     fun phase(uid: String?, profile: SavedPointer): StudioSharePhase? =
         phases.entries.firstOrNull { (other, phase) ->
-            other.uid == uid && other.profile.id == profile.id && phase == StudioSharePhase.Publishing
+            other.uid == uid && other.profile.id == profile.id &&
+                phase == StudioSharePhase.Publishing
         }?.value ?: phases[key(uid, profile)]
 
     fun retry(uid: String?, profile: SavedPointer): (() -> Unit)? =

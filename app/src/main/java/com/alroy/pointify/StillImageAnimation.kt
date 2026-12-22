@@ -45,8 +45,8 @@ import com.alroy.pointify.core.CursorMotionMode
 import com.alroy.pointify.engine.STILL_IMAGE_FRAME_MS
 import com.alroy.pointify.engine.StudioMouseMotion
 import com.alroy.pointify.engine.stillImageScales
-import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 
 /** The preview reacts immediately. An editor can also retain this choice for Apply. */
 @Composable
@@ -212,8 +212,11 @@ private fun CursorMotionModeSlider(
             Text(
                 stringResource(cursorMotionModeLabel(option)),
                 modifier = Modifier.weight(1f),
-                color = if (option == mode) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurface,
+                color = if (option == mode) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = if (option == mode) FontWeight.SemiBold else FontWeight.Normal,
                 textAlign = when (option) {

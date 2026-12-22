@@ -4,14 +4,22 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -81,34 +89,49 @@ internal fun CommunityPublicationIcon(label: Int, onCheck: (() -> Unit)? = null)
 internal fun CommunityPublicationIcon(label: Int, actionLabel: Int?, onAction: (() -> Unit)?) {
     val state = communityIconState(label)
     val status = when (state) {
-        CommunityIconState.Checking -> R.string.studio_community_status_checking
-        CommunityIconState.NotOnServer -> R.string.studio_community_not_on_server
-        CommunityIconState.OnServer -> R.string.studio_community_on_server
-        CommunityIconState.Uploading -> R.string.studio_community_status_uploading
-        CommunityIconState.Unverified -> R.string.studio_community_status
+        CommunityIconState.Checking -> R.string.editor_community_hint_checking
+        CommunityIconState.NotOnServer -> R.string.editor_community_hint_not_published
+        CommunityIconState.OnServer -> when (label) {
+            R.string.library_community_published,
+            R.string.studio_community_on_server -> R.string.editor_community_hint_published
+            else -> label
+        }
+        CommunityIconState.Uploading -> R.string.editor_community_hint_uploading
+        CommunityIconState.Unverified -> R.string.editor_community_status_unknown
     }
     val canCancelUpload = actionLabel == R.string.ui_cancel
     val ready = state != CommunityIconState.Checking &&
         (state != CommunityIconState.Uploading || canCancelUpload)
-    if (onAction != null) {
-        val spokenLabel = if (ready) {
-            actionLabel ?: R.string.studio_community_check_status
-        } else {
-            status
-        }
-        val stateLabel = stringResource(status)
+    val action = onAction.takeIf { ready }
+    val stateLabel = stringResource(status)
+    var expanded by remember(label, actionLabel, action != null) { mutableStateOf(false) }
+    Box {
         IconButton(
-            onClick = onAction,
-            enabled = ready,
-            modifier = Modifier.testTag("studio-community-status").semantics {
-                if (spokenLabel != status) stateDescription = stateLabel
+            onClick = { expanded = !expanded },
+            modifier = Modifier.size(48.dp).testTag("studio-community-status").semantics {
+                stateDescription = stateLabel
             }
-        ) { CommunityPublicationGlyph(state, spokenLabel) }
-    } else {
-        Box(
-            Modifier.size(40.dp).testTag("studio-community-status"),
-            contentAlignment = Alignment.Center
-        ) { CommunityPublicationGlyph(state, status) }
+        ) { CommunityPublicationGlyph(state, R.string.studio_community_status) }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            Text(
+                stateLabel,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    .testTag("studio-community-hint"),
+                style = MaterialTheme.typography.labelMedium
+            )
+            if (action != null) {
+                DropdownMenuItem(
+                    text = {
+                        Text(stringResource(actionLabel ?: R.string.studio_community_check_status))
+                    },
+                    onClick = {
+                        expanded = false
+                        action()
+                    },
+                    modifier = Modifier.testTag("studio-community-hint-action")
+                )
+            }
+        }
     }
 }
 

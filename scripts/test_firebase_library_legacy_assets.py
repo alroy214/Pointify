@@ -151,6 +151,38 @@ class LegacyMigrationTest(unittest.TestCase):
                 self.assertEqual(["WARNING:gunicorn.error:regular-legacy-sidecar-proof phase=" + phase], output.output)
                 self.assertEqual(prior, len(db.commits))
 
+    def test_missing_sidecar_scope_is_measured_without_new_reads_or_writes(self):
+        cases = (
+            ("admission-unavailable", None, IDS),
+            ("outside-approved-batch", IDS, ("fake_owner_4", IDS[1], IDS[2])),
+            ("approved-current-set-different", IDS, IDS[:2]),
+            ("approved-complete-batch-missing", IDS, IDS),
+            ("approved-mixed-current", IDS, IDS),
+        )
+        for phase, approved, identifiers in cases:
+            with self.subTest(phase=phase):
+                db = FakeDB()
+                if phase == "approved-mixed-current":
+                    migration.persist_reviewed_legacy_regular_batch(db, IDS, read_witness=witness, render_png=png)
+                    db.docs.pop(next(iter(db.docs)))
+                prior = len(db.commits)
+                original = db.read
+
+                def read(tx):
+                    rows = tuple(witness(db, tx, key) for key in identifiers)
+                    return migration.read_legacy_asset_batch(db, tx, rows, approved_scope=approved), []
+
+                with patch.object(db, "read", wraps=original) as reads:
+                    with self.assertLogs("gunicorn.error", level="WARNING") as output:
+                        with self.assertRaises(Unavailable):
+                            db.transact(read, read_only=True)
+                    reads.assert_called_once()
+                self.assertEqual([
+                    "WARNING:gunicorn.error:regular-legacy-migration-scope phase=" + phase,
+                    "WARNING:gunicorn.error:regular-legacy-sidecar-proof phase=sidecar-missing",
+                ], output.output)
+                self.assertEqual(prior, len(db.commits))
+
     def test_complete_sidecars_share_one_batch_and_fall_back_to_singles_only_on_explicit_size_cap(self):
         db = FakeDB()
         migration.persist_reviewed_legacy_regular_batch(db, IDS, read_witness=witness, render_png=png)

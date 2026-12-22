@@ -241,7 +241,14 @@ internal class NamedCursorSync(
             if (captured == null || captured.scope.profileId != profileId || !authorized()) {
                 false
             } else {
-                DeviceCopyBackup(repository, outbox, images, captured.scope, ::authorized).save(snapshot)
+                val backup = DeviceCopyBackup(
+                    repository,
+                    outbox,
+                    images,
+                    captured.scope,
+                    ::authorized
+                )
+                backup.save(snapshot)
             }
         }
     }
@@ -377,8 +384,9 @@ private class DeviceCopyBackup(
         val (revision, list) = repository.read()
         val profile = list.singleOrNull { it.id == scope.profileId }
         val witness = if (revision != null && profile != null) witness(profile, copy) else null
-        return if (revision != null && profile != null && witness != null && authorized()) {
-            saveAndReadBack(revision, list, profile, copy, witness)
+        val stillAuthorized = witness != null && authorized()
+        return if (revision != null && profile != null && stillAuthorized) {
+            saveAndReadBack(revision, list, profile, copy, checkNotNull(witness))
         } else {
             false
         }
@@ -387,7 +395,8 @@ private class DeviceCopyBackup(
     private suspend fun witness(profile: NamedCursorProfile, copy: AccountCopyBackup): Witness? =
         withContext(Dispatchers.IO) {
             val id = copy.source.id
-            val source = digestNamedPayload(packNamedCursor(copy.source, copy.sourceImages::getValue))
+            val original = packNamedCursor(copy.source, copy.sourceImages::getValue)
+            val source = digestNamedPayload(original)
             val local = digestNamedPayload(packNamedCursor(copy.current, images::exportBytes))
             val remote = namedCursorFingerprint(profile, id)
             Witness(local, remote).takeIf {

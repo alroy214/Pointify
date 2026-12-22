@@ -349,7 +349,7 @@ class StudioNavigationTest {
         compose.onNodeWithText("Leave Customize?").assertDoesNotExist()
         mainList().assertIsDisplayed()
         val homeSize = compose.onNode(
-            hasContentDescription("Size") and hasAnyAncestor(hasTestTag("stage-Editor"))
+            hasContentDescription("Size") and hasAnyAncestor(hasTestTag("home-preview-card"))
         )
         assertEquals(
             previous,

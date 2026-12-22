@@ -23,7 +23,7 @@ require(
     !ownerMintReconcileDiagnostic || (
         prPreview && !galaxyStore && previewFirebase != null &&
             System.getenv("POINTIFY_KEYSTORE_PATH") == null
-    )
+        )
 ) {
     "Mint receipt diagnostic is only for an unsigned configured Preview debug test."
 }

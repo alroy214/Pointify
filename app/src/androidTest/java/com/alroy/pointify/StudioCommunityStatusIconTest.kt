@@ -78,6 +78,25 @@ class StudioCommunityStatusIconTest {
     }
 
     @Test
+    fun processingIconExposesCancelOnlyWhenSupplied() {
+        val title = InstrumentationRegistry.getInstrumentation().targetContext
+            .getString(R.string.ui_cancel)
+        var cancels = 0
+        compose.setContent {
+            MaterialTheme {
+                CommunityPublicationIcon(
+                    R.string.library_community_publishing,
+                    R.string.ui_cancel
+                ) { cancels++ }
+            }
+        }
+        compose.onNodeWithContentDescription(title).assertIsDisplayed().performClick()
+        compose.onNodeWithTag("studio-community-uploading", useUnmergedTree = true)
+            .assertIsDisplayed()
+        compose.runOnIdle { assertEquals(1, cancels) }
+    }
+
+    @Test
     fun importedDraftWithoutPublicationActionDoesNotShowStatus() {
         val editor = StudioEditorState(StudioState()).apply { importImage("unshared-image") }
         compose.setContent {

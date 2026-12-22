@@ -4,19 +4,17 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -53,7 +51,7 @@ internal fun StudioEditorHistory(
         if (profile != null) {
             when {
                 savedImported -> DisabledImportedCommunityIcon()
-                eligible && ownedStatus != null -> {
+                ownedStatus != null -> key(profile.id) {
                     CompositionLocalProvider(LocalEditorCommunityIconContext provides community) {
                         ownedStatus(profile, hasExpertReceipt)
                     }
@@ -109,45 +107,27 @@ internal fun CommunityPublicationIcon(label: Int, onCheck: (() -> Unit)? = null)
 internal fun CommunityPublicationIcon(label: Int, actionLabel: Int?, onAction: (() -> Unit)?) {
     val state = communityIconState(label)
     val action = communityHintAction(state, actionLabel, onAction)
-    val hintActionLabel = when (state) {
-        CommunityIconState.Uploading -> R.string.editor_community_hint_cancel_upload
-        else -> actionLabel ?: R.string.studio_community_check_status
-    }
     val stateLabel = stringResource(communityHintLabel(state, label))
-    var expanded by remember(label, actionLabel, action != null) { mutableStateOf(false) }
+    var popup by remember { mutableStateOf<CommunityHintSnapshot?>(null) }
+    val shown = popup?.takeIf { it.stillRelevant(label, state == CommunityIconState.OnServer) }
+    LaunchedEffect(shown, popup) {
+        if (shown == null) popup = null
+    }
     Box {
         IconButton(
-            onClick = { expanded = !expanded },
+            onClick = {
+                popup = if (shown == null) {
+                    CommunityHintSnapshot(label, state == CommunityIconState.Uploading, action)
+                } else {
+                    null
+                }
+            },
             modifier = Modifier.size(48.dp).testTag("studio-community-status").semantics {
                 stateDescription = stateLabel
             }
         ) { CommunityPublicationGlyph(state, R.string.studio_community_status) }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            Text(
-                stateLabel,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                    .testTag("studio-community-hint"),
-                style = MaterialTheme.typography.labelMedium
-            )
-            if (action != null) {
-                DropdownMenuItem(
-                    text = {
-                        Text(stringResource(hintActionLabel))
-                    },
-                    onClick = {
-                        expanded = false
-                        action()
-                    },
-                    modifier = Modifier.testTag("studio-community-hint-action")
-                )
-            }
-            if (state == CommunityIconState.Uploading) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.editor_community_hint_continue_upload)) },
-                    onClick = { expanded = false },
-                    modifier = Modifier.testTag("studio-community-hint-continue")
-                )
-            }
+        if (shown != null) {
+            CommunityStatusHintMenu(shown, stateLabel, actionLabel, action) { popup = null }
         }
     }
 }

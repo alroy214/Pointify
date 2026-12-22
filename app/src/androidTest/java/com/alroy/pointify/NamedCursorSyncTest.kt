@@ -128,6 +128,13 @@ class NamedCursorSyncTest {
         mount(service, LocalImages(context), mutableStateOf(true)) { mounted = it }
 
         compose.waitUntil(8_000) { mounted?.failed == true }
+        val diagnostic = "BANK_CREATE / PERMISSION_DENIED"
+        assertEquals(diagnostic, compose.runOnIdle { mounted?.failureDetails })
+        assertTrue(compose.onAllNodesWithText(diagnostic).fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithTag("named-cursor-sync-details").performClick()
+        compose.waitUntil(8_000) {
+            compose.onAllNodesWithText(diagnostic).fetchSemanticsNodes().isNotEmpty()
+        }
         assertEquals(0, service.writes)
         assertEquals(null, service.backup)
         assertEquals(before, runBlocking { StudioStore(context).states.first() })
@@ -136,6 +143,8 @@ class NamedCursorSyncTest {
         compose.runOnIdle { service.denyNamedCreation = false }
         compose.onNodeWithTag("named-cursor-sync-start").performClick()
         compose.waitUntil(8_000) { mounted?.selected != null && mounted?.failed == false }
+        assertEquals(null, compose.runOnIdle { mounted?.failureDetails })
+        compose.onNodeWithTag("named-cursor-sync-details").assertDoesNotExist()
         val bank = NamedCursorBank.read(checkNotNull(service.backup).bytes, service.account)
         val savedNames = bank.single().archive().metadata.saved.map { it.name }
         assertEquals(listOf("Earlier backup"), savedNames)
@@ -243,7 +252,8 @@ class NamedCursorSyncTest {
 
     private class FakeNamedGateway :
         CloudBackupGateway,
-        NamedCursorCloudGateway {
+        NamedCursorCloudGateway,
+        NamedProfileSyncDiagnostics {
         val account = PrivateCursorAccount("named-fixture-${UUID.randomUUID()}", 50L)
         override val session = MutableStateFlow<CloudBackupSession?>(CloudBackupSession())
 
@@ -254,6 +264,9 @@ class NamedCursorSyncTest {
         @Volatile var loseNextAcknowledgement = false
 
         @Volatile var backup: CloudBackupSnapshot? = null
+
+        override fun namedProfileStatusCode(error: Exception): String? =
+            if (error is SecurityException) "PERMISSION_DENIED" else null
 
         override fun privateCursorBinding(session: CloudBackupSession) =
             PrivateCursorRemoteInventory(account, session).takeIf { isCurrent(session) }

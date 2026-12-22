@@ -242,10 +242,14 @@ class ExpertRecipePublicationClient(
     fun publicMediaLink(record: ExpertGuestRecipe): String =
         base.resolve("/api/expert/v2/public/${receipt(record.id)}").toString()
 
-    suspend fun guest(record: ExpertGuestRecipe): ByteArray {
-        require(record.mime in setOf("image/png", "image/gif"))
-        return read("public/${receipt(record.id)}", null, null, record.mime).also {
-            require(it.isNotEmpty() && hash(it) == record.digest)
+    suspend fun guest(record: ExpertGuestRecipe): ByteArray =
+        guestCatalogMedia(record.id, record.mime, record.digest)
+
+    internal suspend fun guestCatalogMedia(id: String, mime: String, digest: String): ByteArray {
+        require(mime in setOf("image/png", "image/gif"))
+        val expected = receipt(digest)
+        return read("public/${receipt(id)}", null, null, mime).also {
+            require(it.isNotEmpty() && hash(it) == expected)
         }
     }
 

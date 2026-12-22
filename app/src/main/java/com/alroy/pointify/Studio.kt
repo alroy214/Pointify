@@ -1406,21 +1406,3 @@ private class StudioResetActions(
         )
     }
 }
-private fun studioStatusHistory(
-    profile: SavedPointer?,
-    expertReceipt: Boolean,
-    community: EditorCommunityIconContext,
-    editor: StudioEditorState,
-    idle: Boolean,
-    images: LocalImages
-): @Composable () -> Unit = {
-    val imported = images.source(profile?.design?.imageId) == PointerImageSource.Imported
-    StudioEditorHistory(
-        profile,
-        expertReceipt,
-        editor,
-        idle,
-        community,
-        savedImported = imported
-    )
-}

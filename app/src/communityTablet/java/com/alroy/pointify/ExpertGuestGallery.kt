@@ -414,9 +414,8 @@ private fun GuestRecipeDialog(
         }
     )
     val credit by produceState<ExpertGuestCredit?>(null, client, record, result?.isSuccess) {
-        value = if (record.mime == "image/png" && result?.isSuccess == true) {
-            guestRead { client.credit(record) }.getOrNull()
-        } else null
+        value = record.takeIf { it.mime == "image/png" && result?.isSuccess == true }
+            ?.let { guestRead { client.credit(it) }.getOrNull() }
     }
     val artworkTitle = credit?.title ?: label
     AlertDialog(

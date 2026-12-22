@@ -515,7 +515,8 @@ private class StudioContent(
                         expertReceipt,
                         editor,
                         runtime.idle,
-                        vectorStatus == null
+                        knownCommunityStatus = communityStatus,
+                        hasNewShareAction = share != null
                     )
                 }
             ) {

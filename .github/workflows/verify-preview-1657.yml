@@ -1,0 +1,47 @@
+name: Verify exact public Pointify Preview 1657
+on:
+  push:
+    branches: [review/verify-pointify-preview-1657-public-apk]
+    paths: [.github/workflows/verify-preview-1657.yml]
+permissions: {}
+jobs:
+  verify:
+    if: github.repository == 'alroy214/Pointify'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Verify released bytes, package, permanent certificate and packaged flags
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="$RUNNER_TEMP/pointify-preview-1657.apk"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 90 --max-filesize 8000000 --output "$apk" 'https://github.com/alroy214/Pointify/releases/download/pointify-pr-613-51069231460-1/Pointify.0.2.41.Preview.1657.apk'
+          printf '%s  %s\n' '2b500799ae5cbb7f03f4087ca80b6876ea49c0311dc37ff46752733aa56c2ccd' "$apk" | sha256sum --check --strict
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          test -x "$tools/apksigner" && test -x "$tools/aapt"
+          signer=$("$tools/apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          [[ "$signer" == 5ed9ec9592fec30042bae9b576120d7052b0acdf487f5d33d40b97830fe440fa ]]
+          badging=$("$tools/aapt" dump badging "$apk")
+          grep -q "^package: name='com.alroy.pointify.preview' versionCode='101657' versionName='0.2.41-preview-1657' " <<< "$badging"
+          python3 - "$apk" <<'PY'
+          import json
+          import sys
+          import zipfile
+          names = (
+              'enableAccountBackup', 'enableNativeVisibility', 'enableExpertMedia',
+              'enableExpertRecipeQueue', 'enableFirestoreExpertVisibility',
+              'enableFirestoreExpertImagePaging', 'enableNamedCursorProfiles',
+              'enableRegularPublicationReceipts', 'enableRegularFinalization',
+              'enableRegularDurableWakeReceipt',
+          )
+          with zipfile.ZipFile(sys.argv[1]) as archive:
+              entries = [entry for entry in archive.infolist() if entry.filename == 'assets/pointify-community-preview.json']
+              if len(entries) != 1 or not 0 < entries[0].file_size <= 32768:
+                  raise SystemExit('Preview configuration asset missing, oversized, or ambiguous')
+              config = json.loads(archive.read(entries[0]))
+          if any(config.get(name) is not True for name in names):
+              raise SystemExit('Required Preview flag missing')
+          if config.get('regularFinalizationOrigin') != 'https://pointify-expert-preview-backup.onrender.com':
+              raise SystemExit('Unexpected Preview finalization origin')
+          PY
+          printf 'Verified Pointify Preview 1657 from de351853: %s bytes; digest, package, signer and all 10 flags match.\n' "$(wc -c < "$apk")" | tee -a "$GITHUB_STEP_SUMMARY"

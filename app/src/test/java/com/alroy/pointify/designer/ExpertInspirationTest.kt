@@ -28,6 +28,19 @@ class ExpertInspirationTest {
     }
 
     @Test
+    fun exactLocalizedPhrasesStillRequireEveryCanonicalModelWord() {
+        val allWords = expertInspirationAliases.values.flatMap { it.split(' ') }.distinct()
+        val lexicon = ExpertPromptLexicon(
+            allWords.mapIndexed { i, value -> value to i + 3 }.toMap(), expertInspirationAliases
+        )
+        for ((phrase, canonical) in expertInspirationAliases) {
+            assertEquals(canonical, lexicon.inspect(phrase).modelPrompt)
+        }
+        val limited = ExpertPromptLexicon(mapOf("green" to 3), expertInspirationAliases)
+        assertEquals(null, limited.inspect("עלה ירוק").modelPrompt)
+    }
+
+    @Test
     fun regularSuggestionsAllCompileWithTheActualFreeTextShapeAndColorParser() {
         val cases = listOf(
             listOf("Red arrow", "Blue diamond", "Green ring", "White cross", "Purple triangle", "Red dot"),

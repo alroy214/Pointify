@@ -51,10 +51,21 @@ class DesignerSharedPromptTest {
 
             override fun close() = Unit
         })
-        val expert = ExpertRasterSession {
-            calls.incrementAndGet()
-            null
-        }
+        val lexicon = ExpertPromptLexicon(
+            listOf("blue", "green", "dragon", "red", "fire", "ice", "leaf", "white", "star")
+                .mapIndexed { index, word -> word to index + 3 }.toMap(),
+            emptyMap()
+        )
+        val expert = ExpertRasterSession(object : ExpertRasterBackend {
+            override val validatesVocabulary = true
+
+            override fun inspectPrompt(description: String) = lexicon.inspect(description)
+
+            override suspend fun generate(description: String): ByteArray? {
+                calls.incrementAndGet()
+                return null
+            }
+        })
         try {
             runBlocking { basic.check() }
             val images = LocalImages(context)
@@ -77,6 +88,10 @@ class DesignerSharedPromptTest {
             compose.onNodeWithTag("designer-input-NANO").assertDoesNotExist()
             compose.onNodeWithTag("designer-input-FREE_TEXT").assertDoesNotExist()
             compose.onNodeWithTag("designer-prompt").assertDoesNotExist()
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithTag("designer-refresh-suggestions")
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
             compose.onNodeWithTag("designer-refresh-suggestions").performScrollTo().performClick()
             expertPrompt.assertTextContains("Blue dragon")
             compose.onNodeWithTag("designer-expert-toggle").assertIsOn()

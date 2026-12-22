@@ -21,7 +21,8 @@ internal class PreviewCommunityConfig(
     val firestoreExpertImagePagingEnabled: Boolean = false,
     val regularPublicationOrigin: String? = null,
     val regularDurableWakeEnabled: Boolean = false,
-    val ownerExpertCatalogEnabled: Boolean = false
+    val ownerExpertCatalogEnabled: Boolean = false,
+    val ownerExpertReadOrigin: String? = null
 )
 
 /** Only the opt-in Preview ships client configuration. Missing or mismatched configuration fails closed. */
@@ -43,6 +44,9 @@ internal fun loadPreviewCommunityConfig(context: Context): PreviewCommunityConfi
         }
     }.orEmpty()
     val publicationOrigin = json.optString("expertPublicationOrigin")
+    val ownerCatalogReady = json.opt("enableOwnerExpertCatalog") == true &&
+        json.opt("enableOwnerNativeExpertCatalog") == true && json.opt("enableExpertMedia") == true &&
+        publicationOrigin == "https://pointify-expert-preview-backup.onrender.com"
     PreviewCommunityConfig(
         config,
         json.optString("webClientId").takeIf { it.isNotBlank() },
@@ -67,9 +71,8 @@ internal fun loadPreviewCommunityConfig(context: Context): PreviewCommunityConfi
         regularPublicationOrigin = previewRegularPublicationOrigin(json),
         regularDurableWakeEnabled = json.opt("enableRegularDurableWakeReceipt") == true &&
             previewRegularPublicationOrigin(json) != null,
-        ownerExpertCatalogEnabled = json.opt("enableOwnerExpertCatalog") == true &&
-            json.opt("enableExpertMedia") == true &&
-            publicationOrigin == "https://pointify-expert-preview-backup.onrender.com"
+        ownerExpertCatalogEnabled = ownerCatalogReady,
+        ownerExpertReadOrigin = publicationOrigin.takeIf { ownerCatalogReady }
     )
 }.getOrNull()
 

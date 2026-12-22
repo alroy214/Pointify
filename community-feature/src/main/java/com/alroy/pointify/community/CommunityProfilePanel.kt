@@ -150,13 +150,7 @@ internal fun CommunityProfilePanel(
                 LazyColumn(Modifier.heightIn(max = 280.dp)) {
                     items(sources, key = { it.id }) { source ->
                         TextButton(onClick = { controller.pickPointer(source.id) }, enabled = !state.busy) {
-                            Text(
-                                if (source.expertReview != null) {
-                                    stringResource(R.string.community_avatar_expert_source, source.title)
-                                } else {
-                                    source.title
-                                }
-                            )
+                            Text(source.title)
                         }
                     }
                 }

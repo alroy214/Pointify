@@ -54,6 +54,7 @@ fun CommunityGallery(
     designActions: (@Composable (GalleryDesign) -> Unit)? = null,
     onPublishEmpty: (() -> Unit)? = null,
     vectorSection: Boolean = false,
+    showCategories: Boolean = true,
 ) {
     val visible = filterGallery(state.designs, state.filter)
     Column(
@@ -72,7 +73,7 @@ fun CommunityGallery(
                     style = MaterialTheme.typography.titleMedium)
             }
             item(span = { GridItemSpan(maxLineSpan) }, key = "discover-filters") {
-                GalleryFilters(state, onSearchChange, onCategoryChange, vectorSection)
+                GalleryFilters(state, onSearchChange, onCategoryChange, vectorSection, showCategories)
             }
             when (state.loadState) {
                 GalleryLoadState.Loading -> items(4) { GalleryPlaceholder() }
@@ -144,7 +145,7 @@ fun CommunityGallery(
 }
 
 @Composable
-private fun GalleryPlaceholder() {
+internal fun GalleryPlaceholder() {
     Surface(
         Modifier.fillMaxWidth().height(164.dp),
         shape = MaterialTheme.shapes.large,
@@ -158,6 +159,7 @@ private fun GalleryFilters(
     onSearchChange: (String) -> Unit,
     onCategoryChange: (CommunityCategory?) -> Unit,
     vectorSection: Boolean,
+    showCategories: Boolean,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(
@@ -168,7 +170,7 @@ private fun GalleryFilters(
             shape = MaterialTheme.shapes.extraLarge,
             modifier = Modifier.fillMaxWidth(),
         )
-        Row(
+        if (showCategories) Row(
             modifier = Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {

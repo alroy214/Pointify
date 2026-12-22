@@ -20,6 +20,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -86,5 +87,48 @@ class StudioBackgroundShareTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun processingCanOnlyCancelTheExactAttemptBeforeItsServerWrite() = runBlocking {
+        val tasks = StudioBackgroundShares()
+        val profile = SavedPointer("first", "Test design", PointerDesign())
+        val other = profile.copy(id = "other")
+        val preWrite = CompletableDeferred<Unit>()
+        var remoteWrites = 0
+        tasks.start(this, "fixture", profile) { beforeWrite ->
+            preWrite.await()
+            beforeWrite()
+            remoteWrites++
+        }
+        assertNull(tasks.cancelBeforeWrite("other account", profile))
+        assertNull(tasks.cancelBeforeWrite("fixture", other))
+        val cancelFirst = requireNotNull(tasks.cancelBeforeWrite("fixture", profile))
+        cancelFirst()
+        yield()
+        assertNull(tasks.phase("fixture", profile))
+        assertNull(tasks.retry("fixture", profile))
+        assertEquals(0, remoteWrites)
+
+        val gate = CompletableDeferred<Unit>()
+        val remoteResult = CompletableDeferred<Unit>()
+        tasks.start(this, "fixture", profile) { beforeWrite ->
+            gate.await()
+            beforeWrite()
+            remoteWrites++
+            remoteResult.await()
+        }
+        // Even a retained click handler cannot cancel a replacement attempt.
+        cancelFirst()
+        assertEquals(StudioSharePhase.Publishing, tasks.phase("fixture", profile))
+        val cancelSecond = requireNotNull(tasks.cancelBeforeWrite("fixture", profile))
+        gate.complete(Unit)
+        yield()
+        assertEquals(1, remoteWrites)
+        assertNull(tasks.cancelBeforeWrite("fixture", profile))
+        cancelSecond()
+        remoteResult.complete(Unit)
+        yield()
+        assertEquals(StudioSharePhase.Published, tasks.phase("fixture", profile))
     }
 }

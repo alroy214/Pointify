@@ -2,6 +2,7 @@ package com.alroy.pointify
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
@@ -39,6 +40,7 @@ internal fun StudioDialogs(
     pageTitle: String,
     dismissExit: () -> Unit,
     confirmExit: () -> Unit,
+    saveAndExit: () -> Unit,
     removeDesign: SavedPointer?,
     dismissRemove: () -> Unit,
     confirmRemove: (SavedPointer) -> Unit,
@@ -67,23 +69,7 @@ internal fun StudioDialogs(
     savingDesign: Boolean
 ) {
     if (showExit) {
-        AlertDialog(
-            onDismissRequest = dismissExit,
-            title = { Text(stringResource(R.string.ui_leave_1_s, pageTitle)) },
-            text = {
-                Text(
-                    stringResource(
-                        R.string.editor_discard_explanation
-                    )
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = confirmExit) { Text(stringResource(R.string.ui_leave)) }
-            },
-            dismissButton = {
-                TextButton(onClick = dismissExit) { Text(stringResource(R.string.ui_stay_here)) }
-            }
-        )
+        StudioExitDialog(pageTitle, dismissExit, confirmExit, saveAndExit, busy || savingDesign)
     }
     removeDesign?.let { p ->
         AlertDialog(
@@ -183,6 +169,44 @@ private fun StudioAboutDialog(
             TextButton(onClick = dismissAbout) { Text(stringResource(R.string.ui_done)) }
         })
     }
+}
+
+@Composable
+private fun StudioExitDialog(
+    pageTitle: String,
+    dismissExit: () -> Unit,
+    confirmExit: () -> Unit,
+    saveAndExit: () -> Unit,
+    saving: Boolean
+) {
+    AlertDialog(
+        onDismissRequest = { if (!saving) dismissExit() },
+        title = { Text(stringResource(R.string.ui_leave_1_s, pageTitle)) },
+        text = {
+            Text(
+                stringResource(
+                    R.string.editor_discard_explanation
+                )
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = saveAndExit,
+                enabled = !saving,
+                modifier = Modifier.testTag("save-and-leave-editor")
+            ) { Text(stringResource(R.string.ui_save_and_leave)) }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = dismissExit, enabled = !saving) {
+                    Text(stringResource(R.string.ui_stay_here))
+                }
+                TextButton(onClick = confirmExit, enabled = !saving) {
+                    Text(stringResource(R.string.ui_leave))
+                }
+            }
+        }
+    )
 }
 
 @Composable

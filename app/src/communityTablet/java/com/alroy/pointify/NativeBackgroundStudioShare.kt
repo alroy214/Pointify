@@ -95,17 +95,21 @@ private suspend fun prepareExpertShare(
     uid: String?,
     localName: ExpertLocalName
 ) {
+    state.setDesignerShare(request, owner, uid)
     val profile = try {
         state.bridge.saveOwnExpertRecipe(request, localName)
     } catch (e: CancellationException) {
+        state.cancelDesignerShare(request)
         throw e
     } catch (_: Exception) {
+        state.setDesignerShare(request, owner, uid, localFailure = true)
         state.localShareSaveFailed = true
         return
     } finally {
         if (state.pendingExpertRecipe === request) state.pendingExpertRecipe = null
     }
     state.localShareSaveFailed = false
+    state.setDesignerShare(request, owner, uid, profile)
     state.studioShares.start(scope, uid, profile) { beforeWrite ->
         val actor = checkNotNull(uid)
         val revision = expertLocalRevision(state, profile)

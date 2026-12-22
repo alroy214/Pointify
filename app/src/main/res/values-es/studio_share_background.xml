@@ -12,4 +12,12 @@
     <string name="studio_community_update_action">Actualizar en la comunidad</string>
     <string name="studio_community_update_pending">Actualizado · sincronización pendiente</string>
     <string name="studio_community_update_conflict">El cursor público cambió. Vuelve a comprobarlo.</string>
+    <string name="studio_community_check_status">Comprobar el estado en la comunidad</string>
+    <string name="studio_community_not_on_server">No está en el servidor</string>
+    <string name="studio_community_on_server">En el servidor</string>
+    <string name="studio_community_status_checking">Comprobando</string>
+    <string name="studio_community_status_uploading">Procesando</string>
+    <string name="studio_community_publish_action">Publicar</string>
+    <string name="studio_community_hide_action">Ocultar</string>
+    <string name="studio_community_restore_action">Restaurar</string>
 </resources>

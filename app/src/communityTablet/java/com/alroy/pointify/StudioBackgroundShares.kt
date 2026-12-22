@@ -1,6 +1,7 @@
 package com.alroy.pointify
 
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import com.alroy.pointify.core.SavedPointer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -20,11 +21,24 @@ internal class StudioBackgroundShares {
     private val phases = mutableStateMapOf<Key, StudioSharePhase>()
     private val retries = mutableMapOf<Key, () -> Unit>()
     private val jobs = mutableMapOf<Key, Job>()
+    private val attempts = mutableStateMapOf<Key, StudioShareAttempt>()
 
     fun phase(uid: String?, profile: SavedPointer): StudioSharePhase? = phases[key(uid, profile)]
 
     fun retry(uid: String?, profile: SavedPointer): (() -> Unit)? =
         retries[key(uid, profile)].takeIf { phase(uid, profile) == StudioSharePhase.Retry }
+
+    /** A click is valid only for the same still-local attempt and profile. */
+    fun cancelBeforeWrite(uid: String?, profile: SavedPointer): (() -> Unit)? {
+        val key = key(uid, profile)
+        val attempt = attempts[key]?.takeIf { it.canCancel } ?: return null
+        return {
+            val job = jobs[key]
+            if (attempts[key] === attempt && job?.isActive == true && attempt.cancelBeforeWrite()) {
+                job.cancel()
+            }
+        }
+    }
 
     fun cancel() {
         jobs.values.toList().forEach { it.cancel() }
@@ -40,18 +54,24 @@ internal class StudioBackgroundShares {
         if (phases[key] != null && phases[key] != StudioSharePhase.Retry) return
         phases[key] = StudioSharePhase.Publishing
         retries.remove(key)
+        val attempt = StudioShareAttempt()
+        attempts[key] = attempt
         val job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            var wrote = false
             try {
-                send { wrote = true }
-                phases[key] = StudioSharePhase.Published
+                send(attempt::beforeWrite)
+                if (attempt.userCancelled) {
+                    phases.remove(key)
+                } else {
+                    phases[key] = StudioSharePhase.Published
+                }
             } catch (e: CancellationException) {
-                failed(key, wrote) { start(scope, uid, profile, send) }
+                failed(key, attempt) { start(scope, uid, profile, send) }
                 throw e
             } catch (_: Exception) {
-                failed(key, wrote) { start(scope, uid, profile, send) }
+                failed(key, attempt) { start(scope, uid, profile, send) }
             } finally {
                 jobs.remove(key)
+                attempts.remove(key)
             }
         }
         if (job.isActive) jobs[key] = job
@@ -60,8 +80,36 @@ internal class StudioBackgroundShares {
     private fun key(uid: String?, profile: SavedPointer): Key =
         Key(uid, if (profile.design.imageId == null) profile else profile.copy(name = ""))
 
-    private fun failed(key: Key, wrote: Boolean, retry: () -> Unit) {
-        phases[key] = if (wrote) StudioSharePhase.Verify else StudioSharePhase.Retry
-        if (!wrote) retries[key] = retry
+    private fun failed(key: Key, attempt: StudioShareAttempt, retry: () -> Unit) {
+        if (attempt.userCancelled) {
+            phases.remove(key)
+        } else {
+            val wrote = attempt.remoteWriteStarted
+            phases[key] = if (wrote) StudioSharePhase.Verify else StudioSharePhase.Retry
+            if (!wrote) retries[key] = retry
+        }
+    }
+}
+
+private enum class StudioShareBoundary { Local, Remote, Cancelled }
+
+private class StudioShareAttempt {
+    private val boundary = mutableStateOf(StudioShareBoundary.Local)
+
+    val canCancel: Boolean get() = boundary.value == StudioShareBoundary.Local
+    val userCancelled: Boolean get() = boundary.value == StudioShareBoundary.Cancelled
+    val remoteWriteStarted: Boolean get() = boundary.value == StudioShareBoundary.Remote
+
+    @Synchronized
+    fun beforeWrite() {
+        if (userCancelled) throw CancellationException("Cancelled before sending to Community")
+        boundary.value = StudioShareBoundary.Remote
+    }
+
+    @Synchronized
+    fun cancelBeforeWrite(): Boolean {
+        if (!canCancel) return false
+        boundary.value = StudioShareBoundary.Cancelled
+        return true
     }
 }

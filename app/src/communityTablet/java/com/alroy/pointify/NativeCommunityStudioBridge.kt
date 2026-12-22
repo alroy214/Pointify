@@ -43,6 +43,9 @@ internal class NativeCommunityPreview(
     fun imageCopy(): ByteArray? = imageBytes?.copyOf()
 }
 
+private val SavedPointer.isVectorAvatarSource: Boolean
+    get() = design.imageId == null && design.localMicroPointerImage == null
+
 /** Session-owned adapter; no account, network, or native pointer operations. */
 internal class NativeCommunityStudioBridge(
     private val store: StudioStore,
@@ -66,19 +69,22 @@ internal class NativeCommunityStudioBridge(
     }
 
     override suspend fun listAvatarSources(): List<LocalPublicationSource> =
-        listSources() + withContext(Dispatchers.IO) {
-            store.states.first().saved.mapNotNull { localExpertAvatarSource(it, images) }
+        withContext(Dispatchers.IO) {
+            store.states.first().saved.filter { it.isVectorAvatarSource }.map { profile ->
+                LocalPublicationSource(sourceRevision(profile), validateProfileName(profile.name))
+            }
         }
 
-    override suspend fun resolveAvatarSource(sourceId: String): CommunityDesignPayload {
-        if (!sourceId.startsWith(SAVED_EXPERT_AVATAR_PREFIX)) return resolveReviewedSource(sourceId)
-        return withContext(Dispatchers.IO) {
-            val id = sourceId.removePrefix(SAVED_EXPERT_AVATAR_PREFIX)
-            val profile = requireNotNull(store.states.first().saved.singleOrNull { it.id == id })
-            val source = requireNotNull(localExpertAvatarSource(profile, images))
-            CommunityDesignPayload(profile.design.toCommunityPointer(), null, source.expertReview)
+    override suspend fun resolveAvatarSource(sourceId: String): CommunityDesignPayload =
+        withContext(Dispatchers.IO) {
+            val profile = requireNotNull(
+                store.states.first().saved.singleOrNull {
+                    it.id == sourceId.substringBeforeLast(':') && it.isVectorAvatarSource
+                }
+            ) { "Choose a current vector-only design" }
+            require(sourceRevision(profile) == sourceId) { "Design changed; choose again" }
+            CommunityDesignPayload(profile.design.toCommunityPointer(), null)
         }
-    }
 
     suspend fun reviewStudioVector(expected: SavedPointer): LocalPublicationSource? =
         withContext(Dispatchers.IO) {

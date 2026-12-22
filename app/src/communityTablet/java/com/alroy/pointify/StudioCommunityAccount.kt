@@ -56,7 +56,8 @@ internal fun StudioCommunityAccountAvatar() {
 internal fun StudioCommunityAccountPage(
     close: () -> Unit,
     openSettings: () -> Unit,
-    accountBackup: @Composable () -> Unit
+    accountBackup: @Composable () -> Unit,
+    openMyShapes: () -> Unit
 ) {
     val state = LocalNativeCommunityHost.current
     val owner = state?.owner
@@ -80,13 +81,18 @@ internal fun StudioCommunityAccountPage(
             privacy = owner.accountVisibility.collectAsState().value,
             retryProfile = state::openGallery,
             expandableDesigns = true,
-            accountBackup = accountBackup
+            accountBackup = accountBackup,
+            onDiscoverMyShapes = openMyShapes.takeIf { owner.expertSubmissionOwner() != null }
         )
     }
 }
 
 @Composable
-internal fun StudioCommunityHomeProfile(nearProfile: Boolean, openAccount: () -> Unit) {
+internal fun StudioCommunityHomeProfile(
+    nearProfile: Boolean,
+    openAccount: () -> Unit,
+    openMyShapes: () -> Unit
+) {
     val host = LocalNativeCommunityHost.current
     val owner = host?.owner
     val status = owner?.account?.state?.collectAsState()?.value?.status
@@ -116,7 +122,8 @@ internal fun StudioCommunityHomeProfile(nearProfile: Boolean, openAccount: () ->
                 onSettings = {},
                 privacy = owner.accountVisibility.collectAsState().value,
                 embedded = true,
-                retryProfile = host::openGallery
+                retryProfile = host::openGallery,
+                onDiscoverMyShapes = openMyShapes.takeIf { owner.expertSubmissionOwner() != null }
             )
         }
     } else {

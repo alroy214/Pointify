@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -30,6 +29,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.alroy.pointify.community.CommunityGallerySkeleton
 import com.alroy.pointify.community.CommunityHostRoute
 import com.alroy.pointify.community.CommunityOwnDesignBadge
 import com.alroy.pointify.community.GalleryDesign
@@ -41,6 +41,7 @@ import com.alroy.pointify.community.firebase.HttpsExpertPublicCatalogSource
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.StudioStore
 import com.alroy.pointify.designer.ExpertCommunityShelf
+import com.alroy.pointify.designer.LocalExpertDraftPublication
 import com.alroy.pointify.designer.LocalStageCommunityExpertRecipe
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -102,6 +103,7 @@ internal fun CommunityStudioScope(
             editorVectorCommunityState(state, profile, exact)
         },
         LocalPublishedLibraryResolver provides { profiles -> linkedLibraryLabels(state, profiles) },
+        LocalExpertDraftPublication provides state::draftPublication,
         LocalStageCommunityExpertRecipe provides recipeShare,
         content = {
             PreviewStudioBackupTree(images, content)
@@ -217,14 +219,14 @@ private fun NativeCommunityHostContent(state: NativeHostState, onExit: () -> Uni
     Surface(Modifier.fillMaxSize()) {
         val owner = state.owner
         if (owner == null) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                if (state.failed) {
+            if (state.failed) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     TextButton(onClick = onExit) {
                         Text(stringResource(R.string.community_host_unavailable))
                     }
-                } else {
-                    CircularProgressIndicator()
                 }
+            } else {
+                CommunityGallerySkeleton()
             }
         } else {
             val deletionInProcess by owner.deletionInProcess.collectAsState()

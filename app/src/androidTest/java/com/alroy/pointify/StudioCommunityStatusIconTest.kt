@@ -3,11 +3,14 @@ package com.alroy.pointify
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.platform.app.InstrumentationRegistry
+import com.alroy.pointify.core.PointerDesign
+import com.alroy.pointify.core.SavedPointer
 import com.alroy.pointify.core.StudioState
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -82,7 +85,7 @@ class StudioCommunityStatusIconTest {
 
     @Test
     fun processingIconExposesCancelOnlyWhenSupplied() {
-        val title = text(R.string.ui_cancel)
+        val title = text(R.string.editor_community_hint_cancel_upload)
         var cancels = 0
         compose.setContent {
             MaterialTheme {
@@ -94,7 +97,10 @@ class StudioCommunityStatusIconTest {
         }
         openHint()
         compose.onNodeWithText(text(R.string.editor_community_hint_uploading)).assertIsDisplayed()
+        compose.onNodeWithTag("studio-community-hint-continue").performClick()
+        compose.onNodeWithTag("studio-community-hint").assertDoesNotExist()
         compose.runOnIdle { assertEquals(0, cancels) }
+        openHint()
         compose.onNodeWithText(title).performClick()
         compose.onNodeWithTag("studio-community-uploading", useUnmergedTree = true)
             .assertIsDisplayed()
@@ -111,7 +117,7 @@ class StudioCommunityStatusIconTest {
                     hasExpertReceipt = false,
                     editor = editor,
                     idle = true,
-                    community = EditorCommunityIconContext()
+                    community = EditorCommunityIconContext(publish = {})
                 )
             }
         }
@@ -136,6 +142,42 @@ class StudioCommunityStatusIconTest {
         compose.onNodeWithText(text(R.string.library_community_hidden)).assertIsDisplayed()
         compose.onNodeWithText(text(R.string.editor_community_hint_published)).assertDoesNotExist()
         compose.runOnIdle { assertEquals(0, actions) }
+    }
+
+    @Test
+    fun savedImportedDesignShowsDisabledStatusEvenWithAStaleAction() {
+        val editor = StudioEditorState(StudioState()).apply { importImage("saved-image") }
+        val saved = SavedPointer("saved", "Imported", PointerDesign(imageId = "saved-image"))
+        compose.setContent {
+            MaterialTheme {
+                StudioEditorHistory(
+                    profile = saved,
+                    hasExpertReceipt = false,
+                    editor = editor,
+                    idle = true,
+                    community = EditorCommunityIconContext(publish = {}),
+                    savedImported = true
+                )
+            }
+        }
+        compose.onNodeWithTag("studio-community-status").assertIsDisplayed().assertIsNotEnabled()
+        compose.onNodeWithTag("studio-community-hint").assertDoesNotExist()
+    }
+
+    @Test
+    fun unconfirmedResultDoesNotOfferPublishAgain() {
+        var submissions = 0
+        compose.setContent {
+            MaterialTheme {
+                CommunityPublicationIcon(
+                    R.string.library_community_share_verify,
+                    R.string.library_community_publish
+                ) { submissions++ }
+            }
+        }
+        openHint()
+        compose.onNodeWithTag("studio-community-hint-action").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(0, submissions) }
     }
 
     private fun openHint() {

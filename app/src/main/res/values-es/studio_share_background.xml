@@ -16,5 +16,8 @@
     <string name="studio_community_not_on_server">No está en el servidor</string>
     <string name="studio_community_on_server">En el servidor</string>
     <string name="studio_community_status_checking">Comprobando</string>
-    <string name="studio_community_status_uploading">Publicando</string>
+    <string name="studio_community_status_uploading">Procesando</string>
+    <string name="studio_community_publish_action">Publicar</string>
+    <string name="studio_community_hide_action">Ocultar</string>
+    <string name="studio_community_restore_action">Restaurar</string>
 </resources>

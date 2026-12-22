@@ -41,6 +41,7 @@ class FirebaseCommunityHostSession(
     regularPublicationOrigin: String? = null,
     enableRegularDurableWake: Boolean = false,
     enableOwnerExpertCatalog: Boolean = false,
+    ownerExpertReadOrigin: String? = null,
     private val onSessionInvalidated: () -> Unit
 ) {
     private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -64,9 +65,15 @@ class FirebaseCommunityHostSession(
             client.finalizeRegularReceipt(uid, slot, nonce)
         }
     } else null
+    private val ownerExpertSources = ownerExpertReadOrigin?.takeIf { enableOwnerExpertCatalog }?.let { origin ->
+        require(origin == "https://pointify-expert-preview-backup.onrender.com")
+        val uri = URI(origin)
+        CanonicalExpertPublication(uri, ::publicationSession) to
+            ExpertRecipePublicationClient(uri, ::publicationSession)
+    }
     private val session = FirebaseCommunitySession(
         app, environment, expertCatalogSource, sparkAssetIds, regularFinalizer, regularHandoff,
-        expertService.takeIf { enableOwnerExpertCatalog },
+        ownerExpertSources?.first, ownerExpertSources?.second,
     )
     private val recipeQueue by lazy {
         FirebaseExpertRecipeQueue(FirebaseFirestore.getInstance(app))
@@ -239,6 +246,15 @@ class FirebaseCommunityHostSession(
         check(!closed && !mutableDeletionInProcess.value)
         updateIdentity(gateway.currentIdentity())
         return session.openHost(studio)
+    }
+
+    suspend fun nativeOwnerCatalogMedia(design: com.alroy.pointify.community.GalleryDesign): ByteArray {
+        check(verifiedViewerOwns(design.creatorId))
+        val bytes = checkNotNull(ownerExpertSources).second.guestCatalogMedia(
+            design.id, requireNotNull(design.expertMime), requireNotNull(design.nativeExpertDigest),
+        )
+        check(verifiedViewerOwns(design.creatorId))
+        return bytes
     }
 
     fun expertPreviewPublisher(): ExpertPreviewPublisher? {

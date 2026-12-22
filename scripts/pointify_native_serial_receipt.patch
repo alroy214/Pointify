@@ -110,7 +110,7 @@ diff --git a/app/src/ownerMintDiagnosticTest/kotlin/com/alroy/pointify/PreviewMi
 +                            val local = store.states.first().saved.single { it.name == title }
 +                            check(local.createdLocally && local.design == design)
 +                            if (field == "READY") {
-+                                check(!armed)
++                                check(armedLocalId == null)
 +                                armedLocalId = local.id
 +                                "receipt|ready"
 +                            } else {

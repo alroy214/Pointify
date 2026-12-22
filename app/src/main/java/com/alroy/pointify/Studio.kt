@@ -154,26 +154,6 @@ private fun StudioSessionContent(
     account.LoginPopup()
 }
 
-@Composable
-private fun StudioFilteredCommunityPage(
-    navigation: StudioNavigationState,
-    publication: StudioPublication
-) {
-    val openMyShapes = navigation.page == Screen.Community &&
-        navigation.scroll.pendingDetail == DetailAnchor.MyCommunityShapes
-    CommunityTabletPage(
-        navigation::back,
-        publication.design,
-        publication::clear,
-        openMyShapes = openMyShapes,
-        onMyShapesHandled = {
-            if (navigation.scroll.pendingDetail == DetailAnchor.MyCommunityShapes) {
-                navigation.scroll.completeDetailAnchor()
-            }
-        }
-    )
-}
-
 private class StudioBindings(
     val state: StudioState,
     val images: LocalImages,

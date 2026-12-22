@@ -1,0 +1,9 @@
+<resources>
+    <string name="account_design_download_selected">Descargar selección</string>
+    <string name="account_design_remove_selected">Quitar</string>
+    <string name="account_design_on_device">En este dispositivo</string>
+    <string name="account_design_close">Cerrar</string>
+    <string name="account_design_remove_device">Respaldar y quitar de este dispositivo</string>
+    <string name="account_design_remove_device_confirm">Copias en el dispositivo: %1$d. No se quitan hasta confirmar la copia en la cuenta.</string>
+    <string name="account_design_server_unavailable">Eliminar de la cuenta (no disponible)</string>
+</resources>

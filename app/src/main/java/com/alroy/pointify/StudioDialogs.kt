@@ -2,6 +2,7 @@ package com.alroy.pointify
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
@@ -39,6 +40,7 @@ internal fun StudioDialogs(
     pageTitle: String,
     dismissExit: () -> Unit,
     confirmExit: () -> Unit,
+    saveAndExit: () -> Unit,
     removeDesign: SavedPointer?,
     dismissRemove: () -> Unit,
     confirmRemove: (SavedPointer) -> Unit,
@@ -68,7 +70,7 @@ internal fun StudioDialogs(
 ) {
     if (showExit) {
         AlertDialog(
-            onDismissRequest = dismissExit,
+            onDismissRequest = { if (!busy && !savingDesign) dismissExit() },
             title = { Text(stringResource(R.string.ui_leave_1_s, pageTitle)) },
             text = {
                 Text(
@@ -78,10 +80,21 @@ internal fun StudioDialogs(
                 )
             },
             confirmButton = {
-                TextButton(onClick = confirmExit) { Text(stringResource(R.string.ui_leave)) }
+                TextButton(
+                    onClick = saveAndExit,
+                    enabled = !busy && !savingDesign,
+                    modifier = Modifier.testTag("save-and-leave-editor")
+                ) { Text(stringResource(R.string.ui_save_and_leave)) }
             },
             dismissButton = {
-                TextButton(onClick = dismissExit) { Text(stringResource(R.string.ui_stay_here)) }
+                Row {
+                    TextButton(onClick = dismissExit, enabled = !busy && !savingDesign) {
+                        Text(stringResource(R.string.ui_stay_here))
+                    }
+                    TextButton(onClick = confirmExit, enabled = !busy && !savingDesign) {
+                        Text(stringResource(R.string.ui_leave))
+                    }
+                }
             }
         )
     }

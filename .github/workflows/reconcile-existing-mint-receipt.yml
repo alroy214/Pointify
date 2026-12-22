@@ -29,7 +29,7 @@ jobs:
           REVIEWED_RENDER: ${{ inputs.reviewed_render_sha }}
         run: |
           set -euo pipefail
-          [[ "$(git rev-parse HEAD)" == b0ea2343f8311367ef22fb099293772f705959ec && "$REVIEWED_RENDER" == 834e200d343a6b6c641a0989a35d59281f5f4ed7 ]]
+          [[ "$(git rev-parse HEAD)" == b0ea2343f8311367ef22fb099293772f705959ec && "$REVIEWED_RENDER" == e016e8f6ef62bef93fc3f073cca0c8c8b8309143 ]]
           [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REPOSITORY_ID" == 1485379041 && "$RUNNER_ENVIRONMENT" == github-hosted ]]
           [[ "$GITHUB_SHA" == "$GITHUB_WORKFLOW_SHA" && "$GITHUB_WORKFLOW_REF" == "alroy214/Pointify/.github/workflows/reconcile-existing-mint-receipt.yml@refs/heads/review/mint-reconcile-1559-once" ]]
       - name: Select runner Java 17
@@ -123,12 +123,12 @@ jobs:
           persist-credentials: false
       - name: Require new exact workflow review and confirmed Render diagnostic before account material
         env:
-          REVIEWED_WORKFLOW: ${{ vars.POINTIFY_MINT_RECONCILE_WORKFLOW_SHA }}
+          REVIEWED_WORKFLOW: ${{ vars.POINTIFY_MINT_RECONCILE_CLOCK_FIX_WORKFLOW_SHA }}
           REVIEWED_RENDER: ${{ inputs.reviewed_render_sha }}
         run: |
           set -euo pipefail
           [[ "$REVIEWED_WORKFLOW" =~ ^[a-f0-9]{40}$ && "$GITHUB_SHA" == "$REVIEWED_WORKFLOW" && "$GITHUB_WORKFLOW_SHA" == "$REVIEWED_WORKFLOW" && "$(git rev-parse HEAD)" == "$REVIEWED_WORKFLOW" ]]
-          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$RUNNER_ENVIRONMENT" == github-hosted && "$REVIEWED_RENDER" == 834e200d343a6b6c641a0989a35d59281f5f4ed7 ]]
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$RUNNER_ENVIRONMENT" == github-hosted && "$REVIEWED_RENDER" == e016e8f6ef62bef93fc3f073cca0c8c8b8309143 ]]
           [[ "$GITHUB_REPOSITORY" == alroy214/Pointify && "$GITHUB_REPOSITORY_ID" == 1485379041 && "$GITHUB_ACTOR_ID" == 31711733 && "$GITHUB_RUN_ATTEMPT" == 1 ]]
           [[ "$GITHUB_REF" == refs/heads/review/mint-reconcile-1559-once && "$GITHUB_WORKFLOW" == 'Reconcile existing public Mint receipt once' && "$GITHUB_WORKFLOW_REF" == 'alroy214/Pointify/.github/workflows/reconcile-existing-mint-receipt.yml@refs/heads/review/mint-reconcile-1559-once' ]]
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683

@@ -1,6 +1,20 @@
 package com.alroy.pointify
 
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.alroy.pointify.core.LocalImages
+import com.alroy.pointify.core.PointerImageSource
+import com.alroy.pointify.core.SavedPointer
+import com.alroy.pointify.core.source
 
 internal data class EditorCommunityIconContext(
     val label: Int? = null,
@@ -9,3 +23,72 @@ internal data class EditorCommunityIconContext(
 )
 
 internal val LocalEditorCommunityIconContext = compositionLocalOf { EditorCommunityIconContext() }
+internal fun studioStatusHistory(
+    profile: SavedPointer?,
+    expertReceipt: Boolean,
+    community: EditorCommunityIconContext,
+    editor: StudioEditorState,
+    idle: Boolean,
+    images: LocalImages
+): @Composable () -> Unit = {
+    val imported = images.source(profile?.design?.imageId) == PointerImageSource.Imported
+    StudioEditorHistory(
+        profile,
+        expertReceipt,
+        editor,
+        idle,
+        community,
+        savedImported = imported
+    )
+}
+
+internal data class CommunityHintSnapshot(
+    val label: Int,
+    val uploading: Boolean,
+    val capturedAction: (() -> Unit)?
+) {
+    fun stillRelevant(currentLabel: Int, acknowledged: Boolean): Boolean =
+        currentLabel == label || (uploading && capturedAction != null && acknowledged)
+}
+
+@Composable
+internal fun CommunityStatusHintMenu(
+    snapshot: CommunityHintSnapshot,
+    stateLabel: String,
+    actionLabel: Int?,
+    currentAction: (() -> Unit)?,
+    dismiss: () -> Unit
+) {
+    // The backend callback is bound to one attempt and rechecks owner and receipt on invoke.
+    val action = if (snapshot.uploading) snapshot.capturedAction else currentAction
+    val hintActionLabel = if (snapshot.uploading) {
+        R.string.editor_community_hint_cancel_upload
+    } else {
+        actionLabel ?: R.string.studio_community_check_status
+    }
+    DropdownMenu(expanded = true, onDismissRequest = dismiss) {
+        Text(
+            stateLabel,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                .testTag("studio-community-hint"),
+            style = MaterialTheme.typography.labelMedium
+        )
+        if (action != null) {
+            DropdownMenuItem(
+                text = { Text(stringResource(hintActionLabel)) },
+                onClick = {
+                    dismiss()
+                    action()
+                },
+                modifier = Modifier.testTag("studio-community-hint-action")
+            )
+        }
+        if (snapshot.uploading) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.editor_community_hint_continue_upload)) },
+                onClick = dismiss,
+                modifier = Modifier.testTag("studio-community-hint-continue")
+            )
+        }
+    }
+}

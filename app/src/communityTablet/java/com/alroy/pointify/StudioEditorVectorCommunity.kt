@@ -174,7 +174,7 @@ private fun editorVectorButton(
         busy || phase == StudioSharePhase.Publishing ->
             StudioEditorCommunityState(R.string.library_community_publishing)
         current == null -> StudioEditorCommunityState(R.string.studio_community_checking)
-        current == R.string.studio_community_not_published ->
+        current == R.string.studio_community_not_on_server ->
             StudioEditorCommunityState(current, allowNew = true)
         target != null &&
             (feedback == null || feedback == R.string.studio_community_status_unavailable) ->
@@ -243,7 +243,7 @@ private suspend fun replaceEditorVector(
 }
 
 private fun VectorEditorPublication.label(): Int = when (this) {
-    VectorEditorPublication.NotPublished -> R.string.studio_community_not_published
+    VectorEditorPublication.NotPublished -> R.string.studio_community_not_on_server
     VectorEditorPublication.Published -> R.string.library_community_published
     VectorEditorPublication.Hidden -> R.string.library_community_hidden
     VectorEditorPublication.PublishedWithLocalEdits ->

@@ -4,4 +4,11 @@
     <string name="library_community_published">Publicado</string>
     <string name="library_community_publishing">Publicando</string>
     <string name="library_community_hidden">Oculto</string>
+    <string name="editor_community_hint_checking">Comprobando el estado</string>
+    <string name="editor_community_hint_not_published">No publicado en la comunidad</string>
+    <string name="editor_community_hint_published">Publicado en la comunidad</string>
+    <string name="editor_community_hint_uploading">Subiendo el cursor a la comunidad…</string>
+    <string name="editor_community_hint_cancel_upload">Cancelar subida</string>
+    <string name="editor_community_hint_continue_upload">Dejar que continúe</string>
+    <string name="editor_community_hint_unknown">Estado de la comunidad desconocido</string>
 </resources>

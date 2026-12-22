@@ -12,6 +12,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -35,18 +41,23 @@ internal fun StudioEditorHistory(
     hasExpertReceipt: Boolean,
     editor: StudioEditorState,
     idle: Boolean,
-    community: EditorCommunityIconContext
+    community: EditorCommunityIconContext,
+    savedImported: Boolean = false
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         val ownedStatus = LocalStudioCommunityStatus.current
         val eligible = profile?.canPublishFromStudio == true ||
             hasExpertReceipt || community.label != null
-        if (profile != null && eligible && ownedStatus != null) {
-            CompositionLocalProvider(LocalEditorCommunityIconContext provides community) {
-                ownedStatus(profile, hasExpertReceipt)
+        if (profile != null) {
+            when {
+                savedImported -> DisabledImportedCommunityIcon()
+                ownedStatus != null -> key(profile.id) {
+                    CompositionLocalProvider(LocalEditorCommunityIconContext provides community) {
+                        ownedStatus(profile, hasExpertReceipt)
+                    }
+                }
+                eligible -> CommunityPublicationIcon(R.string.studio_community_status)
             }
-        } else if (community.publish != null) {
-            CommunityPublicationIcon(R.string.studio_community_status)
         }
         EditorHistoryActions(
             enabled = idle,
@@ -54,6 +65,21 @@ internal fun StudioEditorHistory(
             canRedo = editor.history.canRedo,
             undo = editor::undo,
             redo = editor::redo
+        )
+    }
+}
+
+@Composable
+private fun DisabledImportedCommunityIcon() {
+    IconButton(
+        onClick = {},
+        enabled = false,
+        modifier = Modifier.size(48.dp).testTag("studio-community-status")
+    ) {
+        Icon(
+            painterResource(StudioGlyph.Community.drawable),
+            contentDescription = stringResource(R.string.editor_community_imported_unavailable),
+            modifier = Modifier.size(StudioDimensions.ActionIcon)
         )
     }
 }
@@ -80,36 +106,55 @@ internal fun CommunityPublicationIcon(label: Int, onCheck: (() -> Unit)? = null)
 @Composable
 internal fun CommunityPublicationIcon(label: Int, actionLabel: Int?, onAction: (() -> Unit)?) {
     val state = communityIconState(label)
-    val status = when (state) {
-        CommunityIconState.Checking -> R.string.studio_community_status_checking
-        CommunityIconState.NotOnServer -> R.string.studio_community_not_on_server
-        CommunityIconState.OnServer -> R.string.studio_community_on_server
-        CommunityIconState.Uploading -> R.string.studio_community_status_uploading
-        CommunityIconState.Unverified -> R.string.studio_community_status
+    val action = communityHintAction(state, actionLabel, onAction)
+    val stateLabel = stringResource(communityHintLabel(state, label))
+    var popup by remember { mutableStateOf<CommunityHintSnapshot?>(null) }
+    val shown = popup?.takeIf { it.stillRelevant(label, state == CommunityIconState.OnServer) }
+    LaunchedEffect(shown, popup) {
+        if (shown == null) popup = null
     }
-    val canCancelUpload = actionLabel == R.string.ui_cancel
-    val ready = state != CommunityIconState.Checking &&
-        (state != CommunityIconState.Uploading || canCancelUpload)
-    if (onAction != null) {
-        val spokenLabel = if (ready) {
-            actionLabel ?: R.string.studio_community_check_status
-        } else {
-            status
-        }
-        val stateLabel = stringResource(status)
+    Box {
         IconButton(
-            onClick = onAction,
-            enabled = ready,
-            modifier = Modifier.testTag("studio-community-status").semantics {
-                if (spokenLabel != status) stateDescription = stateLabel
+            onClick = {
+                popup = if (shown == null) {
+                    CommunityHintSnapshot(label, state == CommunityIconState.Uploading, action)
+                } else {
+                    null
+                }
+            },
+            modifier = Modifier.size(48.dp).testTag("studio-community-status").semantics {
+                stateDescription = stateLabel
             }
-        ) { CommunityPublicationGlyph(state, spokenLabel) }
-    } else {
-        Box(
-            Modifier.size(40.dp).testTag("studio-community-status"),
-            contentAlignment = Alignment.Center
-        ) { CommunityPublicationGlyph(state, status) }
+        ) { CommunityPublicationGlyph(state, R.string.studio_community_status) }
+        if (shown != null) {
+            CommunityStatusHintMenu(shown, stateLabel, actionLabel, action) { popup = null }
+        }
     }
+}
+
+private fun communityHintLabel(state: CommunityIconState, label: Int): Int = when (state) {
+    CommunityIconState.Checking -> R.string.editor_community_hint_checking
+    CommunityIconState.NotOnServer -> R.string.editor_community_hint_not_published
+    CommunityIconState.OnServer -> when (label) {
+        R.string.library_community_published,
+        R.string.studio_community_on_server -> R.string.editor_community_hint_published
+        else -> label
+    }
+    CommunityIconState.Uploading -> R.string.editor_community_hint_uploading
+    CommunityIconState.Unverified -> R.string.editor_community_status_unknown
+}
+
+private fun communityHintAction(
+    state: CommunityIconState,
+    actionLabel: Int?,
+    onAction: (() -> Unit)?
+): (() -> Unit)? = when (state) {
+    CommunityIconState.Checking -> null
+    CommunityIconState.Uploading -> onAction.takeIf { actionLabel == R.string.ui_cancel }
+    CommunityIconState.Unverified -> onAction.takeIf {
+        actionLabel == null || actionLabel == R.string.studio_community_check_status
+    }
+    else -> onAction
 }
 
 @Composable

@@ -157,7 +157,12 @@ internal fun EditorShareMenu(
                             )
                         )
                         (communityStatus ?: communityBlocker)?.let {
-                            Text(stringResource(it), style = MaterialTheme.typography.labelSmall)
+                            val label = when (it) {
+                                R.string.library_community_share_verify ->
+                                    R.string.editor_community_hint_unknown
+                                else -> it
+                            }
+                            Text(stringResource(label), style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 },

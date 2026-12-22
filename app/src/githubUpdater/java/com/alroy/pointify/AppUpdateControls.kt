@@ -249,6 +249,7 @@ private fun ReleaseSummary(
         )
     }
 }
+
 /** Keep version punctuation together without changing the source or installed version name. */
 internal fun isolatedUpdateVersion(version: String, direction: LayoutDirection): String =
     if (direction == LayoutDirection.Rtl) "\u2066$version\u2069" else version

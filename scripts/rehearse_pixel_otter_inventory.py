@@ -75,9 +75,16 @@ OWNER_PROOF_CODES = frozenset({
 })
 
 
+OWNER_PREFLIGHT_RESULTS = {
+    b"owner_match_conflict": "owner_inventory_match_conflict",
+    **{("owner_unproven_" + stage).encode("ascii"): "owner_preflight_unproven_" + stage.lower()
+       for stage in OWNER_PROOF_CODES if stage != "MATCHED_NONPUBLIC"},
+}
+
+
 class StageStop(Incomplete):
     def __init__(self, reason):
-        self.reason = reason if reason in REASONS else "unavailable"
+        self.reason = reason if reason in REASONS or reason in OWNER_PREFLIGHT_RESULTS.values() else "unavailable"
 
 
 def mark(phase, recipe=None):
@@ -727,7 +734,7 @@ def run(app, instrument, env):
             statuses = {b"already_public", b"safe_existing", b"safe_to_create", b"ready",
                         b"published", b"missing", b"waiting", b"conflict"}
             prefix = b"receipt|"
-            if not reply.startswith(prefix) or reply[len(prefix):] not in statuses:
+            if not reply.startswith(prefix) or reply[len(prefix):] not in statuses and reply[len(prefix):] not in OWNER_PREFLIGHT_RESULTS:
                 raise StageStop("existing_owner_receipt_unavailable")
             return reply[len(prefix):]
 
@@ -741,6 +748,8 @@ def run(app, instrument, env):
                 continue
             if prior == b"safe_to_create":
                 create_in_native_editor(recipe)
+            elif prior in OWNER_PREFLIGHT_RESULTS:
+                raise StageStop(OWNER_PREFLIGHT_RESULTS[prior])
             elif prior != b"safe_existing":
                 raise StageStop("existing_owner_receipt_conflict")
             mark("native_local_proof", code)

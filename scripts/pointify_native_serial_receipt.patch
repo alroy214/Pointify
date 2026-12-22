@@ -92,7 +92,7 @@ diff --git a/app/src/ownerMintDiagnosticTest/kotlin/com/alroy/pointify/PreviewMi
 +                                        else -> "receipt|conflict"
 +                                    }
 +                                }
-+                                else -> "receipt|conflict"
++                                else -> "receipt|" + when { server.startsWith("conflict|") -> "owner_match_conflict"; server.startsWith("unproven|") && server.substringAfter('|') in setOf("BOOTSTRAP", "PENDING_WRITES", "SESSION", "PROFILE_INITIAL", "INVENTORY", "CLASSIFICATION", "NEAR_VECTOR", "ANONYMOUS_WITNESS", "ROW_REREAD", "PROFILE_FINAL", "TRANSPORT") -> "owner_unproven_" + server.substringAfter('|'); else -> "conflict" }
                              }
 -                            "inventory|" + results.joinToString(",")
                          } else {
@@ -142,14 +142,125 @@ diff --git a/app/src/ownerMintDiagnosticTest/kotlin/com/alroy/pointify/PreviewMi
 diff --git a/community-feature/firebase-adapter/src/main/java/com/alroy/pointify/community/firebase/FirestoreCommunityRepository.kt b/community-feature/firebase-adapter/src/main/java/com/alroy/pointify/community/firebase/FirestoreCommunityRepository.kt
 --- a/community-feature/firebase-adapter/src/main/java/com/alroy/pointify/community/firebase/FirestoreCommunityRepository.kt
 +++ b/community-feature/firebase-adapter/src/main/java/com/alroy/pointify/community/firebase/FirestoreCommunityRepository.kt
-@@ -543,10 +543,23 @@
-             check(snap.getString("ownerUid") == viewer && snap.getString("slot") == slot.toString())
-             val created = checkNotNull(snap.getTimestamp("createdAt"))
+@@ -510,90 +510,114 @@
+ 
+     /** Review-only native diagnostic. Not exposed by any production route, screen, or test workflow. */
+-    internal suspend fun reconcileApprovedMintFrame(
+-        recipe: ApprovedOwnerRecipe = ApprovedOwnerRecipe.MINT,
+-        guestProof: (suspend (String, MintFrameSlot, ApprovedOwnerRecipe) -> Boolean)? = null,
+-        describeConflict: ((String) -> Unit)? = null,
+-        diagnosticStage: (OwnerProofStage) -> Unit = {},
+-    ): MintFrameObservation {
+-        diagnosticStage(OwnerProofStage.SESSION)
+-        val viewer = uid()
+-        check(sessionVerified && auth.currentUser?.isEmailVerified == true)
+-        check(reconciliationProjectId == "pointify-community-preview")
+-        val generation = checkNotNull(auth.currentUser?.metadata?.creationTimestamp).also { check(it > 0) }
+-        fun sameVerifiedOwner() {
+-            sameSession(viewer)
+-            check(auth.currentUser?.isEmailVerified == true &&
+-                auth.currentUser?.metadata?.creationTimestamp == generation)
+-        }
+-        suspend fun assertExactProfile() {
+-            sameVerifiedOwner()
+-            val profile = profiles.document(viewer).get(Source.SERVER).await()
+-            sameVerifiedOwner()
+-            check(!profile.metadata.isFromCache && !profile.metadata.hasPendingWrites() &&
+-                profile.exists() && profile.id == viewer && profile.getString("handle") == "pixel_otter_0260" &&
+-                profile.getString("displayName") == "pixel_otter_0260")
+-        }
+-        suspend fun readSlot(slot: Int): MintFrameSlot? {
+-            sameVerifiedOwner()
+-            val exactId = "${viewer}_$slot"
+-            val snap = designs.document(exactId).get(Source.SERVER).await()
+-            sameVerifiedOwner()
+-            check(!snap.metadata.isFromCache && !snap.metadata.hasPendingWrites() && snap.id == exactId)
+-            if (!snap.exists()) return null
+-            check(snap.getString("ownerUid") == viewer && snap.getString("slot") == slot.toString())
+-            val created = checkNotNull(snap.getTimestamp("createdAt"))
 -            check(snap.getLong("version") == 1L && snap.getBoolean("hasImage") == false)
 -            return MintFrameSlot(
 -                slot, checkNotNull(snap.getString("status")), snap.communityPointer(),
 -                created.seconds, created.nanoseconds, snap.getTimestamp("publishedAt")?.seconds,
 -                snap.getTimestamp("publishedAt")?.nanoseconds,
+-            )
+-        }
+-        diagnosticStage(OwnerProofStage.PROFILE_INITIAL)
+-        assertExactProfile()
+-        diagnosticStage(OwnerProofStage.INVENTORY)
+-        val snapshot = (1..10).mapNotNull { readSlot(it) }
+-        diagnosticStage(OwnerProofStage.CLASSIFICATION)
+-        val observation = classifyApprovedMintFrame(snapshot, recipe)
+-        val hasNearMatch = snapshot.any { recipe.suspicious(it.pointer) && !recipe.matches(it.pointer) }
+-        val geometryOnly = guestProof != null && observation == MintFrameObservation.NotObserved &&
+-            singlePublishedGeometryNeighbor(snapshot, recipe)
+-        if (geometryOnly) {
+-            diagnosticStage(OwnerProofStage.INVENTORY)
+-            if ((1..10).mapNotNull { readSlot(it) } != snapshot) return MintFrameObservation.Unproven
+-            assertExactProfile()
+-        }
+-        if (guestProof != null && !geometryOnly && requiresOwnerRecipeConflict(observation, hasNearMatch)) {
+-            diagnosticStage(OwnerProofStage.NEAR_VECTOR)
+-            if ((1..10).mapNotNull { readSlot(it) } != snapshot) return MintFrameObservation.Unproven
+-            assertExactProfile()
+-            describeConflict?.invoke(summarizeApprovedMintFrame(snapshot, recipe))
+-            return MintFrameObservation.Unproven
+-        }
+-        if (guestProof != null && observation is MintFrameObservation.Found && observation.status != "published") {
+-            diagnosticStage(OwnerProofStage.CLASSIFICATION)
+-            val expected = snapshot.single { it.slot == observation.slot }
+-            if (readSlot(observation.slot) != expected) return MintFrameObservation.Unproven
+-            assertExactProfile()
+-            describeConflict?.invoke(summarizeApprovedMintFrame(snapshot, recipe))
+-            return MintFrameObservation.Unproven // No proven exact saved-draft UI binding in this lane.
+-        }
+-        if (observation is MintFrameObservation.Found) {
+-            val expected = snapshot.single { it.slot == observation.slot }
+-            diagnosticStage(OwnerProofStage.ANONYMOUS_WITNESS)
+-            if (guestProof != null && expected.status == "published" &&
+-                !guestProof(viewer, expected, recipe)
+-            ) return MintFrameObservation.Unproven
+-            diagnosticStage(OwnerProofStage.ROW_REREAD)
+-            if (readSlot(observation.slot) != expected) return MintFrameObservation.Unproven
+-        }
+-        // Retain CLASSIFICATION for an invalid/ambiguous observation, still perform the final profile check.
+-        val finalStage = if (observation == MintFrameObservation.Unproven) OwnerProofStage.CLASSIFICATION else OwnerProofStage.PROFILE_FINAL
+-        diagnosticStage(OwnerProofStage.PROFILE_FINAL)
+-        assertExactProfile()
+-        diagnosticStage(finalStage)
+-        return observation
+-    }
+-
++    internal suspend fun reconcileApprovedMintFrame(
++        recipe: ApprovedOwnerRecipe = ApprovedOwnerRecipe.MINT,
++        guestProof: (suspend (String, MintFrameSlot, ApprovedOwnerRecipe) -> Boolean)? = null,
++        describeConflict: ((String) -> Unit)? = null,
++        diagnosticStage: (OwnerProofStage) -> Unit = {},
++    ): MintFrameObservation {
++        diagnosticStage(OwnerProofStage.SESSION)
++        val viewer = uid()
++        check(sessionVerified && auth.currentUser?.isEmailVerified == true)
++        check(reconciliationProjectId == "pointify-community-preview")
++        val generation = checkNotNull(auth.currentUser?.metadata?.creationTimestamp).also { check(it > 0) }
++        fun sameVerifiedOwner() {
++            sameSession(viewer)
++            check(auth.currentUser?.isEmailVerified == true &&
++                auth.currentUser?.metadata?.creationTimestamp == generation)
++        }
++        suspend fun assertExactProfile() {
++            sameVerifiedOwner()
++            val profile = profiles.document(viewer).get(Source.SERVER).await()
++            sameVerifiedOwner()
++            check(!profile.metadata.isFromCache && !profile.metadata.hasPendingWrites() &&
++                profile.exists() && profile.id == viewer && profile.getString("handle") == "pixel_otter_0260" &&
++                profile.getString("displayName") == "pixel_otter_0260")
++        }
++        fun decodeSlot(slot: Int, snap: DocumentSnapshot): MintFrameSlot {
++            val exactId = "${viewer}_$slot"
++            check(!snap.metadata.isFromCache && !snap.metadata.hasPendingWrites() && snap.id == exactId)
++            check(snap.exists())
++            check(snap.getString("ownerUid") == viewer && snap.getString("slot") == slot.toString())
++            val created = checkNotNull(snap.getTimestamp("createdAt"))
 +            check(snap.getLong("version") == 1L)
 +            val hasImage = checkNotNull(snap.getBoolean("hasImage"))
 +            val status = checkNotNull(snap.getString("status"))
@@ -167,7 +278,78 @@ diff --git a/community-feature/firebase-adapter/src/main/java/com/alroy/pointify
 +            }
 +            return MintFrameSlot(
 +                slot, status, pointer,
-+                created.seconds, created.nanoseconds, published?.seconds, published?.nanoseconds,
-             )
-         }
-         diagnosticStage(OwnerProofStage.PROFILE_INITIAL)
++                created.seconds, created.nanoseconds, published?.seconds, published?.nanoseconds, hasImage,
++            )
++        }
++
++        suspend fun readOwnerSnapshot(): List<MintFrameSlot> {
++            sameVerifiedOwner()
++            // Same authenticated owner query as the native inventory. Do not order
++            // by createdAt: malformed rows must not disappear from the census.
++            val response = designs.whereEqualTo("ownerUid", viewer).limit(11L).get(Source.SERVER).await()
++            sameVerifiedOwner()
++            check(!response.metadata.isFromCache && !response.metadata.hasPendingWrites())
++            check(response.documents.size <= 10)
++            val rows = response.documents.map { snap ->
++                val slot = checkNotNull(snap.getString("slot")?.toIntOrNull())
++                check(slot in 1..10)
++                decodeSlot(slot, snap)
++            }.sortedBy { it.slot }
++            check(rows.map { it.slot }.distinct().size == rows.size)
++            return rows
++        }
++        diagnosticStage(OwnerProofStage.PROFILE_INITIAL)
++        assertExactProfile()
++        diagnosticStage(OwnerProofStage.INVENTORY)
++        val snapshot = readOwnerSnapshot()
++        diagnosticStage(OwnerProofStage.CLASSIFICATION)
++        val observation = classifyApprovedMintFrame(snapshot, recipe)
++        val hasNearMatch = snapshot.any { recipe.suspicious(it.pointer) && !recipe.matches(it.pointer) }
++        if (guestProof != null && requiresOwnerRecipeConflict(observation, hasNearMatch)) {
++            diagnosticStage(OwnerProofStage.NEAR_VECTOR)
++            if (readOwnerSnapshot() != snapshot) return MintFrameObservation.Unproven
++            assertExactProfile()
++            describeConflict?.invoke(summarizeApprovedMintFrame(snapshot, recipe))
++            return MintFrameObservation.Unproven
++        }
++        if (guestProof != null && observation is MintFrameObservation.Found && observation.status != "published") {
++            diagnosticStage(OwnerProofStage.CLASSIFICATION)
++            val expected = snapshot.single { it.slot == observation.slot }
++            if (readOwnerSnapshot() != snapshot) return MintFrameObservation.Unproven
++            assertExactProfile()
++            describeConflict?.invoke(summarizeApprovedMintFrame(snapshot, recipe))
++            return MintFrameObservation.Unproven // No proven exact saved-draft UI binding in this lane.
++        }
++        if (observation is MintFrameObservation.Found) {
++            val expected = snapshot.single { it.slot == observation.slot }
++            diagnosticStage(OwnerProofStage.ANONYMOUS_WITNESS)
++            if (guestProof != null && expected.status == "published" &&
++                !guestProof(viewer, expected, recipe)
++            ) return MintFrameObservation.Unproven
++            diagnosticStage(OwnerProofStage.ROW_REREAD)
++            if (readOwnerSnapshot() != snapshot) return MintFrameObservation.Unproven
++        }
++        if (observation == MintFrameObservation.NotObserved) {
++            diagnosticStage(OwnerProofStage.INVENTORY)
++            if (readOwnerSnapshot() != snapshot) return MintFrameObservation.Unproven
++        }
++        // Retain CLASSIFICATION for an invalid/ambiguous observation, still perform the final profile check.
++        val finalStage = if (observation == MintFrameObservation.Unproven) OwnerProofStage.CLASSIFICATION else OwnerProofStage.PROFILE_FINAL
++        diagnosticStage(OwnerProofStage.PROFILE_FINAL)
++        assertExactProfile()
++        diagnosticStage(finalStage)
++        return observation
++    }
++
+     override suspend fun loadOwnPublications(): List<OwnPublication> {
+         val viewer = uid()
+
+
+diff --git a/community-feature/firebase-adapter/src/main/java/com/alroy/pointify/community/firebase/MintFrameObservation.kt b/community-feature/firebase-adapter/src/main/java/com/alroy/pointify/community/firebase/MintFrameObservation.kt
+--- a/community-feature/firebase-adapter/src/main/java/com/alroy/pointify/community/firebase/MintFrameObservation.kt
++++ b/community-feature/firebase-adapter/src/main/java/com/alroy/pointify/community/firebase/MintFrameObservation.kt
+@@ -13,3 +13,4 @@
+     val createdSeconds: Long, val createdNanos: Int,
+     val publishedSeconds: Long?, val publishedNanos: Int?,
++    val hasImage: Boolean = false,
+ )

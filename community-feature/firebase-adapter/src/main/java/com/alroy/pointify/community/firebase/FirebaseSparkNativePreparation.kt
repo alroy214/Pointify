@@ -162,6 +162,10 @@ internal class FirebaseSparkNativePreparation(
         // enforce actual ownership and exact paired shared-counter mutations.
         if (!paths.all { supportedPath(binding, it) }) return false
 
+        // Preparing is owner consent, not authoritative generation/fence evidence.
+        // A selected public avatar needs independently authorized cleanup before Auth-last.
+        if ("expertPublicProfileAvatars/${binding.owner.uid}" in paths) return false
+
         suspend fun remove(path: String): Boolean {
             if (path !in paths) return true
             val ok = deletePaths(binding, listOf(path)) == WriteResult.Committed
@@ -221,7 +225,7 @@ internal class FirebaseSparkNativePreparation(
             "expertV2PrivateReviews/", "expertV2TrustedJobs/", "expertStages/",
             "expertStageLocks/", "expertV2QuotaAccount/", "expertV2PublicationCounts/",
             "expertPresetBoard/", "expertPresetEntitlements/", "pointifyPrivateBackups/",
-            "communityVectorOwnerVisibility/", "members/", "expertPublicProfileAvatars/",
+            "communityVectorOwnerVisibility/", "members/",
         )
         for (prefix in prefixes) {
             for (path in paths.filter { it.startsWith(prefix) }.sortedByDescending { it.length }) {
@@ -267,7 +271,7 @@ internal class FirebaseSparkNativePreparation(
                 "expertV2Ratings" -> HEX.matches(id) && parts[2] == "stars" && parts[3] == uid
                 "expertPublications" -> ownSlot() && parts[2] == "media" && parts[3] == "current"
                 "expertRecipeRequests" -> id == uid && parts[2] == "slots" && parts[3] in SLOTS
-                "pointifyPrivateBackups", "expertPublicProfileAvatars" -> id == uid && parts[2] == "snapshots" &&
+                "pointifyPrivateBackups" -> id == uid && parts[2] == "snapshots" &&
                     (parts[3] == "current" || (includeNamedProfiles && parts[3] == "named"))
                 else -> false
             }
@@ -275,7 +279,7 @@ internal class FirebaseSparkNativePreparation(
             when (root) {
                 "profiles", "expertPresetEntitlements", "communityVectorOwnerVisibility",
                 "communityVectorAccountVisibility", "expertStageLocks", "members",
-                "pointifyPrivateBackups" -> id == uid
+                "pointifyPrivateBackups", "expertPublicProfileAvatars" -> id == uid
                 "handles" -> HANDLE.matches(id)
                 "designs", "expertPublications", "expertCatalog" -> ownSlot()
                 "expertV2PublicMedia", "accountErasureVerifiedExpertOwnership", "expertStages" -> HEX.matches(id)

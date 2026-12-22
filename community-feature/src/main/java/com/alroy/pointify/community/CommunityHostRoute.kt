@@ -233,6 +233,7 @@ private fun CommunityProfilePage(
     retryProfile: (() -> Unit)? = null,
     expandableDesigns: Boolean = false,
     accountBackup: (@Composable () -> Unit)? = null,
+    onDiscoverMyShapes: (() -> Unit)? = null,
 ) {
     val container = if (embedded) Modifier.fillMaxWidth() else Modifier.fillMaxSize()
     val body = if (embedded) Modifier.fillMaxWidth() else {
@@ -272,9 +273,9 @@ private fun CommunityProfilePage(
             }
             if (session != null) {
                 if (expandableDesigns) {
-                    ExpandableAccountDesigns(session.ownPublications, preview)
+                    ExpandableAccountDesigns(session.ownPublications, preview, onDiscoverMyShapes)
                 } else {
-                    OwnPublicationsSection(session.ownPublications, onPublish, preview)
+                    OwnPublicationsSection(session.ownPublications, onPublish, preview, onDiscoverMyShapes)
                 }
             } else {
                 Text(stringResource(R.string.community_load_failed))
@@ -306,6 +307,7 @@ private fun CommunityProfilePage(
 private fun ExpandableAccountDesigns(
     controller: OwnPublicationsController,
     preview: @Composable (GalleryDesign, Modifier) -> Unit,
+    onDiscoverMyShapes: (() -> Unit)?,
 ) {
     var expanded by rememberSaveable(controller) { mutableStateOf(false) }
     OutlinedButton(
@@ -314,7 +316,9 @@ private fun ExpandableAccountDesigns(
     ) {
         Text(stringResource(if (expanded) R.string.community_close else R.string.community_my_designs))
     }
-    if (expanded) OwnPublicationsSection(controller, onPublish = null, preview = preview)
+    if (expanded) OwnPublicationsSection(
+        controller, onPublish = null, preview = preview, onDiscoverMyShapes = onDiscoverMyShapes,
+    )
 }
 
 /** Account management remains available even when the catalog cannot be loaded. */
@@ -332,6 +336,7 @@ fun CommunityAccountDestination(
     retryProfile: (() -> Unit)? = null,
     expandableDesigns: Boolean = false,
     accountBackup: (@Composable () -> Unit)? = null,
+    onDiscoverMyShapes: (() -> Unit)? = null,
 ) {
     val state by account.state.collectAsState()
     val editable = session?.takeIf { it.gallery.canInteract }
@@ -357,6 +362,7 @@ fun CommunityAccountDestination(
             retryProfile = retryProfile,
             expandableDesigns = expandableDesigns,
             accountBackup = accountBackup,
+            onDiscoverMyShapes = onDiscoverMyShapes,
         )
     } else {
         CommunityAccountRoute(

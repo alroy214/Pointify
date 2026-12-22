@@ -515,7 +515,9 @@ private class StudioContent(
                         expertReceipt,
                         editor,
                         runtime.idle,
-                        community = EditorCommunityIconContext(communityStatus, share, vectorStatus)
+                        community = EditorCommunityIconContext(communityStatus, share, vectorStatus),
+                        savedImported = images.source(savedProfile?.design?.imageId) ==
+                            PointerImageSource.Imported
                     )
                 }
             ) {

@@ -138,3 +138,36 @@ diff --git a/app/src/ownerMintDiagnosticTest/kotlin/com/alroy/pointify/PreviewMi
                          }
                      } catch (cancelled: kotlinx.coroutines.CancellationException) {
                          throw cancelled
+
+diff --git a/community-feature/firebase-adapter/src/main/java/com/alroy/pointify/community/firebase/FirestoreCommunityRepository.kt b/community-feature/firebase-adapter/src/main/java/com/alroy/pointify/community/firebase/FirestoreCommunityRepository.kt
+--- a/community-feature/firebase-adapter/src/main/java/com/alroy/pointify/community/firebase/FirestoreCommunityRepository.kt
++++ b/community-feature/firebase-adapter/src/main/java/com/alroy/pointify/community/firebase/FirestoreCommunityRepository.kt
+@@ -543,10 +543,23 @@
+             check(snap.getString("ownerUid") == viewer && snap.getString("slot") == slot.toString())
+             val created = checkNotNull(snap.getTimestamp("createdAt"))
+-            check(snap.getLong("version") == 1L && snap.getBoolean("hasImage") == false)
+-            return MintFrameSlot(
+-                slot, checkNotNull(snap.getString("status")), snap.communityPointer(),
+-                created.seconds, created.nanoseconds, snap.getTimestamp("publishedAt")?.seconds,
+-                snap.getTimestamp("publishedAt")?.nanoseconds,
++            check(snap.getLong("version") == 1L)
++            val hasImage = checkNotNull(snap.getBoolean("hasImage"))
++            val status = checkNotNull(snap.getString("status"))
++            val pointer = snap.communityPointer()
++            val published = snap.getTimestamp("publishedAt")
++            if (hasImage) {
++                // An explicitly image-backed v1 row can be unrelated to this vector attempt.
++                // Keep it in the stable snapshot and fail closed on any shared recipe signal.
++                check(!recipe.matches(pointer) && !recipe.suspicious(pointer))
++                check(created.seconds > 0 && status in setOf("published", "draft", "hidden", "account_hidden"))
++                check(listOf(pointer.size, pointer.stroke, pointer.opacity, pointer.x, pointer.y).all { it.isFinite() })
++                check(status != "published" || published != null)
++                check(status != "draft" || published == null)
++                check(published == null || published >= created)
++            }
++            return MintFrameSlot(
++                slot, status, pointer,
++                created.seconds, created.nanoseconds, published?.seconds, published?.nanoseconds,
+             )
+         }
+         diagnosticStage(OwnerProofStage.PROFILE_INITIAL)

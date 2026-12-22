@@ -194,34 +194,25 @@ class CommunityProfileController(
     }
 
     fun choosePointer() = action {
-        val sources = studio.listAvatarSources().filter { source ->
-            source.expertReview == null || (localAvatars != null && source.expertReview.mime == "image/png")
-        }
+        val sources = studio.listAvatarSources().filter { it.expertReview == null }
         if (!closed) mutable.value = mutable.value.copy(sources = sources)
     }
 
     fun pickPointer(id: String) {
         val source = mutable.value.sources?.singleOrNull { it.id == id } ?: return
+        if (source.expertReview != null) return
         action {
             val design = studio.resolveAvatarSource(id)
-            require(!design.hasCustomImage) { "Imported images are not profile avatars" }
+            require(!design.hasCustomImage && design.expertMedia == null) {
+                "Only vector designs can be profile avatars"
+            }
             if (closed) return@action
             val current = mutable.value
-            val expert = design.expertMedia
-            mutable.value = if (expert == null) {
-                require(source.expertReview == null)
-                current.copy(
-                    draft = current.draft.copy(avatar = current.draft.avatar.copy(pointer = design.pointer)),
-                    sources = null,
-                    localAvatar = null,
-                )
-            } else {
-                require(localAvatars != null && source.expertReview?.matches(expert) == true)
-                current.copy(
-                    localAvatar = requireNotNull(LocalExpertAvatar.fromMedia(expert)),
-                    sources = null,
-                )
-            }
+            mutable.value = current.copy(
+                draft = current.draft.copy(avatar = current.draft.avatar.copy(pointer = design.pointer)),
+                sources = null,
+                localAvatar = null,
+            )
         }
     }
 

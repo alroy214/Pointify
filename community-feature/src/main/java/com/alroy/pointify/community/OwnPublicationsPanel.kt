@@ -64,6 +64,7 @@ internal fun OwnPublicationsSection(
     controller: OwnPublicationsController,
     onPublish: (() -> Unit)?,
     preview: (@Composable (GalleryDesign, Modifier) -> Unit)? = null,
+    onDiscoverMyShapes: (() -> Unit)? = null,
 ) {
     val state by controller.state.collectAsState()
     var pending by remember(controller) { mutableStateOf<OwnPublication?>(null) }
@@ -86,6 +87,12 @@ internal fun OwnPublicationsSection(
                         Text(stringResource(R.string.community_publish_title))
                     }
                 }
+            }
+            if (onDiscoverMyShapes != null) {
+                TextButton(
+                    onClick = onDiscoverMyShapes,
+                    modifier = Modifier.testTag("community-discover-my-shapes"),
+                ) { Text(stringResource(R.string.community_discover_my_shapes)) }
             }
             when {
                 state.failure != null -> CommunityStatusCard(

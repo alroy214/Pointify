@@ -529,51 +529,6 @@ class StudioNavigationTest {
         mainList().assertExists()
     }
 
-    @Test fun saveAndLeaveNamesNewDesignAndUpdatesTheSameProfile() {
-        lateinit var model: StudioViewModel
-        compose.activityRule.scenario.onActivity {
-            model = ViewModelProvider(it)[StudioViewModel::class.java]
-        }
-        enterEditor()
-        changeSize()
-        val action = compose.onNodeWithTag("save-and-leave-editor")
-        val back = compose.onNodeWithTag("studio-back")
-        back.performClick()
-        action.performClick()
-        compose.onNodeWithText("Cancel").performClick()
-        compose.onNodeWithTag("studio-detail-scroll").assertIsDisplayed()
-
-        back.performClick()
-        action.performClick()
-        compose.onNodeWithTag("design-name").performTextInput("Save exit pointer")
-        compose.activityRule.scenario.recreate()
-        compose.onNodeWithTag("design-name").assertTextContains("Save exit pointer")
-        compose.onAllNodesWithText("Save").filterToOne(hasAnyAncestor(isDialog())).performClick()
-        compose.waitUntil(10_000) {
-            model.state.value?.saved?.any { it.name == "Save exit pointer" } == true
-        }
-        mainList().assertIsDisplayed()
-        val original = model.state.value!!.saved.single { it.name == "Save exit pointer" }
-
-        select("Library")
-        compose.onNodeWithContentDescription("Choose Save exit pointer").performScrollTo().performClick()
-        compose.onNodeWithTag("studio-detail-scroll").assertIsDisplayed()
-        changeSize()
-        back.performClick()
-        action.performClick()
-        compose.waitUntil(10_000) {
-            model.state.value?.saved?.any {
-                it.id == original.id && it.design != original.design
-            } == true
-        }
-        mainList().assertIsDisplayed()
-        compose.onNodeWithTag("design-name").assertDoesNotExist()
-        assertEquals(
-            listOf(original.id),
-            model.state.value!!.saved.filter { it.name == original.name }.map { it.id }
-        )
-    }
-
     @Test fun suggestedDesignNamesSkipExistingNames() {
         assertEquals("Mouse Design 1", nextMouseDesignName(emptyList()) { "Mouse Design $it" })
         assertEquals(

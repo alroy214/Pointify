@@ -41,6 +41,7 @@ import com.alroy.pointify.community.firebase.HttpsExpertPublicCatalogSource
 import com.alroy.pointify.core.LocalImages
 import com.alroy.pointify.core.StudioStore
 import com.alroy.pointify.designer.ExpertCommunityShelf
+import com.alroy.pointify.designer.LocalExpertDraftPublication
 import com.alroy.pointify.designer.LocalStageCommunityExpertRecipe
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -102,6 +103,7 @@ internal fun CommunityStudioScope(
             editorVectorCommunityState(state, profile, exact)
         },
         LocalPublishedLibraryResolver provides { profiles -> linkedLibraryLabels(state, profiles) },
+        LocalExpertDraftPublication provides state::draftPublication,
         LocalStageCommunityExpertRecipe provides recipeShare,
         content = {
             PreviewStudioBackupTree(images, content)

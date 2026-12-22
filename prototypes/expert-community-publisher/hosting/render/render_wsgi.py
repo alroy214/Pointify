@@ -120,6 +120,7 @@ def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, native_
     active = BoundedSemaphore(value=1)
     proof_active = BoundedSemaphore(value=1)
     catalog_active = BoundedSemaphore(value=1)
+    owner_catalog_active = BoundedSemaphore(value=2)
     library_active = BoundedSemaphore(value=1)
     creator_active = BoundedSemaphore(value=1)
     legacy_migration_active = BoundedSemaphore(value=1)
@@ -199,6 +200,8 @@ def create_render_wsgi(worker, client=None, *, check_worker_bearer=None, native_
             if "HTTP_X_POINTIFY_EXPECTED_JOB" in environ:
                 scoped["HTTP_X_POINTIFY_EXPECTED_JOB"] = environ["HTTP_X_POINTIFY_EXPECTED_JOB"]
             return bounded(client, scoped, start_response)
+        if kind == "owner-catalog":
+            return bounded(client, scoped, start_response, limit=owner_catalog_active)
         if kind in ("generation", "regular-finalize", "regular-replacement"):
             return bounded(client, scoped, start_response)
         return client(scoped, start_response)

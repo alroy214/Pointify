@@ -10,4 +10,5 @@
     <string name="editor_community_hint_uploading">מעלה סמן לקהילה...</string>
     <string name="editor_community_hint_cancel_upload">לבטל העלאה</string>
     <string name="editor_community_hint_continue_upload">לתת לה להמשיך</string>
+    <string name="editor_community_hint_unknown">מצב הקהילה לא ידוע</string>
 </resources>

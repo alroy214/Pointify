@@ -1,7 +1,15 @@
 package com.alroy.pointify.designer
 
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -9,6 +17,7 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -18,6 +27,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -25,11 +35,15 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.test.platform.app.InstrumentationRegistry
 import com.alroy.pointify.R
 import com.alroy.pointify.core.LocalImages
+import java.io.ByteArrayOutputStream
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -54,7 +68,11 @@ class DesignerSharedPromptTest {
         val lexicon = ExpertPromptLexicon(
             listOf("blue", "green", "dragon", "red", "fire", "ice", "leaf", "white", "star")
                 .mapIndexed { index, word -> word to index + 3 }.toMap(),
-            emptyMap()
+            mapOf(
+                "אש אדומה" to "red fire", "קרח כחול" to "blue ice", "עלה ירוק" to "green leaf",
+                "כוכב לבן" to "white star", "fuego rojo" to "red fire", "hielo azul" to "blue ice",
+                "hoja verde" to "green leaf", "estrella blanca" to "white star"
+            )
         )
         val expert = ExpertRasterSession(object : ExpertRasterBackend {
             override val validatesVocabulary = true
@@ -98,7 +116,7 @@ class DesignerSharedPromptTest {
                 .performSemanticsAction(SemanticsActions.OnClick)
             val labels = context.resources.getStringArray(R.array.expert_inspiration_labels)
             val nextSuggestion = labels[3]
-            compose.onNodeWithText(nextSuggestion).assertIsDisplayed()
+            compose.onNodeWithText(nextSuggestion).performScrollTo().assertIsDisplayed()
             expertPrompt.assertTextContains("Blue dragon")
             compose.onNodeWithTag("designer-expert-toggle").assertIsOn()
             expertPrompt.performTextReplacement("Green dragon")
@@ -111,6 +129,83 @@ class DesignerSharedPromptTest {
             compose.runOnIdle { assertEquals(0, calls.get()) }
         } finally {
             basic.close()
+        }
+    }
+
+    @Test
+    fun localizedExpertInspirationKeepsHebrewInputAndReplacesStalePreview() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val config = Configuration(context.resources.configuration).apply {
+            val hebrew = Locale.forLanguageTag("he")
+            setLocale(hebrew)
+            setLayoutDirection(hebrew)
+        }
+        val localized = context.createConfigurationContext(config)
+        val labels = localized.resources.getStringArray(R.array.expert_inspiration_labels)
+        assertEquals("עלה ירוק", labels[2])
+        val lexicon = ExpertPromptLexicon(
+            listOf("red", "fire", "green", "leaf", "blue", "ice")
+                .mapIndexed { index, word -> word to index + 3 }.toMap(),
+            mapOf("אש אדומה" to "red fire", "קרח כחול" to "blue ice", "עלה ירוק" to "green leaf")
+        )
+        val modelInput = AtomicReference<String>()
+        val png = samplePreviewPng()
+        val images = LocalImages(localized)
+        val expert = ExpertRasterSession(object : ExpertRasterBackend {
+            override val validatesVocabulary = true
+            override fun inspectPrompt(description: String) = lexicon.inspect(description)
+            override suspend fun generate(description: String): ByteArray {
+                modelInput.set(description)
+                return png
+            }
+        })
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalContext provides localized,
+                LocalConfiguration provides config,
+                LocalLayoutDirection provides LayoutDirection.Rtl
+            ) {
+                MaterialTheme {
+                    ExpertDesignerContent(expert, images, true, {}, {}, {})
+                }
+            }
+        }
+        val prompt = awaitPrompt("designer-expert-prompt")
+        prompt.performTextReplacement("אש אדומה")
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithTag("expert-vocabulary").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("designer-generate").performSemanticsAction(SemanticsActions.OnClick)
+        awaitPrompt("designer-expert-preview").assertExists()
+        assertEquals("red fire", modelInput.get())
+        compose.onNodeWithTag("designer-footer").assertIsDisplayed()
+        val header = compose.onNodeWithTag("designer-inspiration-header")
+        val chips = compose.onNodeWithTag("designer-inspiration-chips")
+        chips.performScrollTo()
+        assertTrue(header.getUnclippedBoundsInRoot().bottom <= chips.getUnclippedBoundsInRoot().top)
+        compose.onNodeWithText("עלה ירוק").performScrollTo().performClick()
+        prompt.assertTextContains("עלה ירוק")
+        compose.onNodeWithTag("designer-expert-preview").assertDoesNotExist()
+        compose.onNodeWithTag("designer-footer").assertIsDisplayed()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithTag("expert-vocabulary").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("designer-generate").performSemanticsAction(SemanticsActions.OnClick)
+        awaitPrompt("designer-expert-preview").assertExists()
+        assertEquals("green leaf", modelInput.get())
+    }
+
+    private fun samplePreviewPng(): ByteArray {
+        val bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
+        return try {
+            bitmap.eraseColor(Color.TRANSPARENT)
+            Canvas(bitmap).drawRect(8f, 8f, 24f, 24f, Paint().apply { color = Color.BLUE })
+            ByteArrayOutputStream().use { output ->
+                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
+                output.toByteArray()
+            }
+        } finally {
+            bitmap.recycle()
         }
     }
 

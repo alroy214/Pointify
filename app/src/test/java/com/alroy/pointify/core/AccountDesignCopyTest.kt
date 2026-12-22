@@ -5,33 +5,41 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class AccountDesignCopyTest {
-    private val source = SavedPointer("source", "Same name", PointerDesign())
+    private val source = SavedPointer("source", "Same name", PointerDesign().validated())
     private val copy = source.copy(id = "allocated")
+    private val state = StudioState(
+        saved = listOf(source, copy),
+        accountDesignCopies = mapOf("scope" to "allocated|")
+    )
 
     @Test
-    fun exactRecordedCopyIgnoresSameNameAndCollidingSourceId() {
-        val state = StudioState(saved = listOf(source, copy), accountDesignCopies = mapOf("scope" to "allocated|"))
+    fun recordedCopyIgnoresSameNameAndCollidingSourceId() {
         assertEquals(copy, state.verifiedAccountCopy("scope", source))
-        assertNull(state.verifiedAccountCopy("other account", source))
-        assertNull(state.copy(accountDesignCopies = emptyMap()).verifiedAccountCopy("scope", source))
+        assertNull(state.linkedAccountCopy("other account"))
+        assertNull(state.copy(accountDesignCopies = emptyMap()).linkedAccountCopy("scope"))
     }
 
     @Test
-    fun missingOrEditedDeviceCopyIsNotEligible() {
-        val state = StudioState(saved = listOf(copy), accountDesignCopies = mapOf("scope" to "allocated|"))
-        assertNull(state.copy(saved = emptyList()).verifiedAccountCopy("scope", source))
+    fun editedCopyRetainsBackupIdentityWithoutClaimingExactContent() {
+        assertNull(state.copy(saved = emptyList()).linkedAccountCopy("scope"))
         val edited = copy.copy(design = copy.design.copy(opacity = 0.5f))
-        assertNull(state.copy(saved = listOf(edited)).verifiedAccountCopy("scope", source))
+        val editedState = state.copy(saved = listOf(source, edited))
+        assertEquals(edited, editedState.linkedAccountCopy("scope"))
+        assertNull(editedState.verifiedAccountCopy("scope", source))
     }
 
     @Test
-    fun replacedImageDoesNotInheritPriorCopyProvenance() {
-        val originalId = "11111111-1111-1111-1111-111111111111"
+    fun replacedImageDoesNotClaimOriginalExactContent() {
+        val sourceId = "11111111-1111-1111-1111-111111111111"
         val priorId = "22222222-2222-2222-2222-222222222222"
         val localId = "33333333-3333-3333-3333-333333333333"
-        val fromAccount = source.copy(design = source.design.copy(imageId = originalId).validated())
+        val fromAccount = source.copy(design = source.design.copy(imageId = sourceId).validated())
         val replaced = copy.copy(design = fromAccount.design.copy(imageId = localId))
-        val state = StudioState(saved = listOf(replaced), accountDesignCopies = mapOf("scope" to "allocated|$priorId"))
-        assertNull(state.verifiedAccountCopy("scope", fromAccount))
+        val replacedState = StudioState(
+            saved = listOf(replaced),
+            accountDesignCopies = mapOf("scope" to "allocated|$priorId")
+        )
+        assertEquals(replaced, replacedState.linkedAccountCopy("scope"))
+        assertNull(replacedState.verifiedAccountCopy("scope", fromAccount))
     }
 }

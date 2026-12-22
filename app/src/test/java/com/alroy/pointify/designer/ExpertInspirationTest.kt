@@ -10,10 +10,13 @@ class ExpertInspirationTest {
     fun onlySupportedLocalizedExpertPromptsRemainInTheInputLanguage() = runBlocking {
         val words = listOf("red", "fire", "green", "leaf", "blue")
         val aliases = mapOf(
-            "אש אדומה" to "red fire", "עלה ירוק" to "leaf green",
-            "fuego rojo" to "fire red", "hoja verde" to "green leaf"
+            "אש אדומה" to "red fire",
+            "עלה ירוק" to "leaf green",
+            "fuego rojo" to "fire red",
+            "hoja verde" to "green leaf"
         )
-        val lexicon = ExpertPromptLexicon(words.mapIndexed { i, value -> value to i + 3 }.toMap(), aliases)
+        val vocabulary = words.mapIndexed { i, value -> value to i + 3 }.toMap()
+        val lexicon = ExpertPromptLexicon(vocabulary, aliases)
         val cases = listOf(
             listOf("Red fire", "Blue ice", "Green leaf"),
             listOf("אש אדומה", "קרח כחול", "עלה ירוק"),
@@ -31,7 +34,8 @@ class ExpertInspirationTest {
     fun exactLocalizedPhrasesStillRequireEveryCanonicalModelWord() {
         val allWords = expertInspirationAliases.values.flatMap { it.split(' ') }.distinct()
         val lexicon = ExpertPromptLexicon(
-            allWords.mapIndexed { i, value -> value to i + 3 }.toMap(), expertInspirationAliases
+            allWords.mapIndexed { i, value -> value to i + 3 }.toMap(),
+            expertInspirationAliases
         )
         for ((phrase, canonical) in expertInspirationAliases) {
             assertEquals(canonical, lexicon.inspect(phrase).modelPrompt)
@@ -43,9 +47,23 @@ class ExpertInspirationTest {
     @Test
     fun regularSuggestionsAllCompileWithTheActualFreeTextShapeAndColorParser() {
         val cases = listOf(
-            listOf("Red arrow", "Blue diamond", "Green ring", "White cross", "Purple triangle", "Red dot"),
+            listOf(
+                "Red arrow",
+                "Blue diamond",
+                "Green ring",
+                "White cross",
+                "Purple triangle",
+                "Red dot"
+            ),
             listOf("חץ אדום", "יהלום כחול", "טבעת ירוקה", "צלב לבן", "משולש סגול", "נקודה אדומה"),
-            listOf("Flecha roja", "Rombo azul", "Anillo verde", "Cruz blanca", "Triángulo morado", "Punto rojo")
+            listOf(
+                "Flecha roja",
+                "Rombo azul",
+                "Anillo verde",
+                "Cruz blanca",
+                "Triángulo morado",
+                "Punto rojo"
+            )
         )
         for (labels in cases) {
             assertEquals(labels, verifiedRegularInspiration(labels).map { it.value })

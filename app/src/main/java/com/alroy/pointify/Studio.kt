@@ -477,7 +477,14 @@ private class StudioContent(
         val generatedLabel = isGeneratedImageLabel(images.source(draft.imageId), expertReceipt)
         val publishDraft = rememberVectorPublicationAction()
         var expertPublication by remember { mutableStateOf<ExpertEditorPublication?>(null) }
-        val share = expertEditorShare(expertPublication, draft) ?: publishDraft
+        val expertShare = expertEditorShare(expertPublication, draft)
+        val share = expertShare ?: publishDraft
+        val expertReview = savedExpertShareReview(
+            matchedProfile,
+            expertShare,
+            expertReceipt,
+            status
+        )
         CompositionLocalProvider(
             LocalAdoptSavedExpertDesign provides
                 adopt(editorActions::adoptSavedExpert) { expertPublication = null },
@@ -514,7 +521,7 @@ private class StudioContent(
                 historyActions = studioStatusHistory(
                     matchedProfile,
                     expertReceipt,
-                    EditorCommunityIconContext(status, share, vectorStatus),
+                    EditorCommunityIconContext(status, share, vectorStatus, expertReview),
                     editor,
                     runtime.idle,
                     images

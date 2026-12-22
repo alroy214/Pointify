@@ -11,10 +11,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -33,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -216,7 +217,11 @@ private fun CursorMotionModeSlider(mode: CursorMotionMode, change: (CursorMotion
     val controlLabel = stringResource(R.string.still_image_animate_locally)
     val colors = MaterialTheme.colorScheme
     var focused by remember { mutableStateOf(false) }
-    Box(Modifier.width(80.dp), contentAlignment = Alignment.Center) {
+    Box(
+        Modifier.size(width = 80.dp, height = 48.dp).clipToBounds()
+            .testTag("studio-cursor-motion-control"),
+        contentAlignment = Alignment.Center
+    ) {
         Surface(shape = RoundedCornerShape(16.dp), color = colors.surfaceContainerHighest) {
             Canvas(Modifier.size(width = 72.dp, height = 28.dp)) {
                 options.forEach { option ->
@@ -246,7 +251,7 @@ private fun CursorMotionModeSlider(mode: CursorMotionMode, change: (CursorMotion
                 if (next != mode) change(next)
             },
             modifier = Modifier
-                .size(width = 80.dp, height = 48.dp)
+                .fillMaxSize()
                 .testTag("studio-cursor-motion-slider")
                 .semantics {
                     contentDescription = controlLabel

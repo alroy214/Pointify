@@ -1,0 +1,57 @@
+diff --git a/app/src/ownerMintDiagnosticTest/kotlin/com/alroy/pointify/PreviewMintFrameOwnerDiagnosticTest.kt b/app/src/ownerMintDiagnosticTest/kotlin/com/alroy/pointify/PreviewMintFrameOwnerDiagnosticTest.kt
+--- a/app/src/ownerMintDiagnosticTest/kotlin/com/alroy/pointify/PreviewMintFrameOwnerDiagnosticTest.kt
++++ b/app/src/ownerMintDiagnosticTest/kotlin/com/alroy/pointify/PreviewMintFrameOwnerDiagnosticTest.kt
+@@ -24,4 +24,53 @@
+ @RunWith(AndroidJUnit4::class)
+ class PreviewMintFrameOwnerDiagnosticTest {
++    @Test
++    fun readExactMintOwnerDispositionNoUi() {
++        val instrumentation = InstrumentationRegistry.getInstrumentation()
++        val target = instrumentation.targetContext
++        check(target.packageName == "com.alroy.pointify.preview")
++        check(instrumentation.context.packageName == "com.alroy.pointify.preview.test")
++        val preview = checkNotNull(loadPreviewCommunityConfig(target))
++        val result = runBlocking {
++            withTimeout(75_000L) {
++                try {
++                    MintFrameOwnerDiagnostic.signInOnceFromAppPrivateInput(target, preview.firebase)
++                } catch (e: kotlinx.coroutines.CancellationException) {
++                    throw e
++                } catch (_: Exception) {
++                    return@withTimeout "AUTH_UNAVAILABLE"
++                }
++                val response = MintFrameOwnerDiagnostic.readFromPersistedPreviewSession(
++                    target, preview.firebase, "MINT", verifyGuest = true,
++                )
++                when {
++                    response == "not_observed" -> "NO_EXACT_MATCH"
++                    response.startsWith("found|") && response.split('|').getOrNull(2) == "published" ->
++                        "EXACT_PUBLISHED_PUBLIC_WITNESS"
++                    response.startsWith("unproven|") -> {
++                        val stage = response.substringAfter('|')
++                        val stages = setOf("BOOTSTRAP", "PENDING_WRITES", "SESSION", "PROFILE_INITIAL",
++                            "INVENTORY", "CLASSIFICATION", "NEAR_VECTOR", "ANONYMOUS_WITNESS",
++                            "ROW_REREAD", "PROFILE_FINAL", "TRANSPORT")
++                        if (stage in stages) "UNPROVEN_" + stage else "UNPROVEN_OTHER"
++                    }
++                    response.startsWith("conflict|") -> {
++                        val details = Regex("^conflict[|]exact=([0-9]+),([0-9]+),([0-9]+),([0-9]+);near=([0-9]+),([0-9]+),([0-9]+),([0-9]+);mask=[0-9]+$")
++                            .matchEntire(response)?.groupValues?.drop(1)?.map { it.toInt() }
++                        when {
++                            details == null -> "UNPROVEN_OTHER"
++                            details.take(4).sum() > 1 -> "MULTIPLE_EXACT"
++                            details[0] == 1 -> "EXACT_DRAFT"
++                            details[2] == 1 || details[3] == 1 -> "EXACT_HIDDEN"
++                            details.drop(4).sum() > 0 -> "NEAR_MATCH"
++                            else -> "UNPROVEN_CLASSIFICATION"
++                        }
++                    }
++                    else -> "UNPROVEN_OTHER"
++                }
++            }
++        }
++        instrumentation.sendStatus(2, Bundle().apply { putString("pointifyMintReadOnly", result) })
++    }
++
+     @Test
+     fun signInAndCreateThreeApprovedNativeCursorDesigns() {

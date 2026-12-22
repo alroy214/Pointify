@@ -1,4 +1,4 @@
-name: Create and publish the three approved Pointify cursors from the app
+name: Observe exact Mint owner disposition without app UI
 on:
   push:
     branches: [review/408-pixel-otter-once-auth-read]
@@ -10,7 +10,7 @@ jobs:
     if: >-
       github.repository_id == '1485379041' && github.actor_id == '31711733' &&
       github.ref == 'refs/heads/review/408-pixel-otter-once-auth-read' &&
-      github.event.before == '77aa7960ea1ec591ca9e171d041935df7cb04b57' &&
+      github.event.before == '8acb18c3fbde31d88a527e18b11d48e3819bf60a' &&
       github.event.forced == false && github.run_attempt == '1'
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -22,12 +22,12 @@ jobs:
           ref: ${{ github.sha }}
       - name: Enforce original reviewer pin before any account material
         env:
-          REVIEWED: ${{ vars.POINTIFY_PIXEL_OTTER_PUBLISH_REVIEWED_SHA }}
+          REVIEWED: ${{ vars.POINTIFY_PIXEL_OTTER_REVIEWED_SHA }}
         run: |
           set -euo pipefail
           [[ "$REVIEWED" =~ ^[a-f0-9]{40}$ && "$GITHUB_SHA" == "$REVIEWED" &&
             "$GITHUB_WORKFLOW_SHA" == "$REVIEWED" && "$(git rev-parse HEAD)" == "$REVIEWED" ]]
-          [[ "$(git rev-parse HEAD^)" == '77aa7960ea1ec591ca9e171d041935df7cb04b57' ]]
+          [[ "$(git rev-parse HEAD^)" == '8acb18c3fbde31d88a527e18b11d48e3819bf60a' ]]
           python3 - <<'PY'
           import json, os
           with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as handle:
@@ -64,8 +64,8 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$(git rev-parse HEAD)" == 3a16fa488cf6ad5085dfa66e70db53c090fc5997 ]]
-          git apply --check "$GITHUB_WORKSPACE/scripts/pointify_native_serial_receipt.patch"
-          git apply "$GITHUB_WORKSPACE/scripts/pointify_native_serial_receipt.patch"
+          git apply --check "$GITHUB_WORKSPACE/scripts/pointify_mint_read_only.patch"
+          git apply "$GITHUB_WORKSPACE/scripts/pointify_mint_read_only.patch"
           [[ ! -v POINTIFY_KEYSTORE_PATH ]]
           [[ "$POINTIFY_PREVIEW_EXPERT_PUBLISH_ORIGIN" == 'https://pointify-expert-preview-backup.onrender.com' ]]
           [[ "$POINTIFY_PREVIEW_REGULAR_PUBLICATION" == 'required' && "$POINTIFY_PREVIEW_REGULAR_FINALIZE" == 'true' ]]
@@ -130,7 +130,7 @@ jobs:
           print("Verified exact temporary debug pair and unexported diagnostic before native account access.")
           PY
           rm -f "$work/fresh-debug-cert.der" "$work/target.pem" "$work/instrument.pem"
-      - name: Enable KVM for one protected serial native publication session
+      - name: Enable KVM for one protected read-only Mint session
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
           sudo udevadm control --reload-rules
@@ -140,13 +140,13 @@ jobs:
           POINTIFY_PIXEL_OTTER_EMAIL: ${{ secrets.POINTIFY_PIXEL_OTTER_EMAIL }}
           POINTIFY_PIXEL_OTTER_PASSWORD: ${{ secrets.POINTIFY_PIXEL_OTTER_PASSWORD }}
           POINTIFY_PIXEL_OTTER_EXPECTED_HANDLE: '@pixel_otter_0260'
-          POINTIFY_PIXEL_OTTER_REVIEWED_SHA: ${{ vars.POINTIFY_PIXEL_OTTER_PUBLISH_REVIEWED_SHA }}
+          POINTIFY_PIXEL_OTTER_REVIEWED_SHA: ${{ vars.POINTIFY_PIXEL_OTTER_REVIEWED_SHA }}
         with:
           api-level: 35
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: python3 scripts/rehearse_pixel_otter_inventory.py "$RUNNER_TEMP/mint-owner-read/target.apk" "$RUNNER_TEMP/mint-owner-read/instrument.apk"
+          script: python3 scripts/read_pointify_mint_owner.py "$RUNNER_TEMP/mint-owner-read/target.apk" "$RUNNER_TEMP/mint-owner-read/instrument.apk"
       - name: Remove temporary diagnostic APKs
         if: always()
         run: rm -rf -- "$RUNNER_TEMP/mint-owner-read"

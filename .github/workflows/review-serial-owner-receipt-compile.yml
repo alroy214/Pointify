@@ -1,12 +1,12 @@
-name: Compile repaired Pointify serial receipt without live account
+name: Compile read-only Mint disposition without live account
 on:
   push:
-    branches: [review/pointify-serial-receipt-compile-77aa796]
+    branches: [review/pointify-mint-read-only-compile-8acb18c]
 permissions:
   contents: read
 jobs:
   compile:
-    if: github.repository == 'alroy214/Pointify' && github.ref == 'refs/heads/review/pointify-serial-receipt-compile-77aa796' && github.event.created && github.event.forced == false && github.run_attempt == '1'
+    if: github.repository == 'alroy214/Pointify' && github.ref == 'refs/heads/review/pointify-mint-read-only-compile-8acb18c' && github.event.created && github.event.forced == false && github.run_attempt == '1'
     runs-on: ubuntu-latest
     timeout-minutes: 18
     steps:
@@ -37,8 +37,8 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$(git rev-parse HEAD)" == '3a16fa488cf6ad5085dfa66e70db53c090fc5997' && ! -v POINTIFY_KEYSTORE_PATH ]]
-          git apply --check "$GITHUB_WORKSPACE/review-input/scripts/pointify_native_serial_receipt.patch"
-          git apply "$GITHUB_WORKSPACE/review-input/scripts/pointify_native_serial_receipt.patch"
+          git apply --check "$GITHUB_WORKSPACE/review-input/scripts/pointify_mint_read_only.patch"
+          git apply "$GITHUB_WORKSPACE/review-input/scripts/pointify_mint_read_only.patch"
           work="$RUNNER_TEMP/pointify-existing-receipt-compile"
           umask 077
           mkdir -p "$work/config" "$work/android-home"

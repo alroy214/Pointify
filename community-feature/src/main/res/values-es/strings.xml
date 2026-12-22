@@ -147,6 +147,6 @@
     <string name="community_motion_editor_empty">No hay formas en los resultados cargados</string>
     <string name="community_motion_editor_empty_note">Las formas nuevas aparecerán aquí.</string>
     <string name="community_motion_editor_search">Buscar entre las formas cargadas</string>
-    <string name="community_discover_my_shapes">Mis formas publicadas en Descubrir</string>
-    <string name="community_my_shapes_clear_filter">Mis formas publicadas · Quitar filtro</string>
+    <string name="community_discover_my_shapes">Mis diseños publicados en Descubrir</string>
+    <string name="community_my_shapes_clear_filter">Mis diseños publicados · Quitar filtro</string>
 </resources>

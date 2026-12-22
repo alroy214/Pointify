@@ -25,6 +25,7 @@ class FirestoreCommunityRepository internal constructor(
     private val expertCatalogSource: ExpertPublicCatalogSource? = null,
     private val regularFinalizer: ExpertRecipePublicationClient? = null,
     private val regularHandoff: RegularPublicationHandoff? = null,
+    private val ownerExpertCatalog: CanonicalExpertPublication? = null,
 ) : CommunityCatalogRepository, CommunitySocialRepository, CommunityReportsRepository, CommunityTransferRepository, OwnPublicationsRepository, CommunityProfileRepository {
     constructor(app: FirebaseApp, environment: FirebaseEnvironment, expertCatalogSource: ExpertPublicCatalogSource? = null) :
         this(app, environment, CommunityFirebaseBootstrap.memoryFirestore(app, environment), expertCatalogSource)
@@ -79,6 +80,25 @@ class FirestoreCommunityRepository internal constructor(
         val query: CatalogQuery,
         val token: String,
     ) : CatalogCursor
+
+    override val supportsOwnerExpertCatalog: Boolean get() = sessionVerified && ownerExpertCatalog != null
+
+    override suspend fun loadOwnerExpertPage(owner: String, cursor: CatalogCursor?): CatalogPage = catalogCall {
+        val account = uid()
+        require(supportsOwnerExpertCatalog && owner == account && auth.currentUser?.isEmailVerified == true)
+        val query = CatalogQuery(collection = CatalogCollection.EXPERT, creatorId = owner)
+        val token = cursor?.let {
+            require(it is ExpertCursor && it.owner === this && it.uid == account && it.query == query)
+            it.token
+        }
+        val page = checkNotNull(ownerExpertCatalog).myCatalog(account, token)
+        sameSession(account)
+        val name = displayName(account, account)
+        sameSession(account)
+        require(auth.currentUser?.isEmailVerified == true)
+        CatalogPage(page.designs.map { it.copy(creatorName = name) },
+            page.next?.let { ExpertCursor(this, account, query, it) })
+    }
 
     override suspend fun loadPage(query: CatalogQuery, cursor: CatalogCursor?): CatalogPage =
         catalogCall { loadPageInternal(query, cursor) }

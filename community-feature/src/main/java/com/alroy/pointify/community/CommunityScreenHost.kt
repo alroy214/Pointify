@@ -116,13 +116,13 @@ fun CommunityScreenHost(
                         )
                     }
                 }
-                val vectorGallery = if (motionCatalog == null) state.gallery else state.gallery.copy(
+                val vectorGallery = if (motionCatalog == null || showingMine) state.gallery else state.gallery.copy(
                     designs = state.gallery.designs.filter { !it.hasImage && it.expertMime == null },
                 )
                 CommunityGallery(vectorGallery, controller::search, controller::category,
                     { controller.select(it.id) }, Modifier.weight(1f), controller::refresh, preview,
                     state.canLoadMore, state.loadingMore, controller::loadMore, galleryFooter,
-                    vectorSection = motionCatalog != null,
+                    vectorSection = motionCatalog != null && !showingMine,
                     showCategories = !showingMine,
                     designActions = designActions.takeIf { state.collection == CatalogCollection.DESIGNS },
                     onPublishEmpty = if (allowPublish) controller::openPublish else null,
@@ -159,12 +159,12 @@ fun CommunityScreenHost(
                     creator = creator,
                     showInlineBack = showInlineBack,
                     hasRatingAction = state.social?.designId == design?.id && design != null,
-                    allowReport = allowPublish && state.collection == CatalogCollection.DESIGNS,
+                    allowReport = allowPublish && state.collection == CatalogCollection.DESIGNS && design?.expertMime == null,
                     socialContent = { design ->
                         if (state.social == null && state.actionFailed) {
                             TextButton(onClick = controller::retrySocial) { Text(stringResource(R.string.community_retry)) }
                         }
-                        val favorite = if (state.collection == CatalogCollection.DESIGNS) {
+                        val favorite = if (state.collection == CatalogCollection.DESIGNS && design.expertMime == null) {
                             detailFavorite?.let { action ->
                                 @Composable { action(design) }
                             }

@@ -64,7 +64,12 @@ class StudioSaveAndExitTest {
     }
 
     private fun changeSize() {
-        val slider = compose.onNodeWithContentDescription("Size").performScrollTo()
+        val size = hasContentDescription("Size") and
+            hasAnyAncestor(hasTestTag("studio-detail-scroll"))
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(size).fetchSemanticsNodes().size == 1
+        }
+        val slider = compose.onNode(size).performScrollTo()
         val previous = slider.fetchSemanticsNode()
             .config[SemanticsProperties.ProgressBarRangeInfo].current
         slider.performSemanticsAction(SemanticsActions.SetProgress) {

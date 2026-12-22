@@ -309,6 +309,9 @@ class FirebaseCommunityHostSession(
 
     fun ownsExpertSlot(uid: String): Boolean = verifiedViewerOwns(uid)
 
+    fun shareOwnerGeneration(uid: String): Long? = auth.currentUser?.metadata?.creationTimestamp
+        ?.takeIf { it > 0 && verifiedViewerOwns(uid) }
+
     fun verifiedViewerOwns(uid: String): Boolean =
         accountFencedForErasure != uid && !closed && observedIdentity?.uid == uid && auth.currentUser?.uid == uid &&
             auth.currentUser?.isEmailVerified == true

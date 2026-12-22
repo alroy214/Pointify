@@ -2,19 +2,29 @@ package com.alroy.pointify
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import com.alroy.pointify.core.CursorMotionMode
 import com.alroy.pointify.core.PointerDesign
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -99,5 +109,36 @@ class StillImageAnimationTest {
         compose.runOnIdle { assertEquals(CursorMotionMode.AlsoAtRest, controls.mode(design)) }
         slider.performSemanticsAction(SemanticsActions.SetProgress) { check(it(0f)) }
         compose.runOnIdle { assertEquals(CursorMotionMode.Off, controls.mode(design)) }
+    }
+
+    @Test
+    fun studioMotionControlStaysCompactAtLogicalEndOfTheOriginalRow() {
+        val direction = mutableStateOf(LayoutDirection.Ltr)
+        var title = ""
+        var help = ""
+        compose.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides direction.value) {
+                MaterialTheme {
+                    title = stringResource(R.string.still_image_animate_locally)
+                    help = stringResource(R.string.still_image_animate_system_hint)
+                    StudioCursorMotionPreviews(Unit, CursorMotionMode.Off, {}, true, 0.5f, 0.5f) {
+                        Text("Preview")
+                    }
+                }
+            }
+        }
+        val control = compose.onNodeWithTag("studio-cursor-motion-control")
+        control.assertIsDisplayed().assertWidthIsEqualTo(80.dp).assertHeightIsEqualTo(48.dp)
+        compose.onNodeWithText(help).assertIsDisplayed()
+        val label = compose.onNodeWithText(title)
+        val leftToRight = control.getUnclippedBoundsInRoot()
+        val labelLeftToRight = label.getUnclippedBoundsInRoot()
+        assertTrue(leftToRight.left >= labelLeftToRight.right)
+        assertTrue(leftToRight.top < labelLeftToRight.bottom)
+        compose.runOnIdle { direction.value = LayoutDirection.Rtl }
+        val rightToLeft = control.getUnclippedBoundsInRoot()
+        val labelRightToLeft = label.getUnclippedBoundsInRoot()
+        assertTrue(rightToLeft.right <= labelRightToLeft.left)
+        assertTrue(rightToLeft.top < labelRightToLeft.bottom)
     }
 }

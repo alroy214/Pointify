@@ -6,10 +6,12 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -18,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -30,16 +33,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.alroy.pointify.core.CursorMotionMode
 import com.alroy.pointify.engine.STILL_IMAGE_FRAME_MS
@@ -159,29 +166,45 @@ internal fun StudioCursorMotionPreviews(
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         content(stillImageMotion(previewMotion, hotspotX, hotspotY))
+        val colors = MaterialTheme.colorScheme
+        val enabled = mode != CursorMotionMode.Off
+        val background by animateColorAsState(
+            if (enabled) colors.primaryContainer else colors.surfaceContainerHigh,
+            label = "motion control"
+        )
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh
+            color = background,
+            contentColor = if (enabled) colors.onPrimaryContainer else colors.onSurface
         ) {
-            Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                Text(
-                    stringResource(R.string.still_image_animate_locally),
-                    style = MaterialTheme.typography.labelLarge
-                )
-                CursorMotionModeSlider(mode, change)
-                if (mode == CursorMotionMode.WhileMoving) {
+            Row(
+                Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+                    Icon(painterResource(R.drawable.ic_action_motion), contentDescription = null)
+                }
+                Column(Modifier.weight(1f)) {
                     Text(
-                        stringResource(R.string.cursor_motion_window_hint),
-                        style = MaterialTheme.typography.bodySmall
+                        stringResource(R.string.still_image_animate_locally),
+                        style = MaterialTheme.typography.labelLarge
                     )
+                    if (mode == CursorMotionMode.WhileMoving) {
+                        Text(
+                            stringResource(R.string.cursor_motion_window_hint),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    val help = if (appliesToCursor) {
+                        R.string.still_image_animate_system_hint
+                    } else {
+                        R.string.still_image_animate_preview_hint
+                    }
+                    Text(stringResource(help), style = MaterialTheme.typography.bodySmall)
                 }
-                val help = if (appliesToCursor) {
-                    R.string.still_image_animate_system_hint
-                } else {
-                    R.string.still_image_animate_preview_hint
-                }
-                Text(stringResource(help), style = MaterialTheme.typography.bodySmall)
+                CursorMotionModeSlider(mode, change)
             }
         }
     }
@@ -191,38 +214,60 @@ internal fun StudioCursorMotionPreviews(
 private fun CursorMotionModeSlider(mode: CursorMotionMode, change: (CursorMotionMode) -> Unit) {
     val options = CursorMotionMode.entries
     val currentLabel = stringResource(cursorMotionModeLabel(mode))
-    Slider(
-        value = mode.ordinal.toFloat(),
-        onValueChange = { value ->
-            val next = options[value.roundToInt().coerceIn(options.indices)]
-            if (next != mode) change(next)
-        },
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("studio-cursor-motion-slider")
-            .semantics { stateDescription = currentLabel },
-        valueRange = 0f..options.lastIndex.toFloat(),
-        steps = options.size - 2
-    )
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        options.forEach { option ->
-            Text(
-                stringResource(cursorMotionModeLabel(option)),
-                modifier = Modifier.weight(1f),
-                color = if (option == mode) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurface
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = if (option == mode) FontWeight.SemiBold else FontWeight.Normal,
-                textAlign = when (option) {
-                    CursorMotionMode.Off -> TextAlign.Start
-                    CursorMotionMode.WhileMoving -> TextAlign.Center
-                    CursorMotionMode.AlsoAtRest -> TextAlign.End
+    val controlLabel = stringResource(R.string.still_image_animate_locally)
+    val colors = MaterialTheme.colorScheme
+    var focused by remember { mutableStateOf(false) }
+    Box(
+        Modifier.size(width = 80.dp, height = 48.dp).clipToBounds()
+            .testTag("studio-cursor-motion-control"),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(shape = RoundedCornerShape(16.dp), color = colors.surfaceContainerHighest) {
+            Canvas(Modifier.size(width = 72.dp, height = 28.dp)) {
+                options.forEach { option ->
+                    val index = if (layoutDirection == LayoutDirection.Rtl) {
+                        options.lastIndex - option.ordinal
+                    } else {
+                        option.ordinal
+                    }
+                    val active = option == mode
+                    val x = 12.dp.toPx() + index * 24.dp.toPx()
+                    drawCircle(
+                        color = when {
+                            active -> colors.primary
+                            focused -> colors.onSurface
+                            else -> colors.outline
+                        },
+                        radius = if (active) 7.dp.toPx() else 4.dp.toPx(),
+                        center = Offset(x, center.y)
+                    )
                 }
-            )
+            }
         }
+        Slider(
+            value = mode.ordinal.toFloat(),
+            onValueChange = { value ->
+                val next = options[value.roundToInt().coerceIn(options.indices)]
+                if (next != mode) change(next)
+            },
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("studio-cursor-motion-slider")
+                .semantics {
+                    contentDescription = controlLabel
+                    stateDescription = currentLabel
+                }
+                .onFocusChanged { focused = it.isFocused },
+            colors = SliderDefaults.colors(
+                thumbColor = Color.Transparent,
+                activeTrackColor = Color.Transparent,
+                inactiveTrackColor = Color.Transparent,
+                activeTickColor = Color.Transparent,
+                inactiveTickColor = Color.Transparent
+            ),
+            valueRange = 0f..options.lastIndex.toFloat(),
+            steps = options.size - 2
+        )
     }
 }
 
